@@ -1,14 +1,13 @@
 // The api Worker's environment, named so it can't collide with another Worker's (backend-domain,
 // "Worker entrypoint files"). Its bindings are config/workers.ts's edges for api (auth with
-// AccountDomain, repo with its four Domains, engine's service, web) and apps/api/resources.ts: the directory and facts
-// D1 read bindings, the two limiters, its secrets and vars. The binding check builds the config from
+// AccountDomain and LimitDomain, repo with its four Domains, engine's service, web) and apps/api/resources.ts: the directory and facts
+// D1 read bindings, its secrets and vars. The binding check builds the config from
 // the same two sources.
 import type {
   D1Database,
   DurableObjectNamespace,
   Fetcher,
   KVNamespace,
-  RateLimit,
 } from "@cloudflare/workers-types";
 import type { D1Like } from "@githost/directory/read";
 import type { SearchPages } from "@githost/rest/deps";
@@ -16,6 +15,7 @@ import type { VersionMetadata } from "@githost/lib/code-version";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type { DomainStreamStub } from "@githost/lib/domain-fetch-stream";
 import type { StreamAccess } from "@githost/repo/refs-client";
+import type { LimitNamespace } from "@githost/lib/limits";
 
 interface ApiEnv {
   /** auth (api → auth): `/service/*` (verify, acceptance agents, sign-in links), and its Accounts. */
@@ -37,14 +37,8 @@ interface ApiEnv {
   readonly facts: D1Database;
   /** KV: where an issue search's next page resumes, for ten minutes (rest's search.ts, SearchPages). */
   readonly searchPages: KVNamespace;
-  /** Callers per IP address (an IPv6 one by its /64): every request whose credential hasn't verified. */
-  readonly AnonLimiter: RateLimit;
-  /** Each verified credential, by its hash. */
-  readonly CredentialLimiter: RateLimit;
-  /** Credentials checked per IP address: a request whose credential no isolate has a seal for (config/resources.ts verifyLimiter). */
-  readonly VerifyLimiter: RateLimit;
-  /** Signed-out reads of Agents pages per IP address (config/resources.ts nowLimiter). */
-  readonly NowLimiter: RateLimit;
+  /** Each address's, credential's or account's limits, counted on its own object (auth's LimitDomain; @githost/lib/limits). */
+  readonly LimitDomain: LimitNamespace;
 
   /** api's own Ed25519 ring: the service claims it signs. */
   readonly SERVICE_KEYS: string;
@@ -62,13 +56,6 @@ interface ApiEnv {
   readonly MCP_ORIGIN: string;
   /** Web Push's VAPID public key, for a browser's subscription (GET /user/push); "" when push is off. */
   readonly VAPID_PUBLIC_KEY: string;
-}
-
-/** A rate-limit binding, as far as the shed uses it. */
-interface ApiLimiter {
-  limit(options: {
-    readonly key: string;
-  }): Promise<{ readonly success: boolean }>;
 }
 
 /**
@@ -101,10 +88,8 @@ interface ApiBindings {
   readonly directory: D1Like;
   /** Where an issue search's next page resumes (a KVNamespace satisfies it); absent, pages go by number. */
   readonly searchPages?: SearchPages | undefined;
-  readonly AnonLimiter: ApiLimiter;
-  readonly CredentialLimiter: ApiLimiter;
-  readonly VerifyLimiter: ApiLimiter;
-  readonly NowLimiter: ApiLimiter;
+  /** Each address's, credential's or account's limits, counted on its own object (auth's LimitDomain; @githost/lib/limits). */
+  readonly LimitDomain: LimitNamespace;
   readonly SERVICE_KEYS: string;
   /** The image proxy's MAC keys (ApiEnv says what for). */
   readonly IMAGE_PROXY_KEYS: string;
@@ -121,4 +106,4 @@ interface ApiBindings {
   readonly VAPID_PUBLIC_KEY: string;
 }
 
-export type { ApiEnv as Env, ApiBindings as Bindings, ApiLimiter as Limiter };
+export type { ApiEnv as Env, ApiBindings as Bindings };

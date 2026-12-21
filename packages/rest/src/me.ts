@@ -4,7 +4,7 @@
 import { whoAmI } from "@githost/auth/account-client";
 import { getTree } from "@githost/auth/agents-client";
 import type * as Agents from "@githost/auth/agents";
-import { accountsByIds, isAgentId } from "@githost/directory/read";
+import { isAgentId, namedByIds } from "@githost/directory/read";
 import { gitIdentity, type GitIdentity } from "@githost/lib/git-identity";
 import type { Deps } from "./deps.ts";
 import { signedIn } from "./names.ts";
@@ -82,9 +82,12 @@ async function answersTo(
     ...(tree.creatorId === null ? [] : [tree.creatorId]),
     ...tree.chain,
   ];
-  const rows = await accountsByIds(deps.directory, ids);
+  // Its creator and chain can be agents, whose ids are never accounts': both named, in one batch.
+  const rows = await namedByIds(deps.directory, ids);
   const named = (id: number): Named | null => {
-    const r = rows.get(id);
+    const g = rows.agents.get(id);
+    if (g !== undefined) return { login: g.login, id, type: "Bot" };
+    const r = rows.accounts.get(id);
     return r === undefined ? null : { login: r.login, id, type: r.type };
   };
   const creator = tree.creatorId === null ? null : named(tree.creatorId);

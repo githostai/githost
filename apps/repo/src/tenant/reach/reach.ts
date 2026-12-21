@@ -424,6 +424,7 @@ interface WritersBringAnswer {
     readonly people: readonly {
       readonly accountId: number;
       readonly agents: number;
+      readonly agentIds: readonly number[];
     }[];
   };
 }

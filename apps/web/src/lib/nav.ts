@@ -8,6 +8,8 @@ import { viewerCan } from "./can.ts";
 import {
   activityPath,
   agentsPath,
+  codespacesPath,
+  newCodespacePath,
   branchesPath,
   releasesPath,
   deploymentsPath,
@@ -91,6 +93,14 @@ export function createMenu(me: Me): MenuLink[] {
       enabled: true,
     },
     {
+      // Only a person has codespaces of their own. Offered without asking whether this githost makes
+      // them: where it doesn't, the page says so in a line.
+      label: "New codespace",
+      href: newCodespacePath(),
+      icon: "terminal",
+      enabled: me.kind === "user",
+    },
+    {
       label: "New organization",
       href: newOrgPath(),
       icon: "organization",
@@ -121,6 +131,14 @@ export function avatarMenu(me: Me): MenuLink[] {
       href: reposPath(),
       icon: "repo",
       enabled: true,
+    },
+    {
+      label: "Your codespaces",
+      href: codespacesPath(),
+      icon: "terminal",
+      // Only a person has codespaces of their own. The page is theirs whether or not this githost
+      // makes new ones: it lists those they have, so the header asks nothing to offer it.
+      enabled: me.kind === "user",
     },
     {
       label: "Your organizations",
@@ -348,6 +366,7 @@ export const TOP_LEVEL = [
   "activity",
   "agents",
   "changelog",
+  "codespaces",
   "connect",
   "docs",
   "features",
@@ -665,6 +684,7 @@ export type OrgSettingsKey =
   | "repositories"
   | "secrets-actions"
   | "secrets-codespaces"
+  | "codespaces"
   | "billing";
 /**
  * An organization's settings, as GitHub's: a side navigation of pages, grouped as GitHub groups
@@ -699,6 +719,14 @@ export function orgSettingsNav(
       icon: "cpu",
       href: orgAgentsSettingsPath(org),
       enabled: true,
+      group: "Access",
+    },
+    {
+      key: "codespaces",
+      label: "Codespaces",
+      icon: "terminal",
+      href: at("/codespaces"),
+      enabled: viewer.machines,
       group: "Access",
     },
     {

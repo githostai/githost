@@ -18,6 +18,7 @@ import teamRanks from "../migrations/reach/0033-team-ranks.sql";
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
+import * as TeamRanksSql from "../src/tenant/reach/team-ranks-sql.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import * as Messages from "../src/tenant/tenant-messages.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
@@ -596,6 +597,53 @@ describe("the best role someone's teams give them", () => {
           FeedSql.grantedRepos(state.storage.sql, MEMBER, null, 100),
       ),
     ).toBe(1);
+  });
+
+  it("is worked out again a page of someone's places at a time, however many teams they're on (githost#685)", async () => {
+    const more = Array.from({ length: 40 }, (_, i) => 6_000 + i);
+    // The best team is past the first page of places, so the row needs both pages to come out right.
+    await put(
+      `INSERT INTO teams (team_id, slug, name) VALUES ${more.map((id) => `(${String(id)}, 't${String(id)}', 'T')`).join(", ")}`,
+      `INSERT INTO team_members (team_id, account_id) VALUES ${more.map((id) => `(${String(id)}, ${String(MEMBER)})`).join(", ")}`,
+      `INSERT INTO team_grants (repo_id, team_id, role) VALUES ${more
+        .map(
+          (id, i) =>
+            `(${String(R1)}, ${String(id)}, '${i === 35 ? "maintain" : "read"}')`,
+        )
+        .join(", ")}`,
+    );
+    await drain();
+    const refresh = (): Promise<TeamRanksSql.Refreshed> =>
+      runInDurableObject(stub(), (_: TenantDomain, state: DurableObjectState) =>
+        TeamRanksSql.refresh(state.storage.sql, MEMBER, R1),
+      );
+    const kept = (): Promise<number> =>
+      count("SELECT COUNT(*) AS n FROM team_ranks_refreshing");
+    const first = await refresh();
+    expect(first.done).toBe(false);
+    expect(await kept()).toBe(1);
+    // A change to their places in between starts it again from the first page.
+    await ok(
+      await owner(),
+      "PUT",
+      `/reach/teams/${String(more[0])}/grants/${String(R1)}`,
+      { role: "write" },
+    );
+    expect(await kept()).toBe(0);
+    expect((await refresh()).done).toBe(false);
+    const last = await refresh();
+    expect(last.done).toBe(true);
+    expect(await kept()).toBe(0);
+    // Each call reads about a page of places, never all 40.
+    expect(Math.max(first.read, last.read)).toBeLessThan(150);
+    expect(
+      await count(
+        `SELECT rank AS n FROM team_ranks WHERE account_id = ${String(MEMBER)} AND repo_id = ${String(R1)}`,
+      ),
+    ).toBe(4);
+    await drain();
+    expect(await answered(MEMBER, R1)).toMatchObject({ role: "maintain" });
+    expect(await wrong()).toBe(0);
   });
 
   it("is filled from the places and grants an object had before", async () => {

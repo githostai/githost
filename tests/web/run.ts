@@ -7635,6 +7635,66 @@ jobs:
   );
 
   await check(
+    "Lock conversation from the sidebar: triage locks with a reason, the page says it, a reader isn't offered it, and Unlock opens it again",
+    async () => {
+      const issueN = await openedIssue();
+      const page = `/acceptance/atlas/issues/${issueN}`;
+      const before = await b.get(page);
+      expect(
+        before.html.includes('id="side-lock"') &&
+          before.html.includes("Lock conversation"),
+        "triage isn't offered Lock conversation",
+      );
+      const locked = await b.post(page, { action: "lock", reason: "resolved" });
+      expect(
+        locked.status === 303 &&
+          said(locked, "done") === "Locked the conversation.",
+        `lock: ${locked.status} ${said(locked, "done")}`,
+      );
+      const after = await b.get(page);
+      expect(
+        after.html.includes(
+          "The conversation is locked as resolved: only people with write access can comment.",
+        ) &&
+          after.html.includes("locked the conversation as resolved") &&
+          after.html.includes('value="unlock"'),
+        "the locked page doesn't say why, or offer Unlock",
+      );
+      const wire = await api<{
+        locked: boolean;
+        active_lock_reason: string | null;
+      }>("GET", `/api/v3/repos/acceptance/atlas/issues/${issueN}`);
+      expect(
+        wire.locked && wire.active_lock_reason === "resolved",
+        `the API reads ${JSON.stringify(wire)}`,
+      );
+      const v = await audit(page, after.html);
+      expect(v.length === 0, v.join("\n    "));
+      const rb = browser();
+      await rb.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      const reader = await rb.get(page);
+      expect(
+        !reader.html.includes('id="side-lock"'),
+        "a reader is offered the lock",
+      );
+      const refused = await rb.post(page, { action: "unlock" });
+      expect(said(refused, "failed") !== "", "a reader's unlock isn't refused");
+      const open = await b.post(page, { action: "unlock" });
+      expect(
+        said(open, "done") === "Unlocked the conversation.",
+        `unlock: ${said(open, "done")}`,
+      );
+      expect(
+        !(await b.get(page)).html.includes("The conversation is locked"),
+        "still locked after Unlock",
+      );
+    },
+  );
+
+  await check(
     "a line comment from the files tab, a reply in its thread, and the conversation shows both",
     async () => {
       const files = `/acceptance/atlas/pull/${r2.number}/files`;
@@ -16962,9 +17022,37 @@ jobs:
         guild,
       ]);
       await asked("/orgs/guild/settings/issue-types", 200, [guild]);
+      // With somebody chosen, so the page names them too.
+      await api("PUT", "/api/v3/orgs/guild/codespaces/access", {
+        auth: `Bearer ${adaClaimed.token}`,
+        body: { visibility: "selected_members", selected_usernames: ["ada"] },
+      });
+      await asked("/orgs/guild/settings/codespaces", 200, [guild]);
       // This serve has no plans, so it's Usage: the cloud machines' month. Its ceiling counts the plan
       // and subscription too.
       await asked("/orgs/guild/settings/billing", 200, [guild]);
+      // A person's own codespaces: the list, the form (filled in from a repository's Code button), the menu's read,
+      // and one made here, whose settings read it. Making one asks auth, which asks the repository and its owner.
+      await asked("/codespaces", 200);
+      await asked("/codespaces/new", 200);
+      await asked(
+        `/codespaces/new?repo=${encodeURIComponent("acceptance/atlas")}`,
+        200,
+      );
+      await asked(`${atlas}/codespaces/menu`, 200);
+      await at("/codespaces/new", [], async () => {
+        const made = await b.post("/codespaces/new", {
+          repo: "acceptance/atlas",
+          setupFor: "acceptance/atlas",
+          size: "standard-1",
+          count: "1",
+          key: "run-ts",
+        });
+        const name = /^\/codespaces\/([^/?]+)/.exec(made.location ?? "")?.[1];
+        // Where this serve can't make one, the page still reads as for a name that isn't theirs.
+        await b.get(`/codespaces/${name ?? "none-0000000000000000"}/settings`);
+        await b.get("/codespaces?select=1");
+      });
       // Secrets and variables: each level's list and new-secret form, and one secret's
       // form with what it's selected for (the most a page reads), then a refused save.
       await asked("/settings/codespaces", 200);
@@ -17060,6 +17148,8 @@ jobs:
           `${page}: ${String(got.status)}, not its asleep page or 404`,
         );
       });
+      // A person's own codespace, one ada hasn't: asked of auth, then a 404, after the same call as one of hers.
+      await asked("/codespaces/not-hers", 404);
       // An agent's machine: its id by its login, then its Account, which answers (asleep, or not its
       // person's) after the same two calls as an open one.
       await at("/-/machine/ls", [adaRuns], async () => {
