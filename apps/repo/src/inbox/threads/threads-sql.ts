@@ -63,11 +63,12 @@ type ThreadRow = {
 // A thread's change is its slot's (null once read); a thread with no repository shows its slot's
 // message, which a read keeps.
 /**
- * A review asked for that isn't its reader's to give now: its slot holds no ask, since the pull request
- * waits on its author, or they gave it, or it was withdrawn or closed (asks.ts). 0 where it has no slot.
+ * A review asked for that isn't its reader's to give now: its slot says a review was asked (its `review`
+ * facet) and holds no ask, since the pull request waits on its author, or they gave it, or it was
+ * withdrawn or closed (asks.ts). 0 where it has no slot, or the slot doesn't say.
  */
 const WAITS =
-  "(t.reason = 'review_requested' AND s.key IS NOT NULL AND s.ask IS NULL)";
+  "(t.reason = 'review_requested' AND s.ask IS NULL AND json_extract(s.now_facets, '$.review') IS NOT NULL)";
 
 /** A thread's columns, and its slot's, without the FROM. */
 const SELECTED =
