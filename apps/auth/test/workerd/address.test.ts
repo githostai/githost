@@ -1,7 +1,7 @@
 // A stranger's address, counted on its own object (src/address/address-domain.ts): every request
 // of one address reaches the one object, however many callers it comes from, and
 // each limit is counted apart from the others.
-import { env, evictDurableObject } from "cloudflare:test";
+import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
 let next = 0;
@@ -50,5 +50,30 @@ describe("an address's limits", () => {
     // Saved at 540, so at most 59 more are under, and the minute is never handed out again.
     expect(under).toBeLessThanOrEqual(60);
     expect(await after.charge("PageLimiter")).toBe(false);
+  });
+
+  it("keeps no storage for an address under its limits", async () => {
+    const at = address();
+    // Charged once, woken again (which reads what it saved), and charged once more.
+    expect(await env.AddressDomain.getByName(at).charge("PageLimiter")).toBe(
+      true,
+    );
+    await evictDurableObject(env.AddressDomainAsIs.getByName(at));
+    expect(await env.AddressDomain.getByName(at).charge("PageLimiter")).toBe(
+      true,
+    );
+    const size = (name: string) =>
+      runInDurableObject(
+        env.AddressDomainAsIs.getByName(name),
+        (_: unknown, state: { storage: { sql: { databaseSize: number } } }) =>
+          state.storage.sql.databaseSize,
+      );
+    // As much as an object nobody has charged at all, where one that saved holds more.
+    const untouched = await size(address());
+    expect(await size(at)).toBe(untouched);
+    const saver = address();
+    for (let i = 0; i < 60; i++)
+      await env.AddressDomain.getByName(saver).charge("PageLimiter");
+    expect(await size(saver)).toBeGreaterThan(untouched);
   });
 });
