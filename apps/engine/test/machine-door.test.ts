@@ -127,9 +127,12 @@ void describe("machine door", () => {
         },
         "k",
         op,
-        new Request("https://container/machine/shell?terminal=a-1&by=9", {
-          headers: { "x-githost-by": "7" },
-        }),
+        new Request(
+          "https://container/machine/shell?terminal=a-1&as=s-1&by=9",
+          {
+            headers: { "x-githost-by": "7" },
+          },
+        ),
         visits,
         () => VISIT_IDLE_MS,
         (_door, on) => {
@@ -141,7 +144,7 @@ void describe("machine door", () => {
       return ended;
     };
     await open("shell");
-    assert.equal(url, "http://door/shell?terminal=a-1");
+    assert.equal(url, "http://door/shell?terminal=a-1&as=s-1");
     assert.equal(sent?.get("x-githost-by"), "7");
     assert.ok(!visits.under(VISIT_IDLE_MS));
     touch();

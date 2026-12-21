@@ -2462,9 +2462,18 @@ const REST_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/v3/repos/:owner/:repo/releases",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 8,
     summary:
-      "{tag_name, target_commitish?, name?, body?, draft?, prerelease?}: 201 with the release; the tag is made at the target when it doesn't exist (contents:write): the repository (1), the Repo's POST /releases (1), the people (1).",
+      "{tag_name, target_commitish?, name?, body?, draft?, prerelease?, generate_release_notes?}: 201 with the release; the tag is made at the target when it doesn't exist (contents:write): the repository (1), the Repo's POST /releases (1), the people (1), and with generate_release_notes what generate-notes reads (≤5).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/releases/generate-notes",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 6,
+    summary:
+      "{tag_name, target_commitish?, previous_tag_name?}: {name, body}, a release's notes from the pull requests merged since the one before it; nothing is saved (contents:write): the repository (1), what they cover (1), its commits (≤2), their pull requests (1), the people (1) (rest generateNotes).",
   },
   {
     aspect: "rest",

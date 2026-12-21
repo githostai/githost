@@ -1065,7 +1065,7 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
     });
     expect(r.status).toBe(500);
     expect(JSON.stringify(r.body)).toContain(
-      "pnpm backup pitr repo acceptance/pin --bookmark gone",
+      "pnpm data back repo acceptance/pin --bookmark gone",
     );
     expect(
       w.sent.filter((s) => s.to === "repo").map((s) => [s.path, s.body]),

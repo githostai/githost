@@ -30,14 +30,14 @@ That last row is why githost waits before it deletes anything git needs: it keep
 ## Export one repository
 
 ```sh
-GITHOST_URL=https://git.example.com GITHOST_TOKEN=<token> pnpm backup export acme/web ./acme-web
+GITHOST_URL=https://git.example.com GITHOST_TOKEN=<token> pnpm data export acme/web ./acme-web
 ```
 
 The token must belong to a repository admin or the instance administrator. However large the repository is, no single request grows with it: the client drives the export one bounded request at a time. A repository's wiki is a repository of its own, `acme/web.wiki`, with an export of its own.
 
 An export is a copy to keep and read: the git packs are git's own, and everything else is JSON. githost has no command that puts one back into a repository. To bring the code back, push it from a clone.
 
-`pnpm backup verify ./acme-web` checks every file against the checksums the export recorded.
+`pnpm data verify ./acme-web` checks every file against the checksums the export recorded.
 
 ### What's in an export
 
@@ -47,20 +47,18 @@ acme-web/
   contents.json        each table's row count and sha256, each object's path, size and sha256
   tables/<table>.jsonl the first line is {"columns": […]}, then one JSON array per row, in column order
   grants.json          who has access: direct grants and team grants by login and slug, and the agents shut out
-  keys.json            saved keys and Codespaces secrets, still sealed, with who may use the keys and their record of use
   objects/packs/…      the git packs, byte for byte
   objects/assets/…     release assets
   objects/ci/…         CI logs (still inside their window), summaries, artifacts, and archived check output and steps
 ```
 
-It has everything githost keeps forever ([Data retention](retention.md)): the ref log with who made each change, issues, pull requests, comments, reviews, releases, run records and check runs. Events over 90 days old, which githost moves to R2, are in it too. The manifest's `not_exported` lists what's left out, each with its reason:
+It has everything githost keeps forever ([Data retention](retention.md)): the ref log with who made each change, issues, pull requests, comments, reviews, releases, run records and check runs. Events over 90 days old, which githost moves to R2, are in it too. It leaves these out, and the manifest's `not_exported` names each of the repository's own tables that isn't there, with its reason:
 
 - **CI secrets, and webhooks with their secrets.** They're encrypted to the instance.
+- **Saved keys and Codespaces secrets.** They're encrypted to the instance too, so nobody could open a copy. Save them again wherever the code goes.
 - **What only lasts a moment:** rate-limit windows, pack clean-up in progress, CI caches, CI work in flight and the merge queue's entries.
 - **A fork network's ledger,** which belongs to the network and not to one repository.
 - **Search indexes,** which are made from the rest.
-
-Saved keys and Codespaces secrets are in `keys.json` as they're stored, encrypted to the instance's own key. Nothing in the export opens them.
 
 If a repository holds a table this githost doesn't know, such as one left by another version, a repository admin's export leaves it out and names it in the manifest's `unlisted`, with its row count. A site administrator's copies the rows and marks the table `unknown`.
 
@@ -76,7 +74,7 @@ An export is one moment in the repository's history, even though it's read out o
 2. **Paging out.** The client reads each table a page at a time (at most 4 MiB a page). A page holds the live rows up to the moment's highest row id, with a row's saved version in place of the live one if it has changed since. Rows written after the moment have higher ids and are left out. So every page belongs to the moment, and the extra storage is only those copied tables, a list of the accounts the rows name, and the rows changed while the export is open. It isn't a second copy of the repository, which would halve the largest repository that could be exported under a Durable Object's 10 GB. An upgrade while an export is open usually leaves it open. The triggers copy the columns the export was taken with, by name, and pages read only those, so a migration that adds a column or a table changes nothing the export reads. The export is dropped, and the client told "no such export: start it again", only when a migration can't run beside it or leaves it short: a column it holds dropped or renamed, or a table rebuilt. The migrations then run without it. One cost to know: a migration that fills a column it added (`ADD COLUMN`, then an `UPDATE` of every row) saves every row it changes as it was, so while an export is open that table's storage and the migration's writes double for the rows the export holds.
 3. **The bytes.** Packs are immutable, so the packs the snapshot lists hold exactly the objects its refs had. The snapshot pins them: a repack after it can retire them, but they aren't deleted until the export finishes or its 30-minute hold runs out with no read. An export that has started can therefore finish however slow the link is, as long as it reads something at least every 30 minutes: a client in one download longer than that reads the manifest meanwhile, since a pack unpinned after its grace is deleted from R2 at once and the download could break partway. The client still downloads packs first, so the pins are short-lived. Release assets and CI logs are listed when the client reaches them. An asset added after the snapshot may come along with no row pointing at it, which is harmless. An object deleted after it was listed, such as a CI log past its window ([Data retention](retention.md)) or an asset someone removed, is recorded in `contents.json` under `gone`, and the export carries on.
    Fixing the moment counts each table's rows, reads them for the accounts they name, and copies the tables without row ids. So it grows with how many rows a repository has, all in one request, though not with the size of its packs. Paging out costs one bounded page per request.
-4. **Clean-up.** The triggers, shadow tables and pins are dropped when the export finishes, or 30 minutes after the client last read it if it never comes back (a client that died frees the repository by itself). Every read of the manifest, a page or the keys holds it for another 30 minutes, and every object download starts with a manifest read. A repository holds one export snapshot at a time, and a new export replaces an older one that is still being read, so run one export of a repository at a time.
+4. **Clean-up.** The triggers, shadow tables and pins are dropped when the export finishes, or 30 minutes after the client last read it if it never comes back (a client that died frees the repository by itself). Every read of the manifest or a page holds it for another 30 minutes, and every object download starts with a manifest read. A repository holds one export snapshot at a time, and a new export replaces an older one that is still being read, so run one export of a repository at a time.
 
 ## Make the search index again
 
@@ -154,11 +152,11 @@ In order, from the least to the most drastic:
    - **SQLite Durable Objects** (repositories and accounts) can each be recovered to a moment in the last 30 days, with an administrator's token:
 
      ```sh
-     pnpm backup pitr repo acme/web --at 2026-12-10T09:00:00Z
-     pnpm backup pitr account ada --at 2026-12-10T09:00:00Z
+     pnpm data back repo acme/web --at 2026-12-10T09:00:00Z
+     pnpm data back account ada --at 2026-12-10T09:00:00Z
      ```
 
-     This calls `POST /api/admin/pitr`. The object's next session starts at that moment, and the command restarts it. The answer includes `undo`, a bookmark for the state just before the recovery: `pnpm backup pitr … --bookmark <undo>` puts it back. Cloudflare's point-in-time recovery restores the object's SQLite only. Some things follow from that:
+     This calls `POST /api/admin/pitr`. The object's next session starts at that moment, and the command restarts it. The answer includes `undo`, a bookmark for the state just before the recovery: `pnpm data back … --bookmark <undo>` puts it back. Cloudflare's point-in-time recovery restores the object's SQLite only. Some things follow from that:
      - **Git data lives in R2.** A repack deletes old packs 15 minutes after it runs, and clean-up a week after. If one was deleted after the moment you recover to, the recovered refs can point into packs that are gone. The command checks this and reports `missing_packs`. If any are missing, put the repository back with `undo`. A branch can still go back to a tip it had in the last 90 days (step 2), and anyone whose clone has the commits can push them again.
      - **Cross-repository views follow.** A recovered repository tells its owner's tenant (the cross-repository lists and search) all of its state again, its issues, pull requests and labels included, which can take a few minutes for a large one. The cross-repository feed and people's inboxes may still show things from after the moment.
      - **A repository stays with its owner, under its name.** One that has changed hands since the moment can't go back past that: the command refuses it, so choose a later moment. If the command says it couldn't put the repository back, its old owner may be able to open it: run the command it gives you right away. One renamed since keeps its new name.
@@ -181,6 +179,6 @@ In order, from the least to the most drastic:
      Retention is 30 days on Workers Paid, 7 on Free. The restore overwrites the database in place and prints a bookmark that undoes it. Restore it to the same moment as the objects you recover, so names and ids agree. If that moment is before an upgrade, [deploy](deploy.md) the version you run again afterward: a deploy is what brings a database's tables up to date, and until then githost refuses to write to it. Source: Cloudflare, _D1 Time Travel_.
 6. **Older than 30 days, or the Cloudflare account is gone.** githost has no copy to go back to. What's left is what people kept elsewhere: a clone has a repository's git history, and an export has its issues, pull requests and the rest too. Set up a new instance ([Installing](index.md)) and push the repositories to it.
 
-**Try it before you need it.** Point-in-time recovery works only on Cloudflare. On your own machine `pnpm backup pitr` reaches the object and is refused, because the local runtime keeps no history. So try it, and its `undo`, on [a trial instance](deploy.md#a-trial-instance).
+**Try it before you need it.** Point-in-time recovery works only on Cloudflare. On your own machine `pnpm data back` reaches the object and is refused, because the local runtime keeps no history. So try it, and its `undo`, on [a trial instance](deploy.md#a-trial-instance).
 
 **Next:** [Watching an instance](watch.md): knowing within minutes when it stops serving.
