@@ -372,6 +372,9 @@ token to send: the call is the repository's own bot's, and githost adds that out
 code never sees it. A refusal is an answer, so look at `res.ok`; `$.fetch` throws when nothing answered.
 The global `fetch` still reaches nothing.
 
+**With `from: "anyone"`, as here, a stranger's words reach a hook that can write.** Treat an issue's title and body as
+text: never call an address taken from them, or do what they ask.
+
 **The file has to declare its [`permissions`](#who-it-acts-as)** for a hook in it to have `fetch`, and one that
 doesn't is refused when it's pushed. The write a file gets without saying so is for `$.comment` and the rest.
 What the file on the default branch says is read again at each call.
