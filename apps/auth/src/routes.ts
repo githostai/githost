@@ -113,7 +113,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Make or unmake a person a site administrator: an administrator on a session or full token (the caller's Account says it is one, 1), or auth's first-administrator claim (`claim`, for this account). The row first, then signin.admins (D1, 1), then the directory's display copy (D1, 1).",
-    rows: { read: 10, written: 0 },
+    // The row, and its audit entry with a copy queued for their home: 14 R, 15 W.
+    rows: { read: 20, written: 20 },
   },
   {
     aspect: "account",
@@ -208,8 +209,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Each live personal token is revoked at about 9 rows read and 9 written (its row, its indexes and its
     // audit entry): at the tokens cap (5,000), 45,000 each way. Its open web sessions end by TokenSession, about
     // 3 rows read and 1 written each, as many as its sign-ins within a session's life (tests/system/rows.json).
+    // Each connected app that ends (at most 100) has an audit entry too, about 13 rows each way.
     // Measured beside 200 live tokens, 200 ended and 40 sessions: 1,933 R, 1,847 W (credential-rows.test.ts).
-    rows: { read: 46000, written: 45500 },
+    rows: { read: 47200, written: 47200 },
     accepts: [principal],
     subrequests: 1,
     summary:
@@ -325,7 +327,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/tokens/replace",
     // As DELETE /credentials, with the new token: 1,978 R, 1,877 W beside 200 live tokens, 200 ended and 40
     // sessions; at the tokens cap, about 45,000 each way, and its open web sessions (tests/system/rows.json).
-    rows: { read: 46000, written: 45500 },
+    rows: { read: 47200, written: 47200 },
     accepts: [principal],
     subrequests: 4,
     summary:
@@ -484,8 +486,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/connector/token",
     // A code's exchange counts the standing connections, a row for each the person holds: at most the 100 that may
     // stand, and those ended since the last connector/prune step, which the end queued. 207 R, 12 W beside 200 ended
-    // and not yet removed; it queues that step itself. A refresh: 9 R, 10 W.
-    rows: { read: 260, written: 15 },
+    // and not yet removed; it queues that step itself, and records the connection in the audit log: 28 W beside
+    // none. A refresh: 9 R, 10 W.
+    rows: { read: 270, written: 36 },
     accepts: [raw],
     subrequests: 0,
     summary:
@@ -532,7 +535,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // As DELETE /credentials, with the account's end: 1,976 R, 1,868 W beside 200 live tokens, 200 ended and 40
     // sessions; at the tokens cap, about 45,000 each way, and its open web sessions (tests/system/rows.json). The
     // children are the saga's.
-    rows: { read: 46000, written: 45500 },
+    rows: { read: 47200, written: 47200 },
     accepts: [
       principal,
       service(FRONTS, "agents"),
