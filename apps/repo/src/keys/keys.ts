@@ -312,6 +312,31 @@ interface UseRef extends KeyRef {
   readonly user: UseBy;
 }
 
+/** A use somebody gave: of which key, by its name now, to whom, and until when. */
+interface GivenUse extends UseRef {
+  readonly name: string;
+  readonly givenAt: number;
+  readonly until: number | null;
+}
+
+/** A key somebody saved, or last gave its value. */
+interface SavedKey {
+  readonly number: number;
+  readonly name: string;
+}
+
+/** GET /by/:accountId: what this account saved here and the uses it gave that stand. */
+interface ByAnswer {
+  /** On the first page alone: every one. */
+  readonly saved: readonly SavedKey[];
+  readonly uses: readonly GivenUse[];
+  /** The `after` of the next page of uses; null: that's all. */
+  readonly next: string | null;
+}
+
+/** Uses on a page of ByAnswer. */
+const BY_PAGE = 50;
+
 /** Most uses one POST /keys/take takes away: every key a repository can have, from one agent. */
 const MAX_TAKEN = MAX_KEYS;
 
@@ -697,6 +722,9 @@ export type {
   GiveBody,
   TakeBody,
   UseBy,
+  ByAnswer,
+  GivenUse,
+  SavedKey,
   UseRef,
   SaverKind,
   KeyDef as Def,
@@ -755,6 +783,7 @@ export {
   MAX_USERS,
   MAX_USES,
   MAX_TAKEN,
+  BY_PAGE,
   MAX_VALUE,
   keysName,
 };

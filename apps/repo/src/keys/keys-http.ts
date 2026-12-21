@@ -264,6 +264,15 @@ async function routeKeys(
     case "DELETE /keys/:number(\\d+)/mirror":
       await KeysClient.takeMirror(keys, home, ref, by);
       return new Response(null, { status: 204 });
+    case "GET /keys/by/:accountId(\\d+)":
+      return json(
+        await KeysClient.by(
+          keys,
+          home,
+          Number(params["accountId"]),
+          url.searchParams.get("after"),
+        ),
+      );
     case "POST /keys/take":
       await KeysClient.takeUses(keys, home, {
         ...KeysParse.readTake(await readObject(request)),

@@ -247,6 +247,16 @@ const KEYS_ROUTES: readonly Route[] = [
   {
     aspect: "keys",
     method: "GET",
+    path: "/by/:accountId(\\d+)",
+    accepts: [MANAGE],
+    subrequests: 0,
+    rows: { read: 13_000, written: 0 },
+    summary:
+      "What one account saved here and the uses it gave that stand (?after=): Keys.ByAnswer, a page of Keys.BY_PAGE uses.",
+  },
+  {
+    aspect: "keys",
+    method: "GET",
     path: "/agents/:agentId(\\d+)",
     accepts: [MANAGE],
     subrequests: 0,
@@ -544,6 +554,17 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     rows: { read: 2, written: 0 },
     summary:
       "Take several uses away at once (secrets:write): {uses: [{number, user}]}, `user` an agent's id, workflows or mirror. One that's gone already is no refusal. 204.",
+  },
+  {
+    aspect: "keys",
+    method: "GET",
+    path: "/keys/by/:accountId(\\d+)",
+    accepts: [principal],
+    subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
+    summary:
+      "What somebody saved here and the uses they gave that stand (secrets:write; ?after=): Keys.ByAnswer.",
   },
   {
     aspect: "keys",

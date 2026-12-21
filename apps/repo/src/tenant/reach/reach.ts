@@ -266,6 +266,28 @@ interface AgentKeyUses {
   readonly next: number | null;
 }
 
+/** One use somebody gave, with the login it's now called by (null for the workflows, the mirror, or one that's gone). */
+interface KeyUseGiven extends Keys.GivenUse {
+  readonly userLogin: string | null;
+}
+
+/** What somebody saved and gave in one repository. */
+interface KeysByRepo {
+  readonly repoId: number;
+  /** `rhea/ledger`; null when the directory hasn't it now. */
+  readonly fullName: string | null;
+  readonly saved: readonly Keys.SavedKey[];
+  readonly uses: readonly KeyUseGiven[];
+}
+
+/** `GET /reach/keys-by/:accountId`: the keys somebody saved here and the uses they gave, as they stand now. */
+interface KeysBy {
+  /** Those with any; a page may have none and still have a `next`. */
+  readonly repos: readonly KeysByRepo[];
+  /** The `after` of the next page; null: that's all. */
+  readonly next: string | null;
+}
+
 /** `POST /reach/members/which`: which of these accounts are the org's members, and which its owners. */
 interface WhichBody {
   /** At most MAX_WHICH; more is refused with 422, never truncated. */
@@ -946,6 +968,9 @@ export type {
   AgentKey,
   AgentKeyUses,
   AgentKeyRepo,
+  KeysBy,
+  KeysByRepo,
+  KeyUseGiven,
   KeyGrant,
   KeyQuery,
   AgentKeys,

@@ -93,6 +93,24 @@ async function takeAway(
   await callRepo(access, repoId, "DELETE", userPath(ref, agentId));
 }
 
+/** What `accountId` saved and gave here, a page of uses from `after`. */
+const by = async (
+  access: CollabAccess,
+  repoId: number,
+  accountId: number,
+  after: string | null = null,
+): Promise<Keys.ByAnswer> =>
+  (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/keys/by/" +
+        String(accountId) +
+        (after === null ? "" : "?after=" + encodeURIComponent(after)),
+    )
+  ).json<Keys.ByAnswer>();
+
 /** Take several uses away at once: those gone already stay gone. */
 async function takeUses(
   access: CollabAccess,
@@ -248,6 +266,7 @@ async function takeNamed(
 export type { Change, Give, Save };
 export {
   answer,
+  by,
   ask,
   asks,
   decline,

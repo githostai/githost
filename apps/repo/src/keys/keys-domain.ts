@@ -344,6 +344,15 @@ class KeysDomain extends DurableObject<Env> {
           Date.now(),
         );
         return noContent();
+      case "GET /by/:accountId(\\d+)":
+        return json(
+          KeysOps.by(
+            access,
+            Number(params["accountId"]),
+            new URL(request.url).searchParams.get("after"),
+            Date.now(),
+          ),
+        );
       case "GET /agents/:agentId(\\d+)":
         return json(KeysOps.givenTo(access, agentId, Date.now()));
       case "POST /asks":

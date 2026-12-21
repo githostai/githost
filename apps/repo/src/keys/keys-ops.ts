@@ -1003,6 +1003,48 @@ function takeAway(
   if (!taken) throw notFound();
 }
 
+/** A place among somebody's uses, as ByAnswer's `next` says it: the key's number, then the user's id. */
+const BY_AFTER = /^(\d{1,16})\.(-?\d{1,16})$/;
+
+/** GET /by/:accountId: what this account saved here and the uses it gave that stand, a page of uses. */
+function by(
+  access: Keys.ContextAccess,
+  accountId: number,
+  after: string | null,
+  now: number,
+): Keys.ByAnswer {
+  const { sql } = access.context;
+  const [, number, user] = after === null ? [] : (BY_AFTER.exec(after) ?? []);
+  if (after !== null && (number === undefined || user === undefined))
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "after must be a page's next",
+    });
+  const uses = KeysSql.selectGivenBy(
+    sql,
+    accountId,
+    { number: Number(number ?? 0), user: Number(user ?? 0) },
+    now,
+    Keys.BY_PAGE + 1,
+  );
+  const shown = uses.slice(0, Keys.BY_PAGE);
+  const last = shown.at(-1);
+  return {
+    saved:
+      after !== null
+        ? []
+        : KeysSql.selectKeys(sql).flatMap((k) =>
+            k.savedBy === accountId ? [{ number: k.number, name: k.name }] : [],
+          ),
+    uses: shown.map(({ userId: _, ...use }) => use),
+    next:
+      last !== undefined && uses.length > shown.length
+        ? String(last.number) + "." + String(last.userId)
+        : null,
+  };
+}
+
 /**
  * POST /keys/take: several uses taken away at once, where a person looks over what an agent or somebody leaving
  * has. One that's gone already is as asked, so it's no refusal.
@@ -1656,6 +1698,7 @@ async function answer(
 }
 
 export {
+  by,
   actingFor,
   answer,
   ask,
