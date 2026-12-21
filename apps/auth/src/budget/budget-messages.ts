@@ -1,5 +1,6 @@
 // The budget routes' bodies, as each is read: one that isn't one is 422.
 import { isAgentId } from "@githost/directory/read";
+import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
 import * as AccountOps from "../account/account-ops.ts";
 import * as BudgetOps from "./budget-ops.ts";
@@ -243,12 +244,18 @@ function parseGive(body: unknown): Budget.GiveBody {
 
 /** POST /budget/land's body. */
 function parseLand(body: unknown): Budget.LandBody {
-  const { entry, undoes } = record(body);
+  const { entry, undoes, cause } = record(body);
   const parsed = parseEntry(entry);
   if (parsed.kind === "spend") throw invalid("entry: a movement of money");
   if (undoes !== undefined && typeof undoes !== "string")
     throw invalid("undoes: an entry's id, or absent");
-  return { entry: parsed, ...(undoes === undefined ? {} : { undoes }) };
+  const act = cause === undefined ? undefined : Audit.parseCause(cause);
+  if (act === null) throw invalid("cause: the act that moved it, or absent");
+  return {
+    entry: parsed,
+    ...(undoes === undefined ? {} : { undoes }),
+    ...(act === undefined ? {} : { cause: act }),
+  };
 }
 
 /** POST /budget/fundable's body. */

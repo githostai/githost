@@ -33,7 +33,7 @@ import { commitAnnotations } from "../../../../../lib/ci/read";
 import { abilities, ownersOf } from "../../../../../lib/collab";
 import { after, failure, issueAction, pullAction } from "../../../../../lib/collab-forms";
 import { cursorAt, cursorLinks, withCursor } from "../../../../../lib/cursor-trail";
-import { plural, pullFilesPath, pullPath, repoParam } from "../../../../../lib/format";
+import { historyPath, plural, pullFilesPath, pullPath, repoParam } from "../../../../../lib/format";
 import { viewerCan } from "../../../../../lib/can";
 import { budgeted } from "../../../../../lib/diff-budget";
 import { diffView, withView } from "../../../../../lib/diff-view";
@@ -165,7 +165,7 @@ if (changes.read === null && changes.unread.why === "failed") Astro.response.sta
 const files = budgeted(listed.files.map(pullFileOf), loaded);
 const can = abilities(me, repo, pull);
 // Line comments' ⋯ menus (ReviewThread): their author's, or anyone's who may triage.
-const lineChange = { may: (login: string) => me !== null && (me.name === login || can.can_label.ok), here, editing: Astro.url.searchParams.get("edit-line"), deleting: Astro.url.searchParams.get("delete-line") };
+const lineChange = { may: (login: string) => me !== null && (me.name === login || can.can_label.ok), here, editing: Astro.url.searchParams.get("edit-line"), deleting: Astro.url.searchParams.get("delete-line"), history: (id: number) => historyPath(name, `review-comment/${id}`, here) };
 // The head's check-run annotations, each under its line where the diff shows it.
 const { notes } = data;
 const notesOf = (path: string) => notes?.annotations.filter((a) => a.path === path) ?? [];

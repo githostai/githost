@@ -218,11 +218,21 @@ try {
         p.click("form[data-cn] button[type=submit]"),
       ]);
       const at = new URL(p.url());
-      check(
-        `making ${String(TEN)} for agents lands on the terminals`,
-        at.pathname === TERMINALS,
-        at.pathname + at.search,
-      );
+      // One lands on its own page, as making one always does; several, on the page of their terminals.
+      if (TEN === 1) {
+        check(
+          "making 1 for agents lands on its own page",
+          /^\/codespaces\/[^/]+$/.test(at.pathname) &&
+            at.pathname !== TERMINALS,
+          at.pathname + at.search,
+        );
+        await p.goto(`${BASE}${TERMINALS}`, { waitUntil: "load" });
+      } else
+        check(
+          `making ${String(TEN)} for agents lands on the terminals`,
+          at.pathname === TERMINALS,
+          at.pathname + at.search,
+        );
       const tiles = await p.locator(".tt-tile, .tt-q-row").count();
       check(`all ${String(TEN)} are on it`, tiles === TEN, tiles);
       note(

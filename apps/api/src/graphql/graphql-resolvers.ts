@@ -1499,6 +1499,22 @@ class CommentNode {
   includesCreatedEdit(): boolean {
     return false;
   }
+  /** Its edits (contentEdits). */
+  userContentEdits(
+    a: PageArgs,
+  ): Promise<Connection<UserContentEditNode> | null> {
+    return contentEdits(
+      this.ctx,
+      this.r,
+      "comment/" + String(this.c.commentId),
+      {
+        body: this.c.body,
+        author: this.c.author.accountId,
+        createdAt: this.c.createdAt,
+      },
+      a,
+    );
+  }
   isMinimized(): boolean {
     return false;
   }
@@ -1520,6 +1536,129 @@ class CommentNode {
   viewerDidAuthor(): boolean {
     return isViewer(this.ctx, this.c.author);
   }
+}
+
+/** One edit of a body, as UserContentEditNode answers it. */
+interface ContentEdit {
+  /** The version it made; 0 for the text the body was created with. */
+  readonly version: number;
+  readonly editor: number | undefined;
+  readonly at: number;
+  /** The text it left. */
+  readonly text: string;
+}
+
+/** GitHub's UserContentEdit: who edited a body, when, and the text the edit left (`diff`). */
+class UserContentEditNode {
+  readonly __typename = "UserContentEdit";
+  private readonly ctx: GraphqlContext;
+  private readonly r: GraphqlRepo;
+  private readonly thing: string;
+  private readonly e: ContentEdit;
+  private readonly names: Names;
+  constructor(
+    ctx: GraphqlContext,
+    r: GraphqlRepo,
+    thing: string,
+    e: ContentEdit,
+    names: Names,
+  ) {
+    this.ctx = ctx;
+    this.r = r;
+    this.thing = thing;
+    this.e = e;
+    this.names = names;
+  }
+  id(): string {
+    return nodeId(
+      "UserContentEdit",
+      naming(this.r),
+      this.thing + ":" + String(this.e.version),
+    );
+  }
+  createdAt(): string | null {
+    return iso(this.e.at);
+  }
+  updatedAt(): string | null {
+    return iso(this.e.at);
+  }
+  editedAt(): string | null {
+    return iso(this.e.at);
+  }
+  editor(): ActorNode | null {
+    return this.e.editor === undefined
+      ? null
+      : new ActorNode(this.ctx, accountOf(this.names, this.e.editor));
+  }
+  /** githost deletes a version from a history outright, so none is listed as deleted. */
+  deletedAt(): null {
+    return null;
+  }
+  deletedBy(): null {
+    return null;
+  }
+  diff(): string {
+    return this.e.text;
+  }
+}
+
+/** A kept version's text: the body it replaced, as the Repo stored it (JSON, a string or `{body}`). */
+function keptText(prior: string): string {
+  try {
+    const v: unknown = JSON.parse(prior);
+    if (typeof v === "string") return v;
+    if (
+      typeof v === "object" &&
+      v !== null &&
+      "body" in v &&
+      typeof v.body === "string"
+    )
+      return v.body;
+  } catch {
+    // Stored as plain text.
+  }
+  return prior;
+}
+
+/**
+ * A body's edits, newest first, as GitHub's `userContentEdits` lists them: each with the text it
+ * left, and last the text it was created with, by its author. githost keeps what each edit replaced
+ * for 90 days (packages/lib/src/versions.ts), so the text an edit left is the next one's replaced
+ * text, or the body now; the created text is there while version 1 is. null for a reader who may not
+ * see the history.
+ */
+async function contentEdits(
+  ctx: GraphqlContext,
+  r: GraphqlRepo,
+  thing: string,
+  now: {
+    readonly body: string;
+    readonly author: number;
+    readonly createdAt: number;
+  },
+  a: PageArgs,
+): Promise<Connection<UserContentEditNode> | null> {
+  const kept = await ctx.data.contentEdits(r, thing, [now.author]);
+  if (kept === null) return null;
+  const v = kept.value;
+  const edits: ContentEdit[] = v.map((e, i) => ({
+    version: e.version,
+    editor: e.actor,
+    at: e.at,
+    text: i === 0 ? now.body : keptText(v[i - 1]?.prior ?? ""),
+  }));
+  const first = v.at(-1);
+  if (first !== undefined && first.version === 1)
+    edits.push({
+      version: 0,
+      editor: now.author,
+      at: now.createdAt,
+      text: keptText(first.prior),
+    });
+  return sliceConnection(
+    edits.map((e) => new UserContentEditNode(ctx, r, thing, e, kept.names)),
+    a,
+  );
 }
 
 /** The issue part (title, body, people, labels, comments): an issue's, or a pull's. */
@@ -1652,6 +1791,19 @@ abstract class Conversation {
       n,
       total,
       (c) => new CommentNode(this.ctx, this.scope, c, page.names),
+    );
+  }
+  /** Its description's edits (contentEdits). */
+  async userContentEdits(
+    a: PageArgs,
+  ): Promise<Connection<UserContentEditNode> | null> {
+    const v = (await this.shared()).value;
+    return await contentEdits(
+      this.ctx,
+      this.scope,
+      "issue/" + String(this.number) + "/body",
+      { body: v.body, author: v.author.accountId, createdAt: v.createdAt },
+      a,
     );
   }
   /** The Projects it's an item of (graphql-projects.ts issueProjectItems). */
