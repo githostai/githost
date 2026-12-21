@@ -15,6 +15,8 @@
 //   something written since, so it gets a save of its own, shared by everyone who asked meanwhile.
 // - A second save at once is refused by the platform, so they take turns.
 // - Starting one again restarts Cloudflare's 30 days for it.
+// - Every 32nd start, the next save is the whole disk again and stands on nothing. With 2 GB it took 22 s,
+//   against 2 to 7 s for the others, so nothing may put a short limit on a save.
 import type { SyncKvStorage } from "@cloudflare/workers-types";
 
 /** A saved disk. `id` is what starts it: it stays in this object. */
@@ -117,8 +119,9 @@ class SavedDisk {
 
   /**
    * What the container's next start is from: its saved disk, or undefined where none was ever saved, and
-   * then it's from its image. Throws for a deleted codespace, which is started from neither. Waits for a save under way, which is newer. Asked as the container starts: from
-   * then on this disk has another standing on it.
+   * then it's from its image. Throws for a deleted codespace, which is started from neither. Waits for a
+   * save under way, which is newer. Asked as the container starts: from then on this disk has another
+   * standing on it.
    */
   async startFrom(): Promise<
     { readonly containerSnapshot: { readonly id: string } } | undefined
