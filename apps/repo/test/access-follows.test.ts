@@ -1081,8 +1081,9 @@ describe("an organization's agent acting for the organization", () => {
       (await asks("GET", `/reach/teams/${String(id)}/members`)).status;
 
     // One repository, though its grant may administer that one and its person owns the organization.
+    // It isn't inside, so the organization's teams aren't there for it.
     expect(await inside()).toBe(404);
-    expect(await joins()).toBe(403);
+    expect(await joins()).toBe(404);
     expect(await standing()).toMatchObject({ standing: "member" });
     // Every repository, only to read or to write: it's inside, and administers nothing.
     for (const role of ["read", "write"] as const) {
