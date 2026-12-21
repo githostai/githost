@@ -12813,7 +12813,7 @@ jobs:
         about.status === 303,
         `what it's for: ${about.status} ${about.location}`,
       );
-      // A signed-out copy of the page is kept for a few seconds (STRANGER_TTL_S), so it may be the one
+      // A signed-out copy of the page is kept for a few seconds (STRANGER_PROFILE_TTL_S), so it may be the one
       // from before.
       await until(
         () => browser().get("/agents/ada/ada-runs"),

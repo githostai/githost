@@ -202,7 +202,8 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   .sf-why { color: var(--fg-danger); font-size: var(--text-sm); }
   .sf-plain, .sf-kept { margin: 0; }
   .sf-made { display: grid; gap: var(--space-inline); overflow-wrap: anywhere; }
-  .sf-made:focus { outline: none; }
+  /* Focused on load so a screen reader starts here. It isn't a control, so it draws no ring (flash.css). */
+  .sf-made:focus { outline: none; box-shadow: none; }
   .sf-out { display: grid; gap: var(--space-inline); padding: var(--space-parts); border-radius: var(--radius-container); background: var(--bg-attention-subtle); }
   .sf-out > p { margin: 0; }
   .sf-self { margin: var(--space-inline) 0 0; padding-inline: var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }

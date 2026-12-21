@@ -105,7 +105,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
           ) : st === "ready" ? (
             <p class="jc-d">A computer that says it's {name} wants to run {theirs} agents. Any computer can call itself that, so check the words below before you add it.</p>
           ) : (
-            <p class="jc-d">While githost-runner is running on {name}, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work there, in Claude Code, as the person signed in to {name}. When it stops, they stop. Claude Code has to be signed in on {name} for them to start.</p>
+            <p class="jc-d">While githost-runner is running there, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work on it, in Claude Code, as the person signed in to it. When githost-runner stops, they stop. Claude Code has to be signed in there for them to start.</p>
           )}
         </div>
       </div>
@@ -146,7 +146,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
 
       {(st === "added" || st === "adding") && view !== null && (
         <dl class="set-facts jc-facts">
-          <div><dt>Who can start agents on it</dt><dd>{view.others === 0 ? "Only you" : `You and ${view.others === 1 ? "one other" : `${view.others} others`}`}{st === "added" && view.runnerId !== null && <> · <a href={`${list}/${encodeURIComponent(view.runnerId)}#allowed`}>Change who can</a></>}</dd></div>
+          <div><dt>Agents on it can be started by</dt><dd>{view.others === 0 ? "only you" : `you and ${view.others === 1 ? "one other" : `${view.others} others`}`}{st === "added" && view.runnerId !== null && <> · <a href={`${list}/${encodeURIComponent(view.runnerId)}#allowed`}>Change who can</a></>}</dd></div>
         </dl>
       )}
     </div>

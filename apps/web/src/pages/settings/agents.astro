@@ -46,7 +46,7 @@ const checking = q.get("check") === "1";
 ---
 <SettingsLayout title="Agents" current="agents">
   <PageHeader title="Agents">
-    <Fragment slot="description">Each agent has its own login, tokens and history, and reaches only the repositories and teams you add it to.</Fragment>
+    <Fragment slot="description">Each agent has its own login, tokens and history, and works only where you add it.</Fragment>
     {!showForm && <Button slot="actions" variant="primary" href={`${here}?new=1`} icon="cpu">New agent</Button>}
   </PageHeader>
 

@@ -4748,7 +4748,7 @@ void describe("server rendering", () => {
     assert.equal(removed.headers.get("x-githost-web-subrequests"), "4");
   });
 
-  void test("the agents pages read and write the owner's agents on auth, and show a new token once", async () => {
+  void test("the agents pages read and write the owner's agents on auth, and a restored one's new token is shown once", async () => {
     const cookie = `githost_session=${SESSION}`;
     const get = async (path: string) =>
       (await fetch(`${base}${path}`, { headers: { cookie } })).text();
@@ -4799,10 +4799,12 @@ void describe("server rendering", () => {
       login: "triage",
       name: "",
     });
-    assert.equal(orgMade.status, 200);
-    const orgPage = await orgMade.text();
-    assert.match(orgPage, /acceptance\/triage/);
-    assert.match(orgPage, /ghp_shownonce/);
+    // Made, it goes to its page to be told what to do. No token is made for it.
+    assert.equal(orgMade.status, 303);
+    assert.match(
+      orgMade.headers.get("location") ?? "",
+      /^\/agents\/acceptance\/triage\?tab=sessions&start=1&made=/,
+    );
     const orgRevoked = await post("/orgs/acceptance/settings/agents", {
       action: "revoke",
       login: "acceptance/scout",
@@ -4816,21 +4818,15 @@ void describe("server rendering", () => {
     });
     assert.equal(crafted.status, 303);
     assert.match(crafted.headers.get("location") ?? "", /failed=/);
-    // Creating shows its first token in this response, never in a URL.
     const made = await post("/settings/agents", {
       action: "create",
       login: "deployer",
       name: "",
     });
-    assert.equal(made.status, 200);
-    const page = await made.text();
-    assert.match(page, /ada\/deployer/);
-    assert.match(page, /ghp_shownonce/);
-    // What it can do, in words; its expiry, and where to change it.
-    assert.match(page, /It can do whatever ada\/deployer is granted\./);
+    assert.equal(made.status, 303);
     assert.match(
-      page,
-      /Expires <time[^>]*>[A-Z][a-z]{2} \d{1,2}(, \d{4})?<\/time> · <a[^>]*>change it in Tokens/,
+      made.headers.get("location") ?? "",
+      /^\/agents\/ada\/deployer\?tab=sessions&start=1&made=/,
     );
     // A name in use is the form's error, as auth refuses it.
     const taken = await post("/settings/agents", {
@@ -4839,7 +4835,7 @@ void describe("server rendering", () => {
       name: "",
     });
     assert.equal(taken.status, 200);
-    assert.match(await taken.text(), /The agent wasn(&#39;|')t created: /);
+    assert.match(await taken.text(), /taken isn(&#39;|')t made yet\./);
     const revoked = await post("/settings/agents", {
       action: "revoke",
       login: "ada/builder-1",
@@ -4849,7 +4845,7 @@ void describe("server rendering", () => {
       revoked.headers.get("location") ?? "",
       /done=ada%2Fbuilder-1\+is\+revoked/,
     );
-    // Restoring shows its new token once, too.
+    // Restoring shows its new token once, in this response, never in a URL.
     const restored = await post("/settings/agents", {
       action: "restore",
       login: "ada/old-bot",
