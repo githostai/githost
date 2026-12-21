@@ -1948,7 +1948,7 @@ describe("a repository's own settings", () => {
 
   it("member: a collaborator added, changed and removed, as the owner's Tenant tells it, once each", async () => {
     const made = await conversation();
-    let feed = -1;
+    let told: unknown[] = [];
     const ds = await delivered(made, async (access) => {
       const tell = async (
         from: string | null,
@@ -1972,7 +1972,9 @@ describe("a repository's own settings", () => {
       // Told again: its answer was lost.
       await tell("triage", "maintain", 4000);
       await tell("maintain", null, 5000);
-      feed = ReplicationOps.pending(access.context).length - before;
+      told = ReplicationOps.pending(access.context)
+        .slice(before)
+        .map((p): unknown => JSON.parse(p.event));
     });
     expect(named(ds)).toEqual([
       ["member", "added"],
@@ -1991,8 +1993,12 @@ describe("a repository's own settings", () => {
       expect(at(d.body, "member.login")).toBe("wren");
       expect(at(d.body, "sender.login")).toBe("ada");
     }
-    // Who collaborates here is said to no feed and no Inbox.
-    expect(feed).toBe(0);
+    // Who collaborates here is said to no feed and no Inbox: only to its organization's webhooks.
+    expect(told.map((p) => at(p, "type"))).toEqual([
+      "repo/hooks",
+      "repo/hooks",
+      "repo/hooks",
+    ]);
   });
 
   it("branch_protection_rule: the rule as each event left it, and never who may bypass it", async () => {

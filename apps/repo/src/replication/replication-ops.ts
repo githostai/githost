@@ -228,6 +228,7 @@ function sendsOf(
     sends.push({ to: "tenant", item: removed("repository-purged") });
   for (const item of translate(sql, repo, event))
     sends.push({ to: "tenant", item });
+  if (savedWork(event)) return sends;
   // An organization's webhooks hear every repository it owns (tenant/org-hooks): what they'd be told
   // of, never the content, which the repository gives when a delivery is built. A repository doesn't know
   // what kind of owner it has, or whether it keeps any hooks: the Tenant does, and drops what none takes.
@@ -242,7 +243,6 @@ function sendsOf(
         events: told,
       },
     });
-  if (savedWork(event)) return sends;
   NotifyRecord.record({ sql, entity: repo }, event, {
     put(dest, item) {
       const to = inboxAccount(dest);

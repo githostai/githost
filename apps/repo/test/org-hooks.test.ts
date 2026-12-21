@@ -9,6 +9,8 @@ import type {
   MessageBatch,
 } from "@cloudflare/workers-types";
 import { hubSignature } from "@githost/github-shapes/webhooks";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import type { Principal } from "@githost/lib/claims";
 import {
   afterEach,
@@ -119,7 +121,13 @@ const exec = (
   ...queries: readonly string[]
 ) =>
   runInDurableObject(stub, (_: unknown, state: DurableObjectState) => {
-    for (const q of queries) state.storage.sql.exec(q);
+    AuditSql.act(
+      state.storage,
+      { actor: Audit.NOBODY, admin: false, now: 1 },
+      () => {
+        for (const q of queries) state.storage.sql.exec(q);
+      },
+    );
   });
 
 let nextRepo = 9800;
@@ -402,6 +410,21 @@ describe("what an organization's webhook hears", () => {
       ]),
     ).toEqual([["repository", "deleted", r]]);
   });
+});
+
+it("sends nothing once the organization is deleted, not even what was waiting", async () => {
+  const r = await repository();
+  await hook({ events: ["issues"] });
+  await openIssue(r, "before it was deleted");
+  await settle(r);
+  expect(sent).toHaveLength(1);
+  await exec(
+    tenant(ORG),
+    `UPDATE tenant SET deleted_at = 1, deleted_by = ${String(OWNER)}, restorable_until = 9999999999999`,
+  );
+  const { posts, outcome } = await deliver(sent);
+  expect(posts).toEqual([]);
+  expect(outcome).toEqual(["ack"]);
 });
 
 describe("an organization's webhook", () => {

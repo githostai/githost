@@ -83,6 +83,8 @@ async function prepare(
   now: number,
 ): Promise<Keep.Prepared | null> {
   const { sql, entity, env } = access.context;
+  // Deleted since: it tells nobody anything, as receive in org-hooks-actor.ts (githost#362).
+  if (entity.deletion !== undefined) return null;
   const hook = WebhooksSql.select(sql, m.webhookId);
   if (hook === undefined || (!hook.val.active && m.event !== "ping"))
     return null;
