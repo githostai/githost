@@ -95,9 +95,11 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
     // Stopped, out of budget or in trouble, for a viewer who isn't told which.
     unavailable: { v: "default", icon: "stop", word: "Not available" },
   },
-  // A runner: online when it reported in the last few minutes.
+  // A runner, by what somebody can do with it: standing by means an agent started there runs. Full is calm:
+  // the next one waits its turn. The API keeps GitHub's words, online and offline.
   runner: {
-    online: { v: "success", icon: "dot-fill", word: "Online" },
+    online: { v: "success", icon: "dot-fill", word: "Standing by" },
+    full: { v: "default", icon: "dot-fill", word: "Full" },
     offline: { v: "default", icon: "dot-fill", word: "Offline" },
   },
 };

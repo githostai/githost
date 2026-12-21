@@ -59,7 +59,7 @@ interface Props {
   /** The file's highlighting by line (the Files tab, with hl=1): absent, everything is plain. */
   tokensAt?: (side: "LEFT" | "RIGHT", line: number, text: string) => Tokens | null;
   /** The card around the thread already names its first comment's author and time ("rhea commented
-   *  on a line 2 d ago", and "· edited"): that comment doesn't say them again. */
+   *  on a line 2 days ago", and "· edited"): that comment doesn't say them again. */
   rootNamed?: boolean;
   /** The viewer's pending review's id, when they have one. */
   pending?: number | null | undefined;
