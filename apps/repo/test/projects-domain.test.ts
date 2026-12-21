@@ -3279,6 +3279,7 @@ describe("its items follow their issues", () => {
         call<Projects.OfferAnswer>(P, repoSeal, "PUT", "/items/offer", {
           repoId: repo.id,
           repo: repo.name,
+          ownerId: OWNER,
           extras: {
             parentTitle: null,
             draft: false,
@@ -3799,7 +3800,7 @@ describe("its items follow their issues", () => {
     };
     /** The address each item's stored copy has, which a workflow's filter reads with no reader to ask. */
     const stored = () =>
-      runInDurableObject(P as never, (_i: unknown, state: DurableObjectState) =>
+      runInDurableObject(P, (_o, state: DurableObjectState) =>
         state.storage.sql
           .exec<{ facts: string }>("SELECT facts FROM items ORDER BY item_id")
           .toArray()
