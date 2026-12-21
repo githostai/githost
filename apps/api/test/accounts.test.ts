@@ -245,6 +245,57 @@ describe("REST v3 repository and account writes", () => {
     expect((await call(w, "GET", "/api/v3/user/plan")).status).toBe(401);
   });
 
+  it("answers a month of cloud machines, who used the most of it and both limits, and sets the account's own", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.admin.token;
+    const asked = () => w.sent.filter((s) => s.to === "tenant");
+    for (const path of [
+      "/api/v3/user/machine-time",
+      "/api/v3/orgs/acceptance/machine-time",
+    ]) {
+      const before = asked().length;
+      const read = await call(w, "GET", path, { auth });
+      expect(read.status).toBe(200);
+      expect(read.body).toMatchObject({
+        month: "2026-12",
+        limit_usd: 20,
+        site_limit_usd: 50,
+        used_usd: 12.34,
+        running: 2,
+        most_used: [
+          { type: "agent", name: "mona/scout", used_usd: 9 },
+          { type: "codespace", name: "harbor-3-x7", used_usd: 3 },
+          { type: "agent", name: null, used_usd: 0.34 },
+        ],
+        more: false,
+      });
+      for (const limit_usd of [12.5, 0, null])
+        expect(
+          (await call(w, "PUT", path, { auth, body: { limit_usd } })).body,
+        ).toEqual(read.body);
+      for (const body of [{}, { limit_usd: -1 }, { limit_usd: "5" }])
+        expect([
+          body,
+          (await call(w, "PUT", path, { auth, body })).status,
+        ]).toEqual([body, 422]);
+      expect(
+        asked()
+          .slice(before)
+          .map((s) => [s.method, s.path, s.body]),
+      ).toEqual([
+        ["GET", "/usage/machines/most", null],
+        ["PUT", "/usage/machines/own", { limitMicros: 12_500_000 }],
+        ["PUT", "/usage/machines/own", { limitMicros: 0 }],
+        ["PUT", "/usage/machines/own", { limitMicros: null }],
+      ]);
+      expect((await call(w, "GET", path)).status).toBe(401);
+    }
+    const agent = await call(w, "GET", "/api/v3/user/machine-time", {
+      auth: "Bearer " + w.accounts.agent.token,
+    });
+    expect(agent.status).toBe(403);
+  });
+
   it("changes the caller's profile and promotes a site administrator; refuses strangers 401", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
