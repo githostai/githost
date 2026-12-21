@@ -5,7 +5,8 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0004 from "../../migrations/runner/0004-tables.sql";
-import migration0005 from "../../migrations/runner/0005-ends.sql";
+import migration0005 from "../../migrations/runner/0005-revoked-by.sql";
+import migration0006 from "../../migrations/runner/0006-ends.sql";
 import back0001 from "../../migrations/runner-back/0001-by-agents.sql";
 import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
 import * as Runner from "./runner.ts";
@@ -13,7 +14,8 @@ import * as Runner from "./runner.ts";
 /** The runner aspect's migrations, spread into the Domain's list. Append only. */
 const runnerMigrations: readonly Migration[] = [
   { aspect: "runner", version: 4, name: "tables", sql: migration0004 },
-  { aspect: "runner", version: 5, name: "ends", sql: migration0005 },
+  { aspect: "runner", version: 5, name: "revoked-by", sql: migration0005 },
+  { aspect: "runner", version: 6, name: "ends", sql: migration0006 },
   // Where a computer's credential was found leaked: a table, and an aspect, of its own.
   {
     aspect: "runner-key-found",

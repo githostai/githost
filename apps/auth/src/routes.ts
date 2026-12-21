@@ -954,6 +954,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "POST",
+    path: "/runners/adder-gone",
+    accepts: [service(["auth"], "runners-adder-gone")],
+    subrequests: 0,
+    summary:
+      "At an organization: the person auth acts for may no longer add a computer here as of {at} (their account was revoked, from its runner/adder-gone), so those they added by then end on its queue (runner/added-by). 204.",
+    rows: { read: 10, written: 2 },
+  },
+  {
+    aspect: "runner",
+    method: "POST",
     path: "/runner/verify",
     accepts: [raw],
     subrequests: 0,

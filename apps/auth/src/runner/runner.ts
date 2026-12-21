@@ -60,7 +60,7 @@ function removedRetryMs(attempt: number): number {
 
 /**
  * Who removed a runner: its owner (DELETE /runners/:id, the person or an org owner), the computer
- * itself, on its own credential (POST /runner/leave, githostd's `leave`), the end of the token it was
+ * itself, on its own credential (POST /runner/leave, githost-runner's `leave`), the end of the token it was
  * added with (`token`), or whoever added it no longer being able to add one there (`adder`: they left
  * the organization, aren't its owner, or their account ended; githost#549).
  */
@@ -326,6 +326,14 @@ function mayStartOn(
   return runner.createdBy === by || listed(runner.id) || runner.id === beside;
 }
 
+/**
+ * POST /runners/adder-gone, at an organization: the person auth acts for may no longer add a computer
+ * there, as of `at` (ms), so those they added by then end (RunnerOps.endAddedBy).
+ */
+interface RunnerAdderGoneBody {
+  readonly at: number;
+}
+
 /** POST /runners/pick. */
 interface RunnerPickBody {
   /** The agent whose session starts. */
@@ -497,6 +505,7 @@ export type {
   RunnerVerified as Verified,
   RunnerContainer as Container,
   RunnerPickBody as PickBody,
+  RunnerAdderGoneBody as AdderGoneBody,
   LastRan,
   RunnerPick as Pick,
   RunnerAllowed as Allowed,

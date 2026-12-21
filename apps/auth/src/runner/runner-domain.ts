@@ -114,6 +114,38 @@ async function postEnded(
   return new Response(null, { status: 204 });
 }
 
+/**
+ * POST /runners/adder-gone `{at}`, at an organization: the person auth acts for (`S(auth,
+ * runners-adder-gone)`) may no longer add a computer here, as of `at`, so those they added end, on this
+ * object's queue (RunnerOps.adderGone). 204.
+ */
+async function postAdderGone(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const { caller } = access;
+  const memberId =
+    caller.kind === "claims" &&
+    caller.opened.iss === "auth" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.purpose === "runners-adder-gone" &&
+    caller.opened.claims.acting.kind === "for"
+      ? caller.opened.claims.acting.id
+      : undefined;
+  if (memberId === undefined)
+    throw new HttpError({ status: 403, message: "Forbidden" });
+  const body = await AccountOps.readJson(request);
+  const at = AccountOps.isRecord(body) ? body["at"] : undefined;
+  if (typeof at !== "number" || !Number.isSafeInteger(at))
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "{at}: a time in ms",
+    });
+  RunnerOps.adderGone(access.context, memberId, { at });
+  return new Response(null, { status: 204 });
+}
+
 /** POST /runner/verify: the bearer, a runner's credential, to its seal. */
 async function postVerify(access: Account.ContextAccess): Promise<Response> {
   if (access.caller.kind !== "raw")
@@ -173,6 +205,7 @@ async function postPick(
 
 export {
   postEnded,
+  postAdderGone,
   changeAllowed,
   getAllowed,
   deleteRunner,

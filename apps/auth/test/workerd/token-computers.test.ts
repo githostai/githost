@@ -17,6 +17,7 @@ import {
 import {
   atObject,
   construct,
+  jobSeal,
   joinComputer,
   makeWorld,
   principalSeal,
@@ -275,6 +276,77 @@ describe("a computer added with a person's token", () => {
     // Its runner/ends, queued for then, runs.
     await settle("org");
     expect((await runner("org", id))?.revokedBy).toBe("token");
+  });
+
+  it("reaches no more than its token: it adds no computer, names nobody else, and reads and changes nothing of the account's", async () => {
+    await world();
+    const { id, token } = await joinComputer(
+      "person",
+      "person",
+      "laptop",
+      "full",
+    );
+    const { join } = await saidYes("person");
+    const verified = await atObject("person", token, "POST", "/runner/verify");
+    expect(verified.status).toBe(200);
+    // Its credential, and the seal it's given for one: neither is the person, at their account or the organization's.
+    for (const as of [token, String(field(verified.body, "seal"))])
+      for (const [method, path, body] of [
+        ["POST", "/joins", null],
+        ["GET", "/joins/" + join, null],
+        ["POST", "/joins/" + join + "/add", { words: "a b c" }],
+        ["GET", "/runners", null],
+        ["DELETE", "/runners/" + id, null],
+        ["PUT", "/runners/" + id + "/allowed/" + ACCOUNTS.stranger, null],
+        ["POST", "/tokens", { name: "more", full: true }],
+        ["GET", "/tokens", null],
+        ["POST", "/agents", { name: "more" }],
+      ] as const)
+        for (const account of ["person", "org"] as const) {
+          const refused = await atObject(account, as, method, path, body);
+          expect([401, 403], account + " " + method + " " + path).toContain(
+            refused.status,
+          );
+        }
+    expect(await live("org")).toEqual([]);
+  });
+
+  it("isn't a CI job's to add: its token is refused at every join route", async () => {
+    await world();
+    const { join } = await saidYes("person");
+    const job = await jobSeal();
+    for (const [method, path, body] of [
+      ["POST", "/joins", null],
+      ["GET", "/joins/" + join, null],
+      ["POST", "/joins/" + join + "/add", { words: "a b c" }],
+      ["POST", "/joins/" + join + "/refuse", null],
+    ] as const) {
+      const refused = await atObject("person", job, method, path, body);
+      expect([401, 403], method + " " + path).toContain(refused.status);
+    }
+  });
+
+  it("is only its adder's to start agents on: a token names nobody else, as it does or later", async () => {
+    await world();
+    const page = await principalSeal("person", "full");
+    const { id } = await joinComputer("person", "person", "laptop", "full");
+    const later = await atObject(
+      "person",
+      page,
+      "PUT",
+      "/runners/" + id + "/allowed/" + String(ACCOUNTS.stranger),
+    );
+    expect(later.status).toBe(403);
+    const made = await atObject("person", page, "POST", "/joins");
+    const naming = await atObject(
+      "person",
+      page,
+      "POST",
+      "/joins/" + String(field(made.body, "id")) + "/add",
+      { words: "a b c", others: [ACCOUNTS.stranger] },
+    );
+    expect(naming.status, JSON.stringify(naming.body)).toBe(403);
+    expect(field(naming.body, "type")).toBe("sign-in-required");
   });
 
   it("ends earlier when its token is made to", async () => {

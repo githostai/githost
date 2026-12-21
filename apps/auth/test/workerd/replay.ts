@@ -237,6 +237,20 @@ async function runnerSeal(
   });
 }
 
+/** A CI job's claims, as repo mints them for its GITHUB_TOKEN, signed now. */
+async function jobSeal(): Promise<string> {
+  const key = await importSigningKey(inject("rings").repo, {
+    iss: "repo",
+    ring: "service",
+  });
+  return await signClaims(key, {
+    sub: { kind: "job", repoId: 7, run: 1, job: 1, attempt: 1, perms: {} },
+    aud: ["auth"],
+    exp: Date.now() + 60_000,
+    rid: "test",
+  });
+}
+
 /**
  * Put a stored token into an account's own rows, as its routes would make it, and give its text.
  * `tokenId` names it (a fixture's path may).
@@ -810,6 +824,7 @@ async function joinComputer(
 }
 
 export {
+  jobSeal,
   storeToken,
   atObject,
   joinComputer,

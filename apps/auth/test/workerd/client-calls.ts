@@ -643,6 +643,14 @@ const CALLS = {
     const ref = refOf(f);
     return RunnerClient.ended(access, ref, f.body);
   },
+  "POST /runners/adder-gone": (
+    f: Fixture<Runner.AdderGoneBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return RunnerClient.adderGone(access, ref, f.body);
+  },
   "POST /runner/verify": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);

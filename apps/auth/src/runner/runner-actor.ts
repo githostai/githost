@@ -8,6 +8,8 @@
 //   then (githost#549). Queued with the computer, and again whenever its end comes earlier.
 // - runner/added-by: whoever added computers here may no longer add one (they left the organization,
 //   aren't its owner, or their account ended); what they added ends, a page a step.
+// - runner/adder-gone: at a person, their account was revoked, so each organization they own is told
+//   (POST /runners/adder-gone, which queues its runner/added-by), a page at a time.
 import type * as Queue from "@githost/lib/queue";
 import type * as Account from "../account/account.ts";
 import * as RunnerOps from "./runner-ops.ts";
@@ -32,10 +34,22 @@ interface RunnerAddedByMessage {
   readonly at: number;
 }
 
+/**
+ * Tell the organizations this person owns, with ids past `after`, that they were revoked at `at`;
+ * `again`: the walk's second time round, which queues no third.
+ */
+interface RunnerAdderGoneMessage {
+  readonly type: "runner/adder-gone";
+  readonly at: number;
+  readonly after: number;
+  readonly again: boolean;
+}
+
 type RunnerMessage =
   | RunnerRemovedMessage
   | RunnerEndsMessage
-  | RunnerAddedByMessage;
+  | RunnerAddedByMessage
+  | RunnerAdderGoneMessage;
 
 const runnerPolicies: Queue.Policies<RunnerMessage> = {
   "runner/removed": {
@@ -61,6 +75,13 @@ const runnerPolicies: Queue.Policies<RunnerMessage> = {
     // the next page queued: 31 R, 29 W for two (token-computers.test.ts), so 310 and 290 for a page, and a fifth more.
     rows: { read: 380, written: 350 },
   },
+  "runner/adder-gone": {
+    kind: "must-not-be-lost",
+    why: "Queued in the transaction that revokes a person: the organizations they own hear it a page at a time, so the computers they added there end. Lost, those computers go on taking work on a machine that's theirs after they've lost their standing. A failed step queues its successor from the last organization told. The walk goes round once more an hour later, for an organization the directory's copy of owners hadn't caught up with; telling one twice is harmless, since its runner/added-by finds nothing left.",
+    cost: RunnerOps.ADDER_GONE_COST,
+    // The account read; the next page queued.
+    rows: { read: 4, written: 3 },
+  },
 };
 
 async function receiveRunnerMessage(
@@ -77,11 +98,15 @@ async function receiveRunnerMessage(
     case "runner/added-by":
       RunnerOps.endAddedByStep(access.context, message, Date.now());
       return;
+    case "runner/adder-gone":
+      await RunnerOps.adderGoneStep(access.context, message);
+      return;
   }
 }
 
 export type {
   RunnerMessage as Message,
+  RunnerAdderGoneMessage as AdderGoneMessage,
   RunnerRemovedMessage as RemovedMessage,
   RunnerEndsMessage as EndsMessage,
   RunnerAddedByMessage as AddedByMessage,

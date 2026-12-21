@@ -566,6 +566,8 @@ class AccountDomain extends DurableObject<Env> {
         return await PlaceDomain.put(access, params["agentId"] ?? "", request);
       case "POST /runners/ended":
         return await RunnerDomain.postEnded(access, request);
+      case "POST /runners/adder-gone":
+        return await RunnerDomain.postAdderGone(access, request);
       case "POST /runner/verify":
         return await RunnerDomain.postVerify(access);
       case "POST /runner/leave":

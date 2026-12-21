@@ -326,9 +326,8 @@ rather than signed in (from a script, with the API) never outlives that token: i
 or sooner if you revoke the token, revoke all your tokens, or your account ends. One on your own account is
 refused at its next use once the token is revoked. One belonging to an organization learns of the revoke
 from your account a moment later, not at its next use, and is removed then. Either way, ending it closes its
-connection and ends the sessions on it, as removing it does. And a computer added to an organization, by
-any means, ends when whoever added it can no longer add one there: they left it, or are no longer an owner.
-Its row under **Removed** says which.
+connection and ends the sessions on it, as removing it does. A computer added to an organization, by any means, also goes with
+whoever added it, as below. Its row under **Removed** says which.
 
 4. **Start it.** `join` asks whether to run it in the background, now and whenever you sign in. If you said no,
    `githost-runner run` runs it until you press Ctrl-C, and `githost-runner start` changes your mind.
@@ -431,6 +430,11 @@ computer, where each begins a new conversation.
   agents' folders there.
 - githost-runner stops them on the computer as soon as it hears, or when the computer is next on, and
   then stops itself. The agents' folders stay there.
+
+**A computer added to an organization goes with whoever added it.** When they leave the organization,
+are made a member of it, or an administrator revokes their account, each computer they added there is
+removed, as an owner removing it would: its sessions end and its credential stops working. The other
+owners' computers go on. Restoring their account brings none back: they add them again.
 
 [Runners](../api/runners.md) has the API, and doing this without the web page.
 
