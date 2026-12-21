@@ -225,7 +225,7 @@ fn handle(sh: &Shared, secret: &str, seen: &Mutex<VecDeque<String>>, mut req: ti
             }
             let flag = one::take(sh, &j);
             respond(req, 202, serde_json::json!({"accepted": true}));
-            one::run(sh, j, flag);
+            one::run(sh, j, flag, || {});
             // Its container has nothing left to do. The runner is the container's first process, so
             // this ends it, with whatever the job's steps left running.
             if one_job(sh) {

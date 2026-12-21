@@ -536,7 +536,7 @@ fn run_one(sh: &Shared, j: JobReq) {
     let own = matches!(sh.cfg.sandbox.kind, Kind::Own);
     let alone = own.then(|| ALONE.lock().unwrap());
     let flag = one::take(sh, &j);
-    one::run(sh, j, flag);
+    one::run(sh, j, flag, || {});
     if own {
         std::fs::remove_dir_all(sh.cfg.data.join("work")).unwrap();
     }
