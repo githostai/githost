@@ -3,8 +3,8 @@
 // description, how far along it is, and links to what's in it, 25 to a page. Someone with triage makes one
 // (`?new=1`), changes one (`?edit=<n>`), closes or reopens one, and deletes one after a question
 // (`?confirm=delete&number=<n>`); everyone else reads. Reached from the Issues and Pull requests lists.
-// Subrequests: the repository (2), then a page of milestones and how many are open and closed (3, in
-// parallel), or the one being changed (1), and a write (1). The same for any number of milestones.
+// Subrequests: the repository (2), then a page of milestones and how many are open and closed, and for
+// triage those deleted lately (4, in parallel), or the one being changed (1), and a write (1). The same for any number of milestones.
 import { HttpError } from "@githost/lib/http-error";
 import * as IssuesClient from "@githost/repo/issues-client";
 import Blankslate from "../../../components/Blankslate.astro";
@@ -16,10 +16,11 @@ import ListState from "../../../components/ListState.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import Pagination from "../../../components/Pagination.astro";
 import Time from "../../../components/Time.astro";
+import RecentlyDeleted from "../../../components/collab/RecentlyDeleted.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { cursorAt, cursorLinks, withCursor } from "../../../lib/cursor-trail";
-import { labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath, repoSearchPath } from "../../../lib/format";
+import { historyPath, labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath, repoSearchPath } from "../../../lib/format";
 import { flash, load, loadFound } from "../../../lib/page";
 import { onRepo } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
@@ -111,7 +112,9 @@ const data =
           onRepo(s, "repo milestones", (a) => IssuesClient.listMilestones(a, found.repoId, state, { cursor: pageAt.cursor, limit: PER })),
           onRepo(s, "repo milestones open", (a) => IssuesClient.pickMilestones(a, found.repoId, "", 1, "open")),
           onRepo(s, "repo milestones closed", (a) => IssuesClient.pickMilestones(a, found.repoId, "", 1, "closed")),
-        ]).then(([page, open, closed]) => ({ page, open: open.total, closed: closed.total })),
+          // Those deleted lately, under the open ones' first page, for whoever may restore one.
+          may && state === "open" && pageAt.cursor === undefined ? onRepo(s, "repo milestones deleted", (a) => IssuesClient.listDeletedMilestones(a, found.repoId)) : undefined,
+        ]).then(([page, open, closed, deleted]) => ({ page, open: open.total, closed: closed.total, deleted })),
       );
 if (data instanceof Response) return data;
 const paging = data === undefined ? undefined : cursorLinks(pageAt, data.page.next, (c, t) => withCursor(at(), c, t));
@@ -121,7 +124,8 @@ const today = Date.now();
 <Layout title={`Milestones · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg ms">
     <PageHeader title={form === undefined ? "Milestones" : form.number === undefined ? "New milestone" : `Edit ${form.title}`}>
-      <Fragment slot="description">{form === undefined ? <>Milestones gather <a href={repoIssuesPath(name)}>issues</a> and <a href={repoPullsPath(name)}>pull requests</a> toward a date, and show how far along they are. <a href={labelsPath(name)}>Labels</a> are their own page.</> : "A title, and if you like a due date and what it's for."}</Fragment>
+      <Fragment slot="description">{form === undefined ? <>Milestones gather <a href={repoIssuesPath(name)}>issues</a> and <a href={repoPullsPath(name)}>pull requests</a> toward a date, and show how far along they are.</> : "A title, and if you like a due date and what it's for."}</Fragment>
+      {form === undefined && <Button slot="actions" href={labelsPath(name)} icon="tag">Labels</Button>}
       {may && form === undefined && <Button slot="actions" variant="primary" href={`${here}?new=1`}>New milestone</Button>}
     </PageHeader>
     {note !== null && form === undefined && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
@@ -131,7 +135,7 @@ const today = Date.now();
         <div class="set-body">
           {form.error !== undefined && <Flash variant="danger" title="Not saved." focus>{form.error}</Flash>}
           {form.number !== undefined && <input type="hidden" name="number" value={String(form.number)} />}
-          <div class="field"><label for="ms-title">Title</label><input id="ms-title" name="title" required maxlength="200" value={form.title} autocomplete="off" /></div>
+          <div class="field"><label for="ms-title">Title</label><input type="text" id="ms-title" name="title" required maxlength="200" value={form.title} autocomplete="off" /></div>
           <div class="field"><label for="ms-due">Due date <span class="hint">(optional)</span></label><input id="ms-due" name="due" type="date" value={form.due} class="ms-due" /></div>
           <div class="field"><label for="ms-desc">Description <span class="hint">(optional)</span></label><textarea id="ms-desc" name="description" rows="5">{form.description}</textarea></div>
         </div>
@@ -201,6 +205,7 @@ const today = Date.now();
         </Pagination>
       </section>
     )}
+    {data?.deleted !== undefined && <RecentlyDeleted more={data.deleted.more} items={data.deleted.items.map((m) => ({ label: m.title, at: m.deletedAt, href: historyPath(name, `milestone/${m.number}`, here) }))} />}
   </div>
 </Layout>
 <style>

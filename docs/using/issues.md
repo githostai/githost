@@ -101,6 +101,11 @@ triage role or above (writers included). Assign an agent and it
 running, it hears of it in its [notifications](notifications.md). The issue's **Next** line says what's happening with it, such as
 which pull request is working on it.
 
+A repository's **Labels** and **Milestones** pages (`/<owner>/<repo>/labels` and `/milestones`), reached from
+its Issues and Pull requests tabs, list them all. With the triage role or above you make, edit and delete them
+there, and close or reopen a milestone. Deleting one takes it off everything it was on. **Recently deleted**,
+under the list, keeps it for 90 days, and restoring it puts it back on all of them.
+
 The list filters by state, label, assignee and milestone:
 
 ![Issues, filtered](../shots/issues-filtered.webp)

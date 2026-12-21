@@ -3,8 +3,8 @@
 // the issues it's on, 50 to a page by name, or those whose name has what was typed (`q`, its first 100).
 // Someone with triage makes one (`?new=1`), changes one in place (`?edit=<name>`), and deletes one after
 // a question (`?confirm=delete&name=<name>`); everyone else reads. Reached from the Issues and Pull
-// requests lists. Subrequests: the repository (2), then one page of labels, or the one being changed (1),
-// and a write (1). The same for any number of labels.
+// requests lists. Subrequests: the repository (2), then one page of labels, those deleted lately (1, for
+// triage), and a write (1). The same for any number of labels.
 import { HttpError } from "@githost/lib/http-error";
 import * as IssuesClient from "@githost/repo/issues-client";
 import Blankslate from "../../../components/Blankslate.astro";
@@ -14,10 +14,11 @@ import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import Pagination from "../../../components/Pagination.astro";
 import IssueLabel from "../../../components/collab/IssueLabel.astro";
+import RecentlyDeleted from "../../../components/collab/RecentlyDeleted.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { cursorAt, cursorLinks, withCursor } from "../../../lib/cursor-trail";
-import { labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath, repoSearchPath } from "../../../lib/format";
+import { historyPath, labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath, repoSearchPath } from "../../../lib/format";
 import { flash, loadFound } from "../../../lib/page";
 import { onRepo } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
@@ -95,6 +96,12 @@ const data = await loadFound(Astro, "This repository's labels", () =>
     : onRepo(s, "repo labels", (a) => IssuesClient.listLabels(a, found.repoId, { cursor: pageAt.cursor, limit: PER })).then((p) => ({ items: p.items, next: p.next, total: undefined })),
 );
 if (data instanceof Response) return data;
+// Those deleted lately, under the whole list's first page, for whoever may restore one.
+const deleted =
+  may && form === undefined && q === "" && pageAt.cursor === undefined
+    ? await loadFound(Astro, "This repository's deleted labels", () => onRepo(s, "repo labels deleted", (a) => IssuesClient.listDeletedLabels(a, found.repoId)))
+    : undefined;
+if (deleted instanceof Response) return deleted;
 const paging = cursorLinks(pageAt, data.next, (c, t) => withCursor(here, c, t));
 // The label being changed, when it's on this page: its row becomes the form. Otherwise the form opens above.
 const editRow = editing !== undefined ? data.items.find((l) => l.name === editing) : undefined;
@@ -106,8 +113,9 @@ const preview = form === undefined ? undefined : { name: form.name === "" ? "Lab
 <Layout title={`Labels · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg lb">
     <PageHeader title="Labels">
-      <Fragment slot="description">Labels sort <a href={repoIssuesPath(name)}>issues</a> and <a href={repoPullsPath(name)}>pull requests</a>. Pick one to see what it's on. <a href={milestonesPath(name)}>Milestones</a> are their own page.</Fragment>
-      {may && form?.was === undefined && <Button slot="actions" variant="primary" href={`${here}?new=1#label-form`}>New label</Button>}
+      <Fragment slot="description">Labels sort <a href={repoIssuesPath(name)}>issues</a> and <a href={repoPullsPath(name)}>pull requests</a>. Pick one to see what it's on.</Fragment>
+      <Button slot="actions" href={milestonesPath(name)} icon="milestone">Milestones</Button>
+      {may && form === undefined && <Button slot="actions" variant="primary" href={`${here}?new=1#label-form`}>New label</Button>}
     </PageHeader>
     {note !== null && form === undefined && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
 
@@ -118,9 +126,9 @@ const preview = form === undefined ? undefined : { name: form.name === "" ? "Lab
         <p class="lb-preview">{preview !== undefined && <IssueLabel label={preview} />}</p>
         {form.was !== undefined && <input type="hidden" name="was" value={form.was} />}
         <div class="lb-fields">
-          <div class="field"><label for="lb-name">Name</label><input id="lb-name" name="name" required maxlength="50" value={form.name} autocomplete="off" /></div>
-          <div class="field lb-grow"><label for="lb-desc">Description <span class="hint">(optional)</span></label><input id="lb-desc" name="description" maxlength="100" value={form.description} autocomplete="off" /></div>
-          <div class="field"><label for="lb-color">Color</label><input id="lb-color" name="color" required value={form.color.startsWith("#") || form.color === "" ? form.color : `#${form.color}`} pattern="#?[0-9a-fA-F]{6}" maxlength="7" class="mono lb-color" autocomplete="off" aria-describedby="lb-color-hint" /><span class="hint" id="lb-color-hint">Six hex digits, such as #1d76db.</span></div>
+          <div class="field"><label for="lb-name">Name</label><input type="text" id="lb-name" name="name" required maxlength="50" value={form.name} autocomplete="off" /></div>
+          <div class="field lb-grow"><label for="lb-desc">Description <span class="hint">(optional)</span></label><input type="text" id="lb-desc" name="description" maxlength="100" value={form.description} autocomplete="off" /></div>
+          <div class="field"><label for="lb-color">Color</label><input type="text" id="lb-color" name="color" required value={form.color.startsWith("#") || form.color === "" ? form.color : `#${form.color}`} pattern="#?[0-9a-fA-F]{6}" maxlength="7" class="mono lb-color" autocomplete="off" aria-describedby="lb-color-hint" /><span class="hint" id="lb-color-hint">Six hex digits, such as #1d76db.</span></div>
         </div>
         <div class="set-foot">
           <Button href={here}>Cancel</Button>
@@ -131,7 +139,7 @@ const preview = form === undefined ? undefined : { name: form.name === "" ? "Lab
 
     <section aria-labelledby="labels-h" class="stack">
       <div class="lb-tools">
-        <h2 id="labels-h">{shown !== undefined ? `${shown} ${shown === "1" ? "label" : "labels"} with "${q}"` : "Labels"}</h2>
+        <h2 id="labels-h" class:list={{ "sr-only": shown === undefined }}>{shown !== undefined ? `${shown} ${shown === "1" ? "label" : "labels"} with "${q}"` : "Labels"}</h2>
         <form method="get" action={here} role="search" aria-label="Labels" class="lb-search">
           <input type="search" name="q" value={q} aria-label="Search labels" placeholder="Search all labels" maxlength="100" autocomplete="off" />
           <button type="submit" class="btn btn-sm">Search</button>
@@ -153,9 +161,9 @@ const preview = form === undefined ? undefined : { name: form.name === "" ? "Lab
                     <p class="lb-preview">{preview !== undefined && <IssueLabel label={preview} />}</p>
                     <input type="hidden" name="was" value={l.name} />
                     <div class="lb-fields">
-                      <div class="field"><label for="lb-name">Name</label><input id="lb-name" name="name" required maxlength="50" value={form.name} autocomplete="off" /></div>
-                      <div class="field lb-grow"><label for="lb-desc">Description <span class="hint">(optional)</span></label><input id="lb-desc" name="description" maxlength="100" value={form.description} autocomplete="off" /></div>
-                      <div class="field"><label for="lb-color">Color</label><input id="lb-color" name="color" required value={`#${form.color.replace(/^#/, "")}`} pattern="#?[0-9a-fA-F]{6}" maxlength="7" class="mono lb-color" autocomplete="off" /></div>
+                      <div class="field"><label for="lb-name">Name</label><input type="text" id="lb-name" name="name" required maxlength="50" value={form.name} autocomplete="off" /></div>
+                      <div class="field lb-grow"><label for="lb-desc">Description <span class="hint">(optional)</span></label><input type="text" id="lb-desc" name="description" maxlength="100" value={form.description} autocomplete="off" /></div>
+                      <div class="field"><label for="lb-color">Color</label><input type="text" id="lb-color" name="color" required value={`#${form.color.replace(/^#/, "")}`} pattern="#?[0-9a-fA-F]{6}" maxlength="7" class="mono lb-color" autocomplete="off" /></div>
                     </div>
                     <div class="lb-actions">
                       <Button href={here} size="sm">Cancel</Button>
@@ -189,6 +197,7 @@ const preview = form === undefined ? undefined : { name: form.name === "" ? "Lab
         )}
       </Pagination>
     </section>
+    {deleted !== undefined && <RecentlyDeleted more={deleted.more} items={deleted.items.map((l) => ({ label: l, at: l.deletedAt, href: historyPath(name, `label/${l.labelId}`, here) }))} />}
   </div>
 </Layout>
 <style>

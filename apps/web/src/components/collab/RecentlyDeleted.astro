@@ -1,0 +1,43 @@
+---
+/**
+ * The labels or milestones deleted lately, under the list they were on: each with when, and Restore, a link to
+ * its history, where the one who brings it back sees it as it was first. For triage, which restoring needs;
+ * nothing at all when there are none.
+ *
+ * @example <RecentlyDeleted items={[{ label: { name: "bug", color: "d73a4a" }, at, href: historyPath(name, "label/4", here) }]} more={false} />
+ */
+import Button from "../Button.astro";
+import Time from "../Time.astro";
+import IssueLabel from "./IssueLabel.astro";
+interface Props {
+  /** A label is drawn as one; a milestone is its title. */
+  items: readonly { label: { name: string; color?: string | null } | string; at: number; href: string }[];
+  /** There are more than these, which are the newest. */
+  more: boolean;
+}
+const { items, more } = Astro.props;
+const nameOf = (l: Props["items"][number]["label"]): string => (typeof l === "string" ? l : l.name);
+---
+{items.length > 0 && (
+  <section class="set-sec" aria-labelledby="deleted-h">
+    <h2 id="deleted-h">Recently deleted</h2>
+    <ul class="set-sheet set-rows">
+      {items.map((i) => (
+        <li class="set-row">
+          <div class="set-row-main rd-main">
+            {typeof i.label === "string" ? <span class="rd-title">{i.label}</span> : <IssueLabel label={i.label} />}
+            <span class="rd-when">Deleted <Time at={i.at} /></span>
+          </div>
+          <Button size="sm" href={i.href} class="set-row-side" aria-label={`Restore ${nameOf(i.label)}`}>Restore…</Button>
+        </li>
+      ))}
+    </ul>
+    <p class="rd-note">{more && `The newest ${items.length}. `}Each can be restored for 90 days, on everything it was on.</p>
+  </section>
+)}
+<style>
+  .rd-main { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-line) var(--gap-rows); }
+  .rd-title { overflow-wrap: anywhere; }
+  .rd-when, .rd-note { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
+  .rd-note { padding-inline: var(--head-inset); }
+</style>

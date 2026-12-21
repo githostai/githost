@@ -809,7 +809,7 @@ void describe("server rendering", () => {
     // Labels: each with its color and a link to what it's on; triage edits and deletes, asking first. A fixed number of reads.
     const labels = await get(L);
     assert.equal(labels.status, 200);
-    assert.ok(Number(labels.headers.get("x-githost-web-subrequests")) <= 7);
+    assert.ok(Number(labels.headers.get("x-githost-web-subrequests")) <= 8);
     const lp = await labels.text();
     assert.match(
       lp,
@@ -856,6 +856,11 @@ void describe("server rendering", () => {
       ) ?? "",
       /done=bug\+is\+deleted/,
     );
+    // One deleted lately is under the list, its Restore its history's page.
+    assert.match(
+      lp,
+      /Recently deleted[\s\S]*?wontfix[\s\S]*?history\?thing=label%2F9/,
+    );
     // Milestones: open and closed with their counts, how far along each is, and the acts for triage.
     const ms = await get(M);
     assert.equal(ms.status, 200);
@@ -867,6 +872,10 @@ void describe("server rendering", () => {
     assert.match(
       mp,
       /atlas\/search\?q=milestone%3Av1\.0&(?:amp;|#38;)?type=pulls"/,
+    );
+    assert.match(
+      mp,
+      /Recently deleted[\s\S]*?v0\.5[\s\S]*?history\?thing=milestone%2F9/,
     );
     assert.doesNotMatch(mp, /v0\.9/);
     assert.match(

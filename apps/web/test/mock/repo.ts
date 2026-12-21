@@ -3487,6 +3487,24 @@ export class RepoDomain {
       );
       return listed(shown, (i) => i.state, url.searchParams.get("state"));
     }
+    // Those deleted lately, for triage.
+    if (url.pathname === "/issues/deleted/labels")
+      return json({
+        items: [{ ...label(9, "wontfix", "5319e7"), deletedAt: now - 30 * H }],
+        more: false,
+      });
+    if (url.pathname === "/issues/deleted/milestones")
+      return json({
+        items: [
+          {
+            ...milestones[0],
+            number: 9,
+            title: "v0.5",
+            deletedAt: now - 30 * H,
+          },
+        ],
+        more: false,
+      });
     // A label saved (made, or changed by its old name) or deleted; a milestone read, made, changed or deleted.
     const labelAt = /^\/labels\/([^/]+)$/.exec(url.pathname);
     if (labelAt !== null && request.method === "PUT") {
