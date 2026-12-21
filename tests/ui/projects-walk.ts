@@ -3232,6 +3232,134 @@ try {
       (await page.locator("#pjn-repo-note").innerText()).includes("owner/name"),
       await page.locator("#pjn-repo-note").innerText(),
     );
+    // Create more: the form comes back for the next, its title and text empty, and what the sidebar
+    // chose (people, labels, type, milestone, Projects) and the column it was started from kept.
+    await api("POST", "/repos/rhea/harbor/labels", {
+      name: "fuel",
+      color: "d4a72c",
+    });
+    const ms = await api<{ number: number; title: string }>(
+      "POST",
+      "/repos/rhea/harbor/milestones",
+      { title: "Spring sailings" },
+    );
+    await page.goto(form.toString());
+    await page.waitForLoadState("load");
+    await page.locator("#title").fill("Fence the fuel pumps");
+    const tick = (sel: string) =>
+      page.locator(sel).first().check({ force: true });
+    await tick("input[name=assignee][value=rhea]");
+    await tick("input[name=label][value=fuel]");
+    const types = await page
+      .locator("input[name=type]:not([value=''])")
+      .count();
+    const typeName =
+      types > 0
+        ? await page
+            .locator("input[name=type]:not([value=''])")
+            .first()
+            .getAttribute("value")
+        : null;
+    if (typeName !== null) await tick(`input[name=type][value="${typeName}"]`);
+    const milestone = page
+      .locator("input[name=milestone], select[name=milestone]")
+      .first();
+    if ((await milestone.evaluate((e) => e.tagName)) === "SELECT")
+      await milestone.selectOption({ label: ms.title });
+    else
+      await page
+        .locator(`input[name=milestone][value^="${String(ms.number)}"]`)
+        .first()
+        .check({ force: true });
+    await tick("input[name=more]");
+    await page.getByRole("button", { name: "Open issue" }).click();
+    await page.waitForURL(/\/rhea\/harbor\/issues\/new\?/);
+    await page.waitForLoadState("load");
+    const kept = {
+      flash: await flash(page),
+      title: await page.locator("#title").inputValue(),
+      body: await page.locator("#body").inputValue(),
+      more: await page.locator("input[name=more]").isChecked(),
+      assignee: await page
+        .locator("input[name=assignee][value=rhea]")
+        .first()
+        .isChecked(),
+      label: await page
+        .locator("input[name=label][value=fuel]")
+        .first()
+        .isChecked(),
+      type:
+        typeName === null
+          ? null
+          : await page
+              .locator(`input[name=type][value="${typeName}"]`)
+              .first()
+              .isChecked(),
+      milestone: (await page.locator("#new-milestone").innerText()).includes(
+        ms.title,
+      ),
+      line: (await page.locator(".from-project").innerText()).trim(),
+      ticked: (await onForm()).ticked,
+    };
+    check(
+      "Create more brings the form back empty, saying which it opened, with Create more still ticked",
+      kept.flash.some((f) => f.includes("Opened issue #")) &&
+        kept.title === "" &&
+        kept.body === "" &&
+        kept.more,
+      kept,
+    );
+    check(
+      "and the assignee, label, type, milestone, the Project and its column stay chosen",
+      kept.assignee &&
+        kept.label &&
+        kept.type !== false &&
+        kept.milestone &&
+        same(kept.ticked, ["Harbor intake"]) &&
+        kept.line.includes("in Todo"),
+      kept,
+    );
+    const moreForm = new URL(page.url());
+    await four("newissue-more", moreForm.pathname + moreForm.search);
+    await page.locator("#title").fill("Light the fuel dock");
+    await page.locator("input[name=more]").uncheck({ force: true });
+    await page.getByRole("button", { name: "Open issue" }).click();
+    await page.waitForURL((u) => u.pathname === b);
+    await page.waitForLoadState("load");
+    const batch = (
+      await api<
+        {
+          title: string;
+          labels: { name: string }[];
+          assignees: { login: string }[];
+          milestone: { title: string } | null;
+          type: { name: string } | null;
+        }[]
+      >("GET", "/repos/rhea/harbor/issues?state=open&per_page=50")
+    ).filter(
+      (i) =>
+        i.title === "Fence the fuel pumps" || i.title === "Light the fuel dock",
+    );
+    const todo = (t: string) =>
+      page
+        .locator(".pj-slot")
+        .filter({ has: page.locator(".pj-col-name", { hasText: "Todo" }) })
+        .locator(".pj-card", { hasText: t })
+        .count();
+    check(
+      "both issues of the batch share them, and both are in the Project, in Todo",
+      batch.length === 2 &&
+        batch.every(
+          (i) =>
+            i.labels.some((l) => l.name === "fuel") &&
+            i.assignees.some((a) => a.login === "rhea") &&
+            i.milestone?.title === ms.title &&
+            (typeName === null || i.type?.name === typeName),
+        ) &&
+        (await todo("Fence the fuel pumps")) === 1 &&
+        (await todo("Light the fuel dock")) === 1,
+      batch,
+    );
   });
 
   await section("listpick", async () => {
