@@ -26,6 +26,7 @@ import {
 import type * as Releases from "@githost/repo/releases";
 import { BOUNDS as BODIES } from "./bodies.ts";
 import { type BodyMedia, type Rendered, withBodies } from "./rendered.ts";
+import { notesFor, NOTES_CALLS } from "./release-notes.ts";
 import { count, flag, invalid, oneOf, text, type Body } from "./body.ts";
 import type { Deps } from "./deps.ts";
 import { namesOf, notFound, credentialed, type Names } from "./names.ts";
@@ -41,7 +42,7 @@ import {
 export const BOUNDS = {
   listReleases: 3 + BODIES.bodiesHtml,
   getRelease: 3 + BODIES.bodiesHtml,
-  createRelease: 3,
+  createRelease: 3 + NOTES_CALLS,
   updateRelease: 3,
   deleteRelease: 2,
   listAssets: 3,
@@ -208,7 +209,9 @@ export async function getRelease(
 /**
  * `POST /repos/:owner/:repo/releases {tag_name, target_commitish?, name?, body?, draft?,
  * prerelease?, make_latest?}`: 201. The tag is made at the target when it doesn't exist (the Repo's ref write).
- * GitHub's generate_release_notes and discussion_category_name are refused. Calls: 3.
+ * `generate_release_notes` writes its notes from what's merged since the release before (release-notes.ts),
+ * after `body` when there's one, and names it for its tag when it has no name. GitHub's
+ * discussion_category_name is refused. Calls: 3, and the notes' when asked.
  */
 export async function createRelease(
   deps: Deps,
@@ -219,16 +222,26 @@ export async function createRelease(
   credentialed(deps);
   const tag = text(b, "tag_name");
   if (tag === undefined || tag === "") throw invalid("tag_name is required");
-  if (b["generate_release_notes"] === true)
-    throw invalid("generate_release_notes isn't supported");
   if (b["discussion_category_name"] !== undefined)
     throw invalid("discussions aren't supported");
   const d = await repoNamed(deps, owner, name);
+  const target = text(b, "target_commitish");
+  const title = nullableText(b, "name");
+  const said = nullableText(b, "body");
+  const notes =
+    flag(b, "generate_release_notes") === true
+      ? await notesFor(deps, d, { tag, target })
+      : undefined;
   const made = await createReleaseAt(deps.collab, d.id, {
     tag,
-    target: text(b, "target_commitish"),
-    name: nullableText(b, "name"),
-    body: nullableText(b, "body"),
+    target,
+    name: title ?? notes?.name ?? title,
+    body:
+      notes === undefined
+        ? said
+        : (said ?? "") === ""
+          ? notes.body
+          : (said ?? "") + "\n\n" + notes.body,
     draft: flag(b, "draft"),
     prerelease: flag(b, "prerelease"),
     makeLatest: oneOf(b, "make_latest", MAKE_LATEST),
