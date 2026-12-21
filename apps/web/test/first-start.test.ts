@@ -34,7 +34,7 @@ const ask = (q: {
         covers: COVERS,
       },
       (id) => NAMES.get(id),
-      false,
+      q.org === true,
       0,
     ),
     made: q.made ?? null,
@@ -104,4 +104,16 @@ void test("a public repository it only takes part in is said apart, until it has
     ask({ has: ["ada/site", "harbor/host"], part: ["harbor/host"] }).takesPart,
     [],
   );
+});
+
+void test("an organization's agent names no repository in its sentence, and still says the public one it only takes part in", () => {
+  const first = ask({
+    has: ["harbor/host"],
+    part: ["ada/site"],
+    made: "1",
+    org: true,
+  });
+  assert.deepEqual(first.takesPart, ["ada/site"]);
+  assert.deepEqual(first.shutOut, []);
+  assert.notEqual(first.works, null);
 });
