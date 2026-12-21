@@ -91,6 +91,24 @@ and result read the same.
   matches first. The job's `error` says which computers could take it, and its page shows it. Past 24
   hours it fails (GitHub's time, so a laptop closed for the night takes the job in the morning).
 
+## A call of a reusable workflow
+
+A job with `uses:` never runs itself. When its turn comes, the planner puts the called file's jobs in its
+place, in the same run (`expand_call` in `crates/workflow/src/plan.rs`), and answers for the call when they
+end: `needs.<call>.result` is their worst, and its outputs are worked out from theirs.
+
+- **The run keeps the files it calls,** as they are at its commit (`ci_plan_calls`), since the planner holds
+  nothing between steps. They go with the run's plan when it ends.
+- **A called job runs from its own file.** The runner takes one file and one job id, so it's sent the called
+  file, the job's id in it and the call's inputs, and needn't know there was a call.
+- **Secrets are renamed on the way.** The planner says which of the caller's a job reads, by the caller's
+  names; `calledNames` (`ci-pump-ops.ts`) hands them over by the called file's. What the call doesn't pass
+  is never opened.
+- **Permissions are the lesser of the two,** the calling job's and the called job's, scope by scope.
+- **A run is trusted only if every file it calls is.** `ownFiles` judges each one, or an outsider's pull
+  request could leave the calling file alone, change the called one, and read the repository's secrets.
+- **A call that can't be made fails its own job,** saying why, and the rest of the run goes on.
+
 ## A fork's pull request
 
 When its author can't write here, its run waits until someone who can approves it: never the author, nor an agent of theirs. Those who administer the repository are told, up to 20 and never an agent, and they're kept on the run, so that the approval clears the line for the same people. Closing the pull request clears it too.

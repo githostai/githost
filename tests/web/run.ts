@@ -30,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import { type FakeJob, startFakeRunner } from "./fake-runner.ts";
 import { UNTHROTTLED } from "../api/unthrottle.ts";
 import { servePort } from "../port.ts";
+import { sealValue } from "../../apps/repo/src/ci/secret-seal.ts";
 import { joinComputer } from "../runner/join.ts";
 import { budgetRecorder, CEILINGS, HEADER, pageRoutes } from "./budget.ts";
 import { listenPushService } from "../push/service.ts";
@@ -5067,6 +5068,10 @@ jobs:
       );
       const v = await audit(`${M}/mods`, r.html);
       expect(v.length === 0, v.join("\n    "));
+      expect(
+        !seen.includes("Secrets mods may send"),
+        "secrets named where no mod calls outside",
+      );
       const out = await browser().get(`${M}/mods`);
       expect(
         !out.html.includes("lateTables"),
@@ -5087,6 +5092,90 @@ jobs:
         },
       });
       shown((await browser().get(`${P}/mods`)).html, "a stranger");
+      // A mod that calls outside: everyone is told it may, and only who can write there which secrets it may send.
+      const sealed = await api<{ sha: string }>(
+        "GET",
+        `/api/v3/repos${P}/contents/.githost/register.ts`,
+        { auth: asAda },
+      );
+      await api("PUT", `/api/v3/repos${P}/contents/.githost/register.ts`, {
+        auth: asAda,
+        body: {
+          message: "Tell the chat",
+          sha: sealed.sha,
+          content: Buffer.from(
+            mods.replace(
+              "export function register(on) {",
+              `export function register(on) {
+  on("issues.closed", { fetch: ["https"] }, async function tellChat($, e) {
+    await $.fetch("https://chat.example.com/", { headers: { authorization: "Bearer \${{ secrets.CHAT_TOKEN }}" } });
+  });`,
+            ),
+          ).toString("base64"),
+        },
+      });
+      const key = await api<{ key: string; key_id: string }>(
+        "GET",
+        `/api/v3/repos${P}/actions/secrets/public-key`,
+        { auth: asAda },
+      );
+      await api("PUT", `/api/v3/repos${P}/actions/secrets/CHAT_TOKEN`, {
+        auth: asAda,
+        body: {
+          encrypted_value: sealValue("not-for-the-page", key.key),
+          key_id: key.key_id,
+        },
+      });
+      await api("PUT", `/api/v3/repos${P}/mods/secrets/CHAT_TOKEN`, {
+        auth: asAda,
+        body: { origins: ["https://chat.example.com"] },
+      });
+      const passing = (await browser().get(`${P}/mods`)).html;
+      expect(
+        passing.includes("calls addresses outside githost") &&
+          passing.includes("may send what they see to any public https"),
+        "a stranger isn't told a mod calls outside",
+      );
+      expect(
+        !passing.includes("CHAT_TOKEN") && !passing.includes("Secrets mods"),
+        "a stranger is told of the secrets",
+      );
+      const owns = browser();
+      await owns.post("/signin", { name: "ada", token: ada.token });
+      const granted = await owns.get(`${P}/mods`);
+      expect(
+        granted.html.includes("CHAT_TOKEN") &&
+          granted.html.includes("chat.example.com") &&
+          granted.html.includes("register.ts names it on") &&
+          !granted.html.includes("not-for-the-page"),
+        "a writer doesn't see what may go where",
+      );
+      const asking = `${P}/mods?confirm=take-back&name=CHAT_TOKEN`;
+      const w2 = [
+        ...(await audit(`${P}/mods`, granted.html)),
+        ...(await audit(asking, (await owns.get(asking)).html)),
+      ];
+      expect(w2.length === 0, w2.join("\n    "));
+      await browser().post(`${P}/mods`, {
+        action: "take-back",
+        name: "CHAT_TOKEN",
+      });
+      expect(
+        (await owns.get(`${P}/mods`)).html.includes("chat.example.com"),
+        "a stranger took a secret back",
+      );
+      const taken = await owns.post(`${P}/mods`, {
+        action: "take-back",
+        name: "CHAT_TOKEN",
+      });
+      expect(
+        taken.location?.includes("did=taken-back") === true,
+        `taking it back went to ${String(taken.location)}`,
+      );
+      expect(
+        !(await owns.get(`${P}/mods`)).html.includes("chat.example.com"),
+        "it's still listed once taken back",
+      );
       // Signed out no island answers, so the Overview draws the short form itself.
       const home = await browser().get(P);
       expect(

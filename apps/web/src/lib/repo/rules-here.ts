@@ -25,7 +25,7 @@ import {
 const ROWS = 200;
 
 /** `p`, or null where the callee refuses or doesn't know the target (403, 404). */
-const unlessRefused = <T>(p: Promise<T>): Promise<T | null> =>
+export const unlessRefused = <T>(p: Promise<T>): Promise<T | null> =>
   p.catch((e: unknown) => {
     if (e instanceof HttpError && (e.status === 403 || e.status === 404))
       return null;
