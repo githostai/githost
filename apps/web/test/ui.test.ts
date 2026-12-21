@@ -2873,7 +2873,8 @@ void describe("server rendering", () => {
       )
     ).text();
     assert.match(bad, /unbalanced parenthesis/);
-    // repo: adds repositories, each asked as the viewer; past five, or with org:, the page says so.
+    // repo: adds repositories, each asked as the viewer, and past five the page says so; org: adds
+    // the owner's the viewer reads (#587).
     const search = async (q: string) =>
       (
         await fetch(
@@ -2892,7 +2893,7 @@ void describe("server rendering", () => {
     );
     const org = await search("parse org:acme");
     assert.match(org, /<mark[^>]*>parse<\/mark>Csv/);
-    assert.match(org, /Searched without[\s\S]{0,80}org:acme/);
+    assert.doesNotMatch(org, /Searched without/);
   });
 
   void test("signed out, / is the front page, in the instance's name", async () => {
