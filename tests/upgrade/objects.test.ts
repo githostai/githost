@@ -76,13 +76,11 @@ void test("a D1 database is compared too", (t) => {
 
 void test("an object is compared with a new one that has the same aspects", (t) => {
   const codespaces = session("id TEXT", "codespaces/3");
+  // An aspect the code no longer lists leaves its record behind.
+  const left = session("id TEXT", "codespaces/3", "gone/1");
   const both = `${session("id TEXT", "codespaces/3", "keys/14")} CREATE TABLE keys_saved (name TEXT);`;
-  const old = shapes(
-    state(t, { [account("a")]: codespaces, [account("b")]: both }),
-  );
-  const now = shapes(
-    state(t, { [account("a")]: codespaces, [account("b")]: both }),
-  );
+  const old = shapes(state(t, { [account("a")]: left, [account("b")]: both }));
+  const now = shapes(state(t, { [account("a")]: left, [account("b")]: both }));
   const fresh = shapes(
     state(t, { [account("m")]: both, [account("n")]: codespaces }),
   );
