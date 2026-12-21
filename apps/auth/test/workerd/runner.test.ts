@@ -378,14 +378,13 @@ describe("a runner's credential", () => {
     expect(strangers).toEqual([]);
   });
 
-  it("is added, sized and removed by the person, never a connector acting for them", async () => {
+  it("is added and removed by the person, never a connector acting for them", async () => {
     await world();
     const connector = await principalSeal("person", "session", true);
     const made = await call("person", connector, "POST", "/joins", null);
     expect(made.status).toBe(403);
     const { id } = await register("person", "person");
     for (const [method, path, body] of [
-      ["PUT", "/runners/" + id + "/capacity", { capacity: 2 }],
       ["DELETE", "/runners/" + id, null],
     ] as const)
       expect((await call("person", connector, method, path, body)).status).toBe(
@@ -393,14 +392,13 @@ describe("a runner's credential", () => {
       );
   });
 
-  it("is added by the person signed in, and sized and removed by a full credential, never a fine-grained token", async () => {
+  it("is added by the person signed in, and removed by a full credential, never a fine-grained token", async () => {
     await world();
     const narrow = await principalSeal("person", "fine-grained");
     const made = await call("person", narrow, "POST", "/joins", null);
     expect(made.status).toBe(403);
     const { id } = await register("person", "person");
     for (const [method, path, body] of [
-      ["PUT", "/runners/" + id + "/capacity", { capacity: 2 }],
       ["DELETE", "/runners/" + id, null],
     ] as const)
       expect((await call("person", narrow, method, path, body)).status).toBe(
@@ -417,14 +415,14 @@ describe("a runner's credential", () => {
         retiredAt: Date.now(),
       });
     });
-    const sized = await call(
+    const removed = await call(
       "person",
       await seal("person"),
-      "PUT",
-      "/runners/" + id + "/capacity",
-      { capacity: 2 },
+      "DELETE",
+      "/runners/" + id,
+      null,
     );
-    expect(sized.status).toBe(403);
+    expect(removed.status).toBe(403);
   });
 
   for (const field of ["revokedAt", "retiredAt"] as const)
@@ -692,14 +690,6 @@ describe("an account's runners", () => {
       null,
     );
     expect(again.status).toBe(404);
-    const resize = await call(
-      "person",
-      person,
-      "PUT",
-      "/runners/" + gone.id + "/capacity",
-      { capacity: 2 },
-    );
-    expect(resize.status).toBe(404);
   });
 
   it("holds MAX_RUNNERS at most", async () => {
@@ -1438,10 +1428,6 @@ describe("each route's calls, within its row", () => {
       ["POST /joins", (a) => JoinOps.make(a, Date.now())],
       ["GET /runners", (a) => RunnerOps.listRunners(a, Date.now())],
       ["GET /runners/:id", (a) => RunnerOps.getRunner(a, id)],
-      [
-        "PUT /runners/:id/capacity",
-        (a) => RunnerOps.setRunnerCapacity(a, id, { capacity: 2 }),
-      ],
       ["DELETE /runners/:id", (a) => RunnerOps.removeRunner(a, id, Date.now())],
     ];
     for (const [key, run] of runs) {
@@ -1459,10 +1445,6 @@ describe("each route's calls, within its row", () => {
       ["POST /joins", (a) => JoinOps.make(a, Date.now())],
       ["GET /runners", (a) => RunnerOps.listRunners(a, Date.now())],
       ["GET /runners/:id", (a) => RunnerOps.getRunner(a, id)],
-      [
-        "PUT /runners/:id/capacity",
-        (a) => RunnerOps.setRunnerCapacity(a, id, { capacity: 2 }),
-      ],
       ["DELETE /runners/:id", (a) => RunnerOps.removeRunner(a, id, Date.now())],
     ];
     for (const [key, run] of runs) {

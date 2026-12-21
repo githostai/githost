@@ -317,16 +317,6 @@ class RunnerQueueDomain extends DurableObject<Env> {
         storage.transactionSync(() => RemovedOps.endAll(context, now));
         return noContent();
       }
-      case "PUT /capacity": {
-        const capacity = Parse.parseCapacity(await readObject(request));
-        const entity = storage.transactionSync(() =>
-          RunnerSql.setCapacity(context.sql, capacity),
-        );
-        if (entity !== undefined)
-          context.entity = SessionsOps.withHeard(entity, context.heard);
-        LinkOps.offer(context, Date.now());
-        return json(context.entity);
-      }
       case "POST /jobs": {
         if (enqueued === undefined) return notFound();
         // A person is waiting for it to open, so a limit that keeps it shut is said now, not at its boot.

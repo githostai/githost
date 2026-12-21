@@ -92,7 +92,7 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
                     <dl class="set-facts">
                       <div><dt>Status</dt><dd><StateLabel kind="runner" state={on ? "online" : "offline"} size="sm" /></dd></div>
                       {!on && last !== null && <div><dt>Last heard from</dt><dd><Time at={last} /></dd></div>}
-                      <div><dt>Capacity</dt><dd>{r.capacity} {r.capacity === 1 ? "session" : "sessions"} at once</dd></div>
+                      <div><dt>Agents at once</dt><dd>{r.capacity}</dd></div>
                     </dl>
                   </div>
                 </div>

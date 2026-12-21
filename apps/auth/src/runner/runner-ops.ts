@@ -62,24 +62,6 @@ const noSuchRunner = (): HttpError =>
 const badCredentials = (): HttpError =>
   new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
 
-function isCapacity(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value >= 1 &&
-    value <= Runner.MAX_CAPACITY
-  );
-}
-
-const CAPACITY = "capacity is 1 to " + String(Runner.MAX_CAPACITY);
-
-/** PUT /runners/:id/capacity's body. */
-function parseCapacityBody(body: unknown): Runner.Capacity {
-  if (!AccountOps.isRecord(body) || !isCapacity(body.capacity))
-    throw invalid(CAPACITY);
-  return { capacity: body.capacity };
-}
-
 /** A runner id, as a body names one: at most this long. */
 const MAX_RUNNER_ID = 128;
 
@@ -325,24 +307,6 @@ function requireComputer(context: Account.Context, ref: Runner.Ref): void {
     throw invalid(
       "This is the container githost runs an agent in: it's kept with its agent",
     );
-}
-
-/** PUT /runners/:id/capacity: size a runner. Its RunnerQueue is sized by its own route. */
-async function setRunnerCapacity(
-  access: Account.ContextAccess,
-  id: string,
-  body: Runner.Capacity,
-): Promise<Runner.View> {
-  await requireRunnerRole(access, "owner");
-  const entity = requireLiveOwner(access.context);
-  requireComputer(access.context, { accountId: entity.accountId, id });
-  const runner = RunnerSql.setCapacity(
-    access.context.sql,
-    { accountId: entity.accountId, id },
-    body.capacity,
-  );
-  if (runner === undefined) throw noSuchRunner();
-  return Runner.viewOf(runner, Date.now());
 }
 
 /** DELETE /runners/:id: remove a runner; its credential stops at once. */
@@ -1345,7 +1309,6 @@ export {
   getRunner,
   leaveRunner,
   listRunners,
-  parseCapacityBody,
   parsePickBody,
   nextPlace,
   newRunnerId,
@@ -1356,7 +1319,6 @@ export {
   removeRunner,
   requireRunnerRole as requireRole,
   requireLiveComputer as requireComputer,
-  setRunnerCapacity,
   verifyContainer,
   linkRunner,
   runnerSaid,

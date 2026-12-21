@@ -763,14 +763,6 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     f: RunnerF.getMissing,
     call: (sent) => CALLS["GET /runners/:id"](RunnerF.getMissing, sent),
   },
-  resize: {
-    f: RunnerF.resize,
-    call: (sent) => CALLS["PUT /runners/:id/capacity"](RunnerF.resize, sent),
-  },
-  capacity: {
-    f: RunnerF.capacity,
-    call: (sent) => CALLS["PUT /runners/:id/capacity"](RunnerF.capacity, sent),
-  },
   allowAgent: {
     f: RunnerF.allowAgent,
     call: (sent) =>

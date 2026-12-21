@@ -163,7 +163,6 @@ const PORTED = new Set([
   "POST /service/join",
   "GET /runners",
   "GET /runners/:id",
-  "PUT /runners/:id/capacity",
   "GET /runners/:id/allowed",
   "PUT /runners/:id/allowed/:accountId",
   "DELETE /runners/:id/allowed/:accountId",

@@ -123,10 +123,6 @@ function parseDef(body: Json): Def {
   };
 }
 
-function parseCapacity(body: Json): number {
-  return capacityOf(body.capacity);
-}
-
 function goalOf(v: unknown): Goal | undefined {
   if (v === undefined) return undefined;
   if (!isObject(v)) return contract("goal must be an object");
@@ -575,7 +571,6 @@ export {
   MAX_KEPT,
   parseRan,
   keptOf,
-  parseCapacity,
   parseDef,
   parseEnded,
   parseEnqueue,

@@ -1,7 +1,7 @@
 // The RunnerQueue Domain's typed client (backend-client): one function per route in
 // runner-queue-routes.ts, each one DO subrequest, but `GET /channel`, which api forwards as a
-// WebSocket upgrade. Callers: api's runner registration routes as the owner (create, view, revoke,
-// setCapacity); web's Runners pages as the owner (setCapacity, stopSessions); auth's actor queue after a runner's row is revoked (revoke); repo's ci dispatch, Account's sessions and the wake consumer (enqueue); api's
+// WebSocket upgrade. Callers: api's runner registration routes as the owner (create, view, revoke);
+// web's Runners pages as the owner (stopSessions); auth's actor queue after a runner's row is revoked (revoke); repo's ci dispatch, Account's sessions and the wake consumer (enqueue); api's
 // runner routes, forwarding the runner's seal (take, ack, state, agent, report).
 
 import { pathSegment as seg } from "../client-url.ts";
@@ -88,17 +88,6 @@ async function tellLimitLifted(
   ref: RunnerQueue.Ref,
 ): Promise<void> {
   await callRunnerQueue(access, ref, "POST", "/limit/lifted", {});
-}
-
-/** `PUT /capacity` (the owner). */
-async function setRunnerQueueCapacity(
-  access: RunnerQueue.DomainAccess,
-  ref: RunnerQueue.Ref,
-  body: RunnerQueue.CapacityBody,
-): Promise<RunnerQueue.Val> {
-  return (
-    await callRunnerQueue(access, ref, "PUT", "/capacity", body)
-  ).json<RunnerQueue.Val>();
 }
 
 /** `POST /sessions/stop` (the owner): every session it runs stopped, as removing its computer asks first. */
@@ -278,7 +267,6 @@ export {
   reportRunner as report,
   revokeRunnerQueue as revoke,
   runnerSessionAgent as agent,
-  setRunnerQueueCapacity as setCapacity,
   setRunnerSessionState as state,
   stopRunnerSessions as stopSessions,
   takeRunnerJob as take,

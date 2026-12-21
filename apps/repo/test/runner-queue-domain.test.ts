@@ -2288,24 +2288,24 @@ describe("who may call", () => {
     });
     // auth asked who owns the organization as the computer collected: the queue asks nobody.
     expect(f.reads).toEqual([]);
-    // The org's own agent, and a person's agent: neither sizes, revokes or stops through it.
-    for (const path of ["/capacity", "/revoke", "/jobs"]) {
+    // The org's own agent, and a person's agent: neither revokes or stops through it.
+    for (const path of ["/revoke", "/jobs"]) {
       const agent = await call(
         RN1,
-        path === "/capacity" ? "PUT" : "POST",
+        "POST",
         path,
         agentClaims(A.orgAgent, A.org, 1),
-        path === "/capacity" ? { capacity: 2 } : start("a-9", 902, "org"),
+        start("a-9", 902, "org"),
       );
       expect(agent.status).toBe(404);
     }
     expect(f.reads).toHaveLength(0);
     const elsewhere = await call(
       RN1,
-      "PUT",
-      "/capacity",
+      "POST",
+      "/revoke",
       agentClaims(A.agent, A.person, 0),
-      { capacity: 3 },
+      {},
     );
     expect(elsewhere.status).toBe(404);
   });
@@ -6027,9 +6027,6 @@ describe("a computer's routes, within their declared rows, beside little and at 
     rows["POST /jobs/:jobId/ack"] = await rowsOf(stub(), () =>
       ok(RN1, "POST", "/jobs/j-0/ack", runnerSeal, { ok: true }),
     );
-    rows["PUT /capacity"] = await rowsOf(stub(), () =>
-      ok(RN1, "PUT", "/capacity", person, { capacity: 64 }),
-    );
     // With its socket open: each of these offers it what's ready, up to PUSH_BURST jobs.
     const open = await call(RN1, "GET", "/socket", runnerSeal, null, upgrade);
     open.webSocket?.accept();
@@ -6044,11 +6041,13 @@ describe("a computer's routes, within their declared rows, beside little and at 
     rows["PUT /sessions/:sessionId/state"] = await rowsOf(stub(), () =>
       ok(RN1, "PUT", "/sessions/s-0/state", runnerSeal, { state: "asleep" }),
     );
+    // Its computer's own number raised to the most: what's ready is offered to its socket too.
     rows["POST /report"] = await rowsOf(stub(), () =>
       ok(RN1, "POST", "/report", runnerSeal, {
         sessions: [],
         folders: [],
         budgets: true,
+        capacity: 64,
       }),
     );
     rows["POST /jobs/:jobId/ack (socket open)"] = await rowsOf(stub(), () =>
