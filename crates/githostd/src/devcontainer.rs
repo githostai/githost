@@ -1026,7 +1026,7 @@ pub fn install(f: &Feature, place: &Place, env: &[(String, String)], log: &Log) 
     ));
     let mut all: Vec<(String, String)> = env.to_vec();
     all.extend(install_env(f, place));
-    let root = unsafe { libc::geteuid() } == 0;
+    let root = crate::sys::is_root();
     let mut c = if root {
         Command::new("/bin/bash")
     } else {
@@ -1524,6 +1524,7 @@ mod tests {
         assert!(!shell_script(&rec, &p, &[]).contains("export"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn runs_the_lifecycle_and_logs_it() {
         let dir = std::env::temp_dir().join(format!("dc-{}", crate::util::uuid()));
@@ -1557,7 +1558,7 @@ mod tests {
         let log = Log::open(&[dir.join("creation.log")]);
         let mut phases = Vec::new();
         // Install as the user here: a test can't sudo.
-        let r = if unsafe { libc::geteuid() } == 0 {
+        let r = if crate::sys::is_root() {
             None
         } else {
             Some(())

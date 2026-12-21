@@ -35,7 +35,8 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { addAccount, addRepo, applyDirectory } from "./directory.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
-import { declared, rowsOf } from "./rows-of.ts";
+import { declared, overDeclared, rowsOf, type Use } from "./rows-of.ts";
+import { OBJECT_ROWS } from "../src/routes.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
 import type * as Waiting from "../src/tenant/waiting/waiting.ts";
@@ -18851,5 +18852,252 @@ describe("an owner's audit log in the instance's backup", () => {
         name: "left-out",
       }),
     );
+  });
+});
+
+describe("what the directory's, issue types' and ingest's routes cost", () => {
+  beforeEach(buildWorld);
+
+  /** Raw rows in the Tenant, under an act as its own writes are (audit triggers need one). */
+  const write = (object: string, fn: (sql: SqlStorage) => void) =>
+    runInDurableObject(
+      env.TenantDomain.getByName(object),
+      (_d: TenantDomain, state: DurableObjectState) => {
+        seeded(state, () => {
+          fn(state.storage.sql);
+        });
+      },
+    );
+
+  /**
+   * Each use at `size`: `size` events refused, `size` ids asked, `size` more of the org's
+   * repositories, and a repository going with `size` grants and `size` invitations beside `size`
+   * lapsed invitations of others'.
+   */
+  async function measured(
+    size: number,
+    seq: { n: number; refused: number },
+  ): Promise<Map<string, Use>> {
+    const out = new Map<string, Use>();
+    const at = async (
+      name: string,
+      route: string,
+      items: number,
+      object: string,
+      method: string,
+      path: string,
+      caller: Caller,
+      body: unknown = null,
+    ) => {
+      let status = 0;
+      const used = await rowsOf(
+        env.TenantDomain.getByName(object),
+        async () => {
+          const res = await call(object, method, path, caller, body);
+          status = res.status;
+          await res.text();
+        },
+      );
+      out.set(name, { route, items, status, ...used });
+    };
+    const person = tenantName("person");
+    const org = tenantName("org");
+    const stream = { kind: "repo" as const, id: REPOS.personRepo };
+
+    // Refused: renames the repository's row won't take.
+    await write(person, (sql) =>
+      sql.exec(
+        "CREATE TRIGGER IF NOT EXISTS refuse_bad BEFORE UPDATE OF name ON repos WHEN NEW.name = 'bad' " +
+          "BEGIN SELECT RAISE(ABORT, 'no bad names'); END",
+      ),
+    );
+    const first = seq.n + 1;
+    for (let i = 0; i < size; i += 100)
+      await deliver(
+        person,
+        stream,
+        Array.from({ length: Math.min(100, size - i) }, () => ({
+          type: "repo/renamed" as const,
+          seq: ++seq.n,
+          at: 0,
+          repoId: REPOS.personRepo,
+          name: "bad",
+        })),
+      );
+    await at(
+      "refused",
+      "GET /ingest/refused",
+      Math.min(100, (seq.refused += size)),
+      person,
+      "GET",
+      "/ingest/refused?limit=100",
+      ADMIN,
+    );
+    await write(person, (sql) => sql.exec("DROP TRIGGER refuse_bad"));
+    seq.refused -= 1;
+    await at(
+      "replayed",
+      "POST /ingest/replay",
+      0,
+      person,
+      "POST",
+      "/ingest/replay",
+      ADMIN,
+      {
+        stream,
+        seq: first,
+      },
+    );
+
+    // Ids asked of the directory: the org's repositories, and accounts.
+    const ids = Array.from({ length: size }, (_, i) => REPOS.orgRepo + i);
+    await at(
+      "shown",
+      "GET /directory/repos/shown",
+      size,
+      org,
+      "GET",
+      "/directory/repos/shown?ids=" + ids.join(","),
+      repoSvc("shown"),
+    );
+    await at(
+      "which",
+      "POST /directory/accounts/which",
+      size,
+      org,
+      "POST",
+      "/directory/accounts/which",
+      repoSvc("accounts"),
+      { ids: Array.from({ length: size }, (_, i) => A.person + i) },
+    );
+
+    // Search, over the org's repositories, `size` more of them.
+    await write(org, (sql) => {
+      for (let i = 0; i < size; i++)
+        DirectorySql.putRepo(sql, {
+          repoId: 70_000 + size * 1000 + i,
+          name: "spread-" + String(size) + "-" + String(i),
+          ownerId: A.org,
+          visibility: "private",
+          createdAt: 1,
+        });
+    });
+    await at(
+      "search",
+      "GET /directory/search",
+      0,
+      org,
+      "GET",
+      "/directory/search?q=spread&limit=10",
+      as("person"),
+    );
+
+    // A repository going, with its grants and invitations, beside others' lapsed invitations.
+    const going = 80_000 + size;
+    await write(org, (sql) => {
+      DirectorySql.putRepo(sql, {
+        repoId: going,
+        name: "going-" + String(size),
+        ownerId: A.org,
+        visibility: "private",
+        createdAt: 1,
+      });
+      for (let i = 0; i < size; i++) {
+        const who = 2 ** 41 + size * 1000 + i;
+        sql.exec(
+          "INSERT INTO accounts (account_id, login, kind, name, owner_id, chain) VALUES (?, ?, 'User', '', NULL, NULL)",
+          who,
+          "u" + String(size) + "-" + String(i),
+        );
+        sql.exec(
+          "INSERT INTO access (repo_id, account_id, role) VALUES (?, ?, 'write')",
+          going,
+          who,
+        );
+        for (const [repo, expires] of [
+          [going, 2 ** 50],
+          [90_000 + size, 1],
+        ] as const)
+          sql.exec(
+            "INSERT INTO invitations (invite_id, kind, repo_id, invitee_id, role, invited_by, created_at, expires_at) " +
+              "VALUES ((SELECT COALESCE(MAX(invite_id), 0) + 1 FROM invitations), 'repo', ?, ?, 'read', ?, 1, ?)",
+            repo,
+            who,
+            A.person,
+            expires,
+          );
+      }
+    });
+    await at(
+      "unlisted",
+      "DELETE /directory/repos/:repoId",
+      2 * size,
+      org,
+      "DELETE",
+      "/directory/repos/" + String(going),
+      repoSvc("unlist"),
+      { cause: null },
+    );
+
+    // Issue types: one made, renamed and deleted, beside the org's three.
+    await at(
+      "type made",
+      "POST /issue-types",
+      0,
+      org,
+      "POST",
+      "/issue-types",
+      as("person"),
+      {
+        name: "Epic" + String(size),
+        is_enabled: true,
+      },
+    );
+    const made = (
+      (await ok(org, "GET", "/issue-types", as("person"))) as {
+        readonly typeId: number;
+        readonly name: string;
+      }[]
+    ).find((x) => x.name === "Epic" + String(size));
+    const typePath = "/issue-types/" + String(made?.typeId ?? 0);
+    await at(
+      "type renamed",
+      "PUT /issue-types/:typeId",
+      0,
+      org,
+      "PUT",
+      typePath,
+      as("person"),
+      {
+        name: "Spike" + String(size),
+        is_enabled: false,
+      },
+    );
+    await at(
+      "type deleted",
+      "DELETE /issue-types/:typeId",
+      0,
+      org,
+      "DELETE",
+      typePath,
+      as("person"),
+    );
+    return out;
+  }
+
+  it("holds each within what it declares, and growing only by the items it counts", async () => {
+    const seq = { n: 1, refused: 0 };
+    const small = await measured(3, seq);
+    const large = await measured(60, seq);
+    expect(
+      overDeclared(
+        TENANT_ROUTES,
+        OBJECT_ROWS["TenantDomain"]?.request ?? { read: 0, written: 0 },
+        small,
+        large,
+        // Search reads every repository the Tenant holds, at most its cap (MAX_SEARCHED_REPOS).
+        { search: declared(TENANT_ROUTES, "GET", "/directory/search") },
+      ),
+    ).toEqual([]);
   });
 });

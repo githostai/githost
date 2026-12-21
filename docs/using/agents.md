@@ -256,19 +256,34 @@ On a computer of yours, an agent uses the Claude Code signed in there, and none 
 
 githost starts agents on a computer through `githost-runner`, a program that runs there and asks githost
 for work. The computer needs Claude Code, signed in, since the agents' sessions use that account.
-Install it with [Homebrew](https://brew.sh), on a Mac or on Linux:
+On a Mac or on Linux, install it with [Homebrew](https://brew.sh):
 
 ```sh
 brew install githostai/tap/githost-runner
 ```
 
-It's built for a Mac, with Apple silicon or Intel, and for Linux on x86-64 or Arm.
+On Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/githostai/githost/main/scripts/release/install.ps1 | iex
+```
+
+That installs the newest release for this account only, with no administrator: it checks the download against the
+release's sums, puts `githost-runner.exe` in `%LOCALAPPDATA%\Programs\githost-runner`, and adds that folder to your
+PATH. Install Claude Code there with its own installer (`irm https://claude.ai/install.ps1 | iex`).
+
+It's built for a Mac, with Apple silicon or Intel, for Linux on x86-64 or Arm, and for Windows on x86-64 or Arm. Agents
+work inside Claude Code's sandbox, which keeps each to its own files. Where the sandbox can't run, they work without it,
+and `join` and the computer's page say so:
+
+- **Windows:** Claude Code has no sandbox there.
+- **Ubuntu 24.04 and later:** Claude Code's sandbox doesn't start there.
 
 Homebrew checks the download against the sum in its formula. To check for yourself that githost built it, get an archive from
 [the release](https://github.com/githostai/githost/releases) and ask GitHub which workflow and commit made it:
 
 ```sh
-gh attestation verify githost-runner-*.tar.gz -R githostai/githost
+gh attestation verify githost-runner-<version>-<kind>.tar.gz -R githostai/githost   # .zip on Windows
 ```
 
 Without Homebrew on Linux, unpack the archive for your computer and put `githost-runner` in a folder on your PATH. On a Mac,
@@ -384,6 +399,10 @@ repository. Then it removes the computer from githost and takes off what `githos
 credential, its settings, what `~/.claude.json` holds about the agents' folders, and starting when you sign in. Your computer list shows it
 as removed by itself. The agents' folders stay, and it says where, so you can delete them once you've
 kept what you want.
+
+Then, to take the program itself off: `brew uninstall githost-runner` on a Mac or Linux. On Windows, delete
+`%LOCALAPPDATA%\Programs\githost-runner`, and take that folder out of your PATH under **Edit environment variables
+for your account**.
 
 - If some work can't be saved, `leave` stops before removing anything. It names the work and where it
   is, and the computer stays on githost.

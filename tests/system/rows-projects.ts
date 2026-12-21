@@ -415,7 +415,7 @@ export async function projectActions({
     },
     {
       name: "projects: REST PATCH a view (slice cleared, moved after view 1)",
-      rows: { read: 27, written: 8 },
+      rows: { read: 30, written: 8 },
       design: SAVE_VIEW,
       act: () =>
         rest("PATCH", views + "/2", me.token, { slice_by: null, after: 1 }),

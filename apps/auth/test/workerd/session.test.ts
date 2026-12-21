@@ -4088,6 +4088,57 @@ describe("removing a folder from an agent's home", () => {
   });
 });
 
+describe("a computer that went offline with the agent on it, back", () => {
+  it("turns its maker's line to back online, linking to the computer's page, whoever owns the computer (githost#229)", async () => {
+    await world();
+    const back = async (ownerId: number, agentId = AGENT) =>
+      await call(
+        AGENT,
+        await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+        "POST",
+        "/session/back",
+        {
+          kind: "runner/back",
+          agentId,
+          runner: "r1",
+          ownerId,
+          name: "studio",
+          leftAt: 10,
+          at: 20,
+        },
+      );
+    const told = async () =>
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter((m) => m.path === "/deliver")
+        .map((m) => m.body)
+        .filter((b) => JSON.stringify(b).includes("is back online"));
+    // An organization's computer: its maker hears though they aren't asked as its owner.
+    expect((await back(ACCOUNTS.org)).status).toBe(204);
+    expect(await told()).toMatchObject([
+      {
+        event: "runner-back:r1:20",
+        settled: true,
+        reason: "account",
+        subject: {
+          type: "AccountNotice",
+          id: "runner-lost:r1:10",
+          title: "studio is back online",
+          url: expect.stringMatching(
+            /^\/orgs\/[^/]+\/settings\/runners\/r1$/,
+          ) as unknown,
+        },
+      },
+    ]);
+    // Their own computer: its page is theirs.
+    expect((await back(ACCOUNTS.person)).status).toBe(204);
+    expect((await told()).at(-1)).toMatchObject({
+      subject: { url: "/settings/runners/r1" },
+    });
+    // Another agent's word isn't this one's.
+    expect((await back(ACCOUNTS.person, ACCOUNTS.person)).status).toBe(422);
+  });
+});
+
 describe("a container's disk filling", () => {
   it("is told to the agent, so it can free space, and to whoever made it", async () => {
     await world();

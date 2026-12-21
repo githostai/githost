@@ -332,3 +332,51 @@ void test("an organization's people read as sentences: a role with its article, 
     "mona made the private repository geo/orbit",
   );
 });
+
+void test("the reader is you in the log: you, yourself and your, a capital where a sentence starts", () => {
+  const mona = { kind: "account", id: 101 } as const;
+  const atlas = { kind: "account", id: AGENT } as const;
+  const member = { role: "member" };
+  const self = listed({ what: "member", who: mona, after: member });
+  strictEqual(
+    rowOf("geo", self, false, "mona").sentence,
+    "You added yourself to geo as a member",
+  );
+  strictEqual(
+    rowOf("geo", self, false, "ines").sentence,
+    "mona added mona to geo as a member",
+  );
+  const theirs = listed({
+    what: "invitation",
+    by: { kind: "user", id: AGENT, owner: null, chain: [] },
+    who: mona,
+    before: member,
+  });
+  strictEqual(
+    rowOf("geo", theirs, false, "MONA").sentence,
+    "geo/atlas canceled your invitation to geo",
+  );
+  strictEqual(
+    rowOf(
+      "geo",
+      listed({ what: "member", who: atlas, after: member }),
+      false,
+      "mona",
+    ).sentence,
+    "You added geo/atlas to geo as a member",
+  );
+});
+
+void test("a moment in a change is kept as a moment, for the page to write in its reader's zone", () => {
+  const r = rowOf(
+    "geo",
+    listed({
+      what: "invitation",
+      who: { kind: "account", id: AGENT },
+      after: { role: "member", expiresAt: 5_000 },
+    }),
+  );
+  deepStrictEqual(r.changes.find((c) => c.name === "Expires")?.after, {
+    at: 5_000,
+  });
+});
