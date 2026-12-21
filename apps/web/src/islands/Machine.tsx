@@ -24,10 +24,12 @@ import {
   type HeldIn,
   type MachineRefusal,
   placeOf,
+  type StandIn,
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
 import { useFollowing } from "./Following.tsx";
+import StandingIn from "./workspace/Starting.tsx";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
 interface Props {
@@ -45,6 +47,8 @@ interface Props {
   mark: { day: string; night: string };
   /** A commit goes out from here as this person: their own codespace, never an agent's machine. */
   pushes?: boolean | undefined;
+  /** A codespace of one's own that isn't running: its files from its repository, shown while it starts. */
+  standIn?: StandIn | undefined;
 }
 
 /** The machine as read on arriving: its folder and what changed in the last hour. */
@@ -176,14 +180,22 @@ export default function Machine(props: Props): ReactNode {
     return () => window.clearTimeout(t);
   }, [state, tick, arrive]);
 
-  // Starting, held until it may stand by, or on a computer that's offline: asked again now and then, while
-  // the page is seen, and opened once it runs. Nothing to press, and nothing that would start a second machine.
+  // Starting, held until it may stand by, on a computer that's offline, or up with nothing in it answering yet:
+  // asked again now and then, while the page is seen, and opened once it runs. Nothing to press, and nothing that
+  // would start a second machine.
   const waits =
     state.kind === "refused" &&
-    (state.refusal.kind === "starting" || state.refusal.kind === "offline")
+    (state.refusal.kind === "starting" ||
+      state.refusal.kind === "offline" ||
+      state.refusal.kind === "unreachable")
       ? state.refusal.kind
       : undefined;
+  // Since when nothing has answered, so a fault that doesn't clear stops being promised away (below).
+  const [unanswered, setUnanswered] = useState<number | undefined>(undefined);
   useEffect(() => {
+    setUnanswered((u) =>
+      waits === "unreachable" ? (u ?? Date.now()) : undefined,
+    );
     if (waits === undefined) return;
     const t = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
@@ -191,6 +203,8 @@ export default function Machine(props: Props): ReactNode {
         const r = await arrive();
         if ("folder" in r) setState({ kind: "open", opened: r });
         else if (r.kind !== waits) setState({ kind: "refused", refusal: r });
+        // Still the same: drawn again, so how long it has been can change what it says.
+        else setTick((n) => n + 1);
       })();
     }, 10_000);
     return () => window.clearInterval(t);
@@ -208,6 +222,55 @@ export default function Machine(props: Props): ReactNode {
       dangerouslySetInnerHTML={{ __html: props.mark.day + props.mark.night }}
     />
   );
+  // One's own, not running, with a repository to read: the workspace's layout at once, its files from the
+  // repository, filling in as it starts; and if it doesn't come up, the same, offering to start it again.
+  const standIn = props.standIn;
+  if (
+    standIn !== undefined &&
+    (state.kind === "arriving" ||
+      state.kind === "waking" ||
+      down(state.refusal))
+  )
+    return (
+      <div className="mc">
+        <div className="mc-strip">
+          <a className="mc-back" href={back} aria-label={`Back to ${backTo}`}>
+            <span
+              className="mark critter square"
+              style={{ "--size": "28px" } as React.CSSProperties}
+              aria-hidden="true"
+              dangerouslySetInnerHTML={{
+                __html: props.mark.day + props.mark.night,
+              }}
+            />
+            <span className="mc-name">{short}</span>
+          </a>
+          <span className="mc-slash" aria-hidden="true">
+            /
+          </span>
+          <h1 className="mc-title">Your codespace</h1>
+          <span className="mc-state">
+            <span className="mc-dot off" aria-hidden="true" />
+            {state.kind === "refused" ? "not running" : "starting"}
+          </span>
+        </div>
+        <div className="mc-with">
+          <StandingIn
+            whose={whose}
+            short={short}
+            login={props.login}
+            standIn={standIn}
+            secs={
+              state.kind === "waking"
+                ? Math.round((Date.now() - state.since) / 1000)
+                : 0
+            }
+            down={state.kind === "refused"}
+            onStart={() => void wake()}
+          />
+        </div>
+      </div>
+    );
   if (state.kind === "arriving")
     return (
       <div className="mc-wait" role="status">
@@ -217,21 +280,39 @@ export default function Machine(props: Props): ReactNode {
     );
   if (state.kind === "waking") {
     const secs = Math.round((Date.now() - state.since) / 1000);
+    // A codespace of one's own most often comes up in seconds (program#474): for a moment it's only opening,
+    // and then it says it's starting and how long it has been, with no figure it can't know.
+    if (own && secs < 5)
+      return (
+        <div className="mc-wait" role="status">
+          {mark}
+          <p>Opening {short}…</p>
+        </div>
+      );
+    if (own)
+      return (
+        <section className="mc-wait" aria-labelledby="mc-wake-h">
+          {mark}
+          <h1 id="mc-wake-h">Starting {short}</h1>
+          <p>Its files are as you left them.</p>
+          <p className="mc-meta" role="status">
+            {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")} so far.{" "}
+            <a href={back}>Back to {backTo}</a>
+          </p>
+        </section>
+      );
     return (
       <section className="mc-wait" aria-labelledby="mc-wake-h">
         {mark}
-        <h1 id="mc-wake-h">
-          {own ? `Starting ${short}` : `Waking ${placeOf(whose, short)}`}
-        </h1>
+        <h1 id="mc-wake-h">Waking {placeOf(whose, short)}</h1>
         <p>
-          {own
-            ? "This takes about a minute, and its files are as you left them."
-            : `This takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
+          This takes about a minute, and {short} itself stays asleep: you get
+          its folder and a shell, and {short} doesn't start working.
         </p>
         <div
           className="mc-wbar"
           role="progressbar"
-          aria-label={own ? `Starting ${short}` : "Waking its machine"}
+          aria-label="Waking its machine"
           aria-valuemin={0}
           aria-valuemax={60}
           aria-valuenow={Math.min(secs, 60)}
@@ -249,6 +330,10 @@ export default function Machine(props: Props): ReactNode {
     );
   }
   const r = state.refusal;
+  const computerName =
+    r.kind === "offline" && r.computer !== undefined
+      ? r.computer.name
+      : "your computer";
   return (
     <section className="mc-wait" aria-labelledby="mc-refused-h">
       {mark}
@@ -263,7 +348,9 @@ export default function Machine(props: Props): ReactNode {
               : `${r.computer.name} is offline`}
           </h1>
           <p>
-            {`${short} runs on ${r.computer === undefined ? "your computer" : r.computer.name}, which isn't connected to githost now. Its machine opens here once it's back, and this page looks again by itself.`}
+            {/* Only the computer's own person is told it's offline (anyone else is refused first), so what
+                brings it back is said to the one who can. */}
+            {`${short} runs on ${computerName}, which isn't connected to githost now. It's back when ${computerName} is awake and githost-runner is running there. Then ${short}'s files and terminals open here, and this page looks again by itself.`}
           </p>
           <div className="mc-acts">
             {r.computer !== undefined && (
@@ -286,7 +373,7 @@ export default function Machine(props: Props): ReactNode {
           </h1>
           <p>
             {own
-              ? "Starting it takes about a minute, and its files are as you left them."
+              ? "Its files are as you left them."
               : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
           </p>
           <div className="mc-acts">
@@ -403,10 +490,7 @@ export default function Machine(props: Props): ReactNode {
             // Opening it started it (`down`), and it didn't come up within three minutes, or starting was refused.
             <>
               <h1 id="mc-refused-h">{short} isn't running</h1>
-              <p>
-                Starting it takes about a minute.{" "}
-                <a href="/codespaces">Your codespaces</a> says how it stands.
-              </p>
+              <p>Its files are as you left them.</p>
               <div className="mc-acts">
                 <button
                   type="button"
@@ -415,6 +499,7 @@ export default function Machine(props: Props): ReactNode {
                 >
                   Start {short}
                 </button>
+                <a href={back}>Back to {backTo}</a>
               </div>
             </>
           ) : (
@@ -424,13 +509,13 @@ export default function Machine(props: Props): ReactNode {
                 Only the people who may steer {short} can open its machine. Ask
                 whoever runs it.
               </p>
+              <div className="mc-acts">
+                <a className="btn" href={back}>
+                  Back to {backTo}
+                </a>
+              </div>
             </>
           )}
-          <div className="mc-acts">
-            <a className="btn" href={back}>
-              Back to {backTo}
-            </a>
-          </div>
         </>
       )}
       {r.kind === "signed-out" && (
@@ -450,9 +535,23 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "unreachable" && (
         <>
           <h1 id="mc-refused-h">{placeOf(whose, short)} didn't answer</h1>
-          <p>
-            Nothing in its machine answered just now. Try again in a minute.
-          </p>
+          {unanswered !== undefined && Date.now() - unanswered > 120_000 ? (
+            // A fault that doesn't clear: a promise of "every few seconds" read for long reads as nobody looking.
+            <p>
+              It still hasn't answered after{" "}
+              {Math.floor((Date.now() - unanswered) / 60_000)} minutes. That
+              isn't something you did. This page keeps asking, and opens it when
+              it answers.
+            </p>
+          ) : (
+            <p>
+              {whose.agent === undefined
+                ? "Nothing in it answered just now."
+                : "Nothing in its machine answered just now."}{" "}
+              This page asks again every few seconds, and opens it when it
+              answers.
+            </p>
+          )}
           <div className="mc-acts">
             <button
               type="button"

@@ -666,8 +666,62 @@ function hasEnded(context: Ctx.Kept, session: string | null): boolean {
   return ended;
 }
 
+/**
+ * Why a credential's session may not take, listen or acknowledge here, as far as this object knows:
+ * `ended` (githost#279); `asleep`, with its runner, when it's the one githost last called asleep, which
+ * the caller asks that runner's queue about before refusing (githost#229: only a wake hands an asleep
+ * session work, and the queue marks it running before its runner resumes it); undefined when it may.
+ * Null (not a session's) always may.
+ */
+function refused(
+  context: Ctx.Kept,
+  session: string | null,
+):
+  | { readonly kind: "ended" }
+  | { readonly kind: "asleep"; readonly runner: string; readonly at: number }
+  | undefined {
+  if (session === null) return undefined;
+  if (hasEnded(context, session)) return { kind: "ended" };
+  if (context.asleepSession === undefined)
+    context.asleepSession = WakeSql.selectAsleep(context.sql) ?? null;
+  const asleep = context.asleepSession;
+  return asleep !== null && asleep.session === session
+    ? { kind: "asleep", runner: asleep.runner, at: asleep.at }
+    : undefined;
+}
+
+/**
+ * Why a message to the agent won't be taken up now, as auth last told it (githost#200): a key of the
+ * causes table, or undefined while it will be (1 R).
+ */
+function waits(context: Ctx.Kept): string | undefined {
+  return WakeSql.selectWaits(context.sql)?.cause ?? undefined;
+}
+
+/** `session` went asleep at `at` on `runner`: its credential is refused until it runs again. In a transaction. */
+function sleeps(
+  context: Ctx.Kept,
+  session: string,
+  runner: string,
+  at: number,
+): void {
+  WakeSql.setAsleep(context.sql, session, runner, at);
+  context.asleepSession = { session, runner, at };
+}
+
+/**
+ * `session` isn't asleep: its runner's queue says it runs again, or it ended. Given `at`, only the
+ * mark made then goes: a newer `/asleep` that landed while the queue was asked stays. In a transaction.
+ */
+function awake(context: Ctx.Kept, session: string, at?: number): void {
+  WakeSql.clearAsleep(context.sql, session, at);
+  // The cache is dropped rather than judged, so the next refusal reads the row as it stands.
+  context.asleepSession = undefined;
+}
+
 /** The session ended at `at`: kept, so what its credential says from now on is refused. In a transaction. */
 function ended(context: Ctx.Kept, session: string, at: number): void {
+  awake(context, session);
   // What's past a day goes, a few as each end comes: past any credential a stopping session holds.
   WakeSql.pruneEnded(context.sql, at - SESSIONS_KEEP_MS);
   WakeSql.insertEnded(context.sql, session, at);
@@ -703,12 +757,16 @@ export {
   lost,
   ended,
   hasEnded,
+  refused,
+  sleeps,
+  awake,
   windowOf,
   GONE_AFTER_MS,
   LISTEN_GAP_MS,
   UNHEARD_AFTER_MS,
   WAKE_AFTER_MS,
   asleep,
+  waits,
   handed,
   heardAgain,
   judge,

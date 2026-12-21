@@ -54,7 +54,7 @@ interface Props {
   editedBy?: string | undefined;
   /** The ⋯ menu's links (the page with `editing` or `deleting` set), for someone who may change it.
       An issue's opening body has Edit only: it goes with its issue, never on its own. */
-  actions?: { edit: string; remove?: string | undefined } | undefined;
+  actions?: { edit: string; remove?: string | undefined; history?: string | undefined } | undefined;
   /** Edit in place: a form posting `markdown` with `action=edit-comment` and `entry` to `action`, and the
       text as it was (lib/edit-conflict.ts). */
   editing?: { action: string; entry: string; cancel: string; value?: string | undefined } | undefined;
@@ -100,6 +100,7 @@ const bare = !body?.trim() && empty === "" && !Astro.slots.has("default") && !ta
         <Menu label={`Actions on ${user.login}'s comment`} icon="kebab-horizontal" align="end" summaryClass="btn btn-sm btn-invisible" class="comment-menu">
           <ul class="menu-list">
             {actions !== undefined && <li><a href={actions.edit}>Edit</a></li>}
+            {actions?.history !== undefined && <li><a href={actions.history}>History</a></li>}
             {actions?.remove !== undefined && <li><a class="menu-danger" href={actions.remove}>Delete</a></li>}
             {images !== undefined && shown.map((img, i) => <li><a class="menu-danger" href={`${images.here}?delete-image=${encodeURIComponent(img.id)}#${id}-image`}>{shown.length === 1 ? "Delete image" : `Delete image: ${imageName(img.alt, i)}`}</a></li>)}
           </ul>

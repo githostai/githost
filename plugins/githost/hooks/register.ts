@@ -775,14 +775,18 @@ export function parseAgents(
     const login = str(a, "login");
     if (login === undefined || login === "") continue;
     const state = str(a, "state");
-    const moment = isObj(a.now) ? str(a.now, "moment") : undefined;
+    // Asleep on its owner's usage limit, githost wakes it when that resets: it counts as waiting.
+    const waiting =
+      isObj(a.now) &&
+      str(a.now, "state") === "asleep" &&
+      str(a.now, "cause") === "limit";
     agents.push({
       login,
       active:
         state === "running" ||
         state === "starting" ||
         state === "unheard" ||
-        moment === "waiting",
+        waiting,
     });
   }
   return { agents, more: typeof x.next === "string" && x.next !== "" };
@@ -940,6 +944,10 @@ export interface Turn {
   state: "working" | "idle";
   at: string;
   usage: Usage[];
+  /** At an idle turn's end: something the session started still runs (githost#470). */
+  waits?: "started" | undefined;
+  /** When it set itself to look again, ISO 8601. */
+  wake_at?: string | undefined;
 }
 
 /** Whether anything was used: such a turn is never dropped. */
@@ -1171,11 +1179,14 @@ export class Meter {
     return this.close("working", []);
   }
 
-  /** The main conversation's turn ended: what it used, and the session is idle. */
-  completed(): Promise<void> {
+  /**
+   * The main conversation's turn ended: what it used, and the session is idle, with what it started still
+   * running as Claude Code's Stop said, if it did.
+   */
+  completed(still?: Machine): Promise<void> {
     const usage = [...this.sums.values()];
     this.sums = new Map();
-    return this.close("idle", usage);
+    return this.close("idle", usage, still);
   }
 
   /** The session ends: what was used since its last turn, such as a compaction, if anything was. */
@@ -1217,7 +1228,11 @@ export class Meter {
     return this.pending;
   }
 
-  private async close(state: Turn["state"], usage: Usage[]): Promise<void> {
+  private async close(
+    state: Turn["state"],
+    usage: Usage[],
+    still?: Machine,
+  ): Promise<void> {
     const session = this.sessionId();
     if (session === null) {
       this.pending = [];
@@ -1230,11 +1245,19 @@ export class Meter {
       for (const u of usage) addTo(this.sums, u);
       usage = [];
     }
+    const waits =
+      state === "idle" &&
+      still !== undefined &&
+      (still.background || still.wakeAt !== undefined);
     const turn: Turn = {
       turn: this.open,
       state,
       at: this.now().toISOString(),
       usage,
+      ...(waits ? { waits: "started" as const } : {}),
+      ...(waits && still.wakeAt !== undefined
+        ? { wake_at: new Date(still.wakeAt).toISOString() }
+        : {}),
     };
     if (session !== undefined) this.usedIn.set(turn, session);
     const conversation = this.conversation();
@@ -5872,6 +5895,11 @@ let typedOver = false;
  * sooner, as the plugin's own can be from those hooks, would read the file's size without them.
  */
 let endedAt = 0;
+/**
+ * What the main conversation's Stop said still runs, for the turn's end it comes before (Stop can keep a
+ * turn going, so it's always first): the idle report says it (githost#470). Taken by that turn's end.
+ */
+let stillRuns: Machine | undefined;
 /** How long after a turn's end its last lines are taken to be written, with room to spare. */
 const SETTLE_MS = 1_000;
 
@@ -6409,6 +6437,11 @@ export function register(on: On): void {
   // Before the turn is over: an agent stopping with its goal unmet and nothing pending goes on once.
   on("classic.Stop", async (_$, e, next) => {
     if (isObj(e)) now?.inBackground(e.background_tasks);
+    if (isObj(e) && e.agent_id === undefined)
+      stillRuns = {
+        background: runsInBackground(e),
+        wakeAt: wakesAt(e, Date.now()),
+      };
     const below = await next(e);
     // Another hook already keeps it going, or ends it; a subagent's end isn't the session's.
     if (
@@ -6445,7 +6478,9 @@ export function register(on: On): void {
           // An older Claude Code: it goes on in the background.
         }
       }
-      void purse?.meter.completed();
+      const still = stillRuns;
+      stillRuns = undefined;
+      void purse?.meter.completed(still);
       goalCheck?.turn(false);
       if (courier?.moved !== true) void nudge?.check();
       if (courier !== undefined) void courier.retry();

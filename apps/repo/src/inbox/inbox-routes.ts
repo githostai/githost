@@ -258,7 +258,7 @@ const INBOX_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/channel",
     accepts: [principal, service(FRONTS, "inbox")],
-    subrequests: 1 + READABLE_CALLS,
+    subrequests: 2 + READABLE_CALLS,
     summary:
       "The agent's take channel: a Hibernatable WebSocket upgrade. 'ready' frames carry deliveries, remembered as handed out until they're acknowledged or two minutes pass.",
     rows: { read: 70, written: 15 },
@@ -290,7 +290,7 @@ const INBOX_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/deliveries/take",
     accepts: [principal, service(FRONTS, "inbox")],
-    subrequests: 1 + READABLE_CALLS,
+    subrequests: 2 + READABLE_CALLS,
     summary:
       "Hand over what's ready now, with no wait (MCP's take_delivery, REST's wait=0, the plugin until the channel is proven for it). ?turn=1: a turn is starting, so what waits for one comes too. Within a narrowed token's repositories.",
     // Its items are the lines that go. What's ready is read to clear it and again to hand it over, with
@@ -328,8 +328,9 @@ const INBOX_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/deliveries/:deliveryId/ack",
     accepts: [principal, service(FRONTS, "inbox")],
-    subrequests: 1,
-    summary: "Ack a taken delivery. Idempotent.",
+    subrequests: 2,
+    summary:
+      "Ack a taken delivery. Idempotent. From the session githost holds asleep, its runner's queue is asked once whether it runs again (githost#229).",
     // Past the lines it ends, an ack of one told unheard marks its agent heard again and arms the
     // judge that says so (githost#337): 2 more. Its items are the mentions it hears, each told to its
     // comment's repository as "seen by": at most a line's newest PENDING_MOST, on each line. Measured:
@@ -373,6 +374,16 @@ const INBOX_ROUTES: readonly Route[] = [
       "A wake for the agent was lost in the queue (from githost-dead): asked again on a slow backoff while anything waits (githost#668).",
     // The wake's row read and marked, and the judge armed.
     rows: { read: 6, written: 4 },
+  },
+  {
+    aspect: "wake",
+    method: "POST",
+    path: "/waits",
+    accepts: [service(["auth"], "waits")],
+    subrequests: 0,
+    summary:
+      "Why a message to the agent would wait now, a cause or none (from auth's session queue, when it changes): said to whoever's words would start its turn as they write (githost#200).",
+    rows: { read: 2, written: 2 },
   },
   {
     aspect: "wake",

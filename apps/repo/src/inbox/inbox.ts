@@ -493,10 +493,22 @@ type ChannelFrame =
 interface AsleepBody {
   readonly sessionId: string;
   readonly at: number;
+  /**
+   * The runner it ran on, whose queue says whether it runs again (githost#229). Absent where auth didn't
+   * say, and then its takes aren't refused for it.
+   */
+  readonly runner?: string | undefined;
   /** The agent was stopped and is started again: what came meanwhile is judged as new. */
   readonly again?: true | undefined;
   /** The session ended: nothing it says from now on takes or acknowledges a message here (githost#279). */
   readonly ended?: true | undefined;
+}
+
+/** `POST /waits` (auth): why a message to the agent would wait now, as of `at` (githost#200). */
+interface WaitsBody {
+  /** A key of the causes table (@githost/lib/causes), or null while what's sent is taken up. */
+  readonly waits: string | null;
+  readonly at: number;
 }
 
 /** Which watch: a repository's watches are named by their watcher, so the id is the repository's. */
@@ -766,6 +778,11 @@ interface MessageAnswer {
   readonly messageId: string;
   /** It may not be read right away: to an agent, from outside its tree. Absent otherwise. */
   readonly uncertain?: true;
+  /**
+   * Why it won't be taken up now, a key of the causes table (githost#200): said only to a sender whose
+   * words would start the agent's turn, never with `uncertain`. Absent while it will be.
+   */
+  readonly waits?: string;
   /** Who has it, where the recipient is a retired agent; absent when the recipient does. */
   readonly to?: StandIn;
   /** Sent while the sender's other acts are refused (held-ops.ts): what it can't do, and why. */
@@ -875,6 +892,12 @@ interface ReadyAsk {
    * the paragraphs that do. The front, which knows the owner's login, quotes the one naming them.
    */
   readonly mentions: readonly ReadyMention[];
+  /**
+   * What was written there that @mentions someone and the owner has read, newest first, as `mentions`. Kept
+   * in the row until its next delivery, so a page can still say what was asked of the owner after they've
+   * read it and before they've answered (githost#681).
+   */
+  readonly heard: readonly ReadyMention[];
 }
 
 interface ReadyMention {
@@ -966,6 +989,7 @@ export type {
   Withheld,
   TakeAnswer,
   AsleepBody,
+  WaitsBody,
   WatchCopy,
   WatchOnceCopy,
   DoneFacet,

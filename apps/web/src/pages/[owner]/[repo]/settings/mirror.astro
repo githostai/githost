@@ -85,7 +85,7 @@ if (Astro.request.method === "POST" && !shut) {
           : e.type === "validation" && /^remote/.test(e.message) ? { remote: "Give it as host/owner/name, like github.com/octo/repo." }
           : e.type === "validation" ? { remote: sentence(e.message) }
           : e.status === 403 && e.type !== "sign-in-needed" ? { form: refusedWords }
-          : e.type === "sign-in-needed" ? { form: "This token can't set up a mirror: it wasn't made by you while signed in. Sign in yourself." }
+          : e.type === "sign-in-needed" ? { form: "Only a person sets up a mirror: not an agent or a connected app." }
           : { form: sentence(e.message) };
       }
     }

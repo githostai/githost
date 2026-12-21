@@ -228,8 +228,8 @@ const issueOf = (s: Val): string | null =>
 
 /**
  * Where the session a status was said in stands now, so an old status from a session that ended
- * isn't read as current: live (`started`, `resumed`), `waiting` until a time, `failed` or `ended`,
- * with a fixed word for why. Null when its session is unknown.
+ * isn't read as current: its run's `state` (`running`, `asleep`, or `none` once it ended) and why it
+ * isn't working, as a `cause` of the causes table. Null when its session is unknown.
  */
 function sessionNowView(
   sent: Val["sessionNow"] | undefined,
@@ -238,16 +238,14 @@ function sessionNowView(
   return now === null
     ? null
     : {
-        moment: now.moment,
-        why: now.why,
-        ...(now.until === null ? {} : { until: iso(now.until) }),
-        ...(now.detail === null ? {} : { detail: now.detail }),
+        state: now.state,
+        ...(now.cause === null ? {} : { cause: now.cause }),
         at: iso(now.at),
       };
 }
 
 /**
- * The agent's newest session moment, only when it's of another session than the status's: the agent
+ * The agent's run as last kept, only when it's of another session than the status's: the agent
  * is at work (or not) in a newer session, and hasn't said anything since.
  */
 function agentNowView(

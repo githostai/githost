@@ -225,7 +225,7 @@ beforeEach(async () => {
 });
 
 describe("a person's token", () => {
-  it("is made from a session they signed in to, and from nothing a token is or opened", async () => {
+  it("is made by the person themselves, on a full-access token or a browser it opened too, never a fine-grained token or a connector", async () => {
     const person = ACCOUNTS.person;
     const session = await signedIn("person");
     const { token: full } = await fullToken();
@@ -234,12 +234,7 @@ describe("a person's token", () => {
     const fine = await makeToken("person");
 
     for (const [kind, seal] of [
-      ["a full token", await sealFor(person, full)],
       ["a fine-grained token", fine.seal],
-      [
-        "a session a token opened",
-        await sealFor(person, text(opened.body, "session")),
-      ],
       ["a connector", await principalSeal("person", "session", true)],
     ] as const) {
       for (const body of [FULL, FINE])
@@ -259,14 +254,29 @@ describe("a person's token", () => {
         kind,
       ).toBe(403);
     }
-    // The refusal says where to go.
-    expect(
-      (await call(person, await sealFor(person, full), "POST", "/tokens", FINE))
-        .body,
-    ).toMatchObject({
-      type: "sign-in-required",
-      message: expect.stringContaining("Settings → Tokens") as unknown,
-    });
+    for (const [kind, seal] of [
+      ["a full token", await sealFor(person, full)],
+      [
+        "a session a token opened",
+        await sealFor(person, text(opened.body, "session")),
+      ],
+    ] as const) {
+      // A full one is made only on the text of their own session or token (POST /tokens/full).
+      expect(
+        (await call(person, seal, "POST", "/tokens", FULL)).status,
+        kind,
+      ).toBe(403);
+      // Ending no later than the token it's made on.
+      expect(
+        (
+          await call(person, seal, "POST", "/tokens", {
+            ...FINE,
+            expires: { kind: "default" },
+          })
+        ).status,
+        kind,
+      ).toBe(201);
+    }
     // Signed in, they rotate it, and its limits carry over.
     const rotated = await call(
       person,
@@ -549,14 +559,15 @@ describe("a token with an end", () => {
     );
     expect(child.status).toBe(201);
     expect(endOf(child, "token")).toBe(at);
-    // A web session it opens makes no token, nor an agent with one.
+    // A web session it opens is as strong as the token, and its tokens and agents end no later.
     const opened = await call(id, token, "POST", "/sessions");
     const session = await sealFor(id, text(opened.body, "session"));
     const minted = await call(id, session, "POST", "/tokens", {
       ...FINE,
       expires: { kind: "default" },
     });
-    expect(minted.status).toBe(403);
+    expect(minted.status).toBe(201);
+    expect(endOf(minted)).toBe(at);
     const other = await call(
       ACCOUNTS.org,
       session,
@@ -564,7 +575,8 @@ describe("a token with an end", () => {
       "/agents",
       agentBody("other"),
     );
-    expect(other.status).toBe(403);
+    expect(other.status).toBe(201);
+    expect(endOf(other, "token")).toBe(at);
     // Its own rotation, last: the token goes on with the same end.
     const verified = await runInDurableObject(
       stubOfId(id),
@@ -820,7 +832,7 @@ describe("carrying an agent on", () => {
       })
     ).status;
 
-  it("takes one press for the whole list, past one that can't answer, and no token's", async () => {
+  it("takes one press for the whole list, past one that can't answer, and no fine-grained token's", async () => {
     const at = Date.now() + 2 * DAY;
     const { seal } = await makeToken("person", { expires: { kind: "at", at } });
     const ids: number[] = [];
@@ -840,10 +852,8 @@ describe("carrying an agent on", () => {
         state.storage.sql.exec("ALTER TABLE " + from + " RENAME TO " + to);
       });
     };
-    const { token } = await fullToken();
-    const full = await sealFor(ACCOUNTS.person, token);
     await rename("Token", "TokenAway");
-    expect(await press(full, ids, at + 90 * DAY)).toBe(403);
+    expect(await press(seal, ids, at + 90 * DAY)).toBe(403);
     expect(await press(session, ids, at + 90 * DAY)).toBe(202);
     for (let i = 0; i < 4; i++)
       await runDurableObjectAlarm(stubOfId(ACCOUNTS.person));
@@ -1004,7 +1014,7 @@ describe("carrying an agent on", () => {
     );
   });
 
-  it("is refused to every token, a session one opened, the agent and a stranger", async () => {
+  it("is refused to a fine-grained token, the agent and a stranger, and taken from the person's full token and a browser it opened", async () => {
     const full = await fullToken();
     const limited = await makeToken("person", {
       expires: { kind: "at", at: Date.now() + 30 * DAY },
@@ -1014,12 +1024,15 @@ describe("carrying an agent on", () => {
     expect(opened.status).toBe(201);
     for (const seal of [
       limited.seal,
-      await sealFor(ACCOUNTS.person, full.token),
-      await sealFor(ACCOUNTS.person, text(opened.body, "session")),
       await sealFor(id, token),
       await signedIn("stranger"),
     ])
       expect((await carry(id, seal, Date.now() + 90 * DAY)).status).toBe(403);
+    for (const seal of [
+      await sealFor(ACCOUNTS.person, full.token),
+      await sealFor(ACCOUNTS.person, text(opened.body, "session")),
+    ])
+      expect((await carry(id, seal, Date.now() + 90 * DAY)).status).toBe(200);
   });
 
   it("never brings back a token that was replaced or revoked, and goes no further than a year", async () => {
@@ -1209,11 +1222,15 @@ describe("replacing an agent's token", () => {
     expect(credentialIn(seal)).toMatchObject({ madeSignedIn: true });
     const full = await sealFor(ACCOUNTS.person, (await fullToken()).token);
     expect(credentialIn(full)).toMatchObject({ madeSignedIn: true });
-    // A person's own token is only ever made signed in (postTokens, rotate); one made with a token is
-    // refused, so none exists without the mark.
+    // One made with their token is theirs too, and says it wasn't made signed in.
+    const byToken = await call(ACCOUNTS.person, full, "POST", "/tokens", {
+      ...FINE,
+      expires: { kind: "default" },
+    });
+    expect(byToken.status).toBe(201);
     expect(
-      (await call(ACCOUNTS.person, full, "POST", "/tokens", FINE)).status,
-    ).toBe(403);
+      credentialIn(await sealFor(ACCOUNTS.person, text(byToken.body, "token"))),
+    ).not.toHaveProperty("madeSignedIn");
     // An agent's, made by its person signed in: not its own person's.
     const agent = await makeAgent(await signedIn("person"), "keyless");
     expect(
@@ -1266,13 +1283,9 @@ describe("replacing an agent's token", () => {
     expect(
       (await call(helper.id, manages, "POST", "/tokens/replace")).status,
     ).toBe(201);
-    // Another administrator's token makes none here, and still ends this one.
+    // Another administrator's full-access token is them: it makes one here, and ends this one.
     const admin = await principalSeal("admin", "full");
-    const refused = await call(id, admin, "POST", "/tokens", ends);
-    expect([refused.status, field(refused.body, "type")]).toEqual([
-      403,
-      "sign-in-required",
-    ]);
+    expect((await call(id, admin, "POST", "/tokens", ends)).status).toBe(201);
     const token = text(rotated.body, "token");
     expect(await live(id, token)).toBe(true);
     const ended = await call(
@@ -1362,7 +1375,7 @@ describe("revoking on agents: write", () => {
 });
 
 describe("the agents a token made or issued a token for", () => {
-  it("are recorded for a full token, which a session it opened can't make one for, and paged by id", async () => {
+  it("are recorded for a full token, and for a session it opened, and paged by id", async () => {
     const person = ACCOUNTS.person;
     const session = await signedIn("person");
     const { token, tokenId } = await fullToken();
@@ -1371,18 +1384,16 @@ describe("the agents a token made or issued a token for", () => {
     const bySession = await sealFor(person, text(opened.body, "session"));
 
     const ids = [(await makeAgent(byToken, "one")).id];
-    // A session the token opened makes no agent: that takes the person, signed in (OWN_PRESS).
-    const refused = await call(
+    // A session the token opened is the token: what it makes is recorded for it too.
+    const two = await call(
       ACCOUNTS.org,
       bySession,
       "POST",
       "/agents",
       agentBody("two", GRANT),
     );
-    expect([refused.status, field(refused.body, "type")]).toEqual([
-      403,
-      "sign-in-required",
-    ]);
+    expect(two.status).toBe(201);
+    ids.push(Number(field(two.body, "agent", "accountId")));
     // One made signed in, whose token this one later replaces; another it restores.
     const three = await makeAgent(session, "three");
     const four = await makeAgent(session, "four");

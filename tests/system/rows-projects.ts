@@ -108,6 +108,19 @@ export async function projectActions({
       "id",
     ),
   );
+  // A table filtered and not sorted, view 3: its page is read down the Project's order, looking at a
+  // page of items and keeping those that match (githost#715), however many items are open.
+  const open = String(
+    await gql(
+      `mutation{createProjectV2View(input:{projectId:"${projectId}",name:"Open",layout:TABLE_LAYOUT}){projectV2View{id}}}`,
+      "createProjectV2View",
+      "projectV2View",
+      "id",
+    ),
+  );
+  await gql(
+    `mutation{updateProjectV2View(input:{viewId:"${open}",filter:"is:open"}){projectV2View{id}}}`,
+  );
   const at = { owner: me.name, number };
   const item = Number(
     field(
@@ -233,8 +246,24 @@ export async function projectActions({
       },
     },
     {
-      name: "projects: MCP project_view, a view's first page",
+      name: "projects: MCP project_view, a filtered view's first page",
+      // A page of the items looked at, MCP's 30, each with its values: by the last round a draft
+      // has four, so about 150 rows, whatever the Project holds (156 for the Project's use, 170
+      // whole, GitHub, 2026-12-21); what matches is cut from those. What it cost and a fifth, with
+      // §4's list figure as its design. It grows only with the page and the values an item has.
+      rows: { read: 160, written: 0 },
+      design: LIST,
+      act: () => tool(me, "project_view", { ...at, view: 3 }),
+    },
+    {
+      name: "projects: MCP project_view, a sorted view's first page",
       rows: LIST,
+      // Known debt, not the rule: a sorted view still reads every open item on its first read after
+      // the Project wakes (the copy, projects-sql.ts selectLiveItems; rows.json's grows says so of the
+      // route, which holds it to its own ceiling), until a stored index per sortable field serves a
+      // sorted page (githost#715, githost#616). Priced apart from the action's whole until then.
+      apart: (key: string) =>
+        key === "ProjectDomain GET /views/:viewNumber(\\d+)/items",
       act: () => tool(me, "project_view", { ...at, view: 2 }),
     },
     {
@@ -417,7 +446,10 @@ export async function projectActions({
     },
     {
       name: "projects: REST PATCH a view (slice cleared, moved after view 1)",
-      rows: { read: 27, written: 8 },
+      // 29: moving a view renumbers every view's place, and the wake reads every view, so each view the
+      // setup makes is a row of each; the setup's fourth view (view 3, a filtered table for the
+      // filtered page's action, githost#715) added two to the 27 this was before.
+      rows: { read: 29, written: 8 },
       design: SAVE_VIEW,
       act: () =>
         rest("PATCH", views + "/2", me.token, { slice_by: null, after: 1 }),

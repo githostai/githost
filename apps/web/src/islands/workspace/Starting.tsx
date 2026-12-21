@@ -1,0 +1,281 @@
+// A codespace of one's own while it starts (program#474: "waking never shows an empty page"). The workspace's own
+// layout fills in at once from what githost knows without the machine: its repository's files at the branch its
+// clone was on, read through the repository as its pages read them (`tree.json`, `raw`), and the files the person
+// had open in this tab, those with something unsaved saying it waits for the machine. Nothing here writes: once
+// the machine answers, islands/Machine.tsx puts the workspace itself in its place, which reopens those tabs.
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { keptOpen, unsavedIn } from "../../lib/workspace/unsaved";
+import {
+  type MachineListing,
+  type StandIn,
+  type Whose,
+  whoseKey,
+} from "../../lib/machine-view";
+import { Tree, treeKeys } from "./Tree.tsx";
+import { Ico } from "./Ico.tsx";
+
+interface Props {
+  whose: Whose;
+  short: string;
+  login: string;
+  standIn: StandIn;
+  /** Seconds since it was asked to start. */
+  secs: number;
+  /** It didn't come up, or starting it was refused: say so, and offer to start it again. */
+  down: boolean;
+  onStart: () => void;
+}
+
+/** What a file shows while the machine starts. */
+type Text =
+  | { readonly kind: "reading" }
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "waits"; readonly why: string };
+
+/** Most of a file this shows; past it, the file waits for the machine, whose editor reads any size. */
+const MOST = 512 * 1024;
+
+const NONE: ReadonlySet<string> = new Set();
+const UNCHANGED: ReadonlyMap<string, boolean> = new Map();
+
+export default function Starting(props: Props): ReactNode {
+  const { whose, short, login, standIn, secs, down } = props;
+  const base = `/${standIn.repo}`;
+  // A tab the workspace kept may name the clone's own folder first, where the machine's folder holds the clone.
+  const clone = `${standIn.repo.slice(standIn.repo.indexOf("/") + 1)}/`;
+  const at = (path: string): string =>
+    `ref=${encodeURIComponent(standIn.ref)}&path=${encodeURIComponent(path.startsWith(clone) ? path.slice(clone.length) : path)}`;
+  const [listings, setListings] = useState<ReadonlyMap<string, MachineListing>>(
+    new Map(),
+  );
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [cut, setCut] = useState(false);
+  // What was open in this tab, and the files with something unsaved: kept by the workspace (lib/workspace/unsaved).
+  // Read once in the browser: the page is drawn on the server first, where there's no sessionStorage.
+  const [unsaved, setUnsaved] = useState<readonly string[]>([]);
+  const [tabs, setTabs] = useState<readonly string[]>([]);
+  const [on, setOn] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    const left = unsavedIn(sessionStorage, whoseKey(whose), login);
+    const was = keptOpen(sessionStorage, whoseKey(whose), login);
+    setUnsaved(left);
+    setTabs((t) => [...new Set([...(was?.paths ?? []), ...left, ...t])]);
+    setOn((o) => o ?? was?.on);
+  }, [whose, login]);
+  const [texts, setTexts] = useState<ReadonlyMap<string, Text>>(new Map());
+  // Pressed into a file, or typed at it: it can't change until the machine is up, and saying so where the keys
+  // went keeps them from reading as broken. What's typed isn't carried in: the clone's copy may differ (`unpushed`).
+  const [tried, setTried] = useState(false);
+
+  const list = useCallback(
+    async (dir: string) => {
+      const res = await fetch(`${base}/tree.json?${at(dir)}`, {
+        credentials: "same-origin",
+      }).catch(() => null);
+      if (res === null || !res.ok) {
+        if (dir === "") setCut(true);
+        return;
+      }
+      const got = (await res.json()) as {
+        entries: {
+          name: string;
+          type: "file" | "dir" | "link";
+          size: number;
+        }[];
+        truncated: boolean;
+      };
+      setListings((m) =>
+        new Map(m).set(dir, {
+          entries: got.entries.map((e) => ({ ...e, mtime: 0 })),
+          truncated: got.truncated,
+        }),
+      );
+    },
+    // `at` reads only `standIn`, which `base` and `clone` follow.
+    [base, clone, standIn.ref],
+  );
+
+  useEffect(() => {
+    void list("");
+  }, [list]);
+
+  const read = useCallback(
+    async (path: string) => {
+      if (unsaved.includes(path)) {
+        setTexts((m) =>
+          new Map(m).set(path, {
+            kind: "waits",
+            why: `What you typed here and didn't save is kept in this browser, and opens as you left it once ${short} is up.`,
+          }),
+        );
+        return;
+      }
+      setTexts((m) => new Map(m).set(path, { kind: "reading" }));
+      const res = await fetch(`${base}/raw?${at(path)}`, {
+        credentials: "same-origin",
+      }).catch(() => null);
+      const bytes =
+        res !== null && res.ok
+          ? new Uint8Array(await res.arrayBuffer())
+          : undefined;
+      const text: Text =
+        bytes === undefined
+          ? {
+              kind: "waits",
+              why: `It isn't on ${standIn.ref} in ${standIn.repo}, so it opens once ${short} is up.`,
+            }
+          : bytes.length > MOST || bytes.includes(0)
+            ? { kind: "waits", why: `It opens once ${short} is up.` }
+            : { kind: "text", text: new TextDecoder().decode(bytes) };
+      setTexts((m) => new Map(m).set(path, text));
+    },
+    [base, clone, standIn.ref, standIn.repo, short, unsaved],
+  );
+
+  useEffect(() => {
+    if (on !== undefined && !texts.has(on)) void read(on);
+  }, [on, texts, read]);
+
+  const toggle = (path: string): void => {
+    const shut = open.has(path);
+    const next = new Set(open);
+    if (shut) next.delete(path);
+    else next.add(path);
+    setOpen(next);
+    if (!shut && !listings.has(path)) void list(path);
+  };
+  const choose = (path: string): void => {
+    setTabs((t) => (t.includes(path) ? t : [...t, path]));
+    setOn(path);
+  };
+
+  const shown = on === undefined ? undefined : texts.get(on);
+  const time = `${String(Math.floor(secs / 60))}:${String(secs % 60).padStart(2, "0")}`;
+  return (
+    <div
+      className={`ws ws-standin${on === undefined ? "" : " ws-reading"}`}
+      data-workspace=""
+    >
+      <aside className="ws-side" aria-label="Files">
+        <p className="ws-from">
+          {standIn.unpushed
+            ? `From ${standIn.ref} in ${standIn.repo}. ${short} may hold work that isn't there yet, and shows it once it's up.`
+            : `From ${standIn.ref} in ${standIn.repo}, as ${short} has it.`}
+        </p>
+        <nav className="ws-tree" aria-label="Files" onKeyDown={treeKeys}>
+          <Tree
+            whose={whose}
+            dir=""
+            level={1}
+            listings={listings}
+            open={open}
+            fresh={NONE}
+            current={on ?? ""}
+            beside={undefined}
+            changed={UNCHANGED}
+            drop={null}
+            onToggle={toggle}
+            onOpen={choose}
+            onMenu={() => undefined}
+            onDragOver={() => undefined}
+            onDrop={() => undefined}
+          />
+          {cut && <p className="mc-cut">Its files show once {short} is up.</p>}
+          {(listings.get("")?.truncated ?? false) && (
+            <p className="mc-cut">
+              There's more in this folder than shows here. {short} shows it all
+              once it's up.
+            </p>
+          )}
+        </nav>
+      </aside>
+
+      <div className="ws-main">
+        <div className="ws-tabs">
+          <button
+            type="button"
+            className="ws-back"
+            onClick={() => setOn(undefined)}
+          >
+            <Ico name="chevron-left" />
+            Files
+          </button>
+          <ul aria-label="Open files">
+            {tabs.map((path) => (
+              <li key={path} data-on={on === path ? "" : undefined}>
+                <button
+                  type="button"
+                  aria-current={on === path ? "page" : undefined}
+                  title={path}
+                  onClick={() => setOn(path)}
+                >
+                  {path.slice(path.lastIndexOf("/") + 1)}
+                  {unsaved.includes(path) && (
+                    <span className="ws-dot" title="Not in the file yet">
+                      <span className="sr-only">, not in the file yet</span>
+                    </span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="ws-standin-body">
+          {shown === undefined ? (
+            <p className="ws-note">
+              Open a file to read it while {short} starts. You can change it
+              once it's up.
+            </p>
+          ) : shown.kind === "reading" ? (
+            <p className="ws-note">Reading {on}…</p>
+          ) : shown.kind === "waits" ? (
+            <p className="ws-note">{shown.why}</p>
+          ) : (
+            <>
+              {tried && (
+                <p className="ws-standin-hint" role="status">
+                  You can change it once {short} is up.
+                </p>
+              )}
+              <pre
+                className="ws-standin-text"
+                tabIndex={0}
+                aria-label={on}
+                aria-description={`Read-only while ${short} starts`}
+                onPointerDown={() => setTried(true)}
+                onKeyDown={(e) => {
+                  if (e.key.length === 1 && !e.metaKey && !e.ctrlKey)
+                    setTried(true);
+                }}
+              >
+                {shown.text}
+              </pre>
+            </>
+          )}
+        </div>
+      </div>
+      <div className="ws-dockbar ws-starting">
+        <Ico name="terminal" />
+        {down ? (
+          <>
+            <b role="status">{short} isn't running.</b>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={props.onStart}
+            >
+              Start {short}
+            </button>
+          </>
+        ) : (
+          <>
+            <b role="status">Starting {short}…</b>
+            <span className="ws-starting-t" aria-hidden="true">
+              {time}
+            </span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

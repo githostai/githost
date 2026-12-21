@@ -6,6 +6,8 @@ import migration0003 from "../../../migrations/wake/0003-live-window.sql";
 import migration0004 from "../../../migrations/wake/0004-ended-sessions.sql";
 import migration0005 from "../../../migrations/wake/0005-acks-by-slot.sql";
 import migration0006 from "../../../migrations/wake/0006-lost-wake.sql";
+import migration0007 from "../../../migrations/wake/0007-asleep-session.sql";
+import migration0008 from "../../../migrations/wake/0008-agent-waits.sql";
 import type { Migration } from "@githost/lib/migrate";
 
 const wakeMigrations: readonly Migration[] = [
@@ -15,6 +17,13 @@ const wakeMigrations: readonly Migration[] = [
   { aspect: "wake", version: 4, name: "ended-sessions", sql: migration0004 },
   { aspect: "wake", version: 5, name: "acks-by-slot", sql: migration0005 },
   { aspect: "wake", version: 6, name: "lost-wake", sql: migration0006 },
+  {
+    aspect: "wake",
+    version: 7,
+    name: "asleep-session",
+    sql: migration0007,
+  },
+  { aspect: "wake", version: 8, name: "agent-waits", sql: migration0008 },
 ];
 
 type WakeRow = {
@@ -222,6 +231,75 @@ function insertEnded(sql: SqlStorage, session: string, at: number): void {
   );
 }
 
+/** Why a message to the agent would wait, as auth last told it (githost#200), or undefined (1 R). */
+function selectWaits(
+  sql: SqlStorage,
+): { readonly cause: string | null; readonly at: number } | undefined {
+  return sql
+    .exec<{ cause: string | null; at: number }>(
+      "SELECT cause, at FROM agent_waits WHERE id = 1",
+    )
+    .toArray()[0];
+}
+
+/** auth says why a message would wait as of `at`: kept unless a newer telling is (1 W, or none). */
+function setWaits(sql: SqlStorage, cause: string | null, at: number): void {
+  sql.exec(
+    "INSERT INTO agent_waits (id, cause, at) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET cause = excluded.cause, at = excluded.at WHERE excluded.at >= agent_waits.at",
+    cause,
+    at,
+  );
+}
+
+/** The session githost last called asleep, its runner, and when (githost#229). */
+type AsleepSession = {
+  readonly session: string;
+  readonly runner: string;
+  readonly at: number;
+};
+
+/** The session githost last called asleep (githost#229), or undefined (1 R). */
+function selectAsleep(sql: SqlStorage): AsleepSession | undefined {
+  return sql
+    .exec<AsleepSession>(
+      "SELECT session, runner, at FROM asleep_session WHERE id = 1",
+    )
+    .toArray()[0];
+}
+
+/** `session` went asleep at `at` on `runner`, in place of any before it (1 W). */
+function setAsleep(
+  sql: SqlStorage,
+  session: string,
+  runner: string,
+  at: number,
+): void {
+  sql.exec(
+    "INSERT INTO asleep_session (id, session, runner, at) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET session = excluded.session, runner = excluded.runner, at = excluded.at",
+    session,
+    runner,
+    at,
+  );
+}
+
+/**
+ * `session` isn't asleep now: woken, or ended (1 W when it was the asleep one). Given `at`, only the
+ * mark made then goes, so an answer that predates a newer `/asleep` can't clear it.
+ */
+function clearAsleep(sql: SqlStorage, session: string, at?: number): void {
+  if (at === undefined)
+    sql.exec(
+      "DELETE FROM asleep_session WHERE id = 1 AND session = ?",
+      session,
+    );
+  else
+    sql.exec(
+      "DELETE FROM asleep_session WHERE id = 1 AND session = ? AND at = ?",
+      session,
+      at,
+    );
+}
+
 /** What a slot was before a session's acknowledgment changed it (slots-ops.ts ack). */
 type Before = {
   readonly delivered: string | null;
@@ -343,7 +421,9 @@ function pruneEnded(sql: SqlStorage, before: number): void {
 }
 
 export type { Before, SessionAck, WakeRow };
+export type { AsleepSession };
 export {
+  clearAsleep,
   clearPutBack,
   insertAck,
   insertEnded,
@@ -352,6 +432,8 @@ export {
   forgetAcks,
   pruneEnded,
   putBack,
+  selectAsleep,
+  selectWaits,
   selectEnded,
   selectPutBack,
   takeAcks,
@@ -359,6 +441,8 @@ export {
   selectLiveWindow,
   selectWake as select,
   setLiveWindow,
+  setAsleep,
+  setWaits,
   setGone,
   setLost,
   setTookPending,

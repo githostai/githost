@@ -48,7 +48,11 @@ const json = (body: string, status = 200): Response =>
  * its sign-in, one up, one asleep with work never pushed, one that couldn't start, one asleep nobody has
  * looked in, near its deletion, on a repository she can't open any more, and one with no repository.
  */
-function ownCodespaces(url: URL, none: boolean): Response | undefined {
+function ownCodespaces(
+  url: URL,
+  none: boolean,
+  saveFailed: boolean,
+): Response | undefined {
   const path = url.pathname;
   if (path !== "/codespaces" && !path.startsWith("/codespaces/"))
     return undefined;
@@ -92,6 +96,8 @@ function ownCodespaces(url: URL, none: boolean): Response | undefined {
       standingBy: false,
       seq: 1,
       accessEndedAt: null,
+      savedAs: null,
+      save: null,
       git: null,
       ...rest,
     };
@@ -138,6 +144,19 @@ function ownCodespaces(url: URL, none: boolean): Response | undefined {
           used: 600,
           on: on(999, "main"),
           accessEndedAt: now - 48 * HOUR,
+          // What she hadn't pushed went back to its repository, but for a clone of grace's she can't push to;
+          // or, with saveFailed, that save failed and is tried again.
+          ...(saveFailed
+            ? {
+                save: { failed: "the push was refused", unkept: [] },
+                // Held as long as a saved disk lasts, from when access ended.
+                expiresAt: now - 48 * HOUR + 708 * HOUR,
+              }
+            : {
+                savedAs:
+                  "refs/heads/ended/ada/ledger-5555555555555555/2026-12-19T09-00Z",
+                save: { failed: null, unkept: ["grace/scratch-notes"] },
+              }),
         }),
         one(6, "scratch", {
           state: "Shutdown",
@@ -277,7 +296,11 @@ export class AccountDomain {
             USE[url.searchParams.get("repo") ?? ""] ?? { may: true },
           ),
         );
-      const answer = ownCodespaces(url, this.env.CODESPACES === "none");
+      const answer = ownCodespaces(
+        url,
+        this.env.CODESPACES === "none",
+        this.env.CODESPACES === "save-failed",
+      );
       if (answer !== undefined) return answer;
     }
     if (path === "/codespaces/owner-stop")
@@ -1425,7 +1448,6 @@ const CONNECTION = {
   clientName: "Notes app",
   redirectUri: "https://app.example/callback",
   scopes: ["mcp"],
-  acts: ["goals", "stop"],
   createdAt: Date.UTC(2026, 11, 1),
   lastUsedAt: null,
   endsAt: Date.UTC(2026, 11, 31),

@@ -28,7 +28,7 @@ import {
 import { openDoor, type Door } from "./door.ts";
 import type { HooksEnv } from "./env.ts";
 import { mainModule, RUNTIME_VERSION } from "./sandbox.ts";
-import type { DoorAnswer } from "./types.ts";
+import { isFetchTarget, type DoorAnswer, type FetchTarget } from "./types.ts";
 
 /** The date hook isolates run at (config/worker-config.ts COMPATIBILITY_DATE). */
 const COMPATIBILITY_DATE = "2026-12-01";
@@ -124,8 +124,15 @@ async function callOut(
   b: HooksBundle,
   input: unknown,
   seal: string,
+  to: readonly FetchTarget[],
 ): Promise<HooksAnswer> {
-  const door = openDoor({ api, origin: env.PUBLIC_ORIGIN, seal });
+  const door = openDoor({
+    api,
+    outside: { fetch: (req) => fetch(req) },
+    origin: env.PUBLIC_ORIGIN,
+    seal,
+    to,
+  });
   // The Loader types an entrypoint by its class, which is source here: this is its one method.
   const calls: unknown = isolate(env.HookLoader, b).getEntrypoint("Calls");
   try {
@@ -188,10 +195,13 @@ export async function handle(req: Request, env: HooksEnv): Promise<Response> {
   const seal = isObject(body) ? body.seal : undefined;
   if (typeof seal !== "string" || seal === "")
     return json({ message: "seal: a string" }, 400);
+  const to = isObject(body) ? body.to : undefined;
+  if (!Array.isArray(to) || !to.every(isFetchTarget))
+    return json({ message: 'to: a list of "githost" and "https"' }, 400);
   // Not bound yet: tried again, as anything githost couldn't do is.
   if (env.ApiService === undefined)
     return json({ message: "api isn't bound yet" }, 503);
-  return json(await callOut(env, env.ApiService, b, input, seal));
+  return json(await callOut(env, env.ApiService, b, input, seal, to));
 }
 
 export default {

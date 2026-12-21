@@ -5,14 +5,14 @@
 // Commit and push, as its person: the door's commit runs git in the person's own terminal environment, whose
 // credential helper is githostd's (program#474, 1416).
 //
-// Calls: 1 (lib/own-codespace.ts), beyond the page's own.
+// Calls: 1, and 2 more while it isn't running (lib/own-codespace.ts), beyond the page's own.
 import Machine from "../../islands/Machine.tsx";
 import Layout from "../../layouts/Layout.astro";
 import { critter, critterId } from "../../lib/critters";
 import { backNameOf } from "../../lib/back-name";
 import { TOP_LEVEL } from "../../lib/nav";
 import { safeNext } from "../../lib/next";
-import { ownCodespace } from "../../lib/own-codespace";
+import { ownCodespace, standInOf } from "../../lib/own-codespace";
 import "../../styles/components/machine.css";
 import "../../styles/components/workspace.css";
 
@@ -21,15 +21,18 @@ const { me, services } = Astro.locals;
 if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 const codespace = await ownCodespace(services, name);
 if (codespace === undefined) return Astro.rewrite("/404");
-const short = codespace.name;
+// What a person reads it as, as the list of codespaces names it; its address stays in `whose`, for every call.
+const short = codespace.displayName;
 // Made on the way to something (starting a program, an agent waiting for a place): back goes there.
 const asked = Astro.url.searchParams.get("next");
 const next = asked === null ? "/" : safeNext(asked);
 const back = next === "/" ? "/codespaces" : next;
 const backTo = next === "/" ? undefined : (backNameOf(next, new Set(TOP_LEVEL)) ?? "where you were");
 const mark = critter(codespace.name, false, 64, critterId());
+// Not running: its files show from its repository while it starts, so opening it is never an empty page.
+const standIn = await standInOf(services, codespace);
 ---
 <Layout title={`Codespace ${short}`} section={null} bare>
-  <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes />
+  <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} />
   <noscript><p class="mc-noscript">A codespace opens in the browser, with JavaScript on. <a href={back}>Your codespaces</a></p></noscript>
 </Layout>

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   headerOf,
+  askedOf,
   heldOf,
   waitsFor,
   type HeaderRunner,
@@ -37,6 +38,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
   unavailable: false,
   retired: null,
   resting: null,
+  machineHeld: null,
   sessions: null,
   ...over,
 });
@@ -135,6 +137,36 @@ const ended = () =>
     [],
   );
 
+void test("written to while asleep, it reads Waking from the message's own time, before any wake is recorded", () => {
+  const asleep: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    since: 1_000,
+    endedAt: null,
+    endedWhy: null,
+    wokenAt: null,
+  };
+  const at = (sentAt: number | null) =>
+    headerOf(
+      facts({
+        sessions: {
+          sessions: [asleep],
+          compact: { state: "asleep", since: 1_000, session: "s1" },
+          live: asleep,
+          budget: null,
+          yourLogin: false,
+        },
+      }),
+      { id: 1, login: "ada", signedIn: true },
+      { fundedAt: null, now: 3_000, sentAt },
+      [],
+    ).state;
+  assert.deepEqual([at(2_000).label, at(2_000).at], ["Waking", 2_000]);
+  // A message from before it fell asleep woke nothing, and none at all leaves it done for now.
+  assert.equal(at(900).state, "done");
+  assert.equal(at(null).state, "done");
+});
+
 void test("Fund… is offered only to someone signed in themselves: a browser a token opened is refused it (githost#677)", () => {
   const funds = (signedIn: boolean) =>
     headerOf(
@@ -182,6 +214,20 @@ void test("its box says when it reads what's written: working, done for now, and
   // Claude Code isn't open on its machine: the page says so, and nothing brings it back.
   assert.equal(at("done", { why: "Claude Code isn't open" }), null);
   assert.equal(waitsFor({ ...head, stateKnown: false }), null);
+  // A start held for a machine is on no step: it reads what's sent as it starts.
+  const held = {
+    words: { head: "Waiting", line: "" },
+    yours: true,
+    didnt: false,
+  };
+  assert.equal(
+    waitsFor({ ...head, stateKnown: true, held }),
+    "scout reads this once it starts.",
+  );
+  assert.equal(
+    waitsFor({ ...head, stateKnown: true, held: { ...held, didnt: true } }),
+    "scout reads this when it's started again.",
+  );
 });
 
 const laptop: HeaderRunner = {
@@ -253,4 +299,70 @@ void test("a start nobody took within the deadline says it didn't start, and wha
   );
   // An ordinary end is no such thing.
   assert.equal(heldOf(undefined, endedSession, [laptop], "ada"), null);
+});
+
+void test("a start held on its person's codespace says what to do to them, and only that it waits to anyone else (githost/program#474)", () => {
+  const starting: AgentSession = {
+    ...endedSession,
+    state: "starting",
+    queued: false,
+    runner: "cs1",
+    endedAt: null,
+    endedWhy: null,
+  };
+  const held = (reason: "sign-in" | "runner") => ({
+    person: 1,
+    on: "codespace" as const,
+    reason,
+    machine: { name: "ada-studio", displayName: "studio" },
+    since: 5,
+  });
+  const hers = askedOf(starting, held("sign-in"), 1, "ada");
+  assert.ok(hers !== null);
+  assert.equal(hers.yours, true);
+  assert.equal(
+    hers.words.head,
+    "Waiting for you to sign in to Claude in studio",
+  );
+  // Her codespace's name is linked to its page, where the sign-in is: named in the line it links.
+  assert.deepEqual(hers.place, {
+    name: "studio",
+    href: "/codespaces/ada-studio",
+  });
+  assert.ok(hers.words.line.includes("studio"));
+  assert.equal(
+    askedOf(starting, held("runner"), 1, "ada")?.words.head,
+    "Waiting for you to run githost-runner in studio",
+  );
+  // Someone else above it, whom auth tells whom it waits on and not where: that, never the machine or why.
+  const theirs = askedOf(
+    starting,
+    { ...held("sign-in"), machine: null },
+    2,
+    "ada",
+  );
+  assert.ok(theirs !== null);
+  assert.equal(theirs.yours, false);
+  assert.equal(theirs.words.head, "Waiting");
+  assert.doesNotMatch(theirs.words.line, /studio|sign in/);
+  assert.equal(theirs.place, undefined);
+  // Told the machine anyway, it still says only that.
+  assert.deepEqual(askedOf(starting, held("sign-in"), 2, "ada"), theirs);
+  // With nothing live, nothing held.
+  assert.equal(askedOf(undefined, held("sign-in"), 1, "ada"), null);
+  // The header takes it where the runners say nothing.
+  const sessions: HeaderFacts["sessions"] = {
+    sessions: [starting],
+    compact: { state: "starting", since: 5, session: starting.id },
+    live: starting,
+    budget: null,
+    yourLogin: false,
+  };
+  const head = headerOf(
+    facts({ machineHeld: held("sign-in"), sessions }),
+    { id: 1, login: "ada", signedIn: true },
+    { fundedAt: null, now: 9 },
+    [],
+  );
+  assert.equal(head.held?.yours, true);
 });

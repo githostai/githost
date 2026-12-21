@@ -58,7 +58,8 @@ const people = r.assignees;
 const names = people.map((p) => p.login).join(", ");
 const linked = shown.has("LINKED_PULL_REQUESTS") && r.linkedPulls.length > 0;
 const reviewed = shown.has("REVIEWERS") && r.reviewers.length > 0;
-const facts = linked || reviewed || r.parent !== null || values.length > 0 || progress !== null || r.labels.length > 0 || people.length > 0;
+const milestone = shown.has("MILESTONE") ? r.milestone : null;
+const facts = linked || reviewed || milestone !== null || r.parent !== null || values.length > 0 || progress !== null || r.labels.length > 0 || people.length > 0;
 ---
 <li class:list={["pj-card", { steer: steer !== undefined, "pj-landed": marked }]} data-item={r.itemId} {...(steer !== undefined ? { "data-pj-item": "", "data-title": r.title, "data-expect": String(r.itemUpdatedAt) } : {})}>
   <p class="pj-card-m small muted">
@@ -76,6 +77,7 @@ const facts = linked || reviewed || r.parent !== null || values.length > 0 || pr
     <div class="pj-card-f">
       <div class="pj-card-facts small">
         {r.parent !== null && <span class="pj-card-parent muted">Part of {r.parent.title ?? `#${r.parent.number}`}</span>}
+        {milestone !== null && <span class="pj-card-ms muted"><Icon name="milestone" label="Milestone" />{milestone.title}</span>}
         {values.map((v) => <span class="muted"><FieldValue value={v} field={fields.get(v.fieldId)} named filterBy={filterBy} /></span>)}
         {progress !== null && (
           <span class="pj-progress muted">
@@ -120,6 +122,7 @@ const facts = linked || reviewed || r.parent !== null || values.length > 0 || pr
   @keyframes pj-land { from { box-shadow: 0 0 0 2px var(--fg-accent), 0 1px 0 color-mix(in srgb, var(--fg-default) 4%, transparent); } }
   @media (prefers-reduced-motion: reduce) { .pj-card.pj-landed { animation: none; box-shadow: 0 0 0 2px var(--fg-accent), 0 1px 0 color-mix(in srgb, var(--fg-default) 4%, transparent); } }
   .pj-card-blocked { display: inline-flex; color: var(--fg-danger); }
+  .pj-card-ms { display: inline-flex; align-items: center; gap: var(--space-pair); }
   .pj-card-parent { min-width: 0; overflow-wrap: anywhere; }
   .pj-card-t { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; line-height: var(--lh-tight); text-decoration: none; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: clip; }
   a.pj-card-t::after { content: ""; position: absolute; inset: 0; border-radius: inherit; } /* spacing: its parent's corner */

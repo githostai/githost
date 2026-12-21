@@ -25,6 +25,8 @@ import { fundedRecently, notHeard, stateWords, type AgentState } from "../../lib
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
+import { addRepositories, addedWords } from "../../lib/account/agents";
+import { MOST_NAMED, typedRepos, type NamedRepo } from "../../lib/new-agent";
 import ItsTranscripts from "../../components/agents/ItsTranscripts.astro";
 import { chooseForAgent } from "../../lib/account/machines";
 import WaitingWhy from "../../components/agents/WaitingWhy.astro";
@@ -113,6 +115,9 @@ const goalBack = (q: Record<string, string>) => `${here}${Object.keys(q).length 
 let goalActed: GoalActed | null = null;
 // What it's for, as somebody typed it past its length: the form again, with their words.
 let bioTyped: string | null = null;
+// Repositories it couldn't be added to (components/agents/MayDo.astro): the form again, each with why, and those
+// that were added above them.
+let addRefused: { readonly sent: readonly NamedRepo[]; readonly added: readonly string[] } | null = null;
 if (Astro.request.method !== "POST" && isAgent) {
   const answered = await goalAnswer(s, null, Astro.url, goalBack);
   if (answered !== null && !("redirect" in answered)) goalActed = answered;
@@ -185,6 +190,22 @@ if (Astro.request.method === "POST") {
     const m = await chooseForAgent(s, name, machine, choice === "follow" ? null : choice, earlier);
     if (m === null) return backTo({ failed: `Only the person whose computer it is chooses where ${short}'s transcripts from it go.` });
     return backTo({ done: choice === "follow" ? `${short}'s transcripts from ${m.name}, now follow what you choose for that computer.` : choice === "githost" ? `What ${short} says on ${m.name} from now on goes to githost${earlier ? ", with its earlier conversations still there" : ""}, whatever you choose for that computer.` : `${short}'s transcripts from ${m.name}, now stay on that computer, whatever you choose for it. What was sent already stays on githost until it's deleted.` });
+  }
+  // Where it works, one repository more (components/agents/MayDo.astro, githost#665): added to its grant's list and
+  // given there, the rest of its grant and the agents below it left as they are.
+  if (action === "add-repos") {
+    const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#may-h`, 303);
+    const typed = typedRepos(form.getAll("repo").filter((v) => typeof v === "string"));
+    if (typed.length === 0) return backTo({ add: "1", failed: "Name a repository by its owner and its name, such as maya/field-notes." });
+    if (typed.length > MOST_NAMED) return backTo({ add: "1", failed: `Add at most ${String(MOST_NAMED)} at once.` });
+    try {
+      const r = await addRepositories(s, name, typed);
+      if (r.refused.length > 0) addRefused = { sent: r.refused, added: r.added };
+      else return backTo({ done: addedWords(r) });
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return backTo({ add: "1", failed: `That didn't work: ${e.message}.` });
+    }
   }
   // Whether it makes and starts agents (components/agents/MayDo.astro): its own switch (githost#530).
   if (action === "starts") {
@@ -371,7 +392,7 @@ if (Astro.request.method === "POST") {
       return Astro.redirect(`${here}?${new URLSearchParams({ confirm: "retire", failed: `It wasn't retired: ${e.message}.` })}#retire`, 303);
     }
   }
-  if (startRefused === null && goalActed === null && bioTyped === null) try {
+  if (startRefused === null && goalActed === null && bioTyped === null && addRefused === null) try {
     if (action !== "revoke") throw new HttpError({ status: 400, type: "invalid", message: "not something this page does" });
     await agentAct(s, name, { kind: "revoke" });
     return Astro.redirect(`${here}?${new URLSearchParams({ done: `${name} is revoked. Nothing it holds works any more; its history stays.` })}`, 303);
@@ -433,7 +454,9 @@ const goalElsewhere = mayRaw.goal && !ownPress && me.kind === "user";
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
 const now = Date.now();
-const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name, signedIn: me.signedIn === true }, { fundedAt, now }, a.runners);
+// The newest message to it not read yet: sent to it asleep, it's a wake the page knows of itself.
+const sentAt = Math.max(-Infinity, ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [e.at] : [])));
+const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name, signedIn: me.signedIn === true }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null }, a.runners);
 const canAct = head?.canAct === true;
 const runners = a?.runners ?? [];
 const codespaces = a?.codespaces ?? [];
@@ -855,7 +878,7 @@ const haltRunner = live === undefined ? null : (() => {
           <SaidToYou asks={asks} labelledby="asks-h" />
         </section>
       )}
-      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && (e.moment === "started" || e.moment === "resumed"))) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} notHeard={notHeard(st)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
+      {on !== null && on.rest.entries.some((e) => !(e.kind === "session" && e.state === "running")) && <Stream stream={on.rest} links={a.links} login={login} short={short} viewer={me.name} notHeard={notHeard(st)} places={Object.fromEntries(sessions.map((x) => [x.id, x.place]))} />}
       {pulls !== null && pulls.open.length > 0 && (
         <section aria-labelledby="open-h" class="pf-sec">
           <div class="pf-head"><h2 id="open-h">Open pull requests</h2></div>
@@ -896,7 +919,7 @@ const haltRunner = live === undefined ? null : (() => {
       {retired === null && !revoked && (a.mayDo !== null || a.narrowed.length > 0) && (
         <section aria-labelledby="may-h" class="pf-sec">
           <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
-          <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} />
+          <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} />
           {may.grant && !ownPress && me.kind === "user" && <SignInFirst what="Changing what an agent may reach" here={here} />}
         </section>
       )}

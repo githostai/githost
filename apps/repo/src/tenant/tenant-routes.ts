@@ -472,8 +472,11 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "A member a site administrator adds (whom api has asked auth about): with no invitation; an open invitation to the org for them goes. An agent's owner is read from the directory (≤1), and must be a member here first. The member's home hears it in the request (1). Refuses last-owner and not-a-user.",
     // Measured 38 read and 18 written at 5 and 120 of everything: the member, its invitation, the
-    // owners' and logins' marks, and its home's outbox.
-    rows: { read: 45, written: 22 },
+    // owners' and logins' marks, and its home's outbox. Making a member an owner writes more: the row's
+    // update with its triggers (its count, its audit entry, the owners told, the public counts, the
+    // codespaces due) 13, the owners' and logins' marks 8, the epoch 1; measured 29 in the system suite
+    // (access-removed, 2026-12-21).
+    rows: { read: 45, written: 30 },
   },
   {
     aspect: "reach",
@@ -1623,7 +1626,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "Where each of ?ids= (at most 100) stands now, its newest session moment or null when none is known, for whoever reads its statuses: itself, its chain, the Tenant's owners (StatusOps.requireAgent). One it may not read is in `refused`, never shown as no session.",
+      "Where each of ?ids= (at most 100) stands now, its newest session's run as kept, or null when none is known, and whether it waits for a place among its owner's agents at once, for whoever reads its statuses: itself, its chain, the Tenant's owners (StatusOps.requireAgent). One it may not read is in `refused`, never shown as no session.",
     rows: { read: 10, written: 0 },
   },
   // reviews

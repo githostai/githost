@@ -9,6 +9,7 @@
 // then its person's Account, which takes that and nothing else).
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import { accountsByIds, namedByIdsWithRepos } from "@githost/directory/read";
+import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
 import * as Tenant from "@githost/repo/tenant";
 import type { Services } from "../services/request";
@@ -116,9 +117,12 @@ export interface OrgCodespace {
   readonly login: string | null;
   /** `owner/name`; null for a repository that's gone. */
   readonly repo: string | null;
+  readonly size: AgentSize;
   readonly state: MachineState;
   /** Since when it has been in that state. */
   readonly stateAt: number;
+  /** When it last came up: what tells an owner which are in use. */
+  readonly usedAt: number;
   readonly git: Tenant.OrgCodespacesList.Entry["git"];
   readonly secrets: readonly string[];
   /** Whether its person may still use codespaces on that repository. */
@@ -160,8 +164,10 @@ export async function orgCodespaces(
         accountId: c.accountId,
         login: named.accounts.get(c.accountId)?.login ?? null,
         repo: repo === undefined ? null : `${repo.owner}/${repo.name}`,
+        size: c.size,
         state: c.state,
         stateAt: c.stateAt,
+        usedAt: c.usedAt,
         git: c.git,
         secrets: c.secrets,
         access: c.access,

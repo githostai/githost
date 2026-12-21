@@ -7,6 +7,7 @@
 // - await can() (view, edit, remove, transfer): one Tenant call; requests and the alarm may run
 //   meanwhile. After: the transaction re-reads the row and refuses a deleting repository.
 // - await tenant.reserve (transfer): the same; the transaction re-checks owner and generation.
+import { actsAsPerson } from "@githost/lib/claims";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
@@ -629,18 +630,19 @@ function beginPurge(
 }
 
 /**
- * Who may delete for good: the repository's owner or an owner of its organization, signed in. It
- * can't be undone, so it isn't every admin's, as deleting and restoring are, and never an agent's, a
- * token's or a connected app's, however wide. 403 otherwise.
+ * Who may delete for good: the repository's owner or an owner of its organization, as themselves
+ * (lib's actsAsPerson: signed in, or on a full-access token). It can't be undone, so it isn't every
+ * admin's, as deleting and restoring are, and never an agent's, a fine-grained token's or a connected
+ * app's, however wide. 403 otherwise.
  */
-async function requireSignedInOwner(access: Repo.ContextAccess): Promise<void> {
+async function requirePersonOwner(access: Repo.ContextAccess): Promise<void> {
   const c = Can.decidingClaims(access.claims);
-  if (c?.kind !== "user" || c.credential.kind !== "signed-in")
+  if ((c?.kind !== "user" && c?.kind !== "connector") || !actsAsPerson(c))
     throw new HttpError({
       status: 403,
       type: "sign-in-required",
       message:
-        "Deleting a repository for good can't be undone, so a person does it, signed in: never an agent or a token",
+        "Deleting a repository for good can't be undone, so its owner does it themselves: signed in, or on a full-access token, never an agent, a connected app or a fine-grained token",
     });
   const { entity, ports } = access.context;
   if (c.id === entity.ownerId || c.id === entity.tenantId) return;
@@ -654,8 +656,8 @@ async function requireSignedInOwner(access: Repo.ContextAccess): Promise<void> {
 }
 
 /**
- * POST /purge: a deleted repository gone before its window ends, by its owner signed in
- * (requireSignedInOwner). Recorded as `repo.purged`, who and when on the job row. 202: the purge's
+ * POST /purge: a deleted repository gone before its window ends, by its owner themselves
+ * (requirePersonOwner, lib's actsAsPerson). Recorded as `repo.purged`, who and when on the job row. 202: the purge's
  * parts drain from the queue. A repeat while purging is 202 too. 404 for someone with no reach here,
  * before anything else is said; 409 for one that's live, a restore meanwhile included.
  */
@@ -667,7 +669,7 @@ async function purgeRepo(
 ): Promise<void> {
   const { context } = access;
   const { subject } = await can(access, "members:admin", { deleted: true });
-  await requireSignedInOwner(access);
+  await requirePersonOwner(access);
   AuditActs.byCaller(access, { now }, () => {
     const name = RepoSql.select(context.sql)?.name;
     if (

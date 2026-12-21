@@ -170,12 +170,15 @@ only through GraphQL.
 Search follows GitHub's REST API, under `/api/v3`, with GitHub's fields and errors
 ([conventions](index.md#conventions)): status 401, 404 or 422.
 
-**Code and commit search name their repositories,** with `repo:owner/name`, **up to 5**. A query without
-one is GitHub's Validation Failed:
+**Code and commit search name their repositories,** with `repo:owner/name`, or one owner's with `org:` or
+`user:`, **up to 5 in all**. `org:` and `user:` search the owner's repositories you can read, the most recently
+pushed first, after any `repo:` names, leaving out their forks unless `fork:true` or `fork:only` is given;
+when the owner has more than fit, `incomplete_results` is `true`. A query with neither is GitHub's
+Validation Failed:
 
 ```json
 {"message": "Validation Failed", "errors": [{"resource": "Search", "field": "q", "code": "missing",
-  "message": "Code search needs a repository: add repo:owner/name (up to 5)."}], "documentation_url": "…", "status": "422"}
+  "message": "Code search needs repositories: add repo:owner/name (up to 5), or org: or user: and an owner."}], "documentation_url": "…", "status": "422"}
 ```
 
 Every named repository must exist and be readable by you, or the answer is 422 (GitHub's
@@ -196,7 +199,7 @@ As [GitHub's `/search/code`](https://docs.github.com/rest/search/search#search-c
 
 - **`q`**: words match anywhere in a file (case-insensitive), `"an exact phrase"`, `/a regex/`,
   `NOT term`, `a OR b`, and the qualifiers `path:src/`, `language:rust`, `extension:ts`,
-  `case:yes`, `repo:owner/name` (required, at most 5), `fork:true|only`. At least one term
+  `case:yes`, `repo:owner/name` (at most 5), `org:`/`user:` (one owner), `fork:true|only`; `repo:`, `org:` or `user:` is required. At least one term
   besides qualifiers is required (422 otherwise), as is a valid regex.
 - **Forks**, as GitHub: a fork is searched when `repo:` names it; `fork:only` keeps only the
   named repositories that are forks (`fork:true` is accepted and changes nothing, since a named
@@ -218,11 +221,12 @@ As [GitHub's `/search/code`](https://docs.github.com/rest/search/search#search-c
   (ours), and the answer counts every such file in what it searched as `path_only_files`
   (ours, left out when there are none), so a search that found nothing in them says they
   were there.
-- **Paging:** `per_page` ≤ 100; only the first 1,000 results are available, or the first 100 with more than one `repo:`
+- **Paging:** `per_page` ≤ 100; only the first 1,000 results are available, or the first 100 with more than one `repo:`, or with `org:` or `user:`
   (422 past that).
   `Link` has `prev`, `next`, `last` and `first` as GitHub's.
-- **Cost:** your credential check 1, each named repository 1 (access and its index's manifest),
-  the engine 1: 3 for one repository, 7 for five.
+- **Cost:** your credential check 1, each repository searched 1 (access and its index's manifest),
+  the engine 1, and 1 to list the repositories of the owner `org:` or `user:` names: 3 for one
+  repository, 8 for an owner's five.
 
 ### `GET /api/v3/search/index/:owner/:repo` (our addition)
 
@@ -275,8 +279,8 @@ items have `sha`, `html_url`, `commit: {author: {name, email, date}, committer: 
 from each repository's default branch, indexed shortly after each push there. Words match the
 message. Qualifiers: `repo:`, `org:`/`user:`, `author:`/`committer:` (name or email),
 `author-name:`, `author-email:`, `committer-name:`, `committer-email:`, `author-date:`,
-`committer-date:` (date syntax as above), `merge:true|false`, `hash:<prefix>`. `repo:` is
-required (up to 5). Commits a force push removes from
+`committer-date:` (date syntax as above), `merge:true|false`, `hash:<prefix>`. `repo:` (up to 5), or
+`org:` or `user:` and an owner, as code search takes them, is required. Commits a force push removes from
 the default branch stay searchable. Messages and signatures are read from git for the page
 shown, so the index keeps only what a query filters on. `incomplete_results` is `true` while
 the commit walk is behind the default branch. 3 subrequests for one repository (credential
@@ -289,7 +293,8 @@ items are issue objects (`number`, `title`, `state`, `user`, `labels`, `comments
 `repository_url`; pull requests add `draft` and `pull_request: {url, html_url, merged_at}`).
 `body` is always null and `assignees` empty here: open the item for them. `author_association` is how
 the author stood to the repository when they wrote it, and is left out where the index hasn't been told.
-Words match titles. Qualifiers:
+Words match titles, bodies and comments (the first 16,000 characters of the two together). Qualifiers:
+`in:title`, `in:body` and `in:comments` (or several, as `in:title,body`) match the words there alone,
 `is:issue|pr|open|closed|merged|unmerged|draft`,
 `draft:true|false`, `base:` a branch, `review:none|approved|changes_requested`, `status:pending|success|failure`, `author:`, `assignee:`, `mentions:`, `commenter:`, `review-requested:`, `involves:` (any of those), with a login or `@me`,
 `label:` (repeat for all of several), `-label:` (none of those named), `milestone:` (its title), `no:label|assignee|milestone`,
