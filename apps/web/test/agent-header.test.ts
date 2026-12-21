@@ -327,7 +327,7 @@ void test("a start held on its person's codespace says what to do to them, and o
   // Her codespace's name is linked to its page, where the sign-in is: named in the line it links.
   assert.deepEqual(hers.place, {
     name: "studio",
-    href: "/codespaces/ada-studio",
+    href: "/codespaces/ada-studio?view=terminal",
   });
   assert.ok(hers.words.line.includes("studio"));
   assert.equal(

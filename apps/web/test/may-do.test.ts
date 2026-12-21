@@ -227,7 +227,6 @@ void test("where it works and what it changes there are one sentence, with its l
         "Can't open pull requests",
         "Pushes and merges only to",
         "Its role is set in each of",
-        "Taking a repository away is changed through the API",
       ],
     },
   );
@@ -303,36 +302,26 @@ void test("a repository its grant names, and it has no role in, is said before a
   assert.ok(m.works.limits.every((l) => !/pull requests/.test(l.words)));
 });
 
-void test("a repository is added from the page where its grant keeps a list, and taking one away stays with the API (githost#665)", () => {
-  const listOf = { ...FULL, repos: [1, 2] };
+void test("a repository is added on the page where its grant keeps a list, and a person's agent's list points nowhere else (githost#665)", () => {
+  const listOf = { ...FULL, repos: [1, 2, 200] };
   const limits = (covers: Covers, org: boolean) =>
     shown(answer(covers), org).works.limits.map((m) => m.words);
   assert.equal(shown(answer(listOf)).adds, true);
   assert.equal(shown(answer(listOf), true).adds, true);
-  assert.ok(
-    limits(listOf, false).includes(
-      "Taking a repository away is changed through the API",
-    ),
-  );
+  // A person's agent's list is wholly the page's; an organization's says what's left to the API.
+  assert.ok(!limits(listOf, false).some((w) => w.includes("through the API")));
   assert.ok(
     limits(listOf, true).includes(
-      "The most it can do, and taking a repository away, are changed through the API",
-    ),
-  );
-  // Every repository: nothing to add to, and only the most it can do is the API's.
-  assert.equal(shown(answer(FULL), true).adds, false);
-  assert.ok(
-    limits(FULL, true).includes(
       "The most it can do is changed through the API",
     ),
   );
-  // Nobody set it a grant, or none limits it: no list to add to.
+  // Every repository: nothing to add to or take from.
+  assert.equal(shown(answer(FULL), true).adds, false);
+  // Nobody set it a grant, or none limits it: no list.
   assert.equal(shown(answer(null)).adds, false);
-  assert.equal(
-    shown(
-      { grant: null, version: 1, covers: listOf, chosen: null, mayStart: true },
-      true,
-    ).adds,
-    false,
+  const unset = shown(
+    { grant: null, version: 1, covers: listOf, chosen: null, mayStart: true },
+    true,
   );
+  assert.equal(unset.adds, false);
 });

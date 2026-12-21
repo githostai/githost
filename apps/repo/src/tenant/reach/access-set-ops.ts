@@ -402,18 +402,23 @@ function step(context: Tenant.Context, now: number): StepDone {
         n += places;
         TeamRanksOps.queueIfDue(context, now);
       } else if (person !== null && mark.cursorRepo === null) {
+        // Their own rows a page a step, each audited as itself; then their invitations, a page a step, so
+        // no step writes both kinds of page (githost#686).
         const own = AccessSetSql.accessOf(sql, person, mark.at, CASCADE_PAGE);
         for (const row of own)
           if (takeRow(context, mark, row, below, now)) took(row.accountId);
-        const invites = ReachSql.removeRepoInvitationsBy(
-          sql,
-          person,
-          mark.at,
-          CASCADE_PAGE,
-        );
-        for (const id of invites) ViewsOps.uninvited(context, person, id, now);
-        if (own.length < CASCADE_PAGE && invites.length < CASCADE_PAGE)
-          AccessSetSql.setCursor(sql, mark, mark.path, 0);
+        if (own.length === 0) {
+          const invites = ReachSql.removeRepoInvitationsBy(
+            sql,
+            person,
+            mark.at,
+            CASCADE_PAGE,
+          );
+          for (const id of invites)
+            ViewsOps.uninvited(context, person, id, now);
+          if (invites.length < CASCADE_PAGE)
+            AccessSetSql.setCursor(sql, mark, mark.path, 0);
+        }
       } else if (mark.cursorRepo !== -1) {
         AccessSetSql.auditQuiet(sql);
         const rows = AccessSetSql.accessBelow(
