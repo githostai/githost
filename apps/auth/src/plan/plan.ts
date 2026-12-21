@@ -2,7 +2,7 @@
 // payer's Tenant (`account/plan`), which admits and counts; Account reads usage back from the
 // Tenant for display and billing, and keeps the agents limit itself.
 
-import type * as PlanConfig from "./plan-config.ts";
+import type * as PlanConfig from "@githost/lib/plan-config";
 
 /** A change of plan: billing's (Stripe's events) or an administrator's. */
 interface PlanChange {

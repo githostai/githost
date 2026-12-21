@@ -108,8 +108,7 @@ function shown(
   const visibility = repo?.visibility ?? "private";
   const exists = p.repository?.exists === true;
   const page =
-    ctx.links +
-    (p.state === "started" ? startedPath(p.id) : startProgramPath(p.id));
+    ctx.links + (p.plan === null ? startProgramPath(p.id) : startedPath(p.id));
   const data = {
     proposal: p.id,
     state: p.state,
@@ -125,6 +124,7 @@ function shown(
     ...(p.made.issue === undefined
       ? {}
       : { issue: ctx.links + "/" + full + "/issues/" + String(p.made.issue) }),
+    ...(p.stopped === null ? {} : { stopped: p.stopped.why }),
     ...(p.state === "open" ? { expires_at: iso(p.expiresAt) } : {}),
   };
   const most =
@@ -141,7 +141,13 @@ function shown(
       return toolResult(
         false,
         data,
-        `${unchanged}They pressed Start, and it hasn't finished. If it stopped partway, the page says why, and pressing Start again goes on from there: ${page}`,
+        `${unchanged}They pressed Start, and githost is making it now, which takes a few seconds. Ask again with \`proposal\` to see it started: ${page}`,
+      );
+    case "stopped":
+      return toolResult(
+        false,
+        data,
+        `${unchanged}They pressed Start, and it stopped partway: ${p.stopped?.why ?? ""} They can put it right and go on from there, on its page: ${page}`,
       );
     case "expired":
       return toolResult(

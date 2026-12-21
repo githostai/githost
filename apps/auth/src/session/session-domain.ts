@@ -5,6 +5,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as ProposalLead from "../proposal/proposal-lead.ts";
 import * as Session from "./session.ts";
 import * as SessionOps from "./session-ops.ts";
 
@@ -393,6 +394,27 @@ async function postMod(
   return Response.json(await SessionOps.startByMod(access, body, Date.now()));
 }
 
+/** POST /session/program: a program's lead started for the person who pressed Start. */
+async function postProgram(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const person = ProposalLead.presserOf(access);
+  const start = SessionOps.parseProgramStart(
+    await AccountOps.readJson(request),
+    (cause) => ProposalLead.pressOf(cause, person),
+  );
+  return Response.json(
+    await SessionOps.startByProgram(
+      // What it changes joins the press's act (AuditActs.byCaller).
+      { ...access, press: start.cause },
+      person,
+      start,
+      Date.now(),
+    ),
+  );
+}
+
 /** POST /session/assign: an assignment's start, answered as {key, session, why}. */
 async function postAssign(
   access: Account.ContextAccess,
@@ -478,6 +500,7 @@ export {
   postHeard,
   postRetell,
   postAssign,
+  postProgram,
   postMod,
   postDisk,
   postMachineState,

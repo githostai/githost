@@ -18,7 +18,11 @@ import * as IngestSql from "../src/tenant/ingest/ingest-sql.ts";
 import * as ReachToldOps from "../src/tenant/reach/reach-told-ops.ts";
 import * as Acts from "../src/acts/acts.ts";
 import * as OwnersOps from "../src/tenant/reach/owners-ops.ts";
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import {
+  evictDurableObject,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { reads as directoryReads } from "@githost/directory/d1";
 import type {
@@ -414,7 +418,14 @@ async function buildWorld(): Promise<void> {
   // AGENT_GRANT, personRepo.
   await deliver(t101, { kind: "account", id: A.person }, [
     created("person", "User", null),
-    { type: "account/plan", seq: 2, at: 0, accountId: A.person, limits },
+    {
+      type: "account/plan",
+      seq: 2,
+      at: 0,
+      accountId: A.person,
+      assigned: "free",
+      limits,
+    },
   ]);
   await deliver(t101, { kind: "account", id: A.agent }, [
     created("agent", "Bot", A.person),
@@ -2419,6 +2430,63 @@ describe("usage notices", () => {
     for (let i = 0; i < 4; i++)
       await runDurableObjectAlarm(env.TenantDomain.getByName(t()));
     expect(await noticesQueued()).toEqual([]);
+  });
+
+  it("is held to the default plan as it wakes with no limits kept, as an account from before plans is", async () => {
+    const stub = () => env.TenantDomain.getByName(t());
+    await runInDurableObject(stub(), (_i: unknown, state: DurableObjectState) =>
+      state.storage.sql.exec("DELETE FROM limits RETURNING id").toArray(),
+    );
+    await evictDurableObject(stub());
+    expect(await ok(t(), "GET", "/usage", repoSvc("usage"))).toMatchObject({
+      limits: {
+        unlimited: false,
+        plan: "open",
+        label: "Open",
+        repoCount: 100_000,
+      },
+    });
+  });
+
+  it("refuses in the numbers and the name its account has now, whatever it kept", async () => {
+    const stub = () => env.TenantDomain.getByName(t());
+    // As it was left by code that never named the account, under numbers PLANS has since raised.
+    await runInDurableObject(stub(), (_i: unknown, state: DurableObjectState) =>
+      state.storage.sql
+        .exec(
+          "UPDATE limits SET label = '', account = '', page = '', storage_bytes = 1, ci_seconds = 1 RETURNING id",
+        )
+        .toArray(),
+    );
+    await evictDurableObject(stub());
+    const reserve = (bytes: number): Promise<Response> =>
+      call(t(), "POST", "/usage/reserve", repoSvc("admit"), {
+        repoId: REPOS.personRepo,
+        bytes,
+        use: "push",
+      });
+    const held = await reserve(1_000);
+    expect(held.status).toBe(200);
+    await held.text();
+    const said = async (): Promise<unknown> => {
+      const refused = await reserve(2_000_000_000);
+      expect(refused.status).toBe(403);
+      return refused.json();
+    };
+    const page = "http://127.0.0.1:8787/settings/billing";
+    expect(await said()).toMatchObject({
+      planLimit: { account: "mona", plan: "free", included: 1e9, page },
+    });
+    await deliver(t(), { kind: "account", id: A.person }, [
+      {
+        type: "account/renamed",
+        seq: 3,
+        at: 0,
+        accountId: A.person,
+        login: "mona-lisa",
+      },
+    ]);
+    expect(await said()).toMatchObject({ planLimit: { account: "mona-lisa" } });
   });
 
   it("lets a push that only deletes through past the storage limit, and no other", async () => {
