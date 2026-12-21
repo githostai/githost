@@ -209,7 +209,15 @@ interface Listing {
   readonly limit: number;
 }
 
+/** A secret a repository's mods may send, as it's listed: its name and where it may go, never its value. */
+interface ModSecretGrant {
+  readonly name: string;
+  readonly origins: readonly string[];
+  readonly updatedAt: number;
+}
+
 export type {
+  ModSecretGrant,
   RunMessage,
   RunOf,
   HookStart,

@@ -4143,6 +4143,26 @@ describe("a person's own codespace", () => {
     ]);
   });
 
+  it("boots with the image its devcontainer.json named, and refuses one githost hasn't built", async () => {
+    const image = "devcontainers/typescript-node";
+    const f = await fresh(CS);
+    await putOk({ start: true, image });
+    await later(0);
+    expect(f.boots).toEqual([{ ...ASKED, image, pressed: true }]);
+    // Its later settings leave it out, and it stays.
+    await putOk();
+    expect(await ok(CS, "GET", "/", seal)).toMatchObject({ runner: { image } });
+    const other = await call(
+      CS,
+      "PUT",
+      "/codespace",
+      acting("codespace", A.person),
+      { ...BODY, image: "ubuntu:latest" },
+    );
+    expect(other.status).toBe(400);
+    await other.body?.cancel();
+  });
+
   it("says it's up again when its person starts one that is", async () => {
     const f = await fresh(CS);
     await putOk({ start: true });

@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { AGENT_IDS } from "@githost/directory/read";
 import {
   headerOf,
   askedOf,
@@ -46,7 +47,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
 const seen = (over: Partial<HeaderFacts>) =>
   headerOf(
     facts(over),
-    { id: 2, login: "ines", signedIn: true },
+    { id: 2, login: "ines" },
     { fundedAt: null, now: 9 },
     [],
   );
@@ -132,7 +133,7 @@ const ended = () =>
         yourLogin: false,
       },
     }),
-    { id: 1, login: "ada", signedIn: true },
+    { id: 1, login: "ada" },
     { fundedAt: null, now: 3_000 },
     [],
   );
@@ -157,7 +158,7 @@ void test("written to while asleep, it reads Waking from the message's own time,
           yourLogin: false,
         },
       }),
-      { id: 1, login: "ada", signedIn: true },
+      { id: 1, login: "ada" },
       { fundedAt: null, now: 3_000, sentAt },
       [],
     ).state;
@@ -167,11 +168,11 @@ void test("written to while asleep, it reads Waking from the message's own time,
   assert.equal(at(null).state, "done");
 });
 
-void test("Fund… is offered only to someone signed in themselves: a browser a token opened is refused it (githost#677)", () => {
-  const funds = (signedIn: boolean) =>
+void test("Fund… is offered to whoever may fund it, however their browser was signed in: a person, and an agent giving from its own budget", () => {
+  const funds = (id: number, fund: boolean) =>
     headerOf(
       facts({
-        may: { ...may, fund: true },
+        may: { ...may, fund, give: false },
         sessions: {
           sessions: [endedSession],
           compact: { state: "none", since: null, session: null },
@@ -180,11 +181,13 @@ void test("Fund… is offered only to someone signed in themselves: a browser a 
           yourLogin: false,
         },
       }),
-      { id: 1, login: "ada", signedIn },
+      { id, login: "ada" },
       { fundedAt: null, now: 3_000 },
       [],
     ).canFund;
-  assert.deepEqual([funds(true), funds(false)], [true, false]);
+  assert.deepEqual([funds(1, true), funds(AGENT_IDS + 1, true), funds(1, false)],
+    [true, true, false],
+  );
 });
 
 void test("an agent whose session she ended reads Session ended, and promises nothing more", () => {
@@ -360,7 +363,7 @@ void test("a start held on its person's codespace says what to do to them, and o
   };
   const head = headerOf(
     facts({ machineHeld: held("sign-in"), sessions }),
-    { id: 1, login: "ada", signedIn: true },
+    { id: 1, login: "ada" },
     { fundedAt: null, now: 9 },
     [],
   );

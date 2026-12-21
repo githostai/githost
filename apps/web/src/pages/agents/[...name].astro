@@ -469,7 +469,7 @@ const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam :
 const now = Date.now();
 // The newest message to it not read yet: sent to it asleep, it's a wake the page knows of itself.
 const sentAt = Math.max(-Infinity, ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [e.at] : [])));
-const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name, signedIn: me.signedIn === true }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null }, a.runners);
+const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null }, a.runners);
 const canAct = head?.canAct === true;
 const runners = a?.runners ?? [];
 const codespaces = a?.codespaces ?? [];
@@ -479,8 +479,6 @@ const runnerName = (id: string) => runners.find((r) => r.id === id)?.name ?? nul
 const budget = sess?.budget ?? null;
 const limited = budget !== null && budget.budget !== null;
 const canFund = head?.canFund === true;
-// Whether auth would let them fund it signed in themselves: what the header's canFund leaves out in a browser a token opened.
-const fundsElsewhere = !ownPress && me.kind === "user" && !isSelf && (mayRaw.fund || mayRaw.give);
 // Taking its budget away, and giving it one when it has none, are for those who add money to it from
 // outside; an agent funds from its own budget.
 const maySetBudget = canFund && head?.fundsFromOwn === false;
@@ -1189,7 +1187,6 @@ const haltRunner = live === undefined ? null : (() => {
         {maySetBudget && !limited && !giveForm && <Button size="sm" href={`${sessionsPath(name, { give: "1" })}#give`}>Give it a budget…</Button>}
         </span>
       </div>
-      {fundsElsewhere && (placeElsewhere ? <SignInFirst also what="Funding" here={sessionsPath(name)} /> : <SignInFirst what="Funding an agent or changing its budget" here={sessionsPath(name)} />)}
       {unbudget && (
         <Confirm id="unbudget" title={`Remove ${short}'s budget?`} action={sessionsPath(name)} value="unbudget" confirm="Remove its budget" cancel={`${sessionsPath(name)}#ledger-h`}>
           <input slot="fields" type="hidden" name="was" autocomplete="off" value={budget.budget} />
