@@ -167,6 +167,21 @@ async function owner(): Promise<{
   };
 }
 
+/** `bytes` as the engine sends them: followed by their SHA-256 (32 bytes), or by that of `stated`. */
+function hashed(bytes: Buffer, stated: Buffer = bytes): Buffer {
+  return Buffer.concat([bytes, createHash("sha256").update(stated).digest()]);
+}
+
+/** A body to store as the engine sends it: its bytes, then their SHA-256. */
+const sent = (body: string | undefined): Buffer | undefined =>
+  body === undefined ? undefined : hashed(Buffer.from(body));
+
+const md5 = (b: Buffer): Buffer => createHash("md5").update(b).digest();
+
+/** The ETag R2 gives an object put in these parts: the MD5 of their MD5s, and how many. */
+const etagOf = (parts: readonly Buffer[]): string =>
+  `${md5(Buffer.concat(parts.map(md5))).toString("hex")}-${String(parts.length)}`;
+
 let seq = 0;
 /** A fresh pack key under the repository, as the engine names them. */
 const newKey = (): string =>
@@ -178,15 +193,16 @@ async function call(
   path: string,
   body?: string,
 ): Promise<Response> {
+  const bytes = sent(body);
   return fetch(`${egressUrl}/internal/packs/${path}`, {
     method,
     headers: {
       "x-githost-egress": token,
-      ...(body === undefined
+      ...(bytes === undefined
         ? {}
-        : { "content-length": String(Buffer.byteLength(body)) }),
+        : { "content-length": String(bytes.byteLength) }),
     },
-    body: body ?? null,
+    body: bytes === undefined ? null : new Uint8Array(bytes),
   });
 }
 
@@ -202,7 +218,7 @@ async function started(
   assert.equal(res.status, 201);
   const uploadId: unknown = Reflect.get(await body(res), "uploadId");
   assert.ok(typeof uploadId === "string");
-  const p = await call(token, "PUT", `${key}/uploads/${uploadId}/1`, "PACK");
+  const p = await call(token, "POST", `${key}/uploads/${uploadId}/1`, "PACK");
   assert.equal(p.status, 200);
   const part = await body(p);
   const partNumber: unknown = Reflect.get(part, "partNumber");
@@ -239,17 +255,18 @@ async function via(
   more: { body?: string | undefined; grant?: string | undefined } = {},
 ): Promise<number> {
   const worker = await mf.getWorker("via");
+  const bytes = sent(more.body);
   const res = await worker.fetch(`http://gateway.internal${path}`, {
     method,
     headers: {
       "x-via": kind,
       "x-githost-egress": token,
       ...(more.grant === undefined ? {} : { "x-githost-grant": more.grant }),
-      ...(more.body === undefined
+      ...(bytes === undefined
         ? {}
-        : { "content-length": String(Buffer.byteLength(more.body)) }),
+        : { "content-length": String(bytes.byteLength) }),
     },
-    body: more.body ?? null,
+    body: bytes === undefined ? null : new Uint8Array(bytes),
   });
   await res.arrayBuffer();
   return res.status;
@@ -259,7 +276,7 @@ void describe("a reader's egress (design/engine-reads.md §8)", () => {
   void it("reads under its token's repository and a granted prefix; never another's, never a write", async () => {
     const writer = await token();
     const key = newKey();
-    assert.equal((await call(writer, "PUT", key, "0123456789")).status, 201);
+    assert.equal((await call(writer, "POST", key, "0123456789")).status, 201);
     // The reader's token is a fetch's: no lasting writes, and r6 read by a grant.
     const e = await mintEgress(secrets, REPO, ["r6"], false);
     assert.ok(e !== undefined);
@@ -292,9 +309,9 @@ void describe("a reader's egress (design/engine-reads.md §8)", () => {
     const strong = await mintEgress(secrets, REPO, [], true);
     assert.ok(strong !== undefined);
     for (const [method, path, body] of [
-      ["PUT", `/internal/packs/${newKey()}`, "x"],
+      ["POST", `/internal/packs/${newKey()}`, "x"],
       ["POST", `/internal/packs/${newKey()}/uploads`, undefined],
-      ["PUT", `/internal/packs/tmp/${REPO}/fetch-1.pack`, "x"],
+      ["POST", `/internal/packs/tmp/${REPO}/fetch-1.pack`, "x"],
       ["DELETE", `/internal/packs/${key}`, undefined],
     ] as const)
       assert.equal(
@@ -304,7 +321,7 @@ void describe("a reader's egress (design/engine-reads.md §8)", () => {
       );
     // The same token through a writer's props writes: it's `reader: true` that makes the difference.
     assert.equal(
-      await via("writer", strong.token, "PUT", `/internal/packs/${newKey()}`, {
+      await via("writer", strong.token, "POST", `/internal/packs/${newKey()}`, {
         body: "x",
       }),
       201,
@@ -323,7 +340,7 @@ void describe("a flight's parts (crates/engine flight.rs, program clone-via-r2.m
     for (const kind of ["writer", "reader"] as const) {
       const at = `/internal/flights/${REPO}/${hash}/${kind === "writer" ? "0" : "1"}`;
       assert.equal(
-        await via(kind, e.token, "PUT", at, { body: "part" }),
+        await via(kind, e.token, "POST", at, { body: "part" }),
         201,
         kind,
       );
@@ -332,15 +349,15 @@ void describe("a flight's parts (crates/engine flight.rs, program clone-via-r2.m
     const last = await worker.fetch(
       `http://gateway.internal/internal/flights/${REPO}/${hash}/2`,
       {
-        method: "PUT",
+        method: "POST",
         headers: {
           "x-via": "writer",
           "x-githost-egress": e.token,
-          "content-length": "4",
+          "content-length": String(4 + 32),
           "x-githost-flight-total": "12",
           "x-githost-flight-trailer": trailer,
         },
-        body: "last",
+        body: new Uint8Array(hashed(Buffer.from("last"))),
       },
     );
     assert.equal(last.status, 201);
@@ -350,9 +367,9 @@ void describe("a flight's parts (crates/engine flight.rs, program clone-via-r2.m
     assert.equal(await stored.text(), "last");
     // Another repository's, a bad shape, a part past 39, or a read: refused.
     for (const [method, path, status] of [
-      ["PUT", `/internal/flights/r9/${hash}/0`, 403],
-      ["PUT", `/internal/flights/${REPO}/${hash.slice(1)}/0`, 404],
-      ["PUT", `/internal/flights/${REPO}/${hash}/40`, 404],
+      ["POST", `/internal/flights/r9/${hash}/0`, 403],
+      ["POST", `/internal/flights/${REPO}/${hash.slice(1)}/0`, 404],
+      ["POST", `/internal/flights/${REPO}/${hash}/40`, 404],
       ["GET", `/internal/flights/${REPO}/${hash}/0`, 404],
     ] as const)
       assert.equal(
@@ -381,18 +398,20 @@ void describe("a flight's parts (crates/engine flight.rs, program clone-via-r2.m
     const e = await mintEgress(secrets, REPO, [], false);
     assert.ok(e !== undefined);
     const at = `/internal/flights/${REPO}/${hash}/end`;
-    const body = JSON.stringify({ total: 99, trailer, parts: 3 });
+    const body = hashed(
+      Buffer.from(JSON.stringify({ total: 99, trailer, parts: 3 })),
+    );
     const worker = await mf.getWorker("via");
     const put = await worker.fetch(`http://gateway.internal${at}`, {
-      method: "PUT",
+      method: "POST",
       headers: {
         "x-via": "reader",
         "x-githost-egress": e.token,
-        "content-length": String(body.length),
+        "content-length": String(body.byteLength),
         "x-githost-flight-total": "99",
         "x-githost-flight-trailer": trailer,
       },
-      body,
+      body: new Uint8Array(body),
     });
     assert.equal(put.status, 201);
     const stored = await bucket.get(`flights/${REPO}/${hash}/end`);
@@ -411,7 +430,9 @@ void describe("a flight's parts (crates/engine flight.rs, program clone-via-r2.m
 
 /**
  * A part stored as a multipart upload through the egress, as GatewayParts sends one past PART: its
- * start (with the last part's total and trailer), its pieces, its completion. → each step's status.
+ * start (with the last part's total and trailer), its pieces, its completion with the ETag they make.
+ * Then the completion sent again for each of `again`, as a retry whose first answer was lost, with
+ * that ETag (none for undefined). → each step's status.
  */
 async function multipart(
   kind: "reader" | "writer",
@@ -419,22 +440,24 @@ async function multipart(
   at: string,
   pieces: readonly string[],
   last?: { total: string; trailer: string },
-  again: readonly number[] = [],
+  again: readonly (string | undefined)[] = [],
 ): Promise<number[]> {
   const worker = await mf.getWorker("via");
-  const send = (method: string, path: string, body?: string, more = {}) =>
-    worker.fetch(`http://gateway.internal${at}${path}`, {
+  const send = (method: string, path: string, body?: string, more = {}) => {
+    const bytes = sent(body);
+    return worker.fetch(`http://gateway.internal${at}${path}`, {
       method,
       headers: {
         "x-via": kind,
         "x-githost-egress": token,
-        ...(body === undefined
+        ...(bytes === undefined
           ? {}
-          : { "content-length": String(Buffer.byteLength(body)) }),
+          : { "content-length": String(bytes.byteLength) }),
         ...more,
       },
-      body: body ?? null,
+      body: bytes === undefined ? null : new Uint8Array(bytes),
     });
+  };
   const start = await send(
     "POST",
     "/uploads",
@@ -452,7 +475,11 @@ async function multipart(
   const statuses = [start.status];
   const done: object[] = [];
   for (const [i, piece] of pieces.entries()) {
-    const r = await send("PUT", `/uploads/${uploadId}/${String(i + 1)}`, piece);
+    const r = await send(
+      "POST",
+      `/uploads/${uploadId}/${String(i + 1)}`,
+      piece,
+    );
     statuses.push(r.status);
     if (r.status === 200) done.push(await body(r));
     else await r.arrayBuffer();
@@ -461,22 +488,25 @@ async function multipart(
     `http://gateway.internal${at}/uploads/${uploadId}/complete`,
     {
       method: "POST",
-      headers: { "x-via": kind, "x-githost-egress": token },
+      headers: {
+        "x-via": kind,
+        "x-githost-egress": token,
+        "x-githost-etag": etagOf(pieces.map((p) => Buffer.from(p))),
+      },
       body: JSON.stringify(done),
     },
   );
   await end.arrayBuffer();
   statuses.push(end.status);
-  // Completed again, as a retry whose first answer was lost, saying each length in turn: an
-  // answer's status, or 500 for a throw, which Miniflare hands back as it is.
-  for (const length of again) {
+  // Each retry's answer's status, or 500 for a throw, which Miniflare hands back as it is.
+  for (const etag of again) {
     const r = await worker
       .fetch(`http://gateway.internal${at}/uploads/${uploadId}/complete`, {
         method: "POST",
         headers: {
           "x-via": kind,
           "x-githost-egress": token,
-          "x-githost-length": String(length),
+          ...(etag === undefined ? {} : { "x-githost-etag": etag }),
         },
         body: JSON.stringify(done),
       })
@@ -524,7 +554,7 @@ void describe("a part past one request's body (flight.rs PIECE, the size bar)", 
     const statuses = await multipart("writer", e.token, at, []);
     assert.equal(statuses[0], 201);
     assert.equal(
-      await via("writer", e.token, "PUT", `${at}/uploads/x/10001`, {
+      await via("writer", e.token, "POST", `${at}/uploads/x/10001`, {
         body: "x",
       }),
       404,
@@ -573,24 +603,23 @@ void describe("a part past one request's body (flight.rs PIECE, the size bar)", 
     );
   });
 
-  void it("a completion retried after its answer was lost finds the object stored, at its length only", async () => {
+  void it("a completion retried after its upload is gone succeeds only with the ETag of the object there", async () => {
     const e = await mintEgress(secrets, REPO, [], false);
     assert.ok(e !== undefined);
     const at = `/internal/flights/${REPO}/${"e".repeat(64)}/2`;
-    const length = PIECE_MIN.length + 3;
-    const statuses = await multipart(
-      "writer",
-      e.token,
-      at,
-      [PIECE_MIN, "two"],
+    const pieces = [PIECE_MIN, "two"];
+    const right = etagOf(pieces.map((p) => Buffer.from(p)));
+    const statuses = await multipart("writer", e.token, at, pieces, undefined, [
+      right,
+      `${"0".repeat(32)}-2`,
       undefined,
-      [length, length + 1],
-    );
+    ]);
     assert.deepEqual(statuses.slice(0, 5), [201, 200, 200, 201, 201]);
     assert.ok(
       statuses[5] !== undefined && statuses[5] >= 500,
-      `a wrong length still fails: ${String(statuses[5])}`,
+      `a wrong ETag fails: ${String(statuses[5])}`,
     );
+    assert.equal(statuses[6], 400, "no ETag");
   });
 });
 
@@ -604,20 +633,20 @@ void describe("a cover's parts, built as a flight (cover.rs flown, program cover
     const at = (n: string): string =>
       `/internal/packs/${REPO}/cover-1-abc/${n}`;
     assert.equal(
-      await via("writer", job.token, "PUT", at("0"), { body: "part" }),
+      await via("writer", job.token, "POST", at("0"), { body: "part" }),
       201,
     );
     const worker = await mf.getWorker("via");
     const last = await worker.fetch(`http://gateway.internal${at("1")}`, {
-      method: "PUT",
+      method: "POST",
       headers: {
         "x-via": "writer",
         "x-githost-egress": job.token,
-        "content-length": "4",
+        "content-length": String(4 + 32),
         "x-githost-flight-total": "16",
         "x-githost-flight-trailer": trailer,
       },
-      body: "last",
+      body: new Uint8Array(hashed(Buffer.from("last"))),
     });
     assert.equal(last.status, 201);
     const stored = await bucket.get(`packs/${REPO}/cover-1-abc/1`);
@@ -627,16 +656,16 @@ void describe("a cover's parts, built as a flight (cover.rs flown, program cover
     // A fetch's token (no lasting writes), a reader, another repository, a part past 39, a
     // delete or a read: refused.
     for (const [kind, token, method, path, status] of [
-      ["writer", fetch.token, "PUT", at("2"), 403],
-      ["reader", job.token, "PUT", at("2"), 403],
-      ["writer", job.token, "PUT", `/internal/packs/r9/cover-1-abc/0`, 403],
-      ["writer", job.token, "PUT", at("40"), 404],
+      ["writer", fetch.token, "POST", at("2"), 403],
+      ["reader", job.token, "POST", at("2"), 403],
+      ["writer", job.token, "POST", `/internal/packs/r9/cover-1-abc/0`, 403],
+      ["writer", job.token, "POST", at("40"), 404],
       ["writer", job.token, "DELETE", at("0"), 404],
       ["writer", job.token, "GET", at("0"), 404],
     ] as const)
       assert.equal(
         await via(kind, token, method, path, {
-          body: method === "PUT" ? "x" : undefined,
+          body: method === "POST" ? "x" : undefined,
         }),
         status,
         `${kind} ${method} ${path}`,
@@ -651,8 +680,8 @@ void describe("egress pack reads", () => {
     const bucket = await mf.getR2Bucket("packs");
     const key = newKey();
     const index = key.replace(/\.pack$/, ".idx");
-    assert.equal((await call(t, "PUT", key, "0123456789")).status, 201);
-    assert.equal((await call(t, "PUT", index, "index")).status, 201);
+    assert.equal((await call(t, "POST", key, "0123456789")).status, 201);
+    assert.equal((await call(t, "POST", index, "index")).status, 201);
     const range = async (value: string, path = key): Promise<Response> =>
       fetch(`${egressUrl}/internal/packs/${path}`, {
         headers: { "x-githost-egress": t, range: value },
@@ -671,17 +700,12 @@ void describe("egress pack reads", () => {
     // A call that may only read stores no index.
     const reader = await mintEgress(secrets, REPO, [], false);
     assert.ok(reader !== undefined);
-    assert.equal((await call(reader.token, "PUT", index, "x")).status, 403);
+    assert.equal((await call(reader.token, "POST", index, "x")).status, 403);
     assert.equal((await call(t, "DELETE", key)).status, 204);
     assert.equal(await bucket.head(storedPackKey(key)), null);
     assert.equal(await bucket.head(storedPackKey(index)), null);
   });
 });
-
-/** `bytes` as the engine sends them: followed by their SHA-256, or by that of `stated`. */
-function hashed(bytes: Buffer, stated: Buffer = bytes): Buffer {
-  return Buffer.concat([bytes, createHash("sha256").update(stated).digest()]);
-}
 
 /** `n` bytes whose 4 KiB blocks all differ. */
 const blocks = (n: number): Buffer => {
@@ -698,8 +722,6 @@ function swapped(bytes: Buffer): Buffer {
   return b;
 }
 
-const md5 = (b: Buffer): Buffer => createHash("md5").update(b).digest();
-
 void describe("a body and its hash", () => {
   const send = (
     t: string,
@@ -713,7 +735,6 @@ void describe("a body and its hash", () => {
       headers: {
         "x-githost-egress": t,
         "content-length": String(bytes.byteLength),
-        "x-githost-tail": "sha256",
         ...more,
       },
       body: new Uint8Array(bytes),
@@ -741,19 +762,22 @@ void describe("a body and its hash", () => {
         `${String(n)} bytes as sent`,
       );
     }
-    // From an engine in a Container started before `x-githost-tail`: its MD5 after its SHA-256.
+  });
+
+  void it("answers a PUT of an object or a flight's part 404, and stores nothing", async () => {
+    const t = await token();
+    const bucket = await mf.getR2Bucket("packs");
     const key = newKey();
-    const bytes = blocks(9000);
-    const old = await fetch(`${egressUrl}/internal/packs/${key}`, {
-      method: "POST",
-      headers: { "x-githost-egress": t },
-      body: new Uint8Array(Buffer.concat([hashed(bytes), md5(bytes)])),
-    });
-    assert.equal(old.status, 201, await old.text());
-    const got = await bucket.get(storedPackKey(key));
-    assert.ok(
-      got !== null && Buffer.from(await got.arrayBuffer()).equals(bytes),
-    );
+    const flight = `flights/${REPO}/${"9".repeat(64)}/0`;
+    for (const [path, at] of [
+      [`packs/${key}`, storedPackKey(key)],
+      [flight, flight],
+    ] as const) {
+      const res = await send(t, "PUT", path, hashed(blocks(9000)));
+      assert.equal(res.status, 404, path);
+      await res.arrayBuffer();
+      assert.equal(await bucket.head(at), null, `nothing at ${at}`);
+    }
   });
 
   void it("stores nothing of one that arrived changed, at any of its routes, and says so", async () => {
@@ -841,7 +865,7 @@ void describe("a body and its hash", () => {
         );
       return { key, res: await complete(), again: complete };
     };
-    const right = `${md5(Buffer.concat(parts.map(md5))).toString("hex")}-2`;
+    const right = etagOf(parts);
     const good = await upload(right);
     assert.equal(good.res.status, 201);
     const got = await bucket.get(storedPackKey(good.key));
@@ -888,7 +912,10 @@ void describe("egress uploads", () => {
       `${egressUrl}/internal/packs/${served}/uploads/${s.uploadId}/complete`,
       {
         method: "POST",
-        headers: { "x-githost-egress": t },
+        headers: {
+          "x-githost-egress": t,
+          "x-githost-etag": etagOf([Buffer.from("PACK")]),
+        },
         body: JSON.stringify([s.part]),
       },
     );
@@ -937,7 +964,7 @@ void describe("egress uploads", () => {
     assert.ok(read !== undefined);
     for (const t of [read.token, await token()]) {
       const key = `${REPO}/fetch-${String(seq++)}-1-0.pack`;
-      assert.equal((await call(t, "PUT", key, "PACK")).status, 404, "put");
+      assert.equal((await call(t, "POST", key, "PACK")).status, 404, "put");
       assert.equal(
         (await call(t, "POST", `${key}/uploads`)).status,
         404,

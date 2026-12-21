@@ -1,9 +1,7 @@
 // The body the engine stores, followed by its SHA-256 (crates/engine/src/checked.rs) as the last TAIL
 // bytes. After it and not in a header, because the engine sends a push on while it's still arriving,
 // and knows its hash only at the end. Its MD5, which R2's ETags are made of, is taken here as it
-// streams by, where it's native, so the engine hashes each body once. The engine says so with
-// `x-githost-tail: sha256`. Without it, a POST's body is followed by its SHA-256 and then its MD5
-// (OLD_TAIL), as an engine in a Container started before this sends it; that MD5 isn't read.
+// streams by, where it's native, so the engine hashes each body once.
 //
 // Untested: a Worker killed partway through a put. What R2 does with a put whose stream fails or
 // stops short was tried on R2 itself, and it keeps nothing.
@@ -13,8 +11,6 @@ import { sliced } from "./packstore.ts";
 
 /** The bytes after a body: its SHA-256. */
 export const TAIL = 32;
-/** The bytes after a body without `x-githost-tail`: its SHA-256 and its MD5. */
-export const OLD_TAIL = 48;
 
 const hex = (bytes: Uint8Array): string =>
   [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -67,14 +63,13 @@ export interface HashedBody {
   readonly changed: () => BodyChanged | undefined;
 }
 
-/** `body`: `size` bytes, then `after` bytes (TAIL or OLD_TAIL) that start with their SHA-256. */
+/** `body`: `size` bytes, then their SHA-256 (TAIL bytes). */
 export function hashedBody(
   body: ReadableStream<Uint8Array>,
   size: number,
-  after: number,
 ): HashedBody {
-  const { first, tail } = parted(body, size, after);
-  const sha256 = tail.then((t) => hex(t.subarray(0, TAIL)));
+  const { first, tail } = parted(body, size, TAIL);
+  const sha256 = tail.then((t) => hex(t));
   sha256.catch(() => undefined);
   // Before the check, which ends in the stream of fixed length a put needs.
   const digest = new crypto.DigestStream("MD5");

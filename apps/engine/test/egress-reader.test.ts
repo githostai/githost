@@ -17,21 +17,25 @@ void describe("a reader's egress", () => {
     );
   });
 
-  void it("puts and deletes its flights' parts, and reads none of them through the egress", () => {
+  void it("stores (POST) and deletes its flights' parts, never PUTs one, and reads none of them through the egress", () => {
     const part = `/internal/flights/r5/${"a".repeat(64)}/0`;
-    assert.ok(readerMay("PUT", part));
+    assert.ok(readerMay("POST", part));
     assert.ok(readerMay("DELETE", part));
+    assert.ok(!readerMay("PUT", part));
     assert.ok(!readerMay("GET", part));
-    // A part past one request's body: a multipart upload, started and completed by POST.
+    // A part past one request's body: a multipart upload, its start, pieces and completion by POST.
     assert.ok(readerMay("POST", `${part}/uploads`));
-    assert.ok(readerMay("PUT", `${part}/uploads/u/1`));
+    assert.ok(readerMay("POST", `${part}/uploads/u/1`));
+    assert.ok(!readerMay("PUT", `${part}/uploads/u/1`));
     assert.ok(readerMay("POST", `${part}/uploads/u/complete`));
   });
 
   void it("refuses every write, an upload, and imports, search and CI objects", () => {
     for (const [method, path] of [
+      ["POST", `/internal/packs/${PACK}`],
       ["PUT", `/internal/packs/${PACK}`],
       ["POST", `/internal/packs/${PACK}/uploads`],
+      ["POST", `/internal/packs/${PACK}/uploads/abc/1`],
       ["PUT", `/internal/packs/${PACK}/uploads/abc/1`],
       ["GET", `/internal/packs/${PACK}/uploads/abc`],
       ["DELETE", `/internal/packs/${PACK}`],

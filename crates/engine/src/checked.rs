@@ -2,14 +2,12 @@
 //! outbound intercept with its right length and its bytes out of place (githost/githost#423), so
 //! each one states its hash.
 //!
-//! Its SHA-256 follows it, as its last `TAIL` bytes (`x-githost-tail: sha256`). After it rather than
+//! Its SHA-256 follows it, as its last `TAIL` bytes. After it rather than
 //! in a header because a push goes up while it arrives, and a flight while it's read from its file,
 //! so neither is read twice. The egress (apps/engine/src/egress.ts) holds back the body's end until
 //! the SHA-256 matches, so a put of a body that changed never finishes. It takes the body's MD5 as it
 //! streams by and compares it with the ETag of what R2 stored, which is how R2 makes one; a part's
-//! answer carries that MD5 (`answered_part`), for the ETag its upload's completion must have. A body
-//! like this is a POST where a PUT is the body alone, so an egress that doesn't know of the hash
-//! refuses it and never stores it as part of the object.
+//! answer carries that MD5 (`answered_part`), for the ETag its upload's completion must have.
 //!
 //! This guards against damage, not against anyone who means harm: both ends are githost's.
 
@@ -21,8 +19,6 @@ use crate::Res;
 
 /// The hash after a body: its SHA-256.
 pub(crate) const TAIL: u64 = 32;
-/// Says what follows a body: its SHA-256 alone.
-const TAIL_SAID: (&str, &str) = ("x-githost-tail", "sha256");
 /// On the egress's refusal of a body that changed on its way: the hash of what arrived.
 const CHANGED: &str = "x-githost-changed";
 /// The ETag an object put in parts must have once it's complete.
@@ -149,7 +145,6 @@ pub(crate) fn send_once(what: &str, to: ureq::RequestBuilder<ureq::typestate::Wi
         .http_status_as_error(false)
         .build()
         .header("content-length", &(len + TAIL).to_string())
-        .header(TAIL_SAID.0, TAIL_SAID.1)
         .send(ureq::SendBody::from_reader(&mut body))?;
     let sent = body.sent().map_or_else(|| "only part of it".to_owned(), |t| format!("sha256 {}", hex(t)));
     let text = taken(what, len, &sent, res)?.body_mut().read_to_string()?;
