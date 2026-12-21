@@ -94,7 +94,7 @@ const stops: Top[] = [...tops.values()]
 const STOPS = 3;
 const onPage = new Set(rows.map((r) => r.login));
 /** An owner's agents that aren't running. */
-const stoppedHref = (owner: string) => `/agents/stopped${owner.toLowerCase() === self ? "" : `?org=${encodeURIComponent(owner)}`}`;
+const stoppedHref = (owner: string) => `/agents/stopped?${owner.toLowerCase() === self ? "mine=1" : `org=${encodeURIComponent(owner)}`}`;
 /** Whose stops the top has no room to name. */
 const moreOf = [...new Set(stops.slice(STOPS).map((x) => x.owner))];
 const agentHref = (login: string) => (onPage.has(login) ? `#a-${agentShown(login, ownerOf(login))}` : accountPath(login, "agent"));
