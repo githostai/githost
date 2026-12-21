@@ -105,7 +105,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
           ) : st === "ready" ? (
             <p class="jc-d">A computer that says it's {name} wants to run {theirs} agents. Any computer can call itself that, so check the words below before you add it.</p>
           ) : (
-            <p class="jc-d">While githost-runner is running there, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work on it, in Claude Code, as the person signed in to it. When githost-runner stops, they stop. Claude Code has to be signed in there for them to start.</p>
+            <p class="jc-d">While githost-runner is running there, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work on it, in Claude Code, as the person signed in to it. When githost-runner stops, they stop. If Claude Code isn't signed in there, githost-runner opens the sign-in.</p>
           )}
         </div>
       </div>
