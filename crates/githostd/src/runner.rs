@@ -857,8 +857,6 @@ pub struct Runner {
     machine_door: Mutex<Option<Arc<crate::machine_door::Door>>>,
     /// A person's visit to the machine (an `open` job): when it was taken, and whose machine.
     visit: Mutex<Option<(Instant, String)>>,
-    /// Sessions a wake job is bringing back now: launched, and not yet marked running.
-    waking: Mutex<std::collections::HashSet<String>>,
     /// Where a sandboxed session's git asks, on Linux: loopback TCP, reached through the sandbox's
     /// own network proxy, since Linux's sandbox refuses every Unix socket (seccomp can't tell them
     /// apart by path, so `allowUnixSockets` is ignored there). Empty: the Unix socket, as anywhere
@@ -1982,7 +1980,6 @@ fn home_as_tilde(said: &str, home: &Path) -> String {
 const UNSANDBOXED: &str = "Agents here run without Claude Code's sandbox, which can't start on this \
                            computer.";
 
-
 /// A job under way, counted (`Runner::at_work`) until it's dropped.
 struct AtWork(Arc<Runner>);
 
@@ -2118,7 +2115,6 @@ impl Runner {
             helper: Mutex::default(),
             machine_door: Mutex::default(),
             visit: Mutex::default(),
-            waking: Mutex::default(),
             secrets: cfg_secrets,
             sandbox_helper: Mutex::default(),
             mcp: Mutex::default(),
@@ -2770,6 +2766,16 @@ impl Runner {
     fn open_visit(&self, job: &Job) -> Res<serde_json::Value> {
         *self.visit.lock().unwrap() = Some((Instant::now(), job.agent.login.clone()));
         Ok(json!({ "ok": true }))
+    }
+
+    /// Whether Claude Code brought an asleep session's process back by itself, with no turn under way
+    /// (githost#470). Its supervisor does that for one that ended without githostd stopping it, as when
+    /// its machine stops under it, once a machine started for a visit lists its sessions. Nobody resumed
+    /// it, so it's still asleep. In a turn, or with a person typing in it, it was resumed for real.
+    fn brought_back(&self, s: &Session, row: Option<&crate::harness::Row>) -> bool {
+        s.state == "asleep"
+            && row.is_some_and(|r| r.alive() && r.status.as_deref() == Some("idle"))
+            && !self.has_company(s)
     }
 
     /// Whether a person has this session open in a terminal and typed in it lately.
@@ -4433,17 +4439,6 @@ impl Runner {
     }
 
     /// Note what a session is about to be launched with (`Session::unheard`).
-    /// The session is asleep in the record now, not only when the watch's tick began: a wake that
-    /// finished since has marked it running.
-    fn still_asleep(&self, session: &str) -> bool {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .sessions
-            .get(session)
-            .is_some_and(|x| x.state == "asleep")
-    }
-
     fn telling(&self, session: &str, text: String) -> String {
         self.told(session, &text, false);
         text
@@ -5081,13 +5076,7 @@ impl Runner {
         let r = match job.kind.as_str() {
             "start" => self.start(job),
             "resume" => self.resume(job),
-            "wake" => {
-                let session = job.session.clone().unwrap_or_default();
-                self.waking.lock().unwrap().insert(session.clone());
-                let woke = self.wake(job);
-                self.waking.lock().unwrap().remove(&session);
-                woke
-            }
+            "wake" => self.wake(job),
             "fresh" => self.fresh(job),
             "stop" => self.stop(job),
             "retire" => self.retire(job),
@@ -6192,21 +6181,22 @@ impl Runner {
                 format!("session {session} isn't on this runner; reported ended"),
             ));
         };
-        let alive = self
-            .claude
-            .list(&self.base_env())
-            .ok()
-            .and_then(|rows| {
-                rows.into_iter()
-                    .find(|r| r.session_id.as_deref() == Some(&s.native.session_id))
-            })
-            .map(|r| r.alive())
-            .unwrap_or(false);
-        // Claude Code restarted it after a crash before this wake came: stopped, so the wake starts it
-        // with what happened, as for one that stayed gone (githost#240).
-        if alive && s.crashed {
+        let row = self.claude.list(&self.base_env()).ok().and_then(|rows| {
+            rows.into_iter()
+                .find(|r| r.session_id.as_deref() == Some(&s.native.session_id))
+        });
+        let alive = row.as_ref().is_some_and(|r| r.alive());
+        // Claude Code restarted it before this wake came, after a crash (githost#240) or with no turn
+        // (githost#470): stopped, so the wake starts it with what it's told, as for one that stayed gone.
+        if alive && (s.crashed || self.brought_back(&s, row.as_ref())) {
             self.stop_and_wait(&s, &self.base_env())?;
         } else if alive {
+            // Resumed for real before the watch saw it: githost takes this answer as running.
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&session) {
+                    x.state = "running".into();
+                }
+            });
             return Ok(
                 json!({ "ok": true, "native_id": s.native.session_id, "already": "running" }),
             );
@@ -7152,18 +7142,8 @@ impl Runner {
                     }
                     continue;
                 }
-                // Back with no turn under way: Claude Code's own supervisor brought back a process
-                // that ended without githostd stopping it (its machine stopped under it), as a
-                // machine started for a visit lists its sessions. Nobody resumed it, so it isn't
-                // running: stopped again, keeping its conversation for the next wake, and githost
-                // hears nothing (githost#470). One resumed for real (from Remote Control, say) is
-                // in a turn, and reads running below.
-                if s.state == "asleep"
-                    && alive
-                    && row.is_some_and(|r| r.status.as_deref() != Some("busy"))
-                    && !self.waking.lock().unwrap().contains(&s.session)
-                    && self.still_asleep(&s.session)
-                {
+                // Stopped again, keeping its conversation for the next wake, and githost hears nothing.
+                if self.brought_back(&s, row) {
                     record(
                         &self.home,
                         json!({ "session": s.session, "agent": s.agent.login, "stopped": "brought back by Claude Code with no turn" }),
