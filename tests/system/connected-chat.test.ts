@@ -363,7 +363,7 @@ void describe("a connected chat on serve:system", () => {
       ["send", { to: agent, text: "Start with the blue ones." }],
       ["start_agent", { agent, message: "Look at issue 1." }],
       ["waiting_for_me", {}],
-      ["set_goal", { agent, goal: "Every kettle has a photo" }],
+      ["set_goal", { agent, goal: { text: "Every kettle has a photo" } }],
       ["propose_program", { words: "A field guide to our valley's birds." }],
     ];
     let sent: unknown;
@@ -436,7 +436,7 @@ void describe("a connected chat on serve:system", () => {
     );
     for (const [name, args] of [
       ["answer_goal", { agent, answer: "done", reason: "Fine." }],
-      ["set_goal", { agent, goal: "Sell teapots" }],
+      ["set_goal", { agent, goal: { text: "Sell teapots" } }],
       ["suspend_agent", { agent }],
     ] as const) {
       const r = await words(older, name, args);

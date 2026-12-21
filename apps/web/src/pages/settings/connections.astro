@@ -107,7 +107,7 @@ const hostOf = (u: string) => {
                         <div><dt>From</dt><dd>{hostOf(c.clientId)}</dd></div>
                         <div><dt>Returns to</dt><dd>{hostOf(c.redirectUri)}</dd></div>
                         {/* What every connection may do is in the guide; these are what this one was approved for by name. */}
-                        <div><dt>Your agents</dt><dd>{c.acts.length === 0 ? "It can message and start them. Connect it again to let it set goals and stop them too" : `It can message and start them, ${c.acts.map((a) => ACT_WORDS[a]).join(" and ")}`}</dd></div>
+                        <div><dt>Your agents</dt><dd>{c.acts.length === 0 ? "It can message and start them. Connect it again to let it set goals and stop them too" : `It can message and start them, ${c.acts.map((a) => ACT_WORDS[a]).join(", and ")}`}</dd></div>
                         <div><dt>Ends</dt><dd><Time at={c.endsAt} format="long" />, unless it's used before then</dd></div>
                         <div><dt>Last used</dt><dd>{c.lastUsedAt !== null ? <Time at={c.lastUsedAt} format="words" /> : "Never"}</dd></div>
                         <div><dt>Connected</dt><dd><Time at={c.createdAt} format="words" /></dd></div>

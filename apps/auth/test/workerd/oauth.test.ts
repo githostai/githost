@@ -355,7 +355,7 @@ describe("connecting an OAuth client to mcp", () => {
     const pair = await exchangeCode(await approvedCode(["stop", "goals"]));
     const verified = await verify(String(field(pair.body, "access_token")));
     const opened = await openedAtRepo(String(verified.seal));
-    expect(JSON.stringify(opened.claims)).toContain(
+    expect(JSON.stringify(opened?.claims)).toContain(
       JSON.stringify({ acts: ["goals", "stop"] }).slice(1, -1),
     );
     const list = await send(
@@ -367,7 +367,7 @@ describe("connecting an OAuth client to mcp", () => {
     const plain = await exchangeCode(await approvedCode());
     const before = await verify(String(field(plain.body, "access_token")));
     expect(
-      JSON.stringify((await openedAtRepo(String(before.seal))).claims),
+      JSON.stringify((await openedAtRepo(String(before.seal)))?.claims),
     ).not.toContain("acts");
     // A name githost doesn't have is refused, not dropped: the page would have said it.
     const asked = await authorize();
