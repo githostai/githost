@@ -1094,11 +1094,11 @@ const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's c
 struct OnDoor(Arc<Runner>);
 
 impl crate::machine_door::Machine for OnDoor {
-    fn folder(&self) -> Res<PathBuf> {
-        self.0.door_folder()
+    fn folder(&self, session: Option<&str>) -> Res<PathBuf> {
+        self.0.door_folder(session, is_codespace())
     }
-    fn env(&self) -> Vec<(String, String)> {
-        self.0.door_env()
+    fn env(&self, session: Option<&str>) -> Res<Vec<(String, String)>> {
+        self.0.door_env(session, is_codespace())
     }
     fn first(&self) -> Option<String> {
         self.0.first_command()
@@ -2243,6 +2243,7 @@ impl Runner {
                 s.native.id.clone(),
             ],
             id: s.native.id,
+            session: s.session,
         })
     }
 
@@ -2258,7 +2259,7 @@ impl Runner {
         let signed_in = std::process::Command::new(claude)
             .args(["auth", "status"])
             .env_clear()
-            .envs(self.door_env())
+            .envs(self.door_env(None, true).ok()?)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -2278,20 +2279,33 @@ impl Runner {
         Some(format!("(cd {} && {claude} /login)", folder.display()))
     }
 
-    /// The newest session here, which the machine door shows.
+    /// The newest session here, which the machine door shows in an agent's machine.
     fn door_session(&self) -> Option<Session> {
         self.sessions().into_iter().max_by_key(|s| s.started)
     }
 
-    /// The agent's folder the machine door shows: its session's, or, with none here, the folder of
-    /// the agent a visit came for.
-    fn door_folder(&self) -> Res<PathBuf> {
-        if let Some(s) = self.door_session() {
+    /// Whose the door's folder and shells are: the session asked for, or with none the machine's own.
+    /// That's its agent's newest session in an agent's machine, and nobody's in a person's codespace,
+    /// however many agents work there.
+    fn door_owner(&self, asked: Option<&str>, codespace: bool) -> Res<Option<Session>> {
+        match asked {
+            Some(id) => {
+                let s = self.sessions().into_iter().find(|s| s.session == id);
+                s.map(Some)
+                    .ok_or_else(|| "that agent has no session here".into())
+            }
+            None if codespace => Ok(None),
+            None => Ok(self.door_session()),
+        }
+    }
+
+    /// The folder the machine door shows (`door_owner`): a session's, a person's home in their
+    /// codespace, or, with no session in an agent's machine, the folder of the agent a visit came for.
+    fn door_folder(&self, asked: Option<&str>, codespace: bool) -> Res<PathBuf> {
+        if let Some(s) = self.door_owner(asked, codespace)? {
             return Ok(s.workdir);
         }
-        if is_codespace()
-            && let Some(home) = std::env::var_os("HOME")
-        {
+        if codespace && let Some(home) = std::env::var_os("HOME") {
             return Ok(PathBuf::from(home));
         }
         let login = self
@@ -2317,30 +2331,40 @@ impl Runner {
             .collect()
     }
 
-    /// What a shell from the machine door runs with: what Claude Code's session here runs with (its
-    /// settings' `env` over the runner's plain environment), or, with no session, the plain one.
-    fn door_env(&self) -> Vec<(String, String)> {
+    /// What a shell from the machine door runs with: what Claude Code's session runs with (its
+    /// settings' `env` over the runner's plain environment) when it works as one (`door_owner`), or the
+    /// plain one.
+    fn door_env(&self, asked: Option<&str>, codespace: bool) -> Res<Vec<(String, String)>> {
         let mut env = self.base_env();
-        let settings = self.door_session().and_then(|s| {
+        let owner = self.door_owner(asked, codespace)?;
+        let settings = owner.and_then(|s| {
             std::fs::read(self.files_dir(&s).join("settings.json"))
                 .ok()
                 .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         });
-        if let Some(vars) = settings.as_ref().and_then(|v| v["env"].as_object()) {
+        let vars = settings.as_ref().and_then(|v| v["env"].as_object());
+        // The plain environment is somebody else's: in a codespace, its person's.
+        if asked.is_some() && vars.is_none() {
+            return Err("that agent's settings can't be read here".into());
+        }
+        if let Some(vars) = vars {
             for (k, v) in vars {
                 let Some(v) = v.as_str() else { continue };
                 env.retain(|(n, _)| n != k);
                 env.push((k.clone(), v.to_string()));
             }
         }
-        // Every secret, the sign-in ones too, over whatever stand-in the session's settings had.
-        for (k, v) in self.sign_in_secrets() {
-            env.retain(|(n, _)| *n != k);
-            env.push((k, v));
+        // Every secret in an agent's machine, the sign-in ones too, over whatever stand-in the session's
+        // settings had. In a codespace Claude Code would use one in place of its person's own sign-in.
+        if !codespace {
+            for (k, v) in self.sign_in_secrets() {
+                env.retain(|(n, _)| *n != k);
+                env.push((k, v));
+            }
         }
         // Its person's, not the session's: marked as that (sweep.rs), it'd be ended when the agent sleeps.
         env.retain(|(n, _)| n != "CLAUDE_ENV_FILE" && n != "GITHOST_SESSION");
-        env
+        Ok(env)
     }
 
     /// An `open` job: a person is visiting the machine. Nothing starts; the container stays up for
@@ -8115,10 +8139,37 @@ mod tests {
         r.with_state(|st| {
             st.sessions.insert("s1".into(), s.clone());
         });
-        let door = r.door_env();
+        let door = r.door_env(None, false).unwrap();
         assert!(door.contains(&("DB_URL".into(), "postgres://s3cret".into())));
         assert!(door.contains(&("ANTHROPIC_API_KEY".into(), "sk-it's".into())));
         assert!(!door.iter().any(|(k, _)| k == "CLAUDE_ENV_FILE"));
+        assert_eq!(r.door_folder(None, false).unwrap(), s.workdir);
+        // In a person's codespace the machine's own shell has nothing of the agent's, and nobody's has a
+        // sign-in Claude Code would use in place of the person's.
+        let value = |env: &[(String, String)], name: &str| {
+            let found = env.iter().find(|(k, _)| k == name);
+            found.map(|(_, v)| v.clone())
+        };
+        let mine = r.door_env(None, true).unwrap();
+        let agents = r.door_env(Some("s1"), true).unwrap();
+        let of_agent = settings["env"].as_object().unwrap();
+        for (k, v) in of_agent.iter().filter(|(k, _)| *k != "CLAUDE_ENV_FILE") {
+            let v = v.as_str().map(String::from);
+            if k != "GITHOST_SESSION" {
+                assert_eq!(value(&agents, k), v, "{k}");
+            }
+            assert!(value(&mine, k).is_none() || value(&mine, k) != v, "{k}");
+        }
+        for env in [&mine, &agents] {
+            assert_eq!(value(env, "DB_URL").as_deref(), Some("postgres://s3cret"));
+            assert_eq!(value(env, "ANTHROPIC_API_KEY"), None);
+        }
+        assert_ne!(r.door_folder(None, true).unwrap(), s.workdir);
+        assert_eq!(r.door_folder(Some("s1"), true).unwrap(), s.workdir);
+        // One that isn't here, or whose settings can't be read, is refused, never the person's.
+        assert!(r.door_env(Some("s2"), true).is_err() && r.door_folder(Some("s2"), true).is_err());
+        std::fs::remove_file(&sp).unwrap();
+        assert!(r.door_env(Some("s1"), true).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 

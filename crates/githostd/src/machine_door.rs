@@ -28,16 +28,20 @@
 //!   `{entries: [{path, type, size, mtime}], truncated}` with `path` relative to the folder.
 //!
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
-//! - `GET /shell?terminal=&cols=&rows=`: a WebSocket that joins one of this person's terminals
-//!   (terminals.rs), a login shell in the agent's folder with its session's environment.
+//! - `GET /shell?terminal=&as=&cols=&rows=`: a WebSocket that joins one of this person's terminals
+//!   (terminals.rs), a login shell in the machine's folder.
+//!   `as=<session>`, githost's id for it, is a shell that works as that agent: its folder, its name, its
+//!   access. With none it's the machine's own: its person's in a codespace, its agent's in an agent's
+//!   machine. `as` is read for a new terminal, and to tell which is their first.
 //!   `terminal=<id>` joins that one, `terminal=new` starts another, and with none it's their first,
 //!   started if there isn't one. `terminal=agent` steps into the agent's own session, beside it, and
 //!   `terminal=agent:<session>` into that one; leaving never stops the agent. `cols` and `rows` are a new one's size. `x-githost-by` names the
 //!   person, and a call that names nobody is refused. Closing the socket leaves the terminal running.
 //!   - Binary frames are what to draw, and what's typed. On joining, the first draws the whole screen.
-//!   - Text frames to the page: `{"terminal":id}`, the one joined; `{"terminals":[{id,title,agent}]}`, all of
-//!     theirs, again at each change; `{"size":[cols,rows]}`, the size to draw it at; `{"ended":true}`,
-//!     it's over, or isn't there, with `why` when there's no session to step into. A close without that is only the connection's.
+//!   - Text frames to the page: `{"terminal":id}`, the one joined; `{"terminals":[{id,title,agent,as}]}`, all of
+//!     theirs, again at each change (`agent`: it shows an agent's session; `as`: the session it works
+//!     as, null when it's the machine's own); `{"size":[cols,rows]}`, the size to draw it at; `{"ended":true}`,
+//!     it's over, or isn't there, with `why` when there's no such session to step into or work as. A close without that is only the connection's.
 //!   - Text frames from the page: `{"resize":[cols,rows]}`; `{"ack":n}`, the bytes drawn so far on this
 //!     socket, without which it's sent only so many; `{"colors":{foreground,background}}`, `#rrggbb`,
 //!     for programs that ask; `{"end":true}`, end the terminal.
@@ -97,10 +101,12 @@ const SKIP: &[&str] = &[".git", "node_modules", "target"];
 
 /// The machine the door opens: what it shows, and what a terminal there runs.
 pub trait Machine: Send + Sync {
-    /// The folder whose files it shows, and a shell starts in.
-    fn folder(&self) -> Result<PathBuf, String>;
-    /// A shell's environment.
-    fn env(&self) -> Vec<(String, String)>;
+    /// The folder whose files it shows, and a shell starts in: that of the agent's `session`, as githost
+    /// names it, or the machine's own.
+    fn folder(&self, session: Option<&str>) -> Result<PathBuf, String>;
+    /// A shell's environment: one that works as the agent's `session`, or the machine's own. Err when
+    /// that session's can't be had, since any other would be someone else's.
+    fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String>;
     /// What to type into a person's first terminal, if anything. It may run a program to find out.
     fn first(&self) -> Option<String> {
         None
@@ -117,6 +123,8 @@ pub trait Machine: Send + Sync {
 pub struct Agent {
     /// The session as Claude Code names it here, which changes when it's started again.
     pub id: String,
+    /// The session as githost names it.
+    pub session: String,
     /// The program that shows it, and its arguments.
     pub show: Vec<String>,
 }
@@ -202,12 +210,12 @@ impl Door {
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
     }
 
-    /// The environment a shell from the door gets.
+    /// The environment a shell from the door gets (`Machine::env`).
     #[cfg(unix)]
-    pub(crate) fn env(&self) -> Vec<(String, String)> {
-        let mut env = self.machine.env();
+    pub(crate) fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String> {
+        let mut env = self.machine.env(session)?;
         env.retain(|(k, _)| k != KEY_ENV);
-        env
+        Ok(env)
     }
 
     /// Keep the machine up until the guard is dropped.
@@ -398,7 +406,13 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/tunnel") {
         return tunnel(door, &h, r, w);
     }
-    let folder = match door.machine.folder() {
+    #[cfg(unix)]
+    if (h.method.as_str(), h.path.as_str()) == ("GET", "/shell") {
+        let cols = h.param("cols").and_then(|v| v.parse().ok()).unwrap_or(80);
+        let rows = h.param("rows").and_then(|v| v.parse().ok()).unwrap_or(24);
+        return shell(door, &h, (cols, rows), r, w);
+    }
+    let folder = match door.machine.folder(None) {
         Ok(f) => f,
         Err(e) => return w.write_all(&plain(503, &e)),
     };
@@ -436,12 +450,6 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(3600);
             w.write_all(&json_answer(&lately(&folder, within)))
-        }
-        #[cfg(unix)]
-        ("GET", "/shell") => {
-            let cols = h.param("cols").and_then(|v| v.parse().ok()).unwrap_or(80);
-            let rows = h.param("rows").and_then(|v| v.parse().ok()).unwrap_or(24);
-            shell(door, &h, &folder, (cols, rows), r, w)
         }
         _ => w.write_all(&plain(404, "no such route on the machine door")),
     }
@@ -1092,6 +1100,10 @@ fn tunnel(
     let Some(key) = h.header("sec-websocket-key").filter(|_| upgrade) else {
         return w.write_all(&plain(426, "the tunnel is a WebSocket"));
     };
+    let env = match door.env(None) {
+        Ok(env) => env,
+        Err(e) => return w.write_all(&plain(503, &e)),
+    };
     let protocol = h
         .header("sec-websocket-protocol")
         .is_some_and(|p| p.split(',').any(|p| p.trim() == crate::tunnel::SUBPROTOCOL));
@@ -1112,7 +1124,7 @@ fn tunnel(
     let read = r.buffer().to_vec();
     let stream = r.into_inner();
     drop(w);
-    crate::tunnel::serve(door.clone(), stream, read, door.env());
+    crate::tunnel::serve(door.clone(), stream, read, env);
     Ok(())
 }
 
@@ -1295,11 +1307,31 @@ fn login_shell(env: &[(String, String)]) -> String {
 #[cfg(unix)]
 const UNREAD: Duration = Duration::from_secs(60);
 
+/// The answer that makes the connection a WebSocket.
+#[cfg(unix)]
+fn switching(key: &str) -> String {
+    format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+        accept_key(key)
+    )
+}
+
+/// Say there's no such terminal, and why: in the socket, since a browser can't read a refused one.
+#[cfg(unix)]
+fn refuse(mut w: TcpStream, key: &str, why: Option<String>) -> std::io::Result<()> {
+    let mut ended = serde_json::json!({ "ended": true });
+    if let Some(why) = why {
+        ended["why"] = why.into();
+    }
+    w.write_all(switching(key).as_bytes())?;
+    w.write_all(&frame(1, ended.to_string().as_bytes()))?;
+    w.write_all(&frame(8, &1000u16.to_be_bytes()))
+}
+
 #[cfg(unix)]
 fn shell(
     door: &Arc<Door>,
     h: &Head,
-    folder: &Path,
     (cols, rows): (u16, u16),
     mut r: BufReader<TcpStream>,
     mut w: TcpStream,
@@ -1323,10 +1355,15 @@ fn shell(
         Some(("agent", session)) => Some(Some(session)),
         _ => None,
     });
-    let (agent, mut why) = match agent.map(|session| door.machine.agent(session)) {
+    let (agent, why) = match agent.map(|session| door.machine.agent(session)) {
         None => (None, None),
         Some(Ok(a)) => (Some(a), None),
         Some(Err(why)) => (None, Some(why)),
+    };
+    // Whose it is: the agent stepped into, the one asked for, or the machine's own.
+    let session = match &agent {
+        Some(a) => Some(a.session.as_str()),
+        None => h.param("as").filter(|s| !s.is_empty()),
     };
     let which = match asked {
         _ if agent.is_some() => Which::Agent(agent.as_ref().map_or("", |a| &a.id)),
@@ -1334,7 +1371,16 @@ fn shell(
         Some("new") => Which::New,
         Some(id) => Which::Named(id),
     };
-    let mut env = door.env();
+    let place = door
+        .machine
+        .folder(session)
+        .and_then(|folder| Ok((folder, door.env(session)?)));
+    let (folder, mut env) = match place {
+        Ok(p) => p,
+        // Never the machine's own in its place: that would be somebody else's name and access.
+        Err(e) if session.is_some() => return refuse(w, key, Some(e)),
+        Err(e) => return w.write_all(&plain(503, &e)),
+    };
     for (name, value) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
         if !env.iter().any(|(k, _)| k == name) {
             env.push((name.into(), value.into()));
@@ -1343,35 +1389,23 @@ fn shell(
     let program = login_shell(&env);
     let terminals = &door.terminals;
     let machine = door.machine.clone();
-    let opened = terminals.open(by, &which, |first| Setup {
+    let opened = terminals.open(by, &which, session, |first| Setup {
         shell: &program,
         run: agent.as_ref().map(|a| a.show.clone()),
-        folder,
+        folder: &folder,
         env: &env,
         cols: cols.clamp(2, 1000),
         rows: rows.clamp(1, 1000),
-        first: first.then(|| Box::new(move || machine.first()) as _),
+        first: (first && session.is_none()).then(|| Box::new(move || machine.first()) as _),
     });
     let terminal = match opened {
         Ok(t) => t,
         Err(why) => return w.write_all(&plain(503, &why)),
     };
-    w.write_all(
-        format!(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
-            accept_key(key)
-        )
-        .as_bytes(),
-    )?;
     let Some(t) = terminal else {
-        // Said in the socket, since a browser can't read why one was refused.
-        let mut ended = serde_json::json!({ "ended": true });
-        if let Some(why) = why.take() {
-            ended["why"] = why.into();
-        }
-        w.write_all(&frame(1, ended.to_string().as_bytes()))?;
-        return w.write_all(&frame(8, &1000u16.to_be_bytes()));
+        return refuse(w, key, why);
     };
+    w.write_all(switching(key).as_bytes())?;
     // No read timeout: the page may sit quiet for as long as it likes.
     r.get_ref().set_read_timeout(None)?;
     w.set_write_timeout(Some(UNREAD))?;
@@ -1438,17 +1472,22 @@ mod tests {
     struct Here(PathBuf);
 
     impl Machine for Here {
-        fn folder(&self) -> Result<PathBuf, String> {
-            Ok(self.0.clone())
+        fn folder(&self, session: Option<&str>) -> Result<PathBuf, String> {
+            match session {
+                None => Ok(self.0.clone()),
+                Some("s1") => Ok(self.0.join("s1")),
+                Some(_) => Err("no agent has that session here".into()),
+            }
         }
-        fn env(&self) -> Vec<(String, String)> {
-            vec![
+        fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String> {
+            Ok(vec![
+                ("WHO".into(), session.unwrap_or("the-person").into()),
                 ("PATH".into(), "/usr/bin:/bin".into()),
                 ("HOME".into(), "/tmp".into()),
                 ("PS1".into(), "$ ".into()),
                 (KEY_ENV.into(), "leak".into()),
                 ("DB_URL".into(), "postgres://s3cret".into()),
-            ]
+            ])
         }
         fn first(&self) -> Option<String> {
             Some("echo first-$((1+1))".into())
@@ -1465,6 +1504,7 @@ mod tests {
             ];
             Ok(Agent {
                 id: "a1".into(),
+                session: "s1".into(),
                 show: show.map(String::from).to_vec(),
             })
         }
@@ -2082,6 +2122,48 @@ mod tests {
         let mut no = Win::open(port, "7", "terminal=agent:s2");
         no.until("refused", |w| w.closed);
         assert_eq!(no.last("why"), "it's asleep");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_shell_works_as_the_agent_its_asked_for_and_as_nobody_else() {
+        if skipped() {
+            return;
+        }
+        let d = tmp("whose");
+        std::fs::create_dir_all(d.join("s1")).unwrap();
+        let (_door, port) = door_on(&d);
+        // The agent's is opened first, and isn't the person's first.
+        let mut agents = Win::open(port, "7", "as=s1");
+        agents.types("echo \"[$WHO $(basename \"$PWD\")]\"\r");
+        agents.shows("[s1 s1]");
+        let mut mine = Win::open(port, "7", "");
+        assert_ne!(mine.id(), agents.id());
+        mine.shows("first-2");
+        mine.types("echo \"[$WHO]\"\r");
+        mine.shows("[the-person]");
+        assert!(!String::from_utf8_lossy(&agents.seen).contains("first-"));
+        // Each is joined again by what it works as, and the list says which is which.
+        let mut again = Win::open(port, "7", "as=s1");
+        assert_eq!(again.id(), agents.id());
+        let mut again = Win::open(port, "7", "");
+        assert_eq!(again.id(), mine.id());
+        let mut stepped = Win::open(port, "7", "terminal=agent");
+        stepped.listed(3);
+        let list = stepped.last("terminals");
+        let each: Vec<_> = (0..3)
+            .map(|i| (&list[i]["as"], &list[i]["agent"]))
+            .collect();
+        let (s1, none) = (serde_json::json!("s1"), serde_json::Value::Null);
+        let (yes, no) = (serde_json::json!(true), serde_json::json!(false));
+        assert_eq!(each, [(&s1, &no), (&none, &no), (&s1, &yes)]);
+        // One that isn't here is refused, a new one too, and opens nothing in the person's name.
+        for asked in ["as=s2", "terminal=new&as=s2"] {
+            let mut gone = Win::open(port, "7", asked);
+            gone.until("refused", |w| w.closed);
+            assert_eq!(gone.last("why"), "no agent has that session here");
+        }
+        assert_eq!(stepped.last("terminals").as_array().unwrap().len(), 3);
         let _ = std::fs::remove_dir_all(&d);
     }
 
