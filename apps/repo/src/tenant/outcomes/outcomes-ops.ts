@@ -18,8 +18,8 @@ const SHOWN = 3;
 const SCAN = 6;
 /**
  * The rows GET /agents/home reads for them, at most: 36 measured where each of the SCAN closings is
- * in a private repository of its own (reads.test, "reads a few rows"), each ranked for the reader,
- * plus a fifth. Ranking a team member grows with their teams until githost#629 makes it a row.
+ * in a private repository of its own (reads.test, "reads a few rows"), each ranked for the reader, an
+ * owner (the route is the Tenant's owners'), plus a fifth.
  */
 const READ_ROWS = 44;
 
@@ -61,7 +61,7 @@ function done(access: Tenant.ContextAccess, since: number, now: number): Done {
   const { rows, scanned } = OutcomesSql.newest(access.context.sql, {
     since: Math.max(since, now - KEEP_MS),
     scan: SCAN,
-    rank: DirectoryOps.readerRank(reader),
+    rank: DirectoryOps.readerRank(reader, false),
     least: ReachSql.rankOf("read"),
     granted: DirectoryOps.readerGrants(reader, now),
   });

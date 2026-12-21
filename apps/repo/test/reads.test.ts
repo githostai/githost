@@ -2228,7 +2228,7 @@ describe("what a merge got done, for Home (githost#218)", () => {
     ]);
     // The same closing again, as a replayed batch brings it: still one.
     await deliver(A.org, ledger, [closed(5, REPOS.orgRepo, 1, 5)]);
-    const d = await doneFor("member");
+    const d = await doneFor("person");
     expect(issues(d)).toEqual([2, 1]);
     expect(d.closed[0]).toMatchObject({
       repoId: REPOS.orgRepo,
@@ -2237,15 +2237,15 @@ describe("what a merge got done, for Home (githost#218)", () => {
     });
     expect(d.more).toBe(false);
     // Only what closed since the time asked.
-    expect(issues(await doneFor("member", now - 60_000 + 1))).toEqual([2]);
+    expect(issues(await doneFor("person", now - 60_000 + 1))).toEqual([2]);
     // Opened again, it isn't done.
     await deliver(A.org, ledger, [
       issue(6, REPOS.orgRepo, 2, "issues.reopened", { event: "reopened" }),
     ]);
-    expect(issues(await doneFor("member"))).toEqual([1]);
+    expect(issues(await doneFor("person"))).toEqual([1]);
   });
 
-  it("shows only what the reader may read now, counting toward the shown only those, and says there's more", async () => {
+  it("shows only what's still here, counting toward the shown only those, and says there's more", async () => {
     const open = 2_000_001;
     await addRepo(A.org, open, "open-ledger", "public");
     await deliver(A.org, { kind: "repo", id: open }, [closed(1, open, 9, 20)]);
@@ -2253,20 +2253,12 @@ describe("what a merge got done, for Home (githost#218)", () => {
       closed(1, REPOS.orgRepo, 1, 5),
       closed(2, REPOS.orgRepo, 2, 6),
     ]);
-    expect(issues(await doneFor("member"))).toEqual([2, 1, 9]);
-    // Members no longer read the org's private repositories: the newer private closings are gone from
-    // what member sees, titles and all, and the older public one is still there.
-    await tenant(A.org, "PUT", "/reach/base", await principalSeal("person"), {
-      base: null,
-    });
-    const after = await doneFor("member");
-    expect(issues(after)).toEqual([9]);
-    expect(JSON.stringify(after)).not.toContain("Issue 2");
+    expect(issues(await doneFor("person"))).toEqual([2, 1, 9]);
     // Deleted, a repository's closings leave with it.
     await deliver(A.org, { kind: "repo", id: open }, [
       { type: "repo/deleted", seq: 20, at: now, repoId: open },
     ]);
-    expect(issues(await doneFor("member"))).toEqual([]);
+    expect(issues(await doneFor("person"))).toEqual([2, 1]);
     // More closed than are shown: three, and "more".
     await deliver(A.org, { kind: "repo", id: REPOS.orgRepo }, [
       closed(3, REPOS.orgRepo, 3, 7),
@@ -2275,17 +2267,16 @@ describe("what a merge got done, for Home (githost#218)", () => {
     const owner = await doneFor("person");
     expect(issues(owner)).toEqual([4, 3, 2]);
     expect(owner.more).toBe(true);
+    // GET /agents/home is the Tenant's owners' (githost#209): a member reads none of it.
+    await expect(doneFor("member")).rejects.toThrow(/404/);
   });
 
-  it("reads a few rows however many closed in the 9 days, for a member as for the owner", async () => {
+  it("reads a few rows however many closed in the 9 days", async () => {
     const home = (who: Who) =>
       rowsOf(env.TenantDomain.getByName("t" + String(A.org)), async () =>
         doneFor(who),
       );
-    const before = {
-      person: await home("person"),
-      member: await home("member"),
-    };
+    const before = { person: await home("person") };
     // 200 closings, in batches of 100, the most one takes.
     for (const b of [0, 100])
       await deliver(
@@ -2303,12 +2294,9 @@ describe("what a merge got done, for Home (githost#218)", () => {
         closed(300 + r, repoId, 1, 2000 + r),
       ]);
     }
-    const after = {
-      person: await home("person"),
-      member: await home("member"),
-    };
+    const after = { person: await home("person") };
     console.log("OUTCOMES ROWS", JSON.stringify({ before, after }));
-    for (const who of ["person", "member"] as const) {
+    for (const who of ["person"] as const) {
       // At most SCAN closings and a ranked repository for each, past what the route read before.
       expect(after[who].read - before[who].read).toBeLessThanOrEqual(
         OutcomesOps.READ_ROWS,

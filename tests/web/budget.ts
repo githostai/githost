@@ -196,8 +196,8 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/runners/join/[id].astro": 10, // the org, the join, or a press's one write and who it names (2), plus the shell's
   "settings/runners/computers/[id].astro": 4, // the person's computers, plus the shell's (an answer redirects after its one write)
   "settings/runners/[id].astro": 7, // the runner, who may start agents on it, plus the shell's (a write redirects before it)
-  // Home's rows: its calls declare at most 995 read, within a budget of 1,000 (the wiki's "What the main pages
-  // read"). Measured on a program-sized team: 671. Its calls are 20 of web's 21: one to spare, so whatever
+  // Home's rows: its calls declare at most 1,039 read, within a budget of 1,100 (the wiki's "What the main
+  // pages read"; what a merge got done, githost#218, is 44 of them). Measured on a program-sized team: 671. Its calls are 20 of web's 21: one to spare, so whatever
   // Home reads next fits, and the one after it takes a call away first.
   "index.astro": 20, // the shell's 2; what's ready for you, from your Inbox (your computers' questions among it, githost#481), the repositories it's in and who mentioned you (3, lib/home/ready.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts); a first run's 1 comes only with no agents, so never with the orders
   "new.astro": 6,
