@@ -100,6 +100,9 @@ export default async function walk(w: Walk): Promise<void> {
     .fill("Tidy the README's install steps.");
   await page.getByRole("button", { name: /^Start/ }).click();
   await page.waitForLoadState("load");
-  await says("its budget is named", /Budget/);
+  await says("it started", /Tidy the README/);
   await four("started");
+  await page.goto(`${base}/agents/mara/tender?tab=sessions`);
+  await says("its budget is named", /Budget/);
+  await four("sessions-tab");
 }

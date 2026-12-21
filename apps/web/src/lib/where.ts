@@ -135,8 +135,8 @@ export function whereChoices(of: {
             label: "On githost",
             detail:
               missing === null
-                ? `Billed to ${whose} saved Claude credential. No computer to keep on.`
-                : `Once ${missing}${below}. Billed to it. No computer to keep on.`,
+                ? `With ${whose} saved Claude credential. No computer to keep on.`
+                : `Once ${missing}${below}. No computer to keep on.`,
             spend: credit,
           },
         ]
@@ -146,7 +146,7 @@ export function whereChoices(of: {
           {
             value: one === undefined ? EITHER : `${EITHER}:${one.id}`,
             label: `On ${on}, or on githost when ${one === undefined ? "they're" : "it's"} off or full`,
-            detail: `Decided at each start. A start on githost is a new conversation, billed to ${whose} saved Claude credential${missing === null ? "" : `, once ${missing}${below}`}.`,
+            detail: `Decided at each start. A start on githost is a new conversation${missing === null ? "" : `, once ${missing}${below}`}.`,
             spend: `${STOPS} On githost,${bills}`,
           },
         ]
