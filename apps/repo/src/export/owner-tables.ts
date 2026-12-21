@@ -209,6 +209,7 @@ const TENANT_TABLES: OwnerTables = {
     machine_spend: "the same for each agent",
     machine_codespaces: "the same for each codespace of a person's own",
     machines: "which cloud machines are running now",
+    machine_running: "what runs now by size: with machines",
     machine_waits: "which agents wait for that limit to be lifted",
     ci_notices: "which warnings about its CI limit were sent",
     places: "what is running now",
