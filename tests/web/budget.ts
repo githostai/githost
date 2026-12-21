@@ -320,6 +320,9 @@ export const CEILINGS: Record<string, number> = {
   // The shell's 2, the codespace, its repository's name and whether the viewer still reads it (3).
   // A codespace of the viewer's own: the codespace (lib/own-codespace.ts, 1), plus the shell's 2; its island reads the rest through -/machine/[op].ts.
   "codespaces/[name].astro": 3,
+  // Every terminal on one page: the shell's 2, then a page of them as the list reads it (3); a press is 1 (2 past
+  // 20), then a redirect. Each terminal is a socket of its own, its own request.
+  "codespaces/terminals.astro": 5,
   "codespaces/[name]/settings.astro": 6,
   "settings/security-log.astro": 4, // the shell's 2, then their Tenant's log (which reads the directory once for names)
   "settings/codespaces/[...path].astro": 12, // a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again

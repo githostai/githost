@@ -22,6 +22,7 @@ import { actOnOwn, ownCodespaces, type OwnCodespace } from "../../lib/account/co
 import { formText } from "../../lib/form";
 import { codespacesPath, newCodespacePath, ownCodespacePath, plural, terminalsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
+import { machineUrl } from "../../lib/machine-view";
 import { keyAt, keyLinks } from "../../lib/paging";
 import "../../styles/components/machine.css";
 
@@ -56,7 +57,7 @@ const at = keyAt(Astro.url, (k) => Codespace.parseCursor(k) !== undefined);
 const page = await ownCodespaces(services, { after: at.after === null ? null : (Codespace.parseCursor(at.after) ?? null) });
 const links = keyLinks(Astro.url, at, page.next);
 const note = flash(Astro.url);
-/** Waiting for a sign-in first, then the ones with a terminal to show, then asleep, then failed; last used first within each. */
+/** Waiting for a sign-in first, then the ones with a terminal to show, then asleep, then failed; last used first within each, then by name. */
 const RANK: Record<OwnCodespace["standing"], number> = {
   sign_in: 0,
   working: 1,
@@ -70,12 +71,13 @@ const RANK: Record<OwnCodespace["standing"], number> = {
   access_ended: 5,
 };
 /** One whose access to its repository ended doesn't open, so it has no terminal here; the list says why. */
-const tiles = page.rows.filter((c) => c.accessEnded === null).toSorted((a, b) => RANK[a.standing] - RANK[b.standing]);
+const byName = new Intl.Collator("en", { numeric: true });
+const tiles = page.rows
+  .filter((c) => c.accessEnded === null)
+  .toSorted((a, b) => RANK[a.standing] - RANK[b.standing] || b.lastUsedAt - a.lastUsedAt || byName.compare(a.displayName, b.displayName));
 /** Whether there's a terminal to join, or one on its way. */
 const live = (c: OwnCodespace) => c.state === "Available" || c.state === "Starting" || c.state === "Queued";
 const waiting = page.waiting.count;
-/** Its terminal's socket, on the route workspace's page of one codespace uses. */
-const shellOf = (name: string) => `/-/machine/shell?${new URLSearchParams({ codespace: name }).toString()}`;
 ---
 <Layout title="Terminals · Your codespaces">
   <PageHeader title="Terminals">
@@ -128,15 +130,15 @@ const shellOf = (name: string) => `/-/machine/shell?${new URLSearchParams({ code
                 </div>
               </div>
               <CodespaceFactsLine c={c} />
-              <div class="tt-term">
-                {live(c) ? (
-                  <CodespaceTerminal client:only="react" url={shellOf(c.name)} place={c.displayName} />
-                ) : c.state === "Failed" ? (
-                  <p class="tt-quiet">{c.why ?? "It couldn't start."}</p>
-                ) : (
-                  <p class="tt-quiet">{c.state === "ShuttingDown" ? "Going to sleep." : "Asleep. Wake it to see its terminal."}</p>
-                )}
-              </div>
+              {live(c) ? (
+                <div class="tt-term">
+                  <CodespaceTerminal client:only="react" url={machineUrl({ codespace: c.name }, "shell")} place={c.displayName} />
+                </div>
+              ) : c.state === "Failed" ? (
+                c.why === null && <p class="tt-quiet">It couldn't start.</p>
+              ) : (
+                <p class="tt-quiet">{c.state === "ShuttingDown" ? "Going to sleep." : "Asleep. Wake it to see its terminal."}</p>
+              )}
             </li>
           ))}
         </ul>
@@ -145,7 +147,7 @@ const shellOf = (name: string) => `/-/machine/shell?${new URLSearchParams({ code
   </div>
 </Layout>
 <style>
-  .tt-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr)); gap: var(--space-parts); }
+  .tt-grid { list-style: none; margin: 0; padding: 0; display: grid; align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr)); gap: var(--space-parts); }
   .tt-tile { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; padding: var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-card); background: var(--bg-default); scroll-margin-top: var(--space-parts); }
   .tt-tile[data-standing="sign_in"] { border-color: var(--fg-attention); }
   .tt-tile:target { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
@@ -157,7 +159,7 @@ const shellOf = (name: string) => `/-/machine/shell?${new URLSearchParams({ code
   .tt-tile :global(.cs-facts) { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); display: flex; flex-wrap: wrap; gap: 0 var(--space-inline); }
   /* spacing: a terminal of about 24 rows at 13px, whatever the tile's width */
   .tt-term { display: flex; flex-direction: column; height: 26rem; min-height: 0; }
-  .tt-quiet { margin: 0; flex: 1; display: grid; place-items: center; padding: var(--space-inline); border-radius: var(--radius-md); background: var(--bg-inset); color: var(--fg-muted); text-align: center; }
+  .tt-quiet { margin: 0; color: var(--fg-muted); }
   @media (max-width: 40rem) {
     /* spacing: a phone's screen less the tile's head, so the sign-in fits without scrolling inside it */
     .tt-term { height: 70svh; }
