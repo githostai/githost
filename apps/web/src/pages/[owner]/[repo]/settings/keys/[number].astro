@@ -16,7 +16,7 @@ import KeyWhy from "../../../../../components/keys/KeyWhy.astro";
 import WhoSteers from "../../../../../components/keys/WhoSteers.astro";
 import { whoSteers } from "../../../../../lib/account/who-steers";
 import { viewerCan } from "../../../../../lib/can";
-import { accountPath, iso, longDay, repoParam, repoSettingsPath, runPath } from "../../../../../lib/format";
+import { accountPath, dateValue, longDate, repoParam, repoSettingsPath, runPath } from "../../../../../lib/format";
 import { formText } from "../../../../../lib/form";
 import { PASTE_AGAIN, callText, firstProblem, headerText, readKey, readTyped, readUntil, readWhere, refusal, samePlace, typedOf, type KeyProblems } from "../../../../../lib/keys-form";
 import { changeKey, giveKey, giveMirror, giveWorkflows, keyAgents, keyPage, keyPushers, keyUses, removeKey, takeKey, takeMirror, takeWorkflows, type KeyAct, type KeyTaken, type KeyUse, type KeyUser } from "../../../../../lib/repo/keys";
@@ -287,7 +287,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
                   <p class="set-row-d">{wfReach}</p>
                   <p class="set-row-d">{wfFork}</p>
                   {key.workflows === null && key.taken !== null && key.taken.who === "workflows" && <p class="set-row-d">{key.taken.transferred ? <>Their use ended when the repository changed hands, <Time at={key.taken.at} />.</> : <>{tookBy(key.taken)} took it away <Time at={key.taken.at} />.</>}</p>}
-                  {key.workflows !== null && <p class="set-row-d key-fact">Given by {key.workflows.fromViewer ? "you" : (key.workflows.from ?? "someone who's gone")}{key.workflows.until !== null && <> · {key.workflows.until <= now ? "Ended" : "Until"} <time datetime={iso(key.workflows.until).slice(0, 10)}>{longDay(key.workflows.until)}</time></>} · {key.workflows.lastUsedAt === null ? "Not used yet" : <>Used <Time at={key.workflows.lastUsedAt} /></>}</p>}
+                  {key.workflows !== null && <p class="set-row-d key-fact">Given by {key.workflows.fromViewer ? "you" : (key.workflows.from ?? "someone who's gone")}{key.workflows.until !== null && <> · {key.workflows.until <= now ? "Ended" : "Until"} <time datetime={dateValue(key.workflows.until)}>{longDate(key.workflows.until)}</time></>} · {key.workflows.lastUsedAt === null ? "Not used yet" : <>Used <Time at={key.workflows.lastUsedAt} /></>}</p>}
                   <KeyWhy id="key-wf-why" why={wfRefused} />
                 </div>
               </div>
@@ -349,7 +349,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
                     <IdentityMark name={u.login ?? "?"} kind={u.login === undefined ? "unknown" : "Bot"} size={32} />
                     <div class="set-row-main">
                       <p class="set-row-h">{u.login === undefined ? "An agent that's gone" : <a class="set-name" href={accountPath(u.login, "Bot")}>{u.login}</a>}</p>
-                      <p class="set-row-d">{from(u)}{u.until !== null && <> · {u.until <= now ? "Ended" : "Until"} <time datetime={iso(u.until).slice(0, 10)}>{longDay(u.until)}</time></>}{u.mayPassOn && " · May pass it on"} · {u.lastUsedAt === null ? "Not used yet" : <>Used <Time at={u.lastUsedAt} /></>}</p>
+                      <p class="set-row-d">{from(u)}{u.until !== null && <> · {u.until <= now ? "Ended" : "Until"} <time datetime={dateValue(u.until)}>{longDate(u.until)}</time></>}{u.mayPassOn && " · May pass it on"} · {u.lastUsedAt === null ? "Not used yet" : <>Used <Time at={u.lastUsedAt} /></>}</p>
                     </div>
                   </div>
                   {taking !== u && <div class="set-row-side"><Button size="sm" href={`${here}?confirm=take&agent=${String(u.agentId)}#take`} aria-label={`Take away from ${shown(u)}`}>Take away…</Button></div>}
@@ -385,7 +385,7 @@ const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${String(n
               </div>
               <div class="field">
                 <label for="key-until">Until</label>
-                <input id="key-until" name="until" type="date" class="input" min={iso(now).slice(0, 10)} value={until} aria-describedby={problems.until === undefined ? "key-until-hint" : "key-until-why key-until-hint"} aria-invalid={problems.until === undefined ? undefined : "true"} />
+                <input id="key-until" name="until" type="date" class="input" min={dateValue(now)} value={until} aria-describedby={problems.until === undefined ? "key-until-hint" : "key-until-why key-until-hint"} aria-invalid={problems.until === undefined ? undefined : "true"} />
                 <KeyWhy id="key-until-why" why={problems.until} />
                 <span class="hint" id="key-until-hint">Leave it empty to let it use the key until you take it away.</span>
               </div>

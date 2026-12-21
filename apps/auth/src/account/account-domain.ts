@@ -29,6 +29,8 @@ import * as QueueOps from "@githost/lib/queue-ops";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { Env } from "../cloudflare.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import * as RemovalDomain from "../removal/removal-domain.ts";
+import * as RemovalSql from "../removal/removal-sql.ts";
 import * as AgentsDomain from "../agents/agents-domain.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
@@ -60,12 +62,15 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as JoinDomain from "../join/join-domain.ts";
 import * as JoinSql from "../join/join-sql.ts";
+import * as CodespaceDomain from "../codespace/codespace-domain.ts";
+import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
+import * as StopDomain from "../stop/stop-domain.ts";
 import * as StopSql from "../stop/stop-sql.ts";
 import * as MachineDomain from "../machine/machine-domain.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
@@ -114,7 +119,9 @@ const MIGRATIONS: readonly Migration[] = [
   ...NoticeSql.migrations,
   ...CapsSql.migrations,
   ...PlaceSql.migrations,
+  ...CodespaceSql.migrations,
   ...JoinSql.migrations,
+  ...RemovalSql.migrations,
 ];
 
 /**
@@ -344,6 +351,10 @@ class AccountDomain extends DurableObject<Env> {
         return await this.getAccount(access);
       case "PATCH /":
         return await this.patchAccount(access, request);
+      case "DELETE /":
+        return await RemovalDomain.deleteAccount(access);
+      case "POST /removed":
+        return await RemovalDomain.postRemoved(access, request);
       case "POST /verify":
         return await CredentialDomain.postVerify(access, request);
       case "POST /verify/front":
@@ -555,6 +566,10 @@ class AccountDomain extends DurableObject<Env> {
           params["accountId"] ?? "",
           "removed",
         );
+      case "GET /codespaces":
+        return CodespaceDomain.list(access, new URL(request.url));
+      case "GET /codespaces/:name":
+        return CodespaceDomain.get(access, params["name"] ?? "");
       case "GET /places/:agentId":
         return await PlaceDomain.get(access, params["agentId"] ?? "");
       case "PUT /places/:agentId":
@@ -595,6 +610,18 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.putStop(access, request);
       case "GET /stop/standing":
         return Response.json(StopOps.keyStanding(access));
+      case "PUT /stop/tree":
+        return await StopDomain.putTree(access, request);
+      case "DELETE /stop/tree":
+        return await StopDomain.deleteTree(access);
+      case "GET /stop/tree":
+        return await StopDomain.getTree(access, url);
+      case "POST /stop/tree":
+        return await StopDomain.postReach(access, request);
+      case "POST /stop/tree/lift":
+        return await StopDomain.postLift(access, request);
+      case "POST /stop/told":
+        return await StopDomain.postTold(access, request);
       case "DELETE /stop":
         return await SessionDomain.deleteStop(access);
       case "GET /goal":
@@ -907,6 +934,37 @@ class AccountDomain extends DurableObject<Env> {
     );
     // A payer's limits follow, so its Tenant admits against them from the first push.
     PlanOps.recordLimits(context, now);
+    // A person's making begins their audit log, so whether they were ever used can be told from it
+    // (removal-ops.ts). One a restore makes was somebody's before, on the githost it was backed up
+    // from: nothing here says it began now, so it can't be told.
+    if (body.type === "User" && body.createdAt === undefined)
+      AuditActs.act(
+        context,
+        {
+          actor: {
+            by: {
+              kind: "account",
+              id: body.madeBy ?? entity.accountId,
+              owner: null,
+              chain: [],
+            },
+            through: null,
+            login: null,
+          },
+          now,
+          admin: body.madeBy !== undefined,
+        },
+        () => {
+          const on = { kind: "account", id: entity.accountId } as const;
+          AuditSql.entry(context.sql, {
+            what: "account",
+            who: on,
+            on,
+            before: null,
+            after: { revokedAt: null, retiredAt: null },
+          });
+        },
+      );
     if (body.type === "Bot") {
       // Made, with its first grant, in its audit log as its creator's (known here by id: their
       // object's call, the creator's own act). A placeholder's, as whoever made it, at the time it

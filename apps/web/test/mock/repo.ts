@@ -3511,6 +3511,20 @@ export class RepoDomain {
         next: items.length === limit ? String(items.at(-1)!.seq) : null,
       });
     }
+    // The newest of its forks, and older ones past them.
+    if (request.method === "GET" && url.pathname === "/forks")
+      return json({
+        forks: [
+          {
+            repoId: 10,
+            ownerId: 101,
+            name: "notes",
+            visibility: "public",
+            createdAt: Date.now(),
+          },
+        ],
+        next: "older",
+      });
     if (url.pathname === "/refs") {
       // The branches and tags a path starts with, whole segments only.
       const leads = url.searchParams.get("leads");
@@ -4432,14 +4446,15 @@ const TENANTS: Record<
             sources: [{ kind: "direct", role: "write" }],
             refs: ["refs/heads/feature/*"],
             paths: ["docs/", "AGENTS.md"],
-            // A stand-in's cap, to show the line: an owner with no role here (hopper).
-            limitedBy: { accountId: 103, role: null },
           },
           {
             accountId: LOOKOUT,
             role: "write",
             sources: [{ kind: "direct", role: "write" }],
             maker: SCOUT,
+            // Acts for someone with no role here (hopper), so it has none.
+            person: 103,
+            limitedBy: { accountId: 103, role: null },
             refs: null,
             paths: null,
           },
