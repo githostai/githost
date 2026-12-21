@@ -21,6 +21,7 @@ import StateLabel from "../../../../components/StateLabel.astro";
 import Time from "../../../../components/Time.astro";
 import Who from "../../../../components/Who.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { machineOf } from "@githost/lib/codespace-machines";
 import { choose, codespacesAccess, orgCodespaces, setVisibility, spaceKey, stopCodespace, unchoose, type OrgCodespace, type Visibility } from "../../../../lib/account/org-codespaces";
 import { readOrg } from "../../../../lib/account/orgs";
 import { codespaceStanding } from "../../../../lib/codespace-words";
@@ -194,6 +195,8 @@ function unpushed({ git }: OrgCodespace): string | null {
                     <p class="oc-line">{c.login !== null ? <Who name={c.login} kind="user" link /> : nameOf(c)}<span>in {c.repo === null ? "a repository that's gone" : <a href={repoPath(c.repo)}>{c.repo}</a>}</span></p>
                     <p class="oc-facts">
                       {c.access ? <span><StateLabel kind="codespace" state={codespaceStanding({ state: c.state, signedIn: null, standingBy: false, agents: 0, accessEndedAt: null })} size="sm" pill={false} />{" "}<Time at={c.stateAt} format="lasting" /></span> : <span><StateLabel kind="codespace" state="access_ended" size="sm" pill={false} />{c.accessEndedAt !== null && <>{" "}<Time at={c.accessEndedAt} /></>}</span>}
+                      <span>{machineOf(c.size).display_name.split(",")[0]}</span>
+                      <span>Last used <Time at={c.usedAt} /></span>
                       {unpushed(c) !== null && <span>{unpushed(c)}</span>}
                       {c.secrets.length > 0 && <span>Given {c.secrets.map((s, i) => <>{i > 0 && ", "}<code>{s}</code></>)}</span>}
                     </p>

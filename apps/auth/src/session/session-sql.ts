@@ -31,6 +31,8 @@ import resting0001 from "../../migrations/session-resting/0001-told.sql";
 import machineAsk0001 from "../../migrations/session-machine-ask/0001-ask.sql";
 import stopCause0001 from "../../migrations/session-stop-cause/0001-stop-cause.sql";
 import told0001 from "../../migrations/session-told/0001-told.sql";
+import waits0001 from "../../migrations/session-waits/0001-waits.sql";
+import activityWaits0001 from "../../migrations/session-activity-waits/0001-waits.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import * as Session from "./session.ts";
@@ -68,6 +70,13 @@ const sessionMigrations: readonly Migration[] = [
     name: "stop-cause",
     sql: stopCause0001,
   },
+  // What a session between turns still has going of its own: columns of Session, an aspect of their own.
+  {
+    aspect: "session-activity-waits",
+    version: 1,
+    name: "waits",
+    sql: activityWaits0001,
+  },
 ];
 
 /**
@@ -97,13 +106,15 @@ const fromMigrations: readonly Migration[] = [
   // What its home was last told, and which sessions moved since: columns of SessionState and Session,
   // after session-machine-ask.
   { aspect: "session-told", version: 1, name: "told", sql: told0001 },
+  // Why a message would wait, as its Inbox was told (githost#200): a column of SessionState, after session-told.
+  { aspect: "session-waits", version: 1, name: "waits", sql: waits0001 },
 ];
 
 const COLUMNS =
   "accountId, id, runner, runnerOwnerId, harness, state, since, startedAt, startedBy, goal, " +
   "message, renews, resumes, resumed, freshWhy, nativeId, workdir, endedAt, endedWhy, unheardAt, " +
   "goalSetAt, goalSetBy, goalVersion, endedBy, wokenBy, wokenAt, wokenFrom, overflowed, kept, lastMoveSeq, wakeRefused, cause, waitsUntil, " +
-  "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, metered, " +
+  "remoteControlUrl, remoteControlLink, activity, activitySince, activityAt, activityWaits, activityWakeAt, metered, " +
   "model, effort, modelFrom, effortFrom, ranModel, ranEffort, place, wokenAlso, stopsBy";
 
 /** A session row with its guide's columns: the one SELECT every read shares. */
@@ -118,7 +129,7 @@ const SELECT =
 
 const STATE_COLUMNS =
   "accountId, heardAt, prunedBefore, listedGeneration, listedDirty, stopped, heldAt, restingSince, " +
-  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer";
+  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer, toldWaits";
 
 const LIVE = "('starting', 'running', 'asleep')";
 /**
@@ -282,6 +293,9 @@ function setActivity(
     readonly state: Session.Activity;
     readonly at: number;
     readonly call: boolean;
+    /** At an idle turn's end, what it still has going of its own; a working one has none. */
+    readonly waits?: Session.Waits | undefined;
+    readonly wakeAt?: number | undefined;
   },
   now: number,
   newest: number | null = null,
@@ -289,10 +303,10 @@ function setActivity(
   const written = sql
     .exec<{ moved: number }>(
       "UPDATE Session SET activitySince = CASE WHEN activity IS ?1 THEN activitySince ELSE ?2 END, " +
-        "activity = ?1, activityAt = ?3 " +
+        "activity = ?1, activityAt = ?3, activityWaits = ?9, activityWakeAt = ?10 " +
         "WHERE accountId = ?4 AND id = ?5 AND (activityAt IS NULL OR activityAt <= ?3) " +
         "AND NOT coalesce(?7 > ?3 AND ?7 >= activityAt AND ?7 < activityAt + ?6, 0) " +
-        "AND (activity IS NOT ?1 OR activityAt <= ?3 - ?6) " +
+        "AND (activity IS NOT ?1 OR activityWaits IS NOT ?9 OR activityWakeAt IS NOT ?10 OR activityAt <= ?3 - ?6) " +
         "AND NOT (?8 AND activity IS NOT NULL AND activitySince >= since) " +
         "RETURNING activitySince = ?2 AS moved",
       said.state,
@@ -303,6 +317,8 @@ function setActivity(
       ACTIVITY_MS,
       newest,
       said.call ? 1 : 0,
+      said.state === "idle" ? (said.waits ?? null) : null,
+      said.state === "idle" ? (said.wakeAt ?? null) : null,
     )
     .toArray();
   const row = written[0];
@@ -449,7 +465,7 @@ function insertSession(
       "INSERT INTO Session (" +
         COLUMNS +
         ", limitModels, limitEffort, startKey) VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, " +
-        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, ?, ?, ?) RETURNING id",
+        "NULL, NULL, ?, ?, 0, NULL, NULL, NULL, NULL, ?, NULL, 0, NULL, ?, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, ?, ?, ?) RETURNING id",
       def.accountId,
       def.id,
       def.runner,
@@ -1549,7 +1565,7 @@ function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
     .exec<Session.StateRow>(
       "INSERT INTO SessionState (" +
         STATE_COLUMNS +
-        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
+        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
         STATE_COLUMNS,
       accountId,
     )
@@ -1630,6 +1646,21 @@ function toldParams(
 }
 
 /** Since when its home was told it's between turns (session/resting), or null: it's in a turn again. */
+/** Why a message would wait, as the agent's Inbox is now told (githost#200): 1 W. */
+function setToldWaits(
+  sql: SqlStorage,
+  accountId: number,
+  waits: string | null,
+): void {
+  sql
+    .exec(
+      "UPDATE SessionState SET toldWaits = ? WHERE accountId = ? RETURNING accountId",
+      waits,
+      accountId,
+    )
+    .toArray();
+}
+
 function setResting(
   sql: SqlStorage,
   accountId: number,
@@ -1936,6 +1967,7 @@ export {
   selectLastMetered,
   setActivity,
   setResting,
+  setToldWaits,
   fillRunsOn,
   selectModelChoice,
   selectRunsOn,

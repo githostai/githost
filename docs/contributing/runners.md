@@ -176,6 +176,8 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 
 A terminal there belongs to the machine, not to the page showing it (`terminals.rs`). `machine_door.rs` opens with what a page and githostd say to each other.
 
+**The machine door listens on every address inside a container only** (`machine_door::address`). Cloudflare's `getTcpPort` comes in on the container's own interface and can't reach a listener on 127.0.0.1 alone, and nothing but the container's Durable Object reaches it from outside. Anywhere else, such as a person's own computer, the door listens on loopback, off the network around it. On a Mac, the local Docker stand-in (`scripts/agent-container-host.ts`) publishes the door's port from the container's own interface, so a door that listens only on loopback fails there as it would on Cloudflare.
+
 - **Leaving one ends nothing,** and joining it again draws its screen as it is. Several windows share one, at the size the last of them asked for. It ends when its shell does, when someone ends it, or when the machine sleeps, since only the disk is saved.
 - **githostd is the terminal, and pages only draw** (`screen.rs`). It keeps each screen in an emulator, not as the last bytes printed. Those start partway through something, and ask questions again whose answers would be typed into the program. A program's questions are answered once, here, and no page sees them.
 - **A person's terminals are theirs.** An agent's machine may be opened by several people, and through githost nobody lists or joins another's. That doesn't hold against a program inside the machine, the agent included: everything there runs as one user, which can read the door's key and reach any terminal. In a codespace of your own, those are your own agents. A screen may hold a sign-in link or what someone typed, so it's kept in memory only and never logged, a panic's message included.
@@ -194,7 +196,17 @@ A page that follows an agent hears what it does within a moment of its doing it:
 - **A changed file comes from the kernel (inotify), whatever changed it.** Agents change files with commands more than with the editing tool, and a command doesn't say which. Watches are kept only while a page follows. Running at the same time isn't having done it, so the page is told whose a change is only when an edit names that very file, or one running command has its name. A save through a page is said to be that.
 - **It opens for whoever may open the machine's terminals, and nobody else.** Nothing is masked: keys are in it as they are on a terminal's screen. Before it's ever opened to people who can only read a session, keys have to be taken out first, a whole line at a time.
 - **githost keeps none of it.** It passes from the machine to the page. The transcript is what's kept, with its masking and its person's answer about sharing.
-- **Agents on people's own computers are left out.** The machine door isn't open there, and somebody who said no to sharing should be asked before this becomes another way out.
+- **On a person's own computer, it's theirs alone.** Its door opens there too, for its person and nobody else (below), so somebody who said no to sharing gives nobody a way in by joining.
+
+### The door on a person's own computer
+
+Nothing reaches into a laptop, so githost asks through the connection githost-runner already holds (program#474; `link/computer-door.ts` in the runner queue, `door_bridge.rs` here).
+
+- **A call goes down the runner's socket and comes back on one of its own.** The queue sends a `door` frame: a random 256-bit id and what the page asked, already cut to the door's allow-list by the engine's relay (`machine-door.ts`), so no cookie or credential of the page's is in it. githost-runner dials back once, `GET /api/runner/door/<id>`, a WebSocket for that one call. A call that answers is its head, its body and `{"end":true}` each way; a live one (terminal, follow, watch, tunnel) is passed through as it comes, and a door that refuses it closes the dial-back with `4000 +` its status.
+- **The id is taken once, only by that runner's own credential, at its own queue.** api's route goes to the queue the credential names, the queue keeps waiting ids in memory, and a second dial-back with one gets a 404. A runner that hasn't dialed back in 10 s is offline to whoever asked.
+- **Its person alone, asked first.** The queue opens it only for the person the computer is theirs (`ownerType` User, its `ownerId`), as auth names them on each call, and every other person gets 403 `machine-person-only` before anything says whether it's connected. An organization's computer has nobody it's theirs, so its door stays shut for now. Its person gets 409 `offline`, naming the computer, when it can't be reached. Removing the computer closes every dial-back open on it.
+- **Its key never leaves the computer.** githost-runner makes one when it starts and adds it to each call it makes into its door; githost never has it. The door takes any free port on 127.0.0.1, since one computer may run several githost-runners, one for each project.
+- **Following on a Mac looks at the files rather than hearing of them.** There's no inotify, so each turn compares every file's time and size: fine for a project's clone, slow on a huge one.
 
 ## A person's own codespace
 
