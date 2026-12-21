@@ -664,7 +664,12 @@ mod tests {
     /// it; a credential it doesn't take was already off; anything else may have left it on.
     #[test]
     fn leaving_reads_a_removed_computer_as_off() {
-        for (status, off) in [(204, Some(true)), (403, Some(true)), (401, Some(false)), (500, None)] {
+        for (status, off) in [
+            (204, Some(true)),
+            (403, Some(true)),
+            (401, Some(false)),
+            (500, None),
+        ] {
             let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
             let host = format!("http://{}", server.server_addr().to_ip().unwrap());
             let answers = std::thread::spawn(move || {
@@ -677,7 +682,10 @@ mod tests {
             });
             let left = Client::new(&host, "t").leave();
             assert_eq!(left.as_ref().ok().copied(), off, "{status}: {left:?}");
-            assert_eq!(answers.join().unwrap(), ("DELETE".to_string(), "/api/runner".to_string()));
+            assert_eq!(
+                answers.join().unwrap(),
+                ("DELETE".to_string(), "/api/runner".to_string())
+            );
         }
     }
 

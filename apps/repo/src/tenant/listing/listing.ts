@@ -1,4 +1,5 @@
 import type { AgentSize } from "@githost/lib/agent-size";
+import type { Cause } from "@githost/lib/causes";
 import type { MachineState } from "@githost/lib/machine-state";
 import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Status from "../status/status.ts";
@@ -29,6 +30,13 @@ interface ListingRun {
    * session/resting): a list says it's done for now. Null in a turn, and for any state but running.
    */
   readonly resting: number | null;
+  /**
+   * Why it isn't working, as a key of lib's causes table: with no live session, why its newest ended;
+   * asleep, why its last wake was refused. Null otherwise, and where nobody named a cause.
+   */
+  readonly cause: Cause | null;
+  /** With no live session (`none`): its newest ended session, the run that ended. Null otherwise. */
+  readonly last: string | null;
 }
 
 /** A stop that stands on it: when, whose login, and why in their words (absent where they gave none). */
@@ -421,6 +429,8 @@ const RUN_WITHHELD: ListingRun = {
   since: null,
   session: null,
   resting: null,
+  cause: null,
+  last: null,
 };
 
 /** Whether something holds it, whatever that is: a stop, a spent budget, a fault, or its creator having left. */

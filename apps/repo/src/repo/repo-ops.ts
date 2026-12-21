@@ -508,7 +508,8 @@ function restorable(context: Repo.Context): RepoSql.Deletion {
  * could still delete it (can.ts factsOf). The payer
  * reserves its slot first (a refusal is 403 over-limit, and nothing changes); then one transaction
  * makes it live with a `restored` event (the Tenant lists it again as itself), ends the deletion, and
- * queues `repo/restore`: the directory row back to ready, and the reservation settled.
+ * queues `repo/restore`: the directory row back to ready, and the reservation settled. Before it
+ * answers, the Tenant hears the event and the directory row is ready again (2 calls), so it reads at once.
  */
 async function restoreRepo(
   access: Repo.ContextAccess,
@@ -527,7 +528,7 @@ async function restoreRepo(
     repo: true,
   });
   if (!held.ok) throw overLimit(held);
-  return AuditActs.byCaller(access, { now }, () => {
+  const restored = AuditActs.byCaller(access, { now }, () => {
     // Re-read after the await: a purge or another restore may have run. An unused reservation
     // lapses at the Tenant.
     const current = RepoSql.select(context.sql);
@@ -564,6 +565,25 @@ async function restoreRepo(
     context.entity = after;
     return after;
   });
+  // As a create (repo-domain.ts): a repository the restore answers 200 for reads at once
+  // (githost#706). Its owner's Tenant answers who may read it, and the directory finds it by name,
+  // so each hears now rather than on the alarm: one call each. A failure is left to the fan-out and
+  // to repo/restore, already queued, as before.
+  await ReplicationOps.tellTenantNow(context);
+  await relistNow(context);
+  return restored;
+}
+
+/** repo/restore's first part, in the request: the directory row ready again. Idempotent, as the queue's is. */
+async function relistNow(context: Repo.Context): Promise<void> {
+  try {
+    await context.ports.directory.restore(context.entity.repoId);
+    RepoSql.markRestorePart(context.sql, "relisted");
+  } catch (error) {
+    console.warn(
+      `restore r${String(context.entity.repoId)}: relisting is left to repo/restore: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 }
 
 const notFoundRow = (): never => {

@@ -225,6 +225,7 @@ async function listItems(
   if (q.after !== undefined) params.set("after", q.after);
   if (q.texts) params.set("texts", "1");
   if (q.whole) params.set("whole", "1");
+  if (q.query !== "") params.set("query", q.query);
   return (
     await callProject(access, projectId, "GET", "/items?" + params.toString())
   ).json<Projects.FramedItems>();

@@ -5,8 +5,10 @@
 # It takes the newest githost-runner release from github.com/githostai/githost, checks the zip against
 # the release's SHA256SUMS, and puts githost-runner.exe in %LOCALAPPDATA%\Programs\githost-runner, which
 # it adds to this account's PATH. Run again, it installs the newest over what's there, even while
-# githost-runner runs: the running one sees the new version and goes on with it. To remove it, delete
-# that folder and take it out of PATH (the guide says how).
+# githost-runner runs: the running one sees the new version and goes on with it. It lists githost-runner
+# in Settings > Apps > Installed apps, whose Uninstall runs the uninstall.ps1 it leaves in that folder:
+# that deletes the folder and takes it out of PATH, as brew uninstall does on a Mac. Like brew's, it
+# doesn't take the computer off githost: githost-runner leave does, and is run first.
 #
 # $env:GITHOST_RUNNER_VERSION = '0.1.0' installs that version instead of the newest.
 # $env:GITHOST_RUNNER_FROM = a folder holding the zips and SHA256SUMS installs from there instead, with
@@ -20,6 +22,33 @@ $ProgressPreference = 'SilentlyContinue'
 $Program = 'githost-runner'
 $Repo = 'githostai/githost'
 $Folder = Join-Path $env:LOCALAPPDATA "Programs\$Program"
+# Where Installed apps finds what this account installed.
+$Key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$Program"
+
+# Installed apps' Uninstall runs this, from the folder it then deletes: PowerShell has read all of a
+# script before it runs, so the file can go. It's run in a window of its own that closes when it ends,
+# so what goes wrong is said in a box, where it can be read.
+$UninstallScript = @'
+$ErrorActionPreference = 'Stop'
+$Program = 'githost-runner'
+$Folder = Join-Path $env:LOCALAPPDATA "Programs\$Program"
+$Key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$Program"
+function Stop-Uninstall([string]$text) {
+    Add-Type -AssemblyName PresentationFramework
+    [System.Windows.MessageBox]::Show($text, "Uninstall $Program") | Out-Null
+    exit 1
+}
+# A copy renamed aside by an upgrade can still be running too.
+$running = Get-Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.Path -and $_.Path.StartsWith("$Folder\", [System.StringComparison]::OrdinalIgnoreCase)
+}
+if ($running) { Stop-Uninstall "$Program is running. Stop it with Ctrl-C where it runs, then uninstall it again." }
+Set-Location $env:TEMP
+try { Remove-Item -Recurse -Force $Folder } catch { Stop-Uninstall "Couldn't delete ${Folder}: $_" }
+$parts = @([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ -ne '' -and $_ -ne $Folder })
+[Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User')
+Remove-Item -Recurse -Force $Key -ErrorAction SilentlyContinue
+'@
 
 function Get-Target {
     # The machine's own kind, not this PowerShell's: a 64-bit Arm Windows also runs x64 PowerShell.
@@ -100,6 +129,21 @@ if ($parts -notcontains $Folder) {
     Write-Host "Added $Folder to your PATH. Open a new terminal for it to take."
 }
 if (($env:Path -split ';') -notcontains $Folder) { $env:Path = "$env:Path;$Folder" }
+
+$uninstaller = Join-Path $Folder 'uninstall.ps1'
+Set-Content -Path $uninstaller -Value $UninstallScript -Encoding utf8
+if (-not (Test-Path $Key)) { New-Item -Path $Key -Force | Out-Null }
+$entry = [ordered]@{
+    DisplayName = $Program
+    DisplayVersion = $version
+    Publisher = 'githost'
+    DisplayIcon = $exe
+    InstallLocation = $Folder
+    URLInfoAbout = 'https://githost.ai/docs/using/agents#set-up-a-computer-to-run-agents'
+    UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$uninstaller`""
+}
+foreach ($name in $entry.Keys) { New-ItemProperty -Path $Key -Name $name -Value $entry[$name] -PropertyType String -Force | Out-Null }
+foreach ($name in 'NoModify', 'NoRepair') { New-ItemProperty -Path $Key -Name $name -Value 1 -PropertyType DWord -Force | Out-Null }
 
 & $exe --version
 Write-Host "Installed. Next: $Program join"

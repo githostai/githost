@@ -5,6 +5,7 @@
 // owner's Tenant's (its feed), read only for the owner's own list.
 
 import { waitsForPlace } from "@githost/lib/machine-state";
+import { causeRow } from "@githost/lib/causes";
 import { getAccount } from "@githost/auth/account-client";
 import {
   listAgents,
@@ -505,15 +506,27 @@ const RUN_STATUS = {
 } as const;
 
 /**
- * Its run in agent-life's shape, from today's compact state: an ended one's conclusion, cause and
- * message aren't on the row yet (null), until step 5's run transitions replace this mapping. None:
- * null.
+ * Its run in agent-life's shape, from its listing row: the live session's, or with none the newest that
+ * ended, `completed` with the conclusion its cause gives (lib's causes table; one that only waits, or
+ * none named, is a `failure`, as githostd says it). Asleep, a refused wake's cause. Never run: null.
  */
 function runOf({
   run: r,
   machine,
 }: Pick<Tenant.Listing.Listed, "run" | "machine">) {
-  if (r.state === "none" || r.session === null) return null;
+  if (r.state === "none")
+    return r.last === null
+      ? null
+      : {
+          id: r.last,
+          status: "completed",
+          conclusion: causeRow(r.cause ?? "ended").conclusion ?? "failure",
+          cause: r.cause ?? "ended",
+          until: null,
+          message: null,
+          since: iso(r.since),
+        };
+  if (r.session === null) return null;
   return {
     id: r.session,
     // Asked awake and waiting for a place to run in, it's queued, as a start is. Between turns, a running
@@ -524,7 +537,7 @@ function runOf({
         ? RUN_STATUS[r.state]
         : "waiting",
     conclusion: null,
-    cause: null,
+    cause: r.state === "asleep" ? r.cause : null,
     until: null,
     message: null,
     since: iso(r.since),
