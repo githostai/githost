@@ -12,6 +12,7 @@ import type {
 import { HttpError } from "@githost/lib/http-error";
 import { describe, expect, it } from "vitest";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
+import * as IssuesListSql from "../src/issues/issues-list-sql.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import { withHunks } from "../src/pulls/pulls-hunks.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
@@ -131,7 +132,8 @@ describe("pulls: opening", () => {
   it("keeps the open issues the repository's header counts, and never a pull", async () => {
     const counts = await withCollab((access) => {
       const { sql } = access.context;
-      const now = (): number => IssuesSql.selectStateCounts(sql, "issues").open;
+      const now = (): number =>
+        IssuesListSql.selectStateCounts(sql, "issues").open;
       const seen: number[] = [now()];
       IssuesOps.openIssue(
         access,
@@ -3257,8 +3259,10 @@ describe("pulls: a list by number, with each pull's status", () => {
         return meter.rows();
       };
       open(access, "stays open");
-      const seen = [rows()];
-      for (let i = 0; i < 40; i++) {
+      const seen: number[] = [];
+      for (let i = 0; i < 41; i++) {
+        // Beside one closed already: where the open ones end, the index has a row to stop at.
+        if (i === 1) seen.push(rows());
         const { number } = open(access, "c" + String(i));
         IssuesOps.editIssue(
           access,

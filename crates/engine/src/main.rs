@@ -2199,8 +2199,8 @@ fn fill_one(cfg: &Cfg, repo: &str, k: &str, until: std::time::Instant, room: &Ro
             let at = std::time::Instant::now();
             let mut tries = 0;
             loop {
-                // The index stored beside the pack, else (a pack stored before indexes were) the
-                // pack indexed here as it arrives.
+                // The index stored beside the pack. A pack that lost its index is indexed here as it
+                // arrives, which is how it gets one back.
                 let o = match fetch_stored(cfg, repo, k, until, room)? {
                     Some(o) => o,
                     None => {
@@ -7457,7 +7457,7 @@ mod fill_tests {
             std::fs::create_dir_all(&src).unwrap();
             let (pack, tip) = packed(&src, n);
             std::fs::copy(pack.with_extension("pack"), remote.join(format!("r_p{i}.pack"))).unwrap();
-            // p1 was stored before indexes were.
+            // p1's index was lost.
             if i != 1 {
                 std::fs::copy(pack.with_extension("idx"), remote.join(format!("r_p{i}.idx"))).unwrap();
             }

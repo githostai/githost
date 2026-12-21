@@ -1989,8 +1989,14 @@ describe("the tool table", () => {
       }
     }
     expect(closed).toEqual([]);
-    // And each route that's open is one a tool asks for.
-    expect([...asked].toSorted()).toEqual(
+    // And each route that's open is one a tool asks for. The tools that write a proposal down are coming
+    // (githost/program#314), and take this exception out.
+    const coming = [
+      "GET /proposals/:id",
+      "POST /proposals",
+      "PUT /proposals/:id",
+    ];
+    expect([...asked, ...coming].toSorted()).toEqual(
       [...ConnectorOpen.OPEN_READS, ...ConnectorOpen.OPEN_CHANGES].toSorted(),
     );
   });
@@ -5266,6 +5272,7 @@ describe("the supervisor tools", () => {
       agent: "worker",
       name: "The worker",
       grant: GRANT,
+      secrets: ["DEPLOY_TOKEN"],
       message: "go",
     });
     expect(at(r.body, "result", "structuredContent")).toMatchObject({
@@ -5294,6 +5301,7 @@ describe("the supervisor tools", () => {
         makesRepos: false,
       },
       mayStart: true,
+      secrets: ["DEPLOY_TOKEN"],
     });
     expect(
       await Promise.all(

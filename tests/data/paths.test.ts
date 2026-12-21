@@ -1,4 +1,4 @@
-// `node --test tests/backup/paths.test.ts`: where backup.ts keeps an export's objects. Storage
+// `node --test tests/data/paths.test.ts`: where data.ts keeps an export's objects. Storage
 // allows a key that is a prefix of another (a CI job's whole log beside its live parts), so each
 // key needs a file of its own that no other key's directories run through, and none outside
 // objects/.
@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { test } from "node:test";
-import { localPath } from "../../scripts/backup.ts";
+import { localPath } from "../../scripts/data.ts";
 
 const KEYS = [
   "{key}/ci/r/logs/1",
@@ -44,7 +44,7 @@ void test("no key reaches outside objects/", () => {
 });
 
 void test("a whole log and its parts are written and read back side by side", () => {
-  const dir = mkdtempSync(join(tmpdir(), "backup-paths-"));
+  const dir = mkdtempSync(join(tmpdir(), "data-paths-"));
   try {
     for (const k of KEYS) {
       const f = join(dir, localPath(k));
