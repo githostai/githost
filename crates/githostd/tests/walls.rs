@@ -1040,9 +1040,9 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
             "by": "owner"
         }));
     });
-    // Read now: its settings go when it's asleep, a few seconds after its turn.
+    // A resumed session keeps the folder of the one it resumes (`Session::files_of`).
     let own: Value = serde_json::from_slice(
-        &std::fs::read(home.join("sessions/s-tries-again/settings.json")).unwrap(),
+        &std::fs::read(home.join("sessions/s-tries/settings.json")).unwrap(),
     )
     .unwrap();
     let heard = within(90, || seen.lock().unwrap().seen.len() > before);
