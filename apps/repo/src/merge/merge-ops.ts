@@ -292,7 +292,7 @@ function recordCheck(
     readonly deletions: number;
   } | null,
   /** The base already holds the head: the commit along its first parents that brought it (the engine's). */
-  landing?: Repo.Oid | undefined,
+  landing?: Repo.Oid,
 ): boolean {
   const { context } = access;
   const pull = context.storage.transactionSync(() => {
