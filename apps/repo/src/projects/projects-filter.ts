@@ -77,6 +77,11 @@ interface FilterScope {
   readonly fields: readonly Projects.FieldVal[];
   readonly callerLogin: string | undefined;
   readonly now: number;
+  /**
+   * The reader's zone (an IANA name), whose day `@today`, `@current` and a written date mean; none
+   * is UTC's, as for a workflow or an automatic archive, which run for nobody.
+   */
+  readonly zone?: string | undefined;
   readonly people?: ReadonlyMap<string, number> | undefined;
 }
 
@@ -184,7 +189,44 @@ function createdOf(i: Projects.ItemVal): number {
   return factsOf(i)?.createdAt ?? i.createdAt;
 }
 
-/** A day (`YYYY-MM-DD`, `@today`, `@today-7d`, `@today+1w`) as ms at its start, UTC; undefined if none. */
+/**
+ * How far `zone`'s clock is ahead of UTC's at `now`, in ms (negative behind it); 0 for no zone or
+ * one this runtime doesn't know. A day there starts this much before UTC's.
+ */
+function offsetOf(zone: string | undefined, now: number): number {
+  if (zone === undefined) return 0;
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+    }).formatToParts(now);
+    const n = (type: string): number =>
+      Number(parts.find((p) => p.type === type)?.value ?? "0");
+    const there = Date.UTC(
+      n("year"),
+      n("month") - 1,
+      n("day"),
+      n("hour"),
+      n("minute"),
+      n("second"),
+    );
+    return there - Math.floor(now / 1000) * 1000;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * A day (`YYYY-MM-DD`, `@today`, `@today-7d`, `@today+1w`) as ms at its start, as a calendar date (UTC
+ * midnight, the way a date field's value is kept); `now` is the reader's clock as if it were UTC's.
+ * Undefined if none.
+ */
 function dayOf(v: string, now: number): number | undefined {
   const today = Math.floor(now / DAY) * DAY;
   const rel = /^@today(?:([+-])(\d{1,4})([dw]))?$/.exec(v);
@@ -462,6 +504,9 @@ function valueMatch(
   v: string,
   scope: FilterScope,
 ): Match | string {
+  const offset = offsetOf(scope.zone, scope.now);
+  /** The reader's clock as if it were UTC's, so its day is theirs. */
+  const local = scope.now + offset;
   const me = (login: string): string =>
     login === "@me" ? (scope.callerLogin ?? "") : login;
   // A person: by account where the directory knows the login, else by name.
@@ -557,7 +602,15 @@ function valueMatch(
     }
     case "updated":
     case "created": {
-      const test = compare(v, (s) => dayOf(s, scope.now), true);
+      // A moment, so a day is from the reader's midnight: the date there, less how far ahead they are.
+      const test = compare(
+        v,
+        (s) => {
+          const d = dayOf(s, local);
+          return d === undefined ? undefined : d - offset;
+        },
+        true,
+      );
       if (test === undefined)
         return (
           name +
@@ -582,6 +635,8 @@ function fieldMatch(
   v: string,
   scope: FilterScope,
 ): Match | string {
+  /** The reader's clock as if it were UTC's: a date field's value and an iteration's are calendar days. */
+  const local = scope.now + offsetOf(scope.zone, scope.now);
   const f = fieldOfName(scope.fields, name);
   if (f === undefined) return `there's no field or qualifier named ${name}`;
   switch (f.dataType) {
@@ -599,7 +654,7 @@ function fieldMatch(
     }
     case "ITERATION": {
       const its = iterationsOf(f);
-      const test = iterationTest(its, v, scope.now);
+      const test = iterationTest(its, v, local);
       if (typeof test === "string") return `${f.name}: ${test}`;
       const at = new Map(its.map((it, n) => [it.id, n]));
       return (i) => {
@@ -659,7 +714,7 @@ function fieldMatch(
       };
     }
     case "DATE": {
-      const test = compare(v, (s) => dayOf(s, scope.now), true);
+      const test = compare(v, (s) => dayOf(s, local), true);
       if (test === undefined)
         return `${f.name} takes a date (YYYY-MM-DD or @today), with >, <, >=, <= or a..b`;
       return (i) => {
