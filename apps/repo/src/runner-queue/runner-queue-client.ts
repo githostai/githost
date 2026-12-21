@@ -208,7 +208,7 @@ async function runnerRan(
 }
 
 /**
- * `GET /machine/:op` or `PUT /machine/file` (auth, for the runner's agent): a person's call into a container
+ * `GET /machine/:op` or `PUT /machine/:op` (auth, for the runner's agent): a person's call into a container
  * runner's agent's machine (program#394), carried as it came. The answer is returned as it is, a refusal
  * included, so a shell's WebSocket (101) and a file's body pass through untouched. One call.
  */
@@ -240,6 +240,7 @@ async function machineCall(
     "content-length",
     "content-digest",
     "if-none-match",
+    "if-match",
     "x-githost-find",
   ]) {
     const value = request.headers.get(name);

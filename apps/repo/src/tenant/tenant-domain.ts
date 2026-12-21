@@ -1364,6 +1364,9 @@ class TenantDomain extends DurableObject<Env> {
             ...(url.searchParams.get("asker") === null
               ? {}
               : { asker: requiredIntParam(url, "asker") }),
+            ...(url.searchParams.get("deletedOwner") === null
+              ? {}
+              : { deletedOwner: requiredIntParam(url, "deletedOwner") }),
           }),
         );
       }

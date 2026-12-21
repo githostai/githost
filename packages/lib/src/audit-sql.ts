@@ -127,6 +127,22 @@ function removeAuditNames(
   );
 }
 
+/**
+ * Remove every email of how somebody signed in, as removeAuditNames does a name: in the Tenant of the
+ * person themselves, the one place besides their Account that keeps any.
+ */
+function removeSignInNames(
+  sql: SqlStorage,
+  why: "account-deleted",
+  now: number,
+): void {
+  sql.exec(
+    "UPDATE audit_names SET name = NULL, gone_at = ?, gone_why = ? WHERE kind = 'sign-in' AND name IS NOT NULL",
+    now,
+    why,
+  );
+}
+
 /** An account's latest name: null once it was removed. */
 type AuditNamedRow = {
   readonly id: string;
@@ -254,6 +270,7 @@ function selectAuditPage(sql: SqlStorage, q: AuditPageQuery): Audit.Page {
           repoId === undefined
             ? null
             : selectAuditName(sql, "repository", repoId, entry.at),
+        signIn: signInNamed(sql, entry)?.name ?? null,
       });
       if (entries.length === limit) break;
     }
@@ -278,6 +295,18 @@ function accountsNamed(
     const name = selectAuditName(sql, "account", id, entry.at);
     return name === null ? [] : [{ id, name }];
   });
+}
+
+/** The email of the identity `entry` is about, where one is known: a person's own entry about how they sign in. */
+function signInNamed(
+  sql: SqlStorage,
+  entry: Audit.Entry,
+): Audit.NamedSignIn | undefined {
+  if (entry.what !== "sign-in-method") return undefined;
+  const id = (entry.after ?? entry.before)?.["identity"];
+  if (typeof id !== "string") return undefined;
+  const name = selectAuditName(sql, "sign-in", id, entry.at);
+  return name === null ? undefined : { id, name };
 }
 
 /** The accounts an entry names: who did it, whose access, and an account or agent it's on. */
@@ -337,6 +366,7 @@ function selectAuditOut(sql: SqlStorage, limit: number): Audit.Copy[] {
     .map((r) => ({
       ...r,
       names: accountsNamed(sql, JSON.parse(r.entry) as Audit.Entry),
+      signIn: signInNamed(sql, JSON.parse(r.entry) as Audit.Entry),
     }));
 }
 
@@ -350,12 +380,17 @@ function auditDrained(sql: SqlStorage): boolean {
   return sql.exec("SELECT 1 FROM audit_out LIMIT 1").toArray().length === 0;
 }
 
-/** Whether this object has, or had and removed, a name for account `id`. */
-function selectAuditNamed(sql: SqlStorage, id: number): boolean {
+/** Whether this object has, or had and removed, a name for `id`. */
+function selectAuditNamed(
+  sql: SqlStorage,
+  kind: Audit.Named,
+  id: number | string,
+): boolean {
   return (
     sql
       .exec(
-        "SELECT 1 FROM audit_names WHERE kind = 'account' AND id = ? LIMIT 1",
+        "SELECT 1 FROM audit_names WHERE kind = ? AND id = ? LIMIT 1",
+        kind,
         String(id),
       )
       .toArray().length > 0
@@ -378,8 +413,11 @@ function insertAuditCopies(
       if (!names.has(id)) names.set(id, name);
   // Only for an account this object has no name for: what it heard itself is dated better.
   for (const [id, name] of names)
-    if (!selectAuditNamed(sql, id))
+    if (!selectAuditNamed(sql, "account", id))
       noteAuditName(sql, "account", id, name, now);
+  for (const { signIn } of copies)
+    if (signIn !== undefined && !selectAuditNamed(sql, "sign-in", signIn.id))
+      noteAuditName(sql, "sign-in", signIn.id, signIn.name, now);
   for (const copy of copies)
     sql.exec(
       "INSERT INTO audit_log (origin, origin_seq, entry) VALUES (?, ?, ?) ON CONFLICT (origin, origin_seq) DO NOTHING",
@@ -426,6 +464,7 @@ export {
   insertAuditEntry as entry,
   noteAuditName as noteName,
   removeAuditNames as removeNames,
+  removeSignInNames,
   selectNamedAccounts as selectNamed,
   MAX_PAGE,
   selectAuditAfter as selectAfter,

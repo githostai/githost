@@ -47,6 +47,8 @@ export type MayDo = {
   readonly opensPulls: boolean;
   /** Repositories it's meant to work in and has no role in yet, by name; empty for none, or where the page can't tell. */
   readonly noRole: readonly string[];
+  /** The repositories its grant names that the viewer reads, by name: the whole list, as the sentence may not name them. */
+  readonly named: readonly string[];
   /** Whether it makes and starts agents; null where its grant has ended or was never set, so nothing it says holds. */
   readonly starts: (MayPart & { readonly may: boolean }) | null;
   /** Everything it can and can't do; empty where `works` says it all. */
@@ -119,6 +121,10 @@ export function mayDo(
   const { version } = read;
   const all = everything(g, read.mayStart, nameOf, org, now);
   const only = all[0];
+  const named =
+    g === null || g.repos === "all"
+      ? []
+      : g.repos.slice(0, MAY_REPOS).flatMap((id) => nameOf(id) ?? []);
   if (
     only !== undefined &&
     g !== null &&
@@ -128,6 +134,7 @@ export function mayDo(
       works: { says: only, limits: [] },
       opensPulls: false,
       noRole: [],
+      named,
       starts: null,
       all: [],
       version,
@@ -147,6 +154,7 @@ export function mayDo(
             limits: [said("Nobody has limited it"), ROLE_IN_EACH],
           }
         : worksIn(g, read.grant === null, nameOf, org, without),
+    named,
     noRole:
       g === null || g.repos === "all"
         ? []
