@@ -306,32 +306,36 @@ export async function startProgram(
       return { kind: "more", id };
     }
     let { agentId } = proposal.made;
+    // A lead an earlier press made may lack its role: giving it again is the same role, so it's given where unsure.
+    let given = false;
     if (agentId === undefined) {
-      agentId = await makeLead(
+      ({ agentId, given } = await makeLead(
         s,
         plan,
         repoId,
         me.id,
         again && had.issue !== undefined,
         since,
-      );
+      ));
       await record({ agentId });
     }
     const lead = { accountId: agentId };
     const settled = await Promise.allSettled([
-      s.withSeal(async (on) => {
-        s.budget.spend("tenant put access");
-        return Tenant.putAccess(
-          {
-            TenantDomain: (await s.env()).TenantDomain,
-            token: on ?? undefined,
-          },
-          { tenantId: repo.ownerId },
-          at.repoId,
-          lead.accountId,
-          { role: "write" },
-        );
-      }),
+      given
+        ? Promise.resolve()
+        : s.withSeal(async (on) => {
+            s.budget.spend("tenant put access");
+            return Tenant.putAccess(
+              {
+                TenantDomain: (await s.env()).TenantDomain,
+                token: on ?? undefined,
+              },
+              { tenantId: repo.ownerId },
+              at.repoId,
+              lead.accountId,
+              { role: "write" },
+            );
+          }),
       onAccount(s, "auth choose place", (a) =>
         PlaceClient.set(
           a,
@@ -545,7 +549,17 @@ async function makeIssue(
   });
 }
 
-/** The lead, with its budget and access in the same act, or the one a press whose answer was lost made. */
+/** A lead made, and whether it was given its role on the repository as it was made. */
+interface LeadMade {
+  readonly agentId: number;
+  /** False where it wasn't (`notGiven`), or where an earlier press made it and nobody here knows. */
+  readonly given: boolean;
+}
+
+/**
+ * The lead, with its budget, grant and role on the repository in the same act (naming a repository in its grant gives it
+ * one, githost#648), or the one a press whose answer was lost made.
+ */
 async function makeLead(
   s: Services,
   plan: Proposal.Plan,
@@ -553,7 +567,7 @@ async function makeLead(
   makerId: number,
   again: boolean,
   since: number,
-): Promise<number> {
+): Promise<LeadMade> {
   const owner = { accountId: plan.repository.ownerId };
   try {
     const made = await onAccount(s, "auth create agent", (a) =>
@@ -567,7 +581,11 @@ async function makeLead(
         secrets: [],
       }),
     );
-    return made.agent.accountId;
+    return {
+      agentId: made.agent.accountId,
+      given:
+        !made.notGiven.includes(repoId) && !made.takesPart.includes(repoId),
+    };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
     const login = `${plan.repository.owner}/${plan.lead}`;
@@ -575,7 +593,7 @@ async function makeLead(
       const held = again
         ? await leadMade(s, login, plan, repoId, makerId, since)
         : null;
-      if (held !== null) return held;
+      if (held !== null) return { agentId: held, given: false };
       throw new Stop(
         "lead",
         `There's an agent named ${login} already. Give this one another name`,
