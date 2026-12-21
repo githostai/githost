@@ -34,6 +34,7 @@ import type { RemoteControlLink } from "@githost/lib/remote-control";
 import * as Budget from "@githost/auth/budget";
 import * as Session from "@githost/auth/session";
 import * as Ending from "@githost/auth/ending";
+import * as Started from "@githost/auth/started";
 import * as BudgetClient from "@githost/auth/budget-client";
 import * as SessionClient from "@githost/auth/session-client";
 import type * as StopWalk from "@githost/auth/stop-walk";
@@ -331,7 +332,8 @@ function sessionOut(
     waiting_until: iso(s.waitsUntil ?? null),
     // Whether it runs under Remote Control; its link only for the person whose login it runs on.
     remote_control: s.remoteControl,
-    remote_control_url: s.remoteControlUrl,
+    // The link goes nowhere once the session isn't running.
+    remote_control_url: s.state === "running" ? s.remoteControlUrl : null,
     // Whether that link is live, since when, and why not: null while it isn't running, or unsaid.
     remote_control_link: linkOut(s.remoteControlLink),
     // What it runs on, in its harness's own words, and where each came from.
@@ -1095,6 +1097,10 @@ function turnOf(v: unknown): Session.Turn {
   const waits: unknown = Reflect.get(v, "waits");
   if (waits !== undefined && waits !== "started")
     throw fail(422, 'waits is "started", or absent');
+  const going: unknown = Reflect.get(v, "started");
+  const started =
+    going === undefined ? undefined : Started.parse(going, Started.isoMs);
+  if (going !== undefined && started === undefined) throw fail(422, Started.IS);
   const wakeAt: unknown = Reflect.get(v, "wake_at");
   const wake = typeof wakeAt === "string" ? Date.parse(wakeAt) : undefined;
   if (wakeAt !== undefined && (wake === undefined || Number.isNaN(wake)))
@@ -1104,6 +1110,7 @@ function turnOf(v: unknown): Session.Turn {
     state,
     at: when,
     ...(waits === undefined ? {} : { waits }),
+    ...(started === undefined ? {} : { started }),
     ...(wake === undefined ? {} : { wakeAt: wake }),
     usage: usage.map((u: unknown): Session.TurnTokens => {
       if (typeof u !== "object" || u === null || Array.isArray(u))
