@@ -10169,6 +10169,109 @@ mod tests {
 
     /// A codespace's person's own terminal signs in to githost as them, through githostd at its own address
     /// only, and only once agents there are shown to be behind the walls.
+    /// The page's Commit and push (the machine door's commit, commit.rs) runs git with the person's own terminal's
+    /// environment, so its push signs in to githost as them through githostd's socket, as their terminal's does.
+    #[cfg(unix)]
+    #[test]
+    fn a_codespaces_page_pushes_as_its_person() {
+        let d = std::env::temp_dir().join(format!("githostd-page-push-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("githostd")).unwrap();
+        // A socket's path is short (104 bytes on a Mac), and a temporary folder can be long.
+        let socket = PathBuf::from("/tmp").join(format!("ghd-push-{}.sock", std::process::id()));
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let host = format!("http://{}", server.server_addr().to_ip().unwrap());
+        // githost: the gateway's credential call, and git over HTTP, which asks for a sign-in first and is told
+        // no once it has sent one, so what it sent is all there is to see.
+        let sent = std::thread::spawn(move || {
+            let mut sent = None;
+            for rq in server.incoming_requests() {
+                let url = rq.url().to_string();
+                if url == "/api/runner/credential" {
+                    let body = json!({ "token": "ghm_theirs", "expires_at": now() + 3600, "login": "ada" });
+                    rq.respond(tiny_http::Response::from_string(body.to_string()))
+                        .unwrap();
+                    continue;
+                }
+                let auth = rq
+                    .headers()
+                    .iter()
+                    .find(|h| h.field.equiv("authorization"))
+                    .map(|h| h.value.to_string());
+                if auth.is_none() {
+                    let ask = tiny_http::Header::from_bytes(
+                        "WWW-Authenticate",
+                        "Basic realm=\"githost\"",
+                    )
+                    .unwrap();
+                    rq.respond(tiny_http::Response::empty(401).with_header(ask))
+                        .unwrap();
+                    continue;
+                }
+                sent = auth;
+                rq.respond(tiny_http::Response::empty(403)).unwrap();
+                break;
+            }
+            sent
+        });
+        let cfg = Config {
+            host: host.clone(),
+            helper: Some(socket.display().to_string()),
+            claude: d.join("no-claude").display().to_string(),
+            container: Some(crate::config::Container {
+                codespace: true,
+                gateway: host.clone(),
+                save_secs: 60,
+                claude_token: false,
+                login_door: String::new(),
+            }),
+            ..Config::default()
+        };
+        let mut r = Runner::new(d.join("githostd"), cfg, "t", None);
+        // githostd's own program answers git's helper, as it does in a codespace: the one cargo built beside this
+        // test (target/<profile>/githost-runner), which `cargo test -p githostd` builds.
+        let exe = std::env::current_exe().unwrap();
+        let built = exe
+            .parent()
+            .and_then(Path::parent)
+            .unwrap()
+            .join("githost-runner");
+        assert!(built.exists(), "{} isn't built", built.display());
+        Arc::get_mut(&mut r).unwrap().exe = built;
+        r.sandbox_seen.store(true, Ordering::SeqCst);
+        r.bind_helper().unwrap();
+        let clone = d.join("work");
+        let git = |args: &[&str]| {
+            assert!(
+                std::process::Command::new("git")
+                    .args(args)
+                    .current_dir(&clone)
+                    .status()
+                    .unwrap()
+                    .success()
+            );
+        };
+        std::fs::create_dir_all(&clone).unwrap();
+        git(&["init", "-q", "-b", "main"]);
+        git(&["remote", "add", "origin", &format!("{host}/o/r.git")]);
+        std::fs::write(clone.join("a.txt"), "a").unwrap();
+        let page = crate::commit::Git {
+            clone: &clone,
+            env: r.door_env(None).unwrap(),
+            by: ("Ada".into(), "ada@example.com".into()),
+        };
+        let ask: crate::commit::Ask =
+            serde_json::from_value(json!({ "files": ["a.txt"], "message": "a", "push": true }))
+                .unwrap();
+        let mut said = String::new();
+        let done = page.go(&ask, &mut |l| said.push_str(l)).unwrap();
+        assert!(done.commit.is_some() && !done.pushed, "{said}");
+        let basic = format!("Basic {}", crate::machine_door::base64(b"ada:ghm_theirs"));
+        assert_eq!(sent.join().unwrap(), Some(basic), "{said}");
+        let _ = std::fs::remove_file(&socket);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn a_codespaces_person_gets_their_credential_only_behind_the_walls() {
         let d = std::env::temp_dir().join(format!("githostd-persons-{}", std::process::id()));
