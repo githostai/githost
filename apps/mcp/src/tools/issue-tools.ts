@@ -1725,10 +1725,101 @@ const deleteComment: Tool = {
   },
 };
 
+/** The things whose history the pulls aspect keeps: a review, its line comments and threads, a pull request's base and draft. */
+const PULLS_THINGS = /^(?:review|review-comment|thread|pending|pull)\//;
+/** A thing's history as a caller names it: `issue/12/body`, `comment/40`, `review/40`, `pull/3/base`, … */
+const THING = /^[a-z-]+\/[1-9][0-9]*(?:\/[a-z]+)?$/;
+
+const history: Tool = {
+  name: "history",
+  title: "A thing's edit history",
+  description:
+    "What an edit or a delete replaced, newest first, kept 90 days: who changed it, when, and the text before. `thing` names it: `issue/12/body` or `/title`, `comment/40` (a deleted one too), `label/3`, `milestone/2`, `review/40`, `review-comment/7`, `pull/3/base`. Give `restore` (a version) to bring it back as a new edit, or `delete` (a version) to take one out of the history for good, as for text that shouldn't stay readable. Only who may make the change reads or changes its history.",
+  inputSchema: object(
+    {
+      repo: S.repo,
+      thing: { type: "string", description: "What's changed, as above." },
+      restore: {
+        type: "integer",
+        minimum: 1,
+        description: "A version to bring back.",
+      },
+      delete: {
+        type: "integer",
+        minimum: 1,
+        description: "A version to delete from the history.",
+      },
+    },
+    ["repo", "thing"],
+  ),
+  annotations: { title: "A thing's edit history", ...EDIT },
+  purpose: COLLAB_PURPOSE,
+  bound: 3,
+  write: true,
+  async handler(a, ctx) {
+    const r = repoName(a);
+    if (typeof r === "string") return badArguments(r);
+    const thing = str(a, "thing");
+    if (thing === undefined || !THING.test(thing))
+      return badArguments("thing is like issue/12/body or comment/40");
+    const restore = int(a, "restore", 1, Number.MAX_SAFE_INTEGER);
+    if (typeof restore === "string") return badArguments(restore);
+    const remove = int(a, "delete", 1, Number.MAX_SAFE_INTEGER);
+    if (typeof remove === "string") return badArguments(remove);
+    if (restore !== undefined && remove !== undefined)
+      return badArguments("give restore or delete, not both");
+    const names = await resolve(ctx, r.owner, r.name, []);
+    if (isResult(names)) return names;
+    const repoId = names.repo.id;
+    const pulls = PULLS_THINGS.test(thing);
+    if (restore !== undefined || remove !== undefined) {
+      const revision = { thingId: thing, version: restore ?? remove ?? 0 };
+      await ctx.call("repo", (token) =>
+        restore !== undefined
+          ? pulls
+            ? PullsClient.restoreVersion(collab(ctx, token), repoId, revision)
+            : IssuesClient.restoreVersion(collab(ctx, token), repoId, revision)
+          : pulls
+            ? PullsClient.deleteRevision(collab(ctx, token), repoId, revision)
+            : IssuesClient.deleteRevision(collab(ctx, token), repoId, revision),
+      );
+      return toolResult(
+        false,
+        {
+          thing,
+          version: revision.version,
+          [restore !== undefined ? "restored" : "deleted"]: true,
+        },
+        restore !== undefined ? "restored" : "deleted from its history",
+      );
+    }
+    const listed = await ctx.call("repo", (token) =>
+      pulls
+        ? PullsClient.listVersions(collab(ctx, token), repoId, thing)
+        : IssuesClient.listVersions(collab(ctx, token), repoId, thing),
+    );
+    const named = await namedByIds(
+      ctx.directory,
+      listed.items.flatMap((v) => (v.actor === undefined ? [] : [v.actor])),
+    );
+    return toolResult(false, {
+      thing,
+      versions: listed.items.map((v) => ({
+        version: v.version,
+        by: v.actor === undefined ? null : loginOf(named, v.actor),
+        reason: v.reason,
+        at: iso(v.at),
+        before: v.prior,
+      })),
+    });
+  },
+};
+
 export {
   comment,
   deleteComment,
   editComment,
+  history,
   issue,
   issues,
   openIssue,

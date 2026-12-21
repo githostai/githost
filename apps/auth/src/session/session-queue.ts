@@ -100,6 +100,14 @@ async function wakeOne(
     asked: message.asked,
     at: message.at,
   });
+  // One line per wake judged, so what woke a session (githost#480) can be read back from the logs.
+  console.log(
+    "wake",
+    message.agentId,
+    check.wake ? "woke " + check.session : "skipped " + check.why,
+    "from=" + (message.from?.what ?? "none"),
+    "authors=" + message.authors.join(","),
+  );
   if (!check.wake) return { skipped: check.why };
   const queue = {
     RunnerQueueDomain: env.RunnerQueueDomain,

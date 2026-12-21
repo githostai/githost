@@ -85,6 +85,8 @@ const note = flash(Astro.url);
         </Fragment>
       </Confirm>
     )}
+    {/* Once access ended it won't open, so nothing here would mean anything: what happened, and Delete. */}
+    {c.accessEnded === null && (
     <section class="set-sec" aria-labelledby="cst-h">
       <h2 id="cst-h">Settings</h2>
       <form method="post" action={here} class="set-sheet">
@@ -114,6 +116,7 @@ const note = flash(Astro.url);
         <div class="set-foot"><Button type="submit" name="action" value="save">Save</Button></div>
       </form>
     </section>
+    )}
     {!asking && (
       <section class="set-sec" aria-labelledby="cst-del-h">
         <h2 id="cst-del-h">Delete this codespace</h2>

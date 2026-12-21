@@ -1524,6 +1524,11 @@ jobs:
     ],
     ["/acceptance/atlas/issues", ["Issues", "No open issues"]],
     ["/acceptance/atlas/issues/new", ["New issue", "Title"]],
+    // A label's history, for who may triage: nothing kept yet (githost#416).
+    [
+      "/acceptance/atlas/history?thing=label%2F1",
+      ["History of a label", "Nothing is kept"],
+    ],
     [
       "/acceptance/atlas/releases",
       [
@@ -9815,20 +9820,14 @@ jobs:
         saved.status === 303 && saved.location!.includes("done="),
         `policy: ${saved.status} ${saved.location}`,
       );
-      // A session opened with a token makes no link, and the form says why, with the login still in
-      // it; one ada signed in to does.
+      // A session ada's full-access token opened is ada: it makes a link, as one she signed in to does.
       const ask = { action: "link", login: "ada", hours: "1" };
       const t = browser();
       await t.post("/signin", { name: "ada", token: adaClaimed.token });
       const byToken = await t.post("/settings/instance/sign-in", ask);
-      const refusedForm =
-        byToken.html.split('id="links"')[1]?.split("</section>")[0] ?? "";
       expect(
-        byToken.status === 200 &&
-          refusedForm.includes("Not done.") &&
-          /id="link-login"[^>]*value="ada"/.test(refusedForm) &&
-          !byToken.html.includes("/signin/link?code="),
-        `a sign-in link in a token's session: ${byToken.status} ${byToken.location ?? ""} ${refusedForm.replace(/<[^>]+>/g, " ").slice(0, 300)}`,
+        byToken.html.includes("/signin/link?code="),
+        `a sign-in link in a token's session: ${byToken.status} ${byToken.location ?? ""}`,
       );
       const link = await browser(adaClaimed.session).post(
         "/settings/instance/sign-in",
@@ -10048,13 +10047,13 @@ jobs:
         "perm-contents": "read",
         "perm-metadata": "read",
       };
-      // A session a token opened makes no other token; ada signed in through the provider does.
+      // A session ada's full-access token opened is ada, and makes one; so does one she signed in to.
       const t = browser();
       await t.post("/signin", { name: "ada", token: adaClaimed.token });
       const byToken = await t.post("/settings/tokens", asked);
       expect(
-        !/id="new-token"/.test(byToken.html),
-        "a session a token opened made a token",
+        /id="new-token"/.test(byToken.html),
+        "a session a token opened made no token",
       );
       const made = await browser(adaClaimed.session).post(
         "/settings/tokens",
@@ -10107,7 +10106,7 @@ jobs:
   );
 
   await check(
-    "a full-access token: made on the Tokens page from a session signed in through the provider, shown once, makes an org's agent where a fine-grained one gets 403; no token makes another; another site's form is refused",
+    "a full-access token: made on the Tokens page from a session signed in through the provider, shown once, makes an org's agent where a fine-grained one gets 403; it makes another, a fine-grained one doesn't; another site's form is refused",
     async () => {
       const me = browser(adaClaimed.session);
       const page = "/settings/tokens";
@@ -10160,15 +10159,16 @@ jobs:
         agent.status === 201,
         `full access: ${agent.status} ${await agent.text()}`,
       );
-      // No token makes another: not at the API, nor on the page in a session it signed in to.
+      // The full-access token is ada, so it makes another, at the API and on the page in a session it
+      // signed in to; a fine-grained one makes none.
       const mint = "/api/v3/admin/users/ada/authorizations";
-      for (const [what, token] of [
-        ["full", full],
-        ["fine-grained", narrow],
-      ] as const) {
-        const r = await as(token, mint, { note: "another" });
-        expect(r.status === 403, `a ${what} token made another: ${r.status}`);
-      }
+      const byFine = await as(narrow, mint, { note: "another" });
+      expect(
+        byFine.status === 403,
+        `a fine-grained token made another: ${byFine.status}`,
+      );
+      const byFull = await as(full, mint, { note: "another" });
+      expect(byFull.status === 201, `a full token made none: ${byFull.status}`);
       const byToken = browser();
       await byToken.post("/signin", { name: "ada", token: full });
       expect(byToken.cookie !== "", "the token didn't sign in");
@@ -10179,9 +10179,8 @@ jobs:
         expires: "7",
       });
       expect(
-        shown(again.html) === "" &&
-          again.html.includes("You signed in with a token"),
-        "a session a token opened made a full-access token, or doesn't say why not",
+        shown(again.html).startsWith("ghp_"),
+        "a session a full-access token opened made no full-access token",
       );
       const crossed = await fetch(BASE + page, {
         method: "POST",
@@ -10204,7 +10203,6 @@ jobs:
         /e2e-full<\/span> <span[^>]*>Full access</.test(list) &&
           !/e2e-narrow<\/span> <span[^>]*>Full access</.test(list) &&
           !list.includes("e2e-crossed") &&
-          !list.includes("e2e-again") &&
           !list.includes(full),
         "the list doesn't tell them apart, or shows what it shouldn't",
       );
@@ -10295,7 +10293,16 @@ jobs:
         expires_at: null,
       };
       const tokens = "/api/v3/user/tokens";
-      is("made by a token", await as(full, "POST", tokens, asked), 403);
+      // Their full-access token is them, and what it makes ends when it does (`expires_at` left out).
+      is(
+        "made by a token",
+        await as(full, "POST", tokens, {
+          name: "enroll-by-token",
+          ...limits,
+          organization: { login: org, permissions: { agents: "write" } },
+        }),
+        201,
+      );
       const made = await as(session, "POST", tokens, asked);
       is("made signed in", made, 201);
       const enroll = String(made.body["token"]);
