@@ -96,6 +96,9 @@ const runsAgents = (): readonly MaySentence[] => [
  * The sentences for `read` at `now`. `org` is whether an organization owns the agent: there its grant
  * is its role, and only the person its chain starts from caps it. `nameOf` names a repository the viewer reads, and nothing else.
  *
+ * `without` says of a repository its grant names that it has no role there, and so can't see it (`private`) or
+ * push to it (`public`); undefined where it has one, or the page can't tell.
+ *
  * `covers` is what the agent may do at most, where `grant` is only what was set: with none set, a
  * person's agent has no ceiling but its roles (covers null), and an organization's may only read.
  */
@@ -104,6 +107,8 @@ export function mayDo(
   nameOf: (repoId: number) => string | undefined,
   org: boolean,
   now: number,
+  without: (repoId: number) => "private" | "public" | undefined = () =>
+    undefined,
 ): MayDo {
   if (read === null) return null;
   const g = read.covers;
@@ -135,7 +140,7 @@ export function mayDo(
             ),
             limits: [said("Nobody has limited it"), ROLE_IN_EACH],
           }
-        : worksIn(g, read.grant === null, nameOf, org),
+        : worksIn(g, read.grant === null, nameOf, org, without),
     starts: {
       may,
       says: said(
@@ -180,12 +185,18 @@ function changes(g: Covers): string | null {
   return listed(more ? [...kinds, "more"] : kinds);
 }
 
+/** It writes code, and can't propose it: said outright, since that's what whoever gave it code expects of it. */
+const cantOpenPulls = (g: Covers): boolean =>
+  g.scopes["contents"] === "write" && g.scopes["pull_requests"] !== "write";
+const CANT_OPEN_PULLS = said("Can't open pull requests");
+
 /** Where it works and what it can do there, with the limits on that. `unset`: an organization's agent nobody set a grant for. */
 function worksIn(
   g: Covers,
   unset: boolean,
   nameOf: (repoId: number) => string | undefined,
   org: boolean,
+  without: (repoId: number) => "private" | "public" | undefined,
 ): MayPart {
   if (unset)
     return {
@@ -194,6 +205,30 @@ function worksIn(
     };
   const limits: MaySentence[] = [];
   const what = changes(g);
+  // Named in its grant and with no role there: what it's given to do there, it can't.
+  if (g.repos !== "all") {
+    const of = (seen: "private" | "public") =>
+      (g.repos === "all" ? [] : g.repos.slice(0, MAY_REPOS))
+        .filter((id) => without(id) === seen)
+        .flatMap((id) => nameOf(id) ?? []);
+    const hidden = of("private");
+    const open = of("public");
+    if (hidden.length > 0)
+      limits.push(
+        said("Has no role yet in", {
+          repos: hidden,
+          then: `, so it can't see ${hidden.length === 1 ? "it" : "them"}`,
+        }),
+      );
+    if (open.length > 0)
+      limits.push(
+        said("Has no role yet in", {
+          repos: open,
+          then: `, so it can't push there`,
+        }),
+      );
+  }
+  if (cantOpenPulls(g)) limits.push(CANT_OPEN_PULLS);
   const can =
     what !== null
       ? `and can change ${what} there`
@@ -311,6 +346,7 @@ function everything(
   // Outside its list it reads what's public as a signed-out visitor does.
   if (g.repos !== "all")
     out.push(said("Can read any public repository, as anyone can"));
+  if (cantOpenPulls(g)) out.push(CANT_OPEN_PULLS);
   // These narrow what it writes, so they say nothing of one that only reads.
   if (g.scopes["contents"] === "write") {
     out.push(...kept(g));

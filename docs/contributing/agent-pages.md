@@ -40,6 +40,9 @@ and not the machine, because reaching an agent brings it back whatever its machi
    lists and REST, whose run is `status: "queued"`.
 5. **Working**: it's in a turn, or its session is starting. A session nobody has heard a turn's end from reads Working too.
 6. **Done for now**: it's between turns, whether or not its session is still up. Anything that reaches it brings it back.
+7. **Waiting for you** (or for someone else, by name): between turns too, and it said it can't go on without that
+   person's answer (`asks` on what its rest waits on). Only the agent says so. githost can't tell a question from a report,
+   so a message without it never reads as waiting.
 
 Lists learn a turn's end later than the agent's own page. Its home is told once the agent has been between turns for 45
 seconds (`RESTING_TOLD_MS`, auth's `session/resting`), and told at once when the next turn starts, so the short gaps of a
@@ -83,6 +86,9 @@ all.
   doesn't know says nothing, since nothing is better than a guess. The overview names and links the pull request, run or
   repository it waits on, for a reader who can read that repository; for anyone else it's left out, so the page never says
   that a private one exists. Its session and messages pages don't name them.
+- **What it wrote to you last**, with nothing back from you since, is in the header too, linked to the whole message below.
+  Under "Waiting for you" it stays until you answer. Under "Done for now" it goes once you've read it, which the page
+  takes an earlier visit to be (`SinceLooked.astro`, by browser).
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.
 - **Where its goal stands** is in words on its goal line: "Says it's done" while it waits for an answer; who said not yet,

@@ -84,6 +84,7 @@ void test("a full grant says each thing it allows, starting agents among them in
     }),
     [
       "Can read and change contents and administration",
+      "Can't open pull requests",
       "Can't change workflow files or hooks",
       "Can make repositories",
       RUNS,
@@ -222,6 +223,7 @@ void test("where it works and what it changes there are one sentence, with its l
     {
       says: "Works only in ada/r1, and can change code and issues there",
       limits: [
+        "Can't open pull requests",
         "Pushes and merges only to",
         "Its role is set in each of",
         "Which repositories it's kept to is changed through the API",
@@ -238,6 +240,7 @@ void test("an organization's agent isn't sent to a role, which isn't what holds 
   assert.deepEqual(works(FULL, true), {
     says: "Works in every repository its organization has, and can change code there",
     limits: [
+      "Can't open pull requests",
       "Where it works, and what it can do there, is changed through the API",
     ],
   });
@@ -270,4 +273,29 @@ void test("with nothing it says in force, whether it starts agents isn't said", 
     shown(answer({ ...FULL, scopes: {}, repos: [] }, false)).starts,
     null,
   );
+});
+
+void test("a repository its grant names, and it has no role in, is said before anything it's given to do there", () => {
+  const m = mayDo(
+    answer({
+      ...FULL,
+      scopes: { contents: "write", pull_requests: "write" },
+      repos: [1, 2, 3],
+    }),
+    name,
+    false,
+    NOW,
+    (id) => (id === 1 ? "private" : id === 2 ? "public" : undefined),
+  );
+  assert.deepEqual(
+    m?.works.limits
+      .slice(0, 2)
+      .map((l) => `${l.words} ${l.repos.join(" ")}${l.then}`),
+    [
+      "Has no role yet in ada/r1, so it can't see it",
+      "Has no role yet in ada/r2, so it can't push there",
+    ],
+  );
+  // It may open pull requests, so nothing says it can't.
+  assert.ok(m.works.limits.every((l) => !/pull requests/.test(l.words)));
 });

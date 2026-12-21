@@ -201,7 +201,23 @@ export function headerOf(
   const between =
     head.state.state === "done" &&
     (sessions?.compact.state === "asleep" || restingSince(live) !== null);
-  return { ...head, resting: between ? a.resting : null };
+  if (!between) return { ...head, resting: null };
+  // It said whose answer it can't go on without: that, never "Done for now".
+  const asking = a.resting?.kind === "waiting" ? a.resting.asking : null;
+  return {
+    ...head,
+    resting: a.resting,
+    state:
+      asking === null
+        ? head.state
+        : {
+            ...head.state,
+            state: "asking",
+            label: `Waiting for ${asking === viewer.login ? "you" : asking}`,
+            // Since it asked, whatever its session has done meanwhile.
+            at: a.resting?.since ?? head.state.at,
+          },
+  };
 }
 
 /** What's written to it now waits, and until what: said by its box, before anyone expects an answer. */

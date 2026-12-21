@@ -723,6 +723,28 @@ void describe("server rendering", () => {
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
     );
+    // It said it can't go on without her answer: that's its state, never "Done for now", with its words under
+    // it, and her box to answer in; whole below, drawn as it wrote them (#653).
+    assert.match(
+      ledger,
+      /id="ah-state"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Waiting for you</,
+    );
+    assert.doesNotMatch(ledger, /Done for now/);
+    assert.match(
+      ledger,
+      /<a href="#said-l2"[^>]*>Wrote to you<\/a>[\s\S]*?<q[^>]*>The ledger is balanced, but I can(?:'|&#39;)t push it: acceptance\/ledger answers 404 for me\./,
+    );
+    assert.match(
+      ledger,
+      /id="said-l2"[\s\S]*?<strong>What I need from you:<\/strong>/,
+    );
+    assert.doesNotMatch(ledger, /Waiting for an answer from/);
+    // On its other pages, the state alone: the message is on this one.
+    const itsSessions = await (
+      await get("/agents/ada/ledger-bot?tab=sessions")
+    ).text();
+    assert.match(itsSessions, /Waiting for you</);
+    assert.doesNotMatch(itsSessions, /#said-l2/);
     // Taking its budget away says what it spends from then: a person made it, so nothing limits it.
     const without = await (
       await get("/agents/ada/builder-1?tab=sessions&confirm=unbudget")

@@ -394,6 +394,18 @@ function sessions(): Record<
       byId: { s1, s2, s3, s4, s6, s7, s8, s10, s11, s12, s13 },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
+    // ledger-bot's, asleep since it wrote to ada for something it can't go on without.
+    [`a${String(AGENT + 5)}`]: {
+      byId: {
+        s14: waiting("s14", {
+          state: "asleep",
+          since: at - 300_000,
+          wakeRefused: null,
+          waitsUntil: null,
+        }),
+      },
+      budget: SESSION_FIXTURES.budgetView.answer,
+    },
     // scout's one session waits for budget: its $5 spent.
     [`a${String(AGENT + 2)}`]: {
       byId: { s5 },

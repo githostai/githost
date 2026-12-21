@@ -115,6 +115,25 @@ export class AccountDomain {
             },
             met: null,
             mayCall: true,
+            // It wrote to ada, saying it can't go on without her answer (githost#653).
+            rest: {
+              as: "waiting",
+              on: ["message"],
+              at: Date.now() - 300_000,
+              wakeAt: null,
+              lookAt: null,
+              personOnly: true,
+              version: 2,
+              what: [
+                {
+                  on: "message",
+                  account: 101,
+                  repoId: null,
+                  thing: null,
+                  asks: true,
+                },
+              ],
+            },
           }),
         );
       const sent = (await request.json()) as {
