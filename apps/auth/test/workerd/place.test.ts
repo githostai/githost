@@ -440,6 +440,13 @@ describe("with nobody having chosen, the page and the start agree", () => {
     expect(told.find((t) => t.includes("since laptop went offline"))).toMatch(
       /^\S+ runs on githost now, since laptop went offline, in a new conversation\./,
     );
+    // r1's queue keeps what it said across tests: as it was.
+    await runInDurableObject(
+      env.RunnerQueueDomain.getByName("rr1"),
+      async (_i, state) => {
+        await state.storage.delete("placement");
+      },
+    );
   });
 
   it("that a person chose a computer for, and it was removed, starts where nobody choosing would send it (githost#237)", async () => {
