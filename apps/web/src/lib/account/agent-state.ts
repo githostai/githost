@@ -341,6 +341,7 @@ export function agentState(f: AgentStateFacts): AgentState {
     exhausted: false,
     by: newest.endedBy,
     place: newest.place,
+    cause: newest.stopCause,
   });
   if (
     e === null ||

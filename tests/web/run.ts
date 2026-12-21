@@ -9569,6 +9569,110 @@ jobs:
   );
 
   await check(
+    "Issue templates: New issue goes to the chooser, which offers each template, its links and a blank issue; a template fills the form; axe-clean",
+    async () => {
+      const R = "/api/v3/repos/ada/forms";
+      await api("POST", "/api/v3/user/repos", {
+        body: { name: "forms", private: false, auto_init: true },
+      });
+      const put = (path: string, text: string) =>
+        api("PUT", `${R}/contents/${path}`, {
+          body: {
+            message: `Add ${path}`,
+            content: Buffer.from(text).toString("base64"),
+          },
+        });
+      // No templates yet: New issue is the form.
+      const plainForm = await b.get("/ada/forms/issues/new");
+      expect(
+        plainForm.status === 200 && plainForm.html.includes("Title"),
+        `plain: ${plainForm.status}`,
+      );
+      const none = await b.get("/ada/forms/issues/new/choose");
+      expect(
+        none.status === 303 &&
+          (none.location ?? "").startsWith("/ada/forms/issues/new?blank=1"),
+        `nothing to choose: ${none.status} ${none.location ?? ""}`,
+      );
+      await put(
+        ".github/ISSUE_TEMPLATE/bug.md",
+        "---\nname: Bug report\nabout: Something broke\ntitle: '[bug] '\nlabels: bug\n---\n## What happened\n",
+      );
+      await put(".github/ISSUE_TEMPLATE/idea.md", "No front matter\n");
+      await put(
+        ".github/ISSUE_TEMPLATE/config.yml",
+        "contact_links:\n  - name: Ask a question\n    url: https://example.com/ask\n    about: Questions go here\n",
+      );
+      const first = await b.get("/ada/forms/issues/new");
+      expect(
+        first.status === 303 &&
+          first.location === "/ada/forms/issues/new/choose",
+        `New issue: ${first.status} ${first.location ?? ""}`,
+      );
+      const choose = await b.get("/ada/forms/issues/new/choose");
+      expect(
+        choose.status === 200 &&
+          choose.html.includes("Bug report") &&
+          choose.html.includes("Something broke") &&
+          choose.html.includes("/ada/forms/issues/new?template=bug.md") &&
+          choose.html.includes("https://example.com/ask") &&
+          choose.html.includes("Open a blank issue") &&
+          choose.html.includes("needs a name and an about in its front matter"),
+        "the chooser doesn't offer what the folder holds",
+      );
+      let v = await audit("/ada/forms/issues/new/choose", choose.html);
+      expect(v.length === 0, v.join("\n    "));
+      const filled = await b.get("/ada/forms/issues/new?template=bug.md");
+      expect(
+        filled.status === 200 &&
+          filled.html.includes('value="[bug] "') &&
+          filled.html.includes("## What happened") &&
+          filled.html.includes("From the template"),
+        "the template doesn't fill the form",
+      );
+      v = await audit("/ada/forms/issues/new?template=bug.md", filled.html);
+      expect(v.length === 0, v.join("\n    "));
+      const blank = await b.get("/ada/forms/issues/new?blank=1");
+      expect(
+        blank.status === 200 && !blank.html.includes("From the template"),
+        `blank: ${blank.status}`,
+      );
+      const unknown = await b.get("/ada/forms/issues/new?template=gone.md");
+      expect(
+        unknown.status === 200 &&
+          unknown.html.includes("no issue template called"),
+        "an unknown template isn't said",
+      );
+      // config.yml turns blank issues off: the chooser doesn't offer one, and ?blank=1 goes back to it.
+      const sha = (
+        await api<{ sha: string }>(
+          "GET",
+          `${R}/contents/.github/ISSUE_TEMPLATE/config.yml`,
+        )
+      ).sha;
+      await api("PUT", `${R}/contents/.github/ISSUE_TEMPLATE/config.yml`, {
+        body: {
+          message: "No blank issues",
+          sha,
+          content: Buffer.from("blank_issues_enabled: false\n").toString(
+            "base64",
+          ),
+        },
+      });
+      const closed = await b.get("/ada/forms/issues/new/choose");
+      expect(
+        closed.status === 200 && !closed.html.includes("Open a blank issue"),
+        "blank issues are still offered",
+      );
+      const back = await b.get("/ada/forms/issues/new?blank=1");
+      expect(
+        back.status === 303 && back.location === "/ada/forms/issues/new/choose",
+        `?blank=1: ${back.status} ${back.location ?? ""}`,
+      );
+    },
+  );
+
+  await check(
     "Danger zone: an admin deletes a scratch repository by typing its name; a wrong name deletes nothing",
     async () => {
       await api("POST", "/api/v3/user/repos", {
@@ -11573,7 +11677,7 @@ jobs:
         refused.status === 200 &&
           refused.html.includes("ada-nowhere isn&#39;t made yet.") &&
           refused.html.includes(
-            "There&#39;s no acceptance/no-such-place that you can see.",
+            "No repository by that name that you can see.",
           ) &&
           refused.html.includes("Name it by its owner and its name") &&
           refused.html.includes('value="Nowhere"'),
@@ -16908,8 +17012,54 @@ jobs:
       await asked("/-/read/pick?text=acceptance%2Fatlas%23fix", 200);
       // The start form's roles as a repository is typed: whether the viewer reads it, then its roles.
       await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
+      // An open agent's page asking whether it's fallen behind: the agent, then its home's row.
+      await asked("/-/read/agent?agent=ada%2Fada-runs", 200, [adaRuns]);
+      // An agent's page asking where its branch is, at its most: a branch ahead of the default one, so the open
+      // pull request from it is looked up too. In ada's own repository, so no other check's lists change.
+      const aheadOfMain = async (): Promise<void> => {
+        const auth = `Bearer ${ada.token}`;
+        await api("POST", "/api/v3/user/repos", {
+          auth,
+          body: { name: "where-ahead", private: false, auto_init: true },
+        });
+        const R = "/api/v3/repos/ada/where-ahead";
+        const main = await api<{ object: { sha: string } }>(
+          "GET",
+          `${R}/git/ref/heads/main`,
+          { auth },
+        );
+        await api("POST", `${R}/git/refs`, {
+          auth,
+          body: { ref: "refs/heads/ahead", sha: main.object.sha },
+        });
+        await api("PUT", `${R}/contents/AHEAD.md`, {
+          auth,
+          body: { message: "Ahead", content: btoa("ahead\n"), branch: "ahead" },
+        });
+        await api("POST", `${R}/pulls`, {
+          auth,
+          body: { title: "Ahead", head: "ahead", base: "main" },
+        });
+      };
+      await asked("/-/read/where?repo=ada%2Fwhere-ahead&branch=ahead", 200, [
+        aheadOfMain,
+      ]);
       // An agent's codespace page: the shell's calls alone, whatever its codespace holds.
       await asked("/agents/ada/ada-runs/codespace", 200, [adaRuns]);
+      // An app's address sent a browser here (lib/port-open.ts): ada-runs's machine, asked for and its name read
+      // where it's asleep (200), or nothing ada can open (404) after the same calls.
+      await at("/-/port", [adaRuns], async () => {
+        const me = await api<{ id: number }>("GET", "/api/v3/user", {
+          auth: `Bearer ${await adaRuns()}`,
+        });
+        const page = `/-/port?at=m${me.id.toString(36)}-5173&state=${"a".repeat(64)}&to=%2F`;
+        const got = await b.get(page);
+        expect(
+          (got.status === 200 && got.html.includes("ada-runs")) ||
+            got.status === 404,
+          `${page}: ${String(got.status)}, not its asleep page or 404`,
+        );
+      });
       // An agent's machine: its id by its login, then its Account, which answers (asleep, or not its
       // person's) after the same two calls as an open one.
       await at("/-/machine/ls", [adaRuns], async () => {

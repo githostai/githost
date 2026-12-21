@@ -74,6 +74,55 @@ const node = process.execPath;
 const API_FIRST = "accounts,search,limits,plans";
 const API_WAITS = "ci,wakes";
 
+/**
+ * The API shards a change to tests/api reaches: a part's own file (tests/api/<part>.ts, a name in run.ts's PARTS)
+ * runs the shard that holds it; a helper runs the shards of the parts that import it, followed through the
+ * helpers between; one run.ts imports, or run.ts itself, reaches every part, and runs them all.
+ */
+function apiShardsReached(files: readonly string[]): string[] {
+  const dir = join(root, "tests/api");
+  const todo = files
+    .filter(
+      (f) => /^tests\/api\/[\w-]+\.ts$/.test(f) && existsSync(join(root, f)),
+    )
+    .map((f) => f.slice(10, -3));
+  if (files.some((f) => f.startsWith("tests/api/")) && todo.length === 0)
+    return ["api"];
+  const sources = new Map(
+    readdirSync(dir)
+      .filter((f) => f.endsWith(".ts"))
+      .map(
+        (f) => [f.slice(0, -3), readFileSync(join(dir, f), "utf8")] as const,
+      ),
+  );
+  const parts = [
+    ...(
+      /const PARTS = \[([^\]]*)\]/.exec(sources.get("run") ?? "")?.[1] ?? ""
+    ).matchAll(/"([\w-]+)"/g),
+  ].map((m) => m[1]);
+  const seen = new Set<string>();
+  const shards = new Set<string>();
+  while (todo.length > 0) {
+    const name = todo.pop() ?? "";
+    if (seen.has(name)) continue;
+    seen.add(name);
+    if (name === "run") return ["api"];
+    if (parts.includes(name)) {
+      shards.add(
+        API_FIRST.split(",").includes(name)
+          ? "api/1"
+          : API_WAITS.split(",").includes(name)
+            ? "api/3"
+            : "api/2",
+      );
+      continue;
+    }
+    for (const [other, source] of sources)
+      if (source.includes(`"./${name}.ts"`)) todo.push(other);
+  }
+  return [...shards].sort();
+}
+
 /** A suite: its command, and when and how it runs. */
 interface Suite {
   name: string;
@@ -532,8 +581,16 @@ if (args.includes("--plan")) {
               `WEB_FOR='${reach.pages.join(",")}' node scripts/gate.ts --only web`,
             ]
           : [];
+  // A change to tests/api runs the API shard that holds each changed part, on a machine of its own, since it serves
+  // githost too; a change to what the parts share (run.ts, a helper) runs every shard. A changed API test otherwise
+  // reached main without having run anywhere.
+  const api = onlyChange
+    ? apiShardsReached(changed ?? changedFiles(root, gateBase) ?? []).map(
+        (s) => `node scripts/gate.ts --only ${s}`,
+      )
+    : [];
   // Written whole before exiting: process.exit() with stdout a pipe cut a long plan at 64 KB.
-  const out = `${JSON.stringify([...plan.map((m) => `${files}node scripts/gate.ts --only ${m.join(",")}`), ...web])}\n`;
+  const out = `${JSON.stringify([...plan.map((m) => `${files}node scripts/gate.ts --only ${m.join(",")}`), ...web, ...api])}\n`;
   process.stdout.write(out, () => process.exit(0));
   await new Promise<never>(() => {});
 }

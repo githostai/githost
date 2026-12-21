@@ -59,34 +59,68 @@ export function repoParts(
 }
 
 /**
+ * Why a named repository wasn't given, as a key a link may carry: the step after Create reads these from its address
+ * and writes the words itself, so a link can't put a sentence of its own under githost's heading.
+ */
+export type NotGiven =
+  | "bad-name"
+  | "not-found"
+  | "not-found-here"
+  | "not-public"
+  | "with-others"
+  | "refused";
+
+/** The words for a key, said beside the name they're about; `org` is the organization whose agent it is. */
+export function notGivenWords(key: string, org: string | null): string {
+  switch (key) {
+    case "bad-name":
+      return "Name it by its owner and its name, such as maya/field-notes.";
+    case "not-found":
+      return "No repository by that name that you can see. Check the name, or ask whoever runs it.";
+    case "not-found-here":
+      return `${org ?? "Its organization"} has no repository by that name that you can see.`;
+    case "not-public":
+      // Another owner's: auth doesn't say whether it's there, only that it isn't public (checkNamed).
+      return `No public repository by that name that you can see. In another owner's repositories, ${org ?? "an organization"}'s agents are named only where they're public. An administrator of a private one can add it under Collaborators.`;
+    case "with-others":
+      return "It wasn't added, because another of the same owner's couldn't be. Name it again on its own.";
+    default:
+      return "It couldn't be added. Whoever administers it can add it under Collaborators.";
+  }
+}
+
+/**
  * Each repository typed, with why auth won't give it: `ids` are the ones sent for them, in the same order,
- * and `org` the organization whose agent it is, null for a person's.
+ * and `org` the organization whose agent it is, null for a person's. `key` is what a link carries; `why` is the
+ * words, auth's own where it said something more particular than a key does.
  */
 export function whyNotGiven(
   typed: readonly string[],
   ids: readonly number[],
   errors: readonly FieldError[],
   org: string | null,
-): NamedRepo[] {
+): (NamedRepo & { readonly key: NotGiven | null })[] {
+  // Each reason is said beside the name it's about (a box, or a bold name in a list), so it doesn't name it again.
   return typed.map((name, i) => {
     const said = errors.find((e) => e.field === String(ids[i]));
-    if (said === undefined) return { typed: name, why: null };
-    if (said.code !== "missing")
-      return {
-        typed: name,
-        why: `${said.message ?? "It can't be given here"}.`,
-      };
-    if (repoParts(name) === null)
-      return {
-        typed: name,
-        why: "Name it by its owner and its name, such as maya/field-notes.",
-      };
+    if (said === undefined) return { typed: name, why: null, key: null };
+    const key: NotGiven =
+      said.code !== "missing"
+        ? "refused"
+        : repoParts(name) === null
+          ? "bad-name"
+          : org === null
+            ? "not-found"
+            : repoParts(name)?.owner.toLowerCase() === org.toLowerCase()
+              ? "not-found-here"
+              : "not-public";
     return {
       typed: name,
+      key,
       why:
-        org === null
-          ? `There's no ${name} that you can see. Check the name, or ask whoever runs it.`
-          : `${org} has no repository called ${name} that you can see. ${org}'s own agents work only in its repositories.`,
+        key === "refused"
+          ? `${said.message ?? "It can't be given here"}.`
+          : notGivenWords(key, org),
     };
   });
 }

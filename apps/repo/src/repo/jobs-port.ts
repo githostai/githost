@@ -3,6 +3,7 @@
 // one subrequest, under repo's service claim for `runner.job` (ports.ts).
 import type * as Plan from "@githost/engine/plan";
 import type * as Keys from "../keys/keys.ts";
+import type * as RunnerQueue from "../runner-queue/runner-queue.ts";
 
 /** A job as its runner takes it (crates/runner one.rs JobReq), less the credential its object adds. */
 interface JobsJob {
@@ -58,6 +59,19 @@ interface JobsPort {
   cancel(repoId: number, jobId: number): Promise<void>;
   /** The job is over: its container is destroyed, and never started again. Throws when it can't say so. */
   stop(repoId: number, jobId: number): Promise<void>;
+  /**
+   * Hand a `self-hosted` job's id to the computer `runnerId`'s queue (githost#463), under repo's
+   * `dispatch` claim: taken only while the computer is connected and takes this repository's jobs.
+   * Throws only when the queue can't say.
+   */
+  computer(
+    runnerId: string,
+    job: {
+      readonly repoId: number;
+      readonly jobId: number;
+      readonly repo: string;
+    },
+  ): Promise<RunnerQueue.WorkflowEnqueued>;
 }
 
 export type { JobsJob as Job, JobsStarted as Started, JobsPort as Port };

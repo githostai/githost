@@ -1,0 +1,28 @@
+---
+/**
+ * Who a Project's draft is assigned to, in its panel: each person or agent with their mark and a link
+ * to them. Nothing when nobody is (a writer sets them behind Edit).
+ *
+ * @example <DraftAssignees people={draft.assignees} />
+ */
+import type * as Projects from "@githost/repo/projects";
+import { profilePath } from "../../lib/format";
+import IdentityMark from "../IdentityMark.astro";
+
+interface Props {
+  people: readonly Projects.ProjectPerson[];
+}
+const { people } = Astro.props;
+---
+{people.length > 0 && (
+  <p class="pj-who small">
+    <span class="muted">Assigned to</span>
+    {people.map((p) => (
+      <span class="pj-who-one"><IdentityMark name={p.login} kind={p.type} size={16} /><a href={profilePath(p.login)}>{p.login}</a></span>
+    ))}
+  </p>
+)}
+<style>
+  .pj-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-parts); margin: 0; }
+  .pj-who-one { display: inline-flex; align-items: center; gap: var(--space-inline); overflow-wrap: anywhere; }
+</style>

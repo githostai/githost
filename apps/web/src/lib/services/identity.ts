@@ -25,18 +25,38 @@ import { addressKey } from "@githost/lib/client-ip";
 import { HttpError } from "@githost/lib/http-error";
 import { isChangeover } from "../changeover.ts";
 import type * as Rate from "@githost/lib/ratelimit";
+import {
+  PERIOD_MS,
+  type AddressLimiter,
+  type AddressNamespace,
+} from "@githost/auth/address";
 
 /** Whether auth's 401 says the credential itself is no good, which is all that drops a cookie. */
 const endsCookie = (e: HttpError): boolean =>
   e.type === BAD_CREDENTIALS.type || endedAgentMessage(e) !== undefined;
 
-/** A rate-limit binding as web uses it: AnonLimiter, PageLimiter or RawLimiter (config/resources.ts). */
+/** One of an address's limits as web charges it (addressLimiter): whether `key` is still under. */
 export interface AnonLimiter {
   limit(options: { key: string }): Promise<{ success: boolean }>;
 }
 
-/** The address limiters' period, seconds: how long an address that went over is refused (config/resources.ts). */
-export const ANON_PERIOD_S = 60;
+/** The address limits' period, seconds: how long an address that went over is refused (@githost/auth/address). */
+export const ANON_PERIOD_S = PERIOD_MS / 1000;
+
+/**
+ * `limiter`, counted on the address's own object in auth (AddressDomain): one call per charged
+ * request, and every request of one address reaches the one object, wherever it's served.
+ */
+export function addressLimiter(
+  addresses: AddressNamespace,
+  limiter: AddressLimiter,
+): AnonLimiter {
+  return {
+    limit: async ({ key }) => ({
+      success: await addresses.getByName(key).charge(limiter),
+    }),
+  };
+}
 
 export type ViewerKind = "agent" | "user";
 
@@ -90,13 +110,13 @@ function isOver(over: Map<string, number>, key: string, now: number): boolean {
   return false;
 }
 
-/** Which of web's address limiters a charge is on, by its binding's name. */
-export type AddressLimiter = "AnonLimiter" | "PageLimiter" | "RawLimiter";
+/** Which of an address's limits a charge is on (@githost/auth/address). */
+export type { AddressLimiter };
 
 /**
- * Charge `key` one request on `limiter`: whether it's still under. Every web binds all three
- * (resources.ts). A limiter that fails refuses (fails closed): a stranger
- * is never served unlimited. The address isn't held for it, so the next request asks again.
+ * Charge `key` one request on `limiter` (addressLimiter): whether it's still under. A limiter that
+ * fails refuses (fails closed): a stranger is never served unlimited. The address isn't held for
+ * it, so the next request asks again.
  */
 export async function chargeAddress(
   key: string,

@@ -1583,7 +1583,7 @@ void describe("server rendering", () => {
     assert.match(page, /Reading\./);
     assert.match(
       page,
-      />fold-diacritics-in-lookups<\/a>(?:(?!<\/li>)[\s\S])*>not available<(?:(?!<\/li>)[\s\S])*You can(?:'|&#39;)t read its statuses or what it spends/,
+      />fold-diacritics-in-lookups<\/a>(?:(?!<\/li>)[\s\S])*>not available<(?:(?!<\/li>)[\s\S])*You can(?:'|&#39;)t read what it last said/,
     );
     assert.match(page, /<h1[^>]*>Who started whom</);
     // Depth first, each under the one that started it: helper and ledger-bot in a list inside
@@ -2353,7 +2353,12 @@ void describe("server rendering", () => {
       page,
       /pushed revision 2 to[\s\S]{0,400}?href="\/acceptance\/atlas\/pull\/4"/,
     );
-    // The merge's own push to main is folded into it: six rows, not seven.
+    // The merge's own push to main, and the closing that came with it, are said by its row: six
+    // rows, not eight.
+    assert.doesNotMatch(
+      page,
+      /closed[\s\S]{0,400}?href="\/acceptance\/atlas\/pull\/2"/,
+    );
     assert.equal(page.match(/<li class="fe[ "]/g)?.length, 6);
     // The side list counts what the feed shows.
     assert.match(page, /In the latest 6 events/);
@@ -4716,6 +4721,24 @@ void describe("server rendering", () => {
       unsaid,
       />githost-runner<\/dt>|>Claude Code<\/dt>|is still running\. It goes on/,
     );
+    // Workflows (githost#463): the laptop runs atlas's, with what that means said beside it; the rack says why it runs none,
+    // and offers nothing.
+    assert.match(
+      one,
+      /id="rv-wf-h"[^>]*>Workflows<[\s\S]*href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<[\s\S]*Workflows in acceptance\/atlas will run on this computer as you\. Anyone who can push there can change what they run\./,
+    );
+    assert.match(
+      unsaid,
+      /can(&#39;|')t take workflow jobs\.<\/strong> githost-runner runs workflow jobs on Linux and macOS\./,
+    );
+    assert.doesNotMatch(unsaid, /name="offer"/);
+    // An offer is said in words before the yes.
+    const offering = await get("/settings/runners/r1?offer=acceptance/atlas");
+    assert.match(
+      offering,
+      /id="offer"[\s\S]*Workflows in acceptance\/atlas will run on this computer as you\. Anyone who can push there can change what they run\./,
+    );
+    assert.match(offering, /name="action" value="workflows-offer"/);
     // An agent holds no runners, and signed in by its session it can't manage its tokens: each page
     // says whose they are, a 403 in words, and its settings list neither.
     const asAgent = (path: string, session = RUN_SESSION) =>
@@ -4762,6 +4785,17 @@ void describe("server rendering", () => {
       new RegExp(
         `>brew install githostai/tap/githost-runner &amp;&amp; githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
       ),
+    );
+    // Windows has no Homebrew: the same code, in PowerShell, with install.ps1, and how to take it off there.
+    assert.match(
+      madeHtml,
+      new RegExp(
+        `>irm https://raw\\.githubusercontent\\.com/githostai/githost/main/scripts/release/install\\.ps1 \\| iex; githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
+      ),
+    );
+    assert.match(
+      madeHtml,
+      /then uninstall githost-runner under Settings › Apps › Installed apps\./,
     );
     const joinPath = `/settings/runners/join/101-${"0".repeat(31)}1`;
     assert.match(madeHtml, new RegExp(`href="${joinPath}"`));
@@ -4823,6 +4857,38 @@ void describe("server rendering", () => {
     const no = await refused.text();
     assert.match(no, /You didn(?:'|&#39;)t add Sam(?:'|&#39;)s MacBook/);
     assert.match(no, /githost-runner there says the same\./);
+    // An offer is no oracle on private names: one ada can't see reads as one that isn't there.
+    const offerTo = async (repo: string): Promise<string> => {
+      const r = await post("/settings/runners/r1", {
+        action: "workflows-offer",
+        id: "r1",
+        repo,
+      });
+      assert.equal(r.status, 303);
+      const said = new URL(r.headers.get("location") ?? "", base);
+      return said.searchParams.get("failed") ?? said.search;
+    };
+    for (const repo of ["hopper/diary", "hopper/nowhere"])
+      assert.equal(
+        await offerTo(repo),
+        `There's no repository called ${repo} that you can see.`,
+      );
+    // Taken off by someone the repository doesn't answer any more: the computer's own side is enough.
+    const takenOff = await post("/settings/runners/r1", {
+      action: "workflows-withdraw",
+      id: "r1",
+      repoId: "9",
+      repo: "hopper/diary",
+    });
+    assert.equal(
+      new URL(takenOff.headers.get("location") ?? "", base).search,
+      "?" +
+        String(
+          new URLSearchParams({
+            done: "Workflows in hopper/diary no longer run on this computer.",
+          }),
+        ),
+    );
     // How many at once is set on the computer, and the page says where.
     assert.match(
       one,
@@ -5503,6 +5569,45 @@ void describe("server rendering", () => {
         role: "write",
       }),
       /Members now get write/,
+    );
+    // Agents people bring (githost#648): on, with how many are there; turning it off asks first, saying how many
+    // agents it ends, whose, and what stays; turning it back on doesn't ask.
+    assert.match(
+      privileges,
+      /People who can write to a private repository can bring their own agent there/,
+    );
+    assert.match(privileges, /3 agents are there now\./);
+    assert.match(
+      privileges,
+      /href="\/orgs\/acceptance\/settings\/member-privileges\?confirm=writers-no#writers-no"/,
+    );
+    const turningOff = (
+      await get(
+        "/orgs/acceptance/settings/member-privileges?confirm=writers-no",
+      )
+    ).replaceAll("&#39;", "'");
+    assert.match(
+      turningOff,
+      /Stop people bringing their own agents to acceptance's private repositories\?/,
+    );
+    assert.match(
+      turningOff,
+      /2 people have brought 3 agents to its private repositories\. Turning this off removes their roles there now/,
+    );
+    assert.match(turningOff, /brought by grace \(2\) and hopper \(1\)/);
+    assert.match(turningOff, /roles an administrator gave agents/);
+    assert.match(turningOff, /Turn off, and remove 3 agents' roles/);
+    await done(
+      await post("/orgs/acceptance/settings/member-privileges", {
+        action: "writers-no",
+      }),
+      /People can't bring their own agents to acceptance's private repositories now/,
+    );
+    await done(
+      await post("/orgs/acceptance/settings/member-privileges", {
+        action: "writers-yes",
+      }),
+      /can bring their own agents there again/,
     );
     // People: its members, hopper's invitation; ada is the only owner, so she isn't offered a way to step down.
     const people = await get("/orgs/acceptance/people");
@@ -7170,6 +7275,86 @@ void describe("server rendering", () => {
     );
     assert.doesNotMatch(elsewhere, /Couldn't save\./);
     assert.match(elsewhere, /value="maintain" checked/);
+    // An organization's owner can't set their member's agent's grant: they're told who can.
+    assert.match(
+      elsewhere,
+      /acceptance can add acceptance\/atlas to them; then save this\./,
+    );
+    assert.doesNotMatch(elsewhere, /value="change-widen"/);
+    const mine = await (
+      await post({
+        action: "add",
+        login: "ada/builder-1",
+        permission: "maintain",
+        patterns: "",
+        paths: "",
+      })
+    ).text();
+    assert.match(
+      mine,
+      /Add acceptance\/atlas to them, and it gets what you chose here\.[\s\S]*?name="action" value="add-widen"[^>]*>Add acceptance\/atlas and save</,
+    );
+    // Its own person may, and the refusal offers both in one act: the repository added to its grant,
+    // then the role (push here: the mock refuses maintain whatever the grant says).
+    const widened = await post({
+      action: "change-widen",
+      login: "acceptance/scout",
+      permission: "push",
+      patterns: "",
+      paths: "",
+    });
+    assert.equal(widened.status, 303);
+    assert.match(
+      decodeURIComponent(
+        (widened.headers.get("location") ?? "").replaceAll("+", " "),
+      ),
+      /done=acceptance\/scout can now work in acceptance\/atlas, as Write\./,
+    );
+    // Another owner's agent with nothing here yet is invited, and its person accepts for it.
+    const invitedAgent = await post({
+      action: "add",
+      login: "ada/builder-1",
+      permission: "triage",
+      patterns: "",
+      paths: "",
+    });
+    assert.equal(invitedAgent.status, 303);
+    assert.match(
+      decodeURIComponent(
+        (invitedAgent.headers.get("location") ?? "").replaceAll("+", " "),
+      ),
+      /done=ada\/builder-1 is invited as Triage\. It can reach the repository once ada accepts for it\./,
+    );
+    // Somebody else's agent: auth refuses its grant, and nothing is given.
+    const notTheirs = await (
+      await post({
+        action: "add-widen",
+        login: "ada/builder-1",
+        permission: "push",
+        patterns: "",
+        paths: "",
+      })
+    ).text();
+    assert.match(
+      notTheirs,
+      /Couldn(?:'|&#39;)t save\.[\s\S]*Only whoever may set its grant can/,
+    );
+    // One its person brought, writing here: who, and that it's held to them; changing it makes it an
+    // administrator's, and removing it holds.
+    assert.match(
+      page,
+      /ada\/ledger-bot<\/a>[\s\S]*?Brought here by <a[^>]*>ada<\/a>, who can write here\. It(?:'|&#39;)s held to what they may do here, and counts as them in reviews\./,
+    );
+    assert.match(
+      await get("/acceptance/atlas/settings/access?edit=ada%2Fledger-bot"),
+      /ada brought it here\. Once you save a role, it(?:'|&#39;)s an administrator(?:'|&#39;)s to change/,
+    );
+    assert.match(
+      await get(
+        "/acceptance/atlas/settings/access?confirm=remove&login=ada%2Fledger-bot",
+      ),
+      /It stays off: ada can(?:'|&#39;)t bring it back, and only an administrator can give it a role here again\./,
+    );
     // Another is shut out, to let back in.
     assert.match(page, /aria-label="Remove acceptance\/lookout's access"/);
     // The visible words lead the name (WCAG 2.5.3); whose is said to screen readers after them.

@@ -476,6 +476,8 @@ interface ItemPatch {
   readonly draft: {
     readonly title: string | null;
     readonly body: string | null;
+    /** Who it's assigned to now, the whole set (GitHub's assigneeIds); null leaves them. */
+    readonly assignees: readonly ProjectPerson[] | null;
   } | null;
   /**
    * githost's web alone (a board's drop): a move in the same write as the values, after an item,
@@ -1185,6 +1187,8 @@ type Burnup = Framed & {
 interface DraftAdd {
   readonly title: string;
   readonly body: string;
+  /** Who it's assigned to, as the front named them (at most MAX_DRAFT_ASSIGNEES). */
+  readonly assignees: readonly ProjectPerson[];
 }
 
 interface ProjectVal {
@@ -1782,6 +1786,11 @@ interface ItemsQuery {
    * ones: what's said depends on the Project's repositories alone, never on what would match.
    */
   readonly whole: boolean;
+  /**
+   * GitHub's Projects filter (`items(query:)`, REST's `q`), as a view's filter is: "" for none. It's
+   * matched against the open items the object keeps (MAX_COPIED_ITEMS), in the Project's order.
+   */
+  readonly query: string;
 }
 
 /** The most repositories one GET /items/texts reads: one call each. */
@@ -2034,6 +2043,30 @@ const MAX_ITEMS = 50_000;
  */
 const MAX_COPIED_ITEMS = 10_000;
 
+/**
+ * A query's `is:archived` and `-is:archived` taken out (GitHub's `items(query:)` and REST's `q`):
+ * which items it reads, and the rest of it, for the filter.
+ */
+function archivedOf(query: string): {
+  readonly archived: "no" | "yes";
+  readonly rest: string;
+} {
+  let archived: "no" | "yes" = "no";
+  const rest = query
+    .replace(
+      /(^|\s)(-?)is:archived(?=\s|$)/gi,
+      (_m, sp: string, not: string) => {
+        if (not === "") archived = "yes";
+        return sp;
+      },
+    )
+    .trim();
+  return { archived, rest };
+}
+
+/** The most people a draft is assigned to, as an issue's assignees on GitHub. */
+const MAX_DRAFT_ASSIGNEES = 10;
+
 /** What a read that needs the copy says past MAX_COPIED_ITEMS. */
 const tooLarge = (open: number): string =>
   "This Project has " +
@@ -2231,6 +2264,8 @@ export type {
 };
 export {
   MAX_COPIED_ITEMS,
+  MAX_DRAFT_ASSIGNEES,
+  archivedOf,
   ITEM_STATES,
   itemStateOf,
   BURNUP_RANGES,
