@@ -1890,22 +1890,6 @@ orbit(
   },
   2 * D + 20 * H,
 );
-// The rule that makes the Links run count: every project branch requires "links" from githost's
-// runner (app_id 15368), so a status an agent posts for itself shows but isn't counted. No
-// pull request is required, so the agents still push to their project's branch.
-await api(
-  "PUT",
-  `${OT}/branches/${encodeURIComponent("project/*")}/protection`,
-  {
-    required_status_checks: {
-      strict: false,
-      checks: [{ context: "links", app_id: 15368 }],
-    },
-    required_pull_request_reviews: null,
-    enforce_admins: true,
-    restrictions: null,
-  },
-);
 // old-indexer clears the old import before it's revoked: its issue is done, and stays credited to it.
 note(2 * D + 18 * H);
 await api(
@@ -2143,6 +2127,23 @@ orbit(
       "# Geocoding: the plan, v2\n\nReverse lookups under 120 ms at p95, from every region.\n\n## Radius search\n\nThe nearest named place within 2 km (ines decides whether 5). In review in atlas.\n\n## The antimeridian\n\nSearch both sides whenever the window crosses 180°, as ines answered.\n\n## Warm tiles\n\nThe busiest 500 tiles at 07:00 in each region, now first on the board.\n",
   },
   9 * H,
+);
+// The rule that makes the Links run count: every project branch requires "links" from githost's
+// runner (app_id 15368), so a status an agent posts for itself shows but isn't counted. It's set
+// once the agents' last push to the branch is in: as on GitHub, a required check holds a direct
+// push of a commit that hasn't passed it, and nobody here may go past the rule.
+await api(
+  "PUT",
+  `${OT}/branches/${encodeURIComponent("project/*")}/protection`,
+  {
+    required_status_checks: {
+      strict: false,
+      checks: [{ context: "links", app_id: 15368 }],
+    },
+    required_pull_request_reviews: null,
+    enforce_admins: true,
+    restrictions: null,
+  },
 );
 const plan2 = await api(
   "POST",
