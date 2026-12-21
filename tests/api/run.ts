@@ -3330,6 +3330,25 @@ async function main() {
         // A private repository answers a stranger as a missing one does (404), as its pages do
         // (docs/api/code.md, "Signed out").
         eq(anon.status, 404, "anonymous, private");
+        // By its owner, it isn't there: no match, no name, and nothing said to be left unindexed. Its
+        // members find the word in it (above).
+        for (const kind of ["code", "commits"])
+          for (const [who, auth] of [
+            ["outsider", bearer(olga)],
+            ["anonymous", null],
+          ] as const) {
+            const owned = await call<Search>(
+              "GET",
+              `/api/v3/search/${kind}?q=zebra_unicorn+org:acceptance`,
+              { auth },
+            );
+            eq(
+              [owned.status, owned.json.total_count],
+              [200, 0],
+              `${who}, ${kind} by org: ${owned.text}`,
+            );
+            expect(!owned.text.includes(S), `${who}: ${owned.text}`);
+          }
       },
     );
     await check(
