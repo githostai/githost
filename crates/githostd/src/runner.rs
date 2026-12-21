@@ -14,7 +14,7 @@ use crate::util::{now, record, stamp};
 use crate::{disk, ended, sweep};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::atomic::{AtomicU64, AtomicUsize};
@@ -56,6 +56,12 @@ pub struct Session {
     /// Until a wake tells it.
     #[serde(default)]
     pub crashed: bool,
+    /// A turn ended since it was last launched, so a crash now begins a new row of them (githost#240):
+    /// the transcript's size when it was launched, and whether a turn has ended past it.
+    #[serde(default)]
+    pub launched_size: u64,
+    #[serde(default)]
+    pub turned: bool,
     /// githostd stopped its process itself (asleep when idle, a budget without the plugin, a login
     /// given back, never begun, ended), so its process gone isn't a crash. Until it's launched again.
     #[serde(default)]
@@ -663,6 +669,42 @@ const LAST_SAVE: Duration = Duration::from_secs(8 * 60);
 /// container has time left to save that folder.
 const ENDED_PUSHES: Duration = Duration::from_secs(5 * 60);
 
+/// A keep's answer for one clone: `kept` with the ref and commit, `nothing` to keep, `elsewhere`
+/// (another repository than the codespace's, or none on githost, which its credential can't push),
+/// or `failed`, why, where it's left on the disk.
+fn keep_answer(repo: &Path, k: &ended::Kept) -> serde_json::Value {
+    let path = repo.display().to_string();
+    match (k.result, &k.ref_name, &k.sha) {
+        ("kept", Some(r), Some(sha)) => {
+            json!({ "path": path, "kept": { "ref": format!("refs/heads/{r}"), "sha": sha } })
+        }
+        ("nothing", _, _) => json!({ "path": path, "nothing": true }),
+        _ if k.elsewhere => json!({ "path": path, "elsewhere": true }),
+        _ => json!({
+            "path": path,
+            "failed": if k.notes.is_empty() { "it wasn't kept".to_string() } else { k.notes.join("; ") },
+        }),
+    }
+}
+
+/// Whether the part of a ref after `refs/heads/ended/` is a name git takes: path parts of letters,
+/// digits, `-`, `_` and `.`, none empty or starting with `.`, and none ending in `.lock`.
+fn ref_part_ok(rest: &str) -> bool {
+    !rest.is_empty()
+        && rest.split('/').all(|p| {
+            !p.is_empty()
+                && !p.starts_with('.')
+                && !p.ends_with(".lock")
+                && !p.contains("..")
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        })
+}
+
+/// How long a keep's answer is tried: githost refuses the credential after 15 minutes, and the
+/// answer says what that credential pushed.
+const KEEP_ANSWER: Duration = Duration::from_secs(14 * 60);
+
 /// The most jobs in flight at once, each on its own thread.
 const MAX_JOBS: usize = 16;
 
@@ -841,6 +883,9 @@ pub struct Runner {
     told: Mutex<Vec<std::sync::mpsc::Sender<String>>>,
     /// Set while githost saves this codespace's disk before stopping it (`rest`).
     resting: AtomicBool,
+    /// Set by a keep (`keep_codespace`): the codespace was woken only to keep its work, so it takes
+    /// no other job, before or after.
+    keeping: AtomicBool,
     /// Jobs under way.
     at_work: AtomicUsize,
 }
@@ -1117,6 +1162,34 @@ const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's c
 
 /// Marks a person's own terminal in their own codespace (gh.sh).
 const OWN_TERMINAL: &str = "GITHOST_OWN_TERMINAL";
+
+/// How many agents a person's codespace of each size takes at once until its person says otherwise: 2 GiB of
+/// memory each (packages/lib's AGENT_SIZE_ROOM, which the form shows). A guess, not yet measured.
+fn room_of(size: &str) -> usize {
+    match size {
+        "standard-2" => 3,
+        "standard-3" => 4,
+        "standard-4" => 6,
+        _ => 2,
+    }
+}
+
+/// A codespace's number of agents at once: `capacity` in its config.json, its person's to change, read each
+/// time as on their computer. The first time, it's put there from the codespace's size, and the disk keeps
+/// it. A file they've made without one, or one out of range, leaves it at the size's.
+fn codespace_capacity(file: &Path, size: &str) -> usize {
+    let room = room_of(size);
+    let Ok(raw) = std::fs::read(file) else {
+        let _ = std::fs::write(file, format!("{{\n  \"capacity\": {room}\n}}\n"));
+        return room;
+    };
+    serde_json::from_slice::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| v["capacity"].as_u64())
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|n| (1..=64).contains(n))
+        .unwrap_or(room)
+}
 
 /// The runner's machine, as its door opens it.
 struct OnDoor(Arc<Runner>);
@@ -1593,8 +1666,9 @@ fn given_again(text: &str) -> String {
 const CRASHED: &str = "Claude Code crashed in the middle of your last turn, and was started again. \
      You're in the same conversation, with your files as they were when it crashed. Commands \
      that were running are gone, and so is anything you'd started in the background. What you had \
-     already pushed or posted did happen. Check where things stand before you repeat anything, then \
-     carry on. If you had finished, end your turn.";
+     already pushed or posted did happen. The last command you ran may be missing from your \
+     conversation, since Claude Code ended before it was written down: if it may be what crashed \
+     it, don't run it again. Check where things stand before you repeat anything, then carry on. If you had finished, end your turn.";
 
 /// What a woken session is told when its machine stopped under it in the middle of its turn, and how,
 /// when githost said. Resumed without a word, Claude Code waits: nothing tells it that its turn was
@@ -1970,6 +2044,7 @@ impl Runner {
             in_front: Mutex::default(),
             told: Mutex::default(),
             resting: AtomicBool::new(false),
+            keeping: AtomicBool::new(false),
             at_work: AtomicUsize::new(0),
         })
     }
@@ -2096,6 +2171,7 @@ impl Runner {
             // limit of such stops in a row, and says why once it gives up.
             if s.crashed && !s.cut && s.walled.is_none() {
                 report = Report::waiting(Some(Cause::HarnessFailed), None);
+                report.after_turn = s.turned;
                 return None;
             }
             // Before how its last turn ended, which was before it was told this. A message or a start
@@ -3050,10 +3126,17 @@ impl Runner {
     }
 
     fn launch(&self, s: &Session, prompt: String) -> Res<Launch> {
-        // Launched again: a stop from before is no longer what its process being gone would mean.
+        // Launched again: a stop from before is no longer what its process being gone would mean,
+        // and no turn of this launch has ended yet.
+        let size = self
+            .transcript_path(s)
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map_or(0, |m| m.len());
         self.with_state(|st| {
             if let Some(x) = st.sessions.get_mut(&s.session) {
                 x.stopped_here = false;
+                x.turned = false;
+                x.launched_size = size;
             }
         });
         if s.agent.remote_control {
@@ -4031,11 +4114,20 @@ impl Runner {
         )
     }
 
+    /// githost-runner's own folder here, where its config.json is.
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
     /// How many agents may run at once. On a person's computer it's read from config.json each time, so
     /// a number they change counts from the next start, with nothing stopped. One that can't be read (the
-    /// file half saved) leaves it as it was when githost-runner started.
-    fn capacity(&self) -> usize {
+    /// file half saved) leaves it as it was when githost-runner started. A codespace's is its own the same
+    /// way (`codespace_capacity`).
+    pub fn capacity(&self) -> usize {
         let file = self.home.join("config.json");
+        if self.cfg.codespace() {
+            return codespace_capacity(&file, &std::env::var("GITHOST_SIZE").unwrap_or_default());
+        }
         if self.cfg.container.is_some() || !file.exists() {
             return self.cfg.capacity;
         }
@@ -4512,6 +4604,8 @@ impl Runner {
             cut: false,
             crashed: false,
             stopped_here: false,
+            launched_size: 0,
+            turned: false,
             unheard: None,
             started: now(),
             launched_at: Some(now()),
@@ -5412,6 +5506,8 @@ impl Runner {
             cut: false,
             crashed: false,
             stopped_here: false,
+            launched_size: 0,
+            turned: false,
             unheard: None,
             started: now(),
             launched_at: Some(now()),
@@ -5538,7 +5634,11 @@ impl Runner {
             })
             .map(|r| r.alive())
             .unwrap_or(false);
-        if alive {
+        // Claude Code restarted it after a crash before this wake came: stopped, so the wake starts it
+        // with what happened, as for one that stayed gone (githost#240).
+        if alive && s.crashed {
+            self.stop_and_wait(&s, &self.base_env())?;
+        } else if alive {
             return Ok(
                 json!({ "ok": true, "native_id": s.native.session_id, "already": "running" }),
             );
@@ -5855,6 +5955,109 @@ impl Runner {
         Ok(v)
     }
 
+    /// A closed codespace's work (program#474): githost woke it from its saved disk for this alone.
+    /// Every clone in the person's home, and in each agent folder whose last end didn't keep all its
+    /// work, goes to the ref githost gave, with the credential it gave, and the answer says what
+    /// became of each. A refused push stays on the disk, which githost keeps, so no bundle is
+    /// written. The credential is held only in this job, and nothing runs in its sight.
+    fn keep_codespace(&self, job: &Job) {
+        let answer = match self.keep_all(job) {
+            Ok(clones) => json!({ "clones": clones }),
+            Err(e) => json!({ "clones": [], "failed": e }),
+        };
+        record(
+            &self.home,
+            json!({ "job": job.id, "kind": "keep", "result": answer }),
+        );
+        let until = Instant::now() + KEEP_ANSWER;
+        let mut wait = 2;
+        loop {
+            match self.api.kept(&job.id, &answer) {
+                Ok(()) => return,
+                Err(e) => {
+                    record(
+                        &self.home,
+                        json!({ "warning": format!("keep {}: {e}", job.id) }),
+                    );
+                    if crate::api::Client::refused(&e)
+                        || Instant::now() + Duration::from_secs(wait) > until
+                    {
+                        return;
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_secs(wait));
+            wait = (wait * 2).min(30);
+        }
+    }
+
+    /// What `keep_codespace` keeps, one answer for each clone.
+    fn keep_all(&self, job: &Job) -> Res<Vec<serde_json::Value>> {
+        if !self.cfg.codespace() {
+            return Err("a keep is for a person's codespace, and this isn't one".into());
+        }
+        let whole = job.keep_ref.as_deref().ok_or("a keep without its ref")?;
+        let branch = whole
+            .strip_prefix("refs/heads/ended/")
+            .filter(|rest| ref_part_ok(rest))
+            .and_then(|_| whole.strip_prefix("refs/heads/"))
+            .ok_or_else(|| {
+                format!("a keep's ref that isn't a branch under refs/heads/ended/: {whole:?}")
+            })?;
+        let token = job.token.as_ref().ok_or("a keep without its credential")?;
+        let author = job.author.as_ref().ok_or("a keep without its author")?;
+        let person = person_home();
+        let agents: Vec<PathBuf> = {
+            let st = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut agents: Vec<PathBuf> =
+                st.sessions.values().map(|s| s.workdir.clone()).collect();
+            agents.extend(
+                st.ended
+                    .iter()
+                    .filter(|(login, f)| {
+                        !f.kept && !st.sessions.values().any(|s| &s.agent.login == *login)
+                    })
+                    .map(|(_, f)| f.workdir.clone()),
+            );
+            agents.sort();
+            agents.dedup();
+            agents
+        };
+        let taken = Mutex::new(HashSet::new());
+        let ctx = ended::Ctx {
+            host: self.cfg.host(),
+            login: &author.name,
+            name: &author.name,
+            email: &author.email,
+            token: &token.0,
+            branch,
+            why: "Kept when the codespace closed.",
+            now: now(),
+            limits: ended::Limits::default(),
+            until: Instant::now() + ENDED_PUSHES,
+            bundle: false,
+            taken: &taken,
+        };
+        let mut clones = Vec::new();
+        // The person's own, less githost-runner's home, where the agents' folders are, and those folders.
+        let mut except = vec![self.home.clone(), self.cfg.root(&self.home)];
+        except.extend(agents.iter().cloned());
+        let mut folders = vec![(person, except)];
+        folders.extend(
+            agents
+                .into_iter()
+                .filter(|a| a.is_dir())
+                .map(|a| (a, Vec::new())),
+        );
+        for (folder, except) in &folders {
+            for repo in ended::find_repos_except(folder, except) {
+                let k = ended::keep(folder, &repo, &ctx, &self.git_http);
+                clones.push(keep_answer(&repo, &k));
+            }
+        }
+        Ok(clones)
+    }
+
     /// End a session for good: stop it, stop what it left running, keep its unpushed work, close
     /// its transcript. Its token stays valid until githost has this job's ack. The answer says how
     /// it ended (`crate::cause::Report`): `completed`, for `cause`.
@@ -5917,6 +6120,7 @@ impl Runner {
                 )],
                 bundle: None,
                 bundle_bytes: None,
+                elsewhere: false,
             });
         }
         match &token {
@@ -5927,6 +6131,7 @@ impl Runner {
                     at
                 });
                 let branch = format!("ended/{}/{}", s.agent.login, stamp(at));
+                let taken = Mutex::new(HashSet::new());
                 let ctx = ended::Ctx {
                     host: self.cfg.host(),
                     login: &s.agent.login,
@@ -5938,6 +6143,8 @@ impl Runner {
                     now: now(),
                     limits: ended::Limits::default(),
                     until: Instant::now() + ENDED_PUSHES,
+                    bundle: true,
+                    taken: &taken,
                 };
                 // A clone still without its objects (the container came up for this stop, with no
                 // session to wake them) has nothing to push until they're back.
@@ -5965,6 +6172,7 @@ impl Runner {
                     notes: vec![format!("no token to push with: {e}")],
                     bundle: None,
                     bundle_bytes: None,
+                    elsewhere: false,
                 });
             }
         }
@@ -6304,6 +6512,15 @@ impl Runner {
                             &self.home,
                             json!({ "session": s.session, "agent": s.agent.login, "crashed": Cause::HarnessFailed.name() }),
                         );
+                        // Stopped as Claude Code knows it, before its own restart brings it back and
+                        // it runs a turn nobody started (githost#240). One back already is stopped
+                        // when it's seen, asleep and alive.
+                        if let Err(e) = self.claude.stop(&s.native, &env) {
+                            record(
+                                &self.home,
+                                json!({ "warning": format!("stopping {} after its crash: {e}", s.session) }),
+                            );
+                        }
                     }
                     self.fell_asleep(&s, crashed);
                     continue;
@@ -6319,6 +6536,23 @@ impl Runner {
                     if owed {
                         self.look_at_unpushed(&s, false);
                     }
+                }
+                // Back after a crash, and not by githost's wake: Claude Code restarts a session whose
+                // process died by itself, which would carry on past githost giving up after the third
+                // crash, and go round again with the command that crashed it. Stopped: githost wakes
+                // it (the first two times), or its person does (githost#240).
+                if s.state == "asleep" && alive && s.crashed {
+                    record(
+                        &self.home,
+                        json!({ "session": s.session, "agent": s.agent.login, "stopped": "restarted by Claude Code after a crash" }),
+                    );
+                    if let Err(e) = self.stop_here(&s, &env) {
+                        record(
+                            &self.home,
+                            json!({ "warning": format!("stopping {} after a crash: {e}", s.session) }),
+                        );
+                    }
+                    continue;
                 }
                 if s.state == "asleep" && alive {
                     self.untold.lock().unwrap().remove(&s.session);
@@ -6770,6 +7004,19 @@ impl Runner {
             .copied()
             .unwrap_or((0, u64::MAX));
         let turn_ended = !in_turn && size == last_size;
+        // A turn of this launch ended: past what was written when it was launched, and not while it may
+        // still be taking its first words.
+        if turn_ended
+            && !s.turned
+            && size > s.launched_size
+            && s.launched_at.is_none_or(|at| at + LAUNCH_SECS < now())
+        {
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&s.session) {
+                    x.turned = true;
+                }
+            });
+        }
         // A long turn someone is watching goes up every 30 s while it grows: the run page's live
         // view. An unwatched one waits for its turn's end.
         let watched = self
@@ -7128,6 +7375,8 @@ impl Runner {
                 cut: false,
                 crashed: false,
                 stopped_here: false,
+                launched_size: 0,
+                turned: false,
                 unheard: None,
                 started: now(),
                 launched_at: None,
@@ -7540,7 +7789,8 @@ impl Runner {
                     let _ = me.report();
                 });
             }
-            if self.resting.load(Ordering::SeqCst) {
+            // Resting, or kept: a codespace woken to keep its work takes nothing after the keep.
+            if self.resting.load(Ordering::SeqCst) || self.keeping.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
@@ -7575,7 +7825,11 @@ impl Runner {
                     // Counted before it's asked, so whoever stops work being taken sees this job, or this
                     // sees them.
                     let at_work = AtWork::new(self);
-                    if self.resting.load(Ordering::SeqCst) {
+                    if job.kind == "keep" && self.cfg.codespace() {
+                        self.keeping.store(true, Ordering::SeqCst);
+                    } else if self.resting.load(Ordering::SeqCst)
+                        || self.keeping.load(Ordering::SeqCst)
+                    {
                         put_by = Some(job);
                         continue;
                     }
@@ -7594,6 +7848,12 @@ impl Runner {
                         let mut held = held;
                         if me.needs_new_container(&job) {
                             record(&me.home, json!({ "job": job.id, "unanswered": SPENT }));
+                            return;
+                        }
+                        // A closed codespace's work: answered with what was kept, and nothing more is done.
+                        if job.kind == "keep" {
+                            me.keep_codespace(&job);
+                            held.answered = true;
                             return;
                         }
                         // A visit: answered at once, with nothing to save.
@@ -7897,6 +8157,31 @@ impl Drop for TakenJob {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_keep_takes_only_a_branch_under_ended_that_git_would_name() {
+        for ok in ["mara/cs1/20261221T000000Z", "acme/mara/cs-1/a.b_c"] {
+            assert!(ref_part_ok(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "mara//x",
+            "mara/.hidden",
+            "mara/x.lock",
+            "mara/a..b",
+            "mara/x y",
+            "mara/x~1",
+            "mara/",
+        ] {
+            assert!(!ref_part_ok(bad), "{bad:?}");
+        }
+        let job: Job = serde_json::from_value(json!({ "id": "k1", "kind": "keep", "ref": "refs/heads/ended/m/c/t", "token": "secret-value", "author": { "name": "m", "email": "m@x" } })).unwrap();
+        assert!(
+            !format!("{job:?}").contains("secret-value"),
+            "a keep's credential never prints"
+        );
+        assert_eq!(job.agent.login, "");
+    }
 
     #[test]
     fn a_job_handed_again_is_run_again_only_if_it_was_never_answered() {
@@ -9195,6 +9480,38 @@ mod tests {
         assert_eq!(door.first(), None);
         // A person's computer stands by for as long as it runs.
         assert!(Runner::new(d.join("laptop"), Config::default(), "t", None).stands_by());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_codespaces_agents_at_once_start_from_its_size_and_are_its_persons_to_change() {
+        let d = std::env::temp_dir().join(format!("gd-room-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("config.json");
+        // First, from its size, and written down where its person can change it.
+        assert_eq!(codespace_capacity(&file, "standard-3"), 4);
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("\"capacity\": 4")
+        );
+        // The disk keeps it, whatever size the codespace is later.
+        assert_eq!(codespace_capacity(&file, "standard-1"), 4);
+        // Their number counts from the next start.
+        std::fs::write(&file, r#"{ "capacity": 7 }"#).unwrap();
+        assert_eq!(codespace_capacity(&file, "standard-3"), 7);
+        // One that can't be used leaves the size's, and their file as they left it.
+        for bad in [
+            r#"{ "capacity": 0 }"#,
+            r#"{ "capacity": 65 }"#,
+            "{ half",
+            "{}",
+        ] {
+            std::fs::write(&file, bad).unwrap();
+            assert_eq!(codespace_capacity(&file, "standard-4"), 6, "{bad}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), bad);
+        }
+        assert_eq!(room_of(""), 2);
         let _ = std::fs::remove_dir_all(&d);
     }
 
