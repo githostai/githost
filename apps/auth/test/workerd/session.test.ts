@@ -5931,7 +5931,7 @@ describe("the wake check", () => {
           )
           .toArray(),
       );
-    const look = (wake: number | null): Promise<unknown> =>
+    const look = (wake: number | null): ReturnType<typeof spentBy> =>
       inAccount(AGENT, (c) =>
         spentBy(c, (counted) => {
           SessionOps.lookUnheard(counted, { session: id, wake }, Date.now());
