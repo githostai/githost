@@ -287,7 +287,8 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
             if k.result != "skipped" {
                 k.result = "failed";
             }
-            k.notes.push(m);
+            // Why first: a page that says one note says why it wasn't kept, then where it went instead.
+            k.notes.insert(0, m);
         }
     }
     k
