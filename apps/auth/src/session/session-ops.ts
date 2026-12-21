@@ -20,6 +20,7 @@
 // queued in the change's transaction (session/line) and sent from the agent's queue after the
 // request, so the request's calls stay as its row says.
 import * as Ending from "./ending.ts";
+import { causeOfWire } from "@githost/lib/causes";
 import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
   CLAUDE_CODE_SMALL_MODEL,
@@ -1806,7 +1807,8 @@ async function startAs(
     }
     if (renewed !== undefined)
       SessionSql.move(sql, renewed, "stopping", now, { by: by.id });
-    if (left !== undefined) endMachineSession(context, left, "renewed", now);
+    if (left !== undefined)
+      endMachineSession(context, left, "renewed", now, "renewed");
     if (lost !== undefined) leaveLost(context, lost, by, now);
     if (body.remoteControl !== undefined)
       SessionSql.setRemoteControl(
@@ -3242,7 +3244,10 @@ function endOverdue(
   now: number,
 ): void {
   const why = session.stopsBy === null ? OVERDUE_WHY : LOST_OVERDUE_WHY;
-  SessionSql.move(context.sql, session, "ended", now, { why });
+  SessionSql.move(context.sql, session, "ended", now, {
+    why,
+    cause: "stop-unconfirmed",
+  });
   recompact(context);
   TranscriptOps.scheduleAfterChange(context);
   endGrant(context, now);
@@ -3403,7 +3408,7 @@ async function queueStop(
   // refuses what its plugin asks of githost from now on.
   if (Machine.onMachine(open.runner)) {
     context.storage.transactionSync(() =>
-      endMachineSession(context, open, "stopped", Date.now()),
+      endMachineSession(context, open, "stopped", Date.now(), "stopped"),
     );
     return;
   }
@@ -3439,6 +3444,7 @@ async function queueStop(
           "stopped; the runner had nothing to stop (" +
           (error.type ?? "refused") +
           ")",
+        cause: "stopped",
       });
       recompact(context);
       TranscriptOps.scheduleAfterChange(context);
@@ -3543,6 +3549,7 @@ async function tellStop(
         session,
         retired ? "retired" : agent.revokedAt !== null ? "revoked" : "stopped",
         Date.now(),
+        retired ? "retired" : agent.revokedAt !== null ? "revoked" : "stopped",
       );
       if (retired) reclaimFolder(context, { login: message.by });
     });
@@ -6376,10 +6383,12 @@ async function sessionMoved(
     )
       SessionSql.setResumed(context.sql, ref, body.why);
     const says = momentOf(session, body, until);
+    // A cause auth's table doesn't have yet is read as none: the move goes on, said by its words.
+    const cause = causeOfWire(body.cause);
     const toldBefore = session.momentTold;
     const after = SessionSql.move(context.sql, ref, body.state, now, {
       why: body.state === "ended" ? body.why : null,
-      cause: body.state === "ended" ? (body.cause ?? null) : null,
+      cause: body.state === "ended" ? cause : null,
       nativeId: body.nativeId,
       workdir: body.workdir,
       kept: body.kept,
@@ -6391,7 +6400,7 @@ async function sessionMoved(
         seq: body.seq,
         until,
         refused: body.why,
-        refusedCause: body.cause ?? null,
+        refusedCause: cause,
         moment: says !== undefined,
       },
     });
@@ -6408,13 +6417,8 @@ async function sessionMoved(
       body.why !== null
     ) {
       SessionSql.clearWoken(context.sql, ref);
-      if (body.why !== session.wakeRefused) {
-        SessionSql.setWakeRefused(
-          context.sql,
-          ref,
-          body.why,
-          body.cause ?? null,
-        );
+      if (body.why !== session.wakeRefused || cause !== session.stopCause) {
+        SessionSql.setWakeRefused(context.sql, ref, body.why, cause);
         caught.resaid = true;
       }
     }
@@ -7600,9 +7604,11 @@ function endMachineSession(
   session: Session.Val,
   why: string,
   now: number,
+  cause: Ending.Cause,
 ): void {
   if (
-    SessionSql.move(context.sql, session, "ended", now, { why }) === undefined
+    SessionSql.move(context.sql, session, "ended", now, { why, cause }) ===
+    undefined
   )
     return;
   recordMachineMoment(context, session, endedMoment(session, why), now);
@@ -7696,7 +7702,8 @@ async function beginOnMachine(
       };
     }
     // The agent goes on in this window: wherever it was, it was in another.
-    if (live !== undefined) endMachineSession(context, live, MOVED_THERE, now);
+    if (live !== undefined)
+      endMachineSession(context, live, MOVED_THERE, now, "moved");
     const back = SessionSql.selectNewestEndedAs(
       sql,
       accountId,
@@ -7786,7 +7793,7 @@ function endOnMachine(
     if (session === undefined || !Machine.onMachine(session.runner))
       throw noSession();
     if (body.how === "ended")
-      endMachineSession(context, session, ENDED_THERE, now);
+      endMachineSession(context, session, ENDED_THERE, now, "closed");
     else if (session.state === "running") {
       SessionSql.move(context.sql, ref, "asleep", now, {});
       recompact(context);

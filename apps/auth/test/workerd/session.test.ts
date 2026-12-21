@@ -5870,6 +5870,19 @@ describe("an agent whose session was canceled", () => {
     ).toMatchObject({ cause: "disk-full", detail: "the runner's own words" });
   });
 
+  it("ends a session whose move names a cause its table doesn't have, read as none (#209)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "ended", {
+        why: "failed: no space left on device",
+        cause: "not-a-cause",
+      }),
+    );
+    expect(await newest()).toMatchObject({ state: "ended", stopCause: null });
+  });
+
   it("stays canceled for what came before, what nobody addressed to it, a stranger, and an agent beside it", async () => {
     await world();
     const before = Date.now() - 1000;
