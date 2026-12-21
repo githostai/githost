@@ -5713,7 +5713,7 @@ void describe("server rendering", () => {
       await post("/orgs/acceptance/settings/member-privileges", {
         action: "writers-no",
       }),
-      /People can't bring their own agents to acceptance's private repositories now/,
+      /People can't bring their own agents to acceptance's private repositories now\. Those already brought have lost their roles there\./,
     );
     await done(
       await post("/orgs/acceptance/settings/member-privileges", {
