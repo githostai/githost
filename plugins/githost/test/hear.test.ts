@@ -118,14 +118,18 @@ void test("the first message after a yes is sent, and one that entered a turn un
       timestamp: new Date().toISOString(),
     }) + "\n";
   // Claude Code writes the message once the hook lets it on.
-  const prompt = async (text: string): Promise<void> => {
-    await fire("prompt.submit", { text }, () => {
+  const typed = { kind: "composer" };
+  const prompt = async (
+    text: string,
+    origin: { kind: string } = typed,
+  ): Promise<void> => {
+    await fire("prompt.submit", { text, origin }, () => {
       file += line("user", text);
     });
   };
   // One typed over a running turn, held until that turn is over: written by `write`.
   const queue = async (text: string): Promise<{ write: () => void }> => {
-    await fire("prompt.submit", { text, turnId: "t1" });
+    await fire("prompt.submit", { text, origin: typed, turnId: "t1" });
     return {
       write: () => {
         file += line("user", text);
@@ -146,6 +150,9 @@ void test("the first message after a yes is sent, and one that entered a turn un
   transcripts = "githost";
   file += line("assistant", "answers ONE");
   await over();
+  // What githost has for the agent is handed over just then, by the plugin itself, before the held
+  // message is written: it doesn't take the yes.
+  await prompt("from githost, first", { kind: "plugin" });
   two.write();
   await fire("turn.start");
   file += line("assistant", "answers TWO");
@@ -164,6 +171,20 @@ void test("the first message after a yes is sent, and one that entered a turn un
   file += line("assistant", "answers FOUR");
   await over();
   assert.doesNotMatch(held, /ONE|TWO|THREE/);
+  assert.doesNotMatch(held, /from githost/);
   assert.ok(held.startsWith(KEPT_BEFORE));
   assert.match(held, /FOUR after the yes[^]*answers FOUR/);
+
+  // A no, a turn, then a yes, and the next message comes from githost, with nothing of the person's
+  // waiting: it goes.
+  transcripts = "machine";
+  await prompt("FIVE under no");
+  await fire("turn.start");
+  await over();
+  transcripts = "githost";
+  await prompt("SIX from githost", { kind: "plugin" });
+  await fire("turn.start");
+  await over();
+  assert.doesNotMatch(held, /FIVE/);
+  assert.match(held, /SIX from githost/);
 });

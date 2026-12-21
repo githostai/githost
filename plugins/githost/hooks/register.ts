@@ -3084,7 +3084,7 @@ export function port($: Host): Port {
     },
     // wait: false enters a running turn at its next step; an idle session
     // starts a turn of its own.
-    submit: async (text) => (await $.prompt.submit({ text, wait: false })).drop,
+    submit: async (text) => (await submitOwn($, text)).drop,
     holds: async (text) =>
       (await $.session.messages()).some((m) => m.text.includes(text)),
     log: (text) => void $.ui.log(logged(text)),
@@ -3433,7 +3433,10 @@ const REDACT_CHARS = 100_000;
 const SHIP = "transcript/";
 /** How far its transcript has gone (Sent), by the same id: whoever sends it writes it. */
 const SENT = "transcript-sent/";
-/** By agent: whether the last answer heard on this machine about its transcripts was a yes. */
+/**
+ * By agent: a mark of the yes its transcripts have, as last heard by any session on this machine. Each
+ * yes heard after a no has its own; none while the last heard is a no.
+ */
 const YES = "transcript-yes/";
 /** A transcript here: Claude Code's conversation, and whose run it was (the same one can be two agents'). */
 export const shipId = (nativeId: string, who: string): string =>
@@ -3544,6 +3547,8 @@ export interface Start {
   at: number;
   /** The conversations /clear began it from, in this process. */
   from?: string[];
+  /** The mark of each agent's yes that stood then, by agent (YES). */
+  stood?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -4201,8 +4206,8 @@ export class Shipper {
    *
    * Begun `again` after its start (githost couldn't be reached then, or the agent came back to this
    * window), its file has more than `start` says, maybe said under a no. So a first yes isn't taken
-   * here, but at the next prompt (hear). Where it never had a run and the last answer heard here was a
-   * yes already, that one stood, and it goes from its start.
+   * here, but at the next prompt (hear). Where it never had a run and the yes that stood as
+   * it started is still the one, as far as this machine has heard, it goes from its start.
    */
   async begun(
     start: Start,
@@ -4212,7 +4217,8 @@ export class Shipper {
   ): Promise<string> {
     const { nativeId, path, size, at } = start;
     const id = shipId(nativeId, run.who);
-    const stood = (await this.dock.store.get(YES + run.who)) === true;
+    const mark = await this.dock.store.get(YES + run.who);
+    const stood = typeof mark === "string" && start.stood?.[run.who] === mark;
     this.hearEarlier(run.who, answer);
     await this.keepAnswer(run.who, answer.transcripts === "githost");
     this.native = nativeId;
@@ -4273,8 +4279,9 @@ export class Shipper {
   }
 
   private async keepAnswer(who: string, yes: boolean): Promise<void> {
-    if (((await this.dock.store.get(YES + who)) === true) !== yes)
-      await this.dock.store.set(YES + who, yes);
+    const had = typeof (await this.dock.store.get(YES + who)) === "string";
+    if (yes && !had) await this.dock.store.set(YES + who, crypto.randomUUID());
+    else if (!yes && had) await this.dock.store.delete(YES + who);
   }
 
   /** Whether `who`'s person now sends earlier conversations too: true, as news. */
@@ -5173,7 +5180,13 @@ export async function startHere($: Host): Promise<Start | undefined> {
     (f) => f.size,
     () => 0,
   );
-  return { nativeId, path, size, at };
+  const stood: Record<string, string> = {};
+  for (const key of await $.store.keys()) {
+    if (!key.startsWith(YES)) continue;
+    const mark: unknown = await $.store.get(key);
+    if (typeof mark === "string") stood[key.slice(YES.length)] = mark;
+  }
+  return { nativeId, path, size, at, stood };
 }
 
 /**
@@ -5310,6 +5323,40 @@ async function shipTurn($: Host): Promise<void> {
 
 /** The main conversation's turn is running: a prompt now enters it, and starts none. */
 let turning = false;
+/**
+ * The person typed over a running turn, and hasn't started one themself since: Claude Code may still
+ * hold that prompt, and write it after one that this plugin or a background task sends.
+ */
+let typedOver = false;
+
+/**
+ * As a prompt is sent, before any of it is written: the person's answer about its transcript is asked
+ * again (Shipper.hear). One that enters a running turn takes no first yes, nor does one the person
+ * didn't send while a prompt of theirs may be waiting, as that was typed before the yes was heard.
+ */
+async function hearAnswer(
+  $: Host,
+  prompt: { readonly byPerson: boolean; readonly enters: boolean },
+): Promise<void> {
+  const enters = turning || prompt.enters;
+  if (prompt.byPerson) typedOver = enters;
+  await shipping?.shipper
+    .hear(shipping.id, !enters && !typedOver, $.clock.sleep(HEAR_MS))
+    .catch(() => undefined);
+}
+
+/**
+ * A prompt of the plugin's own: what githost has for the agent. It asks here, as its own prompt.submit
+ * hook may not see one it sends itself; where it does, asking again changes nothing.
+ */
+async function submitOwn(
+  $: Host,
+  text: string,
+): Promise<{ drop?: string | undefined }> {
+  await hearAnswer($, { byPerson: false, enters: false });
+  return await $.prompt.submit({ text, wait: false });
+}
+
 let courier: Courier | undefined;
 /** A person's own session: their agents, read once, the first time the prompt is composed. */
 let personNamed: Promise<string | undefined> | undefined;
@@ -5590,8 +5637,7 @@ export function register(on: On): void {
       const p = new Purse(
         settler($),
         () => spentIn(ran, c),
-        (text) =>
-          void $.prompt.submit({ text, wait: false }).catch(() => undefined),
+        (text) => void submitOwn($, text).catch(() => undefined),
         () => Date.now(),
         keeper($, who),
         journal,
@@ -5647,7 +5693,7 @@ export function register(on: On): void {
       if (asks(await $.env.get("GITHOST_STATUS_REMINDER"), session)) {
         const n = new Nudge(
           () => callWithin($, ANSWER_MS, SINCE, {}),
-          (text) => $.prompt.submit({ text, wait: false }),
+          (text) => submitOwn($, text),
         );
         nudge = n;
         c.goalSaid = () => n.goalSet();
@@ -5658,9 +5704,7 @@ export function register(on: On): void {
       );
       const check = goalCheck;
       c.lookAgain = () =>
-        check.look(
-          async (text) => (await $.prompt.submit({ text, wait: false })).drop,
-        );
+        check.look(async (text) => (await submitOwn($, text)).drop);
       c.dropMachinery = (await $.env.get("GITHOST_MACHINERY")) !== "keep";
       $.clock.every(TICK_MS, () => {
         // Held until githost answers: ask here, as the long-poll may itself still be waiting.
@@ -5723,11 +5767,13 @@ export function register(on: On): void {
     if (courier?.moved === true && isObj(e) && typedHere(e))
       await comeBack($).catch(() => undefined);
     // Asked beside the rest, and waited for before any of the prompt is written. A prompt into a
-    // running turn has its `turnId`; a Claude Code that doesn't say so is told by `turning`.
-    const starts = !turning && !(isObj(e) && e.turnId !== undefined);
-    const heard = shipping?.shipper
-      .hear(shipping.id, starts, $.clock.sleep(HEAR_MS))
-      .catch(() => undefined);
+    // running turn has its `turnId`; a Claude Code that doesn't say so is told by `turning`. One that
+    // doesn't say who sent it is the person's where it enters a turn, and nobody's where it starts one.
+    const enters = turning || (isObj(e) && e.turnId !== undefined);
+    const heard = hearAnswer($, {
+      byPerson: isObj(e) && isObj(e.origin) ? byThePerson(e) : enters,
+      enters,
+    });
     const go = async (x: unknown): Promise<unknown> => {
       await heard;
       return await next(x);

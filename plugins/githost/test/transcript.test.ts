@@ -1121,6 +1121,15 @@ void describe("sending a session's transcript", () => {
 });
 
 void describe("a yes sends what's said from then on (githost/githost#479)", () => {
+  /** The yeses that stand on the machine now, as startHere reads them. */
+  const marks = (w: { kept: Map<string, unknown> }): Record<string, string> =>
+    Object.fromEntries(
+      [...w.kept].flatMap(([k, v]) =>
+        k.startsWith("transcript-yes/") && typeof v === "string"
+          ? [[k.slice("transcript-yes/".length), v]]
+          : [],
+      ),
+    );
   /** Never resolved: githost answers first. */
   const forever = new Promise<void>(() => undefined);
   const notes = (text: string): string[] =>
@@ -1569,7 +1578,13 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
         });
         const before = new Shipper(w.dock);
         await begin(w, before, "n2", RUN);
-        const start = { nativeId: "n1", path: PATH, size: 0, at: NOW };
+        const start = {
+          nativeId: "n1",
+          path: PATH,
+          size: 0,
+          at: NOW,
+          stood: marks(w),
+        };
         const ship = new Shipper(w.dock);
         open = "n1";
         if (had) {
@@ -1591,6 +1606,37 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
           (whole ? say("said since") : KEPT_BEFORE) + say("after"),
         );
       }
+  });
+
+  void test("a yes another window heard since a conversation started didn't stand then", async () => {
+    // Under a no as it started, or under a yes since taken back and given again.
+    for (const first of ["machine", "githost"] as const) {
+      const w = world({ answer: first, earlier: false });
+      const other = new Shipper(w.dock);
+      await begin(w, other, "n2", { ...RUN, session: "f".repeat(20) });
+      const start = {
+        nativeId: "n1",
+        path: PATH,
+        size: 0,
+        at: NOW,
+        stood: marks(w),
+      };
+      // githost can't be reached from this window; the other hears a no, then the yes.
+      w.write(say("under no"));
+      for (const answer of ["machine", "githost"] as const) {
+        w.state.answer = answer;
+        await begin(w, other, "n2", { ...RUN, session: "f".repeat(20) });
+      }
+      const ship = new Shipper(w.dock);
+      open = "n1";
+      await ship.begun(start, RUN, w.heard(), true);
+      await ship.ship(N1);
+      assert.equal(w.githost(), "");
+      await ship.hear(N1, true, forever);
+      w.write(say("after"));
+      await ship.ship(N1);
+      assert.equal(w.githost(), KEPT_BEFORE + say("after"));
+    }
   });
 
   void test("a message under a no stays, though they say yes again before its turn ends", async () => {
