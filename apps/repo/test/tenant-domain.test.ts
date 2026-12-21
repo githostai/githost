@@ -7418,7 +7418,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
       await runInDurableObject(
         env.TenantDomain.getByName(org()),
         (instance: TenantDomain, state: DurableObjectState) => {
-          const context = instance.context;
+          const context = instance.initContext(directoryReads(env.directory));
           if (context === undefined) throw new Error("no context");
           const sql = state.storage.sql;
           const waiting = (): number =>
