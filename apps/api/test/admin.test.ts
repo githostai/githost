@@ -1938,7 +1938,14 @@ describe("an account as a backup carries it", () => {
     expect(
       await stoppedIn({ reason: "creator_left", orgId: 104, stop: null }),
     ).toBeNull();
-    expect(await stoppedIn({ reason: "stopped", ...stop })).toEqual({
+    const { rank: _rank, ...said } = stop;
+    expect(
+      await stoppedIn({
+        reason: "stopped",
+        ...stop,
+        stops: [{ ...said, top: null }],
+      }),
+    ).toEqual({
       ...stop,
       at: "2026-12-19T09:00:00.000Z",
     });
