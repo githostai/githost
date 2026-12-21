@@ -97,15 +97,24 @@ function askShape(
     readonly author: string | null;
     readonly quote: string;
   } | null;
+  /**
+   * The newest words there that @mention the caller, read or not, and who wrote them: what was asked of
+   * them, still there after they've read it (githost#681). Null where nothing there mentions them.
+   */
+  readonly said: {
+    readonly author: string | null;
+    readonly quote: string;
+  } | null;
 } {
   const { reader, names } = said;
-  const mentions = a.mentions.flatMap((m) => {
+  const quoted = (m: ReadyAsk["mentions"][number]) => {
     const quote =
       reader === undefined ? undefined : passageFor(m.passages, reader);
     return quote === undefined
       ? []
       : [{ author: names?.accounts.get(m.by)?.login ?? null, quote }];
-  });
+  };
+  const mentions = a.mentions.flatMap(quoted);
   return {
     kind: a.kind,
     reason: a.reason,
@@ -116,6 +125,7 @@ function askShape(
     },
     ready_since: iso(a.at),
     mention: mentions[0] ?? null,
+    said: mentions[0] ?? a.heard.flatMap(quoted)[0] ?? null,
   };
 }
 
@@ -124,6 +134,7 @@ const hidden = (origin: string, a: ReadyAsk): ReadyAsk => ({
   ...a,
   subject: { type: a.subject.type, title: "", url: origin + INBOX_PAGE },
   mentions: [],
+  heard: [],
 });
 
 export type ReadyItem = ReturnType<typeof askShape>;
@@ -221,7 +232,7 @@ export async function readyThrough(
     ),
   ];
   const authors = answer.groups.flatMap((g) =>
-    g.asks.flatMap((a) => a.mentions.map((m) => m.by)),
+    g.asks.flatMap((a) => [...a.mentions, ...a.heard].map((m) => m.by)),
   );
   const [{ found, unread }, names] = await Promise.all([
     readableAmong(port, ids),
@@ -256,7 +267,7 @@ export async function readyThrough(
           asks: g.asks.map((a) =>
             askShape(
               origin,
-              invited ? { ...a, mentions: [] } : hidden(origin, a),
+              invited ? { ...a, mentions: [], heard: [] } : hidden(origin, a),
               null,
               said,
             ),

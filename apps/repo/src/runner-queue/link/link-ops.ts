@@ -147,6 +147,16 @@ function send(ws: WebSocket, frame: RunnerQueue.ChannelFrame): boolean {
   }
 }
 
+/** A frame down the runner's newest live socket; false when it has none, or the send failed. */
+function knock(
+  context: Ctx.Context,
+  frame: RunnerQueue.ChannelFrame,
+  now: number,
+): boolean {
+  const ws = liveSockets(context, now)[0];
+  return ws !== undefined && send(ws, frame);
+}
+
 /**
  * Accept `server` as the runner's socket: the one it's handed jobs on from now. An older one is
  * closed (one githostd per runner; the new one is what's running), and the new one is handed what the
@@ -317,6 +327,7 @@ export {
   closed,
   connected,
   give,
+  knock,
   nextWatch,
   offer,
   online,
