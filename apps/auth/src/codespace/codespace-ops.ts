@@ -1,0 +1,144 @@
+// Who may read, open and change a codespace, asked at its person's object (githost/program#474).
+//
+// - Whose is it? Its person's, and nobody else's (requirePerson): an organization's owner, a site
+//   administrator, an agent, a connector and a limited token are all refused, whatever they may do
+//   elsewhere, with the same answer whether it exists or not. That's the whole of
+//   who opens one: it's a computer of theirs, so it opens whatever becomes of their access to a repository.
+// - What may its person do in its repository now? (askRepo) Asked when one is made and each time it wants a
+//   credential for the repository, of the repository's own object, as that person.
+import { CLAIMS_MS, type Principal } from "@githost/lib/claims";
+import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
+import { HttpError } from "@githost/lib/http-error";
+import type * as Repo from "@githost/repo/repo";
+import * as RepoClient from "@githost/repo/repo-client";
+import type * as Account from "../account/account.ts";
+import * as AccountOps from "../account/account-ops.ts";
+import * as AccountSql from "../account/account-sql.ts";
+import * as CodespaceSql from "./codespace-sql.ts";
+import * as Codespace from "./codespace.ts";
+
+const notFound = (): HttpError =>
+  new HttpError({ status: 404, type: "not-found", message: "Not Found" });
+
+/** The caller, who is this object's person, on a credential that isn't limited; 404 for anyone else. */
+function requirePerson(access: Account.ContextAccess): Principal {
+  const { entity } = access.context;
+  const principal = AccountOps.principalOf(access);
+  if (
+    entity.type !== "User" ||
+    principal === undefined ||
+    principal.kind !== "user" ||
+    principal.id !== entity.accountId
+  )
+    throw notFound();
+  AccountOps.requireFullCredential(access);
+  return principal;
+}
+
+/** This object's person, live as it stands now: for a call of auth's or a machine's, which names nobody else. */
+function requireLivePerson(context: Account.Context): Account.Val {
+  const entity = AccountSql.select(context.sql);
+  if (
+    entity === undefined ||
+    entity.type !== "User" ||
+    entity.revokedAt !== null ||
+    entity.retiredAt !== null
+  )
+    throw notFound();
+  return entity;
+}
+
+/** One of this person's codespaces by its name; 404 for any other name. */
+function requireOwn(
+  access: Account.ContextAccess,
+  name: string,
+): Codespace.Val {
+  requirePerson(access);
+  const found = Codespace.isName(name)
+    ? CodespaceSql.select(access.context.sql, name)
+    : undefined;
+  if (found === undefined) throw notFound();
+  return found;
+}
+
+/** This person's own seal to repo, signed by their object, so what they may do is repo's to say. */
+async function personSeal(
+  context: Account.Context,
+  person: Account.Val,
+  rid: string,
+): Promise<string> {
+  const key = await importSigningKey(context.env.PRINCIPAL_KEYS, {
+    iss: "auth",
+    ring: "principal",
+  });
+  const now = Date.now();
+  return await signClaims(
+    key,
+    {
+      sub: {
+        kind: "user",
+        id: person.accountId,
+        login: person.login,
+        owner: null,
+        chain: [],
+        grantVersion: null,
+        token: null,
+        credential: { kind: "signed-in" },
+        session: null,
+      },
+      aud: ["repo"],
+      exp: now + CLAIMS_MS,
+      rid,
+    },
+    now,
+  );
+}
+
+/**
+ * A repository as this person may read it now, asked of its own object as them (1 call); undefined when
+ * they can't. Throws when it can't be asked, so an answer that isn't known never passes for a yes.
+ */
+async function askRepo(
+  access: Pick<Account.ContextAccess, "context" | "rid">,
+  repoId: number,
+): Promise<Repo.Val | undefined> {
+  const { context, rid } = access;
+  const person = requireLivePerson(context);
+  try {
+    const { repo } = await RepoClient.get(
+      {
+        RepoDomain: context.env.RepoDomain,
+        token: await personSeal(context, person, rid),
+      },
+      repoId,
+    );
+    return repo;
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return undefined;
+    throw error;
+  }
+}
+
+/** GET /codespaces: a page of this person's. */
+function list(
+  access: Account.ContextAccess,
+  of: Codespace.Query,
+): Codespace.Page {
+  requirePerson(access);
+  const { sql } = access.context;
+  const rows = CodespaceSql.list(sql, { ...of, limit: of.limit + 1 });
+  const codespaces = rows.slice(0, of.limit);
+  const last = codespaces.at(-1);
+  return {
+    codespaces,
+    next:
+      rows.length > of.limit && last !== undefined
+        ? Codespace.cursorOf(last)
+        : null,
+    all: CodespaceSql.count(sql, "all"),
+    waiting: CodespaceSql.count(sql, "waiting"),
+    up: CodespaceSql.count(sql, "up"),
+  };
+}
+
+export { askRepo, list, requireOwn, requirePerson };

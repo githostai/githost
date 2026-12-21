@@ -248,23 +248,16 @@ describe("pack jobs", () => {
     expect(merge.length).toBeGreaterThanOrEqual(2);
     expect(merge.every((k) => keys.includes(k))).toBe(true);
     expect(key.startsWith("r9101/")).toBe(true);
-    // Two of them hold refused refs' commits, which the merge copies along.
-    const [a, b] = merge;
-    if (a === undefined || b === undefined) throw new Error("two packs");
+    // Each holds one of two refused refs' commits, which the merge copies along.
     const tips = ["a".repeat(40), "b".repeat(40)];
     await inRepo(9101, (c) => {
-      writePacksByHand(
-        c.sql,
-        "UPDATE packs SET stray = ? WHERE key = ?",
-        tips[0],
-        a,
-      );
-      writePacksByHand(
-        c.sql,
-        "UPDATE packs SET stray = ? WHERE key = ?",
-        tips[1],
-        b,
-      );
+      for (const [i, k] of merge.entries())
+        writePacksByHand(
+          c.sql,
+          "UPDATE packs SET stray = ? WHERE key = ?",
+          tips[i % 2],
+          k,
+        );
     });
     expect(req.scope.keys).toEqual(keys);
     expect(req.objects).toBe(90);
