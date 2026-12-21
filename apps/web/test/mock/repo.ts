@@ -5378,25 +5378,22 @@ const TENANTS: Record<
       });
       // When ada renewed s1 into s2, as auth's fixture has it.
       const RENEWED = Date.UTC(2026, 11, 9, 9, 0, 0);
-      const moment = (
+      const run = (
         id: string,
         mins: number,
         session: string,
-        moment: string,
-        why: string | null,
-        until: number | null,
-        detail: string | null,
+        state: string,
+        cause: string | null,
+        first: boolean,
       ) => ({
         id,
         at: at + mins * 60_000,
         agentId: BUILDER,
         kind: "session",
         session,
-        moment,
-        why,
-        until,
-        detail,
-        by: null,
+        state,
+        cause,
+        first,
       });
       // Its newest status: where it stands now, the "On" card's, and in the page too.
       const newest = status(
@@ -5419,36 +5416,12 @@ const TENANTS: Record<
           message("m2", 30, false, "The index loads in 4 s now.", false),
           message("m1", 20, true, "Is the index still slow to load?", true),
           newest,
-          moment("se3", 12, "s2", "resumed", null, null, null),
-          moment(
-            "se2",
-            11,
-            "s2",
-            "waiting",
-            "limit",
-            at + 11 * 60_000 + 3_600_000,
-            null,
-          ),
+          run("se3", 12, "s2", "running", null, false),
+          run("se2", 11, "s2", "asleep", "limit", false),
           status("st1", 10, "Making the index load faster", null),
           // s1 renewed into s2, the session running now, on auth's clock (mock/auth-worker.ts).
-          moment(
-            "se1",
-            (RENEWED - at) / 60_000,
-            "s1",
-            "ended",
-            "renewed",
-            null,
-            null,
-          ),
-          moment(
-            "se0",
-            (RENEWED - at) / 60_000,
-            "s2",
-            "started",
-            null,
-            null,
-            null,
-          ),
+          run("se1", (RENEWED - at) / 60_000, "s1", "none", "renewed", false),
+          run("se0", (RENEWED - at) / 60_000, "s2", "running", null, true),
         ],
         next: null,
         retainedSince: 0,
