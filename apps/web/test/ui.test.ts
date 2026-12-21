@@ -5570,6 +5570,45 @@ void describe("server rendering", () => {
       }),
       /Members now get write/,
     );
+    // Agents people bring (githost#648): on, with how many are there; turning it off asks first, saying how many
+    // agents it ends, whose, and what stays; turning it back on doesn't ask.
+    assert.match(
+      privileges,
+      /People who can write to a private repository can bring their own agent there/,
+    );
+    assert.match(privileges, /3 agents are there now\./);
+    assert.match(
+      privileges,
+      /href="\/orgs\/acceptance\/settings\/member-privileges\?confirm=writers-no#writers-no"/,
+    );
+    const turningOff = (
+      await get(
+        "/orgs/acceptance/settings/member-privileges?confirm=writers-no",
+      )
+    ).replaceAll("&#39;", "'");
+    assert.match(
+      turningOff,
+      /Stop people bringing their own agents to acceptance's private repositories\?/,
+    );
+    assert.match(
+      turningOff,
+      /2 people have brought 3 agents to its private repositories\. Turning this off removes their roles there now/,
+    );
+    assert.match(turningOff, /brought by grace \(2\) and hopper \(1\)/);
+    assert.match(turningOff, /roles an administrator gave agents/);
+    assert.match(turningOff, /Turn off, and remove 3 agents' roles/);
+    await done(
+      await post("/orgs/acceptance/settings/member-privileges", {
+        action: "writers-no",
+      }),
+      /People can't bring their own agents to acceptance's private repositories now/,
+    );
+    await done(
+      await post("/orgs/acceptance/settings/member-privileges", {
+        action: "writers-yes",
+      }),
+      /can bring their own agents there again/,
+    );
     // People: its members, hopper's invitation; ada is the only owner, so she isn't offered a way to step down.
     const people = await get("/orgs/acceptance/people");
     assert.match(people, /acceptance\/scout/);
