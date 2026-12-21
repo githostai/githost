@@ -455,6 +455,25 @@ async function seedDirectory(): Promise<void> {
         )
         .bind(def.accountId, def.login, def.login.toLowerCase(), def.type)
         .all();
+  // The ones the tests' grants name: a person gives an agent only what's there (githost#648).
+  await ownsRepos("person", [7, 8, 501, 502, 503]);
+}
+
+/** Live repositories of one owner in the directory, under these ids, whoever had them before. */
+async function ownsRepos(
+  owner: FixtureAccount,
+  ids: readonly number[],
+): Promise<void> {
+  await env.directory.batch(
+    ids.map((id) =>
+      env.directory
+        .prepare(
+          "INSERT INTO repos (id, owner_id, name, name_lc, created_at, state, at) VALUES (?1, ?2, ?3, ?3, 1, 'ready', 1) " +
+            "ON CONFLICT (id) DO UPDATE SET owner_id = ?2 RETURNING id",
+        )
+        .bind(id, ACCOUNTS[owner], "r" + String(id)),
+    ),
+  );
 }
 
 async function resetWorld(): Promise<void> {
@@ -839,6 +858,7 @@ export {
   keeps,
   makeWorld,
   matched,
+  ownsRepos,
   principalSeal,
   rawToken,
   resetWorld,
