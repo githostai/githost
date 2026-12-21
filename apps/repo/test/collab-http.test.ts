@@ -501,6 +501,47 @@ describe("issues over HTTP", () => {
       (await call(stub, OWNER, "POST", "/issues/versions/delete", revision))
         .status,
     ).toBe(404);
+    // What was deleted and can be restored, newest first, for triage (githost#735).
+    for (const name of ["stale", "staler"]) {
+      expect(
+        (await call(stub, OWNER, "PUT", "/labels/" + name, { color: "ededed" }))
+          .status,
+      ).toBe(200);
+      expect(
+        (await call(stub, OWNER, "DELETE", "/labels/" + name)).status,
+      ).toBe(204);
+      // Two deletes in one millisecond would have no order.
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    const made = await call(stub, OWNER, "POST", "/milestones", {
+      title: "Gone",
+    });
+    const gone = (made.body as { number: number }).number;
+    expect(
+      (await call(stub, OWNER, "DELETE", "/milestones/" + String(gone))).status,
+    ).toBe(204);
+    const labelsGone = await call(stub, OWNER, "GET", "/issues/deleted/labels");
+    expect(labelsGone.status).toBe(200);
+    expect(labelsGone.body).toMatchObject({
+      items: [
+        { name: "staler", deletedAt: expect.any(Number) },
+        { name: "stale", deletedAt: expect.any(Number) },
+      ],
+      more: false,
+    });
+    expect(
+      (await call(stub, OWNER, "GET", "/issues/deleted/labels?limit=1")).body,
+    ).toMatchObject({ items: [{ name: "staler" }], more: true });
+    expect(
+      (await call(stub, OWNER, "GET", "/issues/deleted/milestones")).body,
+    ).toMatchObject({
+      items: [{ number: gone, title: "Gone", deletedAt: expect.any(Number) }],
+      more: false,
+    });
+    for (const what of ["labels", "milestones"])
+      expect(
+        (await call(stub, OTHER, "GET", "/issues/deleted/" + what)).status,
+      ).toBe(403);
     expect((await call(stub, OWNER, "GET", "/issues/abc")).status).toBe(404);
     expect(
       (await call(stub, OWNER, "POST", "/issues", { title: 3 })).status,
@@ -4094,6 +4135,51 @@ describe("labels and milestones in rows, beside few issues and many", () => {
     await at("DELETE /labels/:name", "DELETE", "/labels/defect");
     return out;
   }
+
+  it("reads a page of the deleted ones for its size, however many were deleted (githost#735)", async () => {
+    const { stub } = await repo("public", fakes());
+    const figures: string[] = [];
+    const seen = new Map<string, number>();
+    let made = 0;
+    for (const many of [25, 60]) {
+      for (; made < many; made++) {
+        const label = "/labels/l" + String(made);
+        await call(stub, OWNER, "PUT", label, { color: "ededed" });
+        await call(stub, OWNER, "DELETE", label);
+        const m = await call(stub, OWNER, "POST", "/milestones", {
+          title: "M" + String(made),
+        });
+        const { number } = m.body as { number: number };
+        await call(stub, OWNER, "DELETE", "/milestones/" + String(number));
+      }
+      await drained(stub);
+      for (const what of ["labels", "milestones"])
+        for (const limit of [1, 20]) {
+          const path = "/issues/deleted/" + what;
+          const used = await rowsOf(stub, async () => {
+            const r = await call(
+              stub,
+              OWNER,
+              "GET",
+              path + "?limit=" + String(limit),
+            );
+            expect(r.body).toMatchObject({ more: true });
+          });
+          const rows = OBJECT_ROUTES.RepoDomain?.find(
+            (r) => r.method === "GET" && r.path === path,
+          )?.rows;
+          if (rows === undefined) throw new Error(path + " declares no rows");
+          const key = what + " " + String(limit);
+          figures.push(key + " of " + String(many) + ": " + String(used.read));
+          expect(used.read, key).toBeLessThanOrEqual(
+            rows.read + (limit + 1) * (rows.each?.read ?? 0),
+          );
+          expect(used.read, key).toBe(seen.get(key) ?? used.read);
+          seen.set(key, used.read);
+        }
+    }
+    console.info(figures.join("\n"));
+  });
 
   it("holds each to its rows, the same at 3 issues and at 60", async () => {
     const small = await measured(3);

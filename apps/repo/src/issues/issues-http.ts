@@ -1050,6 +1050,20 @@ async function routeIssues(
       );
       return noContent();
     }
+    // What a restore can bring back, for who may restore it (triage), newest deleted first. One row
+    // past the page says whether there are more.
+    case "GET /issues/deleted/labels": {
+      await allows(access, "issues:triage");
+      const limit = Parse.queryLimit(url, 20);
+      countItems(limit + 1);
+      return json(IssuesSql.selectDeletedLabels(sql, repoId, limit));
+    }
+    case "GET /issues/deleted/milestones": {
+      await allows(access, "issues:triage");
+      const limit = Parse.queryLimit(url, 20);
+      countItems(limit + 1);
+      return json(IssuesSql.selectDeletedMilestones(sql, repoId, limit));
+    }
     case "GET /labels": {
       await allows(access, "issues:read");
       const q = url.searchParams.get("q");

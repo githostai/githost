@@ -1951,6 +1951,52 @@ function selectLabels(
   };
 }
 
+/** Deleted labels still kept, newest deleted first, through labels_deleted: `limit` and whether more. */
+function selectDeletedLabels(
+  sql: SqlStorage,
+  repoId: number,
+  limit: number,
+): Issues.Deleted<Issues.LabelVal> {
+  const rows = sql
+    .exec<LabelRow>(
+      "SELECT " +
+        LABEL_COLUMNS +
+        " FROM labels l WHERE l.deleted_at IS NOT NULL ORDER BY l.deleted_at DESC LIMIT ?",
+      limit + 1,
+    )
+    .toArray();
+  return {
+    items: rows.slice(0, limit).map((row) => ({
+      ...fromLabelRow(repoId, row),
+      deletedAt: row.deletedAt ?? 0,
+    })),
+    more: rows.length > limit,
+  };
+}
+
+/** Deleted milestones still kept, newest deleted first, through milestones_deleted. */
+function selectDeletedMilestones(
+  sql: SqlStorage,
+  repoId: number,
+  limit: number,
+): Issues.Deleted<Issues.MilestoneVal> {
+  const rows = sql
+    .exec<MilestoneRow>(
+      "SELECT " +
+        MILESTONE_COLUMNS +
+        " FROM milestones m WHERE m.deleted_at IS NOT NULL ORDER BY m.deleted_at DESC LIMIT ?",
+      limit + 1,
+    )
+    .toArray();
+  return {
+    items: rows.slice(0, limit).map((row) => ({
+      ...fromMilestoneRow(repoId, row),
+      deletedAt: row.deletedAt ?? 0,
+    })),
+    more: rows.length > limit,
+  };
+}
+
 /** The order a page of labels is read in. */
 interface LabelOrder {
   readonly sort: "name" | "created";
@@ -4221,6 +4267,8 @@ export {
   selectLabelByName,
   selectLabelRow,
   selectLabels,
+  selectDeletedLabels,
+  selectDeletedMilestones,
   insertLabel,
   updateLabel,
   markLabelDeleted,
