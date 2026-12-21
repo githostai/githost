@@ -74,10 +74,12 @@ function account(over: Record<string, CfResult> = {}) {
   };
 }
 
+const atOnce = () => Promise.resolve();
+
 void describe("imagesInUse", () => {
   void it("reads every Worker, running container and saved disk, every page", async () => {
     assert.deepEqual(
-      [...(await imagesInUse(account()))].sort(),
+      [...(await imagesInUse(account(), atOnce))].sort(),
       ["1", "2", "3", "4", "5", "6", "7"].map(sha),
     );
   });
@@ -109,8 +111,43 @@ void describe("imagesInUse", () => {
     },
   }))
     void it(`stops when it can't read ${what}`, async () => {
-      await assert.rejects(imagesInUse(account(over)));
+      await assert.rejects(imagesInUse(account(over), atOnce));
     });
+
+  void it("counts a disk saved as its container stopped, listed only a while later", async () => {
+    const none = ok([], {});
+    const over: Record<string, CfResult> = {
+      "containers applications instances list --application-id app --state active --per-page 100":
+        none,
+      "containers snapshots list --per-page 100": none,
+    };
+    const run = account(over);
+    let listed = false;
+    const used = await imagesInUse(
+      (args) =>
+        listed && args[1] === "snapshots"
+          ? Promise.resolve(ok([{ image_digest: sha("8") }], {}))
+          : run(args),
+      () => {
+        listed = true;
+        return Promise.resolve();
+      },
+    );
+    assert.equal(used.has(sha("8")), true);
+  });
+
+  void it("stops when no Worker names an image", async () => {
+    await assert.rejects(
+      imagesInUse(
+        account({
+          "workers versions list --worker a --per-page 10": ok([version("a2")]),
+          "workers versions get old --worker b": ok(version("old")),
+        }),
+        atOnce,
+      ),
+      /no Worker in the account names an image/,
+    );
+  });
 });
 
 void describe("prunable", () => {

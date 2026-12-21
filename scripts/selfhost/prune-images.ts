@@ -14,6 +14,7 @@
 //
 // A deletion can't be undone, so if any of those can't be read whole, nothing is deleted. Any other tag or
 // repository in the registry is left alone. Don't run it with --delete while a deploy is running.
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import { jsonOf, realCf, said, type CfResult } from "./cf.ts";
@@ -24,6 +25,12 @@ import type { LiveContainer } from "./keep-live.ts";
 export const KEEP_VERSIONS = 10;
 /** How long an image is kept after it's made, whether or not anything uses it. */
 export const KEEP_DAYS = 2;
+
+/**
+ * How long to wait between reading the running containers and the saved disks. A new disk takes up to a
+ * minute to be listed, so one whose container stopped just before the first read is there by the second.
+ */
+const SAVED_MS = 2 * 60 * 1000;
 
 const REGISTRY = "registry.cloudflare.com";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -135,11 +142,22 @@ async function pinnedBy(run: Run, worker: string): Promise<string[]> {
   );
 }
 
-/** The digest of every image in use anywhere in the account. Throws if any of it can't be read. */
-export async function imagesInUse(run: Run): Promise<Set<string>> {
+/**
+ * The digest of every image in use anywhere in the account. Throws if any of it can't be read. `saved`
+ * waits until a disk saved before now is listed (SAVED_MS).
+ */
+export async function imagesInUse(
+  run: Run,
+  saved: () => Promise<unknown>,
+): Promise<Set<string>> {
   const used = new Set<string>();
   for (const w of await workers(run))
     for (const ref of await pinnedBy(run, w)) used.add(digestOf(ref));
+  // A Worker without containers names none, but githost's name some. None at all means cf left them out.
+  if (used.size === 0)
+    throw new Error(
+      "no Worker in the account names an image, so what's in use can't be told",
+    );
   const [apps] = await ask<{ id: string }[]>(run, [
     ...["containers", "applications", "list"],
   ]);
@@ -149,6 +167,7 @@ export async function imagesInUse(run: Run): Promise<Set<string>> {
       ...["--application-id", id, "--state", "active"],
     ]))
       used.add(digestOf(image));
+  await saved();
   for (const s of await byToken<{ image_digest: string }>(run, [
     ...["containers", "snapshots", "list"],
   ])) {
@@ -218,7 +237,7 @@ async function main(): Promise<void> {
     auth: { basic: `${creds.username ?? "v1"}:${creds.password}` },
   });
   // What's in use is read after the tags, so an image that came into use meanwhile counts.
-  const used = await imagesInUse(run);
+  const used = await imagesInUse(run, () => sleep(SAVED_MS));
   const old = await prunable(reg, account, tags, used, Date.now());
 
   const ours = tags.filter((t) => isOurs(t.repo, t.tag));
