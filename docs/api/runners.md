@@ -142,7 +142,8 @@ A computer added this way ends when the token that added it does, as
 [What ends a computer](../using/agents.md#set-up-a-computer-to-run-agents) says.
 
 Adding a computer and removing it, whoever or whatever does it, are each in its owner's audit log, with
-the person who added it and the token's id, never its value.
+the person who added it and the token's id, never its value. Each computer that was already there when this
+began is in the log once, by nobody, as `already-there`, with the same.
 
 What the computer calls, with no credential yet:
 
