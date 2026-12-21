@@ -4163,7 +4163,13 @@ function machineActOf(
   if (op === "file" && request.method === "PUT") return "put";
   if (op === "tar" || (op === "file" && url.searchParams.get("take") === "1"))
     return "take";
-  if (op === "ls" && (url.searchParams.get("path") ?? "") === "") return "open";
+  // Listed again by the page itself, on news that something in it changed, it's no arrival.
+  if (
+    op === "ls" &&
+    (url.searchParams.get("path") ?? "") === "" &&
+    url.searchParams.get("auto") !== "1"
+  )
+    return "open";
   return null;
 }
 
@@ -4276,7 +4282,7 @@ async function carryMachine(
   const act = machineActOf(op, request);
   if (act !== null && (res.ok || res.status === 101)) record(act, now);
   if (
-    (op !== "shell" && op !== "tunnel") ||
+    (op !== "shell" && op !== "tunnel" && op !== "watch") ||
     res.status !== 101 ||
     res.webSocket === null
   )
@@ -4298,7 +4304,8 @@ async function carryMachine(
     res.webSocket,
     stillMay,
     () => {
-      record("closed", Date.now());
+      // Hearing of changes to what's open is no visit, so its end isn't one's either.
+      if (op !== "watch") record("closed", Date.now());
     },
     protocol,
   );

@@ -140,6 +140,8 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 - **`gh codespace ssh` goes through a relay to githostd,** which serves SSH itself. No port is open and no key is stored. The relay's token lasts minutes and is asked for again during the connection, so losing access closes it.
 - **`vendor/russh` is the released library with one change:** it agrees when gh asks it to refresh its ports.
 - **A file is checked at each hop** between the page and the machine, by its `Content-Digest`.
+- **A save never replaces what somebody else wrote since the file was opened.** The page sends the digest of what it opened, and githostd compares the file's contents with it, never its time: times repeat, and a checkout changes them without changing a word. Other programs write there without asking githostd, so it exchanges the new file with the old in one step and reads the old one again. If that isn't what was opened, it goes back and the save is refused with what's there now (`replace` in `machine_door.rs`). What's left is a program that keeps the old file open and writes to it after that second read.
+- **An open file hears when it changes,** since an agent can also write an older copy over what a person just saved. githostd looks at the files a page has open a few times a second, and tells it on one connection (`watch.rs`). That connection, and what a page reads because of it, don't count as somebody using the machine.
 - **A visit is on the agent's stream with its times,** because a shell there acts with the agent's token, and a reader has to tell the two apart.
 
 ### Its terminals

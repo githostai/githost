@@ -27,8 +27,8 @@
 //!   folders above it. With `If-None-Match: *`, 412 if something is there. With `Content-Digest`,
 //!   bytes that don't match its sha-256 are never kept: 422 `damaged`, to be sent again.
 //!   With `If-Match: "<base64 sha-256>"`, saved only while the file still holds exactly those bytes: else
-//!   412, nothing written, with the `ETag` of what's there now (none when it's gone). `replace` says what
-//!   that covers. A write that's kept answers 201 with its own `ETag`.
+//!   412, nothing written, with the file as it is now and its `ETag` (past `MAX_READ`, the `ETag` and why),
+//!   or 410 when it's gone. `replace` says what that covers. A write that's kept answers its own `ETag`.
 //! - `GET /tar?path=`: the folder as a .tar.gz, streamed, with no digest: gzip's CRC-32 is its only
 //!   check.
 //! - `GET /lately?within=`: files changed in the last `within` seconds, newest first, as
@@ -37,6 +37,9 @@
 //! - `GET /changes`: what the agent changed in each clone there, and its commits, since it left the default
 //!   branch (`changes.rs`). `GET /diff?path=<clone>&file=<path in it>`: one file's, as
 //!   `{diff, truncated}`, a unified diff.
+//!
+//! - `GET /watch`: a WebSocket that tells a page when a file or folder it has open changes (watch.rs).
+//!   Holding it is no use of the machine, and nor is a GET with `auto=1`, which a page sends by itself on news.
 //!
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
@@ -404,10 +407,12 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     }
     // What a page left open or githost asks by itself is nobody in it: what changed lately (to hear of the
     // month's limit), the agent's changes, a new port, a terminal joined again, whether anyone is here.
+    // A read says it's the page's own with `auto=1`: a file it has open changed, and it looks again.
     if !matches!(
         h.path.as_str(),
-        "/lately" | "/changes" | "/ports" | "/shell" | "/used"
-    ) {
+        "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/watch"
+    ) && !(h.method == "GET" && h.param("auto") == Some("1"))
+    {
         door.touch();
     }
     if h.path == "/health" {
@@ -455,7 +460,14 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         ("PUT", "/file") => {
             let r = write_file(&folder, rel, &h, &mut r);
             w.write_all(&match r {
-                Ok(Saved::Kept(digest)) => tagged(plain(201, "written"), Some(&digest)),
+                Ok(Saved::Kept(digest)) => {
+                    let status = if h.header("if-match").is_some() {
+                        200
+                    } else {
+                        201
+                    };
+                    tagged(plain(status, "written"), Some(&digest))
+                }
                 Ok(Saved::Changed { now, beside }) => {
                     let mut why = match now {
                         Some(_) => "not saved: the file has changed since you opened it",
@@ -465,7 +477,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                     if let Some(name) = beside {
                         why += &format!("; another version, written meanwhile, is kept as {name}");
                     }
-                    tagged(plain(412, &why), now.as_deref())
+                    changed(&folder, rel, now.as_deref(), &why)
                 }
                 Err((status, why)) => plain(status, &why),
             })
@@ -482,6 +494,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 .unwrap_or(3600);
             w.write_all(&json_answer(&lately(&folder, within)))
         }
+        ("GET", "/watch") => watch(door, &h, r, w),
         ("GET", "/changes") => w.write_all(&json_answer(&crate::changes::changes(&folder))),
         ("GET", "/diff") => {
             let file = h.param("file").unwrap_or("");
@@ -593,7 +606,7 @@ fn joined(folder: &Path, rel: &str) -> Result<PathBuf, Refused> {
 }
 
 /// `rel` in `folder`, existing, with every link resolved and still inside the folder.
-fn inside(folder: &Path, rel: &str) -> Result<PathBuf, Refused> {
+pub(crate) fn inside(folder: &Path, rel: &str) -> Result<PathBuf, Refused> {
     let root = folder
         .canonicalize()
         .map_err(|e| (503, format!("the agent's folder: {e}")))?;
@@ -750,6 +763,28 @@ enum Saved {
         /// The name, beside the file, of a third version that would otherwise have been lost.
         beside: Option<String>,
     },
+}
+
+/// The answer to a save that wasn't kept: the file as it is now, so the page needn't ask again. One longer than a
+/// read answers comes as `why` and its `ETag` alone. 410 when it's gone.
+fn changed(folder: &Path, rel: &str, now: Option<&str>, why: &str) -> Vec<u8> {
+    if now.is_none() {
+        return plain(410, why);
+    }
+    match read_file(folder, rel, None, None) {
+        Ok((bytes, size, mtime)) if bytes.len() as u64 == size => {
+            let digest = content_digest(&bytes);
+            let mut out = format!(
+                "HTTP/1.1 412 {}\r\nContent-Type: application/octet-stream\r\nContent-Length: {size}\r\nContent-Digest: {digest}\r\nx-size: {size}\r\nx-mtime: {mtime}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+                reason(412)
+            )
+            .into_bytes();
+            out.extend_from_slice(&bytes);
+            // Of these bytes: another write may have come since the refusal.
+            tagged(out, sha256_of_digest(&digest).as_deref())
+        }
+        _ => tagged(plain(412, why), now),
+    }
 }
 
 /// `answer` with `digest` as its `ETag`.
@@ -929,7 +964,8 @@ fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Resul
     }
     let parent = target.parent().unwrap_or(folder);
     let tmp = parent.join(format!(
-        ".githost-door-{}-{}",
+        "{}{}-{}",
+        crate::watch::PASSING,
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -1008,6 +1044,83 @@ fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Resul
     }
     std::fs::rename(&tmp, &target).map_err(failed)?;
     Ok(Saved::Kept(ours))
+}
+
+/// Tell a page of what it has open, for as long as it stays (watch.rs).
+fn watch(
+    door: &Arc<Door>,
+    h: &Head,
+    mut r: BufReader<TcpStream>,
+    mut w: TcpStream,
+) -> std::io::Result<()> {
+    let upgrade = h
+        .header("upgrade")
+        .is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
+    let Some(key) = h.header("sec-websocket-key").filter(|_| upgrade) else {
+        return w.write_all(&plain(426, "news of what's open comes on a WebSocket"));
+    };
+    w.write_all(
+        format!(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+            accept_key(key)
+        )
+        .as_bytes(),
+    )?;
+    r.get_ref().set_read_timeout(None)?;
+    w.set_write_timeout(Some(Duration::from_secs(60)))?;
+    let out = Arc::new(Mutex::new(w));
+    let say = |out: &Mutex<TcpStream>, f: &[u8]| {
+        out.lock().unwrap_or_else(|e| e.into_inner()).write_all(f)
+    };
+    // What the page names goes to the thread that looks, which ends when this one stops sending.
+    let (named, lists) = std::sync::mpsc::channel::<Vec<u8>>();
+    let looking = {
+        let (out, door) = (out.clone(), door.clone());
+        std::thread::spawn(move || {
+            use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
+            let mut open = crate::watch::Open::default();
+            loop {
+                match lists.recv_timeout(crate::watch::EVERY) {
+                    Ok(list) => {
+                        open.named(&list);
+                    }
+                    Err(Timeout) => {}
+                    Err(Disconnected) => break,
+                }
+                // Its folder can move while a page is open, and be missing for a moment.
+                let Ok(folder) = door.machine.folder() else {
+                    continue;
+                };
+                for news in open.look(&folder) {
+                    if say(&out, &frame(1, news.to_string().as_bytes())).is_err() {
+                        let o = out.lock().unwrap_or_else(|e| e.into_inner());
+                        let _ = o.shutdown(std::net::Shutdown::Both);
+                        return;
+                    }
+                }
+            }
+        })
+    };
+    while let Ok(f) = read_frame(&mut r) {
+        match f.opcode {
+            1 => {
+                if named.send(f.payload).is_err() {
+                    break;
+                }
+            }
+            8 => {
+                let _ = say(&out, &frame(8, &f.payload[..f.payload.len().min(2)]));
+                break;
+            }
+            9 => {
+                let _ = say(&out, &frame(10, &f.payload));
+            }
+            _ => {}
+        }
+    }
+    drop(named);
+    let _ = looking.join();
+    Ok(())
 }
 
 /// `b`'s RFC 9530 `Content-Digest`: `sha-256=:<base64>:`. Sent with a read; a write's sender may
@@ -1872,23 +1985,28 @@ mod tests {
         );
 
         let (s, h, _) = put("a.txt", &opened, b"two");
-        assert_eq!((s, header(&h, "etag")), (201, tag(b"two").as_str()));
+        assert_eq!((s, header(&h, "etag")), (200, tag(b"two").as_str()));
         assert_eq!(std::fs::read(&f).unwrap(), b"two");
 
         // Somebody else's words stay, and the answer says what's there by its tag.
         std::fs::write(&f, "theirs").unwrap();
         let (s, h, body) = put("a.txt", &tag(b"two"), b"three");
         assert_eq!((s, header(&h, "etag")), (412, tag(b"theirs").as_str()));
+        assert_eq!(body, b"theirs", "with what's there now");
+        assert_eq!(std::fs::read(&f).unwrap(), b"theirs");
+        let long = vec![b'x'; MAX_READ as usize + 1];
+        std::fs::write(&f, &long).unwrap();
+        let (s, h, body) = put("a.txt", &tag(b"two"), b"three");
+        assert_eq!((s, header(&h, "etag")), (412, tag(&long).as_str()));
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
         assert!(
             v["message"].as_str().unwrap().contains("has changed"),
             "{v}"
         );
-        assert_eq!(std::fs::read(&f).unwrap(), b"theirs");
 
         std::fs::remove_file(&f).unwrap();
         let (s, h, _) = put("a.txt", &tag(b"theirs"), b"three");
-        assert_eq!(s, 412);
+        assert_eq!(s, 410);
         assert!(!h.iter().any(|(k, _)| k.eq_ignore_ascii_case("etag")));
         assert!(!f.exists(), "a file somebody deleted isn't made again");
 
@@ -1944,7 +2062,13 @@ mod tests {
         };
         for write in [&in_place as &dyn Fn(), &renamed] {
             start();
-            let got = replace(&t, &f, &sha(b"ours"), &sha(b"one"), write).unwrap();
+            let written = std::cell::Cell::new(false);
+            let once = || {
+                if !written.replace(true) {
+                    write();
+                }
+            };
+            let got = replace(&t, &f, &sha(b"ours"), &sha(b"one"), once).unwrap();
             assert_eq!(
                 got,
                 Saved::Changed {
