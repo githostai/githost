@@ -462,7 +462,7 @@ try {
         s.answers.filter((a) => a.tools.length > 0).map((a) => a.model),
       ),
     ],
-    ["claude-opus-5-5 medium"],
+    ["claude-opus-5-6 medium"],
   );
   step("the same model and effort throughout");
 

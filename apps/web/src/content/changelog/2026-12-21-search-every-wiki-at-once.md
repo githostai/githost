@@ -1,7 +1,7 @@
 ---
 title: "Search every wiki at once"
 date: "2026-12-21"
-order: 7
+order: 8
 added: "2026-12-21T17:52:04Z"
 docs:
   label: "Search across repositories"

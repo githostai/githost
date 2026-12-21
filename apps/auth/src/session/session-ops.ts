@@ -25,6 +25,7 @@ import { agentImagesSaid, isAgentImage } from "@githost/lib/agent-image";
 import {
   CLAUDE_CODE_SMALL_MODEL,
   DEFAULT_RUNS_ON,
+  FALLBACK_MODEL,
   EFFORT_SAID,
   MODEL_SAID,
   isEffortName,
@@ -470,27 +471,35 @@ function jobAgentOf(
       LedgerSql.booksOf(context).limited || chain.some((id) => isAgentId(id)),
     ...(remoteControl ? { remote_control: true as const } : {}),
     ...runsOnOf(runs),
-    ...smallModelOf(context, runs),
+    ...otherModelsOf(context, runs),
   };
 }
 
 /**
- * Where its harness's own small calls go: its own model, when the limit its session is held to
- * leaves out the one Claude Code uses for them, so githost's door doesn't refuse them (1 row).
+ * The other models its harness may turn to, by the limit its session is held to, so githost's door
+ * doesn't refuse them (1 row). Its small calls go to its own model when the limit leaves out the one
+ * Claude Code uses for them. On githost's default, which some organizations can't use, it's given the one to
+ * go on with there, unless somebody chose the model or its role names it.
  */
-function smallModelOf(
+function otherModelsOf(
   context: Account.Context,
   runs: Session.Val | undefined,
-): Pick<Session.JobAgent, "small_model"> {
+): Pick<Session.JobAgent, "small_model" | "fallback_model"> {
   if (typeof runs?.model !== "string") return {};
   const limit = SessionSql.selectLiveLimit(
     context.sql,
     context.entity.accountId,
   );
   const models = limit?.models ?? null;
-  return models === null || models.includes(CLAUDE_CODE_SMALL_MODEL)
-    ? {}
-    : { small_model: runs.model };
+  const may = (model: string): boolean =>
+    models === null || models.includes(model);
+  const unchosen = runs.modelFrom === "default" || runs.modelFrom === "creator";
+  return {
+    ...(may(CLAUDE_CODE_SMALL_MODEL) ? {} : { small_model: runs.model }),
+    ...(unchosen && runs.model === DEFAULT_RUNS_ON.model && may(FALLBACK_MODEL)
+      ? { fallback_model: FALLBACK_MODEL }
+      : {}),
+  };
 }
 
 /**
@@ -1164,7 +1173,7 @@ function queueListed(context: Account.Context): void {
 function activityOf(doing: Session.Doing, session: Session.Val): Session.Doing {
   if (session.state === "running" || session.state === "starting") return doing;
   // What it started goes with it once it isn't up: it isn't waiting on anything of its own.
-  const ended = { ...doing, waits: null, wakeAt: null };
+  const ended = { ...doing, waits: null, started: null, wakeAt: null };
   if (doing.activity !== "working") return ended;
   return {
     ...ended,
@@ -2252,7 +2261,7 @@ async function tellPrepare(
             agent: {
               ...job.spec.agent,
               ...runsOnOf(ready),
-              ...smallModelOf(context, ready),
+              ...otherModelsOf(context, ready),
             },
           },
         },
@@ -8476,5 +8485,5 @@ export {
   tellResting,
   covered,
   wakeSession,
-  smallModelOf,
+  otherModelsOf,
 };
