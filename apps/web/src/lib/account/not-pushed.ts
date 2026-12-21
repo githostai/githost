@@ -1,0 +1,117 @@
+// What an agent changed and hasn't pushed, in one sentence (githost#666): how many files, never lines,
+// and as of when. Its runner reports the list (GET /api/v3/users/:agent/sessions/:id/changes); the words
+// change with where those files are now. The sentence comes as parts, so a page writes the moment
+// as a <Time> and the saved branch as code, and a script can write the same words.
+
+/** Where the files it didn't push are now. */
+type NotPushedWhere =
+  /** On its computer, which is running or asleep. */
+  | { readonly kind: "computer" }
+  /** It ended, and githost kept them on a branch of their own (`refs/archive/ended/...`). */
+  | { readonly kind: "saved"; readonly ref: string }
+  /** It ended and keeping them was refused, so they're only on that computer. */
+  | { readonly kind: "only-there" }
+  /** Its computer never came back to say. */
+  | { readonly kind: "gone" };
+
+interface NotPushedFacts {
+  /** How many files aren't pushed, across its clones. */
+  readonly files: number;
+  /** Some may be as they were (too much to compare): `files` is then the most it can be. */
+  readonly unsure: boolean;
+  /** When this was so: null for now. Where it ended, when it ended. */
+  readonly at: number | null;
+  readonly where: NotPushedWhere;
+}
+
+/** Text, a moment to write as a <Time>, or a branch to write as code. */
+type NotPushedPart =
+  | string
+  | { readonly at: number }
+  | { readonly ref: string };
+
+/** One clone as its runner reports it, with only what the sentence and the list need. */
+interface ClonePushed {
+  readonly path: string;
+  readonly total: number;
+  readonly unsure: boolean;
+  readonly files: readonly { readonly path: string }[];
+}
+
+/** Every clone's files as one count and one list, each name from the agent's folder. */
+function notPushedOf(clones: readonly ClonePushed[]): {
+  files: number;
+  unsure: boolean;
+  names: string[];
+  /** Fewer names than files: the runner cut its list. */
+  cut: boolean;
+} {
+  const files = clones.reduce((n, c) => n + c.total, 0);
+  const names = clones.flatMap((c) =>
+    c.files.map((f) => (c.path === "" ? f.path : `${c.path}/${f.path}`)),
+  );
+  return {
+    files,
+    unsure: clones.some((c) => c.unsure),
+    names,
+    cut: names.length < files,
+  };
+}
+
+const counted = (n: number, unsure: boolean): string =>
+  `${unsure ? "up to " : ""}${n.toLocaleString("en-US")} ${n === 1 ? "file" : "files"}`;
+
+const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The sentence, as parts. */
+function notPushedWords(f: NotPushedFacts): NotPushedPart[] {
+  const n = counted(f.files, f.unsure);
+  const none = f.files === 0;
+  if (f.where.kind === "computer" || f.where.kind === "gone") {
+    const gone = f.where.kind === "gone";
+    if (f.at === null)
+      return [
+        none
+          ? "Everything it changed is pushed."
+          : `${capital(n)} on its computer ${f.files === 1 && !f.unsure ? "isn't" : "aren't"} pushed.`,
+      ];
+    const tail = gone ? ", and its computer hasn't come back since." : ".";
+    return [
+      "As of ",
+      { at: f.at },
+      none
+        ? `, everything it changed was pushed${tail}`
+        : `, ${n} on its computer ${f.files === 1 && !f.unsure ? "wasn't" : "weren't"} pushed${tail}`,
+    ];
+  }
+  const when: NotPushedPart[] =
+    f.at === null
+      ? ["When it ended, "]
+      : ["When it ended ", { at: f.at }, ", "];
+  if (none) return [...when, "everything it changed was pushed."];
+  const was = `${n} ${f.files === 1 && !f.unsure ? "wasn't" : "weren't"} pushed`;
+  if (f.where.kind === "saved")
+    return [
+      ...when,
+      `${was}. githost kept ${f.files === 1 && !f.unsure ? "it" : "them"} on `,
+      { ref: f.where.ref },
+      ".",
+    ];
+  return [
+    ...when,
+    `${was}, and keeping ${f.files === 1 && !f.unsure ? "it" : "them"} was refused: ${f.files === 1 && !f.unsure ? "it's" : "they're"} only on its computer.`,
+  ];
+}
+
+/** The sentence as plain text, the moment written by `time`. */
+function notPushedText(
+  parts: readonly NotPushedPart[],
+  time: (at: number) => string,
+): string {
+  return parts
+    .map((p) => (typeof p === "string" ? p : "at" in p ? time(p.at) : p.ref))
+    .join("");
+}
+
+export { notPushedOf, notPushedText, notPushedWords };
+export type { ClonePushed, NotPushedFacts, NotPushedPart, NotPushedWhere };

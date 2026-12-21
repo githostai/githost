@@ -845,9 +845,9 @@ async function routeIssues(
       return json({ ...page, items: IssuesSql.withMentioned(sql, page.items) });
     }
     case "POST /issues/:number(\\d+)/comments": {
-      const { body, mentions, teams } = Parse.parseText(
-        await readBody(request),
-      );
+      const posting = await readBody(request);
+      const { body, mentions, teams } = Parse.parseText(posting);
+      const asks = Parse.optBool(Parse.record(posting)["asks"], "asks");
       const acting = await writerOrJob(
         access,
         issueAction("issues:write", "pulls:write"),
@@ -871,6 +871,7 @@ async function routeIssues(
           body: body.trim() === "" ? body : PushHooksCalls.signed(access, body),
           mentions,
           teamMentions,
+          ...(asks === true ? { asks } : {}),
           // A mod's asks no one to look now: `$.comment` does, within its hook's hour.
           ...(PushHooksCalls.isMod(access) ? { now: [] } : {}),
         },
