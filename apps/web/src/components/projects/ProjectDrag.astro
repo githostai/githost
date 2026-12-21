@@ -41,7 +41,7 @@ import Icon from "../Icon.astro";
 {/* A write whose answer wasn't the view, where ProjectFlash says what one did: why, and the step that
      helps (lib/lost-save.ts). pj-live says it aloud. */}
 <template id="pj-unsaved"><Flash variant="danger"><span data-why></span><button slot="actions" type="button" class="btn btn-sm" data-again>Try again</button><a slot="actions" class="btn btn-sm" data-step></a><button slot="actions" type="button" class="btn btn-sm btn-invisible pj-dismiss" data-pj-dismiss aria-label="Dismiss"><Icon name="x" /></button></Flash></template>
-<template id="pj-stays"><Flash variant="quiet">Selected cards stay in their swimlane. Drag one on its own to change its swimlane.<button slot="actions" type="button" class="btn btn-sm btn-invisible pj-dismiss" data-pj-dismiss aria-label="Dismiss"><Icon name="x" /></button></Flash></template>
+<template id="pj-stays"><Flash>Selected cards stay in their swimlane. Drag one on its own to change its swimlane.<button slot="actions" type="button" class="btn btn-sm btn-invisible pj-dismiss" data-pj-dismiss aria-label="Dismiss"><Icon name="x" /></button></Flash></template>
 {/* How many cards are chosen, at the foot of the window as PickBar's is, so nothing under the pointer moves. */}
 <div id="pj-picked" class="pj-picked" hidden><strong data-n></strong><span class="muted">Drag one, or use its ⋯ menu</span><button type="button" class="btn btn-sm">Clear<span class="sr-only"> the selection</span></button></div>
 <script>
