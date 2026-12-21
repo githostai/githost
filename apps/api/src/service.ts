@@ -40,6 +40,7 @@ import * as CachesOps from "./rest/ci-caches-ops.ts";
 import * as SecretsOps from "./rest/ci-secrets-ops.ts";
 import * as CiOps from "./rest/ci-ops.ts";
 import * as IssuesOps from "./rest/issues-ops.ts";
+import * as MachineTimeOps from "./rest/machine-time-ops.ts";
 import * as PullsOps from "./rest/pulls-ops.ts";
 import * as ReviewsOps from "./rest/reviews-ops.ts";
 import * as CodeOps from "./rest/code-ops.ts";
@@ -1075,6 +1076,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return await get(() => RestOps.getViewerOrgs(call));
   if (s.length === 2 && a === "user" && b === "plan")
     return await get(() => RestOps.getViewerPlan(call));
+  if (s.length === 2 && a === "user" && b === "machine-time")
+    return routing.request.method === "PUT"
+      ? await MachineTimeOps.putMachineTime(call)
+      : await get(() => MachineTimeOps.getMachineTime(call));
   // The caller's own Inbox (rest/user-inbox-ops.ts): push devices, mutes, watches, read markers.
   if (
     a === "user" &&
@@ -1136,6 +1141,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     }
     if (s.length === 3 && c === "plan")
       return await get(() => OrgV3Ops.getOrgPlan(call, b));
+    if (s.length === 3 && c === "machine-time")
+      return method === "PUT"
+        ? await MachineTimeOps.putMachineTime(call, b)
+        : await get(() => MachineTimeOps.getMachineTime(call, b));
     if (s.length === 3 && c === "issue-types")
       return method === "POST"
         ? await OrgV3Ops.postIssueType(call, b)
