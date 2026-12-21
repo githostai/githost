@@ -187,7 +187,6 @@ function changeBlockedBy(
         {
           type: "issues/unblocked",
           by: last.number,
-          title: last.title,
           actor: acting.actor,
           numbers: [number],
           how: "unlinked",
@@ -208,8 +207,6 @@ function changeBlockedBy(
 interface UnblockedMessage {
   readonly type: "issues/unblocked";
   readonly by: number;
-  /** Its title as it closed. */
-  readonly title: string;
   /** Who closed it: told of nothing, as of their own act. */
   readonly actor: Repo.Actor | null;
   readonly numbers: readonly number[];
@@ -238,7 +235,6 @@ function unblockedStep(
       number,
       {
         number: message.by,
-        title: message.title,
         how: message.how ?? "closed",
       },
       message.actor,

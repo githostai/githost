@@ -224,7 +224,8 @@ export async function budgetActions({
       // A cold wake of the account reads its newest close and the days still open (ledger-sql.ts booksOf):
       // all of this world's ledger, about 55 rows, since it spends today only, and the round can find it
       // cold. Closed days aren't read, however many (githost/githost#357).
-      rows: { read: 220 + 55, written: 59 },
+      // What lands is recorded in the audit log of the agent given it (githost#732): 304 R / 65 W, 2026-12-21.
+      rows: { read: 250 + 55, written: 68 },
       act: async () => {
         await rest("POST", budgetOf(given.login), keeping, { amount_usd: 1 });
         budget += 1;
@@ -234,7 +235,8 @@ export async function budgetActions({
       name: "budget: an agent lowers one it made, and gets it back",
       // Counted by cause, at its costliest run (2026-12-20): 162 R / 49 W, with what both accounts are
       // told and the Tenants' delivery always counted, as for handing some on.
-      rows: { read: 195, written: 59 },
+      // With each side's record in the audit log (githost#732): 207 R / 66 W, 2026-12-21.
+      rows: { read: 210, written: 68 },
       act: async () => {
         await rest("PUT", budgetOf(given.login), keeping, {
           budget_usd: budget - 1,
@@ -248,7 +250,8 @@ export async function budgetActions({
       // Counted by cause, at its costliest run (2026-12-20): 356 R / 141 W; 338 R / 134 W on average.
       // The count of each agent's repositories (views/agent-reach), which the retirement causes, runs
       // on its own timer, so it lands in some runs and not in others.
-      rows: { read: 425, written: 170 },
+      // With the audit log's record of what goes back (githost#732): 426 R, 2026-12-21.
+      rows: { read: 430, written: 170 },
       act: async () => {
         await tool({ name: keeper.login, token: keeping }, "retire_agent", {
           agent: leaving.pop() ?? (await leaver()),

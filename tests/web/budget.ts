@@ -317,6 +317,7 @@ export const CEILINGS: Record<string, number> = {
   "settings/agents.astro": 11, // the viewer's agents (with stats), the secrets a new one can be given while its form shows (2), plus the orgs they're in and their names (2), and the shell's
   // The owner's connector: the shell's 2, then one call (the list, or a revoke that redirects).
   "settings/connections.astro": 4,
+  "settings/blocked_users.astro": 5, // whom they block and their names (2), plus the shell's; a block, the login and the write
   // A person's own codespaces (lib/account/codespaces.ts): the shell's 2, then a page of them, their
   // repositories' names and which the viewer still reads (3).
   "codespaces/index.astro": 5,
@@ -399,6 +400,7 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/audit-log.astro": 9,
   // The shell's 2, readOrg's 4 and the Tenant's list of types; a form, readOrg and one write.
   "orgs/[org]/settings/issue-types.astro": 8,
+  "orgs/[org]/settings/blocked_users.astro": 8, // the org (who you are in it), whom it blocks and their names (2), plus the shell's
   "orgs/[org]/settings/repositories.astro": 9,
   "settings/repositories.astro": 6,
   // Downloads, and deleted repositories to restore: the shell's 2, then what each file's header says.

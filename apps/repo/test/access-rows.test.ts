@@ -220,8 +220,9 @@ const asks = async (id: number, repoId: number): Promise<Rows> => {
 it("a permission check, at each depth, with nothing being taken away and while something is", async () => {
   // While something is, each agent above it is looked for among the marks.
   for (const [when, n, most] of [
-    ["", 0, { read: 22, written: 0 }],
-    [", 40 marks live", 40, { read: 50, written: 0 }],
+    // One of them is whether anyone is blocked here at all (BlocksSql.anyBlocked).
+    ["", 0, { read: 23, written: 0 }],
+    [", 40 marks live", 40, { read: 51, written: 0 }],
   ] as const) {
     await put(
       ...Array.from(
