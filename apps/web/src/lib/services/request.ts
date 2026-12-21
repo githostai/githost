@@ -157,6 +157,8 @@ export function services(init: ServicesInit): Services {
         const repo = { RepoDomain: e.RepoDomain, token };
         return {
           origin: e.PUBLIC_ORIGIN,
+          // Web signs a page's images as it streams out (middleware.ts signImages).
+          wholeImages: (html) => Promise.resolve(html),
           directory: await this.directory(),
           auth: { AccountDomain: e.AccountDomain, token },
           tenant: { TenantDomain: e.TenantDomain, token },
