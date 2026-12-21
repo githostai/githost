@@ -28,6 +28,8 @@ void describe("machine door", () => {
     assert.ok(!isMachineOp("rm") && !isMachineOp("../ls"));
     assert.ok(
       allowed("file", "PUT") &&
+        allowed("commit", "PUT") &&
+        !allowed("commit", "GET") &&
         !allowed("ls", "PUT") &&
         !allowed("file", "DELETE"),
     );
