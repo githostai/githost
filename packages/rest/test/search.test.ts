@@ -869,6 +869,18 @@ void describe("search issues and repositories", () => {
     assert.equal(p.get("state"), "open");
   });
 
+  void it("takes user:@me and org:@me as the caller's own, and refuses them signed out (#204)", async () => {
+    const { deps } = world(mona);
+    await searchRepositories(deps, meta("web user:@me"));
+    assert.equal(lastAsked().get("owner"), "mona");
+    await searchRepositories(deps, meta("org:@Me"));
+    assert.equal(lastAsked().get("owner"), "mona");
+    await assert.rejects(
+      searchRepositories(world().deps, meta("web user:@me")),
+      refused(422, "sign in"),
+    );
+  });
+
   void it("gives repositories as GitHub's, ranked, narrowed by user: and in:, and sorted by the latest push", async () => {
     const { deps, counts } = world(mona);
     const before = counts.reads;
