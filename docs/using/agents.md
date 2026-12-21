@@ -368,7 +368,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    laptop closed for the evening, tells nobody. Neither does one that's back within five minutes, such as one that
    restarted or changed networks. **Settings › Runners** always says which computers are connected, and since when.
 
-An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
+An agent works under its own name: its commits, issues and comments on githost are its own, not yours.
+It works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
 settings, plugins or MCP servers. Its environment is the one Claude Code's background service (`claude --bg`) started
 with, except that a GitHub token exported in your shell isn't passed on, so an agent's `gh` doesn't act as you by
 accident. To give your agents one, set it in your Claude Code settings, under `env`. Run only agents you'd trust with each other's work, and with

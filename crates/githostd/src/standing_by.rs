@@ -1,0 +1,148 @@
+//! `githost-runner` typed in a person's codespace (program#474).
+//!
+//! On a person's computer, running githost-runner is what lets their agents start there. In a codespace
+//! one is running already, as the container's own: it serves the terminals and says whether Claude is
+//! signed in. So the one a person types tells that one to stand by, and stays in front, saying what their
+//! agents do, until Ctrl-C. Only that takes it back. The terminal going any other way (a tab closed, the
+//! codespace asleep, a crash) leaves it as its person last chose, and githost's record of the choice is
+//! the one that counts when the codespace wakes, since its disk can be older (`Runner::choice`).
+//!
+//! The two talk over a Unix socket in the runner's home that only this user can open, a line at a time:
+//! `up` or `down` one way, and what to show the person the other. `up` answers `sign-in` while nobody is
+//! signed in to Claude, and nothing has changed then.
+
+use crate::runner::Runner;
+use crate::sign_in::STANDS_BY;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+fn socket(home: &Path) -> PathBuf {
+    home.join("standing-by.sock")
+}
+
+const NEEDS_SIGN_IN: &str = "sign-in";
+const STOPPED: &str = "stopped";
+const STOPPED_UNTOLD: &str = "stopped, untold";
+
+/// Answer `githost-runner` typed in this codespace, until the process ends.
+pub fn serve(r: &Arc<Runner>, home: &Path) -> std::io::Result<()> {
+    let at = socket(home);
+    let _ = std::fs::remove_file(&at);
+    let l = UnixListener::bind(&at)?;
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o600))?;
+    let r = r.clone();
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let r = r.clone();
+            std::thread::spawn(move || {
+                let _ = answer(&r, s);
+            });
+        }
+    });
+    Ok(())
+}
+
+fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
+    let mut w = s.try_clone()?;
+    for line in BufReader::new(s).lines() {
+        match line?.as_str() {
+            "up" if r.signed_in_now() != Some(true) => writeln!(w, "{NEEDS_SIGN_IN}")?,
+            "up" => {
+                // Before it stands by, so an agent that comes at once is heard of.
+                let told = r.tell_me();
+                // The next report says it, where this one didn't reach githost.
+                let _ = r.stand_by(true);
+                writeln!(w, "{STANDS_BY}")?;
+                writeln!(w, "It goes on when you close this page.")?;
+                for at_work in r.at_work_here() {
+                    writeln!(w, "{at_work} is at work here")?;
+                }
+                let mut w = w.try_clone()?;
+                std::thread::spawn(move || {
+                    for line in told {
+                        if writeln!(w, "{line}").is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+            "down" => {
+                let told = r.stand_by(false).is_ok();
+                writeln!(w, "{}", if told { STOPPED } else { STOPPED_UNTOLD })?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+static STOP: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn stop(_: libc::c_int) {
+    STOP.store(true, Ordering::SeqCst);
+}
+
+/// In a codespace, stand by in front of its own githost-runner until Ctrl-C. None where there isn't one:
+/// this is a computer, and githost-runner runs as itself. `home` is the codespace's runner's.
+pub fn front(home: &Path, claude: &str) -> Option<Result<(), String>> {
+    let s = UnixStream::connect(socket(home)).ok()?;
+    Some(stay(s, claude))
+}
+
+fn stay(mut s: UnixStream, claude: &str) -> Result<(), String> {
+    let gone =
+        |e: std::io::Error| format!("this codespace's githost-runner stopped answering: {e}");
+    // Only Ctrl-C. A hangup or a SIGTERM ends this at once, saying nothing, which changes nothing.
+    // SAFETY: the handler only stores to an atomic.
+    unsafe { libc::signal(libc::SIGINT, stop as *const () as libc::sighandler_t) };
+    let mut lines = BufReader::new(s.try_clone().map_err(gone)?).lines();
+    let mut next = || lines.next().transpose().map_err(gone);
+    writeln!(s, "up").map_err(gone)?;
+    let mut first = next()?;
+    if first.as_deref() == Some(NEEDS_SIGN_IN) {
+        // Whether anybody is signed in after it is the codespace's runner's to say, below.
+        let _ = crate::sign_in::open(claude);
+        writeln!(s, "up").map_err(gone)?;
+        first = next()?;
+        if first.as_deref() == Some(NEEDS_SIGN_IN) {
+            return Err(
+                "nobody is signed in to Claude here yet, so this codespace isn't standing by. \
+                        Run `githost-runner` again to sign in"
+                    .into(),
+            );
+        }
+    }
+    println!("{}", first.unwrap_or_default());
+    let mut asks = s.try_clone().map_err(gone)?;
+    std::thread::spawn(move || {
+        while !STOP.load(Ordering::SeqCst) {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        println!("Stopping, and the agents at work here with it…");
+        let _ = writeln!(asks, "down");
+    });
+    while let Some(line) = next()? {
+        if line == STOPPED || line == STOPPED_UNTOLD {
+            if line == STOPPED_UNTOLD {
+                println!(
+                    "githost can't be reached just now, so it doesn't know yet. It's told as soon as it \
+                     can be; nothing starts here meanwhile."
+                );
+            }
+            println!(
+                "Stopped. Your agents can't start in this codespace until you run `githost-runner` again; \
+                 those that were at work here carry on then."
+            );
+            return Ok(());
+        }
+        println!("{line}");
+    }
+    Err(
+        "this codespace's githost-runner stopped. It stands by again when the codespace is back"
+            .into(),
+    )
+}

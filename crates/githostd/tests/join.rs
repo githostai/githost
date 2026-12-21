@@ -339,7 +339,10 @@ fn a_project_joins_as_a_computer_of_its_own_beside_the_persons() {
 
     let (ok, said) = joins(&harbor, CLIENTS);
     assert!(
-        ok && said.contains("It joins for ~/code/harbor") && said.contains("still for ada"),
+        ok && said
+            .replace('\\', "/")
+            .contains("It joins for ~/code/harbor")
+            && said.contains("still for ada"),
         "{said}"
     );
     let here = githostd::util::Real::real(harbor.as_path()).unwrap();

@@ -25,6 +25,8 @@ pub mod secrets;
 pub mod session_env;
 pub mod sign_in;
 pub mod socket;
+#[cfg(unix)]
+pub mod standing_by;
 pub mod sweep;
 pub mod sys;
 pub mod trust;
