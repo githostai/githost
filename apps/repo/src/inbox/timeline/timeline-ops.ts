@@ -68,6 +68,8 @@ interface Kept {
   readonly session: string | null;
   /** Whether it steers its recipient: from a person, or an agent above it in its chain. */
   readonly steering: boolean;
+  /** Its sender said it can't go on without an answer. */
+  readonly asks?: true | undefined;
 }
 
 /**
@@ -101,6 +103,7 @@ function keep(context: Ctx.Context, k: Kept): void {
         accountId: k.from.id,
         direction: "sent",
         steering: false,
+        ...(k.asks === true ? { asks: true } : {}),
       },
     });
     kept = true;

@@ -137,14 +137,6 @@ export const resources: ResourcesOf = (mode) => ({
           },
         ]
       : [],
-  crons: [
-    {
-      schedule: "17 * * * *",
-      subrequests: 1,
-      summary:
-        "The instance's backup, 6 hours apart (src/backup-domain.ts): hourly, one call to BackupDomain, which starts the backup Container when one is due (6 h after a success, 2 h after a failure, at once after a deploy with none), so a new instance's first backup is within the hour.",
-    },
-  ],
   // RUNNER_SECRET: the runner's door, and its Container's environment (job-domain.ts).
   // KEYS_PRIVATE_KEYS: what opens a saved key, per request, and agents' stand-ins (agent-keys.ts), and a codespace
   // secret: the owner's Claude credential per call (agent-githost.ts) and a person's Remote Control login
