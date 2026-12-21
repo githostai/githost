@@ -15,6 +15,9 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError, type PlanLimit } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_DAYS } from "@githost/lib/versions";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import type * as UsageActor from "./usage-actor.ts";
 import * as UsageSql from "./usage-sql.ts";
 import type * as Usage from "./usage.ts";
 
@@ -231,9 +234,27 @@ interface Meters {
   readonly period: string;
 }
 
+/** Expired reservations each reading of the meters releases before it reads their total. */
+const RELEASE = 10;
+
+/**
+ * Up to `limit` reservations that expired stop holding. Past that, `usage/expired` releases the
+ * rest, PRUNE_PAGE at a time, so the total never counts room nobody holds for long, and no reading
+ * of the meters touches more than RELEASE of them however many uploads were in flight.
+ */
+function releaseExpired(sql: SqlStorage, now: number, limit: number): void {
+  if (UsageSql.releaseExpired(sql, now, limit) === limit)
+    QueueSql.ensure<UsageActor.Message>(
+      sql,
+      { type: "usage/expired" },
+      { priority: Queue.PRIORITY_BACKGROUND },
+    );
+}
+
 function metersOf(sql: SqlStorage, now: number): Meters {
+  releaseExpired(sql, now, RELEASE);
   const totals = UsageSql.selectTotals(sql);
-  const reserved = UsageSql.selectReserved(sql, now);
+  const reserved = UsageSql.selectReserved(sql);
   const period = periodOf(now);
   const time = UsageSql.selectPeriod(sql, period);
   return {
@@ -792,6 +813,8 @@ export {
   setRepositoryCap,
   RESERVATION_TTL_MS,
   KEEP_MS,
+  PRUNE_PAGE,
+  releaseExpired,
   periodOf,
   formatBytes,
   limitsOf,

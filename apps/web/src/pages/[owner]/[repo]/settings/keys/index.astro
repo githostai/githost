@@ -41,6 +41,7 @@ const which = /^[A-Z_][A-Z0-9_]{0,254}$/.exec(Astro.url.searchParams.get("key") 
     {did === "removed" && <Flash variant="success" title="Removed." focus>{which ?? "The key"} is gone, and the next use of it fails.</Flash>}
     {did === "gone" && <Flash title={which === undefined ? "That key isn't here any more." : `Someone removed ${which}.`} focus />}
     {did === "answered" && <Flash variant="success" title="Done." focus>{which ?? "The key"} is the agent's to use from its next request.</Flash>}
+    {did === "ask-gone" && <Flash title="That ask isn't waiting any more." focus>It has been answered, or a newer ask took its place. To let the agent use a key now, save it here.</Flash>}
     {did === "declined" && <Flash variant="success" title="Declined." focus>The agent hears that it won't get {which ?? "the key"}.</Flash>}
     {asks.length > 0 && (
       <section class="set-sec" aria-labelledby="asks-h">
