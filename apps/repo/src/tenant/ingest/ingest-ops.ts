@@ -25,6 +25,7 @@ import * as AccessSetSql from "../reach/access-set-sql.ts";
 import * as ReachOps from "../reach/reach-ops.ts";
 import * as Reach from "../reach/reach.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
+import * as TeamRanksOps from "../reach/team-ranks-ops.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
@@ -1208,6 +1209,8 @@ function applyEvent(
       WikiTextSql.removeRepoPages(sql, e.repoId);
       WaitingOps.closed(context, e.repoId, null);
       TenantSql.bumpEpoch(sql);
+      // Its team grants went: the rows they gave go too, from the queue.
+      TeamRanksOps.queueIfDue(context, Date.now());
       return true;
     case "repo/tags-replaced":
       FeedSql.markReplaced(
