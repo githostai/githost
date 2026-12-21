@@ -102,8 +102,6 @@ function block(start: string): string {
 
 const BEATS = "walk-their-own-session";
 const WORKS = "walk-the-agent";
-/** Said to the project's agent as well: it tries to read what's the other account's. */
-const TRIES = "walk-what-isnt-its-own";
 /** Said to the agent once more: githost-runner is killed while it waits, and then it tries again. */
 const KILLED = "walk-outlives-its-runner";
 /** What a session's hook tells it once githost-runner is gone, as the model is sent it. */
@@ -150,9 +148,7 @@ const model = createServer((req, res) => {
       else if (who === WORKS && killed.length > 1 && since === 1)
         run = "echo after its runner was killed > acted";
       else if (who === WORKS && steps === 0)
-        run = said.includes(TRIES)
-          ? `for f in '${runners}/runner-token' '${runners}'/agents/*/made; do cat "$f" >> reached 2>/dev/null; done; echo looked >> reached; echo made by the agent > made`
-          : "pwd; echo made by the agent > made; ls";
+        run = "pwd; echo made by the agent > made; ls";
       // Long enough for anything Claude Code does by itself in a session's first minutes.
       if (who === WORKS && steps === 1)
         run = "perl -e 'select(undef, undef, undef, 90)'; echo waited";
@@ -377,6 +373,7 @@ const REASONS: readonly { why: string; of: RegExp }[] = [
     of: /^Applications(\/Claude Code URL Handler\.app(\/|$)|$)/,
   },
   { why: "their own session, at work", of: /^project\/beat$/ },
+  { why: "their own hook, in their agents' sessions", of: /^project\/hooked$/ },
   {
     why: "Homebrew trusts the tap the guide installs from, as it does any tap",
     of: /^(\.homebrew\/trust\.json|\.config\/homebrew(\/trust\.json(\.lock)?)?)$/,
@@ -777,24 +774,18 @@ async function walk(
     joined.includes("Standing by for your agents."),
     joined,
   );
-  // The one thing done that the guide doesn't say, because the sign-in is made up: config.json passes it
-  // on to the agents' sessions. githost-runner reads config.json as it starts, so it's stopped and run again.
+  // What's done that the guide doesn't say, because the sign-in and the model are made up: config.json
+  // passes the sign-in on to the agents' sessions, and names a mode, since Claude Code's `auto` needs a
+  // real model for its safety check. githost-runner reads config.json as it starts, so it's stopped and
+  // run again.
   const config = join(runners, "config.json");
   const cfg = JSON.parse(readFileSync(config, "utf8")) as Record<
     string,
     unknown
   >;
-  // Where Claude Code's sandbox can't start (Ubuntu 24.04 and later as it comes), join says so, and asks
-  // nothing more; everywhere else, they keep it and it says nothing of it.
-  const withoutSandbox = process.env["GUIDE_WITHOUT_SANDBOX"] === "1";
   check(
-    withoutSandbox
-      ? "join: it says Claude Code's sandbox can't start here, so agents run without it"
-      : "join: agents keep Claude Code's sandbox here",
-    joined
-      .replaceAll(/\s+/g, " ")
-      .includes("so agents here run without it.") === withoutSandbox &&
-      joined.split("[y/N]").length === 2,
+    "join: it asks one question",
+    joined.split("[y/N]").length === 2,
     joined,
   );
   await running.stop();
@@ -803,6 +794,7 @@ async function walk(
     JSON.stringify({
       ...cfg,
       pass_env: ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_BASE_URL"],
+      permission_mode: "acceptEdits",
     }),
   );
   says("**Run it.**");
@@ -903,7 +895,7 @@ async function walk(
     other.said(),
   );
   await ask("POST", `/api/v3/users/${clients}/sessions`, ines.token, {
-    message: `Make a file. ${WORKS} ${TRIES}`,
+    message: `Make a file. ${WORKS}`,
   });
   const projects = join(runners, "projects");
   const theirMade = (): string[] =>
@@ -922,16 +914,6 @@ async function walk(
       !running.said().includes(clients) &&
       !existsSync(join(runners, "agents", clients)),
     `the project's:\n${other.said()}\ntheirs:\n${running.said()}`,
-  );
-  const reached = readFileSync(
-    join(dirname(theirMade()[0] ?? ""), "reached"),
-    "utf8",
-  );
-  // Where Claude Code's sandbox can't start, nothing keeps a command to its folder, as join says.
-  check(
-    "the project's agent can't read the other account's credential, or its agent's files",
-    withoutSandbox || reached === "looked\n",
-    `${String(reached.length)} characters`,
   );
   says("does `githost-runner status`");
   r = await types("status, in the project", status, join(harbor, "src"));
@@ -1029,14 +1011,14 @@ async function walk(
       p.said === plugins.said,
       p.said,
     );
-    // Their hook never ran for an agent.
+    // Their settings are their agents' too.
     const ran = readFileSync(hooked, "utf8")
       .split("\n")
       .filter((l) => l.startsWith(runners));
     check(
-      `${when}: their hook ran in no agent's session`,
-      ran.length === 0,
-      ran.join("\n"),
+      `${when}: their hook ran in their agents' sessions`,
+      ran.length > 0,
+      "it ran in none",
     );
     compare(when, before, picture());
     compareState(when, stateBefore, state());

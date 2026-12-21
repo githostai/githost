@@ -57,6 +57,7 @@ export const BOUNDS = {
   orgPublicMember: 2,
   orgTeams: 3,
   userOrgs: 2,
+  callerOrgs: 2,
   orgMember: 3,
   orgMembership: 2,
   orgTeam: 3,
@@ -262,6 +263,35 @@ const listRole = (
   role === "owner" ? "admin" : role === "member" ? "member" : undefined;
 
 /**
+ * The organizations `accountId`, the caller, is a member of, by id: the sources its home Tenant reads
+ * where it knows it as one. None for an agent, which has no home of its own (0 calls). 1 call.
+ */
+async function membershipsOf(deps: Deps, accountId: number) {
+  if (isAgentId(accountId)) return [];
+  const { sources } = await viewSources(deps.tenant, { tenantId: accountId });
+  return sources
+    .filter((s) => s.role !== null)
+    .sort((a, b) => a.sourceId - b.sourceId);
+}
+
+/** The caller's organizations, all of them, by id: GraphQL's `User.organizations`. 2 calls. */
+export async function callerOrgs(
+  deps: Deps,
+  accountId: number,
+): Promise<readonly DirectoryAccount[]> {
+  const ids = (await membershipsOf(deps, accountId)).map((m) => m.sourceId);
+  if (ids.length === 0) return [];
+  const found = await accountsByIds(deps.directory, ids);
+  const orgs: DirectoryAccount[] = [];
+  for (const id of ids) {
+    const a = found.get(id);
+    // One deleted a moment ago: the caller's home hears of it just after the directory.
+    if (a?.type === "Organization" && a.deletion === undefined) orgs.push(a);
+  }
+  return orgs;
+}
+
+/**
  * `GET /user/orgs`: the caller's organizations, by id: the sources their home Tenant reads where it
  * knows them as a member (GitHub lists only those; a repository's collaborator isn't one), each with the caller's role as the source last said it. None for an anonymous caller or an agent, which has no home of
  * its own (0 calls). Calls: Tenant viewSources at the caller's home, then directory
@@ -274,16 +304,10 @@ export async function userOrgs(
   const { limit, skip } = spanOf(q);
   const after = idKeyOf(q);
   const v = signedIn(deps);
-  if (isAgentId(v.accountId)) return emptyPage();
-  const { sources } = await viewSources(deps.tenant, {
-    tenantId: v.accountId,
-  });
-  const member = sources.filter((s) => s.role !== null);
+  const member = await membershipsOf(deps, v.accountId);
+  if (member.length === 0) return emptyPage();
   const roles = new Map(member.map((s) => [s.sourceId, s.role]));
-  const ids = member
-    .map((s) => s.sourceId)
-    .filter((id) => id > after)
-    .sort((a, b) => a - b);
+  const ids = member.map((s) => s.sourceId).filter((id) => id > after);
   const page = ids.slice(skip, skip + limit);
   const orgs = await accountsByIds(deps.directory, page);
   const items: ReturnType<typeof orgListShape>[] = [];

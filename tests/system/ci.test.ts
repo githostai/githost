@@ -201,6 +201,53 @@ const OK =
 const wide = (id: string) =>
   `  ${id}:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        n: [${Array.from({ length: 150 }, (_, i) => String(i)).join(", ")}]\n    steps:\n      - run: echo ok\n`;
 
+/** A workflow that calls the commit's own, over a matrix, and reads what the call puts out. */
+const CALLER = `name: Caller
+on: push
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [linux, mac]
+    uses: ./.github/workflows/shared.yml
+    with:
+      os: \${{ matrix.os }}
+  after:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "\${{ needs.build.outputs.word }}" = "made-again"
+`;
+const SHARED = `name: Shared
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
+    outputs:
+      word:
+        value: \${{ jobs.use.outputs.word }}
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    outputs:
+      word: \${{ steps.w.outputs.word }}
+    steps:
+      - id: w
+        run: |
+          case "\${{ inputs.os }}" in linux|mac) ;; *) exit 1 ;; esac
+          echo "word=made" >> "$GITHUB_OUTPUT"
+  use:
+    needs: make
+    runs-on: ubuntu-latest
+    outputs:
+      word: \${{ steps.w.outputs.word }}
+    steps:
+      - id: w
+        run: echo "word=\${{ needs.make.outputs.word }}-again" >> "$GITHUB_OUTPUT"
+`;
+
 /** A fork pull's workflow: its commit by the checkout, shallow then whole, and by the job's token. */
 const FORK = `name: Fork
 on: pull_request
@@ -239,6 +286,8 @@ void describe("CI on serve:system, the real runner", () => {
       "ci-all",
       {
         "ok.yml": OK,
+        "caller.yml": CALLER,
+        "shared.yml": SHARED,
         "matrix.yml":
           "name: Matrix\non: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        os: [linux, mac]\n        v: [1]\n    steps:\n      - run: echo ok\n  after:\n    needs: build\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n",
         "broken.yml":
@@ -247,7 +296,8 @@ void describe("CI on serve:system, the real runner", () => {
         "wide.yml": `name: Wide\non: push\njobs:\n${wide("a")}${wide("b")}`,
       },
       "A subject past 255 characters: " + "x".repeat(300),
-      4,
+      // Five of the six: shared.yml runs only when it's called.
+      5,
     );
     strictEqual(runs.get("ok.yml")?.conclusion, "success");
     const matrix = runs.get("matrix.yml");
@@ -258,6 +308,15 @@ void describe("CI on serve:system, the real runner", () => {
         .sort()
         .join("; "),
       "after; build (linux, 1); build (mac, 1)",
+    );
+    const caller = runs.get("caller.yml");
+    strictEqual(caller?.conclusion, "success", JSON.stringify(caller));
+    strictEqual(
+      caller.jobs
+        .map((j) => String(j.name))
+        .sort()
+        .join("; "),
+      "after; build (linux) / make; build (linux) / use; build (mac) / make; build (mac) / use",
     );
     const broken = runs.get("broken.yml");
     strictEqual(broken?.conclusion, "failure");
