@@ -39,4 +39,20 @@ function getCodespace(access: Account.ContextAccess, name: string): Response {
   return AccountOps.json(CodespaceOps.requireOwn(access, name));
 }
 
-export { getCodespace as get, getCodespaces as list };
+/** POST /codespaces/machine {codespace}. */
+async function postMachine(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const id: unknown = Reflect.get(
+    Object(await AccountOps.readJson(request)),
+    "codespace",
+  );
+  if (typeof id !== "string" || id === "")
+    throw invalid("codespace: one's runner id");
+  return AccountOps.json(
+    await CodespaceOps.verifyMachine(access, id, Date.now()),
+  );
+}
+
+export { getCodespace as get, getCodespaces as list, postMachine };

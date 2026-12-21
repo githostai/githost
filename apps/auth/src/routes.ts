@@ -1072,6 +1072,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "One of this person's own codespaces: its settings, repository, state, sign-in and what git last said of its clone. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
   },
   {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/machine",
+    accepts: [service(["engine"], "codespace-machine")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{codespace}: the engine's claim for one of this person's own codespaces, signed for this call, to runner claims for its RunnerQueue. The one 401 unless it's theirs and they're live.",
+  },
+  {
     aspect: "place",
     method: "GET",
     path: "/places/:agentId",

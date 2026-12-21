@@ -1,6 +1,7 @@
 // Typed calls to the codespace aspect, at a person's object as that person.
 import type * as Account from "../account/account.ts";
 import * as Client from "../client.ts";
+import type * as Runner from "../runner/runner.ts";
 import * as Codespace from "./codespace.ts";
 
 /** `GET /codespaces`: a page of the person's own, last used first, with counts of all of them. */
@@ -40,4 +41,20 @@ async function getCodespace(
   return response.json<Codespace.Val>();
 }
 
-export { getCodespace as get, listCodespaces as list };
+/** `POST /codespaces/machine`: the engine's claim (`access.token`) for the person's codespace to runner claims. */
+async function verifyMachine(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  codespace: string,
+): Promise<Runner.Verified> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/machine",
+    { json: { codespace } },
+  );
+  return response.json<Runner.Verified>();
+}
+
+export { getCodespace as get, listCodespaces as list, verifyMachine };

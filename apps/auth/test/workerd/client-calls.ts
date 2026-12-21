@@ -660,6 +660,11 @@ const CALLS = {
     }),
   "GET /codespaces/:name": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.get(account(f, sent), refOf(f), arg(f, 0)),
+  "POST /codespaces/machine": (
+    f: Fixture<{ readonly codespace: string }, unknown>,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.verifyMachine(account(f, sent), refOf(f), f.body.codespace),
   "GET /places/:agentId": (f: AnyFixture, sent: Sent[]) =>
     PlaceClient.get(account(f, sent), refOf(f), Number(arg(f, 0))),
   "PUT /places/:agentId": (

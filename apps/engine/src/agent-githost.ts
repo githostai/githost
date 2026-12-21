@@ -1,8 +1,9 @@
-// githost, as the runner of one agent's container: the engine Worker's calls to api's /api/runner, for
-// the container (agent-egress.ts) and about it (container-domain.ts). There's no credential for that
+// githost, as the runner of one agent's container, or of a person's own codespace: the engine Worker's calls
+// to api's /api/runner, for the container (agent-egress.ts) and about it (container-domain.ts). There's no credential for that
 // runner anywhere. Each call is signed here with the engine's own key, for a minute, and names the
 // agent: auth reads what it may do from the agent's container's row every time (auth's
-// runner-ops.ts verifyContainer). Sent to the instance's public origin, like a computer's, because this
+// runner-ops.ts verifyContainer), or names the person and their codespace, read from its record (auth's
+// codespace-ops.ts verifyMachine). Sent to the instance's public origin, like a computer's, because this
 // Worker binds nothing of the platform's.
 import { CLAIMS_MS } from "@githost/lib/claims";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
@@ -16,6 +17,28 @@ interface AgentOf {
   readonly ownerId: number;
   readonly agentId: number;
 }
+
+/** A person's own codespace, whose container it is: from repo's seal and row at boot, as an agent's. */
+interface CodespaceOf {
+  readonly runnerId: string;
+  /** Whose it is, and the only one it opens for. */
+  readonly ownerId: number;
+  /** Its name. */
+  readonly codespace: string;
+}
+
+/** Whose container it is, either kind: what's an agent's alone takes AgentOf. */
+type MachineOf = AgentOf | CodespaceOf;
+
+/** The account its calls and seals act for: the agent, or the codespace's person. */
+const accountOf = (of: MachineOf): number =>
+  "agentId" in of ? of.agentId : of.ownerId;
+
+/** Whose it is, as a log says it. */
+const saidOf = (
+  of: MachineOf,
+): { readonly agent: number } | { readonly codespace: string } =>
+  "agentId" in of ? { agent: of.agentId } : { codespace: of.runnerId };
 
 interface AgentGithost {
   /** The instance's public origin (RUNNER_GATEWAY). */
@@ -68,10 +91,10 @@ interface AgentUsed {
   readonly usage: ClaudeUsage.Used;
 }
 
-/** The headers a call for this agent's container carries: the claim, and the account to ask. */
+/** The headers a call for this container carries: the claim, the account to ask, and which codespace. */
 async function claimOf(
   githost: AgentGithost,
-  of: AgentOf,
+  of: MachineOf,
 ): Promise<Readonly<Record<string, string>>> {
   const key = await importSigningKey(githost.serviceKeys, {
     iss: "engine",
@@ -81,7 +104,11 @@ async function claimOf(
   const claim = await signClaims(
     key,
     {
-      sub: { kind: "service", purpose: "container", for: of.agentId },
+      sub: {
+        kind: "service",
+        purpose: "agentId" in of ? "container" : "codespace-machine",
+        for: accountOf(of),
+      },
       aud: ["auth"],
       exp: now + CLAIMS_MS,
       rid: crypto.randomUUID(),
@@ -91,13 +118,14 @@ async function claimOf(
   return {
     authorization: "Bearer " + claim,
     "x-githost-owner": String(of.ownerId),
+    ...("agentId" in of ? {} : { "x-githost-codespace": of.runnerId }),
   };
 }
 
 /** One call as the container's runner. */
 async function callAs(
   githost: AgentGithost,
-  of: AgentOf,
+  of: MachineOf,
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
   body?: unknown,
@@ -315,7 +343,19 @@ async function keyRefused(
 export type {
   AgentGithost as Githost,
   AgentOf as Of,
+  CodespaceOf,
+  MachineOf,
   AgentSpend as Spend,
   AgentUsed as Used,
 };
-export { callAs, claimOf, keyRefused, maySend, secretContext, spendOf, used };
+export {
+  accountOf,
+  callAs,
+  claimOf,
+  keyRefused,
+  maySend,
+  saidOf,
+  secretContext,
+  spendOf,
+  used,
+};
