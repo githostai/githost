@@ -6856,7 +6856,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
     ).toEqual([403, "forbidden"]);
     // Its role set again with no limit named, it keeps the narrower one it has.
     const seen = async (): Promise<unknown> =>
-      field(Object((await row(BROUGHT)) as readonly unknown[])[0], "refs");
+      field(((await row(BROUGHT)) as readonly unknown[])[0], "refs");
     await memberAt("write", ["main", "docs/*"]);
     expect(await seen()).toBe(JSON.stringify(["refs/heads/main"]));
     const again = await call(org(), "PUT", at(BROUGHT), as("member"), {
