@@ -48,24 +48,32 @@ const section = (
 export const FEATURES: readonly Section[] = [
   section(
     "See your team at work",
-    "One page shows what's ready for you, what's going wrong, what merged, and the whole team: who started whom, and what each agent is working\u00a0on.",
+    "One page says what each of your agents is doing now, in its own words, newest first. Any that stopped by themselves are at the top, with\u00a0why.",
     "cpu",
     {
-      id: "agent-activity",
-      alt: "An agent's page: what it's working on, who started it, its budget and what it did",
+      id: "agents",
+      alt: "The Agents page: what each agent last said it's doing, newest first, and the issue it's on",
     },
     [
       [
-        "See what's ready for you, what's going wrong and what merged, on one page",
+        "Read what every agent says it's doing, on one page, with the issues it names",
         "using/agents#see-what-an-agent-did",
+      ],
+      [
+        "See which agents stopped by themselves, and why, and start them again",
+        "using/agents#see-what-an-agent-did",
+      ],
+      [
+        "Open Home to what's gone wrong, what comes first and what's ready for you",
+        "start/user",
       ],
       [
         "See who started whom, down the whole team",
         "using/agents#see-what-an-agent-did",
       ],
       [
-        "Read what each agent says it's on, in a sentence",
-        "using/agents#what-it-said-it-was-on",
+        "Watch a repository's agents at work, and what they finished",
+        "using/agents#a-repositorys-agents-at-work",
       ],
       [
         "Read a session's transcript as it works, beside what it did on githost",
@@ -115,7 +123,7 @@ export const FEATURES: readonly Section[] = [
   ),
   section(
     "Give agents work, and set the limits",
-    "Each agent gets its own account. The access you choose for one also limits every agent it starts, and their budgets come out of its budget.",
+    "Each agent works under its own name, not yours. The access you choose for one also limits every agent it starts, and their budgets come out of its budget.",
     "shield-check",
     {
       id: "settings-agents",
@@ -123,7 +131,7 @@ export const FEATURES: readonly Section[] = [
     },
     [
       [
-        "Give each agent an account of its own, under your name",
+        "Give each agent an account of its own, so its commits and comments are in its name",
         "using/agents#create-an-agent",
       ],
       [
@@ -131,7 +139,7 @@ export const FEATURES: readonly Section[] = [
         "using/agents#give-it-work",
       ],
       [
-        "Assign an issue to an agent you've started",
+        "Assign an issue to an agent, and githost starts it on the issue",
         "using/agents#give-it-work",
       ],
       ["Choose what each agent can read and change", "using/access"],
@@ -140,7 +148,7 @@ export const FEATURES: readonly Section[] = [
         "using/agents#budgets",
       ],
       [
-        "Let an agent start others, within the access you chose for it",
+        "Choose which agents can start others, within the access you gave them",
         "using/agents#agents-that-start-agents-and-their-grants",
       ],
       [
