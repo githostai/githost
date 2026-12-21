@@ -13,7 +13,7 @@ const migrations: readonly Migration[] = [
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, usedFor, shared, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq";
+  "stoppedBy, signedIn, everSignedIn, usedFor, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq";
 
 const one = (rows: readonly Codespace.Row[]): Codespace.Val | undefined =>
   rows[0] === undefined ? undefined : Codespace.fromRow(rows[0]);
@@ -124,8 +124,8 @@ function insert(
 ): void {
   sql.exec(
     "INSERT INTO Codespace (id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, " +
-      "setupCommit, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, shared, madeKey) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?, ?)",
+      "setupCommit, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, madeKey) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?)",
     c.id,
     c.number,
     c.name,
@@ -141,7 +141,6 @@ function insert(
     now,
     now,
     now,
-    c.shared ? 1 : 0,
     c.key,
   );
 }
@@ -160,7 +159,7 @@ function setSettings(
   settings: Codespace.Settings,
 ): void {
   sql.exec(
-    "UPDATE Codespace SET seq = seq + 1, displayName = ?, size = ?, idleMinutes = ?, retentionMinutes = ?, shared = ?, " +
+    "UPDATE Codespace SET seq = seq + 1, displayName = ?, size = ?, idleMinutes = ?, retentionMinutes = ?, " +
       // One asleep goes when the new time says, counted from when it fell asleep.
       "expiresAt = CASE WHEN expiresAt IS NOT NULL THEN stateAt + " +
       keptMs("?", "state = 'Failed' OR stoppedBy IS NOT NULL") +
@@ -169,7 +168,6 @@ function setSettings(
     settings.size,
     settings.idleMinutes,
     settings.retentionMinutes,
-    settings.shared ? 1 : 0,
     settings.retentionMinutes,
     Codespace.KEPT_LEAST_MS,
     Codespace.KEPT_MS,

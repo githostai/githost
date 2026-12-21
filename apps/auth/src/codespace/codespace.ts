@@ -63,8 +63,6 @@ interface CodespaceSettings {
   readonly size: AgentSize;
   readonly idleMinutes: number;
   readonly retentionMinutes: number;
-  /** Whether its person lets other owners' agents in. */
-  readonly shared: boolean;
 }
 
 /** A codespace, as its person reads it. */
@@ -161,7 +159,6 @@ type CodespaceRow = {
   readonly signedIn: number | null;
   readonly everSignedIn: number;
   readonly usedFor: number | null;
-  readonly shared: number;
   readonly agents: number;
   readonly gitRef: string | null;
   readonly gitAhead: number | null;
@@ -208,7 +205,6 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     signedIn: row.signedIn === null ? null : row.signedIn === 1,
     everSignedIn: row.everSignedIn === 1,
     usedFor: row.usedFor,
-    shared: row.shared === 1,
     agents: row.agents,
     seq: row.seq,
     git:

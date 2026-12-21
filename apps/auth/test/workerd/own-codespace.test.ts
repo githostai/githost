@@ -72,7 +72,6 @@ async function made(
         size: "standard-1",
         idleMinutes: 30,
         retentionMinutes: 60,
-        shared: false,
         key: null,
       },
       at,

@@ -89,7 +89,6 @@ void describe("a codespace's row", () => {
       "repoId = NULL",
       "ref = NULL",
       "agents = -1",
-      "shared = 2",
     ])
       throws(() => {
         db.exec("UPDATE Codespace SET " + wrong);
