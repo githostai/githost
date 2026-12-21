@@ -258,7 +258,7 @@ function reporterOf(
   posted: { readonly checkId: number } | { readonly statusId: number },
 ): void {
   const c = decidingClaims(access.claims);
-  if (c?.kind === "user" || c?.kind === "agent" || c?.kind === "connector")
+  if (c?.kind === "user" || c?.kind === "agent")
     CiSql.noteReporter(access.context.sql, posted, c.login);
 }
 
