@@ -1,6 +1,7 @@
 //! The runner's configuration: `<home>/config.json`, written by `githostd join` and edited by
 //! the person. Every field but `host` has a default.
 
+use crate::util::Real;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -318,14 +319,15 @@ pub fn home(arg: Option<PathBuf>, container: bool) -> PathBuf {
 }
 
 /// The home a person's command uses, run in `here`: `--home` or `$GITHOSTD_HOME` if given, else
-/// `found`'s. `joining`: `join`'s, which is `here`'s own (`joins_for`).
+/// `found`'s. `joining`: `join`'s, which is `here`'s own (`joins_for`). `here` is a real path (`util::here`).
 pub fn chosen(arg: Option<PathBuf>, here: &Path, joining: bool) -> PathBuf {
     arg.or_else(|| std::env::var_os("GITHOSTD_HOME").map(PathBuf::from))
         .unwrap_or_else(|| {
             let person = crate::util::person_home();
             let own = default_home(&person, false);
             if joining {
-                joins_for(&own, &person, here)
+                // Real, as `here` is: a home folder reached through a link is still theirs.
+                joins_for(&own, &person.real().unwrap_or(person.clone()), here)
             } else {
                 found(&own, here)
             }
@@ -343,15 +345,20 @@ pub const OWN: [&str; 7] = [
     "helper",
 ];
 
-/// Where a project's own computer keeps its files: under the person's own home, by the folder's
-/// path, as Claude Code keeps a project's (each character but a letter or digit as `-`).
+/// Where a project's own computer keeps its files: under the person's own home, by the folder's name,
+/// to be read, and a hash of its whole path, so no two folders share one (`harbor-web` and
+/// `harbor/web`). Short, since agents' folders are inside it and Windows' paths end at 260 characters.
 pub fn project_home(own: &Path, folder: &Path) -> PathBuf {
-    let key: String = folder
+    let name: String = folder
+        .file_name()
+        .unwrap_or_default()
         .to_string_lossy()
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .take(40)
         .collect();
-    own.join("projects").join(key)
+    let whole = crate::util::hex(&fnv(folder.as_os_str().as_encoded_bytes()));
+    own.join("projects").join(format!("{name}-{whole}"))
 }
 
 /// The person's own home, if `home` is a project's.
@@ -500,7 +507,16 @@ mod tests {
             home.file_name()
                 .unwrap()
                 .to_string_lossy()
-                .ends_with("-kit-code-harbor")
+                .starts_with("harbor-")
+        );
+        // Each folder's is its own, whatever its path would read as with its separators gone.
+        assert_ne!(
+            project_home(&own, &person.join("code/harbor-web")),
+            project_home(&own, &person.join("code/harbor/web"))
+        );
+        assert_ne!(
+            project_home(&own, &person.join("code/é")),
+            project_home(&own, &person.join("code/è"))
         );
         assert_eq!(person_of(&home), Some(own.as_path()));
         assert_eq!(person_of(&own), None);

@@ -40,6 +40,7 @@
 //! default, agents/<login>/.
 
 use githostd::cli::{self, Asked, INTERNAL};
+use githostd::util::Real;
 use githostd::{api, config, helper, runner};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -372,8 +373,9 @@ fn running_as(home: &std::path::Path, cfg: &config::Config) -> String {
         "githost-runner is running on {site}{computer}, for {account}{for_where}. While it runs, agents \
          from {account} can work on this computer. Stop it (Ctrl-C) to stop them too."
     );
-    let here = std::env::current_dir().unwrap_or_default();
-    if cfg.project.is_none() && projects && here != githostd::util::person_home() {
+    let person = githostd::util::person_home();
+    let at_home = githostd::util::here() == person.real().unwrap_or(person);
+    if cfg.project.is_none() && projects && !at_home {
         said += "\nThis folder has no computer of its own. `githost-runner join <code>` here makes \
                  one, for the account the code is from.";
     }
@@ -583,8 +585,15 @@ fn join(
             .and_then(|c| c.project)
             .unwrap_or_else(|| here.to_path_buf())
     });
-    let cfg = githostd::join::join(home, &host, &code, trust, no_sandbox.as_deref(), project.as_deref())
-        .unwrap_or_else(|e| die(e));
+    let cfg = githostd::join::join(
+        home,
+        &host,
+        &code,
+        trust,
+        no_sandbox.as_deref(),
+        project.as_deref(),
+    )
+    .unwrap_or_else(|e| die(e));
     let mut left = Vec::new();
     if !trust {
         left.push(format!(
@@ -621,14 +630,21 @@ fn status(home: &std::path::Path) {
     let st = runner::State::saved(home);
     let root = cfg.root(home);
     let account = cfg.account.as_deref().unwrap_or("its account");
-    let name = cfg.name.as_deref().map(|n| format!("{n}, ")).unwrap_or_default();
+    let name = cfg
+        .name
+        .as_deref()
+        .map(|n| format!("{n}, "))
+        .unwrap_or_default();
     match &cfg.project {
         Some(p) => println!(
             "{name}for {account}, for {} · its settings in {}",
             githostd::trust::shown(p),
             githostd::trust::shown(home)
         ),
-        None => println!("{name}for {account} · its settings in {}", githostd::trust::shown(home)),
+        None => println!(
+            "{name}for {account} · its settings in {}",
+            githostd::trust::shown(home)
+        ),
     }
     println!(
         "githost {} · capacity {} · {} free under {}",
@@ -690,7 +706,7 @@ fn main() {
     let typed = cli::read(&args).unwrap_or_else(|e| die(e));
     // A person's terminal: what githost-runner does goes to records.jsonl, not among their lines.
     githostd::util::echo_records(false);
-    let here = std::env::current_dir().unwrap_or_default();
+    let here = githostd::util::here();
     let joining = matches!(typed.asked, Asked::Join { .. });
     let home = whole(config::chosen(typed.home, &here, joining));
     match typed.asked {

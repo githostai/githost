@@ -123,11 +123,12 @@ pub fn vars(
     // an agent's `git add -A` committed them otherwise.
     let ignore = p.files.join("gitignore");
     std::fs::write(&ignore, b"/.xdg/\n")?;
+    // Paths past Windows' 260 characters too (`core.longpaths`, which other systems' git ignores).
     let gitconfig = p.files.join("gitconfig");
     std::fs::write(
         &gitconfig,
         format!(
-            "[push]\n\tdefault = current\n[core]\n\texcludesFile = {}\n",
+            "[push]\n\tdefault = current\n[core]\n\tlongpaths = true\n\texcludesFile = {}\n",
             git_quoted(&ignore.display().to_string())
         ),
     )?;

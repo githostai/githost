@@ -44,6 +44,9 @@ impl Person {
             .args(args)
             .env_clear()
             .env("HOME", &self.0)
+            // Windows's name for it, and what a program there needs to start.
+            .env("USERPROFILE", &self.0)
+            .envs(std::env::var_os("SystemRoot").map(|v| ("SystemRoot", v)))
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .current_dir(&self.0)
             .stdin(Stdio::null())
@@ -141,6 +144,9 @@ fn the_folder_it_runs_in_chooses_whose_computer_it_is() {
             .args(args)
             .env_clear()
             .env("HOME", &p.0)
+            // Windows's name for it, and what a program there needs to start.
+            .env("USERPROFILE", &p.0)
+            .envs(std::env::var_os("SystemRoot").map(|v| ("SystemRoot", v)))
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .current_dir(dir)
             .stdin(Stdio::null())
@@ -150,9 +156,12 @@ fn the_folder_it_runs_in_chooses_whose_computer_it_is() {
     };
     let harbor = p.0.join("code/harbor");
     std::fs::create_dir_all(harbor.join("src")).unwrap();
-    let harbor = harbor.canonicalize().unwrap();
+    let harbor = githostd::util::Real::real(harbor.as_path()).unwrap();
     let said = in_folder(&harbor, &["status"]);
-    assert!(said.contains("for ada ·") && !said.contains("harbor"), "{said}");
+    assert!(
+        said.contains("for ada ·") && !said.contains("harbor"),
+        "{said}"
+    );
 
     let own = p.0.join(".githost-runner");
     let home = githostd::config::project_home(&own, &harbor);
@@ -170,7 +179,35 @@ fn the_folder_it_runs_in_chooses_whose_computer_it_is() {
     }
     let said = in_folder(&p.0, &["status"]);
     assert!(said.contains("for ada ·"), "{said}");
+    // One folder however it's typed, where the disk takes either case.
+    let shouted = harbor.with_file_name("HARBOR");
+    if shouted.is_dir() {
+        let said = in_folder(&shouted, &["status"]);
+        assert!(said.contains("for harbor-co, for "), "{said}");
+    }
+    // Their home folder is theirs, named by a link too: join there is for their own computer.
+    #[cfg(unix)]
+    {
+        let link = p.0.with_extension("link");
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&p.0, &link).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
+            .args(["join", "7QK2-M4XD-9TWH"])
+            .env_clear()
+            .env("HOME", &link)
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .current_dir(&link)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let _ = std::fs::remove_file(&link);
+        let said = String::from_utf8_lossy(&o.stderr);
+        assert!(said.contains("this computer is already"), "{said}");
+    }
     // join there is for the project, and says so: refused, since it has joined already.
     let said = in_folder(&harbor.join("src"), &["join", "7QK2-M4XD-9TWH"]);
-    assert!(said.contains("this folder (") || said.contains("that code"), "{said}");
+    assert!(
+        said.contains("this folder (") || said.contains("that code"),
+        "{said}"
+    );
 }

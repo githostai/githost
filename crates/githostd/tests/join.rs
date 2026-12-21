@@ -1,13 +1,15 @@
 //! `githost-runner join <code>` as a person has it: at a terminal (a pseudo-terminal here), with githost
 //! made up. What matters most is when it doesn't join.
 
-// These drive githostd with stand-ins for Claude Code and its tools written as shell scripts, and
-// signal it as Unix does: on Windows, tests/walls.rs runs it with the real Claude Code instead.
-#![cfg(unix)]
+// On Windows, only what needs no terminal and no stand-in for Claude Code (shell scripts here):
+// tests/walls.rs runs it there with the real one.
+#![cfg_attr(windows, allow(dead_code))]
 
 use serde_json::{Value, json};
 use std::io::{Read, Write};
+#[cfg(unix)]
 use std::os::fd::{FromRawFd, OwnedFd};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -101,6 +103,7 @@ impl Computer {
         ] {
             let f = d.join("bin").join(name);
             std::fs::write(&f, format!("#!/bin/sh\n{says}\n")).unwrap();
+            #[cfg(unix)]
             std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         Computer(d)
@@ -116,8 +119,17 @@ impl Computer {
         let path = std::env::var("PATH").unwrap_or_default();
         let mut c = Command::new(program);
         c.args(["join", code, "--host", host])
+            // The person's home folder, where join is for their own computer.
+            .current_dir(&self.0)
             .env("HOME", &self.0)
-            .env("PATH", format!("{}:{path}", self.0.join("bin").display()))
+            .env("USERPROFILE", &self.0)
+            .env(
+                "PATH",
+                std::env::join_paths(
+                    std::iter::once(self.0.join("bin")).chain(std::env::split_paths(&path)),
+                )
+                .unwrap(),
+            )
             // The sandbox check looks only at these stand-ins, never at the machine's own bubblewrap.
             .env("GITHOSTD_BWRAP_PATH", self.0.join("bin"))
             .env("CLAUDE_CONFIG_DIR", self.0.join("claude"))
@@ -134,6 +146,7 @@ impl Drop for Computer {
 }
 
 /// Whether a pseudo-terminal can be opened: an agent's sandbox on a Mac refuses. Elsewhere it's an error.
+#[cfg(unix)]
 fn no_terminals_here() -> bool {
     let mut fds = (0, 0);
     let none = std::ptr::null_mut();
@@ -162,6 +175,7 @@ fn no_terminals_here() -> bool {
 /// Run it at a terminal, typing `answer` at the first question and Enter at any after it, and pressing
 /// Ctrl-C once githost-runner says it's running (a join goes on running): whether it succeeded, and all
 /// it showed.
+#[cfg(unix)]
 fn at_a_terminal(mut c: Command, answer: &str) -> (bool, String) {
     let (mut ours, mut theirs) = (0, 0);
     let made = unsafe {
@@ -225,6 +239,7 @@ fn at_a_terminal(mut c: Command, answer: &str) -> (bool, String) {
 }
 
 /// What was shown, without where its lines end.
+#[cfg(unix)]
 fn unwrapped(said: &str) -> String {
     said.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -236,6 +251,7 @@ fn nothing_changed(c: &Computer) {
     assert_eq!(claude, r#"{"numStartups": 1}"#);
 }
 
+#[cfg(unix)]
 fn mode(f: &Path) -> u32 {
     std::fs::metadata(f).unwrap().permissions().mode() & 0o777
 }
@@ -282,6 +298,48 @@ fn its_answer_comes_from_its_input_however_its_run() {
     );
 }
 
+/// Joined in a project's folder, it's a computer of its own, with its own account and credential, beside the
+/// person's: each is what githost-runner is, run where it's for.
+#[test]
+fn a_project_joins_as_a_computer_of_its_own_beside_the_persons() {
+    let (g, c) = (Githost::start(Page::Adds), Computer::new("project"));
+    let harbor = c.0.join("code/harbor");
+    std::fs::create_dir_all(harbor.join("src")).unwrap();
+    let joins = |dir: &Path| {
+        let mut j = c.join(&g.url, "7QK2-M4XD-9TWH");
+        j.current_dir(dir).arg("--no-trust");
+        given(j, b"y\n")
+    };
+    let (ok, said) = joins(&c.0);
+    assert!(ok && !said.contains("It joins for"), "{said}");
+    let theirs = std::fs::read(c.home().join("config.json")).unwrap();
+
+    let (ok, said) = joins(&harbor);
+    assert!(ok && said.contains("It joins for"), "{said}");
+    let here = githostd::util::Real::real(harbor.as_path()).unwrap();
+    let home = githostd::config::project_home(&c.home(), &here);
+    assert!(home.join("runner-token").exists(), "{said}");
+    let kept: Value =
+        serde_json::from_slice(&std::fs::read(home.join("config.json")).unwrap()).unwrap();
+    assert_eq!(kept["project"], json!(here));
+    // Its other settings are the person's, and so not kept again.
+    assert!(kept.get("capacity").is_none(), "{kept}");
+    let asked = g.calls("/api/runner/join");
+    let names: Vec<_> = asked.iter().filter_map(|a| a["name"].as_str()).collect();
+    assert_eq!(names[1], format!("{} · harbor", names[0]));
+    assert_eq!(std::fs::read(c.home().join("config.json")).unwrap(), theirs);
+    assert_eq!(
+        std::fs::read_dir(&harbor).unwrap().count(),
+        1,
+        "nothing put in the project"
+    );
+
+    // Joined again from inside it: refused, as that folder's.
+    let (ok, said) = joins(&harbor.join("src"));
+    assert!(!ok && said.contains("this folder ("), "{said}");
+}
+
+#[cfg(unix)]
 #[test]
 fn it_names_whose_agents_would_run_here_and_enter_is_a_no() {
     if no_terminals_here() {
@@ -326,6 +384,7 @@ fn it_names_whose_agents_would_run_here_and_enter_is_a_no() {
     nothing_changed(&c);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_code_that_doesnt_work_says_where_to_get_another() {
     if no_terminals_here() {
@@ -339,6 +398,7 @@ fn a_code_that_doesnt_work_says_where_to_get_another() {
     nothing_changed(&c);
 }
 
+#[cfg(unix)]
 #[test]
 fn the_pages_no_changes_nothing_here() {
     if no_terminals_here() {
@@ -351,6 +411,7 @@ fn the_pages_no_changes_nothing_here() {
     nothing_changed(&c);
 }
 
+#[cfg(unix)]
 #[test]
 fn claude_code_signed_out_is_said_at_the_end_and_it_still_joins() {
     if no_terminals_here() {
@@ -371,6 +432,7 @@ fn claude_code_signed_out_is_said_at_the_end_and_it_still_joins() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn its_yes_joins_and_it_goes_on_running_until_ctrl_c() {
     if no_terminals_here() {

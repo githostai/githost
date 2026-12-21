@@ -1664,11 +1664,12 @@ fn homeless(said: &str) -> String {
 
 fn home_as_tilde(said: &str, home: &Path) -> String {
     let home = home.to_string_lossy();
-    let home = home.trim_end_matches('/');
+    let home = home.trim_end_matches(std::path::is_separator);
     if home.is_empty() {
         return said.to_string();
     }
-    said.replace(&format!("{home}/"), "~/")
+    let sep = std::path::MAIN_SEPARATOR;
+    said.replace(&format!("{home}{sep}"), &format!("~{sep}"))
 }
 
 /// What a computer's page says while its agents run without Claude Code's sandbox, which can't run there,
@@ -8433,18 +8434,20 @@ mod tests {
 
     #[test]
     fn a_condition_shows_the_persons_home_as_a_tilde_and_nothing_else() {
-        let home = Path::new("/h/ada");
+        // As this system writes its paths.
+        let p = |s: &str| s.replace('/', std::path::MAIN_SEPARATOR_STR);
+        let tilde = |said: &str, home: &str| home_as_tilde(&p(said), Path::new(&p(home)));
         assert_eq!(
-            home_as_tilde(
+            tilde(
                 "Claude Code doesn't trust /h/ada/.githostd/agents yet",
-                home
+                "/h/ada"
             ),
-            "Claude Code doesn't trust ~/.githostd/agents yet"
+            p("Claude Code doesn't trust ~/.githostd/agents yet")
         );
         // Another folder that only begins with the same letters isn't the home.
-        assert_eq!(home_as_tilde("in /h/adam/x", home), "in /h/adam/x");
-        assert_eq!(home_as_tilde("in /h/ada/x", Path::new("/h/ada/")), "in ~/x");
-        assert_eq!(home_as_tilde("in /x", Path::new("")), "in /x");
+        assert_eq!(tilde("in /h/adam/x", "/h/ada"), p("in /h/adam/x"));
+        assert_eq!(tilde("in /h/ada/x", "/h/ada/"), p("in ~/x"));
+        assert_eq!(tilde("in /x", ""), p("in /x"));
     }
 
     #[test]

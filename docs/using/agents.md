@@ -403,8 +403,8 @@ you add it, choose who can start agents on it, and remove it on its own. Both ca
 terminal. Joining in your home folder makes your own computer, for everywhere.
 
 Nothing goes in the project's folder. Its account, credential and agents' folders are in
-`~/.githost-runner/projects`, under the project's path, as Claude Code keeps a project's. Its other settings are
-yours, from `~/.githost-runner/config.json`, and a key you add to its own `config.json` there overrides yours. If you
+`~/.githost-runner/projects`, in a folder named for the project's, such as `harbor-40438a6cd9303da5`, and
+`githost-runner status` there says which. Its other settings are yours, from `~/.githost-runner/config.json`, and a key you add to its own `config.json` there overrides yours. If you
 move or rename the folder, join again there.
 
 ### Update githost-runner
