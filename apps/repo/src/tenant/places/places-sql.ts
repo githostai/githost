@@ -230,6 +230,28 @@ function dropQuiet(
   bump(sql, kind, 0, -gone.reduce((sum, w) => sum + w.wanted, 0));
 }
 
+/**
+ * Up to `limit` waits told of a place at or before `told` that haven't asked since, the longest told
+ * first: offered a place and didn't come, they leave the line, and one that asks later starts at its back.
+ */
+function dropPassed(
+  sql: SqlStorage,
+  kind: Places.Kind,
+  told: number,
+  limit: number,
+): void {
+  const gone = sql
+    .exec<{ wanted: number }>(
+      "DELETE FROM place_waits WHERE (kind, holder) IN (SELECT kind, holder FROM place_waits " +
+        "WHERE kind = ? AND told_at <= ? AND asked_at < told_at ORDER BY told_at LIMIT ?) RETURNING wanted",
+      kind,
+      told,
+      limit,
+    )
+    .toArray();
+  bump(sql, kind, 0, -gone.reduce((sum, w) => sum + w.wanted, 0));
+}
+
 /** Still in line: not told yet, or told so lately that its ask may be on its way (told after `told`). */
 const IN_LINE = "(told_at IS NULL OR told_at > ?)";
 
@@ -301,6 +323,7 @@ export {
   countTaken,
   countWaiting,
   dropLapsed,
+  dropPassed,
   dropQuiet,
   dropWait,
   migrations,

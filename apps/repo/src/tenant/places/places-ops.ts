@@ -29,11 +29,12 @@ const MAX_NAME = 64;
 const MAX_PLACES = 10_000;
 /** The most places that ran out one call removes; what's left goes in the next (`lapse`). */
 const LAPSE = 10;
-/** The most quiet waits one call removes, the quietest first. */
+/** The most quiet waits one call removes, the quietest first, and as many that let their turn pass. */
 const QUIET = 20;
 /**
  * How far down the line an ask reads. One further back waits its turn: those ahead are told first, a few
- * at a time, and it moves up as they're answered or go quiet.
+ * at a time, and it moves up as they're answered, or leave the line ANSWER_MS after they're told and
+ * don't ask.
  */
 const AHEAD = 100;
 
@@ -75,6 +76,7 @@ function ask(
   countItems(body.holds.length + body.wants.length);
   const lapsed = lapse(sql, kind, now);
   PlacesSql.dropQuiet(sql, kind, now - QUIET_MS, QUIET);
+  PlacesSql.dropPassed(sql, kind, now - ANSWER_MS, QUIET);
   const places = placesOf(sql, kind);
   const until = now + LEASE_MS;
   const had = new Set(PlacesSql.selectHeld(sql, kind, holder));
@@ -142,6 +144,7 @@ function set(
 function state(sql: SqlStorage, now: number): Places.State {
   const of = (kind: Places.Kind) => {
     PlacesSql.dropQuiet(sql, kind, now - QUIET_MS, QUIET);
+    PlacesSql.dropPassed(sql, kind, now - ANSWER_MS, QUIET);
     return {
       places: placesOf(sql, kind),
       taken: PlacesSql.countTaken(sql, kind, null),

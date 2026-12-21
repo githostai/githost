@@ -12,5 +12,7 @@ SELECT k.kind,
   (SELECT COALESCE(SUM(wanted), 0) FROM place_waits WHERE kind = k.kind)
 FROM (SELECT 'job' AS kind UNION ALL SELECT 'session') AS k;
 
--- Waits that went quiet go a few at a time, oldest first.
+-- Waits that went quiet, and those told of a place that didn't come for it, go a few at a time, oldest
+-- first.
 CREATE INDEX place_waits_asked ON place_waits (kind, asked_at);
+CREATE INDEX place_waits_told ON place_waits (kind, told_at);

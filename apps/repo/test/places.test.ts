@@ -248,6 +248,28 @@ describe("places", () => {
       expectCounts(sql);
     });
   });
+
+  it("holds one further back only until those ahead, told of a place, don't come for it", async () => {
+    await withPlaces((sql) => {
+      PlacesOps.set(sql, { kind: "job", places: 0 }, T0);
+      const line = names("w", PlacesOps.AHEAD + 1);
+      line.forEach((h, i) => ask(sql, h, [], ["x"], T0 + 1 + i));
+      // Places come free: those ahead are told a few at a time, and none of them comes.
+      const told: string[] = [];
+      for (let i = 0; told.length < line.length && i < 200; i++)
+        told.push(
+          ...PlacesOps.set(sql, { kind: "job", places: 1000 }, T0 + 500 + i),
+        );
+      expect(ask(sql, "late", [], ["x"], T0 + 1000).granted).toEqual([]);
+      // ANSWER_MS later they've let their turn pass, and leave the line.
+      const later = T0 + 1000 + PlacesOps.ANSWER_MS;
+      for (let i = 0; i < 10; i++) PlacesOps.state(sql, later + i);
+      expect(ask(sql, "late", [], ["x"], later + 20).granted).toEqual(["x"]);
+      // One that comes back afterwards starts at the back, and is served from what's free.
+      expect(ask(sql, "w1", [], ["x"], later + 21).granted).toEqual(["x"]);
+      expectCounts(sql);
+    });
+  });
 });
 
 /** The counts are what the rows add up to. */
