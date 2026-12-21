@@ -105,6 +105,55 @@ void describe("machine door", () => {
     assert.ok(visits.under(VISIT_IDLE_MS));
   });
 
+  void it("says whose terminal it is, and counts what's typed or printed but no page left open", async () => {
+    const visits = new Visits();
+    let sent: Headers | undefined;
+    let url = "";
+    let touch = (): void => undefined;
+    const open = async (op: "shell" | "tunnel"): Promise<() => void> => {
+      let ended = (): void => undefined;
+      // A 101 with a socket, which only a Worker's Response can be.
+      const upgraded = Object.defineProperties(new Response(null), {
+        status: { value: 101 },
+        webSocket: { value: {} },
+      });
+      await relay(
+        {
+          async fetch(asked, init) {
+            url = asked;
+            sent = new Headers(init?.headers);
+            return upgraded;
+          },
+        },
+        "k",
+        op,
+        new Request("https://container/machine/shell?terminal=a-1&by=9", {
+          headers: { "x-githost-by": "7" },
+        }),
+        visits,
+        () => VISIT_IDLE_MS,
+        (_door, on) => {
+          touch = on.touch;
+          ended = on.ended;
+          return new Response(null);
+        },
+      );
+      return ended;
+    };
+    await open("shell");
+    assert.equal(url, "http://door/shell?terminal=a-1");
+    assert.equal(sent?.get("x-githost-by"), "7");
+    assert.ok(!visits.under(VISIT_IDLE_MS));
+    touch();
+    assert.ok(visits.under(VISIT_IDLE_MS));
+    assert.ok(!visits.under(VISIT_IDLE_MS * 2));
+    // An SSH connection holds the machine for as long as it's open.
+    const ended = await open("tunnel");
+    assert.ok(visits.under(VISIT_IDLE_MS * 9));
+    ended();
+    assert.ok(!visits.under(VISIT_IDLE_MS * 9));
+  });
+
   void it("carries a file's digest both ways, and the door's refusal of a damaged one", async () => {
     const digest = "sha-256=:EUvRUfj7DFhkLSFw2krn18V5dyYKwsyJBTBsq2sqyrw=:";
     let sent: Headers | undefined;
@@ -137,7 +186,7 @@ void describe("machine door", () => {
     assert.deepEqual(await refused.json(), { type: "damaged" });
   });
 
-  void it("counts an open shell as a visit however long it's quiet", () => {
+  void it("counts an open SSH connection as a visit however long it's quiet", () => {
     const visits = new Visits();
     visits.opened(0);
     assert.ok(visits.under(10 * VISIT_IDLE_MS));
