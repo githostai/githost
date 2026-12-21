@@ -130,8 +130,11 @@ all.
   already reads): queued on its person's own computer that's off, the amber **Waiting for you**, and settings-pages'
   line under it ("Waiting for you to start laptop: turn it on and run githost-runner there…", `lib/where.ts`
   heldWords); on anyone else's, or one that's full, a plain **Waiting** with its line. A start no computer took within
-  repo's 15 minutes reads **Didn't start**, with what to do. A codespace's held start is its person's ask, said
-  where asks are.
+  repo's 15 minutes reads **Didn't start**, with what to do. A start held on its person's codespace (githost-runner
+  not standing by, or not signed in to Claude), or their computer where the page has no runners, comes from the hold
+  its sessions' list carries (auth's `held`, chosen as its home's row is), so the two agree (`agent-header.ts`
+  askedOf). To that person it's **Waiting for you** with settings-pages' words; to anyone else above it, a plain
+  **Waiting** on them, never the machine or why, which auth tells that person alone.
 - **A session that ended, with nothing else holding the agent,** says under its state, to whoever may write to it:
   "_name_ isn't running. Write to it and it starts again, going on with its conversation." A message from its person
   or its chain does that (githost#279), and Start it again beside it does the same. Stopped, out of budget or failed
