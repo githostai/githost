@@ -1368,6 +1368,11 @@ export interface CodeActions {
        */
       lent?: readonly string[] | undefined;
       reach?: string | null | undefined;
+      /**
+       * With push protection on, the hashes of the keys its writer took a bypass for: another service's key in what
+       * it makes refuses it otherwise (422 with `outside`, OutsideFound's). Absent, nobody looks for one.
+       */
+      outside?: readonly string[] | undefined;
     };
     answer: {
       oid: string;
@@ -1905,11 +1910,8 @@ export interface ScanResult {
   missing: number;
   /** The key its reachable set was stored under: the job's `reach`. */
   reach: string;
-  /**
-   * The SHA-256 (hex) of that set, computed from the ids before they're stored; absent from an engine
-   * before it.
-   */
-  reachSha256?: string;
+  /** The SHA-256 (hex) of that set, computed from the ids before they're stored. */
+  reachSha256: string;
 }
 /** `objects: 0`: nothing of the pack is live, nothing stored. */
 export interface RewriteResult extends RepackResult {
