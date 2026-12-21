@@ -15618,6 +15618,10 @@ describe("the feed and reviews, as a reader sees them", () => {
             )
             .toArray().length,
         ).toBe(1);
+        // An agent's own telling (told/agent-role) is another test's subject, and would take this drain.
+        state.storage.sql.exec(
+          "DELETE FROM actor_queue WHERE type = 'told/agent-role'",
+        );
         state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
         await instance.alarm();
         expect(
