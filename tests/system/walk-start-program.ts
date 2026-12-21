@@ -181,10 +181,7 @@ async function settled(path: string): Promise<Page> {
   for (;;) {
     const p = await page(path);
     strictEqual(p.status, 200, path);
-    if (
-      p.html.includes("Tell your lead") ||
-      p.html.includes("It stopped partway")
-    ) {
+    if (p.html.includes("Tell your lead") || p.html.includes("It stopped ")) {
       say(
         `  settled in ${String(Date.now() - from)} ms, ${String(p.spent)} subrequests: ${said(p.html)}`,
       );
@@ -571,7 +568,7 @@ try {
   ok(one !== undefined && two !== undefined);
   await shoot("9-setting-up", one);
   const ends = [await settled(one), await settled(two)];
-  const lost = ends.findIndex((p) => p.html.includes("It stopped partway"));
+  const lost = ends.findIndex((p) => p.html.includes("It stopped "));
   strictEqual(
     ends.filter((p) => p.html.includes("Tell your lead")).length,
     1,
@@ -579,22 +576,12 @@ try {
   );
   const stops = ends[lost]!;
   ok(
-    stops.html.includes("Rename your lead") && !stops.html.includes(">Go on<"),
-    "it leads back to rename the lead, and offers no Go on, which would stop the same way",
+    /<input[^>]*name="name"[^>]*value="trees-lead"/.test(stops.html),
+    "the name that was taken can be changed there",
   );
   const stoppedAt = lost === 0 ? one : two;
   await shoot("10-rename", stoppedAt);
-  const renameForm = await page(
-    `/new/program?proposal=${stoppedAt.split("/").at(-1) ?? ""}`,
-  );
-  await shoot(
-    "10-rename-form",
-    `/new/program?proposal=${stoppedAt.split("/").at(-1) ?? ""}`,
-  );
-  const renamed = await page(
-    "/new/program",
-    filled(renameForm.html, { lead: "park-lead" }),
-  );
+  const renamed = await page(stoppedAt, { action: "start", name: "park-lead" });
   strictEqual(renamed.status, 303, said(renamed.html));
   ok(
     (await settled(stoppedAt)).html.includes("Tell your lead"),
