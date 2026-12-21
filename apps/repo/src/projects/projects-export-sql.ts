@@ -1,6 +1,7 @@
 // A Project's export's own SQL (projects-export.ts): the list of repositories kept beside the
 // snapshot, and when the open one ends. The snapshot itself is export/export-sql.ts's.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import { hasTable } from "@githost/lib/migrate";
 import * as ExportSql from "../export/export-sql.ts";
 
 /** The list of the repositories an export's rows name, as a table of it. */
@@ -23,6 +24,34 @@ function copyRepositories(sql: SqlStorage, linked: readonly number[]): number {
   return sql.exec<{ n: number }>(`SELECT count(*) AS n FROM ${t}`).one().n;
 }
 
+/** The list of the organization's teams an export's `team_collaborators` names, as a table of it. */
+const TEAMS = "teams";
+
+/**
+ * The teams the Project gives a role, kept with the snapshot: how many. At most the Project's
+ * MAX_TEAM_COLLABORATORS, so a page of them is the list. None where the table isn't there yet.
+ */
+function copyTeams(sql: SqlStorage): number {
+  const t = ExportSql.copied(TEAMS);
+  sql.exec(`CREATE TABLE ${t} (team_id INTEGER PRIMARY KEY)`);
+  if (hasTable(sql, "team_collaborators"))
+    sql.exec(
+      `INSERT INTO ${t} (team_id) SELECT team_id FROM team_collaborators`,
+    );
+  return sql.exec<{ n: number }>(`SELECT count(*) AS n FROM ${t}`).one().n;
+}
+
+/** A page of the list copyTeams kept, after team `after`. */
+const selectTeams = (sql: SqlStorage, after: number, limit: number): number[] =>
+  sql
+    .exec<{ team_id: number }>(
+      `SELECT team_id FROM ${ExportSql.copied(TEAMS)} WHERE team_id > ? ORDER BY team_id LIMIT ?`,
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.team_id);
+
 /** A page of the list copyRepositories kept, after repository `after`. */
 function selectRepositories(
   sql: SqlStorage,
@@ -43,4 +72,12 @@ function selectRepositories(
 const heldUntil = (sql: SqlStorage): number | undefined =>
   sql.exec<{ until: number }>("SELECT until FROM exports").toArray()[0]?.until;
 
-export { REPOSITORIES, copyRepositories, heldUntil, selectRepositories };
+export {
+  REPOSITORIES,
+  TEAMS,
+  copyRepositories,
+  copyTeams,
+  heldUntil,
+  selectRepositories,
+  selectTeams,
+};

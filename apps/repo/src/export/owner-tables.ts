@@ -228,6 +228,8 @@ const PROJECT_TABLES: OwnerTables = {
     item_ids: "the last item id given out, so none is given out twice",
     views: "its views: layout, filter, sorting and grouping",
     collaborators: "who may read or change it besides its owner",
+    team_collaborators:
+      "which of its organization's teams may read or change it, by each team's slug: a team that isn't back has no role",
     workflows: "its workflows: which are on, and what each sets",
     charts: "its insights charts: what each counts, by what, and its filter",
     status_updates:
@@ -240,8 +242,6 @@ const PROJECT_TABLES: OwnerTables = {
   },
   missing: {
     ...AUDIT.missing,
-    team_collaborators:
-      "which of its organization's teams may read or change it: a team id is its organization's own, and an export doesn't name teams yet",
   },
   leftOut: {
     ...INTERNAL,
