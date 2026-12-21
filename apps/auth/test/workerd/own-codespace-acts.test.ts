@@ -6,6 +6,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
+import { gitIdentity } from "@githost/lib/git-identity";
 import { describe, expect, it } from "vitest";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
@@ -536,6 +537,37 @@ describe("opening its machine", () => {
     expect(response.status).toBe(204);
     expect(await by(c.id)).toEqual([
       ["PUT /machine/draft?path=a.md", String(ACCOUNTS.person)],
+    ]);
+  });
+
+  it("commits as its person, whatever a page says of the author", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const login = await sql(
+      (s) => s.exec<{ login: string }>("SELECT login FROM Account").one().login,
+    );
+    const response = await stubOf("person").fetch(
+      "https://auth/codespaces/" +
+        c.name +
+        "/machine/commit?message=m&author_name=someone&author_email=someone%40example.com",
+      {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + (await principalSeal("person", "session")),
+        },
+      },
+    );
+    await response.body?.cancel();
+    expect(response.status).toBe(204);
+    const identity = gitIdentity(login, ACCOUNTS.person, env.PUBLIC_ORIGIN);
+    const query = new URLSearchParams({
+      message: "m",
+      author_name: identity.name,
+      author_email: identity.email,
+    });
+    expect(await by(c.id)).toEqual([
+      ["PUT /machine/commit?" + query.toString(), String(ACCOUNTS.person)],
     ]);
   });
 
