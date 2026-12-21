@@ -4600,11 +4600,14 @@ async function carryMachine(
       type: "no-machine",
       message: "It has no machine: start it first",
     });
+  // In Claude Code on someone's computer through githost's plugin, with no githost-runner there: no githostd,
+  // so no door to open, asleep or not. Not "not-running", which a page reads as asleep and offers to wake.
   if (Machine.onMachine(live.runner))
     throw new HttpError({
       status: 409,
-      type: "not-running",
-      message: "Its machine isn't running",
+      type: "in-claude-code",
+      message:
+        "It runs in Claude Code on its person's computer, through githost's plugin, so there's no machine to open here",
     });
   const { token } = await runnerQueueAccess(access, "machine");
   if (token === undefined) throw notFound();
@@ -4862,7 +4865,9 @@ async function portsOpen(
   } catch (error) {
     if (
       error instanceof HttpError &&
-      (error.type === "not-running" || error.type === "no-machine")
+      (error.type === "not-running" ||
+        error.type === "no-machine" ||
+        error.type === "in-claude-code")
     )
       return [];
     throw error;

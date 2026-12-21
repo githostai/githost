@@ -411,6 +411,23 @@ export default function Machine(props: Props): ReactNode {
           </div>
         </>
       )}
+      {r.kind === "in-claude-code" && (
+        <>
+          <h1 id="mc-refused-h">
+            {short} works in Claude Code on its person's computer
+          </h1>
+          <p>
+            It's connected through githost's plugin, so its files and terminals
+            are on that computer, not here. You can still message it, give it
+            work or stop it from its page.
+          </p>
+          <div className="mc-acts">
+            <a className="btn" href={back}>
+              Back to {backTo}
+            </a>
+          </div>
+        </>
+      )}
       {r.kind === "no-machine" && (
         <>
           <h1 id="mc-refused-h">{short} isn't running, so it has no machine</h1>

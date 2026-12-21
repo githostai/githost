@@ -8992,6 +8992,20 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
   };
   const plain = { why: null, detail: null };
 
+  it("has no machine to open, and says so rather than seeming asleep (program#474, 1452)", async () => {
+    await world();
+    await begin();
+    const answer = await call(
+      AGENT,
+      await seal("person"),
+      "GET",
+      "/machine/ls?path=",
+      null,
+    );
+    expect(answer.status).toBe(409);
+    expect(field(answer.body, "type")).toBe("in-claude-code");
+  });
+
   it("tells its home it started, came back and ended, and not its plain sleep", async () => {
     await world();
     const id = await begin();

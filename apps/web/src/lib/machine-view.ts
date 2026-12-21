@@ -114,6 +114,8 @@ export type MachineRefusal =
   | { readonly kind: "secrets" }
   /** No live session to wake from: none, or one still starting or stopping. */
   | { readonly kind: "no-machine" }
+  /** It runs in Claude Code on its person's computer through githost's plugin: nothing here to open. */
+  | { readonly kind: "in-claude-code" }
   /**
    * A month's limit is reached, its machine time's or its CI minutes', so githost starts no machine of its
    * own for it. `line` is the server's sentence, which says which, and until when.
@@ -143,6 +145,7 @@ export function refusalOf(
   body?: unknown,
 ): MachineRefusal {
   if (type === "no-machine") return { kind: "no-machine" };
+  if (type === "in-claude-code") return { kind: "in-claude-code" };
   if (type === "own-computer") return { kind: "own-computer" };
   if (type === "over-limit") {
     const why = message ?? "its account reached a limit for the month";

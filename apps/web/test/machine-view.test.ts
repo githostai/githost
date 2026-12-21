@@ -117,3 +117,12 @@ void test("a computer that's offline is named, for its person, as auth writes it
   assert.equal(computerOf(body({ id: "rn_7" })), undefined);
   assert.equal(computerOf(null), undefined);
 });
+
+void test("no session is no machine, and a session in Claude Code through the plugin has none here either", () => {
+  assert.deepEqual(refusalOf(409, "no-machine", "m"), { kind: "no-machine" });
+  assert.deepEqual(refusalOf(409, "in-claude-code", "m"), {
+    kind: "in-claude-code",
+  });
+  // Only an asleep machine reads as asleep, which is the one a page offers to wake.
+  assert.deepEqual(refusalOf(409, "not-running", "m"), { kind: "asleep" });
+});
