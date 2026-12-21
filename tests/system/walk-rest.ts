@@ -55,7 +55,7 @@ const claudeApi = createServer((req, res) => {
   res.on("finish", () => {
     for (const a of standIn.answers.slice(before))
       console.log(
-        `${clock()}    the model answered: ${("text" in a ? a.text : `runs ${a.command}`).slice(0, 80)}`,
+        `${clock()}    the model answered: ${("text" in a ? a.text : "command" in a ? `runs ${a.command}` : `calls ${a.tool}`).slice(0, 80)}`,
       );
   });
   void standIn.handle(req, res, path);

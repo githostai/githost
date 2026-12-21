@@ -4,13 +4,16 @@
 //
 // The rules: an issue has at most Issues.MAX_DEPENDENCIES each way, never itself, and a pull request
 // takes no part. Closing a blocker unblocks what it blocks (issues-sql.ts update keeps the counts);
-// the link stays, as on GitHub. A link that would make a loop is refused, saying which issues: a loop
-// is never useful, it leaves every issue in it blocked for good, and whoever links issues one at a
-// time can't see it. GitHub documents nothing either way. The check follows at most
-// Issues.MAX_LOOP_WALK issues, so its rows can't grow with the repository.
+// the link stays, as on GitHub, and those it was the last open blocker of are told (issues/unblocked).
+// A link that would make a loop is refused, saying which issues: a loop is never useful, it leaves
+// every issue in it blocked for good, and whoever links issues one at a time can't see it. GitHub
+// documents nothing either way. The check follows at most Issues.MAX_LOOP_WALK issues, so its rows
+// can't grow with the repository.
 //
 // Who: triage, as for sub-issues. Each write answers the blocked issue, as GitHub's do.
 import { HttpError } from "@githost/lib/http-error";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
 import * as Issues from "./issues.ts";
 import * as IssuesOps from "./issues-ops.ts";
@@ -162,11 +165,86 @@ function changeBlockedBy(
 ): Issues.Val {
   mayChange(acting);
   return access.context.storage.transactionSync(() => {
-    issueRow(access, number);
-    for (const by of change.remove) unlink(access, acting, number, by, now);
+    const before = issueRow(access, number);
+    // The open blockers taken off, so one that leaves nothing blocking it is told (githost#640).
+    const removedOpen: IssuesSql.IssueRow[] = [];
+    for (const by of change.remove) {
+      const blocking = IssuesSql.selectRow(access.context.sql, by);
+      unlink(access, acting, number, by, now);
+      if (blocking?.state === "open") removedOpen.push(blocking);
+    }
     for (const by of change.add) link(access, acting, number, by, now);
+    // Nothing open blocks it now, where something did before this change: the same news as the last
+    // blocker closing, naming the last open one taken off. IssuesOps.unblocked checks it's so.
+    const last = removedOpen.at(-1);
+    if (
+      before.state === "open" &&
+      before.blockedByOpen > 0 &&
+      last !== undefined
+    )
+      IssuesOps.unblocked(
+        access,
+        number,
+        { number: last.number, title: last.title, how: "unlinked" },
+        acting.actor,
+        now,
+      );
     return IssuesOps.mustIssue(access, number);
   });
 }
 
-export { changeBlockedBy };
+// ---- unblocked ----
+
+/**
+ * issues/unblocked: the issues here whose last open blocker, `by`, closed (issues-ops.ts setState),
+ * each to be told it (IssuesOps.unblocked), at most MAX_DEPENDENCIES of them. A step tells
+ * UNBLOCKED_PAGE and queues the rest, so neither the close nor a step grows with them.
+ */
+interface UnblockedMessage {
+  readonly type: "issues/unblocked";
+  readonly by: number;
+  /** Its title as it closed. */
+  readonly title: string;
+  /** Who closed it: told of nothing, as of their own act. */
+  readonly actor: Repo.Actor | null;
+  readonly numbers: readonly number[];
+}
+
+/** The issues one issues/unblocked step tells. */
+const UNBLOCKED_PAGE = 10;
+
+function unblockedStep(
+  access: Repo.ContextAccess,
+  message: UnblockedMessage,
+  now: number,
+): void {
+  const rest = message.numbers.slice(UNBLOCKED_PAGE);
+  if (rest.length > 0)
+    QueueSql.enqueue(
+      access.context.sql,
+      { ...message, numbers: rest },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+    );
+  for (const number of message.numbers.slice(0, UNBLOCKED_PAGE))
+    IssuesOps.unblocked(
+      access,
+      number,
+      { number: message.by, title: message.title, how: "closed" },
+      message.actor,
+      now,
+    );
+}
+
+const unblockedPolicies: Queue.Policies<UnblockedMessage> = {
+  "issues/unblocked": {
+    kind: "must-not-be-lost",
+    why: "The issues a close left with nothing open blocking them, told it a page a step (githost#640). Lost, their assignees wouldn't hear that their work is unblocked.",
+    cost: 0,
+    // UNBLOCKED_PAGE issues told, each read, recorded and heard by two assignees, and the rest queued:
+    // measured 361 R / 23 W (issue-deps.test.ts, 2026-12-21), and a quarter more.
+    rows: { read: 460, written: 30 },
+  },
+};
+
+export type { UnblockedMessage };
+export { changeBlockedBy, unblockedPolicies, unblockedStep, UNBLOCKED_PAGE };
