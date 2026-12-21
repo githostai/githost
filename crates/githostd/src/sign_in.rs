@@ -4,6 +4,13 @@
 /// What githost-runner says once agents can start here.
 pub const STANDS_BY: &str = "Standing by for your agents. Ctrl-C to stop.";
 
+/// What a codespace adds to it, where closing the page is what people wonder about. Here, with what
+/// runner.rs says on every system, since `standing_by` is only built where there are Unix sockets.
+pub const GOES_ON: &str = "It goes on when you close this page or your laptop.";
+
+/// How a codespace's githost-runner tells the one in front of it that it was stopped from its page.
+pub const STOPPED_ELSEWHERE: &str = "stopped, from its page";
+
 /// Claude Code's own sign-in, at this terminal, until it ends or is skipped. Whether anybody is signed in
 /// after it is the caller's to ask. An error is that it couldn't be run.
 pub fn open(claude: &str) -> std::io::Result<()> {

@@ -109,10 +109,13 @@ pub struct Kept {
     pub bundle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bundle_bytes: Option<u64>,
-    /// Not this credential's to push: no remote on this githost, or githost won't let it read the
-    /// repository's refs. A codespace's keep says so apart from a failure, since it never can be kept.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    /// For a codespace's keep: githost won't take this clone (it refused the keep's token at its refs),
+    /// or its remote isn't on githost, so its work can't be kept anywhere and holds nothing.
+    #[serde(skip)]
     pub elsewhere: bool,
+    /// Where such a clone's remote is, its credentials left out.
+    #[serde(skip)]
+    pub remote: Option<String>,
 }
 
 /// Where in an agent's folder an end keeps, as git bundles, what githost wouldn't take.
@@ -275,6 +278,7 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
         bundle: None,
         bundle_bytes: None,
         elsewhere: false,
+        remote: None,
     };
     match keep_inner(workdir, repo_dir, ctx, http, &mut k) {
         Ok(()) => {}
@@ -414,6 +418,17 @@ fn githost_url(repo: &gix::Repository, host: &str) -> Option<String> {
     None
 }
 
+/// The clone's first remote's URL (`origin` first), its user and password left out.
+fn remote_of(repo: &gix::Repository) -> Option<String> {
+    let mut names: Vec<String> = repo.remote_names().iter().map(|n| n.to_string()).collect();
+    names.sort_by_key(|n| (n != "origin", n.clone()));
+    let r = repo.find_remote(names.first()?.as_str()).ok()?;
+    let mut u = r.url(gix::remote::Direction::Fetch)?.clone();
+    u.user = None;
+    u.password = None;
+    Some(u.to_bstring().to_string())
+}
+
 fn keep_inner(
     workdir: &Path,
     repo_dir: &Path,
@@ -424,29 +439,44 @@ fn keep_inner(
     contained(workdir, repo_dir)?;
     let repo = gix::open_opts(repo_dir, gix::open::Options::isolated())
         .map_err(|x| format!("not readable as a git repository: {x}"))?;
-    let Some(url) = githost_url(&repo, ctx.host) else {
-        k.elsewhere = true;
+    // A codespace's keep reads a clone githost can't take as well, from what it last fetched: one
+    // with nothing unpushed is `nothing`, and one with work is `failed`, since that work is only here.
+    let keeping = !ctx.bundle;
+    let found = githost_url(&repo, ctx.host);
+    let Some(url) = found.clone().or_else(|| keeping.then(String::new)) else {
         return Err(format!("no remote on {}; left on disk", ctx.host));
     };
-    k.url = Some(url.clone());
+    k.url = found.clone();
     k.result = "failed";
 
     // Why githost won't take a push here, once it has said so.
     let mut refused: Option<String> = None;
-    let advertised = match patiently(ctx.until, || advertise(http, &url, ctx)) {
-        Ok(a) => a,
+    let advertised = match found
+        .as_ref()
+        .map(|_| patiently(ctx.until, || advertise(http, &url, ctx)))
+    {
+        None => {
+            refused = Some(format!(
+                "its remote isn't on {}, so its work is only on this disk",
+                ctx.host
+            ));
+            k.elsewhere = true;
+            k.remote = remote_of(&repo);
+            fetched(&repo)
+        }
+        Some(Ok(a)) => a,
         // Not this agent's to write (read only in its grant, or not at all). What the clone last
         // fetched stands for what githost has: a clone only read from has nothing to keep, and work
         // made in one goes into a bundle, for a person to save. githost's refusal is the authority.
-        Err(Refused {
+        Some(Err(Refused {
             status: Some(403 | 404),
             why,
             ..
-        }) => {
-            let why = format!("githost won't take a push to {url} from this agent ({why})");
-            k.elsewhere = true;
+        })) => {
+            let why = format!("githost won't take a push to {url} from here ({why})");
+            k.elsewhere = keeping;
             let fetched = fetched(&repo);
-            if fetched.is_empty() {
+            if fetched.is_empty() && !keeping {
                 k.result = "skipped";
                 return Err(format!(
                     "{why}: its work there is left on disk, for a person to save"
@@ -455,7 +485,7 @@ fn keep_inner(
             refused = Some(why);
             fetched
         }
-        Err(r) => return Err(format!("githost refused reading {url}'s refs: {}", r.why)),
+        Some(Err(r)) => return Err(format!("githost refused reading {url}'s refs: {}", r.why)),
     };
     let haves: Vec<ObjectId> = advertised
         .iter()
@@ -674,12 +704,15 @@ fn keep_inner(
     if let Err(why) = &pushed
         && !ctx.bundle
     {
-        k.ref_name = Some(branch);
-        k.sha = Some(target.to_string());
-        return Err(format!(
-            "{why}; its work is still in {} on the disk, which is kept",
-            k.repo
-        ));
+        // Nothing was saved anywhere, so no ref or commit is said.
+        return Err(if k.elsewhere {
+            format!("{why}; its work is still in {} on the disk", k.repo)
+        } else {
+            format!(
+                "{why}; its work is still in {} on the disk, which is kept",
+                k.repo
+            )
+        });
     }
     if let Err(why) = pushed {
         let name = file_name(&format!(

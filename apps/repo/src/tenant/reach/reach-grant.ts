@@ -1,7 +1,8 @@
 // An agent's grant, read: from the Account stream's account/grant, and back from this Tenant's own
 // row. Held to the caps a token's limits are (lib's claims), so a grant can't be wider in what it
 // lists than a token could be. Anything off its shape is undefined: the stream event is refused,
-// and a stored row that doesn't parse reads as no grant row (fail closed).
+// and a stored row that doesn't parse reads as no grant row (fail closed); a permission a stored row names
+// that this release doesn't know is only dropped (scopesOf).
 import { utf8Length } from "@githost/lib/bytes";
 import {
   GRANT_PERMISSIONS,
@@ -18,15 +19,22 @@ import type * as Reach from "./reach.ts";
 
 const PERMISSIONS: readonly string[] = GRANT_PERMISSIONS;
 
+/**
+ * A grant's permissions. Off auth's stream, a name this release doesn't know refuses the event, so a bad
+ * shape is loud. In a stored row it's dropped: a grant is a ceiling, so losing one only narrows, and a copy
+ * kept from before a permission was taken out (githost#530's `agents`), or written by a newer release
+ * during a deploy, isn't read as no grant at all.
+ */
 function scopesOf(
   v: unknown,
+  stored: boolean,
 ): Readonly<Record<string, "read" | "write">> | undefined {
   if (!isObject(v)) return undefined;
   const out: Record<string, "read" | "write"> = {};
   for (const [name, level] of Object.entries(v)) {
-    if (!PERMISSIONS.includes(name)) return undefined;
     if (level !== "read" && level !== "write") return undefined;
-    out[name] = level;
+    if (PERMISSIONS.includes(name)) out[name] = level;
+    else if (!stored) return undefined;
   }
   return out;
 }
@@ -68,7 +76,7 @@ function grantOf(
 ): Reach.AgentGrant | null | undefined {
   if (v === null) return null;
   if (!isObject(v)) return undefined;
-  const scopes = scopesOf(v.scopes);
+  const scopes = scopesOf(v.scopes, stored);
   const repos = reposOf(
     v.repos,
     stored ? Number.MAX_SAFE_INTEGER : MAX_GRANT_REPOS,

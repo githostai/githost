@@ -11540,7 +11540,7 @@ jobs:
           next.html.includes("/settings/tokens?for=ada%2Fada-helper&"),
         `after Create: ${next.status}`,
       );
-      v = await audit("New agent's second step", next.html);
+      v = await audit(made.location!, next.html);
       expect(v.length === 0, v.join("\n    "));
       const row = (html: string) =>
         pathsAsText(html)
@@ -11570,15 +11570,15 @@ jobs:
       });
       expect(
         refused.status === 200 &&
-          refused.html.includes("ada-nowhere isn't made yet.") &&
+          refused.html.includes("ada-nowhere isn&#39;t made yet.") &&
           refused.html.includes(
-            "There's no acceptance/no-such-place that you can see.",
+            "There&#39;s no acceptance/no-such-place that you can see.",
           ) &&
           refused.html.includes("Name it by its owner and its name") &&
           refused.html.includes('value="Nowhere"'),
-        `a repository that can't be given: ${refused.status}`,
+        `a repository that can't be given: ${refused.status} ${pathsAsText(refused.html).split("<main").slice(1).join(" ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500)}`,
       );
-      v = await audit("New agent, refused", refused.html);
+      v = await audit(page, refused.html);
       expect(v.length === 0, v.join("\n    "));
       expect(
         !(await b.get(page)).html.includes("ada-nowhere"),
@@ -11907,7 +11907,8 @@ jobs:
         `Yours, asked for: ${mine.status} ${mine.location ?? ""}`,
       );
       await api("DELETE", "/api/v3/orgs/guild/members/hale");
-      // An outsider: no tab, and told plainly whose page it is.
+      // An outsider sees what anyone may read: none of guild-triage's words, which name no public
+      // repository showing its agents, and says so plainly; the tab is there for them too (#258).
       const ob = browser();
       await ob.post("/signin", {
         name: AGENT_LOGIN("builder"),
@@ -11915,14 +11916,16 @@ jobs:
       });
       const out = await ob.get(page);
       expect(
-        out.status === 403 &&
-          /Only guild(&#39;|')s members see its agents/.test(out.html) &&
-          !out.html.includes("guild-triage"),
+        out.status === 200 &&
+          /Nothing from guild(&#39;|')s agents to show/.test(out.html) &&
+          /guild(&#39;|')s members see all of its agents/.test(out.html) &&
+          !out.html.includes("guild-triage") &&
+          !out.html.includes("Manage agents"),
         `an outsider opens guild's agents: ${out.status}`,
       );
       expect(
-        !(await ob.get("/orgs/guild/people")).html.includes(`href="${page}"`),
-        "an outsider is shown the Agents tab",
+        (await ob.get("/orgs/guild/people")).html.includes(`href="${page}"`),
+        "an outsider isn't shown the Agents tab",
       );
     },
   );
@@ -12642,7 +12645,7 @@ jobs:
       });
       expect(
         added.html.includes("is added") &&
-          added.html.includes("You and one other"),
+          added.html.includes("you and one other"),
         `add the computer: ${added.status}, it doesn't say it is added, or for whom`,
       );
       const got = await computer("/collect", { join: offer["join"], secret });
