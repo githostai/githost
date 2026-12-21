@@ -1,7 +1,7 @@
 // Repo's `/codespaces`: who may manage this repository's Codespaces secrets, then the call passed on to its
 // keys object (`r<repoId>`, codespaces-http.ts) on Repo's own `codespaces` claim. Reading one's name and
 // dates takes secrets:write. Setting or deleting one takes an administrator, as GitHub's does
-// (codespaces-secrets:admin), and a person who chose to (keys-http.ts requireChosen): a repository's secret
+// (codespaces-secrets:admin), and a person (keys-http.ts requirePerson): a repository's secret
 // reaches every agent's machine that works in it, so an agent never sets one, nor a token made without
 // signing in.
 //
@@ -12,7 +12,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf } from "../issues/issues-http.ts";
-import { requireChosen } from "../keys/keys-http.ts";
+import { requirePerson } from "../keys/keys-http.ts";
 import * as Can from "../repo/can.ts";
 import { can } from "../repo/can.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -141,7 +141,7 @@ async function routeCodespaces(
     case "GET /codespaces/secrets/:name":
       return json(await CodespacesClient.get(keys, scope, name));
     case "PUT /codespaces/secrets/:name": {
-      requireChosen(access);
+      requirePerson(access);
       const body = await readObject(request);
       const value = valueOf(body);
       const done = await CodespacesClient.put(
@@ -159,7 +159,7 @@ async function routeCodespaces(
       return json(done, done.created ? 201 : 200);
     }
     case "DELETE /codespaces/secrets/:name":
-      requireChosen(access);
+      requirePerson(access);
       await CodespacesClient.remove(keys, scope, name, write);
       return new Response(null, { status: 204 });
     default:
