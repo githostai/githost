@@ -132,8 +132,16 @@ async function presses(): Promise<void> {
       continue;
     const below = invocations.filter((i) => i.trace === web.trace);
     const by = Map.groupBy(below, (i) => i.worker);
+    // Cloudflare's 32 invocations a request counts calls to another Worker, and not a Durable Object's (named with `@`;
+    // live-ops measured it on Cloudflare, githost/program#191). The rest are an upper bound on those: D1's, R2's and KV's
+    // are among them, and named.
+    const others = below
+      .flatMap((i) => i.calls)
+      .filter((c) => !c.includes("@"));
+    const bound = others.length;
+    say(`    not to an object: ${[...new Set(others)].join(", ")}`);
     say(
-      `  POST ${new URL(web.url).pathname}: web's own ${String(web.subrequests)}, ${String(below.length)} invocations in all (${[...by].map(([w, l]) => `${w.replace("githost-", "")} ${String(l.length)}`).join(", ")}), ${String(Math.round((web.end ?? 0) - web.start))} ms`,
+      `  POST ${new URL(web.url).pathname}: web's own ${String(web.subrequests)}, ${String(below.length)} invocations in all, ${String(bound)} calls not to an object (${[...by].map(([w, l]) => `${w.replace("githost-", "")} ${String(l.length)}`).join(", ")}), ${String(Math.round((web.end ?? 0) - web.start))} ms`,
     );
   }
 }
@@ -548,6 +556,70 @@ try {
     "it leads back to rename the lead, and offers no Go on, which would stop the same way",
   );
   await shoot("10-go-on", between, undefined, stops.html);
+
+  // ---- in an organization's repository ----
+  // An organization's own lead gets its role from the organization's Tenant once its grant is heard there, later: the
+  // press gives it at once (architect's read). What shows it: the lead writes to its repository straight away.
+  const ORG = "valley-club";
+  const org = await rest("POST", "/api/v3/admin/organizations", token, {
+    login: ORG,
+  });
+  ok(org.status < 300, `the organization: ${String(org.status)}`);
+  const orgSecrets = `/api/v3/orgs/${ORG}/codespaces/secrets`;
+  const orgKey = (await rest("GET", `${orgSecrets}/public-key`, token)).body;
+  const orgPut = await rest("PUT", `${orgSecrets}/ANTHROPIC_API_KEY`, token, {
+    encrypted_value: sealValue(
+      "sk-ant-stand-in-" + "o".repeat(40),
+      String(get(orgKey, "key")),
+    ),
+    key_id: get(orgKey, "key_id"),
+    visibility: "all",
+  });
+  ok(orgPut.status < 300, `the organization's key: ${String(orgPut.status)}`);
+  const orgForm = await page(`/new/program?owner=${ORG}`);
+  strictEqual(orgForm.status, 200);
+  const orgStart = await page(
+    "/new/program",
+    filled(orgForm.html, {
+      owner: ORG,
+      words:
+        "A newsletter for the club's walks, sent the evening before each one.",
+      name: "walks-news",
+      lead: "club-lead",
+    }),
+  );
+  say(
+    `organization press: ${String(orgStart.status)} ${orgStart.to ?? said(orgStart.html)}, ${String(orgStart.spent)} subrequests`,
+  );
+  strictEqual(orgStart.status, 303);
+  const orgRepo = `/api/v3/repos/${ORG}/walks-news`;
+  strictEqual(
+    (await rest("GET", orgRepo, token)).status,
+    200,
+    "its repository",
+  );
+  const clubToken = await rest(
+    "POST",
+    `/api/v3/agents/${ORG}/club-lead/token`,
+    token,
+  );
+  strictEqual(
+    clubToken.status,
+    201,
+    `the organization's lead's token: ${JSON.stringify(clubToken.body)}`,
+  );
+  const wrote = await rest(
+    "PUT",
+    `${orgRepo}/contents/notes.md`,
+    String(get(clubToken.body, "token")),
+    {
+      message: "First notes",
+      content: Buffer.from("Walks: Saturdays.\n").toString("base64"),
+    },
+  );
+  say(`the organization's lead writes at once: ${String(wrote.status)}`);
+  strictEqual(wrote.status, 201, JSON.stringify(wrote.body));
+  if (orgStart.to !== null) await shoot("11-organization", orgStart.to);
 
   // ---- the lead, running ----
   for (let i = 0; i < 60; i++) {

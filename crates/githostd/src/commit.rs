@@ -347,6 +347,13 @@ mod tests {
         clone: PathBuf,
     }
 
+    /// A test's folder goes when it ends, so runs leave nothing behind.
+    impl Drop for Tried {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
     fn sh(at: &Path, script: &str) -> String {
         let o = Command::new("sh")
             .args(["-ec", script])

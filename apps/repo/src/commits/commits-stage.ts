@@ -145,20 +145,74 @@ async function refuseLeaked(
         [{ account, hash, object: "", path: "the uploaded file" }]
       : [];
   });
+  endUpload(context, by, id, "upload held a token");
+  return await Leaked.refusal(access, { tokens, more }, "an upload");
+}
+
+/**
+ * An upload in which RepoService found other services' keys (type, hash and line; never their text): refused
+ * unless its writer took a bypass for each, as a commit holding them is (Leaked.outsideRefusal), its receive ended.
+ * The refusal, to throw, or null when it may go on.
+ */
+async function refuseOutside(
+  access: Repo.ContextAccess,
+  answer: CanAnswer,
+  id: string,
+  listed: readonly unknown[],
+  more: boolean,
+): Promise<HttpError | null> {
+  const found = listed.flatMap((k: unknown): Leaked.OutsideFound[] => {
+    const o = (typeof k === "object" && k !== null ? k : {}) as Record<
+      string,
+      unknown
+    >;
+    const type = o["type"];
+    const hash = o["hash"];
+    const line = o["line"];
+    return typeof type === "string" &&
+      typeof hash === "string" &&
+      /^[0-9a-f]{64}$/.test(hash) &&
+      typeof line === "number" &&
+      Number.isSafeInteger(line) &&
+      line > 0
+      ? [{ type, hash, path: "the uploaded file", line }]
+      : [];
+  });
+  const by = stagerOf(answer);
+  const refusal = await Leaked.outsideRefusal(
+    access,
+    { found, more },
+    by,
+    Date.now(),
+    "this upload",
+  );
+  if (refusal !== null)
+    endUpload(access.context, by, id, "upload held another service's key");
+  return refusal;
+}
+
+/** End `by`'s staged receive `id`: its pack garbage, its bytes released. */
+function endUpload(
+  context: Repo.Context,
+  by: number,
+  id: string,
+  why: string,
+): void {
   context.storage.transactionSync(() => {
     const mine = PacksSql.selectStagedOpen(context.sql, id, by);
     if (!mine) return;
     const taken = PacksSql.takeReceive(context.sql, id);
     if (taken !== undefined)
-      PacksActor.expireReceive(
-        context,
-        taken,
-        "upload held a token",
-        Date.now(),
-      );
+      PacksActor.expireReceive(context, taken, why, Date.now());
   });
-  return await Leaked.refusal(access, { tokens, more }, "an upload");
 }
 
 export type { Staged };
-export { MAX_STAGED_BYTES, STAGE_MS, refuseLeaked, stage, stored };
+export {
+  MAX_STAGED_BYTES,
+  STAGE_MS,
+  refuseLeaked,
+  refuseOutside,
+  stage,
+  stored,
+};

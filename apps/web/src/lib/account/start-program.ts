@@ -552,7 +552,10 @@ async function makeIssue(
 /** A lead made, and whether it was given its role on the repository as it was made. */
 interface LeadMade {
   readonly agentId: number;
-  /** False where it wasn't (`notGiven`), or where an earlier press made it and nobody here knows. */
+  /**
+   * False where it wasn't (`notGiven`), for an organization's repository (its role comes later, from the organization's
+   * Tenant), or where an earlier press made it and nobody here knows.
+   */
   readonly given: boolean;
 }
 
@@ -583,8 +586,12 @@ async function makeLead(
     );
     return {
       agentId: made.agent.accountId,
+      // An organization's own lead gets its role when the organization's Tenant hears its grant, later and
+      // unannounced: the press gives it now, as for one the making refused.
       given:
-        !made.notGiven.includes(repoId) && !made.takesPart.includes(repoId),
+        plan.repository.ownerId === makerId &&
+        !made.notGiven.includes(repoId) &&
+        !made.takesPart.includes(repoId),
     };
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;

@@ -1422,35 +1422,10 @@ mod tests {
             .count()
     }
 
-    /// A test's own folder, removed when the test is done with it, passed or failed.
-    struct Dir(PathBuf);
-
-    impl std::ops::Deref for Dir {
-        type Target = Path;
-        fn deref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl AsRef<Path> for Dir {
-        fn as_ref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
+    use crate::util::TestDir as Dir;
 
     fn dir(name: &str) -> Dir {
-        let d = std::env::temp_dir().join(format!(
-            "githostd-memory-{name}-{}",
-            crate::util::hex(&crate::util::rand_bytes::<6>())
-        ));
-        fs::create_dir_all(&d).unwrap();
-        Dir(d)
+        Dir::new(&format!("memory-{name}"))
     }
 
     fn mem(root: &Path, store: &Fake) -> Memory {

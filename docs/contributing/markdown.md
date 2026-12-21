@@ -25,7 +25,7 @@ GitHub doesn't publish its list. The nearest one written down is html-pipeline's
 
 Math becomes MathML on the server, so no script runs to draw it. TeX that doesn't parse is shown as written, and an amount in dollars is prose. Code is highlighted by the file view's own grammars, up to a limit for each document. References such as `#12` and `@login` are links in conversations and plain text in files, as on GitHub.
 
-**A table's last cell that holds prose is marked `class="prose"`** (`prose_cells`), so a phone can keep that column readable and leave a column of numbers narrow. CSS can't ask how long a cell's text is.
+**A table cell that holds prose is marked `class="prose"`** (`prose_cells`), so a phone can keep that column readable and leave a column of numbers narrow. CSS can't ask how long a cell's text is.
 
 ## Outside images
 

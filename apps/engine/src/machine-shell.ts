@@ -12,10 +12,11 @@ const isSocket = (v: unknown): v is WorkersWebSocket =>
   v !== null &&
   typeof Reflect.get(v, "accept") === "function";
 
-/** Relay `door`, the container's end, to a new pair whose client end is answered. */
+/** Relay `door`, the container's end, to a new pair whose client end is answered, with `headers` on its 101. */
 function pipeShell(
   door: unknown,
   on: { readonly touch: () => void; readonly ended: () => void },
+  headers: Headers = new Headers(),
 ): Response {
   if (!isSocket(door)) return new Response("no socket", { status: 502 });
   door.accept();
@@ -58,7 +59,7 @@ function pipeShell(
   door.addEventListener("close", (e: CloseEvent) => end(e.code, e.reason));
   server.addEventListener("error", () => end(1011, "error"));
   door.addEventListener("error", () => end(1011, "the machine went away"));
-  return new Response(null, { status: 101, webSocket: client });
+  return new Response(null, { status: 101, headers, webSocket: client });
 }
 
 export { pipeShell };

@@ -78,6 +78,10 @@ const CONNECTOR_TOOLS = [
   "send",
   "receipts",
   "start_agent",
+  "waiting_for_me",
+  "set_goal",
+  "answer_goal",
+  "suspend_agent",
   "propose_program",
 ];
 

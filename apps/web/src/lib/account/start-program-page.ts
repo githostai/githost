@@ -121,7 +121,11 @@ function sent(form: FormData, understood: string): Draft {
 function stored(p: Proposal.View, me: string): Draft {
   const { plan } = p;
   const repo = plan?.repository ?? p.repository;
-  const had = plan !== null && plan.repository.repoId !== null;
+  // Pressed: whether it was one they had. Only asked: whether the chat named one they have.
+  const had =
+    plan !== null
+      ? plan.repository.repoId !== null
+      : p.repository?.exists === true;
   const budget = plan?.budget ?? p.budget;
   return {
     words: plan?.words ?? p.words,
@@ -379,7 +383,7 @@ export async function programPage(
   if (!Number.isFinite(amount) || amount <= 0)
     return refuse(
       "amount",
-      "The most it may spend is a number of dollars above zero, as 20 or 12.50.",
+      "A budget is a number of dollars above zero, as 20 or 12.50.",
     );
   const place = choiceOf(draft.where);
   if (place === null || choices.length === 0)

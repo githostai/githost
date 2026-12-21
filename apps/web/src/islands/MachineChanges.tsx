@@ -9,10 +9,10 @@ import {
   type ReactNode,
 } from "react";
 import { parsePatch, type DiffLine } from "../lib/diff";
-import { machineUrl } from "../lib/machine-view";
+import { machineUrl, type Whose } from "../lib/machine-view";
 import { Ago } from "./Ago.tsx";
 
-interface ChangedFile {
+export interface ChangedFile {
   readonly path: string;
   readonly was: string | null;
   /** Null for one that isn't text. */
@@ -30,7 +30,7 @@ interface Commit {
   readonly subject: string;
   readonly pushed: boolean;
 }
-interface Clone {
+export interface Clone {
   readonly path: string;
   readonly branch: string | null;
   readonly against: string | null;
@@ -44,11 +44,11 @@ interface Clone {
 const EVERY_MS = 5000;
 
 export default function MachineChanges({
-  agent,
+  whose,
   short,
   shown,
 }: {
-  agent: string;
+  whose: Whose;
   short: string;
   /** Looked at now: only then does it ask. */
   shown: boolean;
@@ -59,7 +59,7 @@ export default function MachineChanges({
   const [open, setOpen] = useState<string | null | undefined>(undefined);
 
   const look = useCallback(async () => {
-    const res = await fetch(machineUrl(agent, "changes"), {
+    const res = await fetch(machineUrl(whose, "changes"), {
       credentials: "same-origin",
     }).catch(() => null);
     setFailed(res?.ok !== true);
@@ -72,7 +72,7 @@ export default function MachineChanges({
       const key = `${first.path}\n${first.files[0].path}`;
       setOpen((o) => (o === undefined ? key : o));
     }
-  }, [agent]);
+  }, [whose]);
 
   useEffect(() => {
     if (!shown) return;
@@ -181,7 +181,7 @@ export default function MachineChanges({
                         {f.mtime !== null && <Ago at={f.mtime} />}
                       </span>
                     </button>
-                    {isOpen && <Lines agent={agent} clone={c.path} file={f} />}
+                    {isOpen && <Lines whose={whose} clone={c.path} file={f} />}
                   </li>
                 );
               })}
@@ -224,14 +224,17 @@ function Count({
 }
 
 /** One file's changed lines: read again when the file changes, the old ones staying until the new are here. */
-function Lines({
-  agent,
+export function Lines({
+  whose,
   clone,
   file,
+  onLine,
 }: {
-  agent: string;
+  whose: Whose;
   clone: string;
   file: ChangedFile;
+  /** Pressing a line's number, which goes to it in the file. */
+  onLine?: ((line: number) => void) | undefined;
 }): ReactNode {
   const [lines, setLines] = useState<readonly DiffLine[] | null>(null);
   const [cut, setCut] = useState(false);
@@ -241,7 +244,7 @@ function Lines({
     const mine = ++asked.current;
     void (async () => {
       const res = await fetch(
-        machineUrl(agent, "diff", { path: clone, file: file.path }),
+        machineUrl(whose, "diff", { path: clone, file: file.path }),
         { credentials: "same-origin" },
       ).catch(() => null);
       if (mine !== asked.current) return;
@@ -257,7 +260,7 @@ function Lines({
       );
       setCut(truncated);
     })();
-  }, [agent, clone, file.path, file.mtime, file.added, file.deleted]);
+  }, [whose, clone, file.path, file.mtime, file.added, file.deleted]);
   if (failed && lines === null)
     return <p className="mc-failed">Its lines couldn't be read.</p>;
   if (lines === null) return <p className="mc-loading">Reading…</p>;
@@ -283,7 +286,19 @@ function Lines({
               </tr>
             ) : (
               <tr key={i} className={`ch-${l.t}`}>
-                <td className="ch-ln">{l.new ?? l.old}</td>
+                <td className="ch-ln">
+                  {onLine === undefined || l.t === "del" || l.new === null ? (
+                    (l.new ?? l.old)
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label={`Edit line ${String(l.new)}`}
+                      onClick={() => onLine(l.new ?? 1)}
+                    >
+                      {l.new}
+                    </button>
+                  )}
+                </td>
                 <td>
                   <span className="ch-mk">
                     {l.t === "add" ? "+" : l.t === "del" ? "−" : " "}

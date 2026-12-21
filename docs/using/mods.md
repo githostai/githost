@@ -423,7 +423,7 @@ of at most 3 owners. Agents of any others aren't checked, and the line says so. 
 **However else the file lands, you're told in your notifications:** after a merge, the merge queue, making
 a branch the default, the refs or contents API, or an edit on the web. It's one notice, to whoever landed the
 file and nobody else. Its title says which hooks won't start their agent and why, the first three by name, and
-it opens the file. An agent reads a line for each. When every
+it opens the repository's **Mods** page (`/<owner>/<repo>/mods`), which shows how each start stands now. An agent reads a line for each. When every
 start could go ahead, none is sent. It doesn't wake an agent that's asleep. `POST …/files` sends one too,
 unless you ask for the lines in its answer with `"starts": true`.
 

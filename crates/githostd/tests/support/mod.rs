@@ -76,6 +76,8 @@ pub struct State {
     pub held: usize,
     /// Agents that may read but not push: receive-pack answers them 403, saying so.
     pub read_only: BTreeSet<String>,
+    /// Logins whose credential reaches these repositories (`<name>.git`) alone: any other answers 404.
+    pub only: BTreeMap<String, BTreeSet<String>>,
     /// Repositories (`<name>.git`) whose pushes are answered 413, as a push too big for githost is.
     pub too_large: BTreeSet<String>,
     /// Repositories that can't take a push just now, and how many more asks each tells to wait, by
@@ -90,6 +92,8 @@ pub struct State {
     /// What each socket to `/api/runner/channel` is handed as it's accepted, a list a connection.
     /// With none left, the socket is refused (404), as by a githost that has none.
     pub sockets: VecDeque<Vec<serde_json::Value>>,
+    /// Whether a report made once a socket is open waits for its answer.
+    pub hold_reports: bool,
     /// Sockets accepted, and how many of those to close, oldest first.
     pub accepted: usize,
     pub close: usize,
@@ -214,6 +218,19 @@ impl Fake {
             .insert(login.into(), token.into());
     }
 
+    /// `login`'s credential reaches these repositories and no other, as a codespace's keep's does.
+    pub fn only_repos(&self, login: &str, names: &[&str]) {
+        self.state
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .only
+            .insert(
+                login.into(),
+                names.iter().map(|n| format!("{n}.git")).collect(),
+            );
+    }
+
     /// Answer every push to `name` 413, after advertising its refs as usual.
     pub fn refuse_pushes(&self, name: &str) {
         self.state
@@ -295,7 +312,8 @@ impl Fake {
 
     /// As githost queues it: the job says whether its agent has a budget (none, unless the test does).
     pub fn push_job(&self, mut job: serde_json::Value) {
-        if job["agent"]["budget"].is_null() {
+        // A keep is no agent's.
+        if job["kind"] != "keep" && job["agent"]["budget"].is_null() {
             job["agent"]["budget"] = serde_json::json!(false);
         }
         let (m, cv) = &*self.state;
@@ -414,8 +432,11 @@ fn json(rq: tiny_http::Request, status: u16, v: serde_json::Value) {
     );
 }
 
-/// A runner's socket: `jobs` pushed at once, its first ping answered, and closed when `until` returns.
-fn socket(rq: tiny_http::Request, jobs: Vec<serde_json::Value>, until: impl FnOnce()) {
+type Ws = tungstenite::WebSocket<Box<dyn tiny_http::ReadWrite + Send>>;
+
+/// A runner's socket: `jobs` pushed at once, its first ping answered, and closed when `until` returns. One
+/// with a `frame` is that frame, as it is, in place of a job's.
+fn socket(rq: tiny_http::Request, jobs: Vec<serde_json::Value>, until: impl FnOnce(&mut Ws)) {
     use tungstenite::{Message, WebSocket, protocol::Role};
     let key = rq
         .headers()
@@ -430,13 +451,16 @@ fn socket(rq: tiny_http::Request, jobs: Vec<serde_json::Value>, until: impl FnOn
     let stream = rq.upgrade("websocket", answer);
     let mut ws = WebSocket::from_raw_socket(stream, Role::Server, None);
     for job in jobs {
-        let frame = serde_json::json!({ "kind": "job", "job": job }).to_string();
-        ws.send(Message::text(frame)).unwrap();
+        let frame = match job.get("frame") {
+            Some(frame) => frame.clone(),
+            None => serde_json::json!({ "kind": "job", "job": job }),
+        };
+        ws.send(Message::text(frame.to_string())).unwrap();
     }
     if ws.read().is_ok() {
         let _ = ws.send(Message::text("pong"));
     }
-    until();
+    until(&mut ws);
     let _ = ws.close(None);
     let _ = ws.flush();
 }
@@ -515,9 +539,19 @@ fn handle(
             g.calls.push(("SOCKET".into(), path.clone(), v.clone()));
             g.accepted += 1;
             let n = g.accepted;
+            let watched = g.hold_reports;
             cv.notify_all();
             drop(g);
-            return socket(rq, jobs, || {
+            return socket(rq, jobs, |ws| {
+                // Watched for the runner's own close, which is recorded among its calls.
+                if watched {
+                    while ws.read().is_ok() {}
+                    let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
+                    g.calls
+                        .push(("CLOSED".into(), path.clone(), serde_json::Value::Null));
+                    cv.notify_all();
+                    return;
+                }
                 let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
                 while g.close < n {
                     g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
@@ -673,7 +707,9 @@ fn handle(
             return json(rq, 200, serde_json::json!({}));
         }
         if rest == "report" {
-            // `g` is still held here.
+            while g.hold_reports && g.accepted > 0 {
+                g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
+            }
             let stands = g.standing_by.clone();
             drop(g);
             return json(
@@ -846,6 +882,16 @@ fn handle(
             "application/x-git-receive-pack-result",
             report.into_bytes(),
         );
+    }
+    if st
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .only
+        .get(&login)
+        .is_some_and(|only| !only.contains(repo))
+    {
+        return respond(rq, 404, "text/plain", b"Repository not found\n".to_vec());
     }
     if op == "git-receive-pack"
         && st

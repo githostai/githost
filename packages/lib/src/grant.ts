@@ -70,7 +70,7 @@ function meetModels(
 
 /**
  * The lower of two most efforts: null for any. A level that isn't one of EFFORTS (one dropped since, or
- * stored before it was checked) counts as lower than every one, so a bad value narrows, never widens.
+ * one a restore or a damaged row carries) counts as lower than every one, so a bad value narrows, never widens.
  */
 function meetEffort(
   a: string | null | undefined,

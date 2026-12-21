@@ -28,6 +28,7 @@ import * as ReachSql from "../reach/reach-sql.ts";
 import * as TeamRanksOps from "../reach/team-ranks-ops.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
+import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import type * as Tenant from "../tenant.ts";
@@ -79,7 +80,7 @@ function detailOf(v: unknown, why: Ingest.SessionWhy | null): string | null {
   return why === "turn" ? failedCause(v) : failedWhy(v);
 }
 
-/** A feed event's subject, or null where it's absent or malformed: the event stands without it. */
+/** A feed event's subject, or null where it's absent or malformed. */
 function parseSubject(v: unknown): Subject | null {
   if (typeof v !== "object" || v === null) return null;
   const kind: unknown = Reflect.get(v, "kind");
@@ -745,13 +746,15 @@ function parseEvent(v: unknown): StreamEvent | null {
       return isInt(v.repoId)
         ? { ...base, type: v.type, repoId: v.repoId }
         : null;
-    case "feed/event":
+    case "feed/event": {
+      const subject = parseSubject(v.subject);
       return isInt(v.repoId) &&
         isIntOrNull(v.actorId) &&
         isIntOrNull(v.actorHome) &&
         isStr(v.kind) &&
         isObject(v.payload) &&
-        isIds(v.involved)
+        isIds(v.involved) &&
+        subject !== null
         ? {
             ...base,
             type: v.type,
@@ -761,10 +764,11 @@ function parseEvent(v: unknown): StreamEvent | null {
             kind: v.kind,
             payload: v.payload,
             involved: v.involved,
-            subject: parseSubject(v.subject),
+            subject,
             title: isStr(v.title) ? v.title : null,
           }
         : null;
+    }
     case "feed/reworded": {
       const subject = parseSubject(v.subject);
       const excerpt = excerptIn(v.excerpt);
@@ -1213,6 +1217,8 @@ function applyEvent(
       TenantSql.bumpEpoch(sql);
       // Each direct grantee's home lists the grant by whether it's public: tell them again.
       ViewsOps.visibilityChanged(context, e.repoId, Date.now());
+      // Made private while its organization says no to writers' own agents: those brought go (githost#648).
+      ReachOps.broughtVisibility(context, e.visibility, Date.now());
       return true;
     case "repo/facts":
       // A repository not listed here (deleted, in its window) takes none: its restore sends them.
@@ -1299,6 +1305,8 @@ function applyEvent(
       )
         FeedSql.markReplaced(sql, e.repoId, ref, seq);
       WaitingOps.wrote(context, e);
+      // An issue a merge closed is something done (githost#218), in this same transaction.
+      OutcomesOps.applied(context, e);
       const now = Date.now();
       RetentionOps.written(context, now);
       // An agent's act: its home keeps a copy for its activity, wherever it acted.
@@ -1682,6 +1690,13 @@ function applyBatch(
       });
     // A newer epoch (a transfer) starts the stream over at seq 1.
     const acked = epoch > here.epoch ? 0 : here.ackedSeq;
+    if (epoch === here.epoch && batch.stream.kind === "account")
+      RecoveredOps.checkBehind(
+        context,
+        batch.stream,
+        batch.ahead === null ? batch.events : [...batch.events, batch.ahead],
+        acked,
+      );
     if (epoch > here.epoch) {
       if (batch.stream.kind === "account")
         RecoveredOps.checkGrant(

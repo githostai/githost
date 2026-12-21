@@ -5,7 +5,12 @@ const PROPOSAL: Proposal.View = {
   id: "0123456789abcdef0123456789abcdef",
   words: "A field guide to our valley's birds, for my walking group.",
   understood: null,
-  repository: { owner: "mona", name: "field-guide", visibility: "private" },
+  repository: {
+    owner: "mona",
+    name: "field-guide",
+    visibility: "private",
+    exists: false,
+  },
   lead: "lead",
   budget: 20_000_000,
   client: "Claude (claude.ai)",

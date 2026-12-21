@@ -136,6 +136,7 @@ const PAGES: readonly (readonly [
   ["/connect?req=r1", "Connect"],
   ["/connect?error=invalid_client", "Can't connect this app"],
   ["/settings/connections", "Connections"],
+  ["/settings/security-log", "Security log"],
   ["/settings/sign-in", "Sign-in methods"],
   ["/settings/profile", "Profile"],
   ["/settings/repositories", "Repositories"],
@@ -317,6 +318,7 @@ const SIGN_IN: Service.SignInInfo = {
   providers: [],
   claimOpen: false,
   machines: false,
+  codespaces: false,
   // A host with plans and billing, as githost's own is: Settings lists Billing.
   plans: [
     {
@@ -543,6 +545,26 @@ void describe("server rendering", () => {
       text(section("spend-h")),
       /\$12\.50 left in your agents' budgets/,
     );
+    // What a merge got done (githost#218), newest first, each issue with its repository and pull
+    // request; one in a repository the viewer doesn't read isn't there, title and all.
+    const done = section("done-h");
+    assert.match(
+      html,
+      /id="done-h"[^>]*>Done (?:since you last looked|lately)<\/h2>/,
+    );
+    assert.match(
+      text(done),
+      /Parse quoted newlines.*acceptance\/atlas.*Merged in #9, the pull request.*Read a header row.*Merged in #11, the pull request/s,
+    );
+    assert.match(done, /href="\/acceptance\/atlas\/issues\/8"/);
+    // The title goes to the issue, "#9" to the pull request, and its name says so, after the words it shows.
+    assert.match(
+      done,
+      /href="\/acceptance\/atlas\/pull\/9"[^>]*>#9<span class="sr-only"[^>]*>, the pull request<\/span><\/a>/,
+    );
+    assert.doesNotMatch(html, /Rotate the signing keys/);
+    // Leaving out one the viewer can't read isn't "more": nothing more is theirs to see.
+    assert.doesNotMatch(done, /All activity/);
     // Decisions aren't a githost mechanism: none here.
     assert.doesNotMatch(html, /the secret plan|Approve the CI run/);
     // The words keep the person in charge.
@@ -1869,6 +1891,14 @@ void describe("server rendering", () => {
     assert.match(html, /&lt;b&gt;Notes&lt;\/b&gt; app/);
     assert.doesNotMatch(html, /<b>Notes<\/b>/);
     assert.match(html, /From <code[^>]*>app\.example<\/code>/);
+    // What it asks the person to approve by name, the form sends back.
+    for (const act of ["goals", "stop"])
+      assert.match(
+        html,
+        new RegExp(
+          `<li[^>]*>[^<]+<input type="hidden" name="act" value="${act}"`,
+        ),
+      );
     for (const [action, location] of [
       ["approve", "https://app.example/callback?code=c1"],
       ["decline", "https://app.example/callback?error=access_denied"],
@@ -1922,6 +1952,7 @@ void describe("server rendering", () => {
     assert.match(html, /From<\/dt><dd[^>]*>app\.example/);
     assert.match(html, /Returns to<\/dt><dd[^>]*>app\.example/);
     assert.match(html, /Last used<\/dt><dd[^>]*>Never/);
+    assert.match(html, /set and answer their goals, and stop them/);
     const confirm = await (
       await fetch(`${base}/settings/connections?confirm=revoke&id=c1`, {
         headers: { cookie },
@@ -4452,6 +4483,24 @@ void describe("server rendering", () => {
     assert.match(other, /name="action" value="watch"/);
   });
 
+  void test("a version without the file says so by name, keeps the menu, and stays a 404", async () => {
+    const get = (ref: string, path: string) =>
+      fetch(`${base}/acceptance/atlas/blob?ref=${ref}&path=${path}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+      });
+    const missing = await get("refs/heads/main", "no/such-file.md");
+    const page = await missing.text();
+    assert.equal(missing.status, 404);
+    assert.match(page, /main has no no\/such-file\.md/);
+    assert.match(page, /Browse main(?:'|&#39;)s files/);
+    assert.match(page, /View all branches/);
+    assert.doesNotMatch(page, /Page not found/);
+    // A version the menu doesn't list is no version to name: the plain not-found page.
+    const unknown = await get("refs/heads/no-such-branch", "no/such-file.md");
+    assert.equal(unknown.status, 404);
+    assert.match(await unknown.text(), /Page not found/);
+  });
+
   void test("a ref picker listing 100 of its branches says so, and links them all", async () => {
     const page = await (
       await fetch(
@@ -4667,6 +4716,24 @@ void describe("server rendering", () => {
       unsaid,
       />githost-runner<\/dt>|>Claude Code<\/dt>|is still running\. It goes on/,
     );
+    // Workflows (githost#463): the laptop runs atlas's, with what that means said beside it; the rack says why it runs none,
+    // and offers nothing.
+    assert.match(
+      one,
+      /id="rv-wf-h"[^>]*>Workflows<[\s\S]*href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<[\s\S]*Workflows in acceptance\/atlas will run on this computer as you\. Anyone who can push there can change what they run\./,
+    );
+    assert.match(
+      unsaid,
+      /can(&#39;|')t take workflow jobs\.<\/strong> githost-runner runs workflow jobs on Linux and macOS\./,
+    );
+    assert.doesNotMatch(unsaid, /name="offer"/);
+    // An offer is said in words before the yes.
+    const offering = await get("/settings/runners/r1?offer=acceptance/atlas");
+    assert.match(
+      offering,
+      /id="offer"[\s\S]*Workflows in acceptance\/atlas will run on this computer as you\. Anyone who can push there can change what they run\./,
+    );
+    assert.match(offering, /name="action" value="workflows-offer"/);
     // An agent holds no runners, and signed in by its session it can't manage its tokens: each page
     // says whose they are, a 403 in words, and its settings list neither.
     const asAgent = (path: string, session = RUN_SESSION) =>
@@ -4774,6 +4841,38 @@ void describe("server rendering", () => {
     const no = await refused.text();
     assert.match(no, /You didn(?:'|&#39;)t add Sam(?:'|&#39;)s MacBook/);
     assert.match(no, /githost-runner there says the same\./);
+    // An offer is no oracle on private names: one ada can't see reads as one that isn't there.
+    const offerTo = async (repo: string): Promise<string> => {
+      const r = await post("/settings/runners/r1", {
+        action: "workflows-offer",
+        id: "r1",
+        repo,
+      });
+      assert.equal(r.status, 303);
+      const said = new URL(r.headers.get("location") ?? "", base);
+      return said.searchParams.get("failed") ?? said.search;
+    };
+    for (const repo of ["hopper/diary", "hopper/nowhere"])
+      assert.equal(
+        await offerTo(repo),
+        `There's no repository called ${repo} that you can see.`,
+      );
+    // Taken off by someone the repository doesn't answer any more: the computer's own side is enough.
+    const takenOff = await post("/settings/runners/r1", {
+      action: "workflows-withdraw",
+      id: "r1",
+      repoId: "9",
+      repo: "hopper/diary",
+    });
+    assert.equal(
+      new URL(takenOff.headers.get("location") ?? "", base).search,
+      "?" +
+        String(
+          new URLSearchParams({
+            done: "Workflows in hopper/diary no longer run on this computer.",
+          }),
+        ),
+    );
     // How many at once is set on the computer, and the page says where.
     assert.match(
       one,
@@ -5665,6 +5764,23 @@ void describe("server rendering", () => {
     });
     assert.equal(described.status, 303);
     assert.match(described.headers.get("location") ?? "", /done=/);
+    // Another owner changed it since this form opened: both, and nothing saved until one is chosen.
+    // It may be chosen empty, as it may be saved empty.
+    const clashed = await post("/orgs/acceptance/settings", {
+      description: "Tests.",
+      description_was: "What it was before.",
+    });
+    const clashedPage = await clashed.text();
+    assert.equal(clashed.status, 409);
+    assert.match(clashedPage, /Edit organization description/);
+    assert.match(
+      clashedPage,
+      /id="conflict-description"(?![^>]*required)[^>]*value="Tests\."/,
+    );
+    assert.match(
+      clashedPage,
+      /name="description_was" value="Where the acceptance tests live\."/,
+    );
     // auth's period end is Stripe's, in seconds.
     // In the reader's zone (America/Chicago here, Miniflare's guess): Jan 1, 2027 00:00 UTC is the
     // evening before.
@@ -6298,6 +6414,43 @@ void describe("server rendering", () => {
       changed.headers.get("location"),
       "/agents?answered=ada%2Fledger-bot#a-ledger-bot",
     );
+    // The form sends what it showed: a goal somebody changed since is shown beside the words typed,
+    // and nothing is set until a change is sent from what it is now.
+    assert.match(
+      part("ledger-bot"),
+      /name="sentence_was" value="The March ledger balances"/,
+    );
+    const stale = await answer({
+      action: "goal-set",
+      agent: String(2 ** 40 + 5),
+      login: "ada/ledger-bot",
+      sentence: "The March and April ledgers balance",
+      sentence_was: "The February ledger balances",
+      keep: "1",
+    });
+    assert.equal(stale.status, 200);
+    const stalePage = await stale.text();
+    assert.match(
+      stalePage,
+      /Not saved\.<\/strong> builder-1 changed this goal while you were editing it\. Your words are still in the form/,
+    );
+    assert.match(
+      stalePage,
+      /<textarea[^>]*name="sentence"[^>]*>The March and April ledgers balance</,
+    );
+    assert.match(
+      stalePage,
+      /As it is now<\/p><div class="gf-now-text"[^>]*>The March ledger balances</,
+    );
+    const fresh = await answer({
+      action: "goal-set",
+      agent: String(2 ** 40 + 5),
+      login: "ada/ledger-bot",
+      sentence: "The March and April ledgers balance",
+      sentence_was: "The March ledger balances",
+      keep: "1",
+    });
+    assert.equal(fresh.status, 303);
     // A page that edits the brief (an agent's own) sends the brief written, not the one it had: the
     // mock takes ledger-bot's own brief or none, and refuses any other.
     const briefSent = (body: string) =>
@@ -6701,6 +6854,18 @@ void describe("server rendering", () => {
     const branches = await get("/acceptance/atlas/settings/branches");
     assert.match(branches, /1 rule/);
     assert.match(branches, />main<\/a><span[^>]*> default<\/span>/);
+    // A pattern longer than a rule takes comes back in its box: as an address, it would open an error.
+    const long = await fetch(`${base}/acceptance/atlas/settings/branches`, {
+      method: "POST",
+      body: new URLSearchParams({ pattern: "x".repeat(246) }),
+      headers: {
+        cookie: `githost_session=${SESSION}`,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+    });
+    assert.equal(long.status, 422);
+    assert.match(await long.text(), /value="x{246}"[^>]*aria-invalid="true"/);
     // ada's own notes: visibility and delete, behind their confirmations.
     const notes = await get("/ada/notes/settings");
     assert.match(notes, /Change visibility/);
@@ -7662,6 +7827,31 @@ void describe("server rendering", () => {
     });
     assert.equal(renamed.status, 303);
     assert.match(renamed.headers.get("location") ?? "", /done=Saved/);
+    // Renamed by another administrator since the form opened (it showed "Old name", githost is stored):
+    // both names, and nothing saved until one is chosen. Left as it showed, nothing is sent.
+    const rename = (form: Record<string, string>) =>
+      fetch(`${base}/settings/instance/sign-in`, {
+        method: "POST",
+        body: new URLSearchParams({ action: "name", ...form }),
+        headers: {
+          cookie,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+    const both = await rename({ name: "Acme", name_was: "Old name" });
+    assert.equal(both.status, 409);
+    const bothPage = await both.text();
+    assert.match(bothPage, /Not saved\.<\/strong>/);
+    assert.match(bothPage, /id="conflict-name"[^>]*value="Acme"/);
+    assert.match(bothPage, /name="name_was" value="githost"/);
+    assert.match(bothPage, /As it is now<\/span>[\s\S]*?>githost</);
+    assert.match(bothPage, /name="action" value="name"/);
+    const same = await rename({ name: "githost", name_was: "githost" });
+    assert.match(same.headers.get("location") ?? "", /done=Nothing\+changed/);
+    const choseMine = await rename({ name: "Acme", name_was: "githost" });
+    assert.match(choseMine.headers.get("location") ?? "", /done=Saved/);
     // A sign-in link is shown once, in the response that makes it.
     const links = (form: Record<string, string>) =>
       fetch(`${base}/settings/instance/sign-in`, {

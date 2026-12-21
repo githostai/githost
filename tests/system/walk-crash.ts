@@ -73,7 +73,7 @@ const claudeApi = createServer((req, res) => {
   res.on("finish", () => {
     for (const a of standIn.answers.slice(before))
       console.log(
-        `${clock()}    the model answered: ${("text" in a ? a.text : `runs ${a.command}`).slice(0, 80)}`,
+        `${clock()}    the model answered: ${("text" in a ? a.text : "command" in a ? `runs ${a.command}` : `calls ${a.tool}`).slice(0, 80)}`,
       );
   });
   void standIn.handle(req, res, path);
@@ -281,7 +281,7 @@ async function joinThisComputer(): Promise<void> {
     "/bin/sh",
     [
       "-c",
-      `exec "$0" run --home "$1" > "$2" 2>&1`,
+      `exec "$0" --home "$1" > "$2" 2>&1`,
       GITHOSTD,
       home,
       join(home, "githostd.log"),
@@ -470,10 +470,16 @@ try {
         `round 3: it reads Failed (after ${String(failed?.toFixed(1) ?? "more than " + String(BACK_SECS))} s)`,
         failed !== null,
       );
-      await sleep(5_000);
+      // A minute: Claude Code restarts a session whose process died by itself, within seconds, and
+      // githost's Failed has to hold against that until someone starts it again.
+      await sleep(60_000);
       check(
-        "and isn't started again by itself",
+        `and isn't started again by itself (${String(standIn.answers.length - calls)} calls to the model since)`,
         standIn.answers.length === calls,
+      );
+      check(
+        "and a minute later it still reads Failed",
+        (await word(login)) === "Failed",
       );
       const html = await page(login);
       check(`its page says "${KEPT}"`, html.includes(KEPT));
