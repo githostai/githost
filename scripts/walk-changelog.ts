@@ -41,7 +41,8 @@ Whoever is on call runs the day's release and answers the pager.
 
 ## Roll out
 
-Start with one region and wait ten minutes, then do the rest.
+Start with one region, then do the rest.
+Wait ten minutes between them.
 `;
 const RELEASE = `A release goes out every weekday at ten, and whoever is on call runs it.
 
@@ -52,13 +53,11 @@ const RELEASE = `A release goes out every weekday at ten, and whoever is on call
 
 ## Roll out
 
-If errors stay under 0.1% after the wait, carry on to the next step.
+1. Start with Oregon, and wait ten minutes.
+2. If errors stay under 0.1%, carry on to Frankfurt.
+3. Then everywhere else.
 
-| Step | Regions | Wait |
-| --- | --- | --- |
-| 1 | Oregon | 10 minutes |
-| 2 | Oregon, Frankfurt | 10 minutes |
-| 3 | All of them | 1 hour |
+If something breaks, roll back first and look for the cause afterwards.
 `;
 
 interface Field {
@@ -177,12 +176,14 @@ export default async function walk(w: Walk): Promise<void> {
   await part("notifications", () =>
     cut("notifications", "/notifications", {
       el: ".nt-ready .nt-group-head, .nt-ready .nt-row:nth-child(-n+3)",
+      goesOn: true,
     }),
   );
   await part("an agent's page", () =>
     cut("agent-goal", "/agents/harbor/agents-routes", {
-      el: ".ah-top, .goal-line, #goal, section.on",
+      el: ".goal-line, #goal, .on-head, .on-text, .on-meta",
       window: 800,
+      goesOn: true,
     }),
   );
 
@@ -216,10 +217,11 @@ export default async function walk(w: Walk): Promise<void> {
     const pull = `/harbor/host/pull/${String(refill)}`;
     await cut("diff-split", `${pull}/files?diff=split`, {
       el: "section.file",
-      window: 800,
+      window: 780,
     });
     await cut("pull-overlap", pull, {
-      el: "#merge",
+      el: "#merge .mb-head, #merge [data-overlaps]",
+      goesOn: true,
       // Worked out after the push, so the page is asked again until it has it.
       ready: async (p: Page) => {
         for (let i = 0; i < 20; i++) {
@@ -238,6 +240,7 @@ export default async function walk(w: Walk): Promise<void> {
       `/harbor/host/edit?ref=main&path=${encodeURIComponent(DOC)}`,
       {
         el: ".overlap",
+        window: 780,
         ready: async (p) => {
           // Everyone after the first opens the file as the agent left it, so it's put back before each.
           if (theirs)
@@ -245,12 +248,12 @@ export default async function walk(w: Walk): Promise<void> {
           await p.reload({ waitUntil: "load" });
           await p
             .locator('[name="content"]')
-            .fill(ON_CALL.replace("wait ten", "wait twenty"));
+            .fill(ON_CALL.replace("Wait ten", "Wait twenty"));
           await put(
             "harbor/platform-head",
             DOC,
             "main",
-            ON_CALL.replace("wait ten", "wait five"),
+            ON_CALL.replace("Wait ten", "Wait five"),
             "Wait five minutes",
           );
           theirs = true;
@@ -282,17 +285,17 @@ export default async function walk(w: Walk): Promise<void> {
     });
     if (!r.ok()) throw new Error(`the wiki page: ${String(r.status())}`);
     await cut("wiki", "/harbor/host/wiki/Release-process", {
-      el: "article.docs-main",
+      el: "article.docs-main > :not(footer)",
     });
   });
 
   await part("a Project", async () => {
     await page.goto(`${base}/orgs/harbor/projects`);
-    await page
-      .getByRole("button", { name: "New project", exact: true })
-      .first()
-      .click();
+    await page.locator("summary", { hasText: "New project" }).first().click();
     await page.fill("#np-title", "Host rebuild");
+    await page
+      .locator('input[name="layout"][value="board"]')
+      .check({ force: true });
     await page.getByRole("button", { name: "Create project" }).click();
     await page.waitForURL(/projects\/\d+/);
     const path = new URL(page.url()).pathname.replace(/\/views\/.*$/, "");
@@ -350,16 +353,12 @@ export default async function walk(w: Walk): Promise<void> {
         ],
       });
     }
-    await page.goto(base + path);
-    await page.locator("button[popovertarget=vt-new]").click();
-    await page.locator("#vt-new button[value=board]").click();
-    await page.waitForURL(/views\/2/);
-    await api("PATCH", `${at}/views/2`, {
+    await api("PATCH", `${at}/views/1`, {
       visible_fields: ["Title", "Assignees", "Priority"].map(
         (n) => field(n).id,
       ),
     });
-    await cut("project-board", `${path}/views/2`, {
+    await cut("project-board", `${path}/views/1`, {
       el: ".pj-slot:nth-child(-n+2)",
       phone: ".pj-slot:nth-child(1)",
     });

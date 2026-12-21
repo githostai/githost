@@ -25,6 +25,8 @@ export interface Part {
   window?: number | undefined;
   /** The page's own ground around the part, in CSS pixels, 12 unless given. */
   pad?: number | undefined;
+  /** The part ends inside something that goes on, such as a list's third row: no ground below it. */
+  goesOn?: boolean | undefined;
 }
 
 // tests/ui is checked under its own config, with the DOM lib: imported by a name tsc doesn't follow.
@@ -79,7 +81,10 @@ export async function takePart(
     x,
     y,
     width: Math.min(width, Math.ceil(box.right + pad)) - x,
-    height: Math.ceil(box.bottom + pad) - y,
+    height:
+      (part.goesOn === true
+        ? Math.floor(box.bottom) - 1
+        : Math.ceil(box.bottom + pad)) - y,
   };
   if (width !== PHONE && clip.width > MOST)
     throw new Error(
