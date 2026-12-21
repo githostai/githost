@@ -960,8 +960,7 @@ mod tests {
     #[test]
     fn a_page_sees_a_command_begin_a_file_change_and_the_command_end() {
         use std::io::Write;
-        let d = std::env::temp_dir().join(format!("githost-follow-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
+        let d = crate::util::TestDir::new("follow");
         let clone = d.join("work/app");
         std::fs::create_dir_all(clone.join("built")).unwrap();
         gix::init(&clone).unwrap();
@@ -1103,7 +1102,6 @@ mod tests {
             assert_eq!(n, 500);
         });
         assert!(!d.join("now.json.wanted").exists() && !now.exists());
-        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
