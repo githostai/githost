@@ -1,9 +1,11 @@
-// A stranger's address counted over a minute (src/address/address.ts): what's under, what's
-// refused, and how the minute before still counts.
+// A key's limit counted over its period (src/limits.ts): what's under, what's refused, and how
+// the period before still counts.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { charge, PERIOD_MS, type Window } from "../src/address/address.ts";
+import { charge, type Limit, type Window } from "../src/limits.ts";
+
+const PERIOD_MS = 60_000;
 
 /** Charge `n` requests at `at`, from `window`: how many were under, and the window after. */
 function spend(
@@ -15,7 +17,7 @@ function spend(
   let w = window;
   let under = 0;
   for (let i = 0; i < n; i++) {
-    const r = charge(w, limit, at);
+    const r = charge(w, { limit, periodMs: PERIOD_MS } satisfies Limit, at);
     w = r.window;
     if (r.ok) under += 1;
   }

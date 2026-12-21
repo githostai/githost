@@ -1,7 +1,7 @@
 ---
 /**
  * An audit log's entries, newest first: an organization's (Settings › Audit log) and a person's own
- * (Settings › Security log). Under each of the reader's days (Today, Yesterday, Dec 18), each is a
+ * (Settings › Security log). Each of the reader's days (Today, Yesterday, Dec 18) its own sheet; in it, each is a
  * sentence, its kind (a filter), its time of day (the zone in its hover, as every time on githost is the reader's), where it can be changed, and
  * below it what moved. A log is read to answer "what happened that day?" and "was that me at 3 AM?":
  * the day and the hour answer both, where "4 days ago" hides the hour.
@@ -29,9 +29,12 @@ for (const r of rows) {
   else days.push({ name, rows: [r] });
 }
 ---
+<div class="stack-lg">
 {days.map((day, i) => (
+<section class="set-sec" aria-labelledby={`al-day-${String(i)}`}>
 <h2 id={`al-day-${String(i)}`} class="al-day">{day.name}</h2>
-<ol class="set-rows" aria-labelledby={`al-day-${String(i)}`}>
+<div class="set-sheet">
+<ol class="set-rows">
   {day.rows.map((r) => (
     <li id={`entry-${r.seq}`} class="al-entry">
       <p class="al-line">
@@ -51,11 +54,13 @@ for (const r of rows) {
     </li>
   ))}
 </ol>
+</div>
+</section>
 ))}
+</div>
 <style>
-  /* A day: a quiet band across the sheet, its rows below it. */
-  .al-day { margin: 0; padding: var(--space-pair) var(--pad-inline); font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); background: var(--bg-subtle); border-block: 1px solid var(--border-muted); }
-  .al-day:first-child { border-block-start: 0; } /* the sheet clips its corners */
+  /* A day: its name above its own sheet, on the sheet's inset (section-head.css), quiet as Agents' days are. */
+  .set-sec > .al-day { font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); }
   /* An entry: its sentence in ink, then its kind (a filter) and when, then what moved, quiet below it. */
   .al-entry { padding: var(--pad-row); }
   .al-entry + .al-entry { border-top: 1px solid var(--border-muted); }

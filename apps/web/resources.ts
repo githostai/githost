@@ -22,8 +22,8 @@ export const resources: ResourcesOf = (mode) => ({
     { owner: "repo", kind: "d1", binding: "directory" },
     { owner: "repo", kind: "d1", binding: "facts" },
   ],
-  // A stranger's address is counted on its own object, auth's AddressDomain, not on a rate-limiting
-  // binding (@githost/auth/address).
+  // A stranger's address is counted on its own object, auth's LimitDomain, not on a rate-limiting
+  // binding (@githost/lib/limits).
   secrets: ["SERVICE_KEYS", "IMAGE_PROXY_KEYS"],
   required: ["SERVICE_KEYS", "IMAGE_PROXY_KEYS"],
   // Its route table's largest bound (src/routes.ts): a page's Budget.

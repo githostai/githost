@@ -2,8 +2,8 @@
 // and body), how it reads auth's answers, the service claims it hands repo (opened as repo opens
 // them), and its isolate caches.
 import { addressKey } from "@githost/lib/client-ip";
+import { limitsOf, type Limiter } from "@githost/lib/limits";
 import type {
-  RateLimit,
   RequestInit,
   Response as WorkersResponse,
 } from "@cloudflare/workers-types";
@@ -125,7 +125,7 @@ const NO_PACKS: PacksClient = {
   receive: () => Promise.reject(new Error("no repo here")),
 };
 
-function env(auth: DomainStreamStub, limiter?: RateLimit): GitEnv {
+function env(auth: DomainStreamStub, limiter?: Limiter): GitEnv {
   return {
     AuthService: auth,
     RepoService: {
@@ -134,21 +134,10 @@ function env(auth: DomainStreamStub, limiter?: RateLimit): GitEnv {
         throw new Error("no sockets");
       },
     },
-    AnonLimiter: limiter ?? {
-      limit: () => Promise.resolve({ success: true }),
-    },
-    CredentialLimiter: limiter ?? {
-      limit: () => Promise.resolve({ success: true }),
-    },
-    VerifyLimiter: limiter ?? {
-      limit: () => Promise.resolve({ success: true }),
-    },
-    GitLimiter: limiter ?? {
-      limit: () => Promise.resolve({ success: true }),
-    },
-    GitStartLimiter: limiter ?? {
-      limit: () => Promise.resolve({ success: true }),
-    },
+    LimitDomain: limitsOf(
+      {},
+      limiter ?? { limit: () => Promise.resolve({ success: true }) },
+    ),
     SERVICE_KEYS: GIT.ring,
     PRINCIPAL_PUBLIC_KEYS,
     SERVICE_PUBLIC_KEYS,

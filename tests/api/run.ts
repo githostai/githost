@@ -2525,7 +2525,7 @@ async function main() {
           );
           // Each of the 20 agents pushes from an address of its own (cf-connecting-ip, as
           // tests/api/limits.ts sends it): a credential git hasn't verified yet is charged to its
-          // address (60 a minute, the AnonLimiter binding), and 20 agents behind one address in a
+          // address (60 a minute, AnonLimiter), and 20 agents behind one address in a
           // minute, on top of this part's other new accounts, would be refused as a crowd would.
           await git(
             w,
