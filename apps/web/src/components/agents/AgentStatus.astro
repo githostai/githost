@@ -102,7 +102,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
   <div class:list={["sr-said", { "sr-writes": writable }]}>
     {writable && <a class="sr-write" href={steer.href} data-write-open={a.login} aria-expanded={box !== null ? "true" : "false"} role="button" title={`Write to ${shown}`}><Icon name="comment" /><span class="sr-only">Write to {shown}</span></a>}
     {a.withheld ? (
-      <p class="sr-none">You can't see this agent's statuses.</p>
+      <p class="sr-none">{a.elsewhere ? <>What it last said names another owner's repository. <a href={accountPath(a.login, "agent")}>Its page</a> shows it if you can read that.</> : <>You can't read what it last said.</>}</p>
     ) : said === null ? (
       <p class="sr-none">{a.creator !== null && a.creator.includes("/") ? <>Started by <a href={accountPath(a.creator, "agent")}>{agentShown(a.creator, owner)}</a>. </> : null}{a.retired ? <>It never said anything.</> : <>It hasn't said anything yet.</>}</p>
     ) : (
