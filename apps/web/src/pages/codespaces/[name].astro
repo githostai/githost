@@ -19,7 +19,7 @@ if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.
 const codespace = await ownCodespace(services, name);
 if (codespace === undefined) return Astro.rewrite("/404");
 const short = codespace.name;
-const back = "/settings/codespaces";
+const back = "/codespaces";
 const mark = critter(codespace.name, false, 64, critterId());
 ---
 <Layout title={`Codespace ${short}`} section={null} bare>
