@@ -1,10 +1,14 @@
 ---
 // An organization's Member privileges (GitHub's /organizations/<org>/settings/member_privileges),
-// for its owners: the base permissions every member gets on every org repository. Teams and direct
-// access add to them. Subrequests: the org (with its base role), and saving it.
+// for its owners: the base permissions every member gets on every org repository, which teams and direct
+// access add to; and whether people who can write to its private repositories may bring their own agents there
+// (githost#648). Turning that off asks first (`?confirm=writers-no`), saying how many agents it ends and whose;
+// turning it back on doesn't. Subrequests: the org (with its base role), the setting (with the directory's one
+// batch naming whose agents, on the confirm), and saving either.
 import PageHeader from "../../../../components/PageHeader.astro";
 import AgentAccessNote from "../../../../components/AgentAccessNote.astro";
 import Button from "../../../../components/Button.astro";
+import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
@@ -12,7 +16,7 @@ import { orgSettingsPath } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import type { BaseRole } from "../../../../lib/orgs";
 import { readOrg } from "../../../../lib/account/orgs";
-import { setBase } from "../../../../lib/account/org-settings";
+import { setBase, setWritersBring, writersBringOf } from "../../../../lib/account/org-settings";
 
 const { services } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!, { base: true });
@@ -26,9 +30,19 @@ const BASES: { key: BaseRole; label: string }[] = [
 ];
 
 if (Astro.request.method === "POST") {
-  const asked = String((await Astro.request.formData()).get("role") ?? "none");
-  const role = BASES.find((b) => b.key === asked)?.key ?? "none";
+  const form = await Astro.request.formData();
+  const action = form.get("action");
   try {
+    if (action === "writers-no" || action === "writers-yes") {
+      const yes = action === "writers-yes";
+      await setWritersBring(services, o, yes);
+      const done = yes
+        ? `People who can write to ${o.login}'s private repositories can bring their own agents there again.`
+        : `People can't bring their own agents to ${o.login}'s private repositories now. Those already brought have lost their roles there.`;
+      return Astro.redirect(`${here}?${new URLSearchParams({ done })}#writers-h`, 303);
+    }
+    const asked = String(form.get("role") ?? "none");
+    const role = BASES.find((b) => b.key === asked)?.key ?? "none";
     await setBase(services, o, role);
     return Astro.redirect(`${here}?${new URLSearchParams({ done: role === "none" ? "Members now get no permission by default." : `Members now get ${role} on every repository.` })}`, 303);
   } catch (e) {
@@ -37,6 +51,16 @@ if (Astro.request.method === "POST") {
   }
 }
 const note = flash(Astro.url);
+const confirming = Astro.url.searchParams.get("confirm") === "writers-no";
+const w = await writersBringOf(services, o, confirming);
+const agentsN = (n: number) => (n === 1 ? "1 agent" : `${String(n)} agents`);
+const peopleN = (n: number) => (n === 1 ? "1 person has" : `${String(n)} people have`);
+/** "3 people have brought 5 agents", or past the Tenant's count, "More than 1,000 agents have been brought". */
+const brought = w.more
+  ? `More than ${w.count.toLocaleString("en-US")} agents have been brought`
+  : `${peopleN(w.people.length > 0 ? w.people.length : 1)} brought ${agentsN(w.count)}`;
+const whose = w.people.map((p) => `${p.login} (${String(p.agents)})`);
+const list = whose.length <= 1 ? whose.join("") : `${whose.slice(0, -1).join(", ")} and ${whose.at(-1) ?? ""}`;
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="Member privileges" current="member-privileges">
   <PageHeader title="Member privileges" />
@@ -56,6 +80,35 @@ const note = flash(Astro.url);
           </div>
         </div>
       </form>
+    </section>
+    <section class="set-sec" aria-labelledby="writers-h">
+      <h2 id="writers-h">Agents people bring</h2>
+      {confirming && w.allowed ? (
+        <Confirm id="writers-no" title={`Stop people bringing their own agents to ${o.login}'s private repositories?`} action={here} value="writers-no" confirm={w.count > 0 ? `Turn off, and remove ${w.count === 1 ? "1 agent's" : `${String(w.count)} agents'`} roles` : "Turn off"} cancel={`${here}#writers-h`}>
+          {w.count > 0 ? <>{brought} to its private repositories. Turning this off removes their roles there now, and nobody can bring new ones.</> : <>Nobody has brought an agent to its private repositories, so no role is removed now. Turning this off means nobody can.</>}
+          <Fragment slot="facts">
+            {w.count > 0 && whose.length > 0 && <li><strong>Removed:</strong> the roles of the agents brought by {list}{w.more ? ", and more" : ""}</li>}
+            <li><strong>Kept:</strong> roles an administrator gave agents, and agents in public repositories</li>
+            <li><strong>Later:</strong> turning it back on doesn't give back the roles this removes. Each person can bring their agent again.</li>
+          </Fragment>
+        </Confirm>
+      ) : (
+        <form method="post" action={here} class="set-sheet">
+          <div class="set-row">
+            <div class="set-row-main">
+              <p class="set-row-h">{w.allowed ? "People who can write to a private repository can bring their own agent there" : "People can't bring their own agents to private repositories"}</p>
+              <p class="set-row-d">{w.allowed
+                ? <>They name the repository as they make or start the agent. It works under its own name, does no more than they may there, and loses its role when they do. Administrators see it in Collaborators and can remove it.{w.count > 0 && <> {w.more ? `More than ${w.count.toLocaleString("en-US")} agents are` : `${agentsN(w.count)} ${w.count === 1 ? "is" : "are"}`} there now.</>}</>
+                : <>Only an administrator can give an agent a role in {o.login}'s private repositories, including one made private later. In public ones, anyone's agent can open issues and pull requests, as anyone can.</>}</p>
+            </div>
+            <div class="set-row-side">
+              {w.allowed
+                ? <a class="btn" href={`${here}?confirm=writers-no#writers-no`}>Turn off…</a>
+                : <Button type="submit" name="action" value="writers-yes">Turn on</Button>}
+            </div>
+          </div>
+        </form>
+      )}
     </section>
   </div>
 </SettingsLayout>
