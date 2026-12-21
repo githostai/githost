@@ -475,6 +475,16 @@ function parseFactsTold(b: Json): Projects.FactsTold {
     ownerId: id(b["ownerId"], "ownerId"),
     issue,
     extras: extrasOf(b["extras"]),
+    readAt: id(b["readAt"], "readAt"),
+  };
+}
+
+function parseDeletedTold(b: Json): Projects.DeletedTold {
+  return {
+    repoId: id(b["repoId"], "repoId"),
+    number: id(b["number"], "number"),
+    deletedAt: id(b["deletedAt"], "deletedAt"),
+    purged: boolOrNull(b["purged"], "purged") ?? false,
   };
 }
 
@@ -1332,6 +1342,7 @@ export {
   parseArchiveSet,
   parseValuesSet,
   parseFactsTold,
+  parseDeletedTold,
   parseItemAdd,
   parseItemsAdd,
   parseItemPatch,

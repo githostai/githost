@@ -3509,6 +3509,7 @@ describe("its items follow their issues", () => {
         linkedPulls: [],
         reviewers: [],
       },
+      readAt: Date.now(),
     };
     const repoSeal = await testSeal({
       iss: "repo",
@@ -3592,6 +3593,7 @@ describe("its items follow their issues", () => {
             linkedPulls: [],
             reviewers: [],
           },
+          readAt: Date.now(),
           issue,
         }),
       );
@@ -3860,6 +3862,7 @@ describe("its items follow their issues", () => {
             linkedPulls: [],
             reviewers: [],
           },
+          readAt: Date.now(),
         },
       ),
     );
@@ -4249,6 +4252,232 @@ describe("its items follow their issues", () => {
     for (let i = 0; i < 10 && (await runDurableObjectAlarm(R)); i++);
     expect(await says("projorg/" + name)).toEqual(all("projorg/" + name));
     expect(await stored()).toEqual(["projorg/" + name, "projorg/" + name]);
+  });
+
+  it("takes a deleted issue's item out of its Projects, and a restore puts it back in its place with its fields (githost#551)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Taken out");
+    const q = await makeProject(OWNER, "p4801", OWNER, "Archived here");
+    const repo = await makeRepo(OWNER);
+    const [P, Q, R] = [projectOf(p.id), projectOf(q.id), repoOf(repo.id)];
+    const issue = async (title: string) =>
+      (
+        await ok(
+          call<{ number: number }>(R, owner, "POST", "/issues", {
+            title,
+            body: "",
+          }),
+        )
+      ).number;
+    const add = async (to: typeof P, number: number) =>
+      (
+        await ok(
+          call<Projects.FramedItem>(to, owner, "POST", "/items", {
+            repoId: repo.id,
+            owner: "p4801",
+            repo: repo.name,
+            number,
+          }),
+        )
+      ).item.itemId;
+    const drain = async () => {
+      for (let i = 0; i < 10 && (await runDurableObjectAlarm(R)); i++);
+    };
+    const [first, secret, last, child] = [
+      await issue("First"),
+      await issue("Xylophone plans"),
+      await issue("Last"),
+      await issue("Child"),
+    ];
+    await ok(
+      call(R, owner, "POST", `/issues/${String(secret)}/sub_issues`, {
+        sub_issue_id: child,
+      }),
+    );
+    for (const n of [first, secret, last, child]) await add(P, n);
+    const archivedItem = await add(Q, secret);
+    await ok(
+      call(Q, owner, "POST", "/archive", {
+        items: [archivedItem],
+        archived: true,
+      }),
+    );
+    const fieldNamed = async (name: string) =>
+      (await ok(call<Projects.Framed>(P, owner, "GET", "/fields"))).fields.find(
+        (f) => f.name === name,
+      ) ?? expect.fail(name);
+    for (const name of ["Notes", "Doomed"])
+      await ok(call(P, owner, "POST", "/fields", { name, dataType: "TEXT" }));
+    const [notes, doomed, status] = [
+      await fieldNamed("Notes"),
+      await fieldNamed("Doomed"),
+      await fieldNamed("Status"),
+    ];
+    const items = async (of = P, query = "") =>
+      (await ok(call<Projects.FramedItems>(of, owner, "GET", "/items" + query)))
+        .page.rows;
+    const itemId =
+      (await items()).find(
+        (i) => Projects.contentFacts(i.content)?.number === secret,
+      )?.itemId ?? expect.fail("the item");
+    await ok(
+      call(P, owner, "PATCH", "/items/" + String(itemId), {
+        values: [
+          { fieldId: notes.fieldId, value: { text: "kept words" } },
+          { fieldId: doomed.fieldId, value: { text: "lost words" } },
+          {
+            fieldId: status.fieldId,
+            value: {
+              optionId: status.options.find((o) => o.name === "In Progress")
+                ?.id,
+            },
+          },
+        ],
+      }),
+    );
+    await drain();
+    const burnup = async () =>
+      (
+        await ok(call<Projects.Burnup>(P, owner, "GET", "/insights/burnup"))
+      ).points.at(-1)?.open;
+    /** Every row of a Project that holds the word, whichever table it's in. */
+    const holding = (of: typeof P, word: string) =>
+      runInDurableObject(of, (_o, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        return sql
+          .exec<{ name: string }>(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'",
+          )
+          .toArray()
+          .map((t) => t.name)
+          .filter((t) =>
+            JSON.stringify(sql.exec(`SELECT * FROM "${t}"`).toArray()).includes(
+              word,
+            ),
+          );
+      });
+    const before = await items();
+    expect(before).toHaveLength(4);
+    expect(await burnup()).toBe(4);
+    const wasArchived = await items(Q, "?archived=yes");
+    expect(wasArchived).toHaveLength(1);
+
+    await ok(call(R, owner, "DELETE", "/issues/" + String(secret)));
+    const hiding = await rowsOf(P, drain);
+    // Gone from what anyone reads, the sub-issue's copy of its parent's title included.
+    const hidden = await items();
+    expect(JSON.stringify(hidden)).not.toContain("Xylophone");
+    expect(hidden).toHaveLength(3);
+    expect(await burnup()).toBe(3);
+    expect(await items(Q, "?archived=yes")).toEqual([]);
+    expect(await holding(P, "Xylophone")).toEqual(["deleted_items"]);
+    // Each tells P about this issue and its sub-issue: within what the two routes declare together.
+    const [facts, deleted] = (["/items/facts", "/items/deleted"] as const).map(
+      (path) => declared(PROJECTS_ROUTES, "PUT", path),
+    );
+    const within = (used: { read: number; written: number }) => {
+      expect(used.read).toBeLessThanOrEqual(
+        (facts?.read ?? 0) + (deleted?.read ?? 0),
+      );
+      expect(used.written).toBeLessThanOrEqual(
+        (facts?.written ?? 0) + (deleted?.written ?? 0),
+      );
+    };
+    within(hiding);
+    // Still its Projects' member, so a restore finds them.
+    expect((await members(repo.id)).filter((m) => m.number === secret)).toEqual(
+      [
+        expect.objectContaining({ project_id: p.id, pending: 0 }),
+        expect.objectContaining({ project_id: q.id, pending: 0 }),
+      ],
+    );
+    // A telling read before the delete and arriving after it brings nothing back.
+    const repoSeal = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "project-facts", anonymous: true },
+    });
+    const stale = {
+      repoId: repo.id,
+      repo: repo.name,
+      ownerId: OWNER,
+      issue: {
+        ...(await ok(
+          call<object>(R, owner, "GET", "/issues/" + String(first)),
+        )),
+        number: secret,
+        title: "Xylophone plans",
+      },
+      extras: {
+        parentTitle: null,
+        draft: false,
+        linkedPulls: [],
+        reviewers: [],
+      },
+      readAt: 1,
+    };
+    for (const path of ["/items/facts", "/items/offer"])
+      await ok(call(P, repoSeal, "PUT", path, stale));
+    expect(await items()).toEqual(hidden);
+
+    // A field deleted meanwhile doesn't come back with it.
+    await ok(call(P, owner, "DELETE", "/fields/" + String(doomed.fieldId)));
+    await ok(call(R, owner, "POST", `/issues/${String(secret)}/restore`));
+    within(await rowsOf(P, drain));
+    const lessDoomed = (all: readonly Projects.ItemVal[]) =>
+      all.map((i) => ({
+        ...i,
+        updatedAt: 0,
+        values: i.values
+          .filter((v) => v.fieldId !== doomed.fieldId)
+          .toSorted((a, b) => a.fieldId - b.fieldId),
+      }));
+    expect(lessDoomed(await items())).toEqual(lessDoomed(before));
+    expect(await burnup()).toBe(4);
+    expect(lessDoomed(await items(Q, "?archived=yes"))).toEqual(
+      lessDoomed(wasArchived),
+    );
+    expect(await holding(P, "lost words")).toEqual([]);
+    // The kept copy in memory and the rows agree: read again from the rows, it's the same.
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      ProjectsSql.forget(state.storage.sql);
+    });
+    expect(lessDoomed(await items())).toEqual(lessDoomed(before));
+
+    // Deleted while it was being added: the delete reached P first, so nothing was added. Restored,
+    // it can be.
+    const late = await issue("Late");
+    const gone = { repoId: repo.id, number: late, purged: false };
+    await ok(
+      call(P, repoSeal, "PUT", "/items/deleted", { ...gone, deletedAt: 2 }),
+    );
+    const adding = {
+      repoId: repo.id,
+      owner: "p4801",
+      repo: repo.name,
+      number: late,
+    };
+    expect((await call(P, owner, "POST", "/items", adding)).status).toBe(404);
+    const retold = {
+      ...stale,
+      issue: { ...stale.issue, number: late },
+      readAt: 3,
+    };
+    expect(
+      (await call(P, repoSeal, "PUT", "/items/facts", retold)).status,
+    ).toBe(404);
+    await add(P, late);
+
+    // Deleted for good: nothing of it is left in either, and the memberships end.
+    await ok(call(R, owner, "DELETE", "/issues/" + String(secret)));
+    await drain();
+    await ok(call(R, owner, "POST", `/issues/${String(secret)}/purge`));
+    await drain();
+    for (const of of [P, Q]) expect(await holding(of, "Xylophone")).toEqual([]);
+    expect(await holding(P, "kept words")).toEqual([]);
+    expect((await members(repo.id)).filter((m) => m.number === secret)).toEqual(
+      [],
+    );
   });
 
   it("records the membership at the add, and a change reaches the item through the Repo's queue, closed → Done", async () => {

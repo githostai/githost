@@ -6,8 +6,10 @@ import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import { committedAs, gitIdentity } from "@githost/lib/git-identity";
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
+import * as OpenedWithOps from "../credential/opened-with-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import type * as Session from "../session/session.ts";
+import * as ShellRelay from "../session/shell-relay.ts";
 import * as TunnelToken from "../session/tunnel-token.ts";
 import { signService } from "../sign.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
@@ -72,8 +74,8 @@ function opensFor(
 /**
  * GET and PUT /codespaces/:name/machine/:op: carried through its queue (1),
  * the answer returned as it is. Every WebSocket (a shell, and what follows or watches it) is relayed
- * here, and ends once it isn't theirs to be in (stillOpens). A commit is its person's, whatever the
- * page said of its author.
+ * here, and ends with what opened it (OpenedWithOps.ofCall), or once it isn't theirs to be in
+ * (stillOpens). A commit is its person's, whatever the page said of its author.
  */
 async function open(
   access: Account.ContextAccess,
@@ -83,14 +85,25 @@ async function open(
 ): Promise<Response> {
   if (REFUSED.has(op)) throw notFound();
   const { codespace: c, person: p } = requireOpener(access, name);
+  const { context } = access;
+  // One request is over before anything could end it: only what stays open has an end to follow.
+  const tokenId =
+    request.headers.get("upgrade") === null
+      ? null
+      : OpenedWithOps.requireId(
+          context,
+          OpenedWithOps.ofCall(access, request),
+          Date.now(),
+        );
   return await carry(
-    access.context,
+    context,
     c.id,
     p,
+    tokenId,
     op,
     op === "commit"
       ? committedAs(
-          gitIdentity(p.login, p.accountId, access.context.env.PUBLIC_ORIGIN),
+          gitIdentity(p.login, p.accountId, context.env.PUBLIC_ORIGIN),
           request,
         )
       : request,
@@ -98,14 +111,22 @@ async function open(
 }
 
 /**
+ * How often an open one asks by itself, for what ends by the clock (a token's own end): a minute. It calls
+ * nothing, and what a request or a queued message ends closes as that does (ShellRelay.askAll).
+ */
+const ASK_EVERY_MS = 60_000;
+
+/**
  * One call into codespace `id`'s machine for its person `p`, who may be in it: through its queue (1), on
- * a seal for them, with a WebSocket relayed here until it isn't theirs to be in (stillOpens).
+ * a seal for them, with a WebSocket relayed here until `tokenId`, what they opened it with, ends, or it
+ * isn't theirs to be in (stillOpens). `tokenId` null: a call that opens none, whose answer is never one.
  * `protocol`: the subprotocol the 101 says, where the door doesn't say one.
  */
 async function carry(
   context: Account.Context,
   id: string,
   p: Account.Val,
+  tokenId: string | null,
   op: string,
   request: Request,
   protocol?: string,
@@ -128,12 +149,19 @@ async function carry(
     person,
   );
   if (answer.status !== 101 || answer.webSocket === null) return answer;
-  return SessionOps.relayShell(
-    answer.webSocket,
-    () => Promise.resolve(stillOpens(context, id)),
-    () => undefined,
-    answer.headers.get("sec-websocket-protocol") ?? protocol,
-  );
+  if (tokenId === null) throw ShellRelay.unasked(answer.webSocket);
+  return ShellRelay.relay(answer.webSocket, {
+    ask: () => {
+      if (!OpenedWithOps.stands(context, tokenId, Date.now()))
+        return ShellRelay.CREDENTIAL_ENDED;
+      return stillOpens(context, id) ? null : ShellRelay.NOT_YOURS;
+    },
+    every: ASK_EVERY_MS,
+    lasts: null,
+    askedWith: context.storage,
+    ended: () => undefined,
+    protocol: answer.headers.get("sec-websocket-protocol") ?? protocol,
+  });
 }
 
 // ---- gh codespace ssh, cp and ports (program#394's tunnel, for a person's own codespace)
@@ -141,18 +169,25 @@ async function carry(
 /**
  * Its tunnel tokens (tunnel-token.ts) for its person, who has just passed requireOpener (gh's
  * `?internal=true`): bound to this Account and this codespace, so no agent's machine opens with them, nor
- * another of theirs. Signed, not stored.
+ * another of theirs, and to the token they asked with, `openedWith`. Signed, not stored.
  */
 async function tunnelTokens(
   context: Account.Context,
   c: Codespace.Val,
   person: number,
+  openedWith: string,
 ): Promise<Session.CodespaceTunnel> {
   const now = Date.now();
   const mint = (purpose: TunnelToken.TunnelPurpose) =>
     TunnelToken.mintTunnelToken(
       context.env.SERVICE_KEYS,
-      { purpose, accountId: person, codespace: c.id, by: person },
+      {
+        purpose,
+        accountId: person,
+        codespace: c.id,
+        by: person,
+        openedWith,
+      },
       now,
     );
   const [connect, ports] = await Promise.all([mint("connect"), mint("ports")]);
@@ -167,14 +202,20 @@ async function withTunnel(
   const { codespace, person } = requireOpener(access, name);
   return {
     ...codespace,
-    tunnel: await tunnelTokens(access.context, codespace, person.accountId),
+    tunnel: await tunnelTokens(
+      access.context,
+      codespace,
+      person.accountId,
+      OpenedWithOps.requireToken(access),
+    ),
   };
 }
 
 /**
  * The codespace `name` and its person, for a tunnel call whose only credential is `token`: a tunnel token
  * for `purpose` that this Account minted for this codespace and its own person, who may still be in it
- * (stillOpens). 404 for anything wrong, alike, as for one that isn't there.
+ * (stillOpens), on a token of theirs that still stands. Answers that token's id too. 404 for anything wrong,
+ * alike, as for one that isn't there.
  */
 async function tunnelOpener(
   context: Account.Context,
@@ -184,26 +225,29 @@ async function tunnelOpener(
 ): Promise<{
   readonly codespace: Codespace.Val;
   readonly person: Account.Val;
+  readonly tokenId: string;
 }> {
   const codespace = Codespace.isName(name)
     ? CodespaceSql.select(context.sql, name)
     : undefined;
   if (codespace === undefined) throw notFound();
+  const now = Date.now();
   const opened = await TunnelToken.verifyTunnelToken(
     context.env.SERVICE_KEYS,
     token,
     { purpose, accountId: context.entity.accountId, codespace: codespace.id },
-    Date.now(),
+    now,
   );
   const person = CodespaceOps.livePerson(context);
   if (
     opened === undefined ||
     person === undefined ||
     opened.by !== person.accountId ||
+    !OpenedWithOps.stands(context, opened.openedWith, now) ||
     codespace.accessEndedAt !== null
   )
     throw notFound();
-  return { codespace, person };
+  return { codespace, person, tokenId: opened.openedWith };
 }
 
 /**
@@ -231,6 +275,7 @@ async function tunnel(
     context,
     codespace.id,
     person,
+    null,
     "ports",
     new Request("https://account.local/machine/ports"),
   );
@@ -242,15 +287,15 @@ async function tunnel(
 
 /**
  * GET /codespaces/relay?name=: `gh codespace ssh` and `cp`'s relay WebSocket into it, on its `connect`
- * token (`x-githost-tunnel`, tunnelOpener), carried to its door's `tunnel` (1) and relayed here until it
- * isn't its person's to be in.
+ * token (`x-githost-tunnel`, tunnelOpener), carried to its door's `tunnel` (1) and relayed here until the
+ * token gh used ends, or it isn't its person's to be in.
  */
 async function relay(
   context: Account.Context,
   name: string,
   request: Request,
 ): Promise<Response> {
-  const { codespace, person } = await tunnelOpener(
+  const { codespace, person, tokenId } = await tunnelOpener(
     context,
     name,
     request.headers.get("x-githost-tunnel") ?? "",
@@ -260,6 +305,7 @@ async function relay(
     context,
     codespace.id,
     person,
+    tokenId,
     "tunnel",
     // Its WebSocket's headers, without the query that named it here.
     new Request("https://account.local/machine/tunnel", {

@@ -466,6 +466,73 @@ try {
       }
     });
 
+  // One terminal in a wide window and a narrow one: it's drawn at the size of the last that asked, and the wide
+  // one takes its own back when its person turns to it.
+  if (CONTAINERS)
+    await step("two windows on one terminal", async () => {
+      const [wide, narrow] = [
+        await context(1440, "light"),
+        await context(390, "light"),
+      ];
+      try {
+        // The columns each codespace's machine last said, on each window's page.
+        for (const c of [wide, narrow])
+          await c.addInitScript(() => {
+            const Real = window.WebSocket;
+            const said: Record<string, unknown> = {};
+            Object.defineProperty(window, "columns", { value: said });
+            window.WebSocket = class extends Real {
+              constructor(url: string | URL, protocols?: string | string[]) {
+                super(url, protocols);
+                const on =
+                  new URL(this.url).searchParams.get("codespace") ?? "";
+                this.addEventListener("message", (e: MessageEvent<unknown>) => {
+                  if (typeof e.data !== "string") return;
+                  const size: unknown = Reflect.get(
+                    Object(JSON.parse(e.data)),
+                    "size",
+                  );
+                  if (Array.isArray(size)) said[on] = size[0];
+                });
+              }
+            };
+          });
+        const cols = async (p: Page): Promise<number> =>
+          Number(
+            await p.evaluate(() => {
+              const all: unknown = Reflect.get(window, "columns");
+              const first = document.querySelector(".tt-tile")?.id ?? "";
+              return String(Reflect.get(Object(all), first) ?? 0);
+            }),
+          );
+        const until = async (
+          p: Page,
+          is: (n: number) => boolean,
+        ): Promise<number> => {
+          for (const end = Date.now() + 60_000; Date.now() < end;) {
+            if (is(await cols(p))) break;
+            await p.waitForTimeout(250);
+          }
+          return cols(p);
+        };
+        const w = await open(wide, TERMINALS);
+        const first = await until(w, (n) => n > 0);
+        const n = await open(narrow, TERMINALS);
+        const small = await until(n, (c) => c > 0 && c < first);
+        const drawn = await until(w, (c) => c === small);
+        await w.locator(".tt-tile .xterm-screen").first().click();
+        const back = await until(w, (c) => c === first);
+        check(
+          "a wide window drawn narrow by another takes its width back when it's pressed",
+          small < first && drawn === small && back === first,
+          { first, small, drawn, back },
+        );
+      } finally {
+        await wide.close();
+        await narrow.close();
+      }
+    });
+
   // Signed in, a codespace folds to its line and the page leads with those still waiting. The sign-in is a
   // stand-in: a made-up login in the container, with Anthropic's hosts unreachable so it's never checked
   // (as tests/system's walk of one's own codespace does). Then, as a person would, Ctrl-C at githost-runner's
@@ -715,6 +782,73 @@ try {
           await c.close();
         }
       });
+
+  // Asleep, those still to be signed in to are a group of their own, first, with a press for just them.
+  if (CONTAINERS)
+    await step("asleep", async () => {
+      const c = await context(1440, "light");
+      try {
+        const p = await open(c, TERMINALS);
+        await p.evaluate(async () => {
+          const f = new FormData();
+          f.set("action", "stop");
+          for (const e of document.querySelectorAll(".tt-tile, .tt-q-row"))
+            f.append("name", e.id);
+          await fetch("/codespaces", { method: "POST", body: f });
+        });
+        const heads = p.locator(".tt-q-h");
+        for (const end = Date.now() + 120_000; Date.now() < end;) {
+          await p.goto(BASE + TERMINALS, { waitUntil: "load" });
+          const going = await p.locator('[data-standing="stopping"]').count();
+          if (going === 0 && (await p.locator(".tt-tile").count()) === 0) break;
+          await p.waitForTimeout(3000);
+        }
+        const said = await heads.allInnerTexts();
+        const toSign = TEN - SIGNED;
+        check(
+          "asleep, those to sign in to come first and apart from those that are done",
+          toSign === 0
+            ? said.length === 1 && !(said[0] ?? "").includes("signed in")
+            : said.length === 2 && (said[0] ?? "").includes("signed in"),
+          said,
+        );
+        const pressed = await p
+          .locator(".tt-quiet")
+          .first()
+          .locator(".tt-q-head input[name=name]")
+          .count();
+        check(
+          "its button wakes just those",
+          pressed ===
+            (toSign > 1 ? toSign : toSign === 1 || TEN === 1 ? 0 : TEN),
+          pressed,
+        );
+      } finally {
+        await c.close();
+      }
+    });
+  if (CONTAINERS && OUT !== "")
+    for (const w of [390, 1440])
+      for (const scheme of ["light", "dark"] as const)
+        await step(`asleep ${String(w)} ${scheme}`, async () => {
+          const c = await context(w, scheme);
+          try {
+            const p = await open(c, TERMINALS);
+            await p.waitForTimeout(500);
+            const live = await p.locator(".xterm-screen").count();
+            check(
+              `asleep ${String(w)} ${scheme}: no terminal shows`,
+              live === 0,
+            );
+            if (live === 0)
+              writeFileSync(
+                join(OUT, `asleep-${String(w)}-${scheme}.png`),
+                await frame(p, w, w < 500 ? 844 : 900),
+              );
+          } finally {
+            await c.close();
+          }
+        });
 
   if (KEEP && OUT !== "") {
     writeFileSync(

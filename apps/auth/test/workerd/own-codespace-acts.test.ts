@@ -17,6 +17,7 @@ import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
 import { ACCOUNT_ROUTES, SERVICE_ROUTES } from "../../src/routes.ts";
 import { moveOne } from "../../src/session/session-queue.ts";
+import * as SessionSql from "../../src/session/session-sql.ts";
 import {
   mintTunnelToken,
   type TunnelPurpose,
@@ -26,11 +27,14 @@ import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import {
   construct,
   makeWorld,
+  TOKEN,
   principalSeal,
+  rawToken,
   runnerSeal,
   sentTo,
   serviceSeal,
   stubOf,
+  tokenSeal,
 } from "./replay.ts";
 
 const REPO = 31;
@@ -734,10 +738,16 @@ describe("gh's tunnel into it", () => {
       readonly accountId: number;
       readonly codespace: string | undefined;
       readonly by: number;
+      readonly openedWith?: string;
     },
   ): Promise<string> =>
-    (await mintTunnelToken(env.SERVICE_KEYS, { purpose, ...t }, Date.now()))
-      .token;
+    (
+      await mintTunnelToken(
+        env.SERVICE_KEYS,
+        { purpose, openedWith: TOKEN, ...t },
+        Date.now(),
+      )
+    ).token;
   const tunnel = async (
     name: string,
     token: string,
@@ -788,9 +798,7 @@ describe("gh's tunnel into it", () => {
     const read = await stubOf("person").fetch(
       "https://auth/codespaces/" + c.name + "?internal=1",
       {
-        headers: {
-          Authorization: "Bearer " + (await principalSeal("person", "session")),
-        },
+        headers: { Authorization: "Bearer " + (await tokenSeal("person")) },
       },
     );
     expect(read.status).toBe(200);
@@ -820,6 +828,7 @@ describe("gh's tunnel into it", () => {
     const [one, two] = await make({ ...PLAIN, count: 2 });
     if (one === undefined || two === undefined) throw new Error("two made");
     await settle();
+    await rawToken("person", "personal", "person");
     const own = { accountId: ACCOUNTS.person, by: ACCOUNTS.person };
     const wrong: Readonly<Record<string, string>> = {
       "another of theirs": await tokenFor("ports", {
@@ -839,6 +848,11 @@ describe("gh's tunnel into it", () => {
         accountId: AGENT,
         codespace: one.id,
         by: ACCOUNTS.person,
+      }),
+      "on a token that isn't there": await tokenFor("ports", {
+        ...own,
+        codespace: one.id,
+        openedWith: "t-gone",
       }),
       "not a token": "ght1.x.y",
     };
@@ -877,6 +891,11 @@ describe("gh's tunnel into it", () => {
         accountId: ACCOUNTS.stranger,
         codespace: one.id,
         by: ACCOUNTS.stranger,
+      }),
+      "on a token that isn't there": await tokenFor("connect", {
+        ...own,
+        codespace: one.id,
+        openedWith: "t-gone",
       }),
       "its ports token": right,
       none: "",
@@ -1066,6 +1085,14 @@ describe("what its machine says of it", () => {
     expect((await read(c.id))?.sandboxRefused).toBeNull();
     await machineSays(c.id, { state: "Shutdown", at: 5 });
     expect((await read(c.id))?.state).toBe("Available");
+    // What's unpushed there, from its rest until it's up again. Not said, it stands.
+    const unpushed = { at: 7, clones: [], more: 0, unread: 1, cut: false };
+    expect((await read(c.id))?.unpushed).toBeNull();
+    await machineSays(c.id, { unpushed, at: at + 2 });
+    await machineSays(c.id, { state: "Shutdown", at: at + 3 });
+    expect((await read(c.id))?.unpushed).toEqual(unpushed);
+    await machineSays(c.id, { unpushed: null, at: at + 4 });
+    expect((await read(c.id))?.unpushed).toBeNull();
     // One deleted since is nobody's to keep, and isn't an error.
     await machineSays("r-none", { state: "Shutdown" });
   });
@@ -1338,6 +1365,75 @@ describe("why an agent's start waits in it", () => {
         )
       ).status,
     ).not.toBe(200);
+  });
+});
+
+describe("the machine page of an agent working in it", () => {
+  /** What the agent's machine answers `who`, its session on `runner`, whose queue answers a call through the agent 404. */
+  const opened = async (
+    runner: string,
+    ownerId: number,
+    who: "person" | "stranger",
+  ): Promise<Answer> => {
+    await set(queueOf(runner), { portsRefuse: 404 });
+    await runInDurableObject(stubOf("agent"), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE Session SET state = 'ended', endedAt = since",
+      );
+      SessionSql.insert(
+        state.storage.sql,
+        {
+          accountId: ACCOUNTS.agent,
+          id: "s-" + who + String(ownerId) + runner,
+          runner,
+          runnerOwnerId: ownerId,
+          startedBy: ACCOUNTS.person,
+          goal: null,
+          message: null,
+          renews: null,
+          resumes: null,
+          metered: false,
+          place: "computer",
+        },
+        Date.now(),
+      );
+      state.storage.sql.exec(
+        "UPDATE Session SET state = 'running' WHERE id = ?",
+        "s-" + who + String(ownerId) + runner,
+      );
+    });
+    const answer = await stubOf("agent").fetch("https://auth/machine/ports", {
+      headers: {
+        Authorization: "Bearer " + (await principalSeal(who, "session")),
+      },
+    });
+    const text = await answer.text();
+    return {
+      status: answer.status,
+      body: text === "" ? null : JSON.parse(text),
+    };
+  };
+
+  it("names the codespace to its person, and is a missing one to anyone else", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const theirs = await opened(c.id, ACCOUNTS.person, "person");
+    expect(theirs.status).toBe(409);
+    expect(theirs.body).toMatchObject({
+      type: "in-codespace",
+      codespace: { name: c.name, displayName: c.displayName, held: null },
+    });
+    const strangers = await opened(c.id, ACCOUNTS.person, "stranger");
+    expect(strangers.status).toBe(404);
+    expect(JSON.stringify(strangers.body)).not.toContain(c.name);
+    // One whose agent it is but whose codespace it isn't, and a runner that's no codespace.
+    const notOwner = await opened(c.id, ACCOUNTS.stranger, "person");
+    expect(notOwner.status).toBe(404);
+    expect(JSON.stringify(notOwner.body)).not.toContain(c.name);
+    expect((await opened("r-other", ACCOUNTS.person, "person")).status).toBe(
+      404,
+    );
   });
 });
 
