@@ -84,6 +84,13 @@ page says when it stopped and when its files are from. An agent that was working
 within about a minute, is told how old its files are, and goes on with what you asked. If the codespace
 stops again soon after, it's left as **Failed** for you to start.
 
+## Your agents beside you
+
+A codespace's page is yours: your files, your changes and your terminals. The agents at work there are along the
+top. Each works in a folder of its own, apart from your files. Choose one to open its place:
+its folder, what it's doing as it does it, and its session as a terminal. What you type in its session is its
+next message. A commit you make in its folder is under your name, and goes out when the agent pushes.
+
 ## Apps you run there
 
 An app you start in a codespace, such as a dev server on port 3000, opens in your browser at an address of its own:

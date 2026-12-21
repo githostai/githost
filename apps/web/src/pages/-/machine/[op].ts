@@ -18,7 +18,7 @@ import {
   wakeMachine,
 } from "../../../lib/machine";
 import { changeOwn } from "../../../lib/account/codespaces";
-import { ownCodespace } from "../../../lib/own-codespace";
+import { agentsThere, ownCodespace } from "../../../lib/own-codespace";
 import { isOwnName } from "@githost/rest/own-codespaces";
 
 const refuse = (status: number, message: string, type?: string): Response =>
@@ -90,6 +90,24 @@ async function relay(
   }
 }
 
+/** `GET /-/machine/agents?codespace=`: who's at work in the viewer's own codespace. Bounds: 3. */
+async function agents(
+  url: URL,
+  request: Request,
+  locals: App.Locals,
+): Promise<Response> {
+  if (!sameOrigin(request, url.origin))
+    return refuse(403, "Only githost's own pages ask this");
+  if (locals.me === null) return refuse(401, "Sign in first");
+  const name = url.searchParams.get("codespace") ?? "";
+  if (!isOwnName(name)) return refuse(400, "codespace is its name");
+  const c = await ownCodespace(locals.services, name);
+  if (c === undefined) return refuse(404, "Not found");
+  return Response.json(await agentsThere(locals.services, c), {
+    headers: { "cache-control": "no-store" },
+  });
+}
+
 /**
  * `GET /-/machine/crashes?codespace=`: the times the viewer's own codespace stopped with nobody asking, that they
  * haven't put away. `POST …&seen=<at>` puts away that one and those before it. Bounds: 1.
@@ -130,6 +148,8 @@ const handle: APIRoute = async ({ params, url, request, locals }) => {
   const op = params.op ?? "";
   if (op === "crashes" && request.method === "GET")
     return await crashes(url, request, locals);
+  if (op === "agents" && request.method === "GET")
+    return await agents(url, request, locals);
   if (op === "tunnel") return await relay(url, request, locals);
   if (!isMachineCall(op, request.method)) return refuse(404, "Not found");
   if (!sameOrigin(request, url.origin))

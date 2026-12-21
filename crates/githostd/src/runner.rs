@@ -1699,6 +1699,9 @@ pub fn remember(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
     Ok(memory)
 }
 
+/// How long a codespace's start goes on asking for its agents' conversations.
+const CONVERSATIONS_WITHIN: Duration = Duration::from_secs(30);
+
 /// In a person's codespace, before anything runs: its disk came back whole, with what the last container's
 /// processes had left on it. After a crash that disk can be half an hour old, so its agents' conversations and
 /// githostd's record are also kept outside it, every minute (githost#742), and the later of the two is used.
@@ -1708,10 +1711,21 @@ pub fn wake_codespace(home: &Path, cfg: &Config, token: &str) -> Res<Memory> {
     let store = crate::memory::Http::new(&format!("{}/disk", c.gateway), token);
     let mut kept =
         Memory::new(&person, vec![], Box::new(store)).record_first(&home.join("state.json"));
-    match kept.restore_later() {
+    // What can't be read is lost at the next save, which keeps the disk's older ones instead, so it's asked for
+    // through a short outage. Not for longer: its person's terminal waits on this.
+    let from = Instant::now();
+    let restored = loop {
+        match kept.restore_later() {
+            Err(_) if from.elapsed() < CONVERSATIONS_WITHIN => {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            done => break done,
+        }
+    };
+    match restored {
         Ok(files) if files.is_empty() => {}
         Ok(files) => record(home, json!({ "conversations_later": files.len() })),
-        // The disk's own are whole, only older, and nobody's codespace waits on this.
+        // The disk's own are whole, only older.
         Err(e) => record(
             home,
             json!({ "warning": format!("putting back the agents' conversations: {e}") }),
