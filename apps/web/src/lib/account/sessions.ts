@@ -384,7 +384,7 @@ export async function sessionPage(
       ),
       // Worth less than the page: refused to whoever may not read its transcript, and said nothing of.
       // Not yet begun, it has changed nothing (and its page may ask how many run at once instead).
-      d.state === "starting" || d.queued
+      d.state === "starting" || d.queued === true
         ? null
         : onAccount(s, "auth session changes", (a) =>
             SessionClient.getChanges(a, ref, id),
