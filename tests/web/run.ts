@@ -11451,7 +11451,7 @@ jobs:
           ) &&
           refused.html.includes("Name it by its owner and its name") &&
           refused.html.includes('value="Nowhere"'),
-        `a repository that can't be given: ${refused.status}`,
+        `a repository that can't be given: ${refused.status} ${pathsAsText(refused.html).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").split("Your agents").slice(1).join(" ").slice(0, 900)}`,
       );
       v = await audit("New agent, refused", refused.html);
       expect(v.length === 0, v.join("\n    "));
