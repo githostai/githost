@@ -4767,7 +4767,7 @@ jobs:
             "Can make repositories.",
             "Can make agents, and start and steer them.",
           ],
-          not: ["Works where it has a role", "Can't make or start"],
+          not: ["Works in the repositories", "Can't make or start"],
         },
         {
           made: {
@@ -4777,7 +4777,7 @@ jobs:
             may_start: false,
           },
           says: [
-            "Works where it has a role.",
+            "Works in the repositories below.",
             "ada/may-papers",
             "Can read any public repository, as anyone can.",
             "Can't make or start agents.",
@@ -4786,7 +4786,7 @@ jobs:
         },
         {
           made: { name: "may-none", may_start: false },
-          says: ["Has no role in a repository yet."],
+          says: ["Has no repository to work in yet."],
           not: ["Can change any file", "ada/may-papers", "Can make"],
         },
       ];

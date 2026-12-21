@@ -47,6 +47,11 @@ export const MAY_REPOS = 10;
 export const WRITE_REACHES =
   "Can change any file, workflow files and hooks included";
 
+/** Where it works, when the list beside it may not be all of them: nothing says there are others. */
+export const ADDED_TO = "Works in the repositories it was added to";
+
+export const NO_REPO = "Has no repository to work in yet";
+
 /** Each role as a sentence says what the agent does with it. */
 const DOES: Readonly<Record<Role, string>> = {
   read: "Reads",
@@ -93,9 +98,11 @@ function works(read: RolesRead, owner: string): MayPart {
     says: said(
       every !== null
         ? everyWords(every, owner)
-        : all.length > 0 || more
-          ? "Works where it has a role"
-          : "Has no role in a repository yet",
+        : more
+          ? ADDED_TO
+          : all.length > 0
+            ? "Works in the repositories below"
+            : NO_REPO,
     ),
     limits,
   };

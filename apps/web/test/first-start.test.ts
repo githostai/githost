@@ -76,13 +76,13 @@ void test("a list that isn't all of them, or isn't shown, says nothing about wha
     without: ["a/b"],
   });
   assert.deepEqual(part.shutOut, []);
-  assert.equal(part.works?.words, "Works where it has a role");
+  assert.equal(part.works?.words, "Works in the repositories it was added to");
 });
 
 void test("with no role it says so, but not just after it's made: another owner's is listed a moment later", () => {
   assert.equal(
     ask({ has: [] }).works?.words,
-    "Has no role in a repository yet",
+    "Has no repository to work in yet",
   );
   assert.equal(ask({ has: [], made: "1" }).works, null);
 });
