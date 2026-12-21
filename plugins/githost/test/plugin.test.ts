@@ -1264,7 +1264,7 @@ void describe("delivery, against githost's wire", () => {
     // The model hears it too, once, beside its next prompt (githost#725), and nothing that waited.
     const left = await c.beside();
     assert.equal(left?.text, leftText("builder-7"));
-    await left?.commit();
+    await left.commit();
     assert.equal(await c.beside(), undefined, "said once");
     assert.deepEqual(acked, [], "what waited is let go, unacknowledged");
     await c.tick();
@@ -1280,7 +1280,7 @@ void describe("delivery, against githost's wire", () => {
     // The model heard it left, so it hears it's back, once.
     const back = await c.beside();
     assert.equal(back?.text, backText("builder-7"));
-    await back?.commit();
+    await back.commit();
     assert.equal(await c.beside(), undefined);
     answer = { delivery: null, moved: true };
     await c.tick();
