@@ -27,7 +27,7 @@ const ran = (step: string, failed = false): Sight => ({
   failed,
 });
 
-test("a real burst: the failure, the file, its change and the next command are each seen", () => {
+void test("a real burst: the failure, the file, its change and the next command are each seen", () => {
   // The times of a recorded turn: a read, an edit, its lines and a command within 1.6 s of a failed test.
   const shown = play([
     [600, run("a")],
@@ -59,7 +59,7 @@ test("a real burst: the failure, the file, its change and the next command are e
   assert.ok(at(change("area.js")) - 4990 <= 50);
 });
 
-test("many files read in a moment: it goes to the last, and isn't late", () => {
+void test("many files read in a moment: it goes to the last, and isn't late", () => {
   const shown = play(
     Array.from({ length: 20 }, (_, i) => [i * 20, look(`f${i}`)] as const),
   );
@@ -68,7 +68,7 @@ test("many files read in a moment: it goes to the last, and isn't late", () => {
   assert.ok((shown.at(-1)?.at ?? 0) - 380 <= BEHIND);
 });
 
-test("glances are left out before a change is", () => {
+void test("glances are left out before a change is", () => {
   const shown = play([
     [0, change("a")],
     [10, look("b")],
@@ -82,7 +82,7 @@ test("glances are left out before a change is", () => {
   assert.deepEqual(shown.at(-1), run("t"));
 });
 
-test("whatever comes, the newest shows within the limit, and an end never without its beginning", () => {
+void test("whatever comes, the newest shows within the limit, and an end never without its beginning", () => {
   // Made up, the same each time.
   let seed = 7;
   const r = (n: number): number => {
