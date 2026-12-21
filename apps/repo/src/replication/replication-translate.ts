@@ -15,7 +15,7 @@ import type * as Repo from "../repo/repo.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import { SEARCH_TEXT } from "../tenant/ingest/ingest.ts";
 import { MAX_VERDICTS } from "../tenant/reviews/reviews.ts";
-import type * as Reviews from "../tenant/reviews/reviews.ts";
+import * as Reviews from "../tenant/reviews/reviews.ts";
 import { MAX_FEED_PAYLOAD, type Outgoing } from "./replication.ts";
 import type { SqlStorage } from "@cloudflare/workers-types";
 
@@ -224,6 +224,7 @@ function review(
           : "closed",
     title: row.title,
     authorId: row.authorId,
+    authorRelation: Reviews.relationOf(row.authorRelation),
     involved: [...new Set([...assignees, ...requested])],
     assignees,
     requested,

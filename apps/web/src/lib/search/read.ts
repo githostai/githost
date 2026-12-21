@@ -111,7 +111,12 @@ export async function searchWikis(
   s: Services,
   q: WikiQuery,
   page: number,
-): Promise<{ readonly pages: WikiResults; readonly more: boolean } | null> {
+): Promise<{
+  readonly pages: WikiResults;
+  readonly more: boolean;
+  /** How many match in all, once the last page says so; undefined while more follow, or at the best 100's end. */
+  readonly total: number | undefined;
+} | null> {
   if (q.words === "") return null;
   try {
     const answer = await s.withSeal(async (on) => {
@@ -125,9 +130,15 @@ export async function searchWikis(
         perPage: WIKIS_LISTED,
       });
     });
+    const pages = wikisFound(answer);
+    const full = page === WIKI_PAGES && pages.items.length === WIKIS_LISTED;
     return {
-      pages: wikisFound(answer),
+      pages,
       more: answer.more && page < WIKI_PAGES,
+      total:
+        answer.more || full
+          ? undefined
+          : (page - 1) * WIKIS_LISTED + pages.items.length,
     };
   } catch (e) {
     // Only what NOT leaves out, or only punctuation.
