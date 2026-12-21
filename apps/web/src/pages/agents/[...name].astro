@@ -605,13 +605,13 @@ const spentOut = !gone && halt === null && budget !== null && budget.exhausted &
 // What's written to it now waits, and until what: said by the box, before anyone expects an answer.
 const waits = head === null ? null : waitsFor(head);
 // Its work in people's terms, from the events the page read (lib/account/work.ts).
-// Its pull requests, open then merged (lib/account/agent-pulls.ts). Its work below leaves out what
+// Its pull requests, open then merged (lib/account/agent-pulls.ts). What it did, below, leaves out what
 // these say.
 const pulls = a?.pulls === null || a?.pulls === undefined ? null : pullsShown(a.pulls);
 /** Where its work is now: on the default branch, in a pull request, or on a branch of its own. */
 const where = a === null ? null : whereOf(a.pulls ?? [], events);
 const pullHrefs = new Set((a?.pulls ?? []).map((p) => pullPath(p.repo, p.number)));
-// What its comments said to the viewer, from the same events: whole in Said to you, not in Its work.
+// What its comments said to the viewer, from the same events: whole in Said to you, not in What it did.
 const asks = a !== null && me.kind === "user" ? asksOf(events, me.name) : [];
 const askHrefs = new Set(asks.map((q) => q.href));
 const work = workOf(events).filter((w) => !(pullHrefs.has(w.href) && (w.kind === "Merged" || w.kind === "Opened" || w.kind === "Closed")) && !(w.kind === "Said" && askHrefs.has(w.href)));
@@ -834,7 +834,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
       {a.pullsMore && <p class="pf-quiet">This page reads its {PULLS_READ} most recently updated pull requests. Older ones, open ones included, aren't shown here.</p>}
       <section aria-labelledby="work-h" class="pf-sec">
-        <div class="pf-head"><h2 id="work-h">Its work</h2></div>
+        <div class="pf-head"><h2 id="work-h">What it did</h2></div>
         {work.length === 0 ? (
           <p class="pf-quiet">{retired !== null ? `Nothing ${who} did is in a repository you can see.` : `Nothing yet in a repository you can see.`}</p>
         ) : (

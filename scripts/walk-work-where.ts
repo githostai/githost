@@ -81,10 +81,13 @@ export default async function walk(w: Walk): Promise<void> {
   });
   const its = typeof made.token === "string" ? made.token : "";
   const repo = "/api/v3/repos/mara/tides";
-  // Her own repository's collaborator as well as named in its grant, and readable a moment later.
-  await call("PUT", `${repo}/collaborators/mara%2Falmanac`, seed.token, {
-    permission: "write",
-  });
+  // Named in its grant, the repository is given to it as it's made (githost#648), and the answer says
+  // what wasn't.
+  check(
+    "it's given mara/tides as it's made",
+    Array.isArray(made.not_given) && made.not_given.length === 0,
+    JSON.stringify(made.not_given ?? null),
+  );
   const from = Date.now();
   let sees = 0;
   while (Date.now() - from < 60_000) {
@@ -157,6 +160,10 @@ export default async function walk(w: Walk): Promise<void> {
   await four("where-4-pushed-since");
 
   await put("README.md.txt", "main", "Say how a harbor's day is read");
-  await says(almanac, "straight to main", /It's the default branch/);
+  await says(
+    almanac,
+    "straight to main",
+    /Pushed straight to main in mara\/tides/,
+  );
   await four("where-5-main");
 }

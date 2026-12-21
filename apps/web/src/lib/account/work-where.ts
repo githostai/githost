@@ -84,7 +84,8 @@ export interface BranchAhead {
  * in by hand never reads as missing. The commits are what's compared.
  */
 export function aheadWords(branch: string, a: BranchAhead): string {
-  if (branch === a.base) return "It's the default branch.";
+  // The line's lead says it went straight to the default branch: nothing to add.
+  if (branch === a.base) return "";
   if (a.ahead === 0) return `All of it is on ${a.base}.`;
   const n = `${a.ahead.toLocaleString("en-US")}${a.capped ? "+" : ""}`;
   return a.ahead === 1 && !a.capped

@@ -20,7 +20,7 @@ const { where: w, all } = Astro.props;
 const files = (n: number | undefined) => (n === undefined ? null : `${n.toLocaleString("en-US")} ${n === 1 ? "file" : "files"} changed`);
 ---
 <p class="where-line">
-  <span class="where-label">Latest</span>
+  <span class="where-label">Its work</span>
   <span>
     {w.kind === "pull" ? (
       <>
@@ -28,7 +28,7 @@ const files = (n: number | undefined) => (n === undefined ? null : `${n.toLocale
       </>
     ) : (
       <>
-        Pushed to <a class="mono" href={commitsPath(w.repo, { ref: w.branch })}>{w.branch}</a> in {w.repo}{" "}<Time at={w.at} format="words" />.<span data-where-ahead data-repo={w.repo} data-branch={w.branch} data-pushed={w.at} data-compare={comparePath(w.repo, null, w.branch)} data-pull={pullPath(w.repo, 0)}></span>
+        <span data-where-lead>Pushed to</span>{" "}<a class="mono" href={commitsPath(w.repo, { ref: w.branch })}>{w.branch}</a> in {w.repo}{" "}<Time at={w.at} format="words" />.<span data-where-ahead data-repo={w.repo} data-branch={w.branch} data-pushed={w.at} data-compare={comparePath(w.repo, null, w.branch)} data-pull={pullPath(w.repo, 0)}></span>
       </>
     )}
     {w.elsewhere > 0 && <>{" "}It also pushed to <a href={all}>{w.elsewhere} more {w.elsewhere === 1 ? "repository" : "repositories"}</a>.</>}
@@ -46,7 +46,11 @@ const files = (n: number | undefined) => (n === undefined ? null : `${n.toLocale
   };
   const write = (at: HTMLElement, a: BranchAhead): void => {
     const branch = at.dataset["branch"] ?? "";
-    const parts: (string | Node)[] = [` ${aheadWords(branch, a)}`];
+    // On the default branch itself, the lead says so once: "Pushed straight to main".
+    const lead = at.parentElement?.querySelector<HTMLElement>("[data-where-lead]");
+    if (lead) lead.textContent = branch === a.base ? "Pushed straight to" : "Pushed to";
+    const words = aheadWords(branch, a);
+    const parts: (string | Node)[] = words === "" ? [] : [` ${words}`];
     if (branch !== a.base && a.ahead > 0) {
       if (a.pull !== null)
         parts.push(a.ahead === 1 && !a.capped ? " It's in " : " They're in ", link((at.dataset["pull"] ?? "").replace(/0$/, String(a.pull.number)), a.pull.title), ".");
@@ -72,7 +76,7 @@ const files = (n: number | undefined) => (n === undefined ? null : `${n.toLocale
 </script>
 <style>
   /* Beside the goal it answers, on the same quiet line (GoalLine). */
-  .where-line { display: flex; gap: var(--space-inline); align-items: baseline; margin: 0; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
+  .where-line { display: flex; gap: var(--space-inline); align-items: baseline; margin: calc(var(--space-inline) - var(--gap-section)) 0 0; padding-inline: var(--head-inset); font-size: var(--text-sm); color: var(--fg-muted); }
   .where-line > :last-child { min-width: 0; overflow-wrap: anywhere; }
   .where-label { flex: none; font-weight: var(--fw-semibold); color: var(--fg-default); }
   .where-line :global(a) { color: var(--fg-default); text-decoration: underline; text-decoration-color: var(--border-default); text-underline-offset: 0.2em; }

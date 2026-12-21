@@ -100,5 +100,6 @@ void test("how far a branch is, in words that hold however it was merged", () =>
     aheadWords("fix/x", { ...a, ahead: 0 }),
     "All of it is on main.",
   );
-  assert.equal(aheadWords("main", a), "It's the default branch.");
+  // Straight to the default branch: the line's lead says so ("Pushed straight to main"), once.
+  assert.equal(aheadWords("main", a), "");
 });
