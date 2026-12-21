@@ -681,9 +681,13 @@ describe("a start", () => {
     expect(JSON.stringify(await pick({ by: CHILD }))).not.toContain("harbor");
     // Full, it would only be another wait.
     await runInDurableObject(stubOf("person"), (_i, state) => {
-      state.storage.sql.exec(
-        "UPDATE Runner SET capacity = 0 WHERE id = 'rharbor'",
-      );
+      for (const agentId of [9_000_001, 9_000_002])
+        RunnerSql.place(state.storage.sql, {
+          accountId: ACCOUNTS.person,
+          agentId,
+          runnerId: "rharbor",
+          since: Date.now(),
+        });
     });
     expect(await pick({ by: ACCOUNTS.person })).toMatchObject({ others: [] });
   });
