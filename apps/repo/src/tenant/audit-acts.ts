@@ -1,8 +1,9 @@
 // Who is making a change to access here (@githost/lib/audit): the request's caller, or, for what an
 // event or a purge does, nobody and why. Every write to a table reach 0016's triggers watch runs in one
-// of these, or it fails.
+// of these, or it fails. What each may have changed for people's codespaces is told after it.
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
+import * as OrgCodespacesActor from "./org-codespaces/org-codespaces-actor.ts";
 import * as TenantAuth from "./tenant-auth.ts";
 import type * as Tenant from "./tenant.ts";
 
@@ -21,7 +22,11 @@ function byCaller<T>(
       now,
       from: why === undefined ? undefined : { act: null, why },
     },
-    change,
+    () => {
+      const done = change();
+      OrgCodespacesActor.queueLook(access.context.sql);
+      return done;
+    },
   );
 }
 
@@ -50,7 +55,11 @@ function following<T>(
       // What it's part of has the same act id, so there's no other act to name.
       from: { act: null, why },
     },
-    change,
+    () => {
+      const done = change();
+      OrgCodespacesActor.queueLook(context.storage.sql);
+      return done;
+    },
   );
 }
 

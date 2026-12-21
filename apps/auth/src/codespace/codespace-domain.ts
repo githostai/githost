@@ -3,6 +3,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
+import * as CodespaceToldOps from "./codespace-told-ops.ts";
 import * as Codespace from "./codespace.ts";
 
 const MAX_LIMIT = 100;
@@ -39,4 +40,13 @@ function getCodespace(access: Account.ContextAccess, name: string): Response {
   return AccountOps.json(CodespaceOps.requireOwn(access, name));
 }
 
-export { getCodespace as get, getCodespaces as list };
+/** POST /codespaces/:id/look. */
+async function postLook(
+  access: Account.ContextAccess,
+  id: string,
+): Promise<Response> {
+  await CodespaceToldOps.look(access, id);
+  return new Response(null, { status: 204 });
+}
+
+export { postLook as look, getCodespace as get, getCodespaces as list };
