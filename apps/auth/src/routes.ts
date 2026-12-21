@@ -2054,6 +2054,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [runner, principal, service(FRONTS, "session")],
     // A machine's session: its person still in the organization (1), and their answer (1).
     subrequests: 2,
+    // Read from the code, not measured: the appenders' check reads as PUT /transcripts/:session does, and
+    // the changes replace one column of the transcript's row (one upsert, with its indexes).
+    rows: { read: 10, written: 4 },
     summary:
       "{clones}, replacing what was there: from whoever may append the session's transcript, refused where that's not kept, deleted, or its session ended over a day ago. 413 past MAX_CHANGES_BYTES; 422 a path outside the agent's folder.",
   },
