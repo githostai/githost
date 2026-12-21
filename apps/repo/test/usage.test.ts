@@ -245,7 +245,40 @@ describe("usage", () => {
       expect(rest.message).toContain(
         "This push would add 25 MB to mona's 1.09 GB of storage, past 1.1 GB",
       );
-      // Nothing left: refused as any push is, in what's stored.
+      // Room held by that guess isn't storage: another small chunked push started meanwhile holds
+      // nothing and isn't refused for it. The first stores 1 MB and settles; the second's commit
+      // then asks for its 1 MB, and both land.
+      const second = UsageOps.reserve(
+        sql,
+        { repoId: 2, bytes: 16 * 1024 * 1024, use: "push", guess: true },
+        () => [],
+        NOW,
+      );
+      expect(second.bytes).toBe(0);
+      UsageOps.settle(
+        sql,
+        {
+          repoId: 1,
+          reservationId: held.reservationId,
+          stored: { bytes: 1_091_000_000, at: at++ },
+        },
+        NOW,
+      );
+      expect(
+        UsageOps.reserve(
+          sql,
+          { repoId: 2, bytes: 1_000_000, use: "push", along: second.bytes },
+          () => [],
+          NOW,
+        ).bytes,
+      ).toBe(1_000_000);
+    });
+  });
+
+  it("refuses a guess once what's stored is past the limit, and a counted push past it at its commit", async () => {
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, FREE);
+      store(sql, 1, 1_100_000_000);
       const e = thrown(() =>
         UsageOps.reserve(
           sql,
@@ -255,6 +288,41 @@ describe("usage", () => {
         ),
       );
       expect(e.message).toContain("so pushes and uploads are refused");
+    });
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, FREE);
+      store(sql, 1, 700_000_000);
+      // A counted push under 80% holds nothing, and says so: its commit asks for all it stored.
+      const held = UsageOps.reserve(
+        sql,
+        {
+          repoId: 1,
+          bytes: 16 * 1024 * 1024,
+          use: "push",
+          guess: true,
+          counted: true,
+        },
+        () => [],
+        NOW,
+      );
+      expect(held).toMatchObject({ reservationId: "", bytes: 0 });
+      const rest = thrown(() =>
+        UsageOps.reserve(
+          sql,
+          {
+            repoId: 1,
+            bytes: 500_000_000,
+            use: "push",
+            along: held.bytes,
+            counted: true,
+          },
+          () => [],
+          NOW,
+        ),
+      );
+      expect(rest.message).toContain(
+        "This push would add 500 MB to mona's 700 MB of storage, past 1.1 GB",
+      );
     });
   });
 

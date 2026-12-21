@@ -394,9 +394,12 @@ function reserve(
         included: limits.storageBytes,
         refusedAt: at,
       } as const;
-      // What the same push already holds isn't someone else's storage: past the limit by that alone,
-      // it's refused for its own size below.
-      if (used - (body.along ?? 0) >= at)
+      // Past the limit is judged by what's stored and what other pushes hold, never by this push's
+      // own hold (`along`), which its size answers for below. A guess is judged by what's stored
+      // alone: room only held by other guesses isn't storage, and their commits settle it.
+      const past =
+        body.guess === true ? before.storageBytes : used - (body.along ?? 0);
+      if (past >= at)
         throw overLimit(
           limits,
           limits.account +
@@ -415,8 +418,10 @@ function reserve(
             ". Nothing stored has been removed; clones, fetches and the API keep working.",
           numbers,
         );
-      // A guess past what's left holds what's left: the commit asks for the rest with the real size.
-      if (used + body.bytes > at && body.guess === true) bytes = at - used;
+      // A guess holds no more than what's left, maybe nothing: the commit asks for the rest with the
+      // size it stored, and is refused then, in its true numbers, if it doesn't fit.
+      if (body.guess === true)
+        bytes = Math.max(0, Math.min(body.bytes, at - used));
       else if (used + body.bytes > at)
         throw overLimit(
           limits,
@@ -452,7 +457,8 @@ function reserve(
   )
     return {
       reservationId: "",
-      bytes,
+      // Nothing is held, so the commit asks for everything it stored, and `along` is nothing.
+      bytes: 0,
       warnings: warningsOf(limits, before),
       notice,
     };
