@@ -40,11 +40,17 @@ import {
   accountByLogin,
   agentsByLogins,
   namedByIds,
+  reposByIds,
 } from "@githost/directory/read";
 import { iso } from "@githost/github-shapes/time";
 import { simpleUser } from "@githost/github-shapes/users";
 import { HttpError } from "@githost/lib/http-error";
-import { parseGrant, requireKnown, withGrant } from "@githost/rest/limits";
+import {
+  parseGrant,
+  parseNewGrant,
+  requireKnown,
+  withGrant,
+} from "@githost/rest/limits";
 import { bearerOf } from "../caller/caller.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
 import { readableBy, readableOf } from "./limits.ts";
@@ -285,7 +291,7 @@ async function postAgent(
   requireKnown(body, AGENT_FIELDS, "");
   const name = requiredText(body, "name");
   const displayName = optionalText(body, "display_name") ?? null;
-  const asked = parseGrant(body["grant"], Date.now());
+  const asked = parseNewGrant(body["grant"], Date.now());
   // Whether it may make and start agents (githost#530): on unless said.
   const mayStart = body["may_start"] ?? true;
   if (typeof mayStart !== "boolean") throw invalid("may_start: true or false");
@@ -316,6 +322,8 @@ async function postAgent(
     ),
   );
   const named = await namedByIds(call.directory, made.chain);
+  // Named by its person and not given after all, nearly never: the directory once more (1).
+  const notGiven = await reposByIds(call.directory, made.notGiven);
   const chain = made.chain.flatMap((id) => {
     const agent = named.agents.get(id);
     const login = agent?.login ?? named.accounts.get(id)?.login;
@@ -348,6 +356,10 @@ async function postAgent(
               max_effort: asked.effort,
             },
       budget: budgetOut({ ...NONE, budget: asked?.budget ?? null }),
+      not_given: made.notGiven.flatMap((id) => {
+        const repo = notGiven.get(id);
+        return repo === undefined ? [] : [repo.owner + "/" + repo.name];
+      }),
     },
     201,
   );

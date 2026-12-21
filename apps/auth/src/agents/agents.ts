@@ -102,6 +102,12 @@ interface TreeNarrowBody {
   readonly version: number;
 }
 
+/**
+ * How many owners' repositories one making may name (githost#648): each owner's Tenant is asked twice, to
+ * check and then to give, so this bounds the making's calls.
+ */
+const MAX_NAMED_OWNERS = 5;
+
 /** POST /agents: a new agent of the owner this object is, made by the caller. */
 interface AgentsCreateBody {
   /** The name within its owner (`owner/name`'s second part). */
@@ -134,6 +140,11 @@ interface AgentsCreated {
   /** Who made it, up to the root: its creator first. */
   readonly chain: readonly number[];
   readonly token: Credential.TokenCreated;
+  /**
+   * The repositories its person named that it wasn't given, though they could have been when asked just
+   * before (githost#648): given from the repository's Access page. Empty nearly always.
+   */
+  readonly notGiven: readonly number[];
 }
 
 /**
@@ -829,6 +840,7 @@ export {
   EMPTY_GRANT,
   ORG_NO_GRANT,
   isEmptyGrant,
+  MAX_NAMED_OWNERS,
   MAX_NAMED_SECRETS,
   MAX_NARROWED_SHOWN,
   decodeGrant,

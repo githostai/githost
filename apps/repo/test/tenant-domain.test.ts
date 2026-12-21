@@ -6496,6 +6496,108 @@ describe("an agent reading an org's people (#64)", () => {
   });
 });
 
+describe("the repositories a person names as they make an agent (githost#648)", () => {
+  beforeEach(buildWorld);
+  const org = (): string => tenantName("org");
+  /** auth's ask, on `on`'s own seal: check them (no agent), or give them to one. */
+  const asks = (
+    on: Account,
+    repos: readonly number[],
+    agentId: number | null,
+  ) =>
+    call(
+      org(),
+      "POST",
+      "/reach/named",
+      { kind: "service", iss: "auth", purpose: "named", for: null, on },
+      { repos, role: "write", agentId },
+    );
+  const refusedOf = async (res: Response): Promise<unknown> => {
+    expect(res.status).toBe(200);
+    return field(await res.json(), "refused");
+  };
+  const NOWHERE = 987_654;
+  const row = (agentId: number): Promise<unknown> =>
+    runInDurableObject(
+      env.TenantDomain.getByName(org()),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec(
+            "SELECT role, giver_root AS giver FROM access WHERE repo_id = ? AND account_id = ?",
+            REPOS.orgRepo,
+            agentId,
+          )
+          .toArray(),
+    );
+
+  it("says who may give one, and one they can't read answers as one that isn't there", async () => {
+    const both = [REPOS.orgRepo, NOWHERE];
+    const missing = { repoId: NOWHERE, why: "not-found" };
+    expect(await refusedOf(await asks("person", both, null))).toEqual([
+      missing,
+    ]);
+    // A member reads it by the base role, and doesn't administer it.
+    expect(await refusedOf(await asks("member", both, null))).toEqual([
+      { repoId: REPOS.orgRepo, why: "not-admin" },
+      missing,
+    ]);
+    expect(await refusedOf(await asks("stranger", both, null))).toEqual([
+      { repoId: REPOS.orgRepo, why: "not-found" },
+      missing,
+    ]);
+    // Asking gives nothing.
+    expect(await row(A.agent)).toEqual([]);
+  });
+
+  it("gives them to that person's own agent as an administrator's grant, and nothing where they aren't one", async () => {
+    expect(
+      await refusedOf(await asks("person", [REPOS.orgRepo, NOWHERE], A.agent)),
+    ).toEqual([{ repoId: NOWHERE, why: "not-found" }]);
+    // Given by a person, so it counts as itself in reviews.
+    expect(await row(A.agent)).toEqual([{ role: "write", giver: null }]);
+    await ok(
+      org(),
+      "DELETE",
+      "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.agent),
+      as("person"),
+    );
+    // Somebody else's agent, whoever asks, and any agent asking for itself.
+    const theirs = await asks("member", [REPOS.orgRepo], A.agent);
+    expect(theirs.status).toBe(422);
+    await theirs.text();
+    const itself = await asks("agent", [REPOS.orgRepo], A.agent);
+    expect(itself.status).toBe(403);
+    await itself.text();
+    expect(await row(A.agent)).toEqual([]);
+  });
+
+  it("is auth's alone to ask, on a person's seal", async () => {
+    const body = { repos: [REPOS.orgRepo], role: "write", agentId: A.agent };
+    for (const caller of [
+      as("person"),
+      {
+        kind: "service",
+        iss: "api",
+        purpose: "named",
+        for: null,
+        on: "person",
+      },
+      {
+        kind: "service",
+        iss: "auth",
+        purpose: "reach",
+        for: null,
+        on: "person",
+      },
+    ] satisfies Caller[]) {
+      const res = await call(org(), "POST", "/reach/named", caller, body);
+      expect([401, 403]).toContain(res.status);
+      await res.text();
+    }
+    expect(await row(A.agent)).toEqual([]);
+  });
+});
+
 describe("roles for api's reach read", () => {
   beforeEach(buildWorld);
 

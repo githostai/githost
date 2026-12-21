@@ -448,6 +448,29 @@ async function routes(n: number): Promise<void> {
 
   const api = await admin("admin");
   const acceptance = await service("api", "acceptance");
+  const named = await on("auth", "named");
+  // The owner's own agents, homed at the owner's Tenant, as one just made is.
+  const [own, other] = [AGENT + 90_000, AGENT + 90_001];
+  await put(
+    `INSERT INTO agent_homes (account_id, home_id) VALUES ${values(
+      [own, other].map((id) => [id, PERSON]),
+    )}`,
+  );
+  const naming = (what: string, many: number, agentId: number | null) =>
+    [
+      ", " + what,
+      use(
+        "POST",
+        "/reach/named",
+        () =>
+          ok(named, "POST", "/reach/named", {
+            repos: ids(REPO, many),
+            role: "write",
+            agentId,
+          }),
+        many,
+      ),
+    ] as const;
   const changes: readonly (readonly [string, Use])[] = [
     [
       "",
@@ -624,6 +647,9 @@ async function routes(n: number): Promise<void> {
         5,
       ),
     ],
+    naming("asked first", Math.min(n, 100), null),
+    naming("one repository", 1, own),
+    naming("every one", Math.min(n, 100), other),
     [
       ", an agent's",
       use("DELETE", "/reach/access/:repoId/:accountId", () =>

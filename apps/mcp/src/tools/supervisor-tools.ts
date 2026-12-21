@@ -44,6 +44,7 @@ import type * as Agents from "@githost/auth/agents";
 import {
   idsOf,
   parseGrant,
+  parseNewGrant,
   withGrant,
   type GrantBody,
 } from "@githost/rest/limits";
@@ -102,7 +103,7 @@ const AGENT = {
 const GRANT = {
   type: "object",
   description:
-    'Make it first, with this grant, anything its owner allows (only a grant a person chose for you bounds it): `{"permissions": {"contents": "write", …}, "repositories": ["owner/name", …] | "all", "refs"?, "paths"?, "expires_at"?, "budget_usd"?, "make_repositories"?, "models"?, "max_effort"?}`. `budget_usd` gives it a budget of its own, set aside out of the one you spend from; left out, it spends from yours. Leave `grant` out to start an agent that exists.',
+    'Make it first, with this grant, anything its owner allows (only a grant a person chose for you bounds it): `{"permissions": {"contents": "write", …}, "repositories": ["owner/name", …] | "all", "refs"?, "paths"?, "expires_at"?, "budget_usd"?, "make_repositories"?, "models"?, "max_effort"?}`. It can work in each repository you name, from the start: an agent gives what it holds there itself, a person needs to administer it (otherwise nothing is made, and the answer says which and whom to ask). Leave `permissions` out and it can change code, issues and pull requests there. `budget_usd` gives it a budget of its own, set aside out of the one you spend from; left out, it spends from yours. Leave `grant` out to start an agent that exists.',
   properties: {
     permissions: {
       type: "object",
@@ -220,6 +221,11 @@ interface Report {
   readonly login: string;
   /** Its owner: the person or organization whose Account holds it. */
   readonly owner: number;
+}
+
+/** A report just made: which of the repositories its grant names it wasn't given (githost#648), nearly never any. */
+interface MadeReport extends Report {
+  readonly notGiven: readonly string[];
 }
 
 /** A report as the directory has it. */
@@ -531,7 +537,7 @@ function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
   const displayName = str(a, "name") ?? null;
   let grant: GrantBody | null;
   try {
-    grant = parseGrant(a.grant, Date.now());
+    grant = parseNewGrant(a.grant, Date.now());
   } catch (error) {
     if (error instanceof HttpError) return error.message;
     throw error;
@@ -565,7 +571,10 @@ function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
  * Make an agent under the caller, at its owner's Account: which of the named repositories the
  * caller reads (repo, 1), then POST /agents (auth, 1). A refusal throws, in auth's words.
  */
-async function makeAgent(ctx: ToolContext, making: Making): Promise<Report> {
+async function makeAgent(
+  ctx: ToolContext,
+  making: Making,
+): Promise<MadeReport> {
   const p = ctx.principal;
   const owner = p.kind === "agent" ? p.owner : p.id;
   if (owner === null)
@@ -605,7 +614,13 @@ async function makeAgent(ctx: ToolContext, making: Making): Promise<Report> {
           "agents",
         ),
     );
-    return { id: made.agent.accountId, login: made.agent.login, owner };
+    const left = await reposByIds(ctx.directory, made.notGiven);
+    return {
+      id: made.agent.accountId,
+      login: made.agent.login,
+      owner,
+      notGiven: [...left.values()].map((r) => r.owner + "/" + r.name),
+    };
   } catch (error) {
     if (
       error instanceof HttpError &&
@@ -1088,10 +1103,17 @@ const startAgent: Tool = {
     if (typeof runsOn === "string") return badArguments(runsOn);
     const making = makingOf(a, ctx);
     if (typeof making === "string") return badArguments(making);
-    const report =
-      making === null ? await reportOf(ctx, a) : await makeAgent(ctx, making);
+    const newOne = making === null ? null : await makeAgent(ctx, making);
+    const report = newOne ?? (await reportOf(ctx, a));
     if (!isReport(report)) return report;
-    const made = making !== null;
+    const made = newOne !== null;
+    const notGiven = newOne?.notGiven ?? [];
+    const without =
+      notGiven.length === 0
+        ? ""
+        : " It wasn't given " +
+          notGiven.join(", ") +
+          ": an administrator there adds it.";
     let started: Session.Started;
     try {
       started = await ctx.call("auth", (token) =>
@@ -1128,7 +1150,8 @@ const startAgent: Tool = {
           report.login +
           ", but it didn't start: " +
           error.message +
-          ". Start it with start_agent, leaving out `grant`.",
+          ". Start it with start_agent, leaving out `grant`." +
+          without,
       );
     }
     return toolResult(
@@ -1141,11 +1164,13 @@ const startAgent: Tool = {
         runner: started.runner,
         resumes: started.resumes,
         pending: started.pending,
+        ...(notGiven.length === 0 ? {} : { not_given: notGiven }),
       },
       (made ? "Made " + report.login + ". " : "") +
         (started.state === "starting"
           ? startingWords(report.login, started.runner, started.pending)
-          : "Started " + report.login + " on runner " + started.runner + "."),
+          : "Started " + report.login + " on runner " + started.runner + ".") +
+        without,
     );
   },
 };

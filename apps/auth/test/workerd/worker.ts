@@ -487,7 +487,34 @@ class FakeRepoDomainBase extends DurableObject<Env> {
   }
 }
 
-class FakeTenantDomain extends FakeRepoDomainBase {}
+/**
+ * An owner's Tenant: which of the repositories a new agent's grant names it can't be given, as a test set
+ * (`refusedNamed`; none), or once the agent is there (`refusedLater`), or `namedDown` then.
+ */
+class FakeTenantDomain extends FakeRepoDomainBase {
+  override async fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname !== "/reach/named")
+      return super.fetch(request);
+    const body: unknown = await request.clone().json();
+    // Kept as sent, like every call.
+    await super.fetch(request);
+    const giving =
+      typeof body === "object" &&
+      body !== null &&
+      Reflect.get(body, "agentId") !== null;
+    if (giving && (await this.ctx.storage.get<boolean>("namedDown")) === true)
+      return Response.json(
+        { type: "unavailable", message: "The Tenant is down" },
+        { status: 503 },
+      );
+    return Response.json({
+      refused:
+        (await this.ctx.storage.get(
+          giving ? "refusedLater" : "refusedNamed",
+        )) ?? [],
+    });
+  }
+}
 class FakeInboxDomain extends FakeRepoDomainBase {}
 class FakeRepoDomain extends FakeRepoDomainBase {}
 class FakeRunnerQueueDomain extends FakeRepoDomainBase {}

@@ -64,6 +64,7 @@ import * as TreeSql from "../tree/tree-sql.ts";
 import * as AgentsClient from "./agents-client.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as AgentsLeftOps from "./agents-left-ops.ts";
+import * as AgentsNamedOps from "./agents-named-ops.ts";
 import * as AgentsSql from "./agents-sql.ts";
 import * as Agents from "./agents.ts";
 
@@ -1331,7 +1332,10 @@ async function nextId(context: Account.Context): Promise<number> {
   return taken;
 }
 
-/** POST /agents: make an owned agent, with its grant and its first token. */
+/**
+ * POST /agents: make an owned agent, with its grant and its first token, and a role on each repository a
+ * person names in it (AgentsNamedOps): all of them checked first, so one that can't be given makes nothing.
+ */
 async function createAgent(
   access: Account.ContextAccess,
   body: Agents.CreateBody,
@@ -1339,22 +1343,28 @@ async function createAgent(
 ): Promise<Agents.Created> {
   const creatorId = await requireCreator(access, body.grant);
   const maker = creatorId >= AGENT_IDS;
-  return withToken(
-    await makeOwned(
-      access,
-      body,
-      // An agent's own token isn't one that manages agents: only a person's is recorded.
-      {
-        creatorId,
-        chain: [creatorId],
-        tokenId: maker ? null : tokenUsed(access),
-        tokenEnd: CredentialOps.endGivenBy(access),
-      },
-      now,
-      true,
-      maker ? "agent" : "person",
-    ),
+  const named = maker
+    ? null
+    : await AgentsNamedOps.requireNamed(access, body.grant);
+  const made = await makeOwned(
+    access,
+    body,
+    // An agent's own token isn't one that manages agents: only a person's is recorded.
+    {
+      creatorId,
+      chain: [creatorId],
+      tokenId: maker ? null : tokenUsed(access),
+      tokenEnd: CredentialOps.endGivenBy(access),
+    },
+    now,
+    true,
+    maker ? "agent" : "person",
   );
+  const notGiven =
+    named === null
+      ? []
+      : await AgentsNamedOps.giveNamed(access, named, made.agent.accountId);
+  return withToken(made, notGiven);
 }
 
 /** The built-in org that owns the acceptance interface's repositories (directory id 1). */
@@ -1486,9 +1496,17 @@ interface Made {
 }
 
 /** A made agent with its first token, as POST /agents answers it. */
-function withToken(made: Made): Agents.Created {
+function withToken(
+  made: Made,
+  notGiven: readonly number[] = [],
+): Agents.Created {
   if (made.token === null) throw new Error("an agent made without its token");
-  return { agent: made.agent, chain: made.chain, token: made.token };
+  return {
+    agent: made.agent,
+    chain: made.chain,
+    token: made.token,
+    notGiven,
+  };
 }
 
 /**

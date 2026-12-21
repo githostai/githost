@@ -5130,6 +5130,7 @@ describe("the supervisor tools", () => {
           token: "gha_first",
           view: CREDENTIAL_FIXTURES.makeAFineGrainedToken.answer.view,
         },
+        notGiven: [],
       } satisfies Agents.Created,
     },
     started?: Answer,

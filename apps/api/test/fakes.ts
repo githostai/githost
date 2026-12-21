@@ -1329,6 +1329,7 @@ function fakeAccount(s: Sent): Answer {
         agent: agentKey("owner", 0, String(field(s.body, "name"))),
         chain: [101],
         token,
+        notGiven: [],
       } satisfies Agents.Created,
     };
   // The owner's agents, a page by name: scout, made by its owner (an agent asks by creator).

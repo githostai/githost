@@ -59,6 +59,7 @@ const create = {
         ownHands: false,
       },
     },
+    notGiven: [],
   },
   match: [],
 } satisfies Fixture<Agents.CreateBody, Agents.Created>;
