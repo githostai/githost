@@ -69,8 +69,14 @@ describe("a person's connection at an Account", () => {
   });
 
   it("is refused every route that isn't open to it, itself or in mcp's claim", async () => {
-    const seal = await principalSeal("person", "session", true);
-    const closed = REACHABLE.filter((r) => !ConnectorOpen.isOpen(r));
+    // Every act approved, and one githost has never heard of.
+    const seal = await principalSeal("person", "session", [
+      ...ConnectorOpen.ACTS,
+      "everything",
+    ]);
+    const closed = REACHABLE.filter(
+      (r) => ConnectorOpen.standsFor(r, ConnectorOpen.ACTS) === "closed",
+    );
     // The filter found them: a table read wrong would check nothing.
     expect(closed.length).toBeGreaterThan(40);
     const wrong: string[] = [];
@@ -98,6 +104,7 @@ describe("a person's connection at an Account", () => {
       expect.arrayContaining([
         ...ConnectorOpen.OPEN_CHANGES,
         ...ConnectorOpen.OPEN_READS,
+        ...ConnectorOpen.OPEN_FOR.keys(),
       ]),
     );
   });
@@ -128,12 +135,54 @@ describe("a person's connection at an Account", () => {
     ).not.toMatchObject({ status: 403 });
   });
 
+  it("sets goals and stops agents only where its person approved that by name, and never lifts a stop", async () => {
+    const person = await principalSeal("person", "session");
+    const none = await principalSeal("person", "session", true);
+    const other = await principalSeal("person", "session", ["everything"]);
+    const goals = await principalSeal("person", "session", ["goals"]);
+    const stop = await principalSeal("person", "session", ["stop"]);
+    const unapproved = { status: 403, type: "not-approved" };
+    const set = ["PUT", "/goal", { goal: { sentence: "Birds" } }] as const;
+    const answer = [
+      "POST",
+      "/goal/calls",
+      { verdict: "not_yet", reason: "No photos." },
+    ] as const;
+    const halt = ["PUT", "/stop", { why: "Enough." }] as const;
+    const on = (
+      bearer: string,
+      [method, path, body]: readonly [string, string, unknown],
+    ) => ask("agent", bearer, method, path, body);
+    for (const act of [set, answer, halt])
+      for (const bearer of [
+        none,
+        other,
+        act === halt ? goals : stop,
+        await serviceSeal("mcp", "session", { on: none }),
+      ])
+        expect(await on(bearer, act), act[1]).toEqual(unapproved);
+    // Nothing was done by any of them.
+    expect((await ask("agent", person, "GET", "/goal")).status).toBe(200);
+    expect((await on(goals, set)).status).toBe(200);
+    expect(
+      (await on(await serviceSeal("mcp", "session", { on: goals }), answer))
+        .status,
+    ).toBe(201);
+    expect((await on(stop, halt)).status).toBe(200);
+    for (const bearer of [stop, goals])
+      expect(await ask("agent", bearer, "DELETE", "/stop")).toEqual(CLOSED);
+    expect((await ask("agent", person, "DELETE", "/stop")).status).toBeLessThan(
+      300,
+    );
+  });
+
   it("reads how its person's agents stand", async () => {
     const chat = await principalSeal("person", "session", true);
     for (const [at, path] of [
       ["person", "/agents"],
       ["agent", "/tree"],
       ["agent", "/grant"],
+      ["agent", "/goal"],
       ["agent", "/session/list"],
     ] as const)
       expect((await ask(at, chat, "GET", path)).status, at + path).toBe(200);

@@ -474,6 +474,9 @@ const giverLeft = fundForm && head?.fundsFromOwn === true ? await budgetLeft(s) 
 // An amount a link asked for (/agents' "Fund $N"), filled in for the person to send or change.
 const fundAsked = /^\d{1,9}(\.\d{1,2})?$/.exec(Astro.url.searchParams.get("amount") ?? "")?.[0];
 const LEDGER: Record<string, string> = { set: "Budget set", spend: "Spent", allot: "Given to", release: "Released from", fund: "Funded", return: "Returned to", returned: "Returned from", removed: "Budget taken away" };
+// The same, where whom it went to or came from isn't named (gone, or not the reader's to see): never a
+// preposition left hanging.
+const LEDGER_UNNAMED: Record<string, string> = { allot: "Given away", release: "Released", return: "Returned", returned: "Returned" };
 // A revoked agent starts nothing, whatever the address asks.
 // Its goal, known, is changed under its goal line on the overview (GoalForms), asleep or not; the
 // Sessions tab's form stays for a session whose goal auth hasn't told.
@@ -662,7 +665,7 @@ const haltRunner = live === undefined ? null : (() => {
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}
   </Fragment>
   {a !== null && head !== null && !imported && (
-    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
+    <AgentHeader slot="header" {...head} wrote={tab === "overview" ? wrote : null} answerAt={tab === "overview" && mayWrite ? "#write-text" : null} goalToCall={a?.goal?.state === "says_done" && a.goal.mayCall} noRole={a?.mayDo?.noRole ?? []} outran={a?.outran ?? null} tokens={tokens !== null ? manageTokens : null} goalHere={tab === "sessions" || (tab === "overview" && goalHere && me.name !== null && !gone)} startHere={tab === "sessions" || idleNew}>
       {codespace && <Button slot="acts" href={codespacePath(login)} icon="terminal">Open its machine</Button>}
     </AgentHeader>
   )}
@@ -1113,13 +1116,12 @@ const haltRunner = live === undefined ? null : (() => {
       )}
     </section>
   )}
-  {/* Before its first start, the form's own "The most it may spend" is the limit there is: a section saying
+  {/* Before its first start, the form's own Budget is the limit there is: a section saying
       nothing limits it would argue with the form. One given a budget as it was made still shows it. */}
   {tab === "sessions" && budget !== null && (limited || tookAway || (maySetBudget && (first === null || giveForm))) && (
     <section aria-labelledby="ledger-h" class="pf-sec ledger-sec">
       <div class="pf-head">
         <h2 id="ledger-h">Budget</h2>
-        <span class="pf-sub">in notional dollars, at list prices</span>
         {canFund && limited && !fundForm && <Button size="sm" variant={budget.exhausted ? "primary" : "default"} href={`${sessionsPath(name, { fund: "1" })}#fund`}>Fund…</Button>}
         {maySetBudget && limited && !fundForm && !unbudget && <Button size="sm" href={`${sessionsPath(name, { confirm: "unbudget" })}#unbudget`}>Remove its budget…</Button>}
         {maySetBudget && !limited && !giveForm && <Button size="sm" href={`${sessionsPath(name, { give: "1" })}#give`}>Give it a budget…</Button>}
@@ -1205,7 +1207,7 @@ const haltRunner = live === undefined ? null : (() => {
               <li class="item-row ledger-row">
                 <span class="ledger-what facts-line ink-links">
                   <span>
-                    {set !== null ? <>{set.verb} {set.to}</> : LEDGER[e.kind]}{(e.kind === "allot" || e.kind === "release" || e.kind === "return" || e.kind === "returned") && e.agent !== null && <> <a href={agentPath(e.agent)}>{e.agent}</a></>}
+                    {set !== null ? <>{set.verb} {set.to}</> : e.agent === null ? (LEDGER_UNNAMED[e.kind] ?? LEDGER[e.kind]) : LEDGER[e.kind]}{(e.kind === "allot" || e.kind === "release" || e.kind === "return" || e.kind === "returned") && e.agent !== null && <> <a href={agentPath(e.agent)}>{e.agent}</a></>}
                   {e.kind === "spend" && e.agent !== null && <> by <a href={agentPath(e.agent)}>{e.agent}</a></>}
                   {e.kind === "spend" && e.session !== null && <> in <a href={sessionPath(e.agent ?? name, e.session)}>{sessionLabel(e.session)}</a></>}
                     {e.by !== null && e.kind !== "spend" && <span class="muted">{e.kind === "release" || e.kind === "returned" ? "," : ""} by {e.by}</span>}
@@ -1225,7 +1227,7 @@ const haltRunner = live === undefined ? null : (() => {
   {/* With a budget or without one: what it spent is always for something. */}
   {tab === "sessions" && spentOn !== null && (spentOn.goals.length > 0 || spentOn.others > 0 || spentOn.notSaid > 0) && (
     <section aria-labelledby="bought-h" class="pf-sec ledger-sec">
-      <div class="pf-head"><h2 id="bought-h">What it was set on</h2><span class="pf-sub">what each cost, in notional dollars</span></div>
+      <div class="pf-head"><h2 id="bought-h">What it was set on</h2><span class="pf-sub">what each cost</span></div>
       <ul class="sheet sheet-rows ledger" aria-labelledby="bought-h">
         {spentOn.goals.map((g) => (
           <li class="item-row ledger-row">

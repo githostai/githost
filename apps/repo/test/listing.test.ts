@@ -767,6 +767,15 @@ describe("the owner's listing row", () => {
       // One made by a person spent today: the leads are those right below it.
       leads: [{ accountId: below, login: "below", days: [0, 2_000_000] }],
     });
+    // Revoked, the lead can spend none of what it has left, so the team has none; given back, it does.
+    await within((sql) => ListingSql.setRevoked(sql, lead, 5));
+    expect(
+      await ok("GET", "/agents/spend?at=" + at.join(","), seal),
+    ).toMatchObject({ left: null });
+    await within((sql) => ListingSql.setRevoked(sql, lead, null));
+    expect(
+      await ok("GET", "/agents/spend?at=" + at.join(","), seal),
+    ).toMatchObject({ left: 9_000_000 });
     // The lead's own row has its own and everyone's below it.
     const rows = await within((sql) =>
       sql
@@ -791,10 +800,11 @@ describe("the owner's listing row", () => {
     expect(
       await ok("GET", "/agents/spend?at=" + at.join(","), seal),
     ).toMatchObject({ days: [0, 3_000_000] });
-    // Home asks for both at once: each as its own route answers it.
+    // Home asks for both at once: each as its own route answers it, and what a merge got done (githost#218).
     expect(await ok("GET", "/agents/home?at=" + at.join(","), seal)).toEqual({
       incidents: await ok("GET", "/agents/incidents", seal),
       spend: await ok("GET", "/agents/spend?at=" + at.join(","), seal),
+      done: { closed: [], more: false },
     });
     // Within the rows it declares.
     const used = await routeRows(env.TenantDomain.getByName(T), () =>
@@ -1386,6 +1396,87 @@ describe("the owner's listing row", () => {
       listed: null,
       directory: null,
     });
+  });
+
+  it("refuses an end older than the grant held, from an account gone back before it, until it starts over", async () => {
+    const grant = (
+      seq: number,
+      version: number,
+      g: Ingest.AccountGrantEvent["grant"],
+    ): Ingest.StreamEvent => ({
+      type: "account/grant",
+      seq,
+      at: 10 + seq,
+      accountId: AGENT,
+      version,
+      grant: g,
+      stopped: null,
+    });
+    const given: Ingest.AccountGrantEvent["grant"] = {
+      scopes: {},
+      repos: [],
+      refs: null,
+      paths: null,
+      expiresAt: null,
+      makesRepos: false,
+    };
+    const base: readonly Ingest.StreamEvent[] = [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 1,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "Mona's bot",
+      },
+      {
+        type: "account/chain",
+        seq: 2,
+        at: 1,
+        accountId: AGENT,
+        chain: [A.person],
+      },
+    ];
+    const held = (): Promise<unknown> =>
+      within((sql) => {
+        const g = ReachSql.selectGrant(sql, AGENT);
+        return { version: g?.version, limits: g?.limits };
+      });
+    await deliver(AGENT, [...base, grant(3, 1, given), grant(4, 3, given)]);
+    const before = await held();
+    expect(before).toMatchObject({ version: 3 });
+
+    // Its account went back to seq 3 (version 1), then ended it: the revoke's seq is one the home has,
+    // and its grant is older than the one held.
+    const behind = await call(
+      "POST",
+      "/replication/deliver",
+      await serviceSeal("replication", null),
+      {
+        stream: { kind: "account", id: AGENT },
+        events: [
+          { type: "account/revoked", seq: 4, at: 20, accountId: AGENT },
+          grant(5, 2, null),
+        ],
+      },
+    );
+    expect(behind.status).toBe(409);
+    expect(await behind.json()).toMatchObject({ type: "grant-held" });
+    expect(await held()).toEqual(before);
+
+    // It starts over past the held version, saying it's revoked: no grant stands.
+    await deliver(
+      AGENT,
+      [
+        ...base,
+        { type: "account/revoked", seq: 3, at: 20, accountId: AGENT },
+        grant(4, 4, null),
+      ],
+      1_000,
+    );
+    expect(await held()).toEqual({ version: 4, limits: null });
   });
 
   it("lets an agent denied here have the grant its account says as it starts over, whatever its version", async () => {
@@ -2109,6 +2200,8 @@ describe("the owner's listing row", () => {
       repoId: null,
       thing: null,
     });
+    // Asking is saying something: a list by who spoke last has it at when it asked (githost#681).
+    expect((await row())?.saidAt).toBe(22);
     await deliver(AGENT, [run(4, "asleep", null, A.person)]);
     expect((await row())?.asks).toEqual({
       account: A.person,
@@ -2144,6 +2237,98 @@ describe("the owner's listing row", () => {
       },
     );
     expect((await row())?.asks).toBeNull();
+  });
+
+  it("counts the team's money again with revoked agents left out", async () => {
+    await within((sql) => {
+      sql.exec(
+        "DELETE FROM _migrations WHERE aspect = 'listing-spend' AND version = 2",
+      );
+      sql.exec("DELETE FROM agent_listing");
+      const insert = (
+        id: number,
+        path: string,
+        revokedAt: number | null,
+        budget: number | null,
+        spent: number | null,
+        allotted: number | null,
+      ) =>
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, path, changed_at, revoked_at, budget, spent, allotted) " +
+            "VALUES (?, ?, '', ?, 0, ?, ?, ?, ?)",
+          id,
+          "mona/a" + String(id),
+          path,
+          revokedAt,
+          budget,
+          spent,
+          allotted,
+        );
+      const top = "0".repeat(32);
+      insert(AGENT, top, null, 40, 15, 10);
+      insert(AGENT + 1, top + "0".repeat(16), null, 10, 0, null);
+      insert(AGENT + 2, top, 5, 70, 0, null);
+      insert(AGENT + 3, top, null, null, 3, null);
+      insert(AGENT + 4, top, 5, null, 3, null);
+      insert(AGENT + 5, top, null, 50, null, null);
+      // As counted before: the revoked ones in it.
+      sql.exec(
+        "UPDATE agent_spend_total SET left = 95, limited = 3, unlimited = 2",
+      );
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        applyAspectMigrations(state.storage, ListingSql.migrations),
+    );
+    expect(
+      await within((sql) =>
+        sql
+          .exec<{ left: number; limited: number; unlimited: number }>(
+            "SELECT left, limited, unlimited FROM agent_spend_total",
+          )
+          .one(),
+      ),
+    ).toEqual({ left: 25, limited: 2, unlimited: 1 });
+  });
+
+  it("counts what deleting it stops from a listing built before the counts, the revoked left out", async () => {
+    await within((sql) => {
+      sql.exec("DROP TABLE agent_listing_counts");
+      sql.exec("DELETE FROM _migrations WHERE aspect = 'listing-counts'");
+      sql.exec("DELETE FROM agent_listing");
+      const insert = (
+        id: number,
+        run: string,
+        revokedAt: number | null,
+        budget: number | null,
+        spent: number | null,
+      ) =>
+        sql.exec(
+          "INSERT INTO agent_listing (account_id, login, name, path, changed_at, revoked_at, run_state, budget, spent) " +
+            "VALUES (?, ?, '', '', 0, ?, ?, ?, ?)",
+          id,
+          "mona/a" + String(id),
+          revokedAt,
+          run,
+          budget,
+          spent,
+        );
+      insert(AGENT, "running", null, 40, 15);
+      insert(AGENT + 1, "stopping", null, 10, null);
+      insert(AGENT + 2, "asleep", 5, 70, 0);
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        applyAspectMigrations(state.storage, ListingSql.migrations),
+    );
+    expect(await within((sql) => ListingSql.deletionCounts(sql))).toEqual({
+      agents: 2,
+      working: 1,
+      stopping: 1,
+      budgetLeft: 25,
+    });
   });
 
   it("adds whom it asks to a listing built before it, its rows read as asking nobody until their next run", async () => {
@@ -2355,6 +2540,24 @@ describe("the owner's listing row", () => {
     await set({});
     expect(await mayCall(personSeal())).toEqual({ worker: true, lead: false });
     expect(await mayCall(lead)).toEqual({ worker: true, lead: false });
+    // Asked by a chat (mcp's waiting_for_me), it's the person asking: the goal's words, and whether they call it.
+    const throughMcp = testSeal({
+      iss: "mcp",
+      key: TEST_KEYS.mcpPrivate,
+      sub: { kind: "service", purpose: "status", on: await personSeal() },
+    });
+    expect(await mayCall(throughMcp)).toEqual({ worker: true, lead: false });
+    const heard = await call(
+      "GET",
+      "/agents/listing?sort=changed",
+      await throughMcp,
+    );
+    const { agents: told } = await heard.json<Listing.Page>();
+    expect(told.find((a) => a.login === "worker")).toMatchObject({
+      statusWithheld: false,
+      held: { sentence: "Keep main green" },
+      status: { text: "worker spoke" },
+    });
     // Set by the person: an agent never stands over a person.
     await set({ setBy: A.person });
     expect(await mayCall(lead)).toMatchObject({ worker: false });

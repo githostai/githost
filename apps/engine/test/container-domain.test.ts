@@ -8,11 +8,19 @@ import { Miniflare } from "miniflare";
 import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import { makeKeys } from "../../../config/keys.ts";
 import { workerOptions } from "../../../scripts/workers.ts";
-import { agentStart, imageOf } from "../src/agent-start.ts";
+import { agentStart, codespaceStart, imageOf } from "../src/agent-start.ts";
 import { builtWorker } from "./built-worker.ts";
 
 const keys = makeKeys();
 const BODY = { kind: "agent", runnerId: "runner-a", ownerId: 101, agentId: 7 };
+/** A person's own codespace, of account 101. */
+const OWN = {
+  kind: "codespace",
+  runnerId: "runner-a",
+  ownerId: 101,
+  codespace: "harbor-x7",
+  idleMinutes: 30,
+};
 let mf: Miniflare;
 
 async function seal(
@@ -193,6 +201,83 @@ void describe("ContainerDomain", () => {
         GITHOST_CLAUDE: "key",
         GITHOSTD_TOKEN: "added-outside",
         GITHOST_SIZE: "standard-1",
+      },
+    );
+  });
+
+  void it("boots a person's codespace only on repo's seal for them", async () => {
+    const good = await seal("repo", "container.boot", 101);
+    for (const [bearer, body, status] of [
+      [await seal("api", "container.boot", 101), OWN, 403],
+      [await seal("repo", "container.machine", 101), OWN, 403],
+      // Another person's, and an agent's.
+      [await seal("repo", "container.boot", 102), OWN, 403],
+      [await seal("repo", "container.boot", 7), OWN, 403],
+      [good, { ...OWN, agentId: 7 }, 400],
+      [good, { ...OWN, codespace: "" }, 400],
+      [good, { ...OWN, runnerId: "runner-b" }, 400],
+      [good, { ...OWN, idleMinutes: undefined }, 400],
+      [good, { ...OWN, idleMinutes: 0 }, 400],
+      [good, { ...OWN, idleMinutes: 1.5 }, 400],
+      // Whole, on a githost that runs no containers.
+      [good, OWN, 501],
+      [
+        await seal("repo", "container.boot", 7),
+        { ...BODY, idleMinutes: 30 },
+        400,
+      ],
+      [
+        await seal("repo", "container.boot", 7),
+        { ...BODY, codespace: "harbor-x7" },
+        400,
+      ],
+    ] as const) {
+      const r = await boot(body, bearer);
+      assert.equal(r.status, status, JSON.stringify(body) + r.text);
+    }
+  });
+
+  void it("never boots a deleted codespace again", async () => {
+    const own = { ...OWN, runnerId: "runner-d" };
+    for (const [account, status] of [
+      [102, 403],
+      [101, 202],
+    ] as const)
+      assert.equal(
+        (
+          await boot(
+            own,
+            await seal("repo", "container.forget", account),
+            "forget",
+            "runner-d",
+          )
+        ).status,
+        status,
+      );
+    const again = await boot(
+      own,
+      await seal("repo", "container.boot", 101),
+      "boot",
+      "runner-d",
+    );
+    assert.equal(again.status, 422);
+    assert.match(again.text, /deleted/);
+  });
+
+  void it("starts a codespace with nothing secret but its own door's key", () => {
+    assert.deepEqual(
+      codespaceStart("image", "https://githost.example", "standard-2", "door"),
+      {
+        image: "image",
+        instance: "standard-2",
+        env: {
+          GITHOST_MACHINE: "codespace",
+          GITHOST_URL: "https://githost.example",
+          GITHOST_GATEWAY: "http://gateway.internal",
+          GITHOSTD_TOKEN: "added-outside",
+          GITHOST_SIZE: "standard-2",
+          GITHOSTD_DOOR_KEY: "door",
+        },
       },
     );
   });

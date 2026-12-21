@@ -924,6 +924,27 @@ async function giveTenantNamed(
   ).json<Reach.NamedAnswer>();
 }
 
+/** `GET /reach/writers-bring` (an org owner): whether people may bring their own agents to its private repositories. */
+async function writersBring(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Reach.WritersBringAnswer> {
+  return (
+    await callTenant(access, ref, "GET", "/reach/writers-bring")
+  ).json<Reach.WritersBringAnswer>();
+}
+
+/** `PUT /reach/writers-bring` (an org owner): yes or no, and the setting as it then stands. */
+async function setWritersBring(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  allowed: boolean,
+): Promise<Reach.WritersBringAnswer> {
+  return (
+    await callTenant(access, ref, "PUT", "/reach/writers-bring", { allowed })
+  ).json<Reach.WritersBringAnswer>();
+}
+
 /** `PUT /reach/restore/base` (S(api, admin)): an organization's base role, no owner asked, and why. */
 async function restoreTenantBase(
   access: Tenant.DomainAccess,
@@ -1873,14 +1894,20 @@ async function tenantSpend(
   ).json<Listing.Spending>();
 }
 
-/** `GET /agents/home?at=`: what `incidents` and `spend` answer, in one call. */
+/** `GET /agents/home?at=&since=`: what `incidents` and `spend` answer, and what a merge got done since `since`, in one call. */
 async function tenantHome(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   bounds: readonly number[],
+  since: number,
 ): Promise<Listing.Home> {
   return (
-    await callTenant(access, ref, "GET", "/agents/home?at=" + bounds.join(","))
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/agents/home?at=" + bounds.join(",") + "&since=" + String(since),
+    )
   ).json<Listing.Home>();
 }
 
@@ -2703,6 +2730,8 @@ export {
   tenantMentioned as mentioned,
   bulkTenantAccess as bulkAccess,
   giveTenantNamed as giveNamed,
+  setWritersBring,
+  writersBring,
   tenantReceivedInvitations as receivedInvitations,
   tenantViewSources as viewSources,
   tenantHeld as held,

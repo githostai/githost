@@ -10,6 +10,7 @@ import * as CreatorPath from "@githost/lib/creator-path";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
 import type * as Listing from "./listing.ts";
@@ -179,15 +180,20 @@ function spend(
   return spendOf(access.context.sql, bounds, now);
 }
 
-/** GET /agents/home: what stopped its agents, and what they spent, at the two reads' rows together. */
+/**
+ * GET /agents/home: what stopped its agents, what they spent, and what a merge got done since `since`
+ * (outcomes-ops.ts), at the three reads' rows together.
+ */
 function home(
   access: Tenant.ContextAccess,
   bounds: readonly number[],
+  since: number,
   now: number,
 ): Listing.Home {
   return {
     incidents: ListingOps.incidents(access),
     spend: spend(access, bounds, now),
+    done: OutcomesOps.done(access, since, now),
   };
 }
 

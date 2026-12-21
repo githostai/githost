@@ -348,8 +348,8 @@ const PROSE_MARK: &str = "<!--prose-->";
 /// The most characters a cell holds and still isn't prose: about a line of one on a phone.
 const SHORT_CELL: usize = 35;
 
-/// Where the table rows' last cells that hold prose start: text longer than a line on a phone, and no
-/// picture. The page keeps such a column readable there and leaves one of short values as it is.
+/// Where the table cells that hold prose start: text longer than a line on a phone, and no picture. The
+/// page keeps such a column readable there and leaves one of short values as it is.
 fn prose_cells(events: &[Event]) -> std::collections::HashSet<usize> {
     let mut found = std::collections::HashSet::new();
     let (mut start, mut chars, mut picture) = (0, 0, false);
@@ -358,7 +358,7 @@ fn prose_cells(events: &[Event]) -> std::collections::HashSet<usize> {
             Event::Start(Tag::TableCell) => (start, chars, picture) = (i, 0, false),
             Event::Text(t) | Event::Code(t) => chars += t.chars().count(),
             Event::Start(Tag::Image { .. }) => picture = true,
-            Event::End(TagEnd::TableRow) if chars > SHORT_CELL && !picture => {
+            Event::End(TagEnd::TableCell) if chars > SHORT_CELL && !picture => {
                 found.insert(start);
             }
             _ => {}
@@ -983,11 +983,11 @@ mod tests {
     }
 
     #[test]
-    fn a_last_cell_of_prose_is_marked() {
+    fn a_cell_of_prose_is_marked() {
         let long = "Where the runner keeps its files, unless told otherwise.";
         let html = render(&format!("| a | b |\n|---|:-:|\n| {long} | 3 |\n| `--dir` | {long} |\n| x | ![{long}](p.png) |\n\n| a |\n|---|\n| {long} |\n"), &|_, _| None);
         assert!(html.contains(&format!(r#"<td align="center" class="prose">{long}</td>"#)), "{html}");
-        assert_eq!(html.matches("prose").count(), 2, "{html}");
+        assert_eq!(html.matches("prose").count(), 3, "{html}");
         assert!(html.contains(r#"<td align="center">3</td>"#), "{html}");
         assert!(!render("<table><tr><td class=\"btn\">x</td></tr></table>", &|_, _| None).contains("class"));
     }

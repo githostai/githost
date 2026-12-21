@@ -68,6 +68,11 @@
 //!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
 //!   `{ports: [{port, program, since}]}`, `since` when the program started.
+//! - any method, `/port`: a browser's request for an app in the machine, on the port `x-githost-port` names
+//!   and for the path `x-githost-target` gives (app_port.rs). The app's answer goes back as it came, a
+//!   WebSocket's too, but with nothing of githost's in its head, and its final head saying
+//!   `Connection: close`. The page's own `Origin` comes as `x-githost-app-origin`, since a request with an
+//!   `Origin` is refused here.
 //! - `GET /shell?terminal=&as=&cols=&rows=`: a WebSocket that joins one of this person's terminals
 //!   (terminals.rs), a login shell in the machine's folder.
 //!   `as=<session>`, githost's id for it, is a shell that works as that agent: its folder, its name, its
@@ -87,7 +92,8 @@
 //!     for programs that ask; `{"end":true}`, end the terminal.
 //! - `GET /used`: `{"acted_secs","stirred_secs"}`: how long since a person last clearly did something here, and
 //!   since the last sign of any use. Typing in a terminal or a file, opening a terminal, saving a file and
-//!   connecting over SSH are acts, and so is a read whose request says `asked=1`, since only the page knows that somebody pressed for
+//!   connecting over SSH are acts, and so is a read whose request says `asked=1`, or an app's page githost says
+//!   a person opened (`x-githost-visit: 1` on `/port`), since only the page knows that somebody pressed for
 //!   it. A printed line, any other read and an SSH connection's bytes are signs. An open page is neither, nor
 //!   what it asks by itself (`auto=1`),
 //!   nor a size, nor what a program prints to draw itself again at a new one.
@@ -129,6 +135,16 @@ pub fn key() -> &'static str {
 
 /// Connections the door answers at once (shells included).
 const MAX_OPEN: usize = 256;
+/// Connections taken at once, whatever they turn out to ask.
+#[cfg(unix)]
+const MAX_CONNECTIONS: usize = MAX_OPEN + MAX_APP;
+#[cfg(not(unix))]
+const MAX_CONNECTIONS: usize = MAX_OPEN;
+/// A request's head, at most: an app's cookies and a long address are in it.
+const MAX_HEAD: usize = 64 << 10;
+/// Requests to apps' ports carried at once, beside those: a page can ask for a hundred files together.
+#[cfg(unix)]
+const MAX_APP: usize = 256;
 /// Entries `/ls` lists.
 const MAX_ENTRIES: usize = 2000;
 /// Bytes `/file` reads at once.
@@ -231,6 +247,9 @@ pub struct Door {
     used: Arc<Mutex<Used>>,
     tunnels: AtomicUsize,
     open: AtomicUsize,
+    /// Requests to apps' ports being carried.
+    #[cfg_attr(not(unix), expect(dead_code, reason = "no app's port on Windows"))]
+    apps: AtomicUsize,
     #[cfg(unix)]
     terminals: Arc<crate::terminals::Terminals>,
     searches: find::Searches,
@@ -290,6 +309,7 @@ impl Door {
             used,
             tunnels: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
+            apps: AtomicUsize::new(0),
             #[cfg(unix)]
             terminals: Arc::new(crate::terminals::Terminals::new(move |how| {
                 noted.lock().unwrap_or_else(|e| e.into_inner()).note(how);
@@ -392,7 +412,7 @@ pub fn serve(door: Arc<Door>, port: u16) -> std::io::Result<u16> {
     let bound = l.local_addr()?.port();
     std::thread::spawn(move || {
         for mut s in l.incoming().flatten() {
-            if door.open.fetch_add(1, Ordering::SeqCst) >= MAX_OPEN {
+            if door.open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
                 door.open.fetch_sub(1, Ordering::SeqCst);
                 let _ = s.write_all(&plain(503, "too many connections at once; try again"));
                 continue;
@@ -432,15 +452,15 @@ fn linger(mut s: TcpStream) {
 }
 
 /// One request's head.
-struct Head {
-    method: String,
-    path: String,
-    query: Vec<(String, String)>,
-    headers: Vec<(String, String)>,
+pub(crate) struct Head {
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) query: Vec<(String, String)>,
+    pub(crate) headers: Vec<(String, String)>,
 }
 
 impl Head {
-    fn header(&self, name: &str) -> Option<&str> {
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case(name))
@@ -474,7 +494,7 @@ fn read_head(r: &mut impl BufRead) -> std::io::Result<Option<Head>> {
             return Ok(None);
         }
         total += n;
-        if total > 16 << 10 {
+        if total > MAX_HEAD {
             return Ok(None);
         }
         let l = l.trim_end_matches(['\r', '\n']).to_string();
@@ -583,6 +603,8 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         ("PUT", "/file" | "/draft") => door.note(Use::Act),
         // A read somebody asked for and one the page made by itself look the same here, so the page says.
         _ if h.param("asked") == Some("1") => door.note(Use::Act),
+        // What an app's page asks for by itself is a sign; a page githost says a person opened is an act.
+        (_, "/port") if h.header("x-githost-visit") == Some("1") => door.note(Use::Act),
         _ => door.note(Use::Sign),
     }
     if h.path == "/health" {
@@ -593,6 +615,21 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             "acted_secs": door.last_act().elapsed().as_secs(),
             "stirred_secs": door.last_activity().elapsed().as_secs(),
         })));
+    }
+    #[cfg(unix)]
+    if h.path == "/port" {
+        if door.apps.fetch_add(1, Ordering::SeqCst) >= MAX_APP {
+            door.apps.fetch_sub(1, Ordering::SeqCst);
+            return w.write_all(&plain(503, "too many requests at once; try again"));
+        }
+        let carried = crate::app_port::carry(&h, r, w);
+        door.apps.fetch_sub(1, Ordering::SeqCst);
+        return carried;
+    }
+    // Beside those, so a page's many requests never keep a person out of their files and terminals.
+    let apps = door.apps.load(Ordering::SeqCst);
+    if door.open.load(Ordering::SeqCst).saturating_sub(apps) > MAX_OPEN {
+        return w.write_all(&plain(503, "too many connections at once; try again"));
     }
     // githost's containers are Linux: neither a tunnel nor a shell is served anywhere else.
     #[cfg(unix)]
@@ -758,6 +795,7 @@ fn reason(status: u16) -> &'static str {
         422 => "Unprocessable Content",
         426 => "Upgrade Required",
         500 => "Internal Server Error",
+        502 => "Bad Gateway",
         503 => "Service Unavailable",
         _ => "Error",
     }
@@ -786,8 +824,18 @@ fn plain(status: u16, text: &str) -> Vec<u8> {
     typed(status, refusal_type(status), text)
 }
 
+/// `plain`, with these headers beside its own.
+pub(crate) fn plain_with(status: u16, text: &str, more: &[(&str, &str)]) -> Vec<u8> {
+    typed_with(status, refusal_type(status), text, more)
+}
+
 /// `plain`, a refusal's type said as `why` where its status alone doesn't tell it.
 fn typed(status: u16, why: &str, text: &str) -> Vec<u8> {
+    typed_with(status, why, text, &[])
+}
+
+/// `typed`, with these headers beside its own.
+fn typed_with(status: u16, why: &str, text: &str, more: &[(&str, &str)]) -> Vec<u8> {
     let (kind, body) = if status >= 400 {
         (
             "application/json",
@@ -796,8 +844,9 @@ fn typed(status: u16, why: &str, text: &str) -> Vec<u8> {
     } else {
         ("text/plain; charset=utf-8", format!("{text}\n"))
     };
+    let more: String = more.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect();
     format!(
-        "HTTP/1.1 {status} {}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {}\r\nContent-Type: {kind}\r\n{more}Cache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         reason(status),
         body.len()
     )
@@ -2342,11 +2391,8 @@ fn shell(
 mod tests {
     use super::*;
 
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("githostd-door-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d.canonicalize().unwrap()
+    fn tmp(name: &str) -> crate::util::TestDir {
+        crate::util::TestDir::new(&format!("door-{name}"))
     }
 
     struct Here(PathBuf);
@@ -2463,7 +2509,7 @@ mod tests {
         let d = tmp("machine");
         let (_, agents) = door_on(&d);
         assert_eq!(get(agents, "/machine").0, 404);
-        let door = Door::new("k3y", Busy(d.clone())).unwrap();
+        let door = Door::new("k3y", Busy(d.to_path_buf())).unwrap();
         let port = serve(door.clone(), 0).unwrap();
         let before = door.last_activity();
         let (status, _, body) = get(port, "/machine");
@@ -2921,7 +2967,7 @@ mod tests {
         let d = tmp("draft");
         std::fs::create_dir(d.join("work")).unwrap();
         std::fs::write(d.join("work/a.txt"), "one").unwrap();
-        let door = Door::new("k3y", Keeping(d.clone())).unwrap();
+        let door = Door::new("k3y", Keeping(d.to_path_buf())).unwrap();
         let port = serve(door.clone(), 0).unwrap();
         let call = |method: &str, target: &str, by: &str, extra: &str, body: &str| {
             let (s, _, b) = ask(

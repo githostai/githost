@@ -183,6 +183,7 @@ async function filled(
       owner,
       name,
       visibility: said.visibility ?? was?.repository?.visibility ?? "private",
+      exists: false,
     },
     lead: said.lead ?? was?.lead ?? leadFor(name, taken),
     budget: said.budget ?? was?.budget ?? Number(AMOUNT) * MICRO,
