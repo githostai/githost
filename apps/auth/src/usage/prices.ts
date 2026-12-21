@@ -33,8 +33,8 @@ const price = (input: number, output: number, cacheRead: number): Price => ({
 });
 
 /**
- * List prices by model id prefix, as of 2026-12-15 (platform.claude.com/docs/en/about-claude/pricing),
- * longest first. A reported id matches with a platform's prefix (`us.anthropic.`), a date
+ * List prices by model id prefix, as of 2026-12-15, the 5.6 models' as of 2026-12-21
+ * (platform.claude.com/docs/en/about-claude/pricing), longest first. A reported id matches with a platform's prefix (`us.anthropic.`), a date
  * (`-20251001`, `@20251001`) or a `[1m]` after it; anything else is another model.
  */
 const LISTED: readonly (readonly [string, Price])[] = [
@@ -44,6 +44,7 @@ const LISTED: readonly (readonly [string, Price])[] = [
   ["claude-mythos-5-1", price(10, 50, 0.25)],
   ["claude-fable-5", price(10, 50, 1)],
   ["claude-mythos-5", price(10, 50, 1)],
+  ["claude-opus-5-6", price(4, 20, 0.2)],
   ["claude-opus-5-5", price(4, 20, 0.2)],
   ["claude-opus-5", price(5, 25, 0.5)],
   ["claude-opus-4-8", price(5, 25, 0.5)],
@@ -52,6 +53,7 @@ const LISTED: readonly (readonly [string, Price])[] = [
   ["claude-opus-4-5", price(5, 25, 0.5)],
   ["claude-opus-4-1", price(15, 75, 1.5)],
   ["claude-opus-4", price(15, 75, 1.5)],
+  ["claude-sonnet-5-6", price(2, 10, 0.1)],
   ["claude-sonnet-5-5", price(2, 10, 0.1)],
   ["claude-sonnet-5", price(2, 10, 0.2)],
   ["claude-sonnet-4-6", price(3, 15, 0.3)],
