@@ -197,17 +197,6 @@ async function promoteItem(
 }
 
 /** `PUT /issues/:n/lock`, or `DELETE` to unlock. */
-/** `DELETE /issues/:n`: an admin deletes the issue; it's restorable until the window ends. */
-async function deleteIssue(
-  access: CollabAccess,
-  repoId: number,
-  number: number,
-): Promise<Issues.Deleted> {
-  return (
-    await callRepo(access, repoId, "DELETE", issuePath(number))
-  ).json<Issues.Deleted>();
-}
-
 /** `GET /issues/:n/deleted`: who deleted it, when, and until when it can come back. */
 async function readDeleted(
   access: CollabAccess,
@@ -1194,7 +1183,6 @@ async function deleteRevision(
 
 export type { CollabAccess, Mentions, Method };
 export {
-  deleteIssue,
   readDeleted,
   restoreIssue,
   purgeIssue,

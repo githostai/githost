@@ -1424,11 +1424,6 @@ class GraphqlData {
     return await failing(this.named(c, [], actorIds(c.author)));
   }
 
-  /** `deleteIssue`: the Repo's DELETE /issues/:n (1), a repository admin's; restorable for the window. */
-  async deleteIssue(r: GraphqlRepo, number: number): Promise<void> {
-    await failing(IssuesClient.deleteIssue(this.deps.collab, r.dir.id, number));
-  }
-
   /** `deleteIssueComment`: the Repo's DELETE /issues/comments/:id (1). */
   async deleteComment(r: GraphqlRepo, commentId: number): Promise<void> {
     await failing(
