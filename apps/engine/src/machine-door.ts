@@ -287,6 +287,7 @@ async function relay(
     "x-size",
     "x-mtime",
     "x-truncated",
+    "etag",
   ]) {
     const value = res.headers.get(name);
     if (value !== null) out.set(name, value);

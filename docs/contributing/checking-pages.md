@@ -127,3 +127,18 @@ pnpm docs:shots --stale
 It retakes only the pictures whose page has changed, and prints the commit message to use. It compares what's drawn (each
 element's text, box and styles) and not pixels. After changing how the pictures are taken, retake them all, without
 `--stale`. `--check` takes none, and fails when a page names one that doesn't exist.
+
+## Pictures for the changelog and /features
+
+A public page shows one part of a page, never the whole of it: someone reading on a phone can't make out a desktop page
+shown at a quarter of its size. Each picture is taken twice, for a desktop and at a phone's width, in light and dark, at the
+size the part has on githost.
+
+- **Take it in a walk,** with `cut(name, path, { el })`. `el` names whole things, such as three rows or one card, and the
+  picture ends at their edges. `phone` names less for a phone, such as one column of a board. A part wider than 760 pixels
+  fails, so name less of it or give a narrower `window`. `scripts/walk-changelog.ts` takes the changelog's.
+- **`node scripts/ui-shots.ts --cuts`** takes the few that need the other made-up data, which has workflow runs.
+- **Put the four files in** `apps/web/src/assets/cuts/`, and show them with `<Cut name alt />`. It picks the picture for
+  the reader's width and theme. The build fails on a `Cut` whose files are missing, so take a new picture
+  before a page shows it.
+- **Look at each at 390 and 1440, in both themes,** and check that somebody new can say what it shows without opening it.

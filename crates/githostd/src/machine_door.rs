@@ -539,7 +539,8 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
         // joined again, and hearing of what's open.
         (_, "/health" | "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/watch" | "/names") => {}
         _ if by_itself => {}
-        // Unsaved words are all that says somebody is writing here.
+        // Nothing searches by itself, and unsaved words are somebody writing here.
+        ("GET", "/search") => door.note(Use::Act),
         ("PUT", "/file" | "/draft") => door.note(Use::Act),
         // A read somebody asked for and one the page made by itself look the same here, so the page says.
         _ if h.param("asked") == Some("1") => door.note(Use::Act),

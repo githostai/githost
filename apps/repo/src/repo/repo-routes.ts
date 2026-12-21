@@ -362,6 +362,26 @@ const REPO_ROUTES: readonly Route[] = [
     rows: { read: 13, written: 10 },
   },
   {
+    aspect: "replication",
+    method: "POST",
+    path: "/retell",
+    accepts: [service(["api"], "retell")],
+    subrequests: 0,
+    summary:
+      "An administrator's ask, through api's `retell` seal once auth says they're a site administrator: the payer's Tenant is told every label, milestone, issue and pull request again as they stand, a page at a time from the queue (replication/retell). It's how a field new to the Tenant's lists and search is filled for what it already held. No event is recorded, so nobody is notified and nothing else changes; asked again while one waits, there's still one. 202 `{telling: true}`.",
+    rows: { read: 10, written: 6 },
+  },
+  {
+    aspect: "replication",
+    method: "GET",
+    path: "/retell",
+    accepts: [service(["api"], "retell")],
+    subrequests: 0,
+    summary:
+      "Whether the payer's Tenant is still being told, through api's `retell` seal: a page of a retell queued, or anything on the log it hasn't taken. 200 `{telling}`, false once it has taken everything.",
+    rows: { read: 10, written: 0 },
+  },
+  {
     aspect: "refs",
     method: "POST",
     path: "/refs/kept/expire",

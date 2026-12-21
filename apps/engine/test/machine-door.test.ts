@@ -83,7 +83,8 @@ void describe("machine door", () => {
     );
     assert.ok(visits.under(VISIT_IDLE_MS));
     assert.equal(sought, "a%20b");
-    const reader = res.body?.getReader();
+    const reader: ReadableStreamDefaultReader<Uint8Array> | undefined =
+      res.body?.getReader();
     assert.ok(reader !== undefined);
     more?.('{"path":"a"}\n');
     const first = await reader.read();
