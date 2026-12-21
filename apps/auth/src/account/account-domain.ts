@@ -68,6 +68,8 @@ import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as PortDomain from "../port/port-domain.ts";
 import * as PortSql from "../port/port-sql.ts";
+import * as ProposalOps from "../proposal/proposal-ops.ts";
+import * as ProposalSql from "../proposal/proposal-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
@@ -124,6 +126,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...CodespaceSql.migrations,
   ...JoinSql.migrations,
   ...PortSql.migrations,
+  ...ProposalSql.migrations,
   ...RemovalSql.migrations,
 ];
 
@@ -586,6 +589,48 @@ class AccountDomain extends DurableObject<Env> {
         return await PortDomain.postCheck(access, request);
       case "POST /ports/grant":
         return await PortDomain.postGrant(access, request);
+      case "GET /proposals":
+        return AccountOps.json(ProposalOps.unfinished(access, Date.now()));
+      case "POST /proposals":
+        return AccountOps.json(
+          ProposalOps.create(
+            access,
+            ProposalOps.parseAsk(await AccountOps.readJson(request)),
+            Date.now(),
+          ),
+          201,
+        );
+      case "GET /proposals/:id":
+        return AccountOps.json(
+          ProposalOps.get(access, params["id"] ?? "", Date.now()),
+        );
+      case "PUT /proposals/:id":
+        return AccountOps.json(
+          ProposalOps.change(
+            access,
+            params["id"] ?? "",
+            ProposalOps.parseChange(await AccountOps.readJson(request)),
+            Date.now(),
+          ),
+        );
+      case "PUT /proposals/:id/plan":
+        return AccountOps.json(
+          ProposalOps.press(
+            access,
+            params["id"] ?? "",
+            ProposalOps.parsePress(await AccountOps.readJson(request)),
+            Date.now(),
+          ),
+        );
+      case "POST /proposals/:id/made":
+        return AccountOps.json(
+          ProposalOps.made(
+            access,
+            params["id"] ?? "",
+            ProposalOps.parseMade(await AccountOps.readJson(request)),
+            Date.now(),
+          ),
+        );
       case "POST /runner/verify":
         return await RunnerDomain.postVerify(access);
       case "POST /runner/leave":

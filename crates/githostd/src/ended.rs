@@ -287,7 +287,7 @@ fn linked(repo_dir: &Path) -> bool {
 /// Refuse object stores that reach outside the agent's folder. A linked worktree's `.git` is a file
 /// naming its git folder, whose `commondir` names the repository it shares objects and refs with:
 /// all of them must be in the agent's folder too.
-fn contained(workdir: &Path, repo_dir: &Path) -> Res<PathBuf> {
+pub(crate) fn contained(workdir: &Path, repo_dir: &Path) -> Res<PathBuf> {
     let root = workdir.real().map_err(e)?;
     let dot_git = repo_dir.join(".git");
     let md = std::fs::symlink_metadata(&dot_git).map_err(e)?;

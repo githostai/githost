@@ -1025,7 +1025,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "Whether this instance runs agents in its containers and, with ?agent=, whether that agent could run there now: the person itself, or an org member (whichMembers, 1), and the account's keys object (1), which says only whether a Claude credential is kept for it.",
+      "Whether this instance runs agents in its containers and, with ?agent=, whether that agent, or one made next (?agent=new), could run there now: the person itself, or an org member (whichMembers, 1), and the account's keys object (1), which says only whether a Claude credential is kept for it.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -1151,6 +1151,64 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 20, written: 0 },
     summary:
       "{pass, port}, at the agent: {grant, exp}, a minute's signed word that the pass's person may see that port (lib's port-grant.ts). The pass checked at their Account (1), then the machine rule asked now for them (their organization standing 1; whose login, only on a refusal, 1). 404 for a pass that doesn't stand or a person who may not open it; 409 `not-running` while the machine isn't up.",
+    aspect: "proposal",
+    method: "GET",
+    path: "/proposals",
+    accepts: [principal, service(["mcp"], "proposal")],
+    subrequests: 0,
+    rows: { read: 60, written: 0 },
+    summary:
+      "The person's starts that were pressed and never finished, newest first, at most 5. The person themselves, or a chat they connected.",
+  },
+  {
+    aspect: "proposal",
+    method: "POST",
+    path: "/proposals",
+    accepts: [principal, service(["mcp"], "proposal")],
+    subrequests: 0,
+    rows: { read: 70, written: 8 },
+    summary:
+      "A program to start, for its person to look at and press: {words, understood, repository, lead, budget}, all but the words null or left out for the page to fill in. The person themselves, or a chat they connected, whose app is read from its seal. Kept 7 days; a chat is refused past 20 waiting (409 `too-many-proposals`).",
+  },
+  {
+    aspect: "proposal",
+    method: "GET",
+    path: "/proposals/:id",
+    accepts: [principal, service(["mcp"], "proposal")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "One, with its `state` (open, starting, started, expired) and what its start has made.",
+  },
+  {
+    aspect: "proposal",
+    method: "PUT",
+    path: "/proposals/:id",
+    accepts: [principal, service(["mcp"], "proposal")],
+    subrequests: 0,
+    rows: { read: 10, written: 4 },
+    summary:
+      "{ask, version}: change what's asked. 409 `proposal-changed` when it isn't at that version, 409 `proposal-pressed` once started.",
+  },
+  {
+    aspect: "proposal",
+    method: "PUT",
+    path: "/proposals/:id/plan",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 70, written: 10 },
+    summary:
+      "{plan, version}: the press, and pressing again. The person signed in themselves, never a token, a connected chat or an agent. The first freezes the plan; a later one changes only what isn't made yet. {proposal, hold}: `hold` for the one request that takes the steps, null while another does or once it's done.",
+  },
+  {
+    aspect: "proposal",
+    method: "POST",
+    path: "/proposals/:id/made",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 10, written: 4 },
+    summary:
+      "{hold, made, end}: what the request with the hold just made, each thing once, and whether the start is done or stopped partway. The person signed in themselves.",
   },
   {
     aspect: "runner",
@@ -1352,7 +1410,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 0,
     summary:
-      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
+      "{version, as: waiting | idle | stalled, on?, what?, personOnly?, wakeAt?, lookAt?}: the agent itself, resting with its goal unmet, or waiting with no goal (`version` null), of which only what it waits on is kept. Kept on its live session; at wakeAt an asleep one is woken from the agent's queue (session/rested), and at lookAt it's asked to look at its goal again, if it still rests on that (goal/look). Idle or stalled, whoever set the goal hears so once (goal/message). Waiting on work of its own (a review, a check, the merge queue, a watch), an idle goal is worked on again. 204, also for a goal changed since.",
     rows: { read: 30, written: 12 },
   },
   {

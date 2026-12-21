@@ -41,7 +41,12 @@ function relay(
       }
   };
   /** Messages that came while the grant was being asked for, in order, with where each goes. */
-  let held: Array<{ readonly to: WorkersWebSocket; readonly data: string | ArrayBuffer }> | undefined;
+  let held:
+    | Array<{
+        readonly to: WorkersWebSocket;
+        readonly data: string | ArrayBuffer;
+      }>
+    | undefined;
   const send = (to: WorkersWebSocket, data: string | ArrayBuffer): void => {
     if (!open) return;
     try {

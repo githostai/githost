@@ -264,12 +264,10 @@ async function serve(
   switch (res.headers.get("x-githost-app")) {
     case null:
       return new Response(
-        res.body === null
-          ? null
-          : watched(res.body, deps.pipe(), standing),
+        res.body === null ? null : watched(res.body, deps.pipe(), standing),
         {
-        status: res.status,
-        statusText: res.statusText,
+          status: res.status,
+          statusText: res.statusText,
           headers: toBrowser(res.headers, at, deps.apps),
         },
       );

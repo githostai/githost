@@ -6,6 +6,7 @@ pub mod api;
 #[cfg(unix)]
 mod app_port;
 pub mod cause;
+pub mod changes;
 pub mod claude_login;
 pub mod cli;
 pub mod clones;
@@ -24,6 +25,8 @@ pub mod plugin;
 #[cfg(unix)]
 pub mod ports;
 pub mod runner;
+#[cfg(unix)]
+pub mod screen;
 pub mod secrets;
 pub mod session_env;
 pub mod socket;
@@ -31,6 +34,8 @@ pub mod socket;
 pub mod standing_by;
 pub mod sweep;
 pub mod sys;
+#[cfg(unix)]
+pub mod terminals;
 pub mod trust;
 // githost's containers, which are Linux, serve `gh codespace ssh`; nothing else does.
 #[cfg(unix)]

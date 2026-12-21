@@ -311,6 +311,20 @@ mod tests {
         );
     }
 
+    /// A machine with no folder: `/port` needs none.
+    #[cfg(target_os = "linux")]
+    struct Nowhere;
+
+    #[cfg(target_os = "linux")]
+    impl crate::machine_door::Machine for Nowhere {
+        fn folder(&self) -> Result<std::path::PathBuf, String> {
+            Err("none".into())
+        }
+        fn env(&self) -> Vec<(String, String)> {
+            Vec::new()
+        }
+    }
+
     fn head(headers: &[(&str, &str)]) -> Head {
         Head {
             method: "POST".into(),
@@ -415,7 +429,7 @@ print("heard", d.count(b"HTTP/1.1"), b"/files" in d)
         let mut said = String::new();
         out.read_line(&mut said).unwrap();
         let port: u16 = said.trim().parse().unwrap();
-        let door = crate::machine_door::Door::new("k3y", || Err("none".into()), Vec::new).unwrap();
+        let door = crate::machine_door::Door::new("k3y", Nowhere).unwrap();
         let at = crate::machine_door::serve(door, 0).unwrap();
         let mut s = TcpStream::connect(("127.0.0.1", at)).unwrap();
         s.write_all(
@@ -468,7 +482,7 @@ print("heard", d.count(b"HTTP/1.1"), b"/files" in d)
     #[cfg(target_os = "linux")]
     #[test]
     fn a_request_and_its_answer_are_carried_and_githosts_ports_are_not() {
-        let door = crate::machine_door::Door::new("k3y", || Err("none".into()), Vec::new).unwrap();
+        let door = crate::machine_door::Door::new("k3y", Nowhere).unwrap();
         let at = crate::machine_door::serve(door, 0).unwrap();
         let ask = |port: u16| {
             let mut s = TcpStream::connect(("127.0.0.1", at)).unwrap();
