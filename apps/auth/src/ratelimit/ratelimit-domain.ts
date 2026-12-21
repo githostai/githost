@@ -104,6 +104,13 @@ async function postCharge(
       type: "bad_credentials",
       message: "Bad credentials",
     });
+  // Its session began ending since the seal was signed: a fresh one says so, and may only save its work.
+  if (CredentialOps.sealBehindSession(context, principal))
+    throw new HttpError({
+      status: 401,
+      type: "grant-stale",
+      message: "The session this seal names is ending: verify again",
+    });
   const state: Rate.State = await RateLimitOps.chargeShared(
     context,
     access.rid,
@@ -117,9 +124,9 @@ async function postCharge(
   return AccountOps.json(state);
 }
 
-/** GET /rate: the caps and buckets, to a site administrator (or S(api, instance-export) for one: isSiteAdminReading). */
+/** GET /rate: the caps and buckets, to a site administrator. */
 async function getRate(access: Account.ContextAccess): Promise<Response> {
-  if (!(await AccountOps.isSiteAdminReading(access)))
+  if (!(await AccountOps.isSiteAdmin(access)))
     throw new HttpError({
       status: 403,
       type: "forbidden",

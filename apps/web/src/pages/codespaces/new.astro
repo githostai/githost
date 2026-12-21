@@ -186,7 +186,7 @@ const over = left === 0;
             {left !== null && time.limitMicros !== null ? <>{" "}It comes out of your monthly machine time: {usdDown(left / 1e6)} of {usdExact(time.limitMicros / 1e6)} is left.</> : <>{" "}It counts as machine time, and nobody charges you for it.</>}
           </p>
         )}
-        <Button type="submit" variant={use?.may === false ? "default" : "primary"} disabled={over}><span data-cn-make>Create codespace</span></Button>
+        <span class="cn-go"><Button type="submit" variant={use?.may === false ? "default" : "primary"} disabled={over}><span data-cn-make>Create codespace</span></Button></span>
       </div>
     </form>
     <aside class="cn-next" aria-labelledby="cn-next-h">
@@ -244,7 +244,7 @@ const over = left === 0;
   .cn-d { display: block; font-size: var(--text-meta); color: var(--fg-muted); }
   .cn-rate { font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .cn-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-rows); padding-top: var(--gap-rows); border-top: 1px solid var(--border-muted); }
-  .cn-foot :global(.btn) { flex: none; } /* global: Button's own class, kept whole beside the words */
+  .cn-go { flex: none; display: flex; flex-direction: column; }
   .cn-cost { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .cn-cost strong { color: var(--fg-default); font-weight: var(--fw-medium); }
   .cn-next h2 { margin: 0 0 var(--space-parts); font-size: var(--text-md); }

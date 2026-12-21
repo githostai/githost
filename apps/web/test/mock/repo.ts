@@ -4365,7 +4365,7 @@ const TENANTS: Record<
           agents: [{ agentId: SCOUT, status: null, actedAt: null }],
           next: null,
         },
-        led: { agents: [], more: false },
+        led: { agents: [], more: false, quiet: 0 },
       } satisfies Listing.Said);
     // The org's agents' newest words: scout has said nothing.
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
@@ -5186,6 +5186,7 @@ const TENANTS: Record<
             }),
           ],
           more: false,
+          quiet: 0,
         },
       } satisfies Listing.Said);
     }

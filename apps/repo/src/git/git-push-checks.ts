@@ -176,8 +176,13 @@ function pathRefusal(
   const r = pathsAllowed(scopes, [first], true);
   if (r.ok) return null;
   const more = (check.count ?? 1) - 1;
+  const error = more > 0 ? `${r.reason} (and ${String(more)} more)` : r.reason;
   return {
-    error: more > 0 ? `${r.reason} (and ${String(more)} more)` : r.reason,
+    // After a criss-cross merge the engine excuses nothing, so those paths may be the default branch's.
+    error:
+      check.crissCross === true
+        ? `${error}. This branch and the default branch have each been merged into the other, so githost can't tell which of these you changed: merge the default branch's latest commit into it and push again`
+        : error,
     code: r.code ?? "path_limit",
   };
 }

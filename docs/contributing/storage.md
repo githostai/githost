@@ -34,9 +34,8 @@ An aspect's first file, usually `NNNN-tables.sql`, makes the tables it starts wi
    ALTER TABLE issues ADD COLUMN pinned_at INTEGER;
    ```
 2. Import it in the aspect's `-sql.ts` and append its entry, `{ aspect, version, name, sql }`, to the aspect's list. `checkMigrations` throws if the numbers have a gap or a repeat.
-3. For a repository's migration, add its key (`issues/27`) to `apps/repo/test/recorded-migrations.json`, whose test fails until you do. A key stays once it's there.
-4. For a new table, [tell the export](#what-an-export-needs-to-know).
-5. [Try it on data the live version wrote](#try-it-on-data-the-live-version-wrote).
+3. For a new table, [tell the export](#what-an-export-needs-to-know).
+4. [Try it on data the live version wrote](#try-it-on-data-the-live-version-wrote).
 
 **To change another aspect's table,** give the change an aspect of its own, starting at 1 and listed right after the table's owner, as `check-base` is. Two branches can then change one table without competing for a number. Such an aspect makes no table itself and changes only one other aspect's.
 

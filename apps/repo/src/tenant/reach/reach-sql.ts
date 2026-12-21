@@ -1968,7 +1968,7 @@ function listAccess(
         "a.giver_root AS giverRoot, " +
         accessRank("a") +
         // `r` names the repository for the withdrawal marks, by id: a deleted one has left `repos`,
-        // while its grants stay for a backup until it's purged.
+        // while its grants stay for an export until it's purged.
         " AS rank FROM access a JOIN (SELECT ? AS repo_id) r ON r.repo_id = a.repo_id" +
         // The equality too, so the planner seeks the access index rather than driving from `r`.
         " WHERE a.repo_id = ? AND a.account_id > ? ORDER BY a.account_id LIMIT ?",
@@ -1987,28 +1987,6 @@ type HeldAllRow = {
   readonly giverRoot: number | null;
   readonly rank: number;
 };
-
-/**
- * The agents given "all of" this owner's repositories, after `after` by account id, at most `limit`,
- * each with the rank it holds (allRank over no repository, so a mark on one repository doesn't count:
- * the shut_out row its cascade writes is that repository's export).
- */
-function listAgentAll(
-  sql: SqlStorage,
-  after: number,
-  limit: number,
-): HeldAllRow[] {
-  return sql
-    .exec<HeldAllRow>(
-      "SELECT al.account_id AS accountId, al.role, al.giver_root AS giverRoot, " +
-        allRank("al") +
-        " AS rank FROM agent_all al, (SELECT 0 AS repo_id) r" +
-        " WHERE al.account_id > ? ORDER BY al.account_id LIMIT ?",
-      after,
-      limit,
-    )
-    .toArray();
-}
 
 /**
  * The limits someone's access to a repository stands at: a live invitation's, which a new one
@@ -2797,26 +2775,6 @@ function grantRowOf(row: StoredGrantRow): GrantRow {
 }
 
 /**
- * An agent's end as its backup has it, in place of any this home took during the restore (PUT
- * /reach/grants/:accountId/backup). False where the home holds no grant row for it.
- */
-function setEndedAt(
-  sql: SqlStorage,
-  accountId: number,
-  endedAt: number | null,
-): boolean {
-  return (
-    sql
-      .exec(
-        "UPDATE agent_grants SET ended_at = ? WHERE account_id = ? RETURNING account_id",
-        endedAt,
-        accountId,
-      )
-      .toArray().length > 0
-  );
-}
-
-/**
  * Keep the newest grant delivered for an agent: a delivery at its row's version or newer replaces
  * it (a repeat is the same grant), an older one changes nothing. Returns the row as it stands.
  */
@@ -3195,7 +3153,6 @@ export type {
 };
 export {
   MAX_BROUGHT,
-  setEndedAt,
   deleteMadeRepo,
   deleteMadeRepos,
   selectGiven,
@@ -3204,7 +3161,6 @@ export {
   selectMadeRepos,
   limitsInForce,
   listAccess,
-  listAgentAll,
   reachMigrations as migrations,
   selectAgentHome,
   repoWindowEnd,
@@ -3509,6 +3465,7 @@ export {
   selectBroughtBy,
   selectBroughtEnded,
   selectWritersBring,
+  selectMakers,
   countsAt,
   exceptionsMissing,
   heldAll,
@@ -3523,6 +3480,22 @@ function repoHere(sql: SqlStorage, repoId: number): boolean {
     sql.exec("SELECT 1 FROM repos WHERE repo_id = ?", repoId).toArray().length >
     0
   );
+}
+
+/** The agents that made `repoId`, by id, at most `limit`. */
+function selectMakers(
+  sql: SqlStorage,
+  repoId: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ readonly agentId: number }>(
+      "SELECT agent_id AS agentId FROM agent_made_repos WHERE repo_id = ? ORDER BY agent_id LIMIT ?",
+      repoId,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.agentId);
 }
 
 export { repoHere };

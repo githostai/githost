@@ -105,7 +105,7 @@ export interface AgentSession {
    *  nothing it names, or only its own act. */
   wokenFrom: WokenFrom | null;
   /** On githost because its agent's computer was offline or full; null otherwise. */
-  overflowed: "offline" | "full" | null;
+  overflowed: "offline" | "full" | "removed" | null;
   /** The role it was started in, and the guide githost read for it, pinned to a commit. */
   role: Role | null;
   /** What its harness says it used, turn by turn (docs/api/runners.md "Usage"); null before a report. */

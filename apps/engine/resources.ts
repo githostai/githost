@@ -15,10 +15,6 @@ export const resources: ResourcesOf = (mode) => ({
   r2: [
     { binding: "packs", name: "githost-packs" },
     { binding: "folders", name: "githost-folders" },
-    // The instance's scheduled backups (src/backup-egress.ts): written only by the backup Container,
-    // through BackupEgress; its layout is scripts/backup-upload.ts's.
-    // The account's, not the instance's: named as it is, and never removed with the instance.
-    { binding: "backups", name: "githost-backups", account: true },
   ],
   queues: {
     producers: [{ binding: "PackJobQueue", queue: "githost-pack-jobs" }],
@@ -116,23 +112,6 @@ export const resources: ResourcesOf = (mode) => ({
             dockerfile: "../../crates/githostd/Dockerfile",
             target: "devcontainer",
             base: "devcontainers/go",
-            buildContext: "../..",
-          },
-          {
-            // The instance's scheduled backup (backup-domain.ts): node and the backup script.
-            name: "githost-backup",
-            className: "BackupDomain",
-            key: "backup",
-            dockerfile: "../../scripts/backup.Dockerfile",
-            buildContext: "../..",
-          },
-          {
-            // A site administrator's restore of the instance (restore-domain.ts): the backup's image,
-            // started on scripts/restore-run.ts (restore-start.ts).
-            name: "githost-restore",
-            className: "RestoreDomain",
-            key: "backup",
-            dockerfile: "../../scripts/backup.Dockerfile",
             buildContext: "../..",
           },
         ]

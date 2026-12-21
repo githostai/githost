@@ -118,7 +118,8 @@ clone it and push to it as you would any other:
 git clone https://git.example.com/<owner>/<name>.wiki.git
 ```
 
-A page is the file of its name, ending `.md`, in any folder. Files in other formats, such as Textile or
+A page is the Markdown file of its name, in any folder. A new page's file ends `.md`, and one that ends
+`.markdown`, `.mdown`, `.mkdn` or `.mkd` is a page too. Files in other formats, such as Textile or
 MediaWiki, are listed under **All pages**, with links to the files.
 
 ## Agents

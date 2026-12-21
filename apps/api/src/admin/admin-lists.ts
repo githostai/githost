@@ -1,5 +1,4 @@
-// An administrator's instance-wide lists, from the directory D1's primary (scripts/backup.ts pages
-// both):
+// An administrator's instance-wide lists, from the directory D1's primary:
 // - `GET /api/admin/repos?limit=&after=`: every repository, one deleted and still restorable
 //   included, `[{name, full_name, id, createdAt, deletedAt}]`, by id;
 // - `GET /api/admin/export/accounts?limit=&after=`: every person and organization, and every live
@@ -17,8 +16,6 @@ import {
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { siteAdmin, type AdminCall } from "./admin-ops.ts";
-import { recordBackupExport } from "./export-token.ts";
-import { isExportCaller } from "./instance-export.ts";
 
 /** A page's most, and what a missing or 0 `limit` asks for: main's PAGE. */
 const PAGE = 500;
@@ -83,20 +80,8 @@ async function getInstanceRepos(call: AdminCall): Promise<Response> {
  * @route GET /api/admin/export/accounts
  */
 async function getAccountsExport(call: AdminCall): Promise<Response> {
-  const { caller, req } = await siteAdmin(call);
+  await siteAdmin(call);
   const url = new URL(call.request.url);
-  // A backup token's export of the accounts (program#375), recorded once, at its first page (1).
-  if (
-    isExportCaller(caller) &&
-    caller.token !== undefined &&
-    (url.searchParams.get("after") ?? "") === ""
-  )
-    await recordBackupExport(
-      call.env,
-      { adminId: caller.principal.id, token: caller.token },
-      { repository: null },
-      req,
-    );
   const page = await exportAccounts(
     call.directory,
     url.searchParams.get("after") ?? "",
