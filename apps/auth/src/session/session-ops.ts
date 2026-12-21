@@ -4162,6 +4162,9 @@ function runnerMachine(
   });
 }
 
+/** Whether a page only hears from the machine by it: of changes to what it has open, or what the agent does. */
+const hears = (op: string): boolean => op === "watch" || op === "follow";
+
 /** What a machine call records on the agent's stream: arriving, a shell, a file taken out, put in or changed. */
 function machineActOf(
   op: string,
@@ -4295,7 +4298,7 @@ async function carryMachine(
   const act = machineActOf(op, request);
   if (act !== null && (res.ok || res.status === 101)) record(act, now);
   if (
-    (op !== "shell" && op !== "tunnel" && op !== "watch") ||
+    (op !== "shell" && op !== "tunnel" && !hears(op)) ||
     res.status !== 101 ||
     res.webSocket === null
   )
@@ -4317,8 +4320,8 @@ async function carryMachine(
     res.webSocket,
     stillMay,
     () => {
-      // Hearing of changes to what's open is no visit, so its end isn't one's either.
-      if (op !== "watch") record("closed", Date.now());
+      // Hearing of what goes on there is no visit, so its end isn't one's either.
+      if (!hears(op)) record("closed", Date.now());
     },
     protocol,
   );

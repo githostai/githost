@@ -1,0 +1,801 @@
+//! An agent's work as it happens, for a page that follows it (program#489): `GET /follow` on the machine door, one
+//! socket a page. Text frames of JSON to the page, each with `seq`, which counts up on one connection, and `at`,
+//! when it happened, in ms:
+//! - `{"step": id, "whole", "kind", …}`: something the agent did. One that takes time comes as `whole: false` when
+//!   it begins and again, by the same id, once it's over. By `kind`: `told`, what somebody wrote to it, and `said`,
+//!   its own words, with `text`; `command`, with `command` and `why`; `edit`, with `path`; `tool`, with `name` and
+//!   `input`, and each of these has `began`, by this machine's clock. Over, they have `result` and `failed`. `past`
+//!   marks what happened before the page came: the last thing that was over, and what has begun since.
+//! - `{"changed": path, "diff", "gone", "during"}`: a file in one of its clones holds something else, whatever wrote
+//!   it: the lines since the last time this was said, as a unified diff's hunks, null where that isn't text or isn't
+//!   known. `during` has the ids of the steps that were running as it was written, which may be none.
+//!   `{"changed_many": n, "during"}` when a great many did at once, as a checkout's.
+//! - `{"now": {"turn_since", "waiting_since", "thinking_since", "running"}}`: what's going on, as its session's plugin
+//!   says: in a turn, waiting for its model to answer, thinking, and the ids of the steps that are running. Null for
+//!   what isn't so, or what the plugin can't tell.
+//! - `{"away": why}`: there's no session to follow just now. A step or `now` after it says there is again.
+//!
+//! **What it did is read from Claude Code's own file, and what it's doing from the plugin's.** Claude Code writes the
+//! agent's words within a tenth of a second, and a command only with its result (2.1.348), so by itself its file
+//! shows a test once it's over. The plugin keeps `NOW` in the session's folder, which says what's running.
+//!
+//! **Files are watched while somebody follows, and not otherwise.** Agents change files with commands far more than
+//! with the editing tool, and a command doesn't say which. The kernel does, as each is written.
+//!
+//! Everything here is what a terminal on the machine shows, keys included, so it opens for whoever may open one and
+//! nobody else, and none of it is kept.
+
+use crate::machine_door::Following;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// The plugin's file of what's going on now, in the session's folder (`GITHOST_NOW`).
+pub const NOW: &str = "now.json";
+/// Between looks at the session's files.
+const EVERY: Duration = Duration::from_millis(50);
+/// Between asking again which session it is and where its file is.
+const AGAIN: Duration = Duration::from_secs(1);
+/// How far back a page that comes is told of.
+const PAST: u64 = 256 << 10;
+/// A step that ended this long before a file was seen written may still be what wrote it: both are heard of late.
+const NEAR: Duration = Duration::from_millis(300);
+/// Of a result, a command or somebody's words, at most: the end of a result, the start of the others.
+const MAX_TEXT: usize = 16 << 10;
+
+fn millis(t: SystemTime) -> u64 {
+    t.duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// The ms of a time as Claude Code writes it: `2026-12-20T20:21:08.045Z`.
+fn ms_of(at: &str) -> Option<i64> {
+    let n = |from: usize, to: usize| at.get(from..to)?.parse::<i64>().ok();
+    if at.len() != 24 || !at.ends_with('Z') {
+        return None;
+    }
+    let (y, m, d) = (n(0, 4)?, n(5, 7)?, n(8, 10)?);
+    // Days since the epoch, counting years from March so a leap day comes last.
+    let (y, m) = if m > 2 { (y, m - 3) } else { (y - 1, m + 9) };
+    let days = y * 365 + y / 4 - y / 100 + y / 400 + (m * 153 + 2) / 5 + d - 719_469;
+    let secs = days * 86_400 + n(11, 13)? * 3600 + n(14, 16)? * 60 + n(17, 19)?;
+    Some(secs * 1000 + n(20, 23)?)
+}
+
+fn start_of(s: &str) -> &str {
+    &s[..s.floor_char_boundary(MAX_TEXT)]
+}
+
+fn end_of(s: &str) -> &str {
+    &s[s.ceil_char_boundary(s.len().saturating_sub(MAX_TEXT))..]
+}
+
+/// A tool call as a step, before anything has come of it.
+fn call(id: &str, tool: &str, input: &Value, folder: &Path) -> Value {
+    let text = |name: &str| input[name].as_str().map(start_of);
+    let path = input["file_path"]
+        .as_str()
+        .or_else(|| input["notebook_path"].as_str())
+        .map(|p| Path::new(p).strip_prefix(folder).unwrap_or(Path::new(p)));
+    let mut step = json!({ "step": id, "whole": false });
+    match (tool, path) {
+        ("Bash", _) => {
+            step["kind"] = "command".into();
+            step["command"] = text("command").into();
+            step["why"] = text("description").into();
+        }
+        ("Edit" | "Write" | "MultiEdit" | "NotebookEdit", Some(path)) => {
+            step["kind"] = "edit".into();
+            step["path"] = path.to_string_lossy().into();
+        }
+        _ => {
+            step["kind"] = "tool".into();
+            step["name"] = tool.into();
+            step["input"] = start_of(&input.to_string()).into();
+        }
+    }
+    step
+}
+
+/// The words in a message's content or a tool's result: a string, or blocks some of which are text.
+fn words(content: &Value) -> String {
+    match content {
+        Value::String(s) => s.clone(),
+        Value::Array(blocks) => blocks
+            .iter()
+            .filter_map(|b| b["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// Claude Code's file of the session, read on from where it was.
+#[derive(Default)]
+struct Record {
+    path: PathBuf,
+    at: u64,
+    /// A line not all there yet.
+    part: Vec<u8>,
+    /// Calls with no result yet, by id.
+    open: HashMap<String, Value>,
+}
+
+impl Record {
+    /// Go on in `path`. The first is read from a little way back. After it, another is Claude Code's copy of the
+    /// whole conversation, and only what's added to it is new.
+    fn turn_to(&mut self, path: &Path) {
+        if self.path == path {
+            return;
+        }
+        let len = std::fs::metadata(path).map_or(0, |m| m.len());
+        let first = self.path.as_os_str().is_empty();
+        self.at = if first { len.saturating_sub(PAST) } else { len };
+        self.part.clear();
+        self.path = path.to_path_buf();
+    }
+
+    /// The steps in what was written since the last look.
+    fn look(&mut self, folder: &Path) -> Vec<Value> {
+        let Ok(mut f) = std::fs::File::open(&self.path) else {
+            return vec![];
+        };
+        if f.metadata().map_or(0, |m| m.len()) <= self.at
+            || f.seek(SeekFrom::Start(self.at)).is_err()
+        {
+            return vec![];
+        }
+        let mut more = Vec::new();
+        if f.take(4 << 20).read_to_end(&mut more).is_err() {
+            return vec![];
+        }
+        self.at += more.len() as u64;
+        self.part.append(&mut more);
+        let Some(end) = self.part.iter().rposition(|b| *b == b'\n') else {
+            return vec![];
+        };
+        let rest = self.part.split_off(end + 1);
+        let whole = std::mem::replace(&mut self.part, rest);
+        whole
+            .split(|b| *b == b'\n')
+            // The first may be the end of a line, when reading began in the middle: that isn't JSON.
+            .filter_map(|l| serde_json::from_slice::<Value>(l).ok())
+            .flat_map(|v| {
+                let at = v["timestamp"].as_str().and_then(ms_of);
+                let mut steps = self.steps(&v, folder);
+                if let Some(at) = at {
+                    for s in &mut steps {
+                        s["at"] = at.into();
+                        if s["whole"] == false {
+                            s["began"] = at.into();
+                        }
+                    }
+                }
+                steps
+            })
+            .collect()
+    }
+
+    fn steps(&mut self, line: &Value, folder: &Path) -> Vec<Value> {
+        let kind = line["type"].as_str().unwrap_or_default();
+        let content = &line["message"]["content"];
+        let id = line["uuid"].as_str().unwrap_or_default();
+        let mut out = Vec::new();
+        let mut say = |kind: &str, i: usize, text: &str| {
+            if !text.trim().is_empty() {
+                out.push(json!({
+                    "step": format!("{id}:{i}"), "whole": true, "kind": kind, "text": start_of(text),
+                }));
+            }
+        };
+        match (kind, content) {
+            ("user", Value::String(s)) if line["isMeta"] != true => say("told", 0, s),
+            ("assistant" | "user", Value::Array(blocks)) => {
+                for (i, b) in blocks.iter().enumerate() {
+                    match b["type"].as_str().unwrap_or_default() {
+                        "text" if kind == "assistant" => {
+                            say("said", i, b["text"].as_str().unwrap_or_default());
+                        }
+                        "text" if line["isMeta"] != true => {
+                            say("told", i, b["text"].as_str().unwrap_or_default());
+                        }
+                        _ => {}
+                    }
+                }
+                for b in blocks {
+                    match b["type"].as_str().unwrap_or_default() {
+                        "tool_use" => {
+                            let id = b["id"].as_str().unwrap_or_default();
+                            let tool = b["name"].as_str().unwrap_or_default();
+                            let step = call(id, tool, &b["input"], folder);
+                            self.open.insert(id.to_string(), step.clone());
+                            out.push(step);
+                        }
+                        "tool_result" => {
+                            let id = b["tool_use_id"].as_str().unwrap_or_default();
+                            // Its beginning was further back than was read.
+                            let Some(mut step) = self.open.remove(id) else {
+                                continue;
+                            };
+                            step["whole"] = true.into();
+                            step["result"] = end_of(&words(&b["content"])).into();
+                            step["failed"] = (b["is_error"] == true).into();
+                            out.push(step);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+}
+
+/// The plugin's file of what's going on, as last read.
+#[derive(Default)]
+struct Now {
+    read: Option<(SystemTime, u64)>,
+    said: Value,
+    /// Calls it has said are running, whose steps the page has.
+    begun: HashSet<String>,
+}
+
+impl Now {
+    /// What's new in it: calls that have begun, then how things stand.
+    fn look(&mut self, path: &Path, folder: &Path) -> Vec<Value> {
+        let look = std::fs::metadata(path)
+            .ok()
+            .and_then(|m| Some((m.modified().ok()?, m.len())));
+        if look == self.read {
+            return vec![];
+        }
+        self.read = look;
+        let v: Value = std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let running: Vec<&Value> = v["running"].as_array().into_iter().flatten().collect();
+        let id = |c: &Value| c["id"].as_str().unwrap_or_default().to_string();
+        let mut out = Vec::new();
+        for c in &running {
+            if self.begun.insert(id(c)) {
+                let tool = c["tool"].as_str().unwrap_or_default();
+                let mut step = call(&id(c), tool, &c["input"], folder);
+                if let Some(at) = c["at"].as_u64() {
+                    step["at"] = at.into();
+                    step["began"] = at.into();
+                }
+                out.push(step);
+            }
+        }
+        let ids: Vec<String> = running.into_iter().map(id).collect();
+        let now = json!({
+            "turn_since": v["turn_since"],
+            "waiting_since": v["waiting_since"],
+            "thinking_since": v["thinking_since"],
+            "running": ids,
+        });
+        if self.said != now {
+            self.said = now.clone();
+            out.push(json!({ "now": now }));
+        }
+        out
+    }
+}
+
+/// What has begun and what's over, by id.
+#[derive(Default)]
+struct Told {
+    whole: HashMap<String, bool>,
+    /// When each began and ended, as it was heard here, for the last few.
+    ran: Vec<(String, Instant, Option<Instant>)>,
+    /// When each began, by the machine's clock.
+    began: HashMap<String, Value>,
+}
+
+impl Told {
+    /// Whether the page hasn't had this step yet, as it stands. The plugin says a call has begun, and Claude
+    /// Code's file says so again once it's over.
+    fn step(&mut self, step: &mut Value, id: &str) -> bool {
+        let whole = step["whole"] == true;
+        if self.whole.get(id).is_some_and(|w| *w || !whole) {
+            return false;
+        }
+        self.whole.insert(id.to_string(), whole);
+        if !whole {
+            self.began.insert(id.to_string(), step["began"].clone());
+            self.ran.push((id.to_string(), Instant::now(), None));
+            if self.ran.len() > 100 {
+                self.ran.remove(0);
+            }
+            return true;
+        }
+        if let Some(began) = self.began.remove(id) {
+            step["began"] = began;
+        }
+        if let Some(r) = self.ran.iter_mut().find(|r| r.0 == id) {
+            r.2 = Some(Instant::now());
+        }
+        true
+    }
+
+    /// The steps that were running at `at`.
+    fn during(&self, at: Instant) -> Vec<&str> {
+        self.ran
+            .iter()
+            .filter(|(_, from, to)| *from <= at + NEAR && to.is_none_or(|to| to + NEAR >= at))
+            .map(|(id, _, _)| id.as_str())
+            .collect()
+    }
+
+    /// `now` without calls that are over: one that was stopped may be left in the plugin's file.
+    fn still(&self, now: &mut Value) {
+        if let Some(running) = now["running"].as_array_mut() {
+            running.retain(|id| {
+                !id.as_str()
+                    .is_some_and(|id| self.whole.get(id) == Some(&true))
+            });
+        }
+    }
+}
+
+/// Follow until `gone`, or until `say` answers false: the page has left.
+pub fn run(
+    gone: &AtomicBool,
+    following: impl Fn() -> Result<Following, String>,
+    mut say: impl FnMut(&Value) -> bool,
+) {
+    let mut seq = 0u64;
+    let mut say = |mut v: Value| {
+        seq += 1;
+        v["seq"] = seq.into();
+        if v["at"].is_null() {
+            v["at"] = millis(SystemTime::now()).into();
+        }
+        say(&v)
+    };
+    let (mut record, mut now) = (Record::default(), Now::default());
+    let mut files: Option<files::Files> = None;
+    let mut asked: Option<(Instant, Result<Following, String>)> = None;
+    let mut first = true;
+    let mut told = Told::default();
+    while !gone.load(Ordering::SeqCst) {
+        if asked.as_ref().is_none_or(|(at, _)| at.elapsed() > AGAIN) {
+            let is = following();
+            let was = asked.take().and_then(|(_, r)| r.err());
+            if let Err(why) = &is
+                && was.as_ref() != Some(why)
+                && !say(json!({ "away": why }))
+            {
+                return;
+            }
+            // Reading what its clones hold takes a while in a large one, so what it's doing goes first.
+            if let Ok(f) = &is
+                && !first
+                && files.as_ref().is_none_or(|w| w.root() != f.folder)
+            {
+                files = files::Files::of(&f.folder);
+            }
+            asked = Some((Instant::now(), is));
+        }
+        let mut news = Vec::new();
+        if let Some((_, Ok(f))) = &asked {
+            if let Some(p) = &f.record {
+                record.turn_to(p);
+                let mut steps = record.look(&f.folder);
+                if first {
+                    let last = steps.iter().rposition(|s| s["whole"] == true);
+                    steps.drain(..last.unwrap_or(0));
+                    for s in &mut steps {
+                        s["past"] = true.into();
+                    }
+                }
+                news.extend(steps);
+            }
+            news.extend(now.look(&f.now, &f.folder));
+            if first {
+                first = false;
+                asked = None;
+            }
+        }
+        for mut n in news {
+            if let Some(id) = n["step"].as_str().map(str::to_string)
+                && !told.step(&mut n, &id)
+            {
+                continue;
+            }
+            if !n["now"].is_null() {
+                told.still(&mut n["now"]);
+            }
+            if !say(n) {
+                return;
+            }
+        }
+        let Some(w) = &mut files else {
+            std::thread::sleep(EVERY);
+            continue;
+        };
+        for (at, mut n) in w.look(EVERY) {
+            n["during"] = told.during(at).into();
+            if !say(n) {
+                return;
+            }
+        }
+    }
+}
+
+/// The agent's clones, watched for what's written in them.
+#[cfg(target_os = "linux")]
+mod files {
+    use super::*;
+    use crate::changes::Watched;
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+
+    /// A file is told of once it's been left alone this long, so a page seldom sees half a write,
+    const QUIET: Duration = Duration::from_millis(120);
+    /// or once it's been changing this long.
+    const UNSETTLED: Duration = Duration::from_secs(1);
+    /// More than this many at once are a checkout's or an install's, and are only counted.
+    const MANY: usize = 40;
+    /// Folders watched, in all.
+    const MAX_FOLDERS: usize = 8_000;
+    /// What files held, kept to compare with, in all. Past it, a file's lines aren't known the next time.
+    const MAX_KEPT: usize = 64 << 20;
+
+    pub struct Files {
+        root: PathBuf,
+        fd: OwnedFd,
+        clones: Vec<Watched>,
+        /// Which clone, and which folder in it (with its `/`), each watch is on.
+        on: HashMap<i32, (usize, String)>,
+        /// What files held when they were last told of, or when the following began, for those git doesn't have.
+        held: HashMap<(usize, String), Option<String>>,
+        size: usize,
+        changed: HashMap<(usize, String), (Instant, Instant)>,
+    }
+
+    impl Files {
+        pub fn root(&self) -> &Path {
+            &self.root
+        }
+
+        /// None when the kernel has no watches left to give: the steps are followed without the files.
+        pub fn of(root: &Path) -> Option<Files> {
+            // SAFETY: a new descriptor, owned from here on.
+            let fd = unsafe {
+                let fd = libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC);
+                if fd < 0 {
+                    return None;
+                }
+                OwnedFd::from_raw_fd(fd)
+            };
+            let mut w = Files {
+                root: root.to_path_buf(),
+                fd,
+                clones: Watched::all(root),
+                on: HashMap::new(),
+                held: HashMap::new(),
+                size: 0,
+                changed: HashMap::new(),
+            };
+            for i in 0..w.clones.len() {
+                // Watched first, so nothing written while the rest is read goes unseen.
+                w.add(i, "");
+                for (path, text) in w.clones[i].differing() {
+                    w.keep((i, path), text);
+                }
+            }
+            Some(w)
+        }
+
+        /// Watch the folder `at` in clone `i` and those in it that git isn't told to ignore.
+        fn add(&mut self, i: usize, at: &str) {
+            for folder in self.clones[i].folders(at) {
+                if self.on.len() >= MAX_FOLDERS {
+                    return;
+                }
+                let path = self.clones[i].dir().join(&folder);
+                let Ok(c) = CString::new(path.as_os_str().as_bytes()) else {
+                    continue;
+                };
+                let events = libc::IN_CLOSE_WRITE
+                    | libc::IN_MODIFY
+                    | libc::IN_CREATE
+                    | libc::IN_MOVED_TO
+                    | libc::IN_MOVED_FROM
+                    | libc::IN_DELETE
+                    | libc::IN_ONLYDIR
+                    | libc::IN_DONT_FOLLOW;
+                // SAFETY: `c` is a NUL-ended path that outlives the call.
+                let wd =
+                    unsafe { libc::inotify_add_watch(self.fd.as_raw_fd(), c.as_ptr(), events) };
+                if wd >= 0 {
+                    self.on.insert(wd, (i, folder));
+                }
+            }
+        }
+
+        fn keep(&mut self, at: (usize, String), text: Option<String>) {
+            let size = |t: &Option<String>| t.as_ref().map_or(0, String::len);
+            self.size += size(&text);
+            if let Some(was) = self.held.insert(at, text) {
+                self.size -= size(&was);
+            }
+            if self.size > MAX_KEPT {
+                // Not known any more, which isn't the same as what git has.
+                for t in self.held.values_mut() {
+                    *t = None;
+                }
+                self.size = 0;
+            }
+        }
+
+        /// What was written, waiting up to `most` for something to be.
+        pub fn look(&mut self, most: Duration) -> Vec<(Instant, Value)> {
+            self.hear(most);
+            let due: Vec<_> = self
+                .changed
+                .iter()
+                .filter(|(_, (since, last))| last.elapsed() > QUIET || since.elapsed() > UNSETTLED)
+                .map(|(at, (since, _))| (at.clone(), *since))
+                .collect();
+            for (at, _) in &due {
+                self.changed.remove(at);
+            }
+            if due.len() > MANY {
+                // What git has is the nearest to what they hold now.
+                for (at, _) in &due {
+                    if let Some(Some(t)) = self.held.remove(at) {
+                        self.size -= t.len();
+                    }
+                }
+                return vec![(due[0].1, json!({ "changed_many": due.len() }))];
+            }
+            due.into_iter()
+                .filter_map(|(at, since)| Some((since, self.told(at)?)))
+                .collect()
+        }
+
+        fn told(&mut self, at: (usize, String)) -> Option<Value> {
+            let c = &self.clones[at.0];
+            if !c.counts(&at.1) {
+                return None;
+            }
+            let is = c.on_disk(&at.1);
+            let was = match self.held.get(&at) {
+                Some(known) => known.clone(),
+                None => c.in_git(&at.1),
+            };
+            let gone = is.is_none();
+            // Neither text nor nothing: a picture, or something too long.
+            let text = is.unwrap_or_else(|| Some(String::new()));
+            if was.is_some() && was == text {
+                return None;
+            }
+            let diff = was
+                .as_ref()
+                .zip(text.as_ref())
+                .map(|(a, b)| crate::changes::unified(a, b).0);
+            let path = self.clones[at.0].path_in(&self.root, &at.1);
+            self.keep(at, text);
+            Some(json!({ "changed": path, "diff": diff, "gone": gone }))
+        }
+
+        /// Take the kernel's notices.
+        fn hear(&mut self, most: Duration) {
+            let mut p = libc::pollfd {
+                fd: self.fd.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: one pollfd, for the length of the call.
+            if unsafe { libc::poll(&mut p, 1, most.as_millis() as i32) } <= 0 {
+                return;
+            }
+            let mut b = vec![0u8; 64 << 10];
+            loop {
+                // SAFETY: the buffer is `b.len()` bytes long.
+                let n = unsafe { libc::read(self.fd.as_raw_fd(), b.as_mut_ptr().cast(), b.len()) };
+                if n <= 0 {
+                    return;
+                }
+                let mut rest = &b[..n as usize];
+                const HEAD: usize = std::mem::size_of::<libc::inotify_event>();
+                while rest.len() >= HEAD {
+                    let word = |i: usize| {
+                        let mut w = [0; 4];
+                        w.copy_from_slice(&rest[i * 4..i * 4 + 4]);
+                        w
+                    };
+                    let (wd, mask) = (i32::from_ne_bytes(word(0)), u32::from_ne_bytes(word(1)));
+                    let len = u32::from_ne_bytes(word(3)) as usize;
+                    let name = rest.get(HEAD..HEAD + len).unwrap_or_default();
+                    let name = name.split(|b| *b == 0).next().unwrap_or_default();
+                    let name = String::from_utf8_lossy(name).into_owned();
+                    rest = rest.get(HEAD + len..).unwrap_or_default();
+                    self.noticed(wd, mask, &name);
+                }
+            }
+        }
+
+        fn noticed(&mut self, wd: i32, mask: u32, name: &str) {
+            if mask & libc::IN_IGNORED != 0 {
+                self.on.remove(&wd);
+                return;
+            }
+            let Some((i, folder)) = self.on.get(&wd).cloned() else {
+                return;
+            };
+            let path = format!("{folder}{name}");
+            if mask & libc::IN_ISDIR != 0 {
+                if mask & (libc::IN_CREATE | libc::IN_MOVED_TO) != 0 && name != ".git" {
+                    self.add(i, &format!("{path}/"));
+                    // What was put in it before it was watched.
+                    for f in self.clones[i].files_under(&format!("{path}/")) {
+                        self.mark((i, f));
+                    }
+                }
+                return;
+            }
+            // Made, and not yet written: its write is told of.
+            if mask & libc::IN_CREATE == 0 && !name.is_empty() {
+                self.mark((i, path));
+            }
+        }
+
+        fn mark(&mut self, at: (usize, String)) {
+            let now = Instant::now();
+            self.changed.entry(at).or_insert((now, now)).1 = now;
+        }
+    }
+}
+
+/// Only a machine of githost's is followed, and those are Linux.
+#[cfg(not(target_os = "linux"))]
+mod files {
+    use super::*;
+
+    pub enum Files {}
+
+    impl Files {
+        pub fn root(&self) -> &Path {
+            match *self {}
+        }
+        pub fn of(_: &Path) -> Option<Files> {
+            None
+        }
+        pub fn look(&mut self, _: Duration) -> Vec<(Instant, Value)> {
+            match *self {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_time_is_read_as_claude_code_writes_it() {
+        assert_eq!(ms_of("1970-01-01T00:00:00.000Z"), Some(0));
+        assert_eq!(ms_of("2024-02-29T12:00:00.500Z"), Some(1_709_208_000_500));
+        assert_eq!(ms_of("2026-12-20T00:00:00.045Z"), Some(1_797_724_800_045));
+        assert_eq!(ms_of("yesterday"), None);
+    }
+
+    /// An agent runs a command that writes a file, in a clone with a folder git ignores, and a page follows.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_page_sees_a_command_begin_a_file_change_and_the_command_end() {
+        use std::io::Write;
+        let d = std::env::temp_dir().join(format!("githost-follow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let clone = d.join("work/app");
+        std::fs::create_dir_all(clone.join("built")).unwrap();
+        gix::init(&clone).unwrap();
+        std::fs::write(clone.join(".gitignore"), "built/\n").unwrap();
+        std::fs::write(clone.join("a.txt"), "one\ntwo\n").unwrap();
+        let (record, now) = (d.join("s.jsonl"), d.join(NOW));
+        let line = |v: Value| {
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&record)
+                .unwrap();
+            writeln!(f, "{v}").unwrap();
+        };
+        let said = |id: &str, text: &str| {
+            json!({ "type": "assistant", "uuid": id, "timestamp": "2026-12-20T00:00:00.045Z",
+                "message": { "content": [{ "type": "text", "text": text }] } })
+        };
+        line(said("u1", "long ago"));
+        line(said("u2", "just before"));
+
+        let gone = AtomicBool::new(false);
+        let (tx, rx) = std::sync::mpsc::channel::<Value>();
+        std::thread::scope(|s| {
+            // Whatever fails below, the follower stops, or the scope would wait for it for good.
+            struct Stop<'a>(&'a AtomicBool);
+            impl Drop for Stop<'_> {
+                fn drop(&mut self) {
+                    self.0.store(true, Ordering::SeqCst);
+                }
+            }
+            let _stop = Stop(&gone);
+            s.spawn(|| {
+                let following = || {
+                    Ok(Following {
+                        folder: d.join("work"),
+                        record: Some(record.clone()),
+                        now: now.clone(),
+                    })
+                };
+                run(&gone, following, |v| tx.send(v.clone()).is_ok());
+            });
+            let next = || rx.recv_timeout(Duration::from_secs(10)).unwrap();
+
+            let v = next();
+            assert_eq!(
+                (&v["text"], &v["past"]),
+                (&json!("just before"), &json!(true))
+            );
+            assert_eq!(v["at"], 1_797_724_800_045_i64);
+
+            // The plugin says it has begun, then Claude Code's file has it with its result.
+            let input = json!({ "command": "sed -i s/two/2/ a.txt", "description": "Fix it" });
+            let going = json!({ "turn_since": 5, "running":
+                [{ "id": "t1", "tool": "Bash", "input": input, "at": 7 }] });
+            std::fs::write(d.join("n"), going.to_string()).unwrap();
+            std::fs::rename(d.join("n"), &now).unwrap();
+            let v = next();
+            assert_eq!(v["step"], "t1");
+            assert_eq!((&v["whole"], &v["began"]), (&json!(false), &json!(7)));
+            assert_eq!(v["command"], "sed -i s/two/2/ a.txt");
+            let v = next();
+            assert_eq!(v["now"]["running"], json!(["t1"]));
+            assert_eq!(v["now"]["thinking_since"], Value::Null);
+
+            // Its files are watched from a moment after the page came.
+            std::thread::sleep(Duration::from_secs(2));
+            std::fs::write(clone.join("built/x"), "not said").unwrap();
+            std::fs::write(clone.join("a.txt"), "one\n2\n").unwrap();
+            let v = next();
+            assert_eq!(v["changed"], "app/a.txt");
+            assert_eq!(v["during"], json!(["t1"]));
+            assert_eq!(v["diff"], "@@ -1,2 +1,2 @@\n one\n-two\n+2\n");
+
+            // In a folder made while it's followed, too.
+            std::fs::create_dir(clone.join("new")).unwrap();
+            std::fs::write(clone.join("new/b.txt"), "b\n").unwrap();
+            let v = next();
+            assert_eq!(v["changed"], "app/new/b.txt");
+            assert_eq!(v["gone"], false);
+
+            line(
+                json!({ "type": "assistant", "uuid": "u3", "message": { "content":
+                [{ "type": "tool_use", "id": "t1", "name": "Bash", "input": input }] } }),
+            );
+            line(
+                json!({ "type": "user", "uuid": "u4", "message": { "content":
+                [{ "type": "tool_result", "tool_use_id": "t1", "content": "done" }] } }),
+            );
+            let v = next();
+            assert_eq!((&v["step"], &v["whole"]), (&json!("t1"), &json!(true)));
+            assert_eq!((&v["result"], &v["began"]), (&json!("done"), &json!(7)));
+            assert_eq!(v["failed"], false);
+
+            std::fs::remove_file(clone.join("a.txt")).unwrap();
+            let v = next();
+            assert_eq!(
+                (&v["changed"], &v["gone"]),
+                (&json!("app/a.txt"), &json!(true))
+            );
+        });
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

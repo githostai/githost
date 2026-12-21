@@ -156,6 +156,16 @@ A terminal there belongs to the machine, not to the page showing it (`terminals.
 - **Someone using it keeps it awake, and an open page doesn't.** Typing counts, and so does anything printed. A new size doesn't, nor what a program prints to draw itself again. An agent isn't put to sleep while someone has its session open and typed in it lately, and its machine stays up under a person's shell when the agent sleeps. A person's shell doesn't carry the session's mark (`GITHOST_SESSION`), or the sweep at that sleep would end it.
 - **A page says how much it has drawn.** One too far behind is sent nothing more until it catches up, and then the screen as it is. Without that, a flood of output would pile up in the Workers between.
 
+### Following an agent there
+
+A page that follows an agent hears what it does within a moment of its doing it: its words, its commands, and each file as it changes (`follow.rs`, which opens with what the page is told; `GET /follow` on the machine door).
+
+- **What it did comes from Claude Code's own file of the conversation, and what it's doing from githost's plugin.** Claude Code writes a command there only with its result, so by itself that file shows a test run once it's over. The plugin keeps `now.json` in the session's folder (`GITHOST_NOW`): what's running, and whether it's thinking or waiting for its model.
+- **A changed file comes from the kernel (inotify), whatever changed it.** Agents change files with commands more than with the editing tool, and a command doesn't say which. Watches are kept only while a page follows. Which step a change belongs to is told by time, so it can be none, or two that ran at once.
+- **It opens for whoever may open the machine's terminals, and nobody else.** Nothing is masked: keys are in it as they are on a terminal's screen. Before it's ever opened to people who can only read a session, keys have to be taken out first, a whole line at a time.
+- **githost keeps none of it.** It passes from the machine to the page. The transcript is what's kept, with its masking and its person's answer about sharing.
+- **Agents on people's own computers are left out.** The machine door isn't open there, and somebody who said no to sharing should be asked before this becomes another way out.
+
 ## A person's own codespace
 
 A codespace is a person's computer that githost runs (githost/program#474). The same program runs in its container, told which it is by `GITHOST_MACHINE=codespace`. **githost can't make one yet:** `tests/system/walk-own-codespace.ts` starts one by hand, with Claude Code itself on a made-up sign-in and model.

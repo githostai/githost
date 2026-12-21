@@ -46,6 +46,7 @@ const OPS = new Set([
   "diff",
   "ports",
   "watch",
+  "follow",
   "health",
 ]);
 type MachineOp =
@@ -59,6 +60,7 @@ type MachineOp =
   | "diff"
   | "ports"
   | "watch"
+  | "follow"
   | "health";
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
@@ -155,15 +157,20 @@ async function relay(
 ): Promise<Response> {
   // What a page left open asks by itself is nobody in it: what changed lately (to hear of the month's limit), the
   // agent's changes, what's listening, and its terminal joined again when a connection drops.
-  // So is hearing when a file it has open changes, and the read that follows (`auto=1`).
+  // So is hearing when a file it has open changes, or what the agent is doing, and the read that follows (`auto=1`).
   const search = new URL(request.url).searchParams;
   const url = doorUrl(op, search);
   const headers = new Headers({ [DOOR_HEADER]: key });
   const byItself =
-    ["lately", "changes", "ports", "shell", "watch"].includes(op) ||
+    ["lately", "changes", "ports", "shell", "watch", "follow"].includes(op) ||
     (request.method === "GET" && search.get("auto") === "1");
   if (!byItself) visits.touch(now());
-  if (op === "shell" || op === "tunnel" || op === "watch") {
+  if (
+    op === "shell" ||
+    op === "tunnel" ||
+    op === "watch" ||
+    op === "follow"
+  ) {
     headers.set("Upgrade", "websocket");
     // Whose terminals: githostd shows a person only their own.
     const by = request.headers.get(BY_HEADER);

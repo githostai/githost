@@ -19,6 +19,7 @@
 // - `ports`: what listens in the machine, githost's own left out: `{ports:[{port,program,since}]}`.
 //   The whole file's answer has its `ETag`, its sha-256 as base64 in quotes.
 // - `watch`: a WebSocket that tells a page when what it has open changes (crates/githostd/src/watch.rs).
+// - `follow?session`: a WebSocket that tells a page what the agent does as it does it (crates/githostd/src/follow.rs).
 // - PUT `file?path`: the body written there; `If-None-Match: *` answers 412 when it exists. Recorded as put in.
 //   `If-Match: <ETag>` saves it only while the file is still as it was opened: 200 with its new `ETag`, else 412
 //   with the file's bytes now and their `ETag` (past 1 MiB, JSON and the `ETag`), or 410 when it's gone.
@@ -47,6 +48,7 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   diff: ["GET"],
   ports: ["GET"],
   watch: ["GET"],
+  follow: ["GET"],
 };
 
 /** Whether `op` is one of the door's, called with a method it takes. */

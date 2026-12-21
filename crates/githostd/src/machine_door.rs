@@ -45,6 +45,8 @@
 //!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
 //! - `GET /watch`: a WebSocket that tells a page when a file or folder it has open changes (watch.rs).
 //!   Holding it is no use of the machine, and nor is a GET with `auto=1`, which a page sends by itself on news.
+//! - `GET /follow?session=`: a WebSocket that tells a page what the agent does as it does it (follow.rs): the
+//!   newest session's, or the one named. Holding it is no use of the machine either.
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
 //!   `{ports: [{port, program, since}]}`, `since` when the program started.
 //! - `GET /shell?terminal=&cols=&rows=`: a WebSocket that joins one of this person's terminals
@@ -145,6 +147,22 @@ pub trait Machine: Send + Sync {
         let _ = session;
         Err("no agent runs here".into())
     }
+    /// Where the work of the agent's session is seen: `session` as githost names it, or the newest. Err says why
+    /// there's none to follow just now.
+    fn following(&self, session: Option<&str>) -> Result<Following, String> {
+        let _ = session;
+        Err("no agent runs here".into())
+    }
+}
+
+/// An agent's session at work here, as a page follows it (follow.rs).
+pub struct Following {
+    /// The agent's folder.
+    pub folder: PathBuf,
+    /// Claude Code's file of the conversation, once there's one.
+    pub record: Option<PathBuf>,
+    /// What's going on now, as the session's plugin says (`follow::NOW`).
+    pub now: PathBuf,
 }
 
 /// An agent's session at work here, as a terminal shows it.
@@ -441,7 +459,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     // A read says it's the page's own with `auto=1`: a file it has open changed, and it looks again.
     if !matches!(
         h.path.as_str(),
-        "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/watch"
+        "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/watch" | "/follow"
     ) && !(h.method == "GET" && h.param("auto") == Some("1"))
     {
         door.touch();
@@ -539,6 +557,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             w.write_all(&json_answer(&lately(&folder, within)))
         }
         ("GET", "/watch") => watch(door, &h, r, w),
+        ("GET", "/follow") => follow(door, &h, r, w),
         ("GET", "/changes") => w.write_all(&json_answer(&crate::changes::changes(&folder))),
         ("GET", "/diff") => {
             let file = h.param("file").unwrap_or("");
@@ -1213,18 +1232,16 @@ fn write_file(folder: &Path, rel: &str, h: &Head, body: &mut impl Read) -> Resul
     Ok(Saved::Kept(ours))
 }
 
-/// Tell a page of what it has open, for as long as it stays (watch.rs).
-fn watch(
-    door: &Arc<Door>,
-    h: &Head,
-    mut r: BufReader<TcpStream>,
-    mut w: TcpStream,
-) -> std::io::Result<()> {
+/// A page's WebSocket for news, opened: what's read from it, and what's sent. None when it wasn't one, and has
+/// been told so.
+type News = (BufReader<TcpStream>, Arc<Mutex<TcpStream>>);
+fn news(h: &Head, r: BufReader<TcpStream>, mut w: TcpStream) -> std::io::Result<Option<News>> {
     let upgrade = h
         .header("upgrade")
         .is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
     let Some(key) = h.header("sec-websocket-key").filter(|_| upgrade) else {
-        return w.write_all(&plain(426, "news of what's open comes on a WebSocket"));
+        w.write_all(&plain(426, "this news comes on a WebSocket"))?;
+        return Ok(None);
     };
     w.write_all(
         format!(
@@ -1235,9 +1252,48 @@ fn watch(
     )?;
     r.get_ref().set_read_timeout(None)?;
     w.set_write_timeout(Some(Duration::from_secs(60)))?;
-    let out = Arc::new(Mutex::new(w));
-    let say = |out: &Mutex<TcpStream>, f: &[u8]| {
-        out.lock().unwrap_or_else(|e| e.into_inner()).write_all(f)
+    Ok(Some((r, Arc::new(Mutex::new(w)))))
+}
+
+/// Send a frame to a page. False once it's gone, and then the connection is closed for good.
+fn tell(out: &Mutex<TcpStream>, f: &[u8]) -> bool {
+    let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
+    let sent = o.write_all(f).is_ok();
+    if !sent {
+        let _ = o.shutdown(std::net::Shutdown::Both);
+    }
+    sent
+}
+
+/// Read what a page sends until it leaves. `text` takes its text frames, and answers false to leave it.
+fn heard(
+    r: &mut BufReader<TcpStream>,
+    out: &Mutex<TcpStream>,
+    mut text: impl FnMut(Vec<u8>) -> bool,
+) {
+    while let Ok(f) = read_frame(r) {
+        match f.opcode {
+            1 => {
+                if !text(f.payload) {
+                    break;
+                }
+            }
+            8 => {
+                tell(out, &frame(8, &f.payload[..f.payload.len().min(2)]));
+                break;
+            }
+            9 => {
+                tell(out, &frame(10, &f.payload));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Tell a page of what it has open, for as long as it stays (watch.rs).
+fn watch(door: &Arc<Door>, h: &Head, r: BufReader<TcpStream>, w: TcpStream) -> std::io::Result<()> {
+    let Some((mut r, out)) = news(h, r, w)? else {
+        return Ok(());
     };
     // What the page names goes to the thread that looks, which ends when this one stops sending.
     let (named, lists) = std::sync::mpsc::channel::<Vec<u8>>();
@@ -1259,34 +1315,44 @@ fn watch(
                     continue;
                 };
                 for news in open.look(&folder) {
-                    if say(&out, &frame(1, news.to_string().as_bytes())).is_err() {
-                        let o = out.lock().unwrap_or_else(|e| e.into_inner());
-                        let _ = o.shutdown(std::net::Shutdown::Both);
+                    if !tell(&out, &frame(1, news.to_string().as_bytes())) {
                         return;
                     }
                 }
             }
         })
     };
-    while let Ok(f) = read_frame(&mut r) {
-        match f.opcode {
-            1 => {
-                if named.send(f.payload).is_err() {
-                    break;
-                }
-            }
-            8 => {
-                let _ = say(&out, &frame(8, &f.payload[..f.payload.len().min(2)]));
-                break;
-            }
-            9 => {
-                let _ = say(&out, &frame(10, &f.payload));
-            }
-            _ => {}
-        }
-    }
+    heard(&mut r, &out, |list| named.send(list).is_ok());
     drop(named);
     let _ = looking.join();
+    Ok(())
+}
+
+/// Tell a page what the agent does, for as long as it stays (follow.rs).
+fn follow(
+    door: &Arc<Door>,
+    h: &Head,
+    r: BufReader<TcpStream>,
+    w: TcpStream,
+) -> std::io::Result<()> {
+    let Some((mut r, out)) = news(h, r, w)? else {
+        return Ok(());
+    };
+    let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let telling = {
+        let (door, out, gone) = (door.clone(), out.clone(), gone.clone());
+        let session = h.param("session").map(str::to_string);
+        std::thread::spawn(move || {
+            crate::follow::run(
+                &gone,
+                || door.machine.following(session.as_deref()),
+                |news| tell(&out, &frame(1, news.to_string().as_bytes())),
+            );
+        })
+    };
+    heard(&mut r, &out, |_| true);
+    gone.store(true, Ordering::SeqCst);
+    let _ = telling.join();
     Ok(())
 }
 
