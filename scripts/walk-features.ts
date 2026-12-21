@@ -63,9 +63,9 @@ export default async function walk(w: Walk): Promise<void> {
       },
       await as("suite-fresh", { issues: "write" }),
     );
-    // To the end of what lead says, before mara's messages with it: talking is the next area's.
+    // What stopped, and the newest agent's words.
     await cut("features-team", "/agents", {
-      el: ".ags-stops, .ags section:first-of-type .said-row:first-child, .ags section:first-of-type .said-row:nth-child(2) .sr-words",
+      el: ".ags-stops, .ags section:first-of-type .said-row:first-child",
     });
   });
 

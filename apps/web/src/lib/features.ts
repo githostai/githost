@@ -52,7 +52,7 @@ export const FEATURES: readonly Section[] = [
     "cpu",
     {
       name: "features-team",
-      alt: "The Agents page. At the top, four agents that stopped, and why: two because their machine isn't signed in to Claude, two because they ran out of budget. Under Today, suite-fresh says it's checking that the agents page doesn't get slower as the team grows, and lead says what it's putting first, and why. Each names its issue.",
+      alt: "The Agents page. At the top, four agents that stopped, and why: two because their machine isn't signed in to Claude, two because they ran out of budget. Under Today, the newest, suite-fresh, says it's checking that the agents page doesn't get slower as the team grows, and so far 300 agents load as fast as 30. It names the issue it's on.",
     },
     [
       [
