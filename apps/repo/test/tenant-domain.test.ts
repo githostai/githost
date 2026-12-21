@@ -16236,7 +16236,29 @@ describe("the feed and reviews, as a reader sees them", () => {
     );
     expect(asked.status).toBe(200);
     expect(await asked.json()).toEqual({
-      agents: [{ agentId: A.orgAgent, now: null }],
+      agents: [{ agentId: A.orgAgent, now: null, waitsForPlace: false }],
+      refused: [],
+    });
+    // Starting with its machine Queued, it waits for a place among its owner's agents at once (#452).
+    await runInDurableObject(
+      env.TenantDomain.getByName(org),
+      (_d: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "UPDATE agent_listing SET run_state = 'starting', run_since = 1, run_session = 's1', " +
+            "machine_size = 'standard-1', machine_state = 'Queued', machine_since = 1 WHERE account_id = ?",
+          A.orgAgent,
+        );
+      },
+    );
+    expect(
+      await ok(
+        org,
+        "GET",
+        "/feed/agents/now?ids=" + String(A.orgAgent),
+        narrowed,
+      ),
+    ).toEqual({
+      agents: [{ agentId: A.orgAgent, now: null, waitsForPlace: true }],
       refused: [],
     });
     // A member who isn't in its chain reads its statuses no more than this: refused, by name.

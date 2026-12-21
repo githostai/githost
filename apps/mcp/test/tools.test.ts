@@ -1519,7 +1519,13 @@ function tenantAnswer(s: Sent): Answer {
     return {
       status: 200,
       body: {
-        agents: [{ agentId: SCOUT_FAILED.agentId, now: SCOUT_FAILED.now }],
+        agents: [
+          {
+            agentId: SCOUT_FAILED.agentId,
+            now: SCOUT_FAILED.now,
+            waitsForPlace: false,
+          },
+        ],
         refused: [],
       } satisfies Tenant.Feed.AgentsNowAnswer,
     };
@@ -4769,6 +4775,47 @@ describe("the supervisor tools", () => {
     expect(at(r.body, "result", "structuredContent", "now_unread")).toBe(
       undefined,
     );
+    expect(
+      at(
+        r.body,
+        "result",
+        "structuredContent",
+        "agents",
+        0,
+        "waiting_for_place",
+      ),
+    ).toBeUndefined();
+    // One waiting for a place among its owner's agents at once says so (#452).
+    const q = fakeWorld({
+      account: accountAnswer,
+      reads: answerFor,
+      tenant: (s) =>
+        s.path.startsWith("/feed/agents/now?")
+          ? {
+              status: 200,
+              body: {
+                agents: [
+                  {
+                    agentId: SCOUT_FAILED.agentId,
+                    now: null,
+                    waitsForPlace: true,
+                  },
+                ],
+                refused: [],
+              } satisfies Tenant.Feed.AgentsNowAnswer,
+            }
+          : tenantAnswer(s),
+    });
+    expect(
+      at(
+        (await callTool(q, q.accounts.person.token, "agents", {})).body,
+        "result",
+        "structuredContent",
+        "agents",
+        0,
+        "waiting_for_place",
+      ),
+    ).toBe(true);
     // Where `now` couldn't be read, it's left out and said so: null would read as no session.
     for (const answer of [
       {
