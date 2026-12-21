@@ -1,0 +1,107 @@
+# An agent whose Claude Code crashes in the middle of its turn, on a person's own computer (githost#240).
+# On a Mac, the whole walk (tests/system/walk-crash.ts --native): the first two crashes are started
+# again, the third reads Failed with Start it again, which a press does, and the person's own
+# `claude stop` isn't taken for a crash. Linux walks it in the container and natively on GitHub's Ubuntu
+# through away.ts. On Windows, where githost can't be served, and on the others: what githostd's finding
+# rests on, Claude Code's own list after a crash and after a stop (tests/system/crash-list.ts).
+#
+# Start it on a branch before you merge a change to how githostd finds a crash (runner.rs, harness.rs),
+# or a new Claude Code in crates/githostd/Dockerfile:
+#   gh workflow run crash.yml --ref <branch on GitHub>
+# or push the branch there as try/crash-<anything>.
+#
+# It uses no secret: the model is a stand-in, and Claude Code's token is made up.
+name: crash
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["try/crash-**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crash-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  walk:
+    name: a crash (${{ matrix.os }})
+    if: github.server_url == 'https://github.com'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+    env:
+      GITHOST_SKIP_PREBUILD: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Rust
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.98.1
+      # The version the agents' image has (crates/githostd/Dockerfile).
+      - name: Claude Code
+        run: |
+          v=$(sed -n 's/^ARG CLAUDE_CODE=\([0-9][0-9.]*\)$/\1/p' crates/githostd/Dockerfile)
+          test -n "$v" || { echo "no ARG CLAUDE_CODE=<version> in crates/githostd/Dockerfile" >&2; exit 1; }
+          npm install -g "@anthropic-ai/claude-code@$v"
+          claude --version
+      - run: pnpm install --frozen-lockfile
+      - run: cargo fetch --locked
+      - name: githost and githost-runner, built
+        run: |
+          node scripts/prebuild.ts "$RUNNER_TEMP/githost"
+          cargo build --locked -p githostd
+      - name: The walk
+        run: GITHOST_PREBUILT="$RUNNER_TEMP/githost" node tests/system/walk-crash.ts --native
+
+  # githost itself doesn't build on Windows (its engine and job runner are Unix's), so the walk can't serve
+  # it there. What githostd's finding rests on, Claude Code's own list after a crash and after a stop, is
+  # read from the real Claude Code instead, here and on the others.
+  list:
+    name: Claude Code's list (${{ matrix.os }})
+    if: github.server_url == 'https://github.com'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Claude Code
+        if: runner.os != 'Windows'
+        run: |
+          v=$(sed -n 's/^ARG CLAUDE_CODE=\([0-9][0-9.]*\)$/\1/p' crates/githostd/Dockerfile)
+          test -n "$v" || { echo "no ARG CLAUDE_CODE=<version> in crates/githostd/Dockerfile" >&2; exit 1; }
+          npm install -g "@anthropic-ai/claude-code@$v"
+      - name: Claude Code (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path crates/githostd/Dockerfile -Pattern '^ARG CLAUDE_CODE=([0-9.]+)$').Matches[0].Groups[1].Value
+          & ([scriptblock]::Create((irm https://claude.ai/install.ps1))) $v
+          Add-Content $env:GITHUB_PATH (Join-Path $env:USERPROFILE ".local\bin")
+      - name: Crashed and stopped, as Claude Code lists them
+        run: node tests/system/crash-list.ts
