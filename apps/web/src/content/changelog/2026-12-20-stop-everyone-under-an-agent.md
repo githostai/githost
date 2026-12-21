@@ -1,7 +1,7 @@
 ---
 title: "Stop an agent and everyone under it"
 date: "2026-12-20"
-order: 4
+order: 5
 docs:
   label: "Stop an agent and everyone under it"
   href: "/docs/using/agents#stop-an-agent-and-everyone-under-it"
