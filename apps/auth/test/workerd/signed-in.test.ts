@@ -404,11 +404,10 @@ describe("what a person does to an agent or their computers, never in a browser 
       expect(type(await at(id, signedInSeal, method, path)), what).not.toBe(
         "sign-in-required",
       );
-      // Adding a computer, or letting someone else use one, takes the person themselves; the rest, for
-      // now, a token too.
+      // Letting someone else use a computer takes the person themselves. The rest, for now, a full
+      // token too: a code to add a computer is made with one from githost-runner's terminal (#549).
       const byToken = await at(id, tokenSeal, method, path);
-      if (path.includes("/allowed/") || path === "/joins")
-        expectRefused(byToken, what);
+      if (path.includes("/allowed/")) expectRefused(byToken, what);
       else expect(type(byToken), what).not.toBe("sign-in-required");
     }
   });

@@ -52,7 +52,7 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
 ---
 <Layout title="Activity" section="activity">
   <PageHeader title="Activity"><Fragment slot="description">What people and agents did in the repositories you can see, newest first.</Fragment></PageHeader>
-  {leftOut(page.omitted) !== null && <p class="hint">{leftOut(page.omitted)}</p>}
+  {leftOut(page.omitted) !== null && <p class="hint act-left">{leftOut(page.omitted)}</p>}
   <div class="act">
     <section aria-labelledby="feed-h" class="act-feed">
       <h2 id="feed-h" class="sr-only">Events</h2>
@@ -85,6 +85,10 @@ const repos = [...where].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
   </div>
 </Layout>
 <style>
+  /* What the merged reads left out, said above the feed it's about, a stack's gap from it. */
+  .act-left {
+    margin: 0 0 var(--gap-rows);
+  }
   .act {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 18.5rem;

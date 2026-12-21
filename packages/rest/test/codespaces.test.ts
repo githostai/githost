@@ -72,7 +72,7 @@ void describe("listOwnCodespaces", () => {
     assert.equal(c.idle_timeout_minutes, 10);
     assert.equal(c.url, ORIGIN + "/api/v3/user/codespaces/" + NAME);
     assert.equal(c.start_url, c.url + "/start");
-    assert.equal(c.web_url, ORIGIN + "/agents/mona/helper/machine");
+    assert.equal(c.web_url, ORIGIN + "/agents/mona/helper/codespace");
     assert.ok(total(counts) <= BOUNDS.listOwnCodespaces);
   });
 

@@ -80,6 +80,7 @@ void test("its box says when it reads what's written: working, done for now, and
     });
   assert.equal(at("running"), "scout reads this after the step it's on.");
   assert.equal(at("done"), "scout is done for now. This brings it back.");
+  assert.equal(at("starting"), "scout is waking. It reads this as it starts.");
   // Nothing taking its messages, though it runs.
   assert.equal(
     at("running", { unheard: 5 }),
