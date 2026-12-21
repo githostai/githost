@@ -8752,7 +8752,7 @@ describe("an agent's machine (program#394)", () => {
     ): Promise<{ status: number; body: unknown }> => {
       const { token } = await mintTunnelToken(
         env.SERVICE_KEYS,
-        { purpose: "ports", agentId: AGENT, by },
+        { purpose: "ports", accountId: AGENT, codespace: undefined, by },
         Date.now(),
       );
       const res = await stubOf("agent").fetch("https://auth/codespace/tunnel", {
@@ -8843,7 +8843,7 @@ describe("an agent's machine (program#394)", () => {
       (
         await mintTunnelToken(
           env.SERVICE_KEYS,
-          { purpose, agentId, by },
+          { purpose, accountId: agentId, codespace: undefined, by },
           Date.now(),
         )
       ).token;
