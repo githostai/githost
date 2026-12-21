@@ -580,13 +580,13 @@ function requireOpen(
       status: 403,
       type: "not-approved",
       message:
-        "This app was connected before it could do this, or without it. The person can end its connection in Settings > Connections and connect it again to allow it, or do this signed in to githost",
+        "This app was connected before it could do this, or without it. The person can end its connection in Settings → Connections and connect it again to allow it, or do this signed in to githost.",
     });
   throw new HttpError({
     status: 403,
     type: "sign-in-required",
     message:
-      "This isn't open to a connected app yet: do it signed in to githost",
+      "This isn't open to a connected app yet: do it signed in to githost.",
   });
 }
 

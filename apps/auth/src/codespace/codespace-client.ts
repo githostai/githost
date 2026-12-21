@@ -1,5 +1,6 @@
 // Typed calls to the codespace aspect, at a person's object as that person.
 import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
+import type { OrgCodespaces } from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import { objectName as accountObjectName } from "../account/account.ts";
 import * as Client from "../client.ts";
@@ -25,6 +26,22 @@ async function listCodespaces(
     null,
   );
   return response.json<Codespace.Page>();
+}
+
+/** `GET /codespaces/use`: whether the person may make one on a repository now, and who decided if not. */
+async function mayUseCodespaces(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  repoId: number,
+): Promise<OrgCodespaces.Use> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "GET",
+    "/codespaces/use?repo=" + String(repoId),
+    null,
+  );
+  return response.json<OrgCodespaces.Use>();
 }
 
 /**
@@ -170,6 +187,21 @@ async function toldOfCodespace(
   });
 }
 
+/** `POST /codespaces/credential`, on its runner's seal: what its terminal uses, or why there's none. */
+async function codespaceCredential(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+): Promise<Codespace.Credential> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/credential",
+    null,
+  );
+  return response.json<Codespace.Credential>();
+}
+
 /** `POST /codespaces/machine`: the engine's claim (`access.token`) for the person's codespace to runner claims. */
 async function verifyMachine(
   access: Client.AccountAccess,
@@ -253,12 +285,14 @@ async function heldIn(
 export {
   actOnCodespaces as act,
   changeCodespace as change,
+  codespaceCredential as credential,
   getCodespace as get,
   heldIn,
   listCodespaces as list,
   machine,
   lookAgain as look,
   makeCodespaces as make,
+  mayUseCodespaces as mayUse,
   ownerStop,
   openedOn as opened,
   standCodespaces as stand,
