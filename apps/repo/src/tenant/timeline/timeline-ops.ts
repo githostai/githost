@@ -1,7 +1,7 @@
 // The timeline aspect's ops: one list of what an agent said (its statuses), was told and told others
 // (messages, whole) and pushed, what was done to it (acts: made, its grant, goals set, stops,
-// funds, from auth's audit log copied here), and its sessions' moments (started, waiting, failed,
-// ended, from its Account's stream), newest first, at its home. A lead's agents read
+// funds, from auth's audit log copied here), and its sessions' runs (began, asleep for a cause,
+// ended, kept from its Account's stream in timeline_run), newest first, at its home. A lead's agents read
 // together are the agents it made here (at most MAX_AGENTS), merged into one list.
 //
 // Who reads: whoever reads the agent's statuses (status-ops.ts: itself, its chain, the Tenant's
@@ -28,6 +28,7 @@ import * as ChainSince from "@githost/lib/chain-since";
 import { HttpError } from "@githost/lib/http-error";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
+import * as Status from "../status/status.ts";
 import * as StatusOps from "../status/status-ops.ts";
 import * as StatusSql from "../status/status-sql.ts";
 import * as TenantAuth from "../tenant-auth.ts";
@@ -493,7 +494,8 @@ function list(
   }
   if (wanted("session")) {
     const [at, a] = boundFor(place, RANK.session);
-    for (const r of TimelineSql.selectSessions(sql, readers.ids, [at, a], take))
+    for (const r of TimelineSql.selectRuns(sql, readers.ids, [at, a], take)) {
+      const now = Status.nowOf(r);
       keyed.push({
         key: [r.at, RANK.session, r.seq, 0],
         event: {
@@ -502,13 +504,12 @@ function list(
           agentId: r.accountId,
           kind: "session",
           session: r.session,
-          moment: r.moment,
-          why: r.why,
-          until: r.until,
-          detail: r.detail,
-          by: r.byId,
+          state: now.state,
+          cause: now.cause,
+          first: r.first === 1,
         },
       });
+    }
   }
   keyed.sort(newerFirst);
   const page = keyed.slice(0, q.limit);

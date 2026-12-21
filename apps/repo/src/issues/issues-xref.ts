@@ -130,7 +130,9 @@ function outgoing(
   DefaultChecksOps.written(
     context,
     source.number,
-    source.title + "\n" + text,
+    source.title,
+    text,
+    source.commentId !== undefined,
     now,
   );
   const by = { actor: acting.actor, act: ActsSql.put(context.sql, acting.act) };
