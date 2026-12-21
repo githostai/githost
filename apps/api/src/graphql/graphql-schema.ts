@@ -61,7 +61,6 @@ type Mutation {
   updateIssueIssueType(input: UpdateIssueIssueTypeInput!): UpdateIssueIssueTypePayload
   updateIssueComment(input: UpdateIssueCommentInput!): UpdateIssueCommentPayload
   deleteIssueComment(input: DeleteIssueCommentInput!): DeleteIssueCommentPayload
-  deleteIssue(input: DeleteIssueInput!): DeleteIssuePayload
   addLabelsToLabelable(input: AddLabelsToLabelableInput!): AddLabelsToLabelablePayload
   lockLockable(input: LockLockableInput!): LockLockablePayload
   unlockLockable(input: UnlockLockableInput!): UnlockLockablePayload
@@ -758,6 +757,8 @@ type Issue implements Node & UniformResourceLocatable & Lockable {
   parent: Issue
   subIssues(first: Int, after: String, last: Int, before: String): IssueConnection!
   subIssuesSummary: SubIssuesSummary!
+  "The pull requests here whose description closes it when merged into the default branch (Fixes #n): those closed unmerged only with includeClosedPrs."
+  closedByPullRequestsReferences(first: Int, after: String, last: Int, before: String, includeClosedPrs: Boolean = false): PullRequestConnection
   blockedBy(first: Int, after: String, last: Int, before: String, orderBy: IssueDependencyOrder = {field: DEPENDENCY_ADDED_AT, direction: DESC}): IssueConnection!
   blocking(first: Int, after: String, last: Int, before: String, orderBy: IssueDependencyOrder = {field: DEPENDENCY_ADDED_AT, direction: DESC}): IssueConnection!
   issueDependenciesSummary: IssueDependenciesSummary!
@@ -899,6 +900,8 @@ type PullRequest implements Node & UniformResourceLocatable & Lockable {
   number: Int!
   title: String!
   body: String!
+  "The issues here its description closes when it merges into the default branch (Fixes #n)."
+  closingIssuesReferences(first: Int, after: String, last: Int, before: String): IssueConnection
   userContentEdits(first: Int, after: String, last: Int, before: String): UserContentEditConnection
   url: URI!
   state: PullRequestState!
@@ -1022,8 +1025,6 @@ input UpdateIssueCommentInput { id: ID!, body: String!, clientMutationId: String
 type UpdateIssueCommentPayload { clientMutationId: String, issueComment: IssueComment }
 input DeleteIssueCommentInput { id: ID!, clientMutationId: String }
 type DeleteIssueCommentPayload { clientMutationId: String }
-input DeleteIssueInput { issueId: ID!, clientMutationId: String }
-type DeleteIssuePayload { clientMutationId: String, repository: Repository }
 enum LockReason { OFF_TOPIC TOO_HEATED RESOLVED SPAM }
 interface Lockable { activeLockReason: LockReason, locked: Boolean! }
 input LockLockableInput { lockableId: ID!, lockReason: LockReason, clientMutationId: String }

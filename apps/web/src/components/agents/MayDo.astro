@@ -69,7 +69,7 @@ const shown = (xs: readonly MaySentence[]) => xs.filter((m) => !m.roles || repos
         <p class="may-says"><Sentence of={may.works.says} {repositories} /></p>
         {shown(may.works.limits).map((m) => <p class="set-row-d"><Sentence of={m} {repositories} />.</p>)}
       </div>
-      {adds && !addForm && <div class="set-row-side"><Button size="sm" href={`${change.page}?add=1`} aria-label={`Add a repository to where ${short} works`}>Add a repository…</Button></div>}
+      {adds && !addForm && <div class="set-row-side"><Button size="sm" href={`${change.page}?add=1`} aria-label={`Add a repository… to where ${short} works`}>Add a repository…</Button></div>}
     </li>
   )}
   {change !== null && took !== null && (
@@ -87,7 +87,7 @@ const shown = (xs: readonly MaySentence[]) => xs.filter((m) => !m.roles || repos
   ) : (
     <li class="set-row may-row">
       <div class="set-row-main"><a class="mono may-repo" href={repoPath(r)}>{r}</a></div>
-      <div class="set-row-side"><Button size="sm" href={`${change.page}?${new URLSearchParams({ confirm: "take-away", repo: r })}#take-away`} aria-label={`Take ${r} away from ${short}`}>Take away…</Button></div>
+      <div class="set-row-side"><Button size="sm" href={`${change.page}?${new URLSearchParams({ confirm: "take-away", repo: r })}#take-away`} aria-label={`Take away… ${r} from ${short}`}>Take away…</Button></div>
     </li>
   ))}
   {change !== null && kept.length > rows.length && repositories !== null && (
@@ -123,7 +123,7 @@ const shown = (xs: readonly MaySentence[]) => xs.filter((m) => !m.roles || repos
         <p class="may-says"><Sentence of={starts.says} {repositories} /></p>
         {starts.limits.map((m) => <p class="set-row-d"><Sentence of={m} {repositories} />.</p>)}
       </div>
-      {change !== null && <div class="set-row-side"><Button size="sm" href={`${change.page}?starts=1#starts`} aria-label={`Change whether ${short} starts agents`}>Change…</Button></div>}
+      {change !== null && <div class="set-row-side"><Button size="sm" href={`${change.page}?starts=1#starts`} aria-label={`Change… whether ${short} starts agents`}>Change…</Button></div>}
     </li>
   )}
   {starts !== null && form && (

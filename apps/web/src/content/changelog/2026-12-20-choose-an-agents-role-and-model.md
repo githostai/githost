@@ -2,6 +2,7 @@
 title: "Choose an agent's role and model as you start it"
 date: "2026-12-20"
 order: 13
+added: "2026-12-21T17:28:15Z"
 docs:
   label: "Give it work"
   href: "/docs/using/agents#give-it-work"

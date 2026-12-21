@@ -2780,6 +2780,16 @@ impl Runner {
         Ok(json!({ "ok": true }))
     }
 
+    /// Whether Claude Code brought an asleep session's process back by itself, with no turn under way
+    /// (githost#470). Its supervisor does that for one that ended without githostd stopping it, as when
+    /// its machine stops under it, once a machine started for a visit lists its sessions. Nobody resumed
+    /// it, so it's still asleep. In a turn, or with a person typing in it, it was resumed for real.
+    fn brought_back(&self, s: &Session, row: Option<&crate::harness::Row>) -> bool {
+        s.state == "asleep"
+            && row.is_some_and(|r| r.alive() && r.status.as_deref() == Some("idle"))
+            && !self.has_company(s)
+    }
+
     /// Whether a person has this session open in a terminal and typed in it lately.
     fn has_company(&self, s: &Session) -> bool {
         let door = self.machine_door.lock().unwrap().clone();
@@ -6205,21 +6215,22 @@ impl Runner {
                 format!("session {session} isn't on this runner; reported ended"),
             ));
         };
-        let alive = self
-            .claude
-            .list(&self.base_env())
-            .ok()
-            .and_then(|rows| {
-                rows.into_iter()
-                    .find(|r| r.session_id.as_deref() == Some(&s.native.session_id))
-            })
-            .map(|r| r.alive())
-            .unwrap_or(false);
-        // Claude Code restarted it after a crash before this wake came: stopped, so the wake starts it
-        // with what happened, as for one that stayed gone (githost#240).
-        if alive && s.crashed {
+        let row = self.claude.list(&self.base_env()).ok().and_then(|rows| {
+            rows.into_iter()
+                .find(|r| r.session_id.as_deref() == Some(&s.native.session_id))
+        });
+        let alive = row.as_ref().is_some_and(|r| r.alive());
+        // Claude Code restarted it before this wake came, after a crash (githost#240) or with no turn
+        // (githost#470): stopped, so the wake starts it with what it's told, as for one that stayed gone.
+        if alive && (s.crashed || self.brought_back(&s, row.as_ref())) {
             self.stop_and_wait(&s, &self.base_env())?;
         } else if alive {
+            // Resumed for real before the watch saw it: githost takes this answer as running.
+            self.with_state(|st| {
+                if let Some(x) = st.sessions.get_mut(&session) {
+                    x.state = "running".into();
+                }
+            });
             return Ok(
                 json!({ "ok": true, "native_id": s.native.session_id, "already": "running" }),
             );
@@ -7162,6 +7173,20 @@ impl Runner {
                         record(
                             &self.home,
                             json!({ "warning": format!("stopping {} after a crash: {e}", s.session) }),
+                        );
+                    }
+                    continue;
+                }
+                // Stopped again, keeping its conversation for the next wake, and githost hears nothing.
+                if self.brought_back(&s, row) {
+                    record(
+                        &self.home,
+                        json!({ "session": s.session, "agent": s.agent.login, "stopped": "brought back by Claude Code with no turn" }),
+                    );
+                    if let Err(e) = self.stop_here(&s, &env) {
+                        record(
+                            &self.home,
+                            json!({ "warning": format!("stopping {} brought back with no turn: {e}", s.session) }),
                         );
                     }
                     continue;
