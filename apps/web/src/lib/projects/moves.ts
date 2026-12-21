@@ -374,13 +374,16 @@ export interface PasteSet {
   readonly was: string | null;
   /** Undo's, for an issue the paste closed: when it did, to reopen it. */
   readonly reopen: number | null;
+  /** Several cards dragged together: the item this one goes just after, null for the top; undefined leaves its place. */
+  readonly after: number | null | undefined;
 }
 
 /**
  * `op=paste`: one field's value on many items in one write, a table's paste or clear (and its Undo,
  * `undo=1`). `field`, then for each cell in order: `cell` its item, `raw` what it takes as `op=set`
  * posts it (empty clears it; one `raw` alone is every cell's), `was` what it held as drawn, and for Undo `reopen`. A cell that holds
- * something else by now is left alone. Each item at most once, at most MAX_PASTE.
+ * something else by now is left alone. Each item at most once, at most MAX_PASTE. Several cards dragged
+ * together are the same write, with `after` for each: the item it goes just after, empty for the top.
  */
 export interface PasteForm {
   readonly op: "paste";
@@ -616,6 +619,10 @@ export function archiveFormOf(
   return { op, items };
 }
 
+/** A PasteSet's place as a form carries it: "-" leaves it, empty is the top. */
+export const placeText = (after: number | null | undefined): string =>
+  after === undefined ? "-" : String(after ?? "");
+
 /** A paste's cells, each with what it takes and held; a reason when they don't pair, or there are too many. */
 export function pasteFormOf(
   fieldId: number | undefined,
@@ -625,10 +632,12 @@ export function pasteFormOf(
     readonly was: readonly string[];
     /** None, or one a cell. */
     readonly reopens: readonly string[];
+    /** None, or one a cell: "-" leaves that one's place. */
+    readonly afters: readonly string[];
   },
   undo: boolean,
 ): PasteForm | { readonly bad: string } {
-  const { cells, raws, was, reopens } = named;
+  const { cells, raws, was, reopens, afters } = named;
   if (fieldId === undefined) return { bad: "the form names no field" };
   if (cells.length === 0) return { bad: "choose a cell first" };
   // One value for every cell (a group's "Move items to…"); otherwise one each.
@@ -636,7 +645,8 @@ export function pasteFormOf(
   if (
     (cells.length !== raws.length && !one) ||
     cells.length !== was.length ||
-    (reopens.length !== 0 && cells.length !== reopens.length)
+    (reopens.length !== 0 && cells.length !== reopens.length) ||
+    (afters.length !== 0 && cells.length !== afters.length)
   )
     return { bad: "the form's cells and values don't pair" };
   if (cells.length > MAX_PASTE)
@@ -647,11 +657,16 @@ export function pasteFormOf(
     if (item === undefined) return { bad: "the form's cells aren't items" };
     const raw = ((one ? raws[0] : raws[i]) ?? "").trim();
     const held = was[i] ?? "";
+    const place = afters[i] ?? "-";
+    const after = place === "-" ? undefined : place === "" ? null : id(place);
+    if (after === undefined && place !== "-")
+      return { bad: "the form's places aren't items" };
     sets.push({
       item,
       raw: raw === "" ? null : raw,
       was: held === "" ? null : held,
       reopen: id(reopens[i] ?? "") ?? null,
+      after,
     });
   }
   if (new Set(sets.map((x) => x.item)).size !== sets.length)
@@ -731,6 +746,7 @@ export function writeFormOf(
         raws: all("raw"),
         was: all("was"),
         reopens: all("reopen"),
+        afters: all("after"),
       },
       get("undo") === "1",
     );
@@ -901,6 +917,8 @@ export function outcomeParam(o: Outcome): string {
     }
     if (o.pasted.sets.some((x) => x.reopen !== null))
       for (const x of o.pasted.sets) p.append("px", String(x.reopen ?? ""));
+    if (o.pasted.sets.some((x) => x.after !== undefined))
+      for (const x of o.pasted.sets) p.append("pa", placeText(x.after));
   }
   if (o.undo !== undefined) {
     p.set("ua", o.undo.after === null ? "" : String(o.undo.after));
@@ -958,6 +976,7 @@ export function outcomeOf(url: URLSearchParams): Outcome | undefined {
       raws: q.getAll("pr"),
       was: q.getAll("pw"),
       reopens: q.getAll("px"),
+      afters: q.getAll("pa"),
     },
     true,
   );

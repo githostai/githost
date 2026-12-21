@@ -19,7 +19,7 @@
  * @example <ProjectFlash outcome={page.outcome} action={href.with({})} field={statusId} />
  */
 import type { Outcome } from "../../lib/projects/moves";
-import { keySetText } from "../../lib/projects/moves";
+import { keySetText, placeText } from "../../lib/projects/moves";
 import Flash from "../Flash.astro";
 import Icon from "../Icon.astro";
 
@@ -67,6 +67,7 @@ const title = o?.kind === "conflict" ? (o.item === undefined ? undefined : "Some
               <input type="hidden" name="raw" value={x.raw ?? ""} />
               <input type="hidden" name="was" value={x.was ?? ""} />
               <input type="hidden" name="reopen" value={x.reopen ?? ""} />
+              <input type="hidden" name="after" value={placeText(x.after)} />
             </>
           ))}
           <button type="submit" class="btn btn-sm"><Icon name="undo" />Undo</button>

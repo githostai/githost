@@ -9,12 +9,19 @@
  *   ↓ move it within its list (and past its end into the same column of the lane beside, where
  *   lanes take drops), ← and → to the column beside; Space or Enter drops it; Escape puts it back.
  *
+ * Several cards of a board move together. Ctrl or Command and a click chooses a card, Shift and a click
+ * all those to it from the last one, X on its title the same from the keyboard, and Select in its Move
+ * menu on a touch screen, where a tap then chooses more. Lifting a chosen card, any way above, carries
+ * them all: the others close up, the copy says how many, and they land in their order on the page. They
+ * stay in their lane, since one write sets one field; choosing in another lane starts again there.
+ *
  * While a sort applies (`data-manual="0"`) a card can't be reordered: within its own list it stays
  * put, and into another it goes to the top, where the sort will place it once drawn.
  *
  * A drop posts one `op=move` form to the view (`data-action`): the item, its `expect`, the item now
  * before it (`after`, empty for the top) when no sort applies, and the column's and lane's values
- * when they changed. The card stays where it was dropped, saying "Saving…", and the drops go one at
+ * when they changed; several cards post one `op=paste` (lib/projects/moves.ts PasteForm), each with the
+ * column's value, the one it had and, when no sort applies, the card it goes after. The card stays where it was dropped, saying "Saving…", and the drops go one at
  * a time. The answer is the redirect's page: the board and the outcome above it are swapped for its
  * once nothing is in flight and nothing is being dragged. A 409 or refusal swaps at once, so the
  * card visibly goes back to where it is now. The Move menu's, Undo's, Add item's and a cell's
@@ -33,9 +40,11 @@ import Icon from "../Icon.astro";
 {/* A write whose answer wasn't the view, where ProjectFlash says what one did: why, and the step that
      helps (lib/lost-save.ts). pj-live says it aloud. */}
 <template id="pj-unsaved"><Flash variant="danger"><span data-why></span><button slot="actions" type="button" class="btn btn-sm" data-again>Try again</button><a slot="actions" class="btn btn-sm" data-step></a><button slot="actions" type="button" class="btn btn-sm btn-invisible pj-dismiss" data-pj-dismiss aria-label="Dismiss"><Icon name="x" /></button></Flash></template>
+{/* How many cards are chosen, at the foot of the window as PickBar's is, so nothing under the pointer moves. */}
+<div id="pj-picked" class="pj-picked" hidden><strong data-n></strong><span class="muted">Drag one to move them all</span><button type="button" class="btn btn-sm">Clear<span class="sr-only"> the selection</span></button></div>
 <script>
   import { lostSave } from "../../lib/lost-save";
-  import { OUTCOME_KEY } from "../../lib/projects/moves";
+  import { MAX_PASTE, OUTCOME_KEY } from "../../lib/projects/moves";
 
   document.documentElement.classList.add("pj-js");
   // The outcome rides the address only to be drawn once: a reload shows no old flash.
@@ -69,7 +78,8 @@ import Icon from "../Icon.astro";
   const titleOf = (item: Element) => item.querySelector<HTMLElement>(".pj-card-t, .pj-t-title a");
 
   type Spot = { list: HTMLElement; next: Element | null };
-  type Drag = { item: HTMLElement; board: HTMLElement; from: Spot; ghost: HTMLElement | null; dx: number; dy: number; keyboard: boolean };
+  /** `withs`: the other chosen cards, in the page's order; `order`: all of them, the lifted one included. */
+  type Drag = { withs: HTMLElement[]; order: HTMLElement[]; item: HTMLElement; board: HTMLElement; from: Spot; ghost: HTMLElement | null; dx: number; dy: number; keyboard: boolean };
   let drag: Drag | null = null;
   let pending = 0;
   let deferred: { doc: Document; url: string } | null = null;
@@ -77,7 +87,81 @@ import Icon from "../Icon.astro";
 
   /** Whether a lifted card may go into `list`: the same board, and its own lane unless lanes take drops. */
   const allowed = (d: Drag, list: HTMLElement) =>
-    boardOf(list) === d.board && (list.dataset.lane === d.from.list.dataset.lane || lanesMove(d.board));
+    boardOf(list) === d.board && (list.dataset.lane === d.from.list.dataset.lane || (lanesMove(d.board) && d.withs.length === 0));
+
+  // ---- Choosing several cards of a board.
+
+  /** The most one write moves (lib/projects/moves.ts MAX_PASTE). */
+  const MAX_PICKED = MAX_PASTE;
+  /** By item, so they stay chosen when the view is drawn again. */
+  const picked = new Set<string>();
+  let lastPicked: string | null = null;
+  const idOf = (item: HTMLElement) => item.dataset.item ?? "";
+  /** Whether its cards move together: a board whose columns a write sets. */
+  const picks = (board: HTMLElement | null): board is HTMLElement => board !== null && board.dataset.pjBoard === "board" && (board.dataset.field ?? "") !== "";
+  const pickedCards = (): HTMLElement[] => {
+    const board = document.querySelector<HTMLElement>("[data-pj-board]");
+    return picks(board) ? [...board.querySelectorAll<HTMLElement>(ITEM)].filter((i) => picked.has(idOf(i))) : [];
+  };
+  function paintPicked() {
+    const cards = pickedCards();
+    const there = new Set(cards.map(idOf));
+    for (const id of picked) if (!there.has(id)) picked.delete(id);
+    if (lastPicked !== null && !there.has(lastPicked)) lastPicked = null;
+    for (const i of document.querySelectorAll<HTMLElement>(`[data-pj-board] ${ITEM}`)) {
+      const on = picked.has(idOf(i));
+      if (on === i.classList.contains("is-picked")) continue;
+      i.classList.toggle("is-picked", on);
+      const title = titleOf(i);
+      title?.querySelector("[data-picked]")?.remove();
+      const choice = i.querySelector("[data-pj-pick] span");
+      if (choice !== null) choice.textContent = on ? "Deselect" : "Select";
+      if (on) {
+        const word = document.createElement("span");
+        word.className = "sr-only";
+        word.dataset.picked = "";
+        word.textContent = " (selected)";
+        title?.append(word);
+      }
+    }
+    const bar = document.getElementById("pj-picked");
+    if (bar === null) return;
+    bar.hidden = cards.length === 0;
+    const n = bar.querySelector("[data-n]");
+    if (n !== null) n.textContent = `${cards.length} selected`;
+  }
+  function clearPicked() {
+    picked.clear();
+    lastPicked = null;
+    paintPicked();
+  }
+  /** Chooses the card, or lets it go; `through` takes every card of its list from the last one chosen. */
+  function pick(item: HTMLElement, through: boolean) {
+    const lane = item.parentElement?.dataset.lane;
+    if (pickedCards().some((i) => i.parentElement?.dataset.lane !== lane)) picked.clear();
+    const list = item.parentElement === null ? [] : items(item.parentElement);
+    const from = list.findIndex((i) => idOf(i) === lastPicked);
+    if (through && from >= 0) {
+      const to = list.indexOf(item);
+      for (const i of list.slice(Math.min(from, to), Math.max(from, to) + 1)) if (picked.size < MAX_PICKED) picked.add(idOf(i));
+    } else if (picked.delete(idOf(item))) {
+      lastPicked = null;
+      paintPicked();
+      return say(`“${item.dataset.title}” not selected, ${picked.size} selected.`);
+    } else if (picked.size >= MAX_PICKED) {
+      return say(`At most ${MAX_PICKED} cards move together.`);
+    } else picked.add(idOf(item));
+    lastPicked = idOf(item);
+    paintPicked();
+    say(`“${item.dataset.title}” selected, ${picked.size} in all.`);
+  }
+  document.getElementById("pj-picked")?.querySelector("button")?.addEventListener("click", () => {
+    const [first] = pickedCards();
+    clearPicked();
+    if (first !== undefined) titleOf(first)?.focus({ preventScroll: true });
+    say("Selection cleared.");
+  });
+  document.addEventListener("pj:swapped", () => paintPicked());
 
   // ---- Lifting and dropping, whatever started it.
 
@@ -86,8 +170,13 @@ import Icon from "../Icon.astro";
     const board = boardOf(item);
     if (board === null) return;
     const r = item.getBoundingClientRect();
-    drag = { item, board, from: { list, next: item.nextElementSibling }, ghost: null, dx: x - r.left, dy: y - r.top, keyboard };
+    // A card that isn't among the chosen ones goes alone, and they're let go.
+    if (picked.size > 0 && !picked.has(idOf(item))) clearPicked();
+    const order = picked.size > 1 ? pickedCards() : [item];
+    const withs = order.filter((i) => i !== item);
+    drag = { withs, order, item, board, from: { list, next: item.nextElementSibling }, ghost: null, dx: x - r.left, dy: y - r.top, keyboard };
     item.classList.add("is-lifted");
+    for (const i of withs) i.classList.add("is-with");
     document.documentElement.classList.add("pj-dragging");
     {
       const ghost = item.cloneNode(true) as HTMLElement;
@@ -113,6 +202,13 @@ import Icon from "../Icon.astro";
         lifted = table;
       }
       lifted.classList.add("pj-ghost");
+      if (order.length > 1) {
+        const n = document.createElement("span");
+        n.className = "pj-ghost-n";
+        n.textContent = String(order.length);
+        lifted.append(n);
+        lifted.classList.add("pj-ghost-many");
+      }
       lifted.style.width = `${r.width}px`;
       lifted.style.height = `${r.height}px`;
       document.body.append(lifted);
@@ -120,7 +216,7 @@ import Icon from "../Icon.astro";
       if (keyboard) place();
       else follow(x, y);
     }
-    say(`Picked up “${item.dataset.title}”, ${where(item)}.${keyboard ? " Arrow keys move it, Space drops it, Escape puts it back." : ""}`);
+    say(`Picked up ${order.length > 1 ? `${order.length} cards` : `“${item.dataset.title}”`}, ${where(item)}.${keyboard ? " Arrow keys move it, Space drops it, Escape puts it back." : ""}`);
   }
 
   /** Lifted by the keyboard: the copy sits raised over its slot, wherever the slot goes. */
@@ -140,6 +236,7 @@ import Icon from "../Icon.astro";
   function end() {
     if (drag === null) return;
     drag.item.classList.remove("is-lifted");
+    for (const i of drag.withs) i.classList.remove("is-with");
     drag.ghost?.remove();
     document.documentElement.classList.remove("pj-dragging");
     document.querySelectorAll(".is-over").forEach((e) => e.classList.remove("is-over"));
@@ -162,18 +259,69 @@ import Icon from "../Icon.astro";
     putBack(d);
     end();
     if (d.keyboard) titleOf(d.item)?.focus();
-    say(`“${d.item.dataset.title}” put back, ${where(d.item)}.`);
+    say(d.withs.length > 0 ? `${d.order.length} cards put back.` : `“${d.item.dataset.title}” put back, ${where(d.item)}.`);
+  }
+
+  /** The chosen cards dropped where the lifted one is, in their order, in one write. */
+  function dropAll(d: Drag) {
+    const { item, board, order, keyboard } = d;
+    const list = item.parentElement as HTMLElement;
+    const ordered = manual(board);
+    const to = list.dataset.col ?? "";
+    const slotAt = item.nextElementSibling;
+    putBack(d);
+    const homes = order.map((i) => ({ i, list: i.parentElement as HTMLElement, next: i.nextElementSibling }));
+    // Sorted, those already in this column have nowhere to go.
+    const moving = ordered ? order : homes.filter((h) => h.list !== list).map((h) => h.i);
+    const of = (l: HTMLElement) => items(l).map(idOf).join();
+    const lay = () => {
+      const slot = document.createComment("");
+      list.insertBefore(slot, moving.includes(item) ? item : (items(list)[0] ?? tail(list)));
+      for (const i of order) if (moving.includes(i)) list.insertBefore(i, slot);
+      slot.remove();
+    };
+    /** Last first: each goes before the card it stood before, which is back by then. */
+    const putAllBack = () => {
+      for (const h of homes.toReversed()) if (h.i.isConnected && h.list.isConnected) h.list.insertBefore(h.i, h.next !== null && h.next.parentElement === h.list ? h.next : tail(h.list));
+    };
+    const was = of(list);
+    if (moving.includes(item)) list.insertBefore(item, slotAt);
+    lay();
+    const same = moving.length === 0 || (homes.every((h) => h.list === list) && of(list) === was);
+    end();
+    if (same) {
+      putAllBack();
+      if (keyboard) titleOf(item)?.focus();
+      return say(moving.length === 0 ? "Those cards stay where the sort puts them." : `${order.length} cards dropped where they were.`);
+    }
+    const raw = (l: HTMLElement) => (l.dataset.col === "none" ? "" : (l.dataset.col ?? ""));
+    const body = new URLSearchParams({ op: "paste", field: board.dataset.field ?? "", raw: to === "none" ? "" : to });
+    const first = moving[0];
+    let after = first === undefined ? "" : (prevItem(first)?.dataset.item ?? "");
+    for (const h of homes) {
+      if (!moving.includes(h.i)) continue;
+      body.append("cell", idOf(h.i));
+      body.append("was", raw(h.list));
+      if (ordered) body.append("after", after);
+      after = idOf(h.i);
+    }
+    clearPicked();
+    if (keyboard) titleOf(item)?.focus();
+    say(`${moving.length} cards moved to ${list.dataset.name ?? "this column"}. Saving…`);
+    commit(body, { item, focus: keyboard ? focusCard(idOf(item)) : null, undo: putAllBack, refill: null, again: true });
   }
 
   function drop() {
     if (drag === null) return;
     const d = drag;
+    if (d.withs.length > 0) return dropAll(d);
     const { item, from, keyboard, board } = d;
     const list = item.parentElement as HTMLElement;
     const prev = prevItem(item);
     const same = list === from.list && item.nextElementSibling === from.next;
     end();
     if (keyboard) titleOf(item)?.focus();
+    if (picked.size > 0) clearPicked();
     if (same) return say(`“${item.dataset.title}” dropped where it was.`);
     const fields: Record<string, string> = { op: "move", item: item.dataset.item ?? "", expect: item.dataset.expect ?? "", field: board.dataset.field ?? "" };
     if (manual(board)) fields.after = prev?.dataset.item ?? "";
@@ -206,7 +354,7 @@ import Icon from "../Icon.astro";
       else if (drag.item.parentElement !== list) list.insertBefore(drag.item, items(list)[0] ?? tail(list));
       return;
     }
-    const others = items(list).filter((i) => i !== drag!.item);
+    const others = items(list).filter((i) => i !== drag!.item && !drag!.withs.includes(i));
     const before = others.find((i) => { const r = i.getBoundingClientRect(); return y < r.top + r.height / 2; }) ?? null;
     if (drag.item.parentElement === list && drag.item.nextElementSibling === (before ?? tail(list))) return;
     list.insertBefore(drag.item, before ?? tail(list));
@@ -229,7 +377,8 @@ import Icon from "../Icon.astro";
     const g = grid(board);
     const lane = g.lanes.indexOf(list.dataset.lane ?? "");
     const col = g.cols.indexOf(list.dataset.col ?? "");
-    const here = items(list);
+    const { withs } = drag;
+    const here = items(list).filter((x) => !withs.includes(x));
     const i = here.indexOf(item);
     const sorted = !manual(board);
     const into = (to: HTMLElement, atTop: boolean) => to.insertBefore(item, atTop || sorted ? (items(to)[0] ?? tail(to)) : tail(to));
@@ -240,7 +389,7 @@ import Icon from "../Icon.astro";
         if (up) list.insertBefore(item, here[i - 1]!);
         else list.insertBefore(item, here[i + 1]!.nextElementSibling);
       } else {
-        const to = lanesMove(board) ? g.at(lane + (up ? -1 : 1), col) : undefined;
+        const to = lanesMove(board) && withs.length === 0 ? g.at(lane + (up ? -1 : 1), col) : undefined;
         if (to === undefined)
           return say(sorted && !edge ? "Sorted by a field, so it can't be reordered here." : up ? "At the top." : "At the end.");
         into(to, !up);
@@ -364,6 +513,32 @@ import Icon from "../Icon.astro";
     e.stopPropagation();
     swallowClick = false;
   }, true);
+  // With Ctrl, Command or Shift, or by touch once one is chosen, a click on a card chooses it.
+  const picksWith = (e: MouseEvent): HTMLElement | null => {
+    if (e.button !== 0 || e.detail === 0 || !(e.target instanceof Element)) return null;
+    const touched = e instanceof PointerEvent && e.pointerType === "touch" && picked.size > 0;
+    if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !touched) return null;
+    const item = e.target.closest<HTMLElement>(ITEM);
+    if (item === null || !picks(boardOf(item)) || e.target.closest(".pj-move, .pj-by, button, input, select, form") !== null) return null;
+    return item;
+  };
+  document.addEventListener("click", (e) => {
+    const item = picksWith(e);
+    if (item === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pick(item, e.shiftKey);
+  }, true);
+  // Shift and a click would select the page's text up to there.
+  document.addEventListener("mousedown", (e) => { if (e.shiftKey && picksWith(e) !== null) e.preventDefault(); });
+  // Select, in a card's Move menu: the way in on a touch screen.
+  document.addEventListener("click", (e) => {
+    const button = e.target instanceof Element ? e.target.closest("[data-pj-pick]") : null;
+    const item = button?.closest<HTMLElement>(ITEM) ?? null;
+    if (button === null || item === null) return;
+    button.closest<HTMLElement>("[popover]")?.hidePopover();
+    pick(item, false);
+  });
   // A card's link would start the browser's own link drag, which cancels the pointer: this drag is ours.
   document.addEventListener("dragstart", (e) => {
     if (e.target instanceof Element && e.target.closest(ITEM) !== null && boardOf(e.target) !== null) e.preventDefault();
@@ -383,6 +558,11 @@ import Icon from "../Icon.astro";
       return;
     }
     if (e.key === "Escape" && drag !== null) { e.preventDefault(); cancel(); return; }
+    const on = e.target.closest<HTMLElement>(ITEM);
+    if (on !== null && titleOf(on) === e.target && picks(boardOf(on)) && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (e.key.toLowerCase() === "x" && !e.repeat) { e.preventDefault(); return pick(on, e.shiftKey); }
+      if (e.key === "Escape" && picked.size > 0) { e.preventDefault(); clearPicked(); return say("Selection cleared."); }
+    }
     if (e.key !== " " || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
     const item = e.target.closest<HTMLElement>(ITEM);
     if (item === null || titleOf(item) !== e.target || boardOf(item) === null) return;
@@ -638,4 +818,19 @@ import Icon from "../Icon.astro";
   html body > .pj-ghost .pj-move { display: none; }
   html [data-pj-board] [data-pj-drop].is-over { outline: 2px solid color-mix(in srgb, var(--fg-accent) 50%, transparent); outline-offset: -2px; }
   [data-pj-board] .saving { opacity: 0.85; }
+  /* Chosen, to move with others: a ring all round, and a tint, so it isn't color alone against its neighbors. */
+  html [data-pj-board] [data-pj-item].is-picked { border-color: var(--fg-accent); background: var(--bg-selected); box-shadow: 0 0 0 1px var(--fg-accent); }
+  /* Carried with the lifted one: they close up until they land. */
+  html.pj-dragging body [data-pj-board] [data-pj-item][data-item].is-with { display: none; }
+  html body > .pj-ghost.pj-ghost-many { box-shadow: 5px 5px 0 -1px var(--bg-canvas), 5px 5px 0 0 var(--border-control), 0 14px 36px rgb(0 0 0 / 0.22); }
+  .pj-ghost-n { position: absolute; top: calc(-1 * var(--space-inline)); left: calc(-1 * var(--space-inline)); display: grid; place-items: center; min-width: 1.5rem; height: 1.5rem; padding-inline: var(--space-pair); border-radius: var(--radius-full); background: var(--fg-accent); color: var(--bg-canvas); font-size: var(--text-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+  .pj-picked { position: fixed; z-index: 30; inset-inline: 0; bottom: var(--space-4); width: max-content; max-width: calc(100vw - 2 * var(--space-4)); margin: 0 auto; display: flex; align-items: center; gap: var(--space-inline); padding: var(--space-inline) var(--space-parts); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-overlay); font-size: var(--text-sm); }
+  .pj-picked[hidden], html.pj-dragging .pj-picked { display: none; }
+  /* The card in focus stays clear of the bar (WCAG 2.4.11). */
+  html:has(.pj-picked:not([hidden])) { scroll-padding-bottom: 5rem; }
+  html:has(.pj-picked:not([hidden])) body { padding-bottom: 5rem; } /* spacing: room for the control set over it */
+  /* Choosing cards takes JavaScript. */
+  html:not(.pj-js) [data-pj-pick-box] { display: none; }
+  @media (pointer: coarse) { .pj-picked .btn { min-height: 44px; } }
+  @media (forced-colors: active) { html [data-pj-board] [data-pj-item].is-picked { outline: 2px solid Highlight; } }
 </style>
