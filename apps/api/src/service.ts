@@ -1213,6 +1213,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return routing.request.method === "POST"
         ? await ReposOps.postOrgRepo(call, b)
         : await get(() => RestOps.getOrgRepos(call, b));
+    if (s.length === 4 && c === "agents" && s[3] === "now")
+      return await get(() => RepoAgentsOps.getOrgAgentsNow(call, b));
     if (s.length === 3 && c === "members")
       return await get(() => RestOps.getOrgMembers(call, b));
     if (s.length === 3 && c === "public_members")
@@ -1376,6 +1378,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         : notAllowed();
     if (tail.length === 1 && tail[0] === "merge-upstream")
       return await post(() => ReposOps.postMergeUpstream(call, b, c));
+    if (tail.length === 1 && tail[0] === "restore")
+      return await post(() => DeletedRepos.postRestoreNamed(call, b, c));
     if (tail.length === 1 && tail[0] === "transfer")
       return await post(() => ReposOps.postTransfer(call, b, c));
     if (tail.length === 1 && tail[0] === "forks") {

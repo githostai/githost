@@ -6000,8 +6000,12 @@ export async function withImageFiles(
   $: { fs: Pick<Host["fs"], "read" | "stat"> },
   input: unknown,
 ): Promise<{ input: unknown } | { deny: string }> {
-  if (!isObj(input) || !Array.isArray(input.images)) return { input };
-  const images: unknown[] = input.images;
+  if (!isObj(input)) return { input };
+  // A session that began before `images` did sends the list as text.
+  const given =
+    typeof input.images === "string" ? parsedLine(input.images) : input.images;
+  if (!Array.isArray(given)) return { input };
+  const images: unknown[] = given;
   if (!images.some((i) => isObj(i) && typeof i.path === "string"))
     return { input };
   const bytesOf = (r: string | { base64: string }) =>
