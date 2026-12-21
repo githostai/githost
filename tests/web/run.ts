@@ -11736,6 +11736,96 @@ jobs:
   );
 
   await check(
+    "an agent is stopped with everyone under it, and all of a person's at once, and started again (githost#428)",
+    async () => {
+      const helper = "/agents/ada/ada-helper";
+      for (const [asks, here, stops, title] of [
+        [
+          `${helper}?confirm=stop`,
+          `${helper}/stopped`,
+          "Stop ada-helper",
+          "ada-helper and everyone under it",
+        ],
+        [
+          "/agents/stop-all",
+          "/agents/stop-all",
+          /Stop all \d+ agents?\?/,
+          "All of your agents",
+        ],
+      ] as const) {
+        const asked = await b.get(asks);
+        const askedAudit = await audit(asks, asked.html);
+        expect(
+          asked.status === 200 &&
+            askedAudit.length === 0 &&
+            (typeof stops === "string"
+              ? asked.html.includes(stops)
+              : stops.test(asked.html)),
+          `${asks}: ${String(asked.status)} ${askedAudit.join("\n    ")}`,
+        );
+        const pressed = await b.post(here, {
+          action: "stop",
+          why: "Budget review",
+        });
+        expect(
+          pressed.status === 303 &&
+            !(pressed.location ?? "").includes("failed"),
+          `stop from ${here}: ${String(pressed.status)} ${pressed.location ?? ""}`,
+        );
+        const stands = async (words: RegExp): Promise<string> => {
+          const until = Date.now() + 20_000;
+          for (;;) {
+            const r = await b.get(here);
+            expect(
+              r.status === 200 && r.html.includes(title),
+              `${here}: ${String(r.status)} ${r.location ?? ""}`,
+            );
+            if (words.test(r.html)) return r.html;
+            expect(Date.now() < until, `${here} never said ${String(words)}`);
+            await new Promise((d) => setTimeout(d, 200));
+          }
+        };
+        const stopped = await stands(/data-state="\d+ agents? stopped/);
+        const stoppedAudit = await audit(here, stopped);
+        expect(
+          stoppedAudit.length === 0 &&
+            stopped.includes("Budget review") &&
+            /Start \d+ agents? again/.test(stopped),
+          `${here}, stopped: ${stoppedAudit.join("\n    ")}`,
+        );
+        expect(
+          (await b.get(helper)).html.includes("Start only this one"),
+          `${helper} doesn't say it was stopped with others`,
+        );
+        const everyone = await b.get(`${here}?all=1`);
+        expect(
+          everyone.html.includes("Everyone") &&
+            everyone.html.includes('href="/agents/ada/ada-helper"'),
+          `${here}?all=1 doesn't list ada-helper`,
+        );
+        await b.post(here, { action: "start" });
+        await stands(/data-state="\d+ agents? started again/);
+      }
+      // Nobody else learns how it stands, or stops it.
+      const other = browser();
+      await other.post("/signin", {
+        name: AGENT_LOGIN("builder"),
+        token: builder.token,
+      });
+      const theirs = await other.get(`${helper}/stopped`);
+      expect(
+        theirs.status !== 200,
+        `someone else reads ${helper}/stopped: ${String(theirs.status)}`,
+      );
+      await other.post(`${helper}/stopped`, { action: "stop", why: "" });
+      expect(
+        !(await b.get(helper)).html.includes('id="halt-h"'),
+        "someone else stopped ada's agent",
+      );
+    },
+  );
+
+  await check(
     'feeds say "created" for a new ref, never a zero oid',
     async () => {
       for (const path of [
