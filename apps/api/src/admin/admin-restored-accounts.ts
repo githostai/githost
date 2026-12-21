@@ -281,6 +281,13 @@ async function restoreAccount(
     );
   }
   const rebuild = rebuildOf(v["restore"]);
+  // An agent's end keeps its home from reading the restore's empty grant as one: only the instance's
+  // own restore, whose backup says when it was, sets it (#188).
+  if (rebuild.endedAt !== undefined && !isRestoreCaller(caller))
+    return fail(
+      403,
+      "restore.endedAt: only the instance's own restore carries an agent's end: POST /api/admin/restore",
+    );
   const body: Agents.RebuildBody = {
     name: own,
     displayName: fullName === "" ? null : fullName,

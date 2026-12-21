@@ -215,11 +215,20 @@ describe("PUT /api/admin/accounts/:name", () => {
     ).toEqual([]);
   });
 
-  it("passes on when an agent's access ended as a time, null as never, absent as absent, and refuses one that isn't a time (#188)", async () => {
-    const w = fakeWorld();
-    const restoreWith = (name: string, more: object) =>
+  it("passes on when an agent's access ended, from the instance's restore alone: a time, null as never, absent as absent, and refuses one that isn't a time (#188)", async () => {
+    const w = fakeWorld({
+      engine: (s) =>
+        s.path.startsWith("/restore/running")
+          ? { status: 200, body: { running: true } }
+          : undefined,
+    });
+    const seal = await instanceExportSeal({
+      purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d10",
+      forId: 101,
+    });
+    const restoreWith = (name: string, more: object, auth = "Bearer " + seal) =>
       put(w, {
-        auth: "Bearer " + w.accounts.admin.token,
+        auth,
         body: {
           name: "mona/" + name,
           owner: "mona",
@@ -242,6 +251,13 @@ describe("PUT /api/admin/accounts/:name", () => {
       const refused = await restoreWith("garbled", { endedAt: bad });
       expect(refused.status, JSON.stringify(bad)).toBe(400);
     }
+    // A site administrator's own request doesn't carry an end: its home would skip reading an ending.
+    const admin = await restoreWith(
+      "theirs",
+      { endedAt: null },
+      "Bearer " + w.accounts.admin.token,
+    );
+    expect(admin.status).toBe(403);
     expect(
       w.sent.slice(sent).filter((s) => s.path === "/agents/restore"),
     ).toEqual([]);

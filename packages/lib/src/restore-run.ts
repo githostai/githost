@@ -270,6 +270,17 @@ function parseFailures(v: unknown): RestoreFailure[] | undefined {
 const isNames = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every(isName);
 
+/** An agent the restore made, with its end as its line has it: absent, null or an ISO time. */
+function isHome(v: unknown): v is RestoreHome {
+  if (!isRecord(v) || !isName(v["login"])) return false;
+  const endedAt = v["endedAt"];
+  return (
+    endedAt === undefined ||
+    endedAt === null ||
+    (typeof endedAt === "string" && !Number.isNaN(Date.parse(endedAt)))
+  );
+}
+
 const isAllOf = (v: unknown): v is RestoreAllOf =>
   isRecord(v) &&
   isName(v["owner"]) &&
@@ -326,7 +337,9 @@ function parseProgress(v: unknown): RestoreProgressBody | undefined {
       (later["agentsAll"] !== undefined &&
         !(
           Array.isArray(later["agentsAll"]) && later["agentsAll"].every(isAllOf)
-        ))
+        )) ||
+      (later["homes"] !== undefined &&
+        !(Array.isArray(later["homes"]) && later["homes"].every(isHome)))
     )
       return undefined;
     out.later = {
@@ -344,6 +357,17 @@ function parseProgress(v: unknown): RestoreProgressBody | undefined {
               role: h.role,
               giverRoot: h.giverRoot,
             })),
+          }
+        : {}),
+      ...(Array.isArray(later["homes"])
+        ? {
+            homes: later["homes"]
+              .filter(isHome)
+              .map((h) =>
+                h.endedAt === undefined
+                  ? { login: h.login }
+                  : { login: h.login, endedAt: h.endedAt },
+              ),
           }
         : {}),
     };
