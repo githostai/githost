@@ -434,7 +434,7 @@ const goalElsewhere = mayRaw.goal && !ownPress && me.kind === "user";
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
 const now = Date.now();
-const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name, signedIn: me.signedIn }, { fundedAt, now }, a.runners);
+const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name, signedIn: me.signedIn === true }, { fundedAt, now }, a.runners);
 const canAct = head?.canAct === true;
 const runners = a?.runners ?? [];
 const codespaces = a?.codespaces ?? [];
