@@ -53,9 +53,10 @@ function fileOf(value: unknown): Session.ChangedFile {
 
 function cloneOf(value: unknown): Session.ChangedClone {
   const c = fieldsOf(value, "each clone");
-  const { branch, files } = c;
+  const { branch, files, unsure } = c;
   if (branch !== null && typeof branch !== "string")
     throw invalid("branch is a name, or null");
+  if (typeof unsure !== "boolean") throw invalid("unsure: true or false");
   if (!Array.isArray(files)) throw invalid("files is a list");
   const total = countOf(c["total"], "total");
   if (total < files.length) throw invalid("total counts every file");
@@ -64,6 +65,7 @@ function cloneOf(value: unknown): Session.ChangedClone {
     branch,
     commits: countOf(c["commits"], "commits"),
     total,
+    unsure,
     files: files.map(fileOf),
   };
 }

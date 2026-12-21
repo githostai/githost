@@ -63,6 +63,7 @@ const clone = (...paths: string[]) => ({
   branch: "agents/prices",
   commits: 2,
   total: paths.length,
+  unsure: false,
   files: paths.map(file),
 });
 const put = async (
@@ -214,6 +215,8 @@ describe("what an agent changed and hasn't pushed", () => {
     const long = "x".repeat(TranscriptChanges.MAX_CHANGES_BYTES);
     expect((await put([clone(long)])).status).toBe(413);
     expect((await put([{ ...clone("a", "b"), total: 1 }])).status).toBe(422);
-    expect((await put([{ ...clone("a", "b"), total: 812 }])).status).toBe(200);
+    const cut = { ...clone("a", "b"), total: 812, unsure: true };
+    expect((await put([cut])).status).toBe(200);
+    expect((await readAs("person")).body).toMatchObject({ clones: [cut] });
   });
 });

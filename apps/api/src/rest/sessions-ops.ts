@@ -7,6 +7,8 @@
 //   POST  /api/v3/users/:agent/sessions/:id/cancel      202, stopping: that session alone (GitHub's run cancel)
 //   PUT   /api/v3/users/:agent/suspended                202, the agent suspended, session or not {reason?}
 //   DELETE /api/v3/users/:agent/suspended               204, unsuspended (GitHub's user suspension)
+//   PUT, GET, DELETE …/suspended with everyone_below    202, 200, 202: the agent and everyone below it
+//   PUT, GET, DELETE /api/v3/user/suspended_agents      the same, all of a person's own agents
 //   POST  /api/v3/users/:agent/remove                   {path}: 202 {job}, a folder removed from its home
 //   POST  /api/v3/users/:agent/sessions/:id/wake        202
 //   GET   /api/v3/users/:agent/sessions/:id/transcript  ?offset=N[&limit=B]: a page of its transcript
@@ -26,7 +28,7 @@
 //
 // Subrequests, past the caller's (CALLER_CALLS): the agent by login (1); then list 2 (the page, the
 // names), start 2 (the start, the names), PATCH 3 (the live session, the set, the names), renew 3,
-// cancel 2, suspend 2, remove 2, wake 2, transcript 1, usage 1.
+// cancel 2, suspend 2 (with everyone below 3: names for those not reached yet), remove 2, wake 2, transcript 1, usage 1.
 import { updateProfile } from "@githost/auth/account-client";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import * as Budget from "@githost/auth/budget";
@@ -34,6 +36,8 @@ import * as Session from "@githost/auth/session";
 import * as Ending from "@githost/auth/ending";
 import * as BudgetClient from "@githost/auth/budget-client";
 import * as SessionClient from "@githost/auth/session-client";
+import type * as StopWalk from "@githost/auth/stop-walk";
+import * as StopWalkClient from "@githost/auth/stop-walk-client";
 import * as CredentialClient from "@githost/auth/credential-client";
 import {
   agentsByLogins,
@@ -58,6 +62,7 @@ import {
   type AgentSize,
 } from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";
+import { suspensionShape } from "@githost/rest/suspensions";
 import { json } from "./rest-http.ts";
 import {
   READ_METER,
@@ -749,8 +754,10 @@ async function cancel(
 /**
  * Suspend the agent (pages say "Stop"), with a session or without one, or unsuspend it, as GitHub
  * suspends a user. auth decides who may: an unsuspend only by whoever outranks the suspender.
+ * With `everyone_below`, the agent and everyone below it (githost#428), and GET says how far that is.
  *
  * @route PUT /api/v3/users/:agent/suspended
+ * @route GET /api/v3/users/:agent/suspended
  * @route DELETE /api/v3/users/:agent/suspended
  */
 async function suspendedRoute(
@@ -758,16 +765,42 @@ async function suspendedRoute(
   login: string,
 ): Promise<Response> {
   const m = call.request.method;
+  if (m === "GET") {
+    const q = pageOfSuspended(call.url);
+    const r = await resolve(call, login, false);
+    return await suspension(
+      call,
+      await StopWalkClient.getAll(access(call, r), ref(r), q),
+      200,
+    );
+  }
   if (m !== "PUT" && m !== "DELETE") throw notAllowed();
-  const r = await resolve(call, login, true);
   if (m === "DELETE") {
+    const below = everyoneBelow(call.url.searchParams.get("everyone_below"));
+    const r = await resolve(call, login, true);
+    if (below)
+      return await suspension(
+        call,
+        await StopWalkClient.startAll(access(call, r), ref(r)),
+        202,
+      );
     await SessionClient.liftStop(access(call, r), ref(r));
     return new Response(null, { status: 204 });
   }
+  const b = await bodyOf(call.request);
+  const why = reasonOf(b);
+  const below = everyoneBelow(b["everyone_below"]);
+  const r = await resolve(call, login, true);
+  if (below)
+    return await suspension(
+      call,
+      await StopWalkClient.stopAll(access(call, r), ref(r), { why }),
+      202,
+    );
   const { stopped, session } = await SessionClient.stopAgent(
     access(call, r),
     ref(r),
-    { why: reasonOf(await bodyOf(call.request)) },
+    { why },
   );
   return json(
     {
@@ -780,6 +813,79 @@ async function suspendedRoute(
     },
     202,
   );
+}
+
+/**
+ * Suspend all of the caller's own agents, unsuspend those that did, or say how far it is
+ * (githost#428). A person's alone: an agent names the agent it's suspending.
+ *
+ * @route PUT /api/v3/user/suspended_agents
+ * @route GET /api/v3/user/suspended_agents
+ * @route DELETE /api/v3/user/suspended_agents
+ */
+async function ownSuspendedRoute(call: RestCall): Promise<Response> {
+  const m = call.request.method;
+  if (m !== "PUT" && m !== "GET" && m !== "DELETE") throw notAllowed();
+  const why = m === "PUT" ? reasonOf(await bodyOf(call.request)) : null;
+  const q = pageOfSuspended(call.url);
+  const caller = await callerOf(call, m === "GET" ? READ_METER : WRITE_METER);
+  if (caller.seal === undefined || caller.principal === undefined)
+    throw new HttpError({
+      status: 401,
+      type: "unauthenticated",
+      message: "Requires authentication",
+    });
+  if (caller.principal.kind !== "user")
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message:
+        "Only a person has all of their agents suspended here: an agent suspends one below it, with everyone_below",
+    });
+  const at = { AccountDomain: call.env.AccountDomain, token: caller.seal };
+  const self = { accountId: caller.principal.id };
+  if (m === "GET")
+    return await suspension(
+      call,
+      await StopWalkClient.getAll(at, self, q),
+      200,
+    );
+  return await suspension(
+    call,
+    m === "PUT"
+      ? await StopWalkClient.stopAll(at, self, { why })
+      : await StopWalkClient.startAll(at, self),
+    202,
+  );
+}
+
+async function suspension(
+  call: RestCall,
+  view: StopWalk.View,
+  status: 200 | 202,
+): Promise<Response> {
+  return json(await suspensionShape(call.directory, view), status);
+}
+
+/** `everyone_below`, from a body or a query: false when left out. */
+function everyoneBelow(v: unknown): boolean {
+  if (v === undefined || v === null || v === false || v === "false")
+    return false;
+  if (v === true || v === "true") return true;
+  throw fail(422, "everyone_below is true or false");
+}
+
+/** `state` and `after`, for the agents a suspension's page lists. */
+function pageOfSuspended(url: URL): {
+  readonly which: StopWalk.Which;
+  readonly after: number;
+} {
+  const state = url.searchParams.get("state") ?? "open";
+  if (state !== "open" && state !== "all")
+    throw fail(422, "state is open or all");
+  const after = wholeOf(url.searchParams.get("after") ?? "0", 9);
+  if (after === undefined) throw fail(422, "after is a page's `next`");
+  return { which: state, after };
 }
 
 /**
@@ -1499,6 +1605,7 @@ export {
   ownWebSession,
   sessionsRoute,
   modelRoute,
+  ownSuspendedRoute,
   suspendedRoute,
   removeRoute,
   usageRoute,

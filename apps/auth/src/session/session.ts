@@ -933,6 +933,8 @@ interface ChangedClone {
   readonly commits: number;
   /** How many files aren't, `files` cut or not. */
   readonly total: number;
+  /** There was too much to compare, so some of them may be as they were: `total` is then the most it can be. */
+  readonly unsure: boolean;
   readonly files: readonly ChangedFile[];
 }
 

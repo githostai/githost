@@ -321,6 +321,7 @@ describe("REST v3 agent sessions", () => {
         branch: "agents/prices",
         commits: 1,
         total: 1,
+        unsure: false,
         files: [
           {
             path: "a.ts",

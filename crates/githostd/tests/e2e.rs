@@ -2054,7 +2054,7 @@ fn what_an_agent_hasnt_pushed_reaches_githost_when_it_changes() {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
     let file = |name: &str, added: u32| json!({ "path": name, "was": null, "added": added, "deleted": 0, "gone": false, "new": true });
-    let clone = |files: Vec<serde_json::Value>| json!({ "clones": [{ "path": "app", "branch": "fix", "commits": 0, "total": files.len(), "files": files }] });
+    let clone = |files: Vec<serde_json::Value>| json!({ "clones": [{ "path": "app", "branch": "fix", "commits": 0, "total": files.len(), "unsure": false, "files": files }] });
     // Several ticks on, it has still been said once.
     std::thread::sleep(std::time::Duration::from_secs(4));
     assert_eq!(said(&fake), [clone(vec![file("draft.txt", 2)])]);

@@ -158,6 +158,7 @@ void describe("the claims contract fixtures", () => {
       "agent",
       "connector",
       "job",
+      "mod",
       "runner",
       "packs",
       "service",

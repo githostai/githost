@@ -533,6 +533,10 @@ A runner may refuse a wake: its disk is nearly full, say, or it can't keep the a
 [budget](#budgets). The session stays asleep and says why (`wake_refused`), whoever made the agent is
 told at the first refusal since it last ran, and githost asks again on the same schedule.
 
+A wake whose container in githost can't start, because Claude refused the agent's key, say, or no
+container came up within ten minutes, is told the same way: the session stays asleep with the reason in
+`wake_refused`, its page says it in words, and it can be woken again from there at once.
+
 **Why it isn't working, in plain words.** While a session isn't working (ended, waiting on its
 owner's Claude limit or for a place to run, or refused a wake), `ending` says why as a person reads it:
 `{cause, why, until, detail, next}`. Otherwise it's null.
@@ -851,11 +855,12 @@ pushed when its computer last looked: file names and line counts, never what the
 while the computer is asleep or off, to whoever may read the session's transcript, and goes when the
 transcript does.
 
-`{"seen_at", "clones": [{"path", "branch", "commits", "total", "files": [{"path", "was", "added", "deleted", "gone", "new"}]}]}`
+`{"seen_at", "clones": [{"path", "branch", "commits", "total", "unsure", "files": [{"path", "was", "added", "deleted", "gone", "new"}]}]}`
 
 - `seen_at` is when githost was last told, and `null` where it never was. What changed after that isn't in it.
 - A clone's `path` is from the agent's folder, and a file's from its clone. `branch` is `null` on no branch.
 - `commits` is how many commits aren't pushed, and `total` how many files aren't. `files` may list fewer.
+- `unsure` is true where there was too much to compare, so some of those files may not have changed: say "up to" `total`.
 - `added` and `deleted` are the file's whole change since its branch left the default one, so they can
   count lines that were pushed. They're `null` for a binary file or a very large one.
 - `was` is a file's old name, where it was only renamed.

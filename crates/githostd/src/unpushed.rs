@@ -50,7 +50,7 @@ pub fn report(look: &Value) -> Value {
                 })
                 .collect();
             let c = json!({ "path": c["path"], "branch": c["branch"], "commits": c["unpushed"]["commits"],
-                            "total": c["unpushed"]["files"] });
+                            "total": c["unpushed"]["files"], "unsure": c["unsure"] });
             (c, files)
         })
         .collect();
@@ -90,14 +90,14 @@ mod tests {
             .collect();
         json!({ "clones": [{ "path": "app", "branch": "fix", "against": "origin/main", "files": files,
             "commits": [{ "id": "a", "at": 1, "subject": "not to be sent", "pushed": false }],
-            "unpushed": { "files": 900, "commits": 1 }, "truncated": true }] })
+            "unpushed": { "files": 900, "commits": 1 }, "truncated": true, "unsure": true }] })
     }
 
     #[test]
     fn it_names_only_what_isnt_pushed_and_nothing_a_commit_says() {
         assert_eq!(
             report(&look(3, "f")),
-            json!({ "clones": [{ "path": "app", "branch": "fix", "commits": 1, "total": 900, "files": [
+            json!({ "clones": [{ "path": "app", "branch": "fix", "commits": 1, "total": 900, "unsure": true, "files": [
                 { "path": "f0", "was": null, "added": 1, "deleted": null, "gone": false, "new": true },
                 { "path": "f2", "was": null, "added": 1, "deleted": null, "gone": false, "new": true },
             ] }] })

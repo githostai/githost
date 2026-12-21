@@ -32,7 +32,8 @@ const MAX_UNPUSHED: usize = 1_000;
 const MAX_NEW: usize = 5_000;
 /// A file bigger than this is listed with no count of its lines, and has no diff.
 const MAX_READ: u64 = 4 << 20;
-/// Changed files' bytes read to tell what they hold, in one look. The rest are listed as changed, and the look says it was cut.
+/// Changed files' bytes read to tell what they hold, in one look at every clone. The rest are listed as changed, and
+/// their clone says it's `unsure`.
 const MAX_LOOK: u64 = 64 << 20;
 /// One file's diff, at most.
 const MAX_DIFF: usize = 512 << 10;
@@ -364,14 +365,11 @@ struct Changed {
     mtime: serde_json::Value,
 }
 
-fn one(root: &Path, dir: &Path) -> Res<serde_json::Value> {
+fn one(root: &Path, dir: &Path, reader: &mut Reader) -> Res<serde_json::Value> {
     let c = opened(root, dir)?;
     let mut new = HashSet::new();
-    let mut reader = Reader {
-        left: MAX_LOOK,
-        cut: false,
-    };
-    let now = now(&c, dir, &mut new, &mut reader)?;
+    let now = now(&c, dir, &mut new, reader)?;
+    let unsure = std::mem::take(&mut reader.cut);
     let head = match c.repo.head_id() {
         Ok(h) => files_of(&c.repo, h.detach())?,
         Err(_) => HashMap::new(),
@@ -429,7 +427,7 @@ fn one(root: &Path, dir: &Path) -> Res<serde_json::Value> {
             });
         }
     }
-    let truncated = files.len() > MAX_FILES || new.len() >= MAX_NEW || reader.cut;
+    let truncated = files.len() > MAX_FILES || new.len() >= MAX_NEW;
     let unpushed_files = files.iter().filter(|f| !f.pushed).count();
     // Newest first: what it's on now is what someone looking in wants.
     let newest = |a: &Changed, b: &Changed| {
@@ -471,6 +469,8 @@ fn one(root: &Path, dir: &Path) -> Res<serde_json::Value> {
         // file here, as it isn't one above: its commit is counted once it's committed.
         "unpushed": { "files": unpushed_files, "commits": here.len() },
         "truncated": truncated,
+        // Too much to compare, so some of these may be as they were.
+        "unsure": unsure,
     }))
 }
 
@@ -488,10 +488,14 @@ pub fn changes(folder: &Path) -> serde_json::Value {
     let Ok(root) = folder.canonicalize() else {
         return serde_json::json!({ "clones": [] });
     };
+    let mut reader = Reader {
+        left: MAX_LOOK,
+        cut: false,
+    };
     let clones: Vec<_> = find_repos(&root)
         .iter()
         .take(MAX_CLONES)
-        .filter_map(|d| one(&root, d).ok())
+        .filter_map(|d| one(&root, d, &mut reader).ok())
         .collect();
     serde_json::json!({ "clones": clones })
 }
