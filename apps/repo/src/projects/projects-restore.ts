@@ -426,9 +426,11 @@ async function rows(
         ? [{ source, slug }]
         : [];
     });
+    // A team deleted before the export has no slug: it's counted with those that aren't here.
+    const nameless = page.length - asked.length;
     // A person's Project has no teams: none of them is anyone's here.
     if (to.owner.type !== "Organization" || asked.length === 0)
-      return { staged: 0, unfound: asked.length };
+      return { staged: 0, unfound: page.length };
     const found = new Map(
       (
         await teamsNamed(env, to.owner.id, {
@@ -438,7 +440,7 @@ async function rows(
     );
     return storage.transactionSync(() => {
       let staged = 0;
-      let unfound = 0;
+      let unfound = nameless;
       for (const a of asked) {
         const target = found.get(a.slug);
         if (target === undefined) {

@@ -163,8 +163,14 @@ async function copyOf(id: number, then?: () => Promise<void>): Promise<Copy> {
 async function bringBack(
   copy: Copy,
   repos: readonly string[],
-): Promise<{ id: number; rows: number; repositories: number[] }> {
+): Promise<{
+  id: number;
+  rows: number;
+  repositories: number[];
+  unfound: Record<string, number>;
+}> {
   const token = await restorer();
+  const unfound: Record<string, number> = {};
   const { id, restore } = await ok<{ id: number; restore: string }>(
     service,
     token,
@@ -180,10 +186,14 @@ async function bringBack(
       t.name === "repositories"
         ? page.rows.filter((r) => repos.includes(String(r[1])))
         : page.rows;
-    await ok(P, token, "POST", `/restore/${restore}/tables/${t.name}`, {
-      columns: page.columns,
-      rows,
-    });
+    const staged = await ok<{ unfound?: number }>(
+      P,
+      token,
+      "POST",
+      `/restore/${restore}/tables/${t.name}`,
+      { columns: page.columns, rows },
+    );
+    if (staged.unfound !== undefined) unfound[t.name] = staged.unfound;
   }
   // A bounded step each call, asked until done; rows counted across them.
   let rows = 0;
@@ -200,7 +210,7 @@ async function bringBack(
   for (const r of made.repositories)
     await ok(P, token, "POST", `/restore/${restore}/repositories/${String(r)}`);
   await ok(P, token, "DELETE", `/restore/${restore}`);
-  return { id, rows, repositories: made.repositories };
+  return { id, rows, repositories: made.repositories, unfound };
 }
 
 /** A column of a copy's table, by row. */
@@ -659,6 +669,7 @@ describe("a Project's backup", () => {
       );
     const deck = await team("deck");
     const galley = await team("galley");
+    const hold = await team("hold");
     const project = await ok<Projects.ProjectVal>(
       tenantOf(ORG),
       owner,
@@ -670,25 +681,31 @@ describe("a Project's backup", () => {
       teams: [
         { teamId: deck, role: "write" },
         { teamId: galley, role: "read" },
+        { teamId: hold, role: "admin" },
       ],
     });
+    // Deleted before the export: its role is still the Project's row, and it has no slug.
+    await ok(tenantOf(ORG), owner, "DELETE", "/reach/teams/" + String(hold));
     const copy = await copyOf(project.id);
     // Each team by its slug, beside the rows that name it by id.
     expect(copy.tables["teams"]?.rows).toEqual([
       [deck, "deck"],
       [galley, "galley"],
+      [hold, null],
     ]);
     expect(
       column(copy, "team_collaborators", "role").sort((a, b) =>
         String(a).localeCompare(String(b)),
       ),
-    ).toEqual(["read", "write"]);
+    ).toEqual(["admin", "read", "write"]);
     await ok(projectOf(project.id), owner, "DELETE", "/");
     // Where it comes back, deck is a team of a new id, and galley isn't there.
     for (const id of [deck, galley])
       await ok(tenantOf(ORG), owner, "DELETE", "/reach/teams/" + String(id));
     const deckHere = await team("deck");
     const moved = await bringBack(copy, []);
+    // galley, which isn't here, and hold, deleted before the backup.
+    expect(moved.unfound["teams"]).toBe(2);
     const back = await copyOf(moved.id);
     expect(column(back, "team_collaborators", "team_id")).toEqual([deckHere]);
     expect(column(back, "team_collaborators", "role")).toEqual(["write"]);

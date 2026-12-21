@@ -208,7 +208,7 @@ Account by account:
 
 - **Each comes back private**, whatever it was, so nothing is published before someone has looked. Its owner makes it public again.
 - **Who it's shared with comes back by login**, for accounts that are on the new instance and live. Anyone else is left out, and what they did there shows the ghost.
-- **A team's role comes back by its slug**, on the team of that slug in the Project's organization, whose teams come back first. A team that isn't there gets no role, and the restore counts it.
+- **A team's role comes back by its slug**, on the team of that slug in the Project's organization, whose teams come back first. A team that isn't there, or was deleted before the backup, gets no role, and the restore counts it. Like a person by login, a slug names whichever team has it here: an organization that was already on the new instance gives the role to its own team of that slug.
 - **An item follows its issue again** when this restore put its repository back. An item of any other repository keeps its place, but nobody can see what it is. It can be deleted.
 - **An auto-add comes back only when its repository did,** since it takes that repository's new issues. Whoever set it up is named again by login, or shows the ghost.
 - **A number that's taken is left as it is**, and the Project is listed under the failures.
