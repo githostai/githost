@@ -314,6 +314,15 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "PUT",
+    path: "/api/admin/accounts/:login/home",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "{endedAt?: ISO | null, keyRepos: [\"owner/name\"] (≤100)}: what a restored agent's home keeps of it that the backup has elsewhere, set once its grants and repositories are back, by the instance's restore alone (403 for anyone else, a site administrator's token included): when its access last ended where it was backed up (GET /api/admin/accounts/:name's `endedAt`), in place of any end the restore's own steps made there (absent: as it is), and the repositories whose restored keys were given to it. After auth's site-admin (1): the agent, its owner and the repositories on the directory's primary (3, at once), its home's PUT /reach/grants/:accountId/backup on S(api, instance-restore) (1). 204; 404 no such agent, or none homed there with a grant; 422 malformed, not an agent, or a repository not here.",
+  },
+  {
+    aspect: "admin",
     method: "POST",
     path: "/api/admin/accounts/:login/settings",
     accepts: [raw],
@@ -654,9 +663,9 @@ const ADMIN_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/admin/accounts/:name",
     accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 7,
+    subrequests: CALLER_CALLS + 8,
     summary:
-      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1), and theirs or an organization's `limits` and `issueTypes`, what someone set for it, with an organization's `baseRole` (its Account's GET /caps, 1; its Tenant's GET /settings/backup, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3) and one directory batch for its owner's, creator's and repositories' names (1). 403 for anyone not a site administrator; 404 no such account.",
+      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1), and theirs or an organization's `limits` and `issueTypes`, what someone set for it, with an organization's `baseRole` (its Account's GET /caps, 1; its Tenant's GET /settings/backup, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3), one directory batch for its owner's, creator's and repositories' names (1), and when its access last ended, `endedAt`, from its home's GET /reach/grants/:accountId/backup (1; left out where the home holds no grant). 403 for anyone not a site administrator; 404 no such account.",
   },
   {
     aspect: "admin",

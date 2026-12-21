@@ -554,6 +554,10 @@ function parseEvent(v: unknown): StreamEvent | null {
                 ? "unreadable"
                 : grant,
             stopped: stopped ?? null,
+            // A restore's end that doesn't parse is left out: the end is then the restore's own (fail closed).
+            ...(isIntOrNull(v.restoredEnd)
+              ? { restoredEnd: v.restoredEnd }
+              : {}),
           }
         : null;
     }

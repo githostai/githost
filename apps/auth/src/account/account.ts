@@ -145,6 +145,8 @@ type AccountCreateBody =
       readonly placeholder?: AccountPlaceholder | undefined;
       /** A restore's: the stop that stood on it, made with it, before its first grant reaches its home. */
       readonly stop?: Stop.Mark | undefined;
+      /** A restore's: when its access last ended where it was backed up (null: never), told its home with its first grant. */
+      readonly endedAt?: number | null | undefined;
       /** When it was made, an instance restore's (the backup's): never ahead. Absent: now. */
       readonly createdAt?: number | undefined;
     };
