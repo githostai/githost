@@ -3467,7 +3467,8 @@ impl Runner {
                         .map_err(|e| format!("{path} can't be read: {e}"))?;
                     let dc = self.api.read_devcontainer(&path, &text)?;
                     if dc.recovery {
-                        return Err(dc.notes.join("\n"));
+                        // The first note is why; the rest is of a codespace made with the file as it is.
+                        return Err(dc.notes.into_iter().next().unwrap_or_default());
                     }
                     Some(dc)
                 }

@@ -471,10 +471,10 @@ async function sha256Hex(text: string): Promise<string> {
     .join("");
 }
 
-/** A start that applies nothing of the file, whose one note says why. */
+/** A start that applies nothing of the file, whose first note says why. */
 const unapplied = (
   at: Pick<JobDevcontainer, "path" | "commit" | "hash">,
-  note: string,
+  ...notes: readonly string[]
 ): DevcontainerStart => ({
   devcontainer: {
     path: at.path,
@@ -485,7 +485,7 @@ const unapplied = (
     remoteEnv: {},
     features: {},
     waitFor: "updateContentCommand",
-    notes: [note],
+    notes,
   },
 });
 
@@ -522,10 +522,8 @@ async function devcontainerStart(
   const recovery = (why: string): DevcontainerStart =>
     unapplied(
       { path, commit, hash },
-      path +
-        " " +
-        why +
-        ". This codespace is a recovery one: it runs on githost's image with nothing of the file applied, as GitHub's recovery container does.",
+      path + " " + why + ".",
+      "This codespace is a recovery one: it runs on githost's image with nothing of the file applied, as GitHub's recovery container does.",
     );
   if (text === null || new TextEncoder().encode(text).length > MAX_DEVCONTAINER)
     return recovery(
