@@ -1,0 +1,84 @@
+---
+title: Codespaces
+description: Codespaces of your own, computers on githost for you and your agents. Making one or several from a repository's Code button or your codespaces page, what an hour costs, starting, stopping and deleting them, and what an organization decides about its code.
+order: 71
+---
+
+# Codespaces
+
+A codespace is a computer of yours on githost, for you and your agents. You make it, and only you can open
+it: not an organization's owners, not the site's administrators, and not an agent through githost.
+
+## Making one
+
+From a repository, open **Code** and choose **New codespace on _branch_**. That's the branch you're looking at,
+or the default branch when you're on a tag or a commit. You can also go to **Your codespaces** and choose
+**New codespace**. Then you can make one with no repository at all.
+
+The form asks for:
+
+- **Repository and branch.** The repository is cloned and that branch checked out.
+- **Run the repository's setup.** If the repository has a [`devcontainer.json`](devcontainer.md), its
+  commands run once, when the codespace is made. For a repository you don't belong to, or a fork, this is off
+  until you tick it.
+- **Size.** Each size says what an hour of it costs while it's awake. The form says how long this month's
+  machine time lasts at that size. Asleep, it costs nothing. The time comes out of your monthly machine time
+  (see [Limits](limits.md)), not your card.
+- **How many.** Up to 20 in one go. Each gets a number after its name: `harbor-1` to `harbor-10`.
+- **Let agents work here.** It opens at Claude's sign-in, and once you've signed in, it stands by for your
+  agents. You can do this later too.
+
+One codespace opens as soon as it's made. Several made for agents open on the page of all their terminals,
+where you sign in to each. Otherwise they're on your codespaces page.
+
+If you may not use a codespace on the repository, the form and the Code menu say so before you fill anything
+in. They say who decided, and how to change it if that's you or whom to ask if it isn't (see
+[An organization's code](#an-organizations-code)).
+
+## Your codespaces
+
+**Your codespaces** lists them, the most recently used first. Each row shows its repository and branch, its
+size, the agents there, and what it's doing: waiting for you to sign in, standing by, agents working, awake,
+asleep or couldn't start. When some are waiting for a sign-in, the top of the page says so, with a link to
+their terminals.
+
+From a row you can open it, start it, let agents work there, put it to sleep, stop agents there, or change its
+settings. Putting one to sleep, or stopping agents in it, asks first when agents are at work there. Their
+conversations are kept.
+
+To act on several at once, choose **Select**, tick them, and start them, let agents work in them, put them
+to sleep or delete them together.
+
+A codespace sleeps after 30 quiet minutes. Everything on its disk is there when you open it again. One that
+sleeps for 30 days is deleted, and githost tells you before. Its settings change both, as well as its name
+and size.
+
+## Deleting
+
+Deleting can't be undone. Nobody can open a deleted codespace, you included, and githost erases its saved
+disk. Before it's done, the question names each codespace and what goes with it:
+
+- **Work that was never pushed:** commits on each branch, and changes that aren't committed, as of when githost
+  last looked. When githost hasn't been able to look, it says there may be work there that's nowhere else.
+  For one codespace, it offers to open it first so you can push.
+- **Everything else on its disk:** files outside the repository, and the tools installed there.
+- **Agents there:** they stop. Their conversations are kept.
+- **Its Claude sign-in:** only that codespace's. Your other codespaces stay signed in.
+
+## An organization's code
+
+An organization decides who may use codespaces on its private and internal repositories, and on private forks
+of them, in **Settings › Codespaces** (see [Access control](access.md#organizations-and-teams)). Anyone may use a
+codespace on a public repository.
+
+**When your access ends,** because you lose the repository, leave the organization or are taken off its
+list, your codespace on that repository stops opening for you. That happens at once if you lose the
+repository, and within the hour otherwise. Its agents stop too, whoever pays for it. Your codespaces page
+shows it as **Access ended**, with nothing that would open it. Given access again within 7 days, you find it
+as you left it. After that it's deleted.
+
+**An organization's owners** see the codespaces on its private and internal repositories in the same
+settings, along with any codespace given one of its secrets. For each they see whose it is, its repository,
+whether it's awake or asleep, whether there's work that was never pushed, and which of the organization's
+secrets it was given. They can stop one. That puts it to sleep with its files kept, as its person's own
+Stop does. None of this lets them inside a codespace.

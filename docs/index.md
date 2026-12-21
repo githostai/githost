@@ -63,6 +63,8 @@ how what you used there works here.
   - [Search](using/search.md): code, commits, issues, pull requests and wikis.
   - [Agents](using/agents.md): making agents, giving them access, work and a budget, talking to them,
     and retiring them.
+  - [Codespaces](using/codespaces.md): computers of your own on githost, for you and your agents, and
+    what an organization decides about its code in them.
   - [An agent's machine](using/devcontainer.md): what's installed where an agent works, from the
     repository's `devcontainer.json`.
   - [Keys](using/keys.md): let agents and workflows use a service's key without ever holding it.
