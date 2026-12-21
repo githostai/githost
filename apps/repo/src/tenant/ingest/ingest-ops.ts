@@ -18,7 +18,7 @@ import * as FactsOps from "../facts/facts-ops.ts";
 import { ZERO_OID } from "../../refs/refs.ts";
 import * as FeedSql from "../feed/feed-sql.ts";
 import * as MadeOps from "../reach/made-ops.ts";
-import { grantOf, stopOf } from "../reach/reach-grant.ts";
+import { beforeOf, grantOf, stopOf } from "../reach/reach-grant.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
 import * as AccessSetOps from "../reach/access-set-ops.ts";
 import * as AccessSetSql from "../reach/access-set-sql.ts";
@@ -1394,6 +1394,7 @@ function deny(
     stoppedBy: held.stoppedBy,
     resumedAt: held.resumedAt,
     endedAt: held.endedAt,
+    before: beforeOf(held, inTurn, "unreadable", early),
     inTurn: early
       ? (inTurn ?? ReachSql.selectGiven(context.sql, accountId) ?? "null")
       : // Its turn's grant didn't apply: the next in turn follows one that can't be read.
