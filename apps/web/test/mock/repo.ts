@@ -3436,6 +3436,20 @@ export class RepoDomain {
         next: items.length === limit ? String(items.at(-1)!.seq) : null,
       });
     }
+    // The newest of its forks, and older ones past them.
+    if (request.method === "GET" && url.pathname === "/forks")
+      return json({
+        forks: [
+          {
+            repoId: 10,
+            ownerId: 101,
+            name: "notes",
+            visibility: "public",
+            createdAt: Date.now(),
+          },
+        ],
+        next: "older",
+      });
     if (url.pathname === "/refs") {
       // The branches and tags a path starts with, whole segments only.
       const leads = url.searchParams.get("leads");

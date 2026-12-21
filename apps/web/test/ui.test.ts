@@ -3086,6 +3086,51 @@ void describe("server rendering", () => {
     assert.match(tooFar, /git diff main\.\.\.far/);
   });
 
+  void test("compare across forks says where its list stops, and takes a fork past it by its owner", async () => {
+    const get = (q: string) =>
+      fetch(`${base}/acceptance/atlas/compare?${q}`, {
+        headers: { cookie: `githost_session=${SESSION}` },
+        redirect: "manual",
+      });
+    const res = await get("forks=1");
+    const page = await res.text();
+    assert.match(
+      page,
+      /<optgroup label="The newest fork">\s*<option value="ada\/notes"/,
+    );
+    assert.match(page, /<label for="fork"[^>]*>or a fork by its owner</);
+    // An owner alone is their fork under this name; a full name is that one.
+    for (const [typed, head] of [
+      ["grace", "grace:topic"],
+      ["@grace", "grace:topic"],
+      ["grace/notes", "grace:notes:topic"],
+    ]) {
+      const to = await get(
+        `base=main&head=topic&head_repo=acceptance/atlas&fork=${encodeURIComponent(typed ?? "")}`,
+      );
+      assert.equal(to.status, 302, typed);
+      assert.equal(
+        new URL(to.headers.get("location") ?? "", base).searchParams.get(
+          "head",
+        ),
+        head,
+      );
+    }
+    // One that isn't there, and one that's no name, say so beside the field and keep what was typed.
+    for (const [typed, why] of [
+      ["nobody-here", /There(?:'|&#39;)s no repository nobody-here\/atlas/],
+      ["not a name", /Type a fork(?:'|&#39;)s owner/],
+    ] as const) {
+      const said = await (
+        await get(
+          `base=main&head=&head_repo=acceptance/atlas&fork=${encodeURIComponent(typed)}`,
+        )
+      ).text();
+      assert.match(said, why);
+      assert.match(said, new RegExp(`name="fork"[^>]*value="${typed}"`));
+    }
+  });
+
   void test("compare names a file the page leaves out, and Load diff draws it alone; past the engine's count it says or more", async () => {
     const get = (q: string) =>
       fetch(`${base}/acceptance/atlas/compare?${q}`, {
