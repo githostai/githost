@@ -18658,7 +18658,7 @@ describe("an agent an agent made", () => {
     const queued = await runInDurableObject(
       env.TenantDomain.getByName(home),
       async (instance: TenantDomain, state: DurableObjectState) => {
-        const context = instance.context;
+        const context = instance.initContext(directoryReads(env.directory));
         if (context === undefined) throw new Error("no context");
         const { sql } = state.storage;
         sql.exec("DELETE FROM actor_queue WHERE type = 'told/below'");
@@ -18675,9 +18675,7 @@ describe("an agent an agent made", () => {
             "SELECT payload FROM actor_queue WHERE type = 'told/below'",
           )
           .toArray()
-          .map(
-            (r) => JSON.parse(r.payload) as ReachAgentToldOps.BelowMessage,
-          );
+          .map((r) => JSON.parse(r.payload) as ReachAgentToldOps.BelowMessage);
         sql.exec("DELETE FROM actor_queue WHERE type = 'told/below'");
         return rest;
       },

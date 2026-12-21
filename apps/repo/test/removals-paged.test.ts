@@ -455,9 +455,7 @@ describe("a role taken from an agent with agents below it", () => {
             "SELECT payload FROM actor_queue WHERE type = 'told/below'",
           )
           .toArray()
-          .map(
-            (r) => JSON.parse(r.payload) as ReachAgentToldOps.BelowMessage,
-          ),
+          .map((r) => JSON.parse(r.payload) as ReachAgentToldOps.BelowMessage),
     );
     const told = queued.reduce((sum, m) => sum + m.agents.length, 0);
     const messages = queued.length;
