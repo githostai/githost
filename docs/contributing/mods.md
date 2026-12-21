@@ -27,11 +27,13 @@ order: 16
 2. A hook returns what it would like done, as data. It does nothing itself.
 3. `pushhooks/effects` checks that, and does it once, however often the message is retried. A start is a third message, `pushhooks/start`.
 
+**A hook with `fetch`** is recorded as `running` and goes to a queue instead, by itself (below).
+
 **On a schedule,** one `pushhooks/tick` waits for the earliest hook due. It moves each hook that's due to its next time and queues one `pushhooks/schedule`, which runs them together. A late tick runs a hook once and doesn't catch up. None runs while the agent who put the file in place is suspended.
 
 ## How a hook runs
 
-- **In a Dynamic Worker that can reach nothing:** no network, an empty `env`, 50 ms of CPU and 5 seconds by the clock. One repository's hooks never share an isolate with another's. A warm isolate is used again for the same repository, so a hook's globals can outlive an event.
+- **In a Dynamic Worker that can reach nothing:** no network, an empty `env`, 50 ms of CPU and 5 seconds by the clock. A hook with `fetch` is handed one thing more, a door ("Calling out"), and has 200 ms and 30 seconds. One repository's hooks never share an isolate with another's. A warm isolate is used again for the same repository, so a hook's globals can outlive an event.
 - **The CPU limit isn't enforced locally.** A hook stuck in a loop hangs the push and the rest of your local githost. A passing test doesn't prove the limit.
 - **`pre-receive` hooks are middleware.** `next(e)` runs the ones registered before. The branch doesn't move inside `next`: code after it would run once the branch had moved, in a call that can die with no record and no retry. Reacting to what landed is a `push` hook's job.
 - **Nothing is cut silently.** If a limit leaves out something a hook asked to see, the push is refused, and the refusal names the hook and the limit. Otherwise one large file would slip past a rule that forgot to check.
@@ -67,9 +69,28 @@ githost's bots have ids below zero and no account. Code that treats such an id a
 
 ## Calling out
 
-**Being built ([#562](https://githost.ai/githost/githost/issues/562)).** The repository and the API know a mod's call when they see one, as below. Nothing makes one yet, so no hook can call anything.
+A hook with `fetch: ["githost"]` can call githost's API while it runs, as the repository's bot, on its own repository. Why it's built this way is on [#562](https://githost.ai/githost/githost/issues/562).
 
-A mod that calls githost's API does it as the repository's bot, on its own repository. Its credential is a seal of its own kind, `mod`, which only repo signs.
+### The door
+
+**`$.fetch` reaches one object, handed to that run by RPC** (`door.ts`). The hook sends plain data, and the door builds the request, adds the credential and calls the API. The credential never enters the isolate.
+
+- **It isn't the isolate's own network.** `globalOutbound` stays null, because it's fixed when an isolate loads and a warm isolate is used again: a later run would call as the first. A door is one run's, and it's shut when the run ends, so one a hook kept calls nothing.
+- **It reaches `/api/v3/` on this instance and nothing else,** by service binding. It follows no redirect, and passes on only the headers it lists.
+- **A refusal is an answer, never a throw,** since a rejection that crosses the sandbox is reported as unhandled.
+- **A run makes at most `DOOR_CALLS` (8) calls.** Cloudflare allows 32 Worker invocations in one request, and each service binding call is one. Local development enforces neither that nor the CPU limit.
+
+### The run
+
+**It runs from its own queue, `githost-mod-runs`,** so an answer it waits for holds up nothing of the repository's. The transaction that records the run queues it. A message holds ids alone: the event and `register.ts` are read as the hook runs, so a file changed since runs as it is now.
+
+- **One message an invocation, three calls:** `begin` at the repository, the run at the hooks Worker, `end` at the repository (`pushhooks-queue.ts`). `begin` says whether to run and gives what the hook sees. `end` records how it went and queues what it asked for, in one transaction, once.
+- **Queues deliver at least once, and a run may die.** A run that ended does nothing again. One that didn't is begun again as a new attempt once the last can't be alive, unless it had asked for a change: then it's `stopped`, because githost can't tell how much it did.
+- **At most `GOING_MAX` (10) of a repository's go at once,** so one repository's slow hooks can't take every consumer from the rest.
+
+### The credential
+
+It's a seal of its own kind, `mod`, which only repo signs.
 
 - **The seal says which run it is, and nothing it may do.** It names the repository, the run and the attempt. The hook, who answers for it and what set it off are in the run's row (`push_hook_calls`), and what it may do is in the `register.ts` on the default branch. Both are read at each call (`canModCall` in `can.ts`). So a run that ended can do nothing, even while its seal is still good, and taking a permission out holds at once.
 - **A file that declares no `permissions` can call for nothing.** The default is for what a hook returns.
