@@ -186,11 +186,28 @@ const containers = (): readonly string[] =>
     .split("\n")
     .filter((id) => id !== "");
 
+/**
+ * The container up, as a person's terminal finds it: local development's Container runtime pauses an
+ * idle one (seen on main from December 21), and nothing here can exec into a paused container.
+ */
+const unpaused = (id: string): void => {
+  const paused = execFileSync(
+    "docker",
+    ["inspect", "-f", "{{.State.Paused}}", id],
+    { encoding: "utf8" },
+  ).trim();
+  if (paused === "true") execFileSync("docker", ["unpause", id]);
+};
+
 /** A shell command in the codespace, as its person, in their home folder. */
-const inside = (id: string, command: string): string =>
-  execFileSync("docker", ["exec", id, "sh", "-c", `cd "$HOME" && ${command}`], {
-    encoding: "utf8",
-  });
+const inside = (id: string, command: string): string => {
+  unpaused(id);
+  return execFileSync(
+    "docker",
+    ["exec", id, "sh", "-c", `cd "$HOME" && ${command}`],
+    { encoding: "utf8" },
+  );
+};
 
 /** The person's ended/ branches in `repo`, as `credential` reads them. */
 async function ended(
@@ -293,16 +310,16 @@ try {
     id,
     "test -d /workspaces/vault/.git && echo yes || echo no",
   ).trim();
-  if (setUp !== "yes")
-    execFileSync("docker", [
-      "exec",
-      "-u",
-      "root",
-      id,
-      "sh",
-      "-c",
-      "mkdir -p /workspaces && chmod 1777 /workspaces",
-    ]);
+  if (setUp !== "yes") unpaused(id);
+  execFileSync("docker", [
+    "exec",
+    "-u",
+    "root",
+    id,
+    "sh",
+    "-c",
+    "mkdir -p /workspaces && chmod 1777 /workspaces",
+  ]);
   const vaultWork =
     setUp === "yes"
       ? inside(
