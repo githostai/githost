@@ -12,6 +12,7 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import * as Credential from "../credential/credential.ts";
 import type * as Service from "../service/service.ts";
 import type * as Connector from "./connector.ts";
+import * as ConnectorOpen from "./connector-open.ts";
 import * as ConnectorSql from "./connector-sql.ts";
 
 /** An access token's life. */
@@ -547,6 +548,27 @@ async function giveBack(
   if (refusal !== undefined) throw refusal;
 }
 
+/**
+ * Refuse a connection what isn't open to it (ConnectorOpen): 403. Judged on the principal, so a
+ * front's service claim acting on a connection's seal is the connection too. Any other caller goes on.
+ */
+function requireOpen(
+  access: Account.ContextAccess,
+  route: ConnectorOpen.Route,
+): void {
+  if (
+    AccountOps.principalOf(access)?.kind !== "connector" ||
+    ConnectorOpen.isOpen(route)
+  )
+    return;
+  throw new HttpError({
+    status: 403,
+    type: "sign-in-required",
+    message:
+      "This isn't open to a connected app yet: do it signed in to githost",
+  });
+}
+
 export type { Standing };
 export {
   ACCESS_MS,
@@ -568,6 +590,7 @@ export {
   parseRevokeBody,
   parseTokenBody,
   prune,
+  requireOpen,
   revoke,
   s256,
   standing,

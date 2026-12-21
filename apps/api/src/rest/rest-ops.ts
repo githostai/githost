@@ -8,7 +8,9 @@
 // function's own bound (its BOUNDS), each route's sum in routes.ts.
 import { credentialed, jobRefused } from "@githost/rest/names";
 import { codeVersionOf } from "@githost/lib/code-version";
+import { RESERVED } from "@githost/auth/names";
 import { HttpError, acceptedPermissions } from "@githost/lib/http-error";
+import { importImageProxyRing, wholeImages } from "@githost/lib/image-sign";
 import { recordCredential } from "./credential-http.ts";
 import { isSeal, type Principal } from "@githost/lib/claims";
 import type { Meter } from "@githost/lib/ratelimit";
@@ -28,7 +30,7 @@ import {
   authenticateJob,
   chargeJobAfter,
   jobReach,
-  type JobClaims,
+  type WorkClaims,
 } from "../caller/job-caller.ts";
 import { bearerOf, malformedAuthorization } from "../caller/caller.ts";
 import { chargeAddress, chargeNow, NOW_LIMIT } from "@githost/lib/shed";
@@ -114,8 +116,8 @@ interface RestCaller {
   readonly seal: string | undefined;
   /** The account asking; undefined for a stranger and for a job. */
   readonly principal: Principal | undefined;
-  /** The CI job whose token (GITHUB_TOKEN) `seal` is: no account. */
-  readonly job?: JobClaims | undefined;
+  /** The CI job whose token (GITHUB_TOKEN) `seal` is, or the mod's run: no account. */
+  readonly job?: WorkClaims | undefined;
   /**
    * The instance's scheduled backup, on the engine's claim (admin/instance-export.ts): no seal and
    * no principal, acting for site administrator `adminId`. Only its reads get here, and the one
@@ -260,7 +262,7 @@ async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
 }
 
 /**
- * callerOf for a CI job's token. What it reaches is decided once, by path (jobReach), so a route
+ * callerOf for a CI job's token or a mod's run. What it reaches is decided once, by path (jobReach), so a route
  * that's an account's refuses it without knowing of jobs; a repository's passes its seal on.
  */
 async function jobCaller(
@@ -275,15 +277,21 @@ async function jobCaller(
 ): Promise<RestCaller> {
   const { env, request } = call;
   const { ip, rid, now } = req;
-  const who = await authenticateJob(env, seal, { ip, meter, now });
+  const who = await authenticateJob(env, seal, {
+    ip,
+    meter,
+    method: request.method,
+    now,
+  });
   if (who.kind === "refused") throw badCredentials();
   if (who.kind === "limited") throw limited(who.retryAfter);
-  if (who.kind === "over") refuseRate(request, { kind: "job" }, who.rate);
+  if (who.kind === "over")
+    refuseRate(request, { kind: who.job.kind }, who.rate);
   const { job, rate } = who;
   if (meter.conditional)
     recordLate(request, () => chargeJobAfter(env, seal, job));
-  recordRate(request, { kind: "job" }, rate);
-  const reach = jobReach(request.method, call.url.pathname);
+  recordRate(request, { kind: job.kind }, rate);
+  const reach = jobReach(job.kind, request.method, call.url.pathname);
   if (reach === "refused") throw jobRefused();
   return reach === "stranger"
     ? { seal: undefined, principal: undefined, rid, now }
@@ -389,8 +397,16 @@ async function depsFor(call: RestCall, caller: RestCaller): Promise<Deps> {
   );
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   const own = caller.job === undefined ? seal : undefined;
+  const origin = originOf(env, url);
   return {
-    origin: originOf(env, url),
+    origin,
+    wholeImages: async (html) =>
+      await wholeImages(
+        html,
+        await importImageProxyRing(env.IMAGE_PROXY_KEYS),
+        caller.now,
+        { origin, reserved: RESERVED },
+      ),
     directory: call.directory,
     auth: { AccountDomain: env.AccountDomain, token: own },
     tenant: { TenantDomain: env.TenantDomain, token: own },
