@@ -1400,7 +1400,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     rows: { read: 70, written: 1 },
     summary:
-      "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
+      "Choose where an owned agent runs: {place: computer | codespaces | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
   },
   {
     aspect: "port",
