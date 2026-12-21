@@ -1446,7 +1446,7 @@ const started = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
-  budgetSpentAt: null,
+  unavailable: false,
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,
@@ -1643,7 +1643,7 @@ function builderMade(): Listing.Listed[] {
       },
     }),
     started(BUILDER + 3, "helper", at - 3_600_000, {
-      stop: { at, by: "ada", why: "" },
+      unavailable: true,
       statusWithheld: true,
     }),
   ];
@@ -3783,7 +3783,7 @@ const teamRow = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  budgetSpentAt: null,
+  unavailable: false,
   goalWithheld: false,
   mayCall: false,
   run: { state: "none", since: null, session: null, resting: null },
@@ -4743,7 +4743,12 @@ const TENANTS: Record<
             started(BUILDER, "builder-1", at, { creatorId: 101, held }),
             started(BUILDER + 4, "ledger-bot", at - 1, {
               creatorId: 101,
-              budgetSpentAt: at,
+              spend: {
+                spent: 5_000_000,
+                budget: 5_000_000,
+                allotted: 0,
+                exhaustedAt: at,
+              },
               status: {
                 id: 91,
                 text: "Still counting the ledger",

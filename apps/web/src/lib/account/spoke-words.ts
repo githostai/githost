@@ -84,6 +84,8 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   const t = a.trouble;
   if (t?.kind === "chosen")
     return `Stopped by ${whoDid(t.by, viewer)}. It reads this when it's started again.`;
+  if (t?.kind === "unavailable")
+    return "It isn't available now, so this waits.";
   if (t?.kind === "unheard")
     return "Messages aren't getting through to it now, so this waits.";
   if (t?.kind === "fault") {
@@ -139,6 +141,8 @@ export type Trouble =
       readonly why: string | null;
       readonly since: number | null;
     }
+  /** Something holds it, and the viewer isn't told what: whoever answers for it is. */
+  | { readonly kind: "unavailable" }
   /** It runs, and nothing sent to it is reaching it. */
   | { readonly kind: "unheard"; readonly since: number | null };
 

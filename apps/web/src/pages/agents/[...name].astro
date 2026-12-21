@@ -833,7 +833,7 @@ const haltRunner = live === undefined ? null : (() => {
                 <div class="started-said">
                   {c.said !== null ? <WithLinks said={c.said} links={a.links}><div class="started-text"><StatusText text={c.said.text} home={c.said.issue?.repo} links={a.links} /></div></WithLinks> : <p class="started-text"><span class="muted">{c.saidWithheld ? "You can't read its statuses or what it spends." : "Hasn't said what it's on yet."}</span></p>}
                   {/* With its statuses withheld, a rest can't be told from never having started: say neither. */}
-                  {!(c.saidWithheld && c.state === "none" && !c.stopped) && <p class="started-meta">{(() => { const w = stateWords(c.state, { exhausted: c.exhausted, stopped: c.stopped, hadWork: c.said !== null }); return <StateLabel kind="session" state={w.state} label={w.label} size="sm" />; })()}{c.said !== null && <> · <Time at={c.said.at} /></>}</p>}
+                  {!(c.saidWithheld && c.state === "none" && !c.unavailable) && <p class="started-meta">{(() => { const w = stateWords(c.state, { exhausted: c.exhausted, stopped: c.stopped, unavailable: c.unavailable, hadWork: c.said !== null }); return <StateLabel kind="session" state={w.state} label={w.label} size="sm" />; })()}{c.said !== null && <> · <Time at={c.said.at} /></>}</p>}
                 </div>
                 {c.spent !== null && <span class="started-spend">{usd(c.spent)}{c.budget !== null && <span class="muted"> of {usd(c.budget)}</span>}</span>}
               </li>

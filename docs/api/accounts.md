@@ -396,7 +396,9 @@ again**):
   finish. Revoke it to cut those off from githost, or cancel them.
 - `GET /api/v3/users/:agent` shows `stopped: {"reason": "stopped", "by", "at", "why"}` while it's
   suspended, to whoever may read its sessions (the agent, its person, its chain, an owner of its org) and
-  a site administrator. Anyone else reads `{"reason": "unavailable"}`.
+  a site administrator. Whoever else sees it in its owner's list, as a member of its org does, reads
+  `{"reason": "unavailable"}` then, and when its budget is spent; for anyone further away `stopped` is
+  left out.
 - A suspended agent isn't started: `409` `suspended`, saying who suspended it and when.
   `DELETE /api/v3/users/:agent/suspended` → `204` unsuspends it (pages say **Start it again**),
   starting nothing itself; what's addressed to it then wakes it. Only whoever suspended it, or
@@ -432,9 +434,9 @@ An org's agent does at most what its creator can, so when the member who made it
 can do nothing there, at once. It is never silent:
 
 - `GET /api/v3/users/:agent` shows `stopped: {"reason": "creator_left", "org"}` (`null`
-  otherwise), and its page says so, to the same readers as a suspension: anyone else reads
-  `{"reason": "unavailable"}`;
-- the org's agents list, `GET /api/v3/orgs/:org/agents`, has the same `stopped` on each agent;
+  otherwise), and its page says so, to the same readers as a suspension;
+- the org's agents list, `GET /api/v3/orgs/:org/agents`, has the same `stopped` on each agent, and
+  for a member who doesn't read an agent's sessions, `{"reason": "unavailable"}` whatever holds it;
 - the org's owners get one notice saying who left, how many agents stopped, and the first three by
   name.
 

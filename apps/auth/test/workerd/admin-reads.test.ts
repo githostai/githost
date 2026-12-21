@@ -111,7 +111,7 @@ describe("an administrator's reads on S(api, instance-export)", () => {
     ).toBe(403);
   });
 
-  it("reads who stopped an agent, when and why for an administrator, so a restore keeps the stop; anyone else reads only that it's unavailable", async () => {
+  it("reads who stopped an agent, when and why for an administrator, so a restore keeps the stop; a stranger reads nothing of it", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     expect((await construct("agent")).status).toBe(201);
     expect((await construct("stranger")).status).toBe(201);
@@ -123,7 +123,8 @@ describe("an administrator's reads on S(api, instance-export)", () => {
       expect(tree.status).toBe(200);
       return Reflect.get(tree.body as object, "stopped");
     };
-    expect(await stopped("stranger")).toBeNull();
+    // Left out for a stranger, stopped or not, so its absence says nothing.
+    expect(await stopped("stranger")).toBeUndefined();
     const stop = await atAgent("person", "PUT", "/stop", {
       why: "it's looping",
     });
@@ -135,17 +136,16 @@ describe("an administrator's reads on S(api, instance-export)", () => {
       rank: "person",
       why: "it's looping",
     });
-    const short = { reason: "unavailable" };
-    expect(await stopped("stranger")).toEqual(short);
+    expect(await stopped("stranger")).toBeUndefined();
     // A claim for any other purpose says only whom it acts for.
-    expect(await stopped("admin", { purpose: "tree" })).toEqual(short);
+    expect(await stopped("admin", { purpose: "tree" })).toBeUndefined();
     // A stranger's own seal, and the person's, whose agent it is.
     const own = async (as: FixtureAccount): Promise<unknown> =>
       Reflect.get(
         (await atAgent(as, "GET", "/tree")).body as object,
         "stopped",
       );
-    expect(await own("stranger")).toEqual(short);
+    expect(await own("stranger")).toBeUndefined();
     expect(await own("person")).toMatchObject({ why: "it's looping" });
   });
 

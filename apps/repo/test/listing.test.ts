@@ -2524,6 +2524,64 @@ describe("the owner's listing row", () => {
         goal === "octo-org/gone#1" ? [null, true] : [goal, false],
       );
     }
+    // What holds it: the owner reads which, and a member only that it isn't available, the same
+    // whatever it is.
+    const row = async (id: number): Promise<Listing.Listed> => {
+      const { agents } = (await send(
+        "GET",
+        "/agents/listing/rows?ids=" + String(AGENT),
+        await person(id),
+      )) as Listing.Rows;
+      const [one] = agents;
+      if (one === undefined) throw new Error("no row");
+      return one;
+    };
+    const held = async (sets: string): Promise<Listing.Listed> => {
+      await inOrg((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET " + sets + " WHERE account_id = ?",
+          AGENT,
+        );
+      });
+      return await row(A.member);
+    };
+    expect(await row(A.member)).toMatchObject({ unavailable: false });
+    const spent = await held(
+      "spent = 5, budget = 5, allotted = 0, exhausted_at = 7, run_state = 'asleep', run_since = 6",
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      spend: { exhaustedAt: 7 },
+      run: { state: "asleep" },
+    });
+    expect(spent).toMatchObject({
+      unavailable: true,
+      spend: null,
+      run: { state: "none", since: null, session: null },
+    });
+    const stopped = await held(
+      "exhausted_at = NULL, run_state = 'none', stopped_at = 8, stopped_by = 'mona', stopped_why = 'on hold'",
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      stop: { by: "mona", why: "on hold" },
+    });
+    expect(stopped).toEqual(spent);
+    // Nor which agents one cause stopped, which would say it another way.
+    for (const path of [
+      "/agents/incidents",
+      "/agents/listing?sort=incident&cause=budget&about=account%3A1",
+    ]) {
+      const ask = async (id: number): Promise<number> => {
+        const res = await org.fetch("https://tenant.local" + path, {
+          headers: { Authorization: "Bearer " + (await person(id)) },
+        });
+        await res.text();
+        return res.status;
+      };
+      expect(await ask(A.member), path).toBe(404);
+      expect(await ask(A.person), path).toBe(200);
+    }
   });
 
   it("lists an organization's agent's own agents to it when its grant names only some repositories", async () => {

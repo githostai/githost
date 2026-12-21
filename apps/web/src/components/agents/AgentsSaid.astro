@@ -98,7 +98,7 @@ const agentHref = (login: string) => (onPage.has(login) ? `#a-${agentShown(login
 // Whether nobody has said anything about a stop can only be told where the page reaches back to it.
 const oldest = rows.length === 0 ? Infinity : Math.min(...rows.map(spokeAt));
 const mentioned = (a: Spoke) => {
-  if (a.trouble === null || a.trouble.kind === "chosen" || a.trouble.since === null) return undefined;
+  if (a.trouble === null || a.trouble.kind === "chosen" || a.trouble.kind === "unavailable" || a.trouble.since === null) return undefined;
   const m = mentionOf(rows, a, a.trouble.since);
   return m ?? (before === undefined && (a.trouble.since >= oldest || page?.next === null) ? null : undefined);
 };

@@ -92,6 +92,8 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
     ended: { v: "default", icon: "dot-fill", word: "Ended" },
     failed: { v: "danger", icon: "x-circle", word: "Failed to start" },
     none: { v: "default", icon: "dot-fill", word: "Not running" },
+    // Stopped, out of budget or in trouble, for a viewer who isn't told which.
+    unavailable: { v: "default", icon: "stop", word: "Not available" },
   },
   // A runner: online when it reported in the last few minutes.
   runner: {

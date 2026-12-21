@@ -685,8 +685,10 @@ export interface StartedAgent {
   readonly said: StreamStatus | null;
   /** The viewer may not read its statuses, nor what it spends: `said` and `spent` null say nothing. */
   readonly saidWithheld: boolean;
-  /** Its budget ran out, said to every reader though the figures may be withheld. */
+  /** Its budget ran out. */
   readonly exhausted: boolean;
+  /** Something holds it, and the viewer isn't told what. */
+  readonly unavailable: boolean;
 }
 
 export interface AgentStream {
@@ -1555,10 +1557,10 @@ async function profileOf(
       said: m.status === null ? null : statusOf(m.status),
       saidWithheld: m.statusWithheld,
       exhausted:
-        m.budgetSpentAt !== null ||
-        (m.spend !== null &&
-          m.spend.budget !== null &&
-          m.spend.spent >= m.spend.budget),
+        m.spend !== null &&
+        (m.spend.exhaustedAt !== null ||
+          (m.spend.budget !== null && m.spend.spent >= m.spend.budget)),
+      unavailable: m.unavailable,
     })),
     uses,
     links,
