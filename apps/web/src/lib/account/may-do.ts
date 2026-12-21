@@ -159,7 +159,7 @@ const hasEnded = (g: Covers, now: number): boolean =>
 const hasNothing = (g: Covers, mayStart: boolean): boolean =>
   Object.keys(g.scopes).length === 0 && !mayStart;
 
-// A person's agent needs a role too, which is set on each repository (its Access settings), never here.
+// An agent needs a role too, which is set on each repository (its Access settings), never here.
 const ROLE_IN_EACH = said("Its role is set in each of", { roles: true });
 
 /** What it changes, in the words people use; past the first three kinds, "and more". */
@@ -201,12 +201,9 @@ function worksIn(
         ? "and can only read there"
         : "but can't read or change anything private there";
   let says: MaySentence;
-  if (g.repos === "all")
-    says = said(
-      org
-        ? `Works in every repository its organization has, ${can}`
-        : `Works everywhere it has a role, ${can}`,
-    );
+  // An organization's agent's list gave it its first roles; where it works is where it has one (githost#609).
+  if (org || g.repos === "all")
+    says = said(`Works everywhere it has a role, ${can}`);
   else if (g.repos.length === 0) says = said("Works in no repository yet");
   else {
     const repos = g.repos.slice(0, MAY_REPOS).flatMap((id) => nameOf(id) ?? []);
@@ -219,13 +216,13 @@ function worksIn(
         : said("Works only in", { repos, more, then: `, ${can}` });
   }
   if (g.scopes["contents"] === "write") limits.push(...kept(g));
-  if (!org) limits.push(ROLE_IN_EACH);
+  limits.push(ROLE_IN_EACH);
   // The list in its grant is changed through the API.
   if (org || g.repos !== "all")
     limits.push(
       said(
         org
-          ? "Where it works, and what it can do there, is changed through the API"
+          ? "The most it can do is changed through the API"
           : "Which repositories it's kept to is changed through the API",
         { api: true },
       ),
@@ -293,7 +290,8 @@ function everything(
     out.push(said(`Can read and change ${listed(writes)}`));
   if (reads.length > 0)
     out.push(said(`Can read ${listed(reads)}, but can't change them`));
-  if (g.repos !== "all") {
+  if (org) out.push(said("Works everywhere it has a role"));
+  else if (g.repos !== "all") {
     const repos = g.repos.slice(0, MAY_REPOS).flatMap((id) => nameOf(id) ?? []);
     const more = g.repos.length - repos.length;
     out.push(
