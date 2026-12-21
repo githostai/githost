@@ -142,9 +142,9 @@ it("issues/sweep: a full page of everything, each with as much attached as one s
   holds("issues/sweep", cost, IssuesActor.policies["issues/sweep"]);
 });
 
-it("project-items/carried: a full page of a label's issues, however many carry it, and every page in turn", async () => {
-  /** The first page's cost beside `n` issues with the label, each in 2 Projects, and how many pages reach how many items. */
-  const walked = (n: number) =>
+it("project-items/carried: a full page, however many issues carry the label and however many Projects each is in", async () => {
+  /** What each page costs beside `n` issues with the label, each in `projects` Projects, and how many items they reach. */
+  const walked = (n: number, projects: number) =>
     withCollab(async (access) => {
       const { sql } = access.context;
       openIssues(access, n);
@@ -153,63 +153,62 @@ it("project-items/carried: a full page of a label's issues, however many carry i
         numbers(1, n) +
           "INSERT INTO issue_labels (number, label_id) SELECT i, 1 FROM n",
       );
-      for (const project of [1, 2])
+      for (let project = 1; project <= projects; project++)
         sql.exec(
           numbers(1, n) +
             "INSERT INTO project_items (number, project_id, item_id, joined_at) SELECT i, ?, i, 1 FROM n",
           project,
         );
-      const next = () =>
-        sql
-          .exec<{ payload: string }>(
-            "SELECT payload FROM actor_queue WHERE type = 'project-items/carried'",
-          )
-          .toArray()
-          .map((r) => JSON.parse(r.payload) as ProjectItemsOps.CarriedMessage);
-      const costs: RowCeiling[] = [];
-      const reached: number[] = [];
-      for (const kind of ["label", "milestone"] as const) {
+      const walk = async (kind: "label" | "milestone") => {
         sql.exec("UPDATE project_items SET pending = 0");
+        const costs: RowCeiling[] = [];
         let message: ProjectItemsOps.CarriedMessage | undefined = {
           type: "project-items/carried",
           kind,
           id: 1,
-          after: 0,
+          from: 0,
+          projectId: 0,
         };
-        let pages = 0;
         while (message !== undefined) {
           const now: ProjectItemsOps.CarriedMessage = message;
           sql.exec("DELETE FROM actor_queue");
-          const cost = await costOf(access, (context) =>
-            ProjectItemsOps.receive({ context }, now),
+          costs.push(
+            await costOf(access, (context) =>
+              ProjectItemsOps.receive({ context }, now),
+            ),
           );
-          if (pages === 0) costs.push(cost);
-          pages += 1;
-          [message] = next();
-        }
-        reached.push(
-          pages,
-          sql
-            .exec<{ n: number }>(
-              "SELECT COUNT(*) AS n FROM project_items WHERE pending = 1",
+          [message] = sql
+            .exec<{ payload: string }>(
+              "SELECT payload FROM actor_queue WHERE type = 'project-items/carried'",
             )
-            .one().n,
-        );
-      }
-      return { costs, reached };
+            .toArray()
+            .map(
+              (r) => JSON.parse(r.payload) as ProjectItemsOps.CarriedMessage,
+            );
+        }
+        const reached = sql
+          .exec<{ n: number }>(
+            "SELECT COUNT(*) AS n FROM project_items WHERE pending = 1",
+          )
+          .one().n;
+        return { costs, reached };
+      };
+      return [await walk("label"), await walk("milestone")];
     });
-  const few = await walked(60);
-  const many = await walked(230);
-  // Label, then milestone: the pages, and the items marked for telling.
-  expect(few.reached).toEqual([2, 120, 2, 120]);
-  expect(many.reached).toEqual([5, 460, 5, 460]);
-  expect(many.costs).toEqual(few.costs);
-  for (const cost of many.costs)
-    holds(
-      "project-items/carried",
-      cost,
-      ProjectItemsOps.policies["project-items/carried"],
-    );
+  const few = await walked(60, 2);
+  const many = await walked(230, 2);
+  const crowded = await walked(3, 150);
+  expect(few.map((w) => w.reached)).toEqual([120, 120]);
+  expect(many.map((w) => w.reached)).toEqual([460, 460]);
+  expect(crowded.map((w) => w.reached)).toEqual([450, 450]);
+  expect(many.map((w) => w.costs[0])).toEqual(few.map((w) => w.costs[0]));
+  for (const { costs } of [...few, ...many, ...crowded])
+    for (const cost of costs)
+      holds(
+        "project-items/carried",
+        cost,
+        ProjectItemsOps.policies["project-items/carried"],
+      );
 });
 
 it("pulls/sweep: a full page of review comments, with as many reactions as one step clears", async () => {

@@ -46,13 +46,14 @@ interface ProjectItemsOfferMessage {
 
 /**
  * A label or a milestone was renamed, recolored, moved, deleted or restored: tell the Projects of the
- * issues that carry it, a page a message, after issue `after`.
+ * issues that carry it, a page a message, from issue `from` and its Projects after `projectId`.
  */
 interface ProjectItemsCarriedMessage {
   readonly type: "project-items/carried";
   readonly kind: "label" | "milestone";
   readonly id: number;
-  readonly after: number;
+  readonly from: number;
+  readonly projectId: number;
 }
 
 type ProjectItemsMessage =
@@ -60,8 +61,11 @@ type ProjectItemsMessage =
   | ProjectItemsOfferMessage
   | ProjectItemsCarriedMessage;
 
-/** How many of the issues carrying a label or a milestone one message goes through. */
+/** How many of the issues carrying a label or a milestone one message goes through, at most. */
 const CARRIED_PAGE = 50;
+
+/** How many of their items it queues, at most: an issue can be in any number of Projects. */
+const CARRIED_ITEMS = 100;
 
 /** The most Projects that add from one repository by themselves: the offers one event can queue. */
 const MAX_AUTO_ADD_PROJECTS = 20;
@@ -148,17 +152,26 @@ const CHANGES_OTHERS: ReadonlySet<Events.Type> = new Set<Events.Type>([
   "issues.reopened",
 ]);
 
+function queueFactsTo(
+  sql: SqlStorage,
+  number: number,
+  projectId: number,
+  now: number,
+): void {
+  QueueSql.enqueue(
+    sql,
+    {
+      type: "project-items/facts",
+      number,
+      projectId,
+    } satisfies ProjectItemsFactsMessage,
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
+}
+
 function queueFacts(sql: SqlStorage, number: number, now: number): void {
   for (const projectId of ProjectItemsSql.markChanged(sql, number))
-    QueueSql.enqueue(
-      sql,
-      {
-        type: "project-items/facts",
-        number,
-        projectId,
-      } satisfies ProjectItemsFactsMessage,
-      { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
-    );
+    queueFactsTo(sql, number, projectId, now);
 }
 
 function queueCarried(
@@ -226,7 +239,13 @@ function recorded(
     )
       queueCarried(
         sql,
-        { type: "project-items/carried", kind, id: Number(id), after: 0 },
+        {
+          type: "project-items/carried",
+          kind,
+          id: Number(id),
+          from: 0,
+          projectId: 0,
+        },
         now,
       );
     return;
@@ -317,8 +336,9 @@ async function factsStep(
 
 /**
  * project-items/carried: a page of the issues that carry the label or milestone, each queued for its
- * Projects as a change of its own is. No call. The next page waits behind them, so an ordinary change
- * made meanwhile waits for a page at most.
+ * Projects as a change of its own is. No call. It ends at CARRIED_PAGE issues or CARRIED_ITEMS items,
+ * partway through an issue's Projects if need be, so it costs the same however many an issue is in.
+ * The next page waits behind them, so an ordinary change made meanwhile waits for a page at most.
  */
 function carriedStep(
   context: Repo.Context,
@@ -330,13 +350,30 @@ function carriedStep(
     const page = ProjectItemsSql.carrying(
       sql,
       message,
-      message.after,
+      message.from,
       CARRIED_PAGE,
     );
-    for (const number of page) queueFacts(sql, number, now);
+    let left = CARRIED_ITEMS;
+    for (const number of page) {
+      const holders = ProjectItemsSql.holdersAfter(
+        sql,
+        number,
+        number === message.from ? message.projectId : 0,
+        left,
+      );
+      for (const projectId of holders)
+        if (ProjectItemsSql.markWaiting(sql, number, projectId))
+          queueFactsTo(sql, number, projectId, now);
+      left -= holders.length;
+      const last = holders.at(-1);
+      if (left === 0 && last !== undefined) {
+        queueCarried(sql, { ...message, from: number, projectId: last }, now);
+        return;
+      }
+    }
     const last = page.at(-1);
     if (page.length === CARRIED_PAGE && last !== undefined)
-      queueCarried(sql, { ...message, after: last }, now);
+      queueCarried(sql, { ...message, from: last + 1, projectId: 0 }, now);
   });
 }
 
@@ -482,11 +519,11 @@ const projectItemsPolicies: Queue.Policies<ProjectItemsMessage> = {
   },
   "project-items/carried": {
     kind: "must-not-be-lost",
-    why: "A label or milestone changed: a page of the issues carrying it (CARRIED_PAGE) queued for their Projects, and the next page after them (idempotent: one already waiting isn't queued again). Queued so the edit costs the same however many carry it. Lost, their cards would show the old name until each issue's next change.",
+    why: "A label or milestone changed: a page of the issues carrying it (CARRIED_PAGE, and CARRIED_ITEMS of their items) queued for their Projects, and the next page after them (idempotent: one already waiting isn't queued again). Queued so the edit costs the same however many carry it. Lost, their cards would show the old name until each issue's next change.",
     cost: 0,
-    // 501 read and 302 written for a full page of issues in 2 Projects each, the same beside 60 issues
-    // and 230 (queued-limits.test.ts): for each item, its mark and its message. Room for 4 each.
-    rows: { read: 1100, written: 650 },
+    // At most 500 read and 302 written, whether 60 issues carry it or 230, and whether each is in 2
+    // Projects or 150 (queued-limits.test.ts): CARRIED_ITEMS bounds both.
+    rows: { read: 550, written: 310 },
   },
 };
 
