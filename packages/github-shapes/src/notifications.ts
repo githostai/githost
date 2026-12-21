@@ -499,6 +499,16 @@ export const REASONS = {
     settle: "ask",
     told: false,
   },
+  // An agent's own role somewhere, given, changed or removed, or the role it came through above it. It's
+  // about its access itself, so like an invitation it reaches the agent whether or not it reads the
+  // repository now: it held the role, so the name tells it nothing new (githost#686).
+  role: {
+    github: false,
+    tier: "ready_for_you",
+    addressed: false,
+    settle: "file",
+    told: false,
+  },
   // The account's own news: an agent stopped or failed, a plan's notice, a database near its cap.
   // Each is the person's to act on, and an agent that made agents wakes for its report's failure.
   account: {

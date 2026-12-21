@@ -385,6 +385,25 @@ class RunnerQueueDomain extends DurableObject<Env> {
         });
         return noContent();
       }
+      case "PUT /codespace/keep": {
+        if (
+          context.entity.kind !== "codespace" ||
+          !this.actsForOwner(opened, context.entity)
+        )
+          return notFound();
+        if (context.entity.revokedAt !== null)
+          throw new HttpError({
+            status: 409,
+            type: "revoked",
+            message: "This codespace was deleted",
+          });
+        const keep = Parse.parseKeep(await readObject(request));
+        storage.transactionSync(() => {
+          CodespaceSql.setKeep(context.sql, { ...keep, kind: "keep" });
+          BootActor.queueAsk(context, now);
+        });
+        return noContent();
+      }
       case "POST /jobs": {
         if (workflow !== undefined) {
           // Before the transaction: a silent socket found here is closed, and its leaving written.
@@ -491,10 +510,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
       case "POST /jobs/take": {
         // The size of the container asking, when it says (GITHOST_SIZE): a start asking another waits
         // for one of its size (jobs-ops.ts `resizing`).
-        const asked: unknown =
+        const body: unknown =
           request.headers.get("Content-Type")?.includes("json") === true
-            ? Reflect.get(Object(await readObject(request)), "size")
+            ? await readObject(request)
             : undefined;
+        const asked: unknown = Reflect.get(Object(body), "size");
         const size = isAgentSize(asked) ? asked : undefined;
         RunnerSql.asked(context.sql, now);
         this.askedAt = now;
@@ -509,7 +529,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
             // It asked for work, so its container is up: the boot is settled.
             BootSql.settle(context.sql);
             unwant(context);
-            const taken = JobsOps.take(context, now, connected, size);
+            // What its person's Account asked it to keep goes first, and once: it's cleared as it's handed.
+            const keep = CodespaceSql.selectKeep(context.sql);
+            if (keep !== undefined) CodespaceSql.setKeep(context.sql, null);
+            const taken =
+              keep !== undefined
+                ? { job: keep }
+                : JobsOps.take(context, now, connected, size);
             const standing = StandingBy.standing(context);
             return standing === undefined
               ? taken

@@ -208,18 +208,23 @@ export function gitEvent(
     const now = str(p.new);
     // Null is the feed's: commits taken back, for a reader who can't write there.
     if (ref === null || p.old === undefined || p.new === undefined) return null;
+    const pushedPast = p.reason === "bypass" && p.restored === undefined;
     return {
       ...base,
       type: "ref.updated",
       ref,
       old,
       new: now,
-      // Why it moved, as the ref log says it; a pull request's own ref is its bookkeeping.
+      // Why it moved, as the ref log says it; a pull request's own ref is its bookkeeping. A bypasser's
+      // push is a push, said as past the rule; a bypasser's restore names what it put back.
       reason: PULL_REF.test(ref)
         ? "review"
-        : isReason(p.reason)
-          ? p.reason
-          : "push",
+        : pushedPast
+          ? "push"
+          : isReason(p.reason)
+            ? p.reason
+            : "push",
+      ...(pushedPast ? { bypassed: true as const } : {}),
       forced: p.forced === true,
       on_behalf_of:
         actor.forWhom === undefined ? null : { login: actor.forWhom },

@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { agentAccount, messageInbox } from "./agent-fakes.ts";
 import * as Orgs from "@githost/rest/orgs";
 import * as CodespacesRest from "@githost/rest/codespaces";
+import * as OwnCodespacesRest from "@githost/rest/own-codespaces";
 import * as TunnelsRest from "@githost/rest/tunnels";
 import * as Archived from "@githost/rest/archived";
 import * as Actions from "@githost/rest/actions";
@@ -131,7 +132,9 @@ function runnerWorld(): FakeWorld {
                       status: 200,
                       body: { token: null, why: "not-allowed", by: 9 },
                     }
-                  : undefined,
+                  : s.path === "/codespaces/keep/k-1"
+                    ? { status: 204, body: null }
+                    : undefined,
     runnerQueue: (s) =>
       s.path === "/"
         ? {
@@ -218,6 +221,13 @@ const RUNNER_CALLS: readonly (readonly [
   ],
   ["POST", "/api/runner/report", "/api/runner/report", {}, true],
   ["POST", "/api/runner/credential", "/api/runner/credential", undefined, true],
+  [
+    "POST",
+    "/api/runner/keep/:id",
+    "/api/runner/keep/k-1",
+    { clones: [{ path: "/workspaces/harbor", nothing: true }] },
+    true,
+  ],
   [
     "POST",
     "/api/runner/sessions/:id/token",
@@ -431,6 +441,24 @@ const CODESPACES_CALLS: readonly (readonly [
     "POST",
     "/api/v3/user/codespaces/:codespace_name/start",
     "/api/v3/user/codespaces/mona-scout-1/start",
+    undefined,
+  ],
+  [
+    "POST",
+    "/api/v3/user/codespaces",
+    "/api/v3/user/codespaces",
+    { repository_id: 501 },
+  ],
+  [
+    "POST",
+    "/api/v3/repos/:owner/:repo/codespaces",
+    "/api/v3/repos/acceptance/pin/codespaces",
+    {},
+  ],
+  [
+    "DELETE",
+    "/api/v3/user/codespaces/:codespace_name",
+    "/api/v3/user/codespaces/harbor-abcdefgh23456789",
     undefined,
   ],
   [
@@ -4657,7 +4685,8 @@ const CASES: readonly Case[] = [
         auth: "Bearer " + RUNNER_CREDENTIAL,
         ...(typeof body === "string" ? { raw: body } : { body }),
       });
-      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      // 200, or 204 for an answer that has no body (a keep's).
+      expect([200, 204], JSON.stringify(r.body)).toContain(r.status);
       return w;
     },
   })),
@@ -5609,6 +5638,7 @@ describe("each route's subrequest bound", () => {
 
   it("codespaces: the caller's 2 and rest's codespaces BOUNDS", () => {
     const B = CodespacesRest.BOUNDS;
+    const O = OwnCodespacesRest.OWN_BOUNDS;
     expect(
       Object.fromEntries(
         REST_ROUTES.filter((r) => codespacesRoute(r.path)).map((r) => [
@@ -5618,14 +5648,20 @@ describe("each route's subrequest bound", () => {
       ),
     ).toEqual({
       "GET /api/v3/user/codespaces": CALLER + B.listOwnCodespaces,
+      "POST /api/v3/user/codespaces": CALLER + O.createOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces": CALLER + B.listOwnCodespaces,
+      "POST /api/v3/repos/:owner/:repo/codespaces":
+        CALLER + O.createOwnCodespace,
+      "DELETE /api/v3/user/codespaces/:codespace_name":
+        CALLER + O.deleteOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces/machines":
         CALLER + B.repoMachines,
-      "GET /api/v3/user/codespaces/:codespace_name": CALLER + B.getOwnCodespace,
+      "GET /api/v3/user/codespaces/:codespace_name":
+        CALLER + Math.max(B.getOwnCodespace, O.getOwnCodespace),
       "POST /api/v3/user/codespaces/:codespace_name/start":
-        CALLER + B.actOnCodespace,
+        CALLER + Math.max(B.actOnCodespace, O.actOnOwnCodespace),
       "POST /api/v3/user/codespaces/:codespace_name/stop":
-        CALLER + B.actOnCodespace,
+        CALLER + Math.max(B.actOnCodespace, O.actOnOwnCodespace),
       "GET /api/v3/user/codespaces/:codespace_name/machines":
         CALLER + B.codespaceMachines,
     });
@@ -6396,6 +6432,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/sessions/:id/state": 2,
       "POST /api/runner/report": 2,
       "POST /api/runner/credential": 3,
+      "POST /api/runner/keep/:id": 2,
       "POST /api/runner/devcontainer": 1,
       "POST /api/runner/ended": 2,
       "POST /api/runner/ran": 2,

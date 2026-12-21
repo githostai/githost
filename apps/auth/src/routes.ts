@@ -1175,10 +1175,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/runner/link",
     accepts: [service(["auth"], "runner-queue/moved")],
-    subrequests: 0,
+    subrequests: 3,
     rows: { read: 12, written: 4 },
     summary:
-      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. 204.",
+      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. Gone with agents on it, or back after that, its person hears: their standing in its organization (1), the agents' logins (1) and one delivery (1). 204.",
   },
   {
     aspect: "runner",
@@ -1322,6 +1322,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 40, written: 14 },
     summary:
       "What `git` and `gh` use in a codespace's terminal, for that codespace's own runner alone: its person's, limited to its one repository, an hour. Asked first, and kept: the repository, as them (1), then its owner's rule (1). {token, expiresAt, login}, or {token: null, why}: `no-repository`, `no-access`, or `not-allowed` with who decided. A failure when it can't be asked. 404 for any other runner.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/keep/:id",
+    accepts: [runner],
+    subrequests: 0,
+    // Read from the code: the keep, its codespace, the person, and the notice; its expiry and savedAs.
+    rows: { read: 20, written: 10 },
+    summary:
+      "A codespace's githostd's answer to its `keep` job, for that codespace's own runner alone (program#474, 1307): {clones: [{path, kept: {ref, sha}} | {path, nothing: true} | {path, failed}]}, each kept ref the keep's or beginning with it and `-`. Every clone kept or with nothing to keep: its credential is good no more, where it was kept is its `savedAs`, it may be deleted 7 days after its person's access ended, and they're told once. One failed: it's asked again later, its disk kept. 204; 404 for any other runner or keep; 422 for a body that isn't one.",
   },
   {
     aspect: "codespace",
@@ -2607,6 +2618,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 20, written: 9 },
     summary:
       "At the payer: it crossed 80% or 100% of its plan's CI minutes (the githost-usage-notice consumer). Recorded once per metric, level and period; its queue delivers it to the account's people.",
+  },
+  {
+    aspect: "notice",
+    method: "POST",
+    path: "/notices/codespace-save",
+    accepts: [service(["auth"], "codespace-save")],
+    subrequests: 0,
+    rows: { read: 20, written: 9 },
+    summary:
+      "At a repository's owner, from a person's Account: a codespace on one of its repositories, whose person's access ended, couldn't have its unpushed work saved there (codespace/save-notice). {kind: failed | soon | deleted, login, ref, why, at}. Recorded once per save and kind; its queue delivers it to the account's people.",
   },
   {
     aspect: "agents",

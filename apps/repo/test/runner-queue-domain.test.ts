@@ -3402,9 +3402,13 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     expect(asleep?.why).toBe(LinkActor.lostWhy("studio"));
     await pass(ToldActor.TELL_MS);
     expect(f.backs).toEqual([]);
+    // Its owner hears it went with an agent on it, for its person's line, and that it's back after.
+    const stopped = { leftAt, count: 1, agents: [asleep?.agentId] };
+    expect(f.links.at(-1)).toMatchObject({ online: false, stopped });
     const second = await connect();
     await pass(ToldActor.TELL_MS);
     await pass(0);
+    expect(f.links.at(-1)).toMatchObject({ online: true, stopped });
     expect(f.backs).toEqual([
       {
         kind: "runner/back",
@@ -4203,6 +4207,35 @@ describe("a person's own codespace", () => {
     expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: null });
     expect(await takeOne()).toMatchObject({ session: "a-1" });
     expect(await takeOne()).toMatchObject({ session: "b-1" });
+  });
+
+  it("keeps its work as its person's Account asks, booting for it however it stands, and hands that first", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    const KEEP = {
+      id: "k-1",
+      ref: "refs/heads/ended/mona/harbor-3/20261221T000000Z",
+      token: "ghm_x",
+      author: { name: "mona", email: "101+mona@noreply.githost.test" },
+    };
+    const keep = (acts: number, body: unknown = KEEP) =>
+      call(CS, "PUT", "/codespace/keep", acting("codespace", acts), body);
+    // Only for its own person, and only of a ref under ended/.
+    expect((await keep(A.stranger)).status).toBe(404);
+    expect(
+      (await keep(A.person, { ...KEEP, ref: "refs/heads/main" })).status,
+    ).toBe(400);
+    expect((await keep(A.person)).status).toBe(204);
+    // Not standing by, nobody signed in: it boots all the same, asking no minutes.
+    await later(0);
+    expect(f.boots).toHaveLength(1);
+    // A start waits held behind it, and the keep goes first.
+    await enqueue("a-1", 901);
+    expect(await ok(CS, "POST", "/jobs/take", seal, {})).toMatchObject({
+      job: { kind: "keep", ...KEEP },
+    });
+    // Handed once: its credential isn't kept here after.
+    expect(await takeOne()).toBeNull();
   });
 
   it("tells each held start's agent what it waits on its person for, again as that changes, and clears it once nothing holds it (program#474)", async () => {

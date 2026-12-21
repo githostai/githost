@@ -1,0 +1,59 @@
+---
+/**
+ * The sidebar's Lock conversation, for whoever may triage it, as on GitHub: locked, only people with
+ * write access can comment. Unlocked, a disclosure asks for GitHub's reason (or none) and says what
+ * locking does; locked, one button unlocks it. Posts the page's own `lock`/`unlock` action
+ * (lib/collab-forms.ts), which repo's PUT and DELETE …/lock judge again. A plain block, not a region: the
+ * conversation itself is the page's region named "Conversation". Costs no read: the page's
+ * issue or pull request says whether it's locked.
+ *
+ * @example <SideLock slot="end" locked={issue.locked} noun="issue" action={here} />
+ */
+import Button from "../Button.astro";
+import Icon from "../Icon.astro";
+import { LOCK_REASONS } from "../../lib/collab";
+
+interface Props {
+  locked: boolean;
+  noun: "issue" | "pull request";
+  /** The page that takes the post. */
+  action: string;
+}
+const { locked, noun, action } = Astro.props;
+const WORDS: Readonly<Record<(typeof LOCK_REASONS)[number], string>> = {
+  "off-topic": "Off-topic",
+  "too heated": "Too heated",
+  resolved: "Resolved",
+  spam: "Spam",
+};
+---
+<div class="side-sec" id="side-lock">
+  <h2 id="side-lock-h" class="side-h">Conversation</h2>
+  {locked ? (
+    <form method="post" action={action}>
+      <Button type="submit" size="sm" block name="action" value="unlock" icon="unlock">Unlock conversation</Button>
+    </form>
+  ) : (
+    <details class="lock">
+      <summary class="lock-s"><Icon name="lock" /><span>Lock conversation</span></summary>
+      <form method="post" action={action} class="lock-form">
+        <input type="hidden" name="action" value="lock" />
+        <p class="hint lock-what">Only people with write access can comment on this {noun} while it's locked. Everyone can still read it, and locking adds a line to its timeline.</p>
+        <div class="field">
+          <label for="lock-reason">Reason</label>
+          <select id="lock-reason" name="reason">
+            <option value="">No reason given</option>
+            {LOCK_REASONS.map((r) => <option value={r}>{WORDS[r]}</option>)}
+          </select>
+        </div>
+        <Button type="submit" size="sm" block icon="lock">Lock conversation</Button>
+      </form>
+    </details>
+  )}
+</div>
+<style>
+  .lock-s { display: inline-flex; align-items: center; gap: var(--space-pair); min-height: 24px; cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
+  .lock-s:hover { color: var(--fg-accent); }
+  .lock-form { display: flex; flex-direction: column; gap: var(--space-parts); margin-top: var(--space-inline); }
+  .lock-what { margin: 0; }
+</style>

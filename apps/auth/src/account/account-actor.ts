@@ -87,6 +87,8 @@ async function receiveAccountMessage(
       return await BudgetActor.receive(access, message);
     case "codespace/ask":
     case "codespace/expire":
+    case "codespace/keep":
+    case "codespace/save-notice":
     case "codespace/tell":
       return await CodespaceActor.receive(access, message);
     case "connector/prune":
@@ -117,6 +119,7 @@ async function receiveAccountMessage(
     case "session/prepare":
     case "session/unheard":
     case "session/listed":
+    case "session/told":
     case "session/line":
     case "session/asleep":
     case "session/stop":
