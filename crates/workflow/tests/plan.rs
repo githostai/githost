@@ -38,7 +38,9 @@ impl Run {
         let [r] = out.runs.as_slice() else { panic!("{out:?}") };
         assert_eq!(r.error, None);
         let jobs = json!(r.jobs).as_array().unwrap().clone();
-        Run { source, github: r.github.clone(), inputs: r.inputs.clone(), jobs, cancelled: false, calls: json!(r.calls) }
+        // Repo keeps those the commit has.
+        let calls = others.iter().filter(|(p, _)| r.calls.iter().any(|c| c == p)).map(|(p, c)| json!({"path": p, "content": c})).collect();
+        Run { source, github: r.github.clone(), inputs: r.inputs.clone(), jobs, cancelled: false, calls }
     }
     fn step(&mut self) -> StepOut {
         let i = json!({"path": PATH, "source": self.source, "github": self.github, "inputs": self.inputs, "vars": {"REGION": "eu"}, "cancelled": self.cancelled, "jobs": self.jobs, "calls": self.calls});

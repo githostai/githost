@@ -1,0 +1,253 @@
+// A job that calls a reusable workflow (githost#578): the called file's jobs run in its place, from
+// that file, with the call's inputs and the secrets it passes on.
+import { describe, expect, it } from "vitest";
+import * as CiControlOps from "../src/ci/ci-control-ops.ts";
+import * as CiPlansSql from "../src/ci/ci-plans-sql.ts";
+import * as CiRunsSql from "../src/ci/ci-runs-sql.ts";
+import * as CiSecretsOps from "../src/ci/ci-secrets-ops.ts";
+import type * as Acts from "../src/acts/acts.ts";
+import type * as Repo from "../src/repo/repo.ts";
+import {
+  A,
+  B,
+  type World,
+  ZERO,
+  drive,
+  ends,
+  jobsNow,
+  ownerAnswer,
+  pushed,
+  runNow,
+  withAccess,
+  world,
+} from "./fixtures/ci-world.ts";
+import { type FakeWorkflow, workflow } from "./fixtures/planner-fake.ts";
+
+const SHARED = ".github/workflows/shared.yml";
+const CALLS: FakeWorkflow = {
+  jobs: {
+    lint: {},
+    deploy: {
+      needs: ["lint"],
+      uses: SHARED,
+      with: { target: "prod" },
+      pass: { DEPLOY_KEY: "TOKEN" },
+    },
+    after: { needs: ["deploy"] },
+  },
+};
+const CALLED: FakeWorkflow = {
+  jobs: {
+    build: { permissions: { contents: "write" } },
+    ship: { needs: ["build"], secrets: ["DEPLOY_KEY", "OTHER"] },
+    tell: { needs: ["build"] },
+  },
+};
+const shared = (w: FakeWorkflow = CALLED) =>
+  workflow({ on: ["workflow_call"], ...w }, SHARED);
+
+const withSecrets = (w: World) =>
+  withAccess(w, async (access) => {
+    for (const name of ["TOKEN", "OTHER"])
+      CiSecretsOps.putSecret(
+        access,
+        name,
+        await CiSecretsOps.sealedFor(access.context, "the " + name),
+        1,
+      );
+  });
+
+/** Job `key` of the latest run ends. */
+const end = async (w: World, key: string, conclusion = "success") => {
+  await ends(w, (await jobsNow(w))[key]?.id ?? 0, conclusion);
+  await drive(w);
+};
+
+/** Each job's key and how it stands. */
+const standing = async (w: World) =>
+  Object.fromEntries(
+    Object.entries(await jobsNow(w)).map(([key, j]) => [
+      key,
+      j.conclusion ?? j.phase,
+    ]),
+  );
+
+const sent = (w: World, key: string) =>
+  w.started.findLast((job) => job.key === key);
+
+/** A run whose call is under way: `lint` is over, and its first job started. */
+const calling = async (files = [workflow(CALLS), shared()]) => {
+  const w = await world();
+  await withSecrets(w);
+  w.files = files;
+  await pushed(w, "refs/heads/main", ZERO, A);
+  await drive(w);
+  await end(w, "lint");
+  return w;
+};
+
+const rerun = async (w: World, ask: CiControlOps.RerunAsk) => {
+  const { runId } = await runNow(w);
+  return withAccess(w, (a) =>
+    CiControlOps.rerun(a, ownerAnswer, runId, ask, Date.now()),
+  );
+};
+
+describe("a call of a reusable workflow", () => {
+  it("runs the called file's jobs in its place, with its inputs and only the secrets it passes", async () => {
+    const w = await calling();
+    const jobs = await jobsNow(w);
+    expect(Object.keys(jobs).sort()).toEqual([
+      "after",
+      "deploy / build",
+      "deploy / ship",
+      "deploy / tell",
+      "lint",
+    ]);
+    const needs = (key: string): unknown =>
+      JSON.parse(jobs[key]?.needs ?? "null");
+    expect(needs("deploy / build")).toEqual(["lint"]);
+    expect(needs("deploy / ship")).toEqual(["deploy / build"]);
+    expect(needs("after")).toEqual([
+      "deploy / build",
+      "deploy / ship",
+      "deploy / tell",
+    ]);
+    expect(sent(w, "deploy / build")).toMatchObject({
+      workflow: { path: SHARED, source: shared().content },
+      job: "build",
+      inputs: { target: "prod" },
+      secrets: {},
+    });
+    // The first of them stands where the calling job did, with its own permissions.
+    expect(
+      await withAccess(w, (a) =>
+        CiRunsSql.selectJobPerms(
+          a.context.sql,
+          jobs["deploy / build"]?.id ?? 0,
+        ),
+      ),
+    ).toMatchObject({ contents: "write" });
+
+    await end(w, "deploy / build");
+    // The caller's TOKEN, by the called file's name; OTHER, which it reads and isn't passed, is none.
+    expect(sent(w, "deploy / ship")?.secrets).toEqual({
+      DEPLOY_KEY: "the TOKEN",
+    });
+    await end(w, "deploy / ship");
+    expect((await standing(w))["after"]).toBe("waiting");
+    await end(w, "deploy / tell");
+    expect(sent(w, "after")).toMatchObject({
+      workflow: { path: ".github/workflows/ci.yml" },
+      inputs: {},
+    });
+    await end(w, "after");
+    expect((await runNow(w)).conclusion).toBe("success");
+    // Nothing of the called file outlives the run.
+    const { runId } = await runNow(w);
+    expect(
+      await withAccess(w, (a) => CiPlansSql.selectCalls(a.context.sql, runId)),
+    ).toEqual([]);
+  });
+
+  it("passes every secret on by its own name with inherit", async () => {
+    const w = await calling([
+      workflow({ jobs: { lint: {}, d: { uses: SHARED, pass: "inherit" } } }),
+      shared({ jobs: { ship: { secrets: ["TOKEN"] } } }),
+    ]);
+    expect(sent(w, "d / ship")?.secrets).toEqual({ TOKEN: "the TOKEN" });
+  });
+
+  it("gives no secrets to a run whose called file its pusher couldn't change", async () => {
+    const w = await world();
+    await withSecrets(w);
+    w.files = [workflow(CALLS), shared()];
+    await withAccess(w, (a) => {
+      a.context.sql.exec(
+        "INSERT INTO refs (name, oid, peeled) VALUES ('refs/heads/main', ?, NULL)",
+        A,
+      );
+    });
+    // The calling file is main's; the one it calls was changed, with a token that may not change workflows.
+    const pushes: Acts.Credential = {
+      kind: "token",
+      id: "t-1",
+      scopes: { contents: "write" },
+      refs: [],
+      paths: [],
+    };
+    const writer: Repo.Actor = { accountId: 78, ownerId: null };
+    w.filesAt.set(B, [
+      workflow(CALLS),
+      shared({ jobs: { steal: { secrets: ["DEPLOY_KEY"] } } }),
+    ]);
+    await pushed(w, "refs/heads/topic", ZERO, B, writer, pushes);
+    await drive(w);
+    expect((await runNow(w)).noSecrets).toContain("may not change workflows");
+    await end(w, "lint");
+    expect(sent(w, "deploy / steal")?.secrets).toEqual({});
+  });
+
+  it("runs a call's failed jobs again, with what needs them, and carries the rest over", async () => {
+    const w = await calling();
+    await end(w, "deploy / build");
+    await end(w, "deploy / tell");
+    await end(w, "deploy / ship", "failure");
+    expect(await standing(w)).toMatchObject({
+      "deploy / ship": "failure",
+      after: "skipped",
+    });
+    const before = w.started.length;
+    await rerun(w, { kind: "failed" });
+    await drive(w);
+    expect(w.started.slice(before).map((j) => j.key)).toEqual([
+      "deploy / ship",
+    ]);
+    expect(sent(w, "deploy / ship")).toMatchObject({
+      workflow: { path: SHARED },
+      inputs: { target: "prod" },
+      secrets: { DEPLOY_KEY: "the TOKEN" },
+    });
+    expect(await standing(w)).toMatchObject({
+      lint: "success",
+      "deploy / build": "success",
+      "deploy / tell": "success",
+    });
+    await end(w, "deploy / ship");
+    await end(w, "after");
+    expect(await runNow(w)).toMatchObject({
+      attempt: 2,
+      conclusion: "success",
+    });
+  });
+
+  it("works a call's matrix out again when a job it needs runs again", async () => {
+    const w = await calling([
+      workflow({ jobs: { lint: {}, d: { uses: SHARED } } }),
+      shared({
+        jobs: { list: {}, each: { needs: ["list"], matrix: "late" } },
+      }),
+    ]);
+    const list = async (values: string) => {
+      await ends(w, (await jobsNow(w))["d / list"]?.id ?? 0, "success", {
+        values,
+      });
+      await drive(w);
+    };
+    await list('["a","b"]');
+    await end(w, "d / each (a)");
+    await end(w, "d / each (b)");
+    await rerun(w, {
+      kind: "job",
+      jobId: (await jobsNow(w))["d / list"]?.id ?? 0,
+    });
+    await drive(w);
+    expect(Object.keys(await jobsNow(w)).sort()).toEqual([
+      "d / each",
+      "d / list",
+      "lint",
+    ]);
+    await list('["c"]');
+    expect((await standing(w))["d / each (c)"]).not.toBeUndefined();
+  });
+});

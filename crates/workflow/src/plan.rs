@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+/// The most a call's inputs come to, as JSON: each of its jobs keeps them.
+const MAX_CALL_INPUTS: usize = 16 * 1024;
 /// The most jobs a run has, late matrices included (GitHub's limit for one matrix).
 pub const MAX_JOBS: usize = 256;
 /// Read though no workflow names them: each turns debug logging on.
@@ -23,7 +25,7 @@ pub const RUN_ID: &str = "\u{e000}run_id\u{e000}";
 pub const RUN_NUMBER: &str = "\u{e000}run_number\u{e000}";
 const ZERO: &str = "0000000000000000000000000000000000000000";
 
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct File {
     pub path: String,
     pub content: String,
@@ -131,9 +133,9 @@ pub struct Run {
     pub github: Value,
     pub inputs: Value,
     pub jobs: Vec<NewJob>,
-    /// The reusable workflows its jobs call, each once: `step` reads them again.
+    /// Where the reusable workflows its jobs call are, each once: `step` is given those the commit has.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub calls: Vec<File>,
+    pub calls: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -227,7 +229,7 @@ pub struct StepIn {
     #[serde(default)]
     pub cancelled: bool,
     pub jobs: Vec<JobNow>,
-    /// The reusable workflows it calls, as `start` gave them.
+    /// The reusable workflows it calls, of those `start` named, as the commit has them.
     #[serde(default)]
     pub calls: Vec<File>,
 }
@@ -309,7 +311,7 @@ pub fn start(i: &StartIn) -> StartOut {
                 continue;
             }
         }
-        out.runs.push(match run(&wf, &i.event, &i.commit, &i.files) {
+        out.runs.push(match run(&wf, &i.event, &i.commit) {
             Ok(r) => r,
             Err(e) => failed(&f.path, &wf.display_name(), e),
         });
@@ -337,21 +339,21 @@ fn fires(wf: &Workflow, e: &Event, changed: Option<&[String]>) -> bool {
     filter::triggers(&wf.on, &filter::Event { name: &e.event, git_ref, changed, action })
 }
 
-fn run(wf: &Workflow, e: &Event, commit: &Value, files: &[File]) -> Result<Run, String> {
+fn run(wf: &Workflow, e: &Event, commit: &Value) -> Result<Run, String> {
     let inputs = inputs(wf, e)?;
     let github = github_context(e, wf, commit, &inputs);
     let vars: Map<String, Value> = e.vars.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
     let scope = base_scope(&github, &inputs, &vars);
     let concurrency = group(&wf.concurrency, &scope).map_err(|e| format!("{}: {e}", wf.path))?;
     let mut jobs = Vec::new();
-    let mut calls: Vec<File> = Vec::new();
+    let mut calls: Vec<String> = Vec::new();
     for j in &wf.jobs {
         if let Some(c) = &j.call {
             // Kept for its turn, which says what's wrong with a call, if anything.
-            if let Some(f) = call_path(wf, j, &c.uses).ok().and_then(|p| files.iter().find(|f| f.path == p))
-                && !calls.iter().any(|x| x.path == f.path)
+            if let Ok(p) = call_path(wf, j, &c.uses)
+                && !calls.iter().any(|x| x == p)
             {
-                calls.push(f.clone());
+                calls.push(p.to_string());
             }
             // Its `needs` and `if` first, then the called file's jobs take its place.
             jobs.push(NewJob { late: true, ..job_of(wf, j, j.id.clone(), j.name.clone().unwrap_or_else(|| j.id.clone())) });
@@ -816,6 +818,9 @@ fn expand_call(files: &Files, base: &Scope, job: &Job, scope: &Scope) -> Result<
             given.insert(k.clone(), expr::eval_deep(v, &s).map_err(|e| format!("jobs.{}.with.{k}: {e}", job.id))?);
         }
         let inputs = typed_inputs(&wc.inputs, &given, &s, &called.path).map_err(|e| format!("jobs.{}: {e}", job.id))?;
+        if inputs.to_string().len() > MAX_CALL_INPUTS {
+            return Err(format!("jobs.{}.with: its inputs come to more than {MAX_CALL_INPUTS} bytes; pass large values between jobs as artifacts", job.id));
+        }
         let call = CallOf { via: job.id.clone(), key: combo.key, name: combo.name, path: path.into(), inputs: inputs.clone(), inherit, secrets: secrets.clone() };
         let mut cs = base.clone();
         cs.set("inputs", inputs);
@@ -835,9 +840,10 @@ fn expand_call(files: &Files, base: &Scope, job: &Job, scope: &Scope) -> Result<
 /// called workflow names, from one of the caller's. Its required ones have to be passed.
 fn call_secrets(job: &Job, wc: &crate::WorkflowCall, called: &Workflow) -> Result<(bool, BTreeMap<String, String>), String> {
     let Some(c) = &job.call else { return Ok((false, BTreeMap::new())) };
-    let mut map = BTreeMap::new();
+    // Debug logging's are the run's own, whatever is passed on.
+    let mut map: BTreeMap<String, String> = DEBUG_SECRETS.iter().map(|s| (s.to_string(), s.to_string())).collect();
     match &c.secrets {
-        CallSecrets::Inherit => return Ok((true, map)),
+        CallSecrets::Inherit => return Ok((true, BTreeMap::new())),
         CallSecrets::None => {}
         CallSecrets::Map(given) => {
             for (name, t) in given {
@@ -863,18 +869,11 @@ fn secret_named(t: &str) -> Option<String> {
 }
 
 /// A called job's secrets as its caller has them: those its call passes on, by the caller's names.
-/// Debug logging's are the run's own, by their own names.
 fn passed_on(names: BTreeSet<String>, all: bool, c: &CallOf) -> (BTreeSet<String>, bool) {
     if c.inherit {
         return (names, all);
     }
-    let mut out: BTreeSet<String> = names.iter().filter(|n| DEBUG_SECRETS.contains(&n.as_str())).cloned().collect();
-    for (called, caller) in &c.secrets {
-        if all || names.contains(called) {
-            out.insert(caller.clone());
-        }
-    }
-    (out, false)
+    (c.secrets.iter().filter(|(called, _)| all || names.contains(*called)).map(|(_, caller)| caller.clone()).collect(), false)
 }
 
 /// The secrets a job names, upper-cased, and whether it reads them in a way that names none.

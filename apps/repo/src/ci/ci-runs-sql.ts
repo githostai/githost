@@ -867,6 +867,15 @@ function updateJob(
   return after;
 }
 
+/** Job `jobId`'s claims permissions, when it stands for another job from here on. */
+function setJobPerms(sql: SqlStorage, jobId: number, perms: JobPerms): void {
+  sql.exec(
+    "UPDATE ci_checks SET perms = ? WHERE check_id = ? AND kind = 'job'",
+    JSON.stringify(perms),
+    jobId,
+  );
+}
+
 /** A job's claims permissions as registered, null for the default. */
 function selectJobPerms(sql: SqlStorage, jobId: number): JobPerms | null {
   const row = sql
@@ -1147,6 +1156,7 @@ export {
   selectUnfinishedOf,
   updateJob,
   selectJobPerms,
+  setJobPerms,
   selectJobStates,
   updateRunState,
   selectAttemptMinutes,
