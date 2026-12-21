@@ -228,15 +228,19 @@ function goesOn(
   );
 }
 
-/** May a part go now: the check, and a runner's closed a day after its session ended. */
+/**
+ * May a part go now: the check, and a runner's closed a day after its session ended. A machine's
+ * closed one takes what it kept there while its person's answer sends earlier conversations too.
+ */
 function checkAt(
-  session: Session.Val,
+  appending: Appending,
   t: Transcript.Val,
   start: number,
   length: number,
   now: number,
 ): Session.TranscriptCheck {
-  const c = Transcript.check(t, start, length);
+  const session = appending.row;
+  const c = Transcript.check(t, start, length, appending.earlier === true);
   if (!("ok" in c)) return c;
   // A session on a person's machine stays open until its plugin sends the last piece: what waits
   // there for the person's answer goes up whenever they say yes (requirements §7).
@@ -285,7 +289,7 @@ async function checkTranscript(
   if (typeof appending === "string") return { refused: appending };
   const t = transcriptOf(access.context, session);
   armIfFull(access.context, t);
-  const c = checkAt(appending.row, t, body.start, body.length, now);
+  const c = checkAt(appending, t, body.start, body.length, now);
   return "ok" in c && appending.earlier !== undefined
     ? { ok: true, earlier: appending.earlier }
     : c;
@@ -323,7 +327,7 @@ async function appendTranscript(
   const length = bytes.byteLength;
   const before = transcriptOf(context, session);
   armIfFull(context, before);
-  const first = checkAt(row, before, start, length, now);
+  const first = checkAt(appending, before, start, length, now);
   if (!("ok" in first)) return first;
   const ref = { accountId: context.entity.accountId, session };
   const objectKey = Transcript.partKey(ref, start, crypto.randomUUID());
@@ -345,7 +349,7 @@ async function appendTranscript(
   // After the put: what the record holds now decides.
   return context.storage.transactionSync(() => {
     const again = checkAt(
-      row,
+      appending,
       transcriptOf(context, session),
       start,
       length,
