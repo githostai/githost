@@ -393,11 +393,13 @@ function mergedByPush(
         at: move.at,
         by,
         oid: check.tip,
-        // A push to the base brought them, whether or not it skipped a rule (`bypass`). Anything else that
+        // A push to the base brought them, whether or not it skipped a rule (`bypass`), and whichever
+        // came last when one push moved both the head and the base (the same time). Anything else that
         // did (another pull's merge, a head moved to what the base already had) reads as a merge does.
         method:
-          move === baseMove &&
-          (move.reason === "push" || move.reason === "bypass")
+          baseMove !== undefined &&
+          baseMove.at === move.at &&
+          (baseMove.reason === "push" || baseMove.reason === "bypass")
             ? "push"
             : "merge",
       },

@@ -187,6 +187,28 @@ describe("a pull merged by a push to its base", () => {
       });
   });
 
+  it("says it was pushed when one push moved the base and then the head (#536)", async () => {
+    await withCollab(async (access) => {
+      const n = world(access);
+      const { sql, storage } = access.context;
+      storage.transactionSync(() => {
+        RefsOps.apply(
+          access,
+          [
+            { name: "refs/heads/main", old: A, new: H2, forced: false },
+            { name: "refs/heads/topic", old: H1, new: H2, forced: false },
+          ],
+          landed,
+          T0 + 5,
+          true,
+        );
+      });
+      PullsSql.update(sql, { number: n, headOid: H2 });
+      expect(MergeOps.recordCheck(access, n, check(H2, H2), none)).toBe(true);
+      expect(PullsSql.selectRow(sql, n)?.mergeMethod).toBe("push");
+    });
+  });
+
   it("stays open when it was opened already reachable: no push since made it so", async () => {
     await withCollab(async (access) => {
       const { sql } = access.context;
