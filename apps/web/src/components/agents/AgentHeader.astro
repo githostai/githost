@@ -136,14 +136,9 @@ const named = keys === null ? [] : keys.slice(0, 2).map(keyWords);
 const rest = keys === null ? 0 : keys.length - named.length;
 const beyond = uses !== null && uses.next !== null;
 const restWords = beyond ? " and more keys" : rest === 1 ? " and 1 more key" : rest > 1 ? ` and ${rest} more keys` : "";
-const usesParts = [
-  ...(named.length > 0 ? [`Uses ${named.join(" and ")}${restWords}`] : []),
-  ...(givingBack ? [`${named.length > 0 ? "is" : "Is"} giving back your Claude login`] : holds ? [`${named.length > 0 ? "holds" : "Holds"} your Claude login for Remote Control`] : []),
-  ...(willHold ? [`${named.length > 0 ? "runs" : "Runs"} on your Claude login when it next starts`] : []),
-];
-// No keys and no login: said quietly, and only to those who may see its keys.
-// None: no line (More's foot says it has none).
-const usesLine = usesParts.length > 0 ? `${usesParts.join(", and ")}.` : null;
+// Its keys, in the header. That it runs on the viewer's own Claude login is More's: what they have from it is
+// Talk live, beside its work, and there's nothing for them to do about it unless they want it off.
+const usesLine = named.length > 0 ? `Uses ${named.join(" and ")}${restWords}.` : null;
 // Whoever started its session also ended it: said once, on the line of where it came from. A
 // suspension (Stopped) keeps its own "by", since stopping the agent is another act than starting a session.
 const sameHand = state.label === "Session ended" && state.by !== null && newest !== undefined && newest.cause === null && newest.startedBy === state.by;
@@ -234,13 +229,13 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
                 <ul class="ah-keys" aria-labelledby="ah-uses-h">
                   {holds && (
                     <li class="ah-key">
-                      <span class="ah-key-what">{givingBack ? "Giving back your Claude login" : "Holds your Claude login"}<span class="ah-key-when"> · {givingBack ? "within a few minutes" : "for Remote Control"}</span></span>
-                      {steer && !givingBack && <a class="ah-key-act ah-danger" href={`${here}?confirm=release#release`}>Revoke</a>}
+                      <span class="ah-key-what">{givingBack ? "Remote Control is turning off" : "Remote Control is on"}<span class="ah-key-when"> · {givingBack ? "it gives back your Claude login within a few minutes" : "talk to it live in your Claude app"}</span></span>
+                      {steer && !givingBack && <a class="ah-key-act" href={`${here}?confirm=release#release`}>Turn off</a>}
                     </li>
                   )}
                   {willHold && (
                     <li class="ah-key">
-                      <span class="ah-key-what">Runs on your Claude login when it next starts<span class="ah-key-when"> · Remote Control is on</span></span>
+                      <span class="ah-key-what">Remote Control is on<span class="ah-key-when"> · from when it next starts, in your Claude app</span></span>
                       {steer && <a class="ah-key-act" href={`${here}?confirm=release#release`}>Turn off</a>}
                     </li>
                   )}
