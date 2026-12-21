@@ -109,6 +109,10 @@ pub struct Kept {
     pub bundle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bundle_bytes: Option<u64>,
+    /// Not this credential's to push: no remote on this githost, or githost won't let it read the
+    /// repository's refs. A codespace's keep says so apart from a failure, since it never can be kept.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub elsewhere: bool,
 }
 
 /// Where in an agent's folder an end keeps, as git bundles, what githost wouldn't take.
@@ -270,6 +274,7 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
         notes: Vec::new(),
         bundle: None,
         bundle_bytes: None,
+        elsewhere: false,
     };
     match keep_inner(workdir, repo_dir, ctx, http, &mut k) {
         Ok(()) => {}
@@ -420,6 +425,7 @@ fn keep_inner(
     let repo = gix::open_opts(repo_dir, gix::open::Options::isolated())
         .map_err(|x| format!("not readable as a git repository: {x}"))?;
     let Some(url) = githost_url(&repo, ctx.host) else {
+        k.elsewhere = true;
         return Err(format!("no remote on {}; left on disk", ctx.host));
     };
     k.url = Some(url.clone());
@@ -438,6 +444,7 @@ fn keep_inner(
             ..
         }) => {
             let why = format!("githost won't take a push to {url} from this agent ({why})");
+            k.elsewhere = true;
             let fetched = fetched(&repo);
             if fetched.is_empty() {
                 k.result = "skipped";

@@ -3486,7 +3486,9 @@ fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_el
     let work = fake.repo("work");
     let other = fake.repo("other");
     let clean = fake.repo("clean");
+    let theirs = fake.repo("theirs");
     fake.refuse_pushes("other");
+    fake.agent("someone", "theirs");
     let person = home();
     std::fs::create_dir_all(person.join("code")).unwrap();
     for name in ["shop", "shop2"] {
@@ -3499,6 +3501,10 @@ fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_el
     clone_at(&other, "mara", "keep-once", &person.join("other"));
     std::fs::write(person.join("other/x.txt"), "x\n").unwrap();
     clone_at(&clean, "mara", "keep-once", &person.join("clean"));
+    clone_at(&theirs, "someone", "theirs", &person.join("theirs"));
+    std::fs::write(person.join("theirs/y.txt"), "y\n").unwrap();
+    // The keep's credential doesn't reach `theirs`.
+    fake.only_repos("mara", &["work", "other", "clean"]);
     let _c = Contained::start_as(&fake, &person, &[("GITHOST_MACHINE", "codespace")]);
     let whole = "refs/heads/ended/mara/cs1/20261221T000000Z";
     fake.push_job(json!({ "id": "k1", "kind": "keep", "ref": whole, "token": "keep-once", "author": { "name": "mara", "email": "1+mara@noreply.githost.test" } }));
@@ -3537,6 +3543,7 @@ fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_el
         "no bundle on a codespace"
     );
     assert_eq!(of("/clean")["nothing"], true, "{answer}");
+    assert_eq!(of("/theirs")["elsewhere"], true, "{answer}");
     assert!(
         !clones
             .iter()

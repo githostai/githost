@@ -693,7 +693,8 @@ kind of job for it says so while it's on. Its `kind` is one of:
   `refs/heads/ended/`), pushed with `token` as `author`; a second clone of the same repository goes to
   `<ref>-<folder>`. A push githost refuses stays on the disk, which githost keeps. The answer is
   `POST /api/runner/keep/<id>` `{"clones": [{"path", "kept": {"ref", "sha"}} | {"path", "nothing": true}
-  | {"path", "failed"}]}`, in place of an ack, and the codespace takes no other job. One not standing
+  | {"path", "elsewhere": true} | {"path", "failed"}]}`, in place of an ack, `elsewhere` for a clone
+  of another repository, which the token can't push, and `failed` for one of its own that wasn't kept, and the codespace takes no other job. One not standing
   by asks for it in its first five minutes up, with `{"wait", "only": "keep"}` on `jobs/take`.
 
 Jobs come in order, one at a time per agent, so a stop never overtakes its start. A `start`,

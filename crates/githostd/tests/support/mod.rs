@@ -76,6 +76,8 @@ pub struct State {
     pub held: usize,
     /// Agents that may read but not push: receive-pack answers them 403, saying so.
     pub read_only: BTreeSet<String>,
+    /// Logins whose credential reaches these repositories (`<name>.git`) alone: any other answers 404.
+    pub only: BTreeMap<String, BTreeSet<String>>,
     /// Repositories (`<name>.git`) whose pushes are answered 413, as a push too big for githost is.
     pub too_large: BTreeSet<String>,
     /// Repositories that can't take a push just now, and how many more asks each tells to wait, by
@@ -209,6 +211,19 @@ impl Fake {
             .unwrap_or_else(PoisonError::into_inner)
             .tokens
             .insert(login.into(), token.into());
+    }
+
+    /// `login`'s credential reaches these repositories and no other, as a codespace's keep's does.
+    pub fn only_repos(&self, login: &str, names: &[&str]) {
+        self.state
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .only
+            .insert(
+                login.into(),
+                names.iter().map(|n| format!("{n}.git")).collect(),
+            );
     }
 
     /// Answer every push to `name` 413, after advertising its refs as usual.
@@ -818,6 +833,16 @@ fn handle(
             "application/x-git-receive-pack-result",
             report.into_bytes(),
         );
+    }
+    if st
+        .0
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .only
+        .get(&login)
+        .is_some_and(|only| !only.contains(repo))
+    {
+        return respond(rq, 404, "text/plain", b"Repository not found\n".to_vec());
     }
     if op == "git-receive-pack"
         && st

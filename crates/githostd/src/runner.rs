@@ -662,8 +662,9 @@ const LAST_SAVE: Duration = Duration::from_secs(8 * 60);
 /// container has time left to save that folder.
 const ENDED_PUSHES: Duration = Duration::from_secs(5 * 60);
 
-/// A keep's answer for one clone: `kept` with the ref and commit, `nothing` to keep, or `failed`, why,
-/// where it's left on the disk.
+/// A keep's answer for one clone: `kept` with the ref and commit, `nothing` to keep, `elsewhere`
+/// (another repository than the codespace's, or none on githost, which its credential can't push),
+/// or `failed`, why, where it's left on the disk.
 fn keep_answer(repo: &Path, k: &ended::Kept) -> serde_json::Value {
     let path = repo.display().to_string();
     match (k.result, &k.ref_name, &k.sha) {
@@ -671,6 +672,7 @@ fn keep_answer(repo: &Path, k: &ended::Kept) -> serde_json::Value {
             json!({ "path": path, "kept": { "ref": format!("refs/heads/{r}"), "sha": sha } })
         }
         ("nothing", _, _) => json!({ "path": path, "nothing": true }),
+        _ if k.elsewhere => json!({ "path": path, "elsewhere": true }),
         _ => json!({
             "path": path,
             "failed": if k.notes.is_empty() { "it wasn't kept".to_string() } else { k.notes.join("; ") },
@@ -5927,6 +5929,7 @@ impl Runner {
                 )],
                 bundle: None,
                 bundle_bytes: None,
+                elsewhere: false,
             });
         }
         match &token {
@@ -5978,6 +5981,7 @@ impl Runner {
                     notes: vec![format!("no token to push with: {e}")],
                     bundle: None,
                     bundle_bytes: None,
+                    elsewhere: false,
                 });
             }
         }
