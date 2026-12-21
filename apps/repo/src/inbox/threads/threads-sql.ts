@@ -439,6 +439,30 @@ function readKeys(sql: SqlStorage, keys: readonly string[], now: number): void {
       .toArray();
 }
 
+/**
+ * The unread messages from `accountId` that a session was handed and acknowledged, sent by `before`,
+ * among the newest `limit` unread threads with no repository: their keys.
+ */
+function selectShownFrom(
+  sql: SqlStorage,
+  accountId: number,
+  before: number,
+  limit: number,
+): string[] {
+  return sql
+    .exec<{ readonly key: string }>(
+      "SELECT t.key FROM (SELECT key, subject, actor, updated_at FROM threads INDEXED BY threads_unread " +
+        "WHERE repo_id IS NULL AND unread = 1 AND done = 0 ORDER BY thread_id DESC LIMIT ?) t " +
+        "JOIN slots s ON s.key = t.key WHERE json_extract(t.subject, '$.type') = 'Message' " +
+        "AND json_extract(t.actor, '$.accountId') = ? AND t.updated_at <= ? AND s.delivered IS NOT NULL",
+      limit,
+      accountId,
+      before,
+    )
+    .toArray()
+    .map((r) => r.key);
+}
+
 // ---- the routes ----
 
 /**
@@ -796,6 +820,7 @@ export {
   seenHas,
   selectReadByKey as selectRead,
   selectThreadById as selectById,
+  selectShownFrom as shownFrom,
   selectThreadByKey as selectByKey,
   threadsMigrations as migrations,
   withdrawThread as withdraw,
