@@ -78,22 +78,22 @@ void test("a moment's day is the reader's day; a calendar day never shifts", () 
 void test("where the zone is unknown, a moment reads relative, never as UTC", () => {
   const hour = 3_600_000;
   assert.equal(moment(dec3 - 3 * hour, dec3), "3\u00a0hours ago");
-  assert.equal(clock(dec3 + 10 * 60_000, dec3), "in\u00a010\u00a0min");
+  assert.equal(clock(dec3 + 10 * 60_000, dec3), "in\u00a010\u00a0minutes");
   assert.doesNotMatch(moment(dec3), /UTC/);
 });
 
 void test("a state that still holds says how long, and past a month since when", () => {
   const hour = 3_600_000;
-  assert.equal(lasting(dec3 - 14 * hour, dec3), "for 14\u00a0h");
+  assert.equal(lasting(dec3 - 14 * hour, dec3), "for 14\u00a0hours");
   assert.equal(lasting(dec3 - 1000, dec3), "just now");
   assert.match(lasting(dec3 - 40 * 24 * hour, dec3), /^since [A-Z]/);
 });
 
 void test("a relative time's number and unit never part at a line's end", () => {
   const hour = 3_600_000;
-  assert.equal(relative(dec3 - 5 * 24 * hour, dec3), "5 d ago");
-  assert.equal(relative(dec3 - 2 * hour, dec3), "2 h ago");
-  assert.equal(relative(dec3 - 10 * 60_000, dec3), "10 min ago");
+  assert.equal(relative(dec3 - 5 * 24 * hour, dec3), "5 days ago");
+  assert.equal(relative(dec3 - 2 * hour, dec3), "2 hours ago");
+  assert.equal(relative(dec3 - 10 * 60_000, dec3), "10 minutes ago");
   assert.equal(relativeWords(dec3 - 24 * hour, dec3), "1 day ago");
 });
 
@@ -101,8 +101,8 @@ void test("a future time reads forward, not as just now", () => {
   const dec3 = Date.UTC(2026, 11, 3);
   const hour = 3_600_000;
   assert.equal(relative(dec3 + 30 * 1000, dec3), "just now");
-  assert.equal(relative(dec3 + 10 * 60_000, dec3), "in 10 min");
-  assert.equal(relative(dec3 + 5 * 24 * hour, dec3), "in 5 d");
+  assert.equal(relative(dec3 + 10 * 60_000, dec3), "in 10 minutes");
+  assert.equal(relative(dec3 + 5 * 24 * hour, dec3), "in 5 days");
   assert.equal(relativeWords(dec3 + 29 * 24 * hour, dec3), "in 29 days");
   assert.equal(relativeWords(dec3 + 24 * hour, dec3), "in 1 day");
   assert.equal(relative(dec3 + 40 * 24 * hour, dec3), "Jan 12, 2027");

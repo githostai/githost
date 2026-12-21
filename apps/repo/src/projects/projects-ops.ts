@@ -4327,6 +4327,7 @@ async function insights(
       to: null,
       sumField: q.sumField,
       filter: q.filter,
+      zone: q.zone,
     });
   const live = copied(ctx);
   const { project, role, readable } = await allowed(ctx, "read", reposOf(live));
@@ -4466,6 +4467,7 @@ async function burnup(
   const from = cut ?? begins;
   // A custom range may end before the oldest change read: nothing in it is known.
   const unknown = from > to;
+  const zone = q.zone ?? "UTC";
   const drawn =
     logFrom === undefined
       ? ProjectsBurnup.burnupPoints({
@@ -4474,6 +4476,7 @@ async function burnup(
           states,
           from,
           to,
+          zone,
         })
       : ProjectsBurnup.loggedPoints({
           now: countsNow(items),
@@ -4481,6 +4484,7 @@ async function burnup(
           states: counted(items, states),
           from,
           to,
+          zone,
           changesAfter: (times) => ProjectsSql.changesAfter(ctx.sql, times),
         });
   return {

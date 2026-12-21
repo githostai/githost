@@ -122,6 +122,7 @@ void test("asleep after a refused turn has failed, says why, and can be started 
     why: "Claude refused its last turn",
     until: null,
     next: "restart",
+    detail: null,
   });
   assert.equal(s.state, "failed");
   assert.equal(s.label, "Failed");
@@ -136,6 +137,7 @@ void test("Claude Code that kept crashing has failed, says so, and is started by
     why: "Claude Code kept crashing in the middle of its turn",
     until: null,
     next: "restart",
+    detail: null,
   });
   assert.equal(s.state, "failed");
   assert.equal(s.label, "Failed");
@@ -149,6 +151,7 @@ void test("Claude Code that kept crashing has failed, says so, and is started by
       why: "Claude refused its last turn",
       until: null,
       next: "restart",
+      detail: null,
     }).keptFailing,
     undefined,
   );
@@ -160,6 +163,7 @@ void test("asleep on its owner's Claude limit says so, and when it starts again 
     why: "out of Claude usage",
     until: RESET,
     next: "wait",
+    detail: null,
   });
   assert.equal(s.label, "Out of Claude usage");
   assert.equal(s.until, RESET);
@@ -172,6 +176,7 @@ void test("asleep for want of funds, it's out of budget", () => {
     why: "ran out of budget",
     until: null,
     next: "fund",
+    detail: null,
   });
   assert.equal(s.state, "exhausted");
   assert.equal(s.label, undefined);
@@ -186,6 +191,7 @@ void test("what's against another session of its isn't said of this one", () => 
       why: "Claude refused its last turn",
       until: null,
       next: "restart",
+      detail: null,
     }),
     budget: null,
     gone: null,

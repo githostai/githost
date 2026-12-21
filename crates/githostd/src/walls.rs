@@ -441,13 +441,22 @@ pub fn claude_version(claude: &str, env: &[(String, String)]) -> Option<String> 
 /// auth status`). Only a plain no counts. It can be wrong (a Mac's keychain is locked to someone who came in
 /// over ssh), so this is told to the person and never stops an agent.
 pub fn signed_out(claude: &str, env: &[(String, String)]) -> bool {
+    signed_in(claude, env) == Some(false)
+}
+
+/// Whether Claude Code says somebody is signed in to it, in `env`. None: it didn't say.
+pub fn signed_in(claude: &str, env: &[(String, String)]) -> Option<bool> {
     let args = ["auth", "status"].map(str::to_string);
     let wait = std::time::Duration::from_secs(20);
     let Ok((code, out, _)) = crate::harness::run_as(claude, &args, None, env, wait, false) else {
-        return false;
+        return None;
     };
     let said: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();
-    code == 1 && said["loggedIn"] == false
+    match (code, said["loggedIn"].as_bool()) {
+        (0, Some(true)) => Some(true),
+        (1, Some(false)) => Some(false),
+        _ => None,
+    }
 }
 
 /// Whether this Claude Code (`claude --version`) is one the walls are known to hold in.

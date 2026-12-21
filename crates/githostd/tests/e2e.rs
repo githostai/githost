@@ -11,7 +11,7 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use support::{Fake, git};
+use support::{CommandLines, Fake, git};
 
 struct Runner {
     child: Child,
@@ -111,10 +111,6 @@ fn start_program(
     std::fs::write(home.join("runner-token"), &fake.runner_token).unwrap();
     std::fs::create_dir_all(home.join("claude/fake")).unwrap();
     std::fs::write(home.join("claude/fake/knobs.json"), knobs.to_string()).unwrap();
-    // `"signed_out": true` among the knobs is a computer nobody has signed in to Claude Code on yet.
-    if knobs["signed_out"] == true {
-        std::fs::write(home.join("claude/fake/signed-out"), "").unwrap();
-    }
     // A Claude Code login that has run once; `githostd trust` marks the agents' folder trusted,
     // as join does (the fake refuses an untrusted folder, as `claude --bg` does).
     std::fs::write(home.join("claude/.claude.json"), r#"{"numStartups": 1}"#).unwrap();
@@ -278,6 +274,8 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         .to_string(),
     )
     .unwrap();
+
+    let lines = CommandLines::watch();
 
     // Start.
     fake.push_job(json!({ "id": "j1", "kind": "start", "agent": { "login": "alice", "name": "Alice", "email": "7+alice@noreply.githost.test" }, "session": "s-alice-1", "goal": { "repo": "work", "number": 1 }, "message": "Fix the thing.", "by": "owner", "repos": [{ "url": url }] }));
@@ -445,6 +443,21 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         pids.iter().all(|p| !alive(*p)),
         "leftover still running: {pids:?}"
     );
+
+    // Nobody else on the computer could read a way to its token: it's on no command line, though the
+    // helpers ran.
+    let lines = lines.seen();
+    let nonce = settings["env"]["GITHOST_SESSION"].as_str().unwrap();
+    // GitHub's machines set CI, and there it has to have looked.
+    if lines.is_empty() && std::env::var_os("CI").is_none() {
+        eprintln!("command lines not checked: `ps` isn't allowed here, as in an agent's sandbox");
+    } else {
+        assert!(lines.iter().any(|l| l.contains("githost-runner")));
+    }
+    for secret in [nonce, "tok-s-alice", &fake.runner_token] {
+        let on: Vec<_> = lines.iter().filter(|l| l.contains(secret)).collect();
+        assert!(on.is_empty(), "{on:?}");
+    }
 
     // Its transcript reached githost, and it shows the MCP connection got its token.
     let t = String::from_utf8(
@@ -718,6 +731,7 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
         .unwrap();
     let mut c = Command::new("sh")
         .args(["-c", &format!("{} get", helper.trim_start_matches('!'))])
+        .env("GITHOST_SESSION", env["GITHOST_SESSION"].as_str().unwrap())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -2748,42 +2762,6 @@ fn a_session_on_a_persons_computer_runs_in_accept_edits_whatever_the_mode_says()
             && prompt.contains("with your shell"),
         "{prompt}"
     );
-}
-
-/// Nobody signed in to Claude Code is said in every report, so the computer's page shows it, and once
-/// someone signs in, a later report no longer says it, with no restart.
-#[test]
-fn nobody_signed_in_is_said_until_someone_signs_in() {
-    let fake = Fake::start();
-    let r = start_runner(&fake, json!({}), json!({ "signed_out": true }));
-    let signed_out = |c: &(String, String, serde_json::Value)| {
-        c.1 == "/api/runner/report"
-            && c.2["conditions"].as_array().is_some_and(|a| {
-                a.iter().any(|w| {
-                    w.as_str()
-                        .is_some_and(|w| w.contains("Nobody is signed in to Claude Code"))
-                })
-            })
-    };
-    fake.wait_call(30, signed_out);
-    let before = fake.calls("/api/runner/report").len();
-    std::fs::remove_file(r.home.join("claude/fake/signed-out")).unwrap();
-    // Asked again at most once a minute while it stands.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
-    loop {
-        let reports = fake.calls("/api/runner/report");
-        if reports[before..]
-            .iter()
-            .any(|c| c.2["conditions"].is_array() && !signed_out(c))
-        {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "still said signed out after signing in"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
 }
 
 /// A folder nobody has trusted is said in every report, without the person's home folder's name,

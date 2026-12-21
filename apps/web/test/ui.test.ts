@@ -761,6 +761,7 @@ void describe("server rendering", () => {
     const drawn = await fundForm();
     assert.match(drawn ?? "", /^[0-9a-f-]{36}$/);
     assert.notEqual(await fundForm(), drawn);
+    let flashed = "";
     const fund = async (once: string, amount: string) => {
       const r = await fetch(`${base}/agents/ada/builder-1?tab=sessions`, {
         method: "POST",
@@ -773,6 +774,9 @@ void describe("server rendering", () => {
         redirect: "manual",
       });
       assert.equal(r.status, 303);
+      flashed =
+        /githost_flash=[^;]*/.exec(r.headers.get("set-cookie") ?? "")?.[0] ??
+        "";
       return new URL(r.headers.get("location") ?? "", base).searchParams;
     };
     assert.match(
@@ -789,6 +793,21 @@ void describe("server rendering", () => {
       /^That form had already added its money/,
     );
     assert.equal(other.get("fund"), "1");
+    // The refusal is in the fresh form, with what's left, once, and takes the focus.
+    const fresh = await fetch(
+      `${base}/agents/ada/builder-1?${other.toString()}`,
+      {
+        headers: { cookie: `${as(SESSION).cookie}; ${flashed}` },
+        redirect: "manual",
+      },
+    );
+    assert.equal(fresh.status, 200);
+    const again = await fresh.text();
+    assert.match(
+      again,
+      /id="fund"[\s\S]*?data-focus-on-load[\s\S]*?nothing more was added\. ada\/builder-1 has \$5\.00 left\. To add more, say how much below\./,
+    );
+    assert.equal(again.split("nothing more was added").length, 2);
     // One that has a budget isn't offered another: Fund… adds to it.
     assert.doesNotMatch(without, /Give it a budget…/);
     // What it's for, above its goal and apart from it; its form says who can read it.
@@ -3636,6 +3655,18 @@ void describe("server rendering", () => {
     );
     assert.equal(await at("tree/main"), ours("tree", "refs/heads/main", ""));
     assert.equal(
+      await at("commits/agents/builder-1/csv/src"),
+      ours("commits", "refs/heads/agents/builder-1/csv", "src"),
+    );
+    assert.equal(
+      await at("commits/main"),
+      ours("commits", "refs/heads/main", ""),
+    );
+    assert.equal(
+      await at("blame/main/README.md"),
+      ours("blame", "refs/heads/main", "README.md"),
+    );
+    assert.equal(
       await at("blob/HEAD/a%20b%23.md"),
       ours("blob", "", "a b#.md"),
     );
@@ -4060,7 +4091,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /Pull request #2/);
     assert.match(
       page.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
-      /Document the parse API #2 (?:a )?ada \d+ d ago/,
+      /Document the parse API #2 (?:a )?ada \d+ days? ago/,
     );
     assert.doesNotMatch(page, /queued by/);
     assert.equal((await get("docs")).status, 404);
@@ -4545,7 +4576,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       joining,
-      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, in Claude Code\. When it stops, they stop\./,
+      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, in Claude Code, as the person signed in to it\. They run commands without asking first\. On githost they work under their own names, not yours\./,
     );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {
@@ -5695,6 +5726,16 @@ void describe("server rendering", () => {
     );
     assert.match(ended, /couldn(&#39;|')t be kept/);
     assert.match(ended, /githost refused the push/);
+    // What it ran on, beside what it was set to: in sight where they differ, on its page and in the list.
+    const other = await (await get("/agents/ada/builder-1/sessions/s3")).text();
+    assert.match(other, /ss-differs[^>]*>Ran at medium effort, not hihg</);
+    assert.match(
+      other,
+      /Model<\/dt><dd[^>]*>Opus 5\.5, medium effort \(set to Opus 5\.5, hihg effort\)</,
+    );
+    assert.doesNotMatch(live, /<span[^>]*ss-differs/);
+    const list = await (await get("/agents/ada/builder-1?tab=sessions")).text();
+    assert.equal(list.split("Ran at medium effort, not hihg").length, 2);
     assert.equal((await get("/agents/ada/builder-1/sessions/s9")).status, 404);
     // Waiting on someone reads as attention, never danger: asleep, not getting messages, out of budget.
     for (const [path, word] of [

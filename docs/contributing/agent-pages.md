@@ -65,8 +65,9 @@ Each part of the page is a value or a refusal, so the page draws what it was giv
 - **Whoever it answers to** (its person, and the agents above it) sees everything: its goal with the brief, its spend, why
   it's resting, its sessions, what it may do, and the conversation.
 - **A colleague** in its organization sees its goal's sentence and the agents it started, without the brief. What they
-  can't read is left out, never guessed at: with no access to its sessions, the page shows no state at all, because "Not
-  running" would be a guess.
+  can't read is left out, never guessed at: with no access to its sessions, the page shows no state, because "Not
+  running" would be a guess. A stopped agent reads "Not available", so nobody waits on it. Who stopped it and why are
+  left out, since the reason was written for the people who run it (auth's `getTree`).
 - **A stranger** sees who it is, what it's for, who answers for it (for an organization's agent, a link to its public
   members where it has any, read as nobody), the first sentence of its newest public words,
   set strong, with the rest under "More", since what follows is usually for those it works with. A repository's Agents

@@ -1429,7 +1429,7 @@ async function statusSinceOfAgent(
   ).json<Status.Since>();
 }
 
-/** `GET /waiting` (mcp, for the agent acting), at its home: what it's waiting on there. */
+/** `GET /waiting` (mcp, for the agent acting), at its home or another owner's: what it's waiting on there. */
 async function waitingOfAgent(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
@@ -1554,6 +1554,15 @@ async function settleTenantUsage(
   body: Usage.SettleBody,
 ): Promise<void> {
   await callTenant(access, ref, "POST", "/usage/settle", body);
+}
+
+/** `POST /usage/images` (repo `usage`): a payer's image bytes in one repository, as they stand. */
+async function countTenantImages(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Usage.ImagesBody,
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/usage/images", body);
 }
 
 /** `POST /usage/minutes/admit` (repo `admit`): may an agent's container start, by its runner. */
@@ -1930,6 +1939,16 @@ async function tenantReceivedInvitations(
       "/views/invitations" + query({ cursor, accountId }),
     )
   ).json<Views.ReceivedAnswer>();
+}
+
+/** `GET /views/held` (S(auth, remove)): what the person whose home this is holds elsewhere. */
+async function tenantHeld(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Views.HeldAnswer> {
+  return (
+    await callTenant(access, ref, "GET", "/views/held")
+  ).json<Views.HeldAnswer>();
 }
 
 /** `GET /views/sources` (a principal). */
@@ -2389,6 +2408,7 @@ export {
   reserveTenantUsage as reserve,
   searchTenantRepos as search,
   settleTenantUsage as settle,
+  countTenantImages as countImages,
   tenantAccountsWhich as accountsWhich,
   tenantFeedAgents as feedAgents,
   tenantHome as home,
@@ -2452,6 +2472,7 @@ export {
   bulkTenantAccess as bulkAccess,
   tenantReceivedInvitations as receivedInvitations,
   tenantViewSources as viewSources,
+  tenantHeld as held,
   unlistTenantRepo as unlist,
   keepTenantAudit as audit,
   listTenantAudit as auditLog,

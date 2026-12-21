@@ -324,7 +324,13 @@ function sessions(): Record<
     goal: { repo: "acceptance/atlas", number: Number(id.slice(1)) + 10 },
     ...extra,
   });
+  // Set to an effort Claude Code doesn't know, which it ran at medium without a word (#235).
   const s3 = waiting("s3", {
+    model: "claude-opus-5-5",
+    effort: "hihg",
+    modelFrom: "default",
+    effortFrom: "chosen",
+    ran: { model: "claude-opus-5-5", effort: "medium" },
     state: "asleep",
     since: at - 1_800_000,
     wakeRefused: null,
@@ -354,7 +360,7 @@ function sessions(): Record<
     goal: null,
     message: "Say hello, then wait.\nNothing else.",
     endedAt: at - 1_700_000,
-    endedWhy: `failed: claude --bg exited 1: Workspace not trusted. Run \`claude\` in /home/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`,
+    endedWhy: `failed: claude --bg exited 1: Workspace not trusted. Run \`claude\` in /srv/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`,
   });
   // Another conversation ada started on her machine, after s8's.
   const s12 = waiting("s12", {

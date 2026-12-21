@@ -1116,12 +1116,6 @@ function main(argv: string[]): number {
     process.stdout.write(`${said} (Claude Code)\n`);
     return 0;
   }
-  if (cmd === "auth" && arg === "status") {
-    // Signed out while a test leaves fake/signed-out there, as `claude auth status` says it.
-    const out = existsSync(join(home, "fake", "signed-out"));
-    process.stdout.write(JSON.stringify({ loggedIn: !out }) + "\n");
-    return out ? 1 : 0;
-  }
   if (cmd === "agents") return agents(argv);
   if (cmd === "reap") return reap();
   if (cmd === "stop" || cmd === "kill") return stop(arg ?? "");

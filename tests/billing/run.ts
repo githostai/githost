@@ -148,7 +148,7 @@ const PLANS = {
       label: "Paid",
       price: "$10 a month",
       stripePrice: PRICE_PAID,
-      limits: {},
+      limits: { ciMinutes: 3000, storage: 25_000_000_000, agents: 20 },
     },
     team: {
       label: "Team",
@@ -609,6 +609,12 @@ await check(
       "view",
     );
     expect(v.text.includes("$10 a month"), "the price before the button");
+    expect(
+      v.text.includes(
+        "Unlimited repositories, 20 agents, 3,000 CI minutes a month and 25 GB of storage.",
+      ),
+      "what the plan includes, before the button",
+    );
   },
 );
 
