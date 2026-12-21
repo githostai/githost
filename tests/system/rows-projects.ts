@@ -108,6 +108,19 @@ export async function projectActions({
       "id",
     ),
   );
+  // A table filtered and not sorted, view 3: its page is read down the Project's order, looking at a
+  // page of items and keeping those that match (githost#715), however many items are open.
+  const open = String(
+    await gql(
+      `mutation{createProjectV2View(input:{projectId:"${projectId}",name:"Open",layout:TABLE_LAYOUT}){projectV2View{id}}}`,
+      "createProjectV2View",
+      "projectV2View",
+      "id",
+    ),
+  );
+  await gql(
+    `mutation{updateProjectV2View(input:{viewId:"${open}",filter:"is:open"}){projectV2View{id}}}`,
+  );
   const at = { owner: me.name, number };
   const item = Number(
     field(
@@ -233,8 +246,19 @@ export async function projectActions({
       },
     },
     {
-      name: "projects: MCP project_view, a view's first page",
+      name: "projects: MCP project_view, a filtered view's first page",
       rows: LIST,
+      act: () => tool(me, "project_view", { ...at, view: 3 }),
+    },
+    {
+      name: "projects: MCP project_view, a sorted view's first page",
+      rows: LIST,
+      // Known debt, not the rule: a sorted view still reads every open item on its first read after
+      // the Project wakes (the copy, projects-sql.ts selectLiveItems; rows.json's grows says so of the
+      // route, which holds it to its own ceiling), until a stored index per sortable field serves a
+      // sorted page (githost#715, githost#616). Priced apart from the action's whole until then.
+      apart: (key) =>
+        key === "ProjectDomain GET /views/:viewNumber(\\d+)/items",
       act: () => tool(me, "project_view", { ...at, view: 2 }),
     },
     {

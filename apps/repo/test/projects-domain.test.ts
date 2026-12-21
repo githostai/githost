@@ -2323,6 +2323,70 @@ describe("its fields and items", () => {
     expect(page.rows.map((r) => r.itemId)).toEqual([item.itemId]);
   });
 
+  it("reads a filtered view's page from the items it looks at, however many the Project holds (githost#715)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "Scanned");
+    const P = projectOf(p.id);
+    const open = 300;
+    await runInDurableObject(P, (_o, state: DurableObjectState) => {
+      const sql = state.storage.sql;
+      const creator = { id: OWNER, login: "p4801", type: "User" } as const;
+      ProjectsSql.takeItemIds(sql, open).forEach((id, i) =>
+        ProjectsSql.insertItem(
+          sql,
+          id,
+          {
+            type: "DraftIssue",
+            draft: {
+              title: (i % 2 === 0 ? "Even " : "Odd ") + String(i),
+              body: "",
+              assignees: [],
+            },
+          },
+          creator,
+          i,
+        ),
+      );
+    });
+    const { view } = await ok(
+      call<Projects.FramedView>(P, owner, "POST", "/views", {
+        name: "Evens",
+        layout: "table",
+        filter: "even",
+      }),
+    );
+    const titleOf = (i: Projects.ItemVal): string =>
+      i.content.type === "DraftIssue" ? i.content.draft.title : "";
+    const at = "/views/" + String(view.number) + "/items?first=10";
+    let first: Projects.FramedViewItems | undefined;
+    // The first filtered read since the Project woke: what it reads is its page, not every open item.
+    const used = await rowsOf(P, async () => {
+      first = await ok(call<Projects.FramedViewItems>(P, owner, "GET", at));
+    });
+    expect(used.read).toBeLessThan(open);
+    expect(first?.counted).toBe(false);
+    expect(first?.page.rows.length).toBe(5);
+    // Paged to the end, it shows every match once, in the Project's order.
+    const titles: string[] = [];
+    let after = first?.page.after ?? null;
+    for (const r of first?.page.rows ?? []) titles.push(titleOf(r));
+    while (after !== null) {
+      const next = await ok(
+        call<Projects.FramedViewItems>(
+          P,
+          owner,
+          "GET",
+          at + "&after=" + encodeURIComponent(after),
+        ),
+      );
+      for (const r of next.page.rows) titles.push(titleOf(r));
+      after = next.page.after;
+    }
+    expect(titles).toEqual(
+      Array.from({ length: open / 2 }, (_, i) => "Even " + String(2 * i)),
+    );
+  });
+
   it("finds an older iteration a saved filter names by title", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Old sprint");

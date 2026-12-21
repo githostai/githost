@@ -4426,10 +4426,13 @@ async function page(
 
 /**
  * GitHub's view items (GET …/views/{n}/items): the view's filter, in its order, a page. A view with
- * no filter and no sort is in the Project's own order: its page is read down items_position, a page's
- * rows and their values, with a cursor on (position, id). Any other is cut from the open items the
- * object keeps (selectLiveItems), read whole on the first such read of a wake; a whole one answers
- * once every owner has (stillChecking).
+ * no sort is in the Project's own order: its page is read down items_position, a page's rows and their
+ * values, with a cursor on (position, id). With a filter, those rows are the ones looked at, and the
+ * page holds those that match: it may hold fewer than `first`, even none, with a cursor to go on from,
+ * and `counted` is false, since what matches past it isn't known. So a page reads no more than an
+ * unfiltered one, however large the Project (githost#715). A sorted view is cut from the open items
+ * the object keeps (selectLiveItems), read whole on the first such read of a wake, until a stored
+ * index serves a sort (githost#616); a whole one answers once every owner has (stillChecking).
  */
 async function viewItems(
   ctx: ProjectContext,
@@ -4440,7 +4443,8 @@ async function viewItems(
   const view =
     (number === 0 ? views[0] : views.find((v) => v.number === number)) ??
     notFound();
-  if ((view.filter ?? "").trim() === "" && view.sortBy.length === 0) {
+  if (view.sortBy.length === 0) {
+    const filtered = (view.filter ?? "").trim() !== "";
     const got = ProjectsSql.selectItems(ctx.sql, {
       archived: "no",
       first: q.first,
@@ -4456,17 +4460,32 @@ async function viewItems(
     );
     const kept = q.whole ? beforeUnasked(readable, asked) : asked;
     const more = got.more || kept.length < got.items.length;
-    const rows = kept.map((i) => seen(readable, i));
+    const looked = kept.map((i) => seen(readable, i));
+    const fields = fieldsWith(ctx.sql, looked, [view.filter]);
+    // Redacted before filtering, so a filter can't find what the caller can't read.
+    const rows = filtered
+      ? looked.filter(
+          ProjectsFilter.compile(view.filter, {
+            fields,
+            callerLogin: ctx.caller?.login,
+            zone: ctx.zone,
+            people: readable.logins,
+            now: ctx.now,
+          }).match,
+        )
+      : looked;
+    // The cursor goes on from the last item looked at, matched or not.
     const last = kept.at(-1);
     return {
       project,
-      fields: fieldsWith(ctx.sql, rows, [view.filter]),
+      fields,
       page: {
         rows,
         total: got.total,
         after: more && last !== undefined ? cursorOf(last) : null,
       },
       unasked: kept.some((i) => isUnasked(readable, i)),
+      counted: !filtered,
       view,
       views,
     };
@@ -4489,6 +4508,7 @@ async function viewItems(
         fields: fieldsWith(ctx.sql, [], [view.filter]),
         page: { rows: [], total: 0, after },
         unasked: true,
+        counted: true,
         view,
         views,
       };
@@ -4517,6 +4537,7 @@ async function viewItems(
     page: { rows: got.items, total: got.total, after: got.after },
     // Judged by the Project's repositories, not by what matched.
     unasked: (readable.unasked?.size ?? 0) > 0,
+    counted: true,
     view,
     views,
   };
