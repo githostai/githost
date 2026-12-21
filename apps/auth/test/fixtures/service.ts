@@ -23,7 +23,6 @@ const info = {
     providers,
     claimOpen: false,
     machines: true,
-    codespaces: true,
     plans: [
       {
         id: "free",

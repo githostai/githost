@@ -191,9 +191,9 @@ const retire = {
   caller: { kind: "seal", as: "person", token: "session" },
   body: { reason: null },
   status: 202,
-  answer: null,
+  answer: { already: false },
   match: [],
-} satisfies Fixture<Agents.RetireBody, null>;
+} satisfies Fixture<Agents.RetireBody, Agents.RetireAnswer>;
 
 const replaceTokens = {
   name: "an agent's person owner replaces its every token with one",

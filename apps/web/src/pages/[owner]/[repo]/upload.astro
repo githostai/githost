@@ -262,7 +262,19 @@ const parts = dir === "" ? [] : dir.split("/");
       commit().catch((fault: unknown) => {
         busy = false;
         files.says(undefined);
-        if (why) why.textContent = fault instanceof Said ? fault.message : whyAtFirst;
+        if (why) {
+          // A refusal names pages to go to (a key's unblock page, where to end it): links, not text to copy.
+          const words = fault instanceof Said ? fault.message : whyAtFirst;
+          why.replaceChildren(
+            ...words.split(/(https:\/\/[^\s,;]*[^\s,;.)])/).map((part, i) => {
+              if (i % 2 === 0) return document.createTextNode(part);
+              const a = document.createElement("a");
+              a.href = part;
+              a.textContent = part;
+              return a;
+            }),
+          );
+        }
         lost.hidden = false;
         lost.scrollIntoView({ block: "center" });
         go.disabled = false;
@@ -289,6 +301,7 @@ const parts = dir === "" ? [] : dir.split("/");
   .up-path li:first-child a { font-weight: var(--fw-semibold); }
   .up-path a:hover { text-decoration: underline; }
   .up-in { color: var(--fg-muted); font-size: var(--text-sm); }
+  :global([data-up-why] a) { overflow-wrap: anywhere; } /* global: links this page's script makes in a refusal, a long unblock address among them */
   /* Made by the script, so outside this page's scoped styles. */
   :global(.up-blocked) { font-size: var(--text-sm); color: var(--fg-danger); align-self: center; } /* global: markup this page's own script makes, which carries no scope (the blocked note) */
 </style>

@@ -739,6 +739,7 @@ function accountAnswer(s: Sent): Answer {
         next: null,
         chosen: { model: null, effort: null },
         yourLogin: false,
+        held: null,
         prunedBefore: null,
       } satisfies Session.List,
     };
@@ -3404,6 +3405,51 @@ describe("the issue tools", () => {
     expect(at(blank.body, "result", "isError")).toBe(true);
   });
 
+  it("issues with query searches the repository's issues and pull requests by what they say, open and closed (#360)", async () => {
+    const w = fakeWorld({ repo: repoAnswer, reads: answerFor });
+    const r = await callTool(w, w.accounts.agent.token, "issues", {
+      repo: "mona/kiosk",
+      query: "accents is:closed",
+    });
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    const data = at(r.body, "result", "structuredContent");
+    expect(at(data, "issues")).toMatchObject([
+      { number: 7, title: "Fix", pull: true, state: "open" },
+      { number: 8, title: "Not yours", pull: true },
+    ]);
+    const asked = w
+      .repoCalls()
+      .flatMap((c) => (c.to === "directory" ? [] : [c.path]));
+    // Whether the caller reads the repository, then one search of it, its words and state given.
+    expect(asked).toHaveLength(2);
+    const search = new URL("https://repo" + String(asked[1]));
+    expect(search.pathname).toBe("/reads/reviews");
+    expect(JSON.stringify([...search.searchParams])).toContain("accents");
+    expect(JSON.stringify([...search.searchParams])).toContain("closed");
+  });
+
+  it("issues with query refuses what it can't apply, by name, and reads nothing (#360)", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const refused = async (args: Record<string, unknown>): Promise<string> => {
+      const r = await callTool(w, w.accounts.agent.token, "issues", {
+        repo: "mona/kiosk",
+        ...args,
+      });
+      expect(at(r.body, "result", "isError")).toBe(true);
+      return JSON.stringify(at(r.body, "result", "content"));
+    };
+    expect(await refused({ query: "flaky", state: "closed" })).toContain(
+      "is:closed",
+    );
+    expect(await refused({ query: "flaky repo:mona/other" })).toContain(
+      "mona/kiosk alone",
+    );
+    expect(await refused({ query: "flaky language:go" })).toContain(
+      "language:go",
+    );
+    expect(w.repoCalls().filter((c) => c.to !== "directory")).toEqual([]);
+  });
+
   it("update_issue moves an issue to a parent, and null takes it from the one it has", async () => {
     const w = fakeWorld({ repo: repoAnswer });
     const set = await callTool(w, w.accounts.person.token, "update_issue", {
@@ -5048,6 +5094,7 @@ describe("the supervisor tools", () => {
                 next: null,
                 chosen: { model: null, effort: null },
                 yourLogin: false,
+                held: null,
                 prunedBefore: null,
               } satisfies Session.List,
             };
@@ -5088,6 +5135,7 @@ describe("the supervisor tools", () => {
                   next: null,
                   chosen: { model: null, effort: null },
                   yourLogin: false,
+                  held: null,
                   prunedBefore: null,
                 } satisfies Session.List,
               }
@@ -5108,6 +5156,84 @@ describe("the supervisor tools", () => {
     );
     expect(await said({ waitsUntil: Date.now() + 60_000 })).toMatch(
       /^scout is asleep until its Claude limit resets, and nothing wakes it before then\./,
+    );
+  });
+
+  it("agent says what a start held on its person waits for, and where only to them (program#474)", async () => {
+    const said = async (
+      held: Session.ListHeld,
+    ): Promise<{ text: string; held: unknown }> => {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path.startsWith("/session/list")
+            ? {
+                status: 200,
+                body: {
+                  sessions: [
+                    {
+                      ...SCOUT_SESSION,
+                      state: "starting",
+                      usage: null,
+                      renewedBy: null,
+                    },
+                  ],
+                  next: null,
+                  chosen: { model: null, effort: null },
+                  yourLogin: false,
+                  held,
+                  prunedBefore: null,
+                } satisfies Session.List,
+              }
+            : accountAnswer(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, "agent", {
+        agent: "scout",
+      });
+      return {
+        text: String(at(r.body, "result", "content", 0, "text")),
+        held: at(r.body, "result", "structuredContent", "held"),
+      };
+    };
+    const machine = { name: "garden-x1", displayName: "garden" };
+    const since = 1_700_000_000_000;
+    const yours = await said({
+      person: 101,
+      on: "codespace",
+      reason: "sign-in",
+      machine,
+      since,
+    });
+    expect(yours.text).toContain(
+      "It hasn't started: you haven't signed in to Claude in your codespace garden yet.",
+    );
+    expect(yours.held).toEqual({
+      person: "mona",
+      on: "codespace",
+      reason: "sign-in",
+      machine: "garden",
+      since: new Date(since).toISOString(),
+    });
+    const standing = await said({
+      person: 101,
+      on: "codespace",
+      reason: "runner",
+      machine,
+      since,
+    });
+    expect(standing.text).toContain(
+      "githost-runner isn't standing by in your codespace garden.",
+    );
+    // Someone else's codespace: whose, and not which.
+    const theirs = await said({
+      person: 102,
+      on: "codespace",
+      reason: "sign-in",
+      machine: null,
+      since,
+    });
+    expect(theirs.text).not.toContain("garden");
+    expect(theirs.text).toMatch(
+      /It hasn't started: .+ hasn't signed in to Claude/,
     );
   });
 

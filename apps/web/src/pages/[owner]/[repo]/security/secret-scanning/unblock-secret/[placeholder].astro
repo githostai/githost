@@ -42,10 +42,12 @@ try {
 // Another service's key; undefined: githost's own token.
 const kind = kindOf(p.token_type);
 const where = p.path === null ? null : p.line === null ? p.path : `${p.path}:${String(p.line)}`;
+// "an Anthropic API Key", "an npm Access Token", "a Stripe API Key": by how the kind's name is said.
+const article = /^(?:[aeiou]|npm\b)/i.test(p.token_type_display_name) ? "an" : "a";
 ---
 <Layout title={`Allow secret · ${name}`} repo={{ name, tab: null, detail: found.detail, openPulls: found.openPulls }}>
   <div class="stack-lg">
-    <PageHeader title="Allow this secret?" description={`Push protection blocked your push to ${name} because it holds a ${p.token_type_display_name}.`} />
+    <PageHeader title="Allow this secret?" description={`Push protection blocked your push to ${name} because it holds ${article} ${p.token_type_display_name}.`} />
     {p.expire_at !== null ? (
       <Flash variant="success" title="Allowed." focus>
         You can push this secret to {name} until <Time at={Date.parse(p.expire_at)} format="clock" />. Push again now: the same push goes through.

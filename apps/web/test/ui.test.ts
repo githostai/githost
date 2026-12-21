@@ -211,6 +211,9 @@ const PAGES: readonly (readonly [
   ["/new", "Create a new repository"],
   ["/new/program", "Start a program"],
   ["/pulls", "Pull requests"],
+  ["/issues", "Issues"],
+  ["/issues?filter=created&state=closed", "Issues"],
+  ["/issues?filter=mentioned", "Issues"],
   ["/agents", "Agents"],
   ["/agents/ada/builder-1", "Builder"],
   ["/agents/ada/builder-1?tab=repositories", "Builder"],
@@ -319,7 +322,6 @@ const SIGN_IN: Service.SignInInfo = {
   providers: [],
   claimOpen: false,
   machines: false,
-  codespaces: true,
   // A host with plans and billing, as githost's own is: Settings lists Billing.
   plans: [
     {
@@ -616,6 +618,28 @@ void describe("server rendering", () => {
       await failRead("t101", "GET", "/agents/said", null);
     }
     assert.doesNotMatch(await home(), /Couldn't read/);
+  });
+
+  void test("/issues lists your issues across repositories, by whose they are (githost#359)", async () => {
+    const get = async (path: string) =>
+      (
+        await fetch(`${base}${path}`, {
+          headers: { cookie: `githost_session=${SESSION}` },
+        })
+      ).text();
+    // ada opened atlas#5 and nobody is assigned to it: Created lists it, Assigned (the default) doesn't.
+    const created = await get("/issues?filter=created");
+    assert.match(created, /Quoted newlines split rows/);
+    assert.match(created, /href="[^"]*atlas\/issues\/5"/);
+    assert.match(created, /aria-current="page"[^>]*>(?:<[^>]+>)*Created/);
+    assert.doesNotMatch(created, /Parse quoted fields/); // a pull request
+    const assigned = await get("/issues");
+    assert.doesNotMatch(assigned, /Quoted newlines split rows/);
+    assert.match(assigned, /No open issues assigned to you/);
+    assert.match(
+      assigned,
+      /href="\/search\?q=is%3Aissue\+is%3Aopen\+assignee%3A%40me&amp;type=issues"/,
+    );
   });
 
   void test("an agent's page says it couldn't read what the agent is on, never that it has nothing to say (githost#135)", async () => {
