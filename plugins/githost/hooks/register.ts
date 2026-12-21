@@ -947,8 +947,18 @@ export interface Turn {
   usage: Usage[];
   /** At an idle turn's end: something the session started still runs (githost#470). */
   waits?: "started" | undefined;
+  /** What still runs that it started, where Claude Code said: never a task's own words. */
+  started?: Started | undefined;
   /** When it set itself to look again, ISO 8601. */
   wake_at?: string | undefined;
+}
+
+/** What the session started that still runs: how many, their kind where they share one, and since when for one. */
+export interface Started {
+  count: number;
+  kind?: "command" | "helper" | "watch" | undefined;
+  /** ISO 8601. */
+  since?: string | undefined;
 }
 
 /** Whether anything was used: such a turn is never dropped. */
@@ -1256,6 +1266,9 @@ export class Meter {
       at: this.now().toISOString(),
       usage,
       ...(waits ? { waits: "started" as const } : {}),
+      ...(waits && still.started !== undefined
+        ? { started: still.started }
+        : {}),
       ...(waits && still.wakeAt !== undefined
         ? { wake_at: new Date(still.wakeAt).toISOString() }
         : {}),
@@ -1978,6 +1991,8 @@ export function wakesAt(e: unknown, now: number): number | undefined {
 export interface Machine {
   /** A background task of the session is still running. */
   background: boolean;
+  /** What those are, counted. */
+  started?: Started | undefined;
   /** When the session wakes itself, if it set a time. */
   wakeAt?: number | undefined;
 }
@@ -2108,15 +2123,44 @@ function waitingOn(
   };
 }
 
-/** Whether Claude Code's Stop event lists a background task still running. */
-export function runsInBackground(e: unknown): boolean {
+/** The background tasks Claude Code's Stop event lists as still running. */
+function tasksOf(e: unknown): Obj[] {
   const tasks: unknown = isObj(e) ? e.background_tasks : undefined;
-  return (
-    Array.isArray(tasks) &&
-    tasks.some(
-      (t) => isObj(t) && (t.status === "running" || t.status === "pending"),
-    )
-  );
+  return Array.isArray(tasks)
+    ? tasks.filter(
+        (t): t is Obj =>
+          isObj(t) && (t.status === "running" || t.status === "pending"),
+      )
+    : [];
+}
+
+/** Whether Claude Code's Stop event lists a background task still running. */
+export const runsInBackground = (e: unknown): boolean => tasksOf(e).length > 0;
+
+const KIND_OF: ReadonlyMap<unknown, NonNullable<Started["kind"]>> = new Map([
+  ["shell", "command"],
+  ["subagent", "helper"],
+  ["monitor", "watch"],
+]);
+
+/**
+ * What still runs, for githost to say: counts and kinds only. A task's description and command are the
+ * conversation's words, which only the transcript's readers see. `beganAt` says when a task began, where it was seen.
+ */
+export function startedOf(
+  e: unknown,
+  beganAt: (task: unknown) => number | undefined = () => undefined,
+): Started | undefined {
+  const tasks = tasksOf(e);
+  if (tasks.length === 0) return undefined;
+  const kinds = new Set(tasks.map((t) => KIND_OF.get(t.type)));
+  const kind = kinds.size === 1 ? [...kinds][0] : undefined;
+  const since = tasks.length === 1 ? beganAt(tasks[0]?.id) : undefined;
+  return {
+    count: tasks.length,
+    ...(kind === undefined ? {} : { kind }),
+    ...(since === undefined ? {} : { since: new Date(since).toISOString() }),
+  };
 }
 
 /**
@@ -3799,6 +3843,13 @@ export class Now {
       ),
     );
     this.#over((task) => !going.has(task));
+  }
+
+  /** When a task in the background began, where its call was seen. */
+  beganAt(task: unknown): number | undefined {
+    const id =
+      typeof task === "string" ? this.#background.get(task) : undefined;
+    return id === undefined ? undefined : this.#running.get(id)?.at;
   }
 
   #over(isOver: (task: string, id: string) => boolean): void {
@@ -6561,6 +6612,7 @@ export function register(on: On): void {
     if (isObj(e) && e.agent_id === undefined)
       stillRuns = {
         background: runsInBackground(e),
+        started: startedOf(e, (task) => now?.beganAt(task)),
         wakeAt: wakesAt(e, Date.now()),
       };
     const below = await next(e);
