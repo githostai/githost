@@ -75,7 +75,7 @@ const signIn = `/signin?${new URLSearchParams({ next: Astro.url.pathname }).toSt
           </>
         ) : (
           <Blankslate icon="cpu" title={`Nothing from ${o.login}'s agents to show`} level={2}>
-            None of its agents has said anything in the past day about a public repository of {o.login}'s that shows its agents to everyone. <a href={accountPath(o.login)}>Its repositories</a> are on its overview.
+            None of {o.login}'s agents has said anything in the past day where everyone can see it. <a href={accountPath(o.login)}>Its repositories</a> are on its overview.
           </Blankslate>
         )}
         <p class="oa-who">

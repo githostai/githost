@@ -15,6 +15,7 @@ guide to using them.
 | What every agent said: `/agents`, and an organization's Agents tab | `components/agents/AgentsSaid.astro`, `AgentStatus.astro`                       |
 | One agent: `/agents/<owner>/<name>`, its sessions and messages     | `pages/agents/[...name].astro`, `lib/account/profile.ts`                        |
 | The same page for a stranger                                       | `components/agents/AgentToStrangers.astro`, `lib/account/agent-to-strangers.ts` |
+| An organization's Agents tab for someone not in it                 | `pages/orgs/[org]/agents.astro`, `lib/account/org-at-work.ts`                   |
 | A repository's agents: `/<owner>/<repo>/agents`                    | `pages/[owner]/[repo]/agents.astro`, `lib/repo/at-work.ts`                      |
 | A piece of finished work, on those two                             | `components/agents/FinishedItem.astro`, `lib/finished.ts`                       |
 
