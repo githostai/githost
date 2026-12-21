@@ -341,6 +341,14 @@ const CREDENTIAL_CASES: Readonly<Record<keyof typeof CredentialF, Case>> = {
         sent,
       ),
   },
+  anotherOwnersTokensAreAskedAfter: {
+    f: CredentialF.anotherOwnersTokensAreAskedAfter,
+    call: (sent) =>
+      CALLS["POST /tokens/made-with"](
+        CredentialF.anotherOwnersTokensAreAskedAfter,
+        sent,
+      ),
+  },
   theAgentsATokenMade: {
     f: CredentialF.theAgentsATokenMade,
     call: (sent) =>

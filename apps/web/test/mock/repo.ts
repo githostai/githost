@@ -1446,6 +1446,8 @@ const started = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
+  statusElsewhere: false,
+  spendWithheld: false,
   unavailable: false,
   goalWithheld: false,
   mayCall: false,
@@ -3703,6 +3705,30 @@ export class RepoDomain {
           commentsCleared: 1,
           commentsUnchecked: 0,
         });
+      if (request.method === "GET" && rest === "/8")
+        return json({
+          id: 8,
+          state: "failed",
+          error:
+            "The engine refused the job: the repository's storage couldn't be read",
+        });
+      if (request.method === "GET" && rest === "/6")
+        return json({
+          id: 6,
+          state: "removing",
+          commit: oid(0xa1),
+          letGo: 2,
+          commentsCleared: 1,
+          commentsUnchecked: 0,
+        });
+      if (request.method === "GET" && rest === "/7")
+        return json({
+          id: 7,
+          state: "stopped",
+          commit: oid(0xa1),
+          reason: "Somebody gave it to the branch main after this began",
+          letGo: 1,
+        });
       return json({ type: "not-found", message: "no such removal" }, 404);
     }
     // Its kept tips (refs-client listKept, listDeleted): ada deleted old-idea two days ago, and
@@ -3886,6 +3912,8 @@ const teamRow = (
   saidAt: now - 90 * H,
   readyForYou: false,
   statusWithheld: false,
+  statusElsewhere: false,
+  spendWithheld: false,
   creatorLeft: false,
   ...rest,
 });
@@ -3919,6 +3947,8 @@ const TEAM: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 6, "fold-diacritics-in-lookups", 2, {
     creatorId: 2 ** 40 + 4,
     statusWithheld: true,
+    statusElsewhere: false,
+    spendWithheld: true,
     unavailable: true,
   }),
   teamRow(LEDGER, "ledger-bot", 1, {
