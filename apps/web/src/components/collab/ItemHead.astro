@@ -25,7 +25,8 @@ interface Props {
   /** Being edited: its description as written, and the page Save posts to and Cancel goes back to. */
   editing?: { body: string; here: string } | undefined;
   /** The outcome of the last form post. */
-  note?: { kind: "ok" | "bad"; text: string } | null;
+  /** The outcome of a form post; `restore`: where what it took away is restored (its history). */
+  note?: { kind: "ok" | "bad"; text: string; restore?: string | undefined } | null;
   class?: string;
 }
 const { noun, number, title, editing, note, class: cls } = Astro.props;
@@ -55,6 +56,6 @@ const acts = Astro.slots.has("acts") ? (await Astro.slots.render("acts")).trim()
     </div>
   )}
   <slot name="news" />
-  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}{note.restore !== undefined && <> <a href={note.restore}>Restore it</a></>}</Flash>}
   <slot />
 </header>

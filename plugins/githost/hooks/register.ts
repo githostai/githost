@@ -42,6 +42,7 @@ export const HIDDEN = [
   USAGE,
   SINCE,
   "begin_session",
+  "come_back",
   "append_transcript",
   "end_session",
   TURN_END,
@@ -944,6 +945,10 @@ export interface Turn {
   state: "working" | "idle";
   at: string;
   usage: Usage[];
+  /** At an idle turn's end: something the session started still runs (githost#470). */
+  waits?: "started" | undefined;
+  /** When it set itself to look again, ISO 8601. */
+  wake_at?: string | undefined;
 }
 
 /** Whether anything was used: such a turn is never dropped. */
@@ -1175,11 +1180,14 @@ export class Meter {
     return this.close("working", []);
   }
 
-  /** The main conversation's turn ended: what it used, and the session is idle. */
-  completed(): Promise<void> {
+  /**
+   * The main conversation's turn ended: what it used, and the session is idle, with what it started still
+   * running as Claude Code's Stop said, if it did.
+   */
+  completed(still?: Machine): Promise<void> {
     const usage = [...this.sums.values()];
     this.sums = new Map();
-    return this.close("idle", usage);
+    return this.close("idle", usage, still);
   }
 
   /** The session ends: what was used since its last turn, such as a compaction, if anything was. */
@@ -1221,7 +1229,11 @@ export class Meter {
     return this.pending;
   }
 
-  private async close(state: Turn["state"], usage: Usage[]): Promise<void> {
+  private async close(
+    state: Turn["state"],
+    usage: Usage[],
+    still?: Machine,
+  ): Promise<void> {
     const session = this.sessionId();
     if (session === null) {
       this.pending = [];
@@ -1234,11 +1246,19 @@ export class Meter {
       for (const u of usage) addTo(this.sums, u);
       usage = [];
     }
+    const waits =
+      state === "idle" &&
+      still !== undefined &&
+      (still.background || still.wakeAt !== undefined);
     const turn: Turn = {
       turn: this.open,
       state,
       at: this.now().toISOString(),
       usage,
+      ...(waits ? { waits: "started" as const } : {}),
+      ...(waits && still.wakeAt !== undefined
+        ? { wake_at: new Date(still.wakeAt).toISOString() }
+        : {}),
     };
     if (session !== undefined) this.usedIn.set(turn, session);
     const conversation = this.conversation();
@@ -2332,6 +2352,39 @@ export function movedText(name: string): string {
   return `githost: ${name} is in another window now. Type here to bring it back.`;
 }
 
+/**
+ * What the model hears, once, beside its next prompt, when githost says its run went on elsewhere
+ * (githost#725): an agent with nobody at its window would otherwise work on unaware that what's
+ * addressed to it now goes to that other session.
+ */
+export function leftText(name: string, where?: string): string {
+  const holds =
+    where === undefined
+      ? "Another window or session holds you now"
+      : `${where[0]?.toUpperCase() ?? ""}${where.slice(1)} holds you now`;
+  return `githost: ${name}'s live session is no longer this window. ${holds}, so messages, deliveries and goal changes for you go there, not here. This window takes your session back by itself at a turn's end once nothing else holds you, as when that session is ended from your page on githost, and you'll be told.`;
+}
+
+/** Where come_back's `held` says the agent is held, in words: "a session in a codespace, asleep, since 3 hours ago". */
+export function heldWhere(held: unknown, now: number): string | undefined {
+  if (!isObj(held)) return undefined;
+  const where =
+    held.place === "codespace"
+      ? "a session in a codespace"
+      : held.place === "computer"
+        ? "another window on a computer"
+        : "another session";
+  const state = typeof held.state === "string" ? `, ${held.state}` : "";
+  const since =
+    typeof held.since === "number" ? `, since ${ago(held.since, now)}` : "";
+  return `${where}${state}${since}`;
+}
+
+/** What the model hears, once, when this window holds its run again. */
+export function backText(name: string): string {
+  return `githost: ${name}'s live session is this window again: messages, deliveries and goal changes for you come here once more.`;
+}
+
 /** take_delivery's answer when the agent has gone on in another window. */
 export function isMoved(x: unknown): boolean {
   return isObj(x) && x.moved === true;
@@ -2400,6 +2453,10 @@ export class Courier {
   moved = false;
   /** The agent's name, as the person knows it, for saying it moved. */
   name = "This agent";
+  /** Said to the model beside its next prompt, once: that this window was left, or holds the run again. */
+  private notice: string | undefined;
+  /** Whether the notice waiting is that the agent was left, which a return before it's heard unsays. */
+  private leftUnheard = false;
 
   private readonly port: Port;
   private readonly now: () => number;
@@ -2699,7 +2756,19 @@ export class Courier {
     await this.takeKept();
     const p = this.pile();
     if (p !== undefined) this.counts.beside++;
-    return p;
+    const said = this.notice;
+    if (said === undefined) return p;
+    return {
+      text: p === undefined ? said : `${said}\n\n${p.text}`,
+      commit: async () => {
+        if (this.notice === said) {
+          this.notice = undefined;
+          this.leftUnheard = false;
+        }
+        await p?.commit();
+      },
+      release: () => p?.release(),
+    };
   }
 
   /** What githost kept for a turn that's starting, into the pile. Late or failed, it's kept for the next. */
@@ -2810,11 +2879,29 @@ export class Courier {
     this.more = 0;
     this.refused = false;
     this.port.log(movedText(this.name));
+    this.notice = leftText(this.name);
+    this.leftUnheard = true;
+    this.onLeft?.();
   }
 
-  /** The agent is live in this window again, at `live` (its person typed here). */
+  /** Asked once the agent is left: whether it can come back at once, and if not, where it's held. */
+  onLeft: (() => void) | undefined;
+
+  /** Where githost says the agent is held, said in the left notice where the model hasn't heard it yet. */
+  heldAt(where: string | undefined): void {
+    if (this.moved && this.leftUnheard)
+      this.notice = leftText(this.name, where);
+  }
+
+  /**
+   * The agent is live in this window again, at `live`: its person typed here, or nothing else held it
+   * at a turn's end. Where it had been left, the model hears it's back, unless it never heard it left.
+   */
   back(live: number | undefined): void {
     this.live = live;
+    if (this.moved)
+      this.notice = this.leftUnheard ? undefined : backText(this.name);
+    this.leftUnheard = false;
     this.moved = false;
   }
 
@@ -5741,19 +5828,16 @@ export async function beginHere(
   $: Host,
   start: Start | undefined,
   again = false,
+  given?: unknown,
 ): Promise<Shipping | undefined> {
   if (start === undefined) return undefined;
   const { nativeId } = start;
   const shipper = new Shipper(dock($));
-  const machine = await machineOf($);
   let begun: Begun | undefined;
   try {
     begun = parseBegun(
-      await callWithin($, ANSWER_MS, BEGIN, {
-        native_id: nativeId,
-        machine_id: machine.id,
-        machine_name: machine.name,
-      }),
+      given ??
+        (await callWithin($, ANSWER_MS, BEGIN, await beginArgs($, nativeId))),
     );
   } catch (error) {
     if (error instanceof Refused) {
@@ -5771,6 +5855,16 @@ export async function beginHere(
     session: begun.session,
     live: begun.live,
     name: begun.name,
+  };
+}
+
+/** begin_session's and come_back's arguments: this conversation, on this machine. */
+async function beginArgs($: Host, nativeId: string): Promise<Obj> {
+  const machine = await machineOf($);
+  return {
+    native_id: nativeId,
+    machine_id: machine.id,
+    machine_name: machine.name,
   };
 }
 
@@ -5798,6 +5892,7 @@ function shipFrom(
   $: Host,
   start: Start | undefined,
   again = false,
+  given?: unknown,
 ): Promise<void> {
   open = start;
   shipping = undefined;
@@ -5805,7 +5900,7 @@ function shipFrom(
   unreached = false;
   refusedBegin = undefined;
   beginning = (async () => {
-    const s = await beginHere($, start, again);
+    const s = await beginHere($, start, again, given);
     if (open !== start) return;
     shipping = s;
     ran = s?.session ?? null;
@@ -5876,6 +5971,11 @@ let typedOver = false;
  * sooner, as the plugin's own can be from those hooks, would read the file's size without them.
  */
 let endedAt = 0;
+/**
+ * What the main conversation's Stop said still runs, for the turn's end it comes before (Stop can keep a
+ * turn going, so it's always first): the idle report says it (githost#470). Taken by that turn's end.
+ */
+let stillRuns: Machine | undefined;
 /** How long after a turn's end its last lines are taken to be written, with room to spare. */
 const SETTLE_MS = 1_000;
 
@@ -6051,6 +6151,46 @@ async function comeBack($: Host): Promise<void> {
     );
 }
 
+/** A left window's one question at a turn's end, whether nothing else holds the agent now (githost#725). */
+const BACK = "come_back";
+let returning = false;
+/**
+ * Whether leaving asked already, in place of the next turn's end, so a left window costs at most one
+ * call a turn.
+ */
+let askedOnLeaving = false;
+
+/**
+ * At a turn's end in a window the agent was moved from: its run begins here again where nothing else
+ * holds it (githost#725), as a program's session, which nobody types in, would otherwise stay left for
+ * good. Another window still heard, or a runner's session, keeps it left (#315), and it asks again at
+ * the next turn's end: one call a turn, only here. githost out of reach, a githost without the call, or
+ * a stop: it stays left, quietly, and asks again.
+ */
+async function returnIfFree($: Host): Promise<void> {
+  const start = open;
+  if (start === undefined || courier?.moved !== true || returning) return;
+  returning = true;
+  try {
+    const answer = await callWithin(
+      $,
+      ANSWER_MS,
+      BACK,
+      await beginArgs($, start.nativeId),
+    );
+    if (!isObj(answer) || open !== start) return;
+    if (answer.back !== true) {
+      courier.heldAt(heldWhere(answer.held, Date.now()));
+      return;
+    }
+    await shipFrom($, start, true, answer);
+  } catch {
+    // Left, as it was.
+  } finally {
+    returning = false;
+  }
+}
+
 /** githost's tools that take `images`: each may name a file on this disk as `path` (githost#482). */
 export const IMAGE_TOOLS = [`mcp__${SERVER}__comment`];
 /** The tools that change a branch, which name the run they came from (githost#315). */
@@ -6182,6 +6322,11 @@ export function register(on: On): void {
     if (courier === undefined) {
       const c = new Courier(port($));
       courier = c;
+      // Asked at once on leaving: it comes back if nothing holds it, or the model hears where it's held.
+      c.onLeft = () => {
+        askedOnLeaving = true;
+        void returnIfFree($);
+      };
       const start = await startHere($).catch(() => undefined);
       // Where the runner reads what githost hasn't counted once the session is gone: set only by
       // a runner (githostd) that reads it.
@@ -6413,6 +6558,11 @@ export function register(on: On): void {
   // Before the turn is over: an agent stopping with its goal unmet and nothing pending goes on once.
   on("classic.Stop", async (_$, e, next) => {
     if (isObj(e)) now?.inBackground(e.background_tasks);
+    if (isObj(e) && e.agent_id === undefined)
+      stillRuns = {
+        background: runsInBackground(e),
+        wakeAt: wakesAt(e, Date.now()),
+      };
     const below = await next(e);
     // Another hook already keeps it going, or ends it; a subagent's end isn't the session's.
     if (
@@ -6449,9 +6599,13 @@ export function register(on: On): void {
           // An older Claude Code: it goes on in the background.
         }
       }
-      void purse?.meter.completed();
+      const still = stillRuns;
+      stillRuns = undefined;
+      void purse?.meter.completed(still);
       goalCheck?.turn(false);
       if (courier?.moved !== true) void nudge?.check();
+      else if (askedOnLeaving) askedOnLeaving = false;
+      else void returnIfFree($);
       if (courier !== undefined) void courier.retry();
       if (desk !== undefined) void desk.settle();
     }

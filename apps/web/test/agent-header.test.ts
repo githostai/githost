@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { AGENT_IDS } from "@githost/directory/read";
 import {
   headerOf,
   askedOf,
@@ -46,7 +47,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
 const seen = (over: Partial<HeaderFacts>) =>
   headerOf(
     facts(over),
-    { id: 2, login: "ines", signedIn: true },
+    { id: 2, login: "ines" },
     { fundedAt: null, now: 9 },
     [],
   );
@@ -132,16 +133,46 @@ const ended = () =>
         yourLogin: false,
       },
     }),
-    { id: 1, login: "ada", signedIn: true },
+    { id: 1, login: "ada" },
     { fundedAt: null, now: 3_000 },
     [],
   );
 
-void test("Fund… is offered only to someone signed in themselves: a browser a token opened is refused it (githost#677)", () => {
-  const funds = (signedIn: boolean) =>
+void test("written to while asleep, it reads Waking from the message's own time, before any wake is recorded", () => {
+  const asleep: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    since: 1_000,
+    endedAt: null,
+    endedWhy: null,
+    wokenAt: null,
+  };
+  const at = (sentAt: number | null) =>
     headerOf(
       facts({
-        may: { ...may, fund: true },
+        sessions: {
+          sessions: [asleep],
+          compact: { state: "asleep", since: 1_000, session: "s1" },
+          live: asleep,
+          budget: null,
+          yourLogin: false,
+        },
+      }),
+      { id: 1, login: "ada" },
+      { fundedAt: null, now: 3_000, sentAt },
+      [],
+    ).state;
+  assert.deepEqual([at(2_000).label, at(2_000).at], ["Waking", 2_000]);
+  // A message from before it fell asleep woke nothing, and none at all leaves it done for now.
+  assert.equal(at(900).state, "done");
+  assert.equal(at(null).state, "done");
+});
+
+void test("Fund… is offered to whoever may fund it, however their browser was signed in: a person, and an agent giving from its own budget", () => {
+  const funds = (id: number, fund: boolean) =>
+    headerOf(
+      facts({
+        may: { ...may, fund, give: false },
         sessions: {
           sessions: [endedSession],
           compact: { state: "none", since: null, session: null },
@@ -150,11 +181,14 @@ void test("Fund… is offered only to someone signed in themselves: a browser a 
           yourLogin: false,
         },
       }),
-      { id: 1, login: "ada", signedIn },
+      { id, login: "ada" },
       { fundedAt: null, now: 3_000 },
       [],
     ).canFund;
-  assert.deepEqual([funds(true), funds(false)], [true, false]);
+  assert.deepEqual(
+    [funds(1, true), funds(AGENT_IDS + 1, true), funds(1, false)],
+    [true, true, false],
+  );
 });
 
 void test("an agent whose session she ended reads Session ended, and promises nothing more", () => {
@@ -184,6 +218,20 @@ void test("its box says when it reads what's written: working, done for now, and
   // Claude Code isn't open on its machine: the page says so, and nothing brings it back.
   assert.equal(at("done", { why: "Claude Code isn't open" }), null);
   assert.equal(waitsFor({ ...head, stateKnown: false }), null);
+  // A start held for a machine is on no step: it reads what's sent as it starts.
+  const held = {
+    words: { head: "Waiting", line: "" },
+    yours: true,
+    didnt: false,
+  };
+  assert.equal(
+    waitsFor({ ...head, stateKnown: true, held }),
+    "scout reads this once it starts.",
+  );
+  assert.equal(
+    waitsFor({ ...head, stateKnown: true, held: { ...held, didnt: true } }),
+    "scout reads this when it's started again.",
+  );
 });
 
 const laptop: HeaderRunner = {
@@ -280,6 +328,12 @@ void test("a start held on its person's codespace says what to do to them, and o
     hers.words.head,
     "Waiting for you to sign in to Claude in studio",
   );
+  // Her codespace's name is linked to its page, where the sign-in is: named in the line it links.
+  assert.deepEqual(hers.place, {
+    name: "studio",
+    href: "/codespaces/ada-studio?view=terminal",
+  });
+  assert.ok(hers.words.line.includes("studio"));
   assert.equal(
     askedOf(starting, held("runner"), 1, "ada")?.words.head,
     "Waiting for you to run githost-runner in studio",
@@ -295,6 +349,7 @@ void test("a start held on its person's codespace says what to do to them, and o
   assert.equal(theirs.yours, false);
   assert.equal(theirs.words.head, "Waiting");
   assert.doesNotMatch(theirs.words.line, /studio|sign in/);
+  assert.equal(theirs.place, undefined);
   // Told the machine anyway, it still says only that.
   assert.deepEqual(askedOf(starting, held("sign-in"), 2, "ada"), theirs);
   // With nothing live, nothing held.
@@ -309,7 +364,7 @@ void test("a start held on its person's codespace says what to do to them, and o
   };
   const head = headerOf(
     facts({ machineHeld: held("sign-in"), sessions }),
-    { id: 1, login: "ada", signedIn: true },
+    { id: 1, login: "ada" },
     { fundedAt: null, now: 9 },
     [],
   );

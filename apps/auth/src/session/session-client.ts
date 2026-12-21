@@ -424,6 +424,16 @@ async function wakeCheck(
   return response.json<Session.WakeCheck>();
 }
 
+/** `POST /session/retell`: the agent's standing told again, as it stands (api `standing`, githost#200). */
+async function retellStanding(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+): Promise<void> {
+  await Client.callAccount(access, ref, "POST", "/session/retell", {
+    json: {},
+  });
+}
+
 /** `POST /session/covered`: whether a budget covers the agent (auth `inbox/wake`). */
 async function covered(
   access: Client.AccountAccess,
@@ -856,6 +866,7 @@ export {
   startByMod,
   wakeCheck,
   covered,
+  retellStanding,
   sessionHeard,
   putSessionListed,
   reportUsage,

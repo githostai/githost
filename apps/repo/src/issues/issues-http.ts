@@ -35,6 +35,7 @@ import { ISSUES_ROUTES } from "./issues-routes.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import * as IssuesSubs from "./issues-subs.ts";
 import * as IssuesTypes from "./issues-types.ts";
+import * as IssuesDelete from "./issues-delete.ts";
 import * as IssuesDeps from "./issues-deps.ts";
 import * as IssuesDepsAway from "./issues-deps-away.ts";
 import * as IssuesXref from "./issues-xref.ts";
@@ -521,6 +522,31 @@ async function routeIssues(
         next: page.length === limit && last !== undefined ? last.number : null,
       });
     }
+    // Deleting an issue (githost#551): a repository admin's, person or agent; purging at once is a
+    // person's only, so an agent's delete can always be undone within the window.
+    case "DELETE /issues/:number(\\d+)": {
+      const acting = actingOf(access, await can(access, "members:admin"));
+      return json(IssuesDelete.deleteIssue(access, acting, number(), now));
+    }
+    case "GET /issues/:number(\\d+)/deleted": {
+      await can(access, "issues:read");
+      return json(IssuesDelete.readDeleted(access, number(), now));
+    }
+    case "POST /issues/:number(\\d+)/restore": {
+      const acting = actingOf(access, await can(access, "members:admin"));
+      return json(IssuesDelete.restoreIssue(access, acting, number(), now));
+    }
+    case "POST /issues/:number(\\d+)/purge": {
+      const acting = actingOf(access, await can(access, "members:admin"));
+      if (acting.actor.ownerId !== null)
+        throw new HttpError({
+          status: 403,
+          type: "forbidden",
+          message:
+            "Only a person purges a deleted issue at once; it's purged by itself when its window ends",
+        });
+      return json(IssuesDelete.purgeIssue(access, number(), now));
+    }
     case "PUT /issues/:number(\\d+)/lock": {
       const lock = Parse.parseLock(await readBody(request));
       const acting = await writerOrJob(
@@ -968,7 +994,9 @@ async function routeIssues(
       await allows(access, "issues:read");
       return json(
         IssuesSql.withMentioned(sql, [
-          IssuesSql.selectComment(sql, repoId, commentId()) ??
+          (IssuesSql.selectShownCommentRow(sql, commentId()) === undefined
+            ? undefined
+            : IssuesSql.selectComment(sql, repoId, commentId())) ??
             IssuesOps.notFound("comment not found"),
         ])[0],
       );
@@ -998,7 +1026,10 @@ async function routeIssues(
       const onIssue = route.path.startsWith("/issues/:number");
       const subjectId = onIssue ? number() : commentId();
       if (onIssue) IssuesOps.mustIssue(access, subjectId);
-      else if (IssuesSql.selectComment(sql, repoId, subjectId) === undefined)
+      else if (
+        IssuesSql.selectShownCommentRow(sql, subjectId) === undefined ||
+        IssuesSql.selectComment(sql, repoId, subjectId) === undefined
+      )
         IssuesOps.notFound("comment not found");
       return json(
         IssuesSql.selectReactions(
@@ -1049,6 +1080,20 @@ async function routeIssues(
         now,
       );
       return noContent();
+    }
+    // What a restore can bring back, for who may restore it (triage), newest deleted first. One row
+    // past the page says whether there are more.
+    case "GET /issues/deleted/labels": {
+      await allows(access, "issues:triage");
+      const limit = Parse.queryLimit(url, 20);
+      countItems(limit + 1);
+      return json(IssuesSql.selectDeletedLabels(sql, repoId, limit));
+    }
+    case "GET /issues/deleted/milestones": {
+      await allows(access, "issues:triage");
+      const limit = Parse.queryLimit(url, 20);
+      countItems(limit + 1);
+      return json(IssuesSql.selectDeletedMilestones(sql, repoId, limit));
     }
     case "GET /labels": {
       await allows(access, "issues:read");

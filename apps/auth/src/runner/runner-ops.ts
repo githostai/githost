@@ -140,11 +140,9 @@ async function requireRunnerPerson(
   const principal = AccountOps.principalOf(access);
   if (entity.type === "Bot") throw forbidden("An agent holds no runners");
   if (principal === undefined || principal.kind === "agent") throw forbidden();
-  // A runner's credential carries its owner's agents' session tokens: only the person itself
-  // registers, sizes or removes one, never a connector acting for them (an MCP client).
-  if (role === "owner" && principal.kind !== "user")
-    throw forbidden("Runners are changed by a person, not a connector");
-  // Nor by a fine-grained token: the runner would hold more than it does.
+  // A runner's credential carries its owner's agents' session tokens: only the person (or an app
+  // they connected, which is them) registers, sizes or removes one, never on a fine-grained token,
+  // since the runner would hold more than it does.
   if (role === "owner") AccountOps.requireFullCredential(access);
   if (entity.type === "User") {
     if (!AccountOps.isSelf(access)) throw forbidden();
@@ -282,7 +280,8 @@ function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
     .toSorted((a, b) => a.runner.name.localeCompare(b.runner.name))
     .flatMap(({ runner, live }) => {
       const c = records.get(runner.id);
-      return c === undefined
+      // One whose person's access to its repository has ended doesn't open, so nothing starts there.
+      return c === undefined || c.accessEndedAt !== null
         ? []
         : [
             {
@@ -1484,9 +1483,18 @@ function startLoads(context: Account.Context): {
   readonly loads: readonly Runner.Load[];
 } {
   const { sql, entity } = context;
-  const codespaces = RunnerSql.selectCodespaceLoads(sql, entity.accountId);
+  // One whose person's access to its repository has ended isn't a place: it doesn't open, and doesn't
+  // come up (program#474).
+  const records = new Map(
+    RunnerSql.selectCodespaceLoads(sql, entity.accountId).map(
+      (load) => [load, CodespaceSql.selectById(sql, load.runner.id)] as const,
+    ),
+  );
+  const codespaces = [...records]
+    .filter(([, c]) => c !== undefined && c.accessEndedAt === null)
+    .map(([load]) => load);
   const offered = codespaces.filter(
-    (load) => CodespaceSql.selectById(sql, load.runner.id)?.standingBy === true,
+    (load) => records.get(load)?.standingBy === true,
   );
   const computers = RunnerSql.selectLoads(sql, entity.accountId);
   return {
@@ -1584,7 +1592,7 @@ async function changeAllowed(
   // someone off too, since that only narrows (a second Tenant call, only then).
   const by = await requireRunnerRole(access, "member");
   if (AccountOps.principalOf(access)?.kind !== "user")
-    throw forbidden("Runners are changed by a person, not a connector");
+    throw forbidden("Runners are changed by a person, not an agent");
   AccountOps.requireFullCredential(access);
   const { context } = access;
   const registeredBy = requireLiveComputer(context, id).createdBy;

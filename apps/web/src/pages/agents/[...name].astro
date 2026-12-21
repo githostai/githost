@@ -25,7 +25,7 @@ import { fundedRecently, notHeard, stateWords, type AgentState } from "../../lib
 import { asksOf, workOf } from "../../lib/account/work";
 import Stream from "../../components/agents/Stream.astro";
 import MayDo from "../../components/agents/MayDo.astro";
-import { addRepositories, addedWords } from "../../lib/account/agents";
+import { addRepositories, addedWords, takeRepositoryAway } from "../../lib/account/agents";
 import { MOST_NAMED, typedRepos, type NamedRepo } from "../../lib/new-agent";
 import ItsTranscripts from "../../components/agents/ItsTranscripts.astro";
 import { chooseForAgent } from "../../lib/account/machines";
@@ -205,6 +205,19 @@ if (Astro.request.method === "POST") {
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return backTo({ add: "1", failed: `That didn't work: ${e.message}.` });
+    }
+  }
+  // Its role on one repository taken away (components/agents/MayDo.astro, githost#665), as removing a collaborator
+  // does: the agents below it lose it too, as the confirmation said.
+  if (action === "take-away") {
+    const backTo = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q)}#may-h`, 303);
+    const repo = field("repo");
+    try {
+      const r = await takeRepositoryAway(s, name, repo);
+      return backTo(r === "done" ? { took: repo } : { failed: `No repository is called ${repo} now, so nothing was taken away.` });
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return backTo({ failed: `Nothing was taken away: ${e.message}.` });
     }
   }
   // Whether it makes and starts agents (components/agents/MayDo.astro): its own switch (githost#530).
@@ -454,7 +467,9 @@ const goalElsewhere = mayRaw.goal && !ownPress && me.kind === "user";
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
 const now = Date.now();
-const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name, signedIn: me.signedIn === true }, { fundedAt, now }, a.runners);
+// The newest message to it not read yet: sent to it asleep, it's a wake the page knows of itself.
+const sentAt = Math.max(-Infinity, ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [e.at] : [])));
+const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null }, a.runners);
 const canAct = head?.canAct === true;
 const runners = a?.runners ?? [];
 const codespaces = a?.codespaces ?? [];
@@ -464,8 +479,6 @@ const runnerName = (id: string) => runners.find((r) => r.id === id)?.name ?? nul
 const budget = sess?.budget ?? null;
 const limited = budget !== null && budget.budget !== null;
 const canFund = head?.canFund === true;
-// Whether auth would let them fund it signed in themselves: what the header's canFund leaves out in a browser a token opened.
-const fundsElsewhere = !ownPress && me.kind === "user" && !isSelf && (mayRaw.fund || mayRaw.give);
 // Taking its budget away, and giving it one when it has none, are for those who add money to it from
 // outside; an agent funds from its own budget.
 const maySetBudget = canFund && head?.fundsFromOwn === false;
@@ -917,7 +930,7 @@ const haltRunner = live === undefined ? null : (() => {
       {retired === null && !revoked && (a.mayDo !== null || a.narrowed.length > 0) && (
         <section aria-labelledby="may-h" class="pf-sec">
           <div class="pf-head"><h2 id="may-h">What it may do</h2></div>
-          <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} />
+          <MayDo {short} labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories={a.repos !== null ? tabPath("repositories") : null} hasBelow={a.started.length > 0} change={may.grant && signedIn ? { page: here, open: Astro.url.searchParams.get("starts") !== null, running: live !== undefined && (live.state === "running" || live.state === "starting") } : null} adding={addRefused ?? (Astro.url.searchParams.get("add") !== null ? { sent: [{ typed: Astro.url.searchParams.get("repo") ?? "", why: null }], added: [] } : null)} org={a.agent.ownerType === "Organization" ? a.agent.owner : null} kept={a.repos?.rows.map((r) => r.name) ?? []} />
           {may.grant && !ownPress && me.kind === "user" && <SignInFirst what="Changing what an agent may reach" here={here} />}
         </section>
       )}
@@ -1174,7 +1187,6 @@ const haltRunner = live === undefined ? null : (() => {
         {maySetBudget && !limited && !giveForm && <Button size="sm" href={`${sessionsPath(name, { give: "1" })}#give`}>Give it a budget…</Button>}
         </span>
       </div>
-      {fundsElsewhere && (placeElsewhere ? <SignInFirst also what="Funding" here={sessionsPath(name)} /> : <SignInFirst what="Funding an agent or changing its budget" here={sessionsPath(name)} />)}
       {unbudget && (
         <Confirm id="unbudget" title={`Remove ${short}'s budget?`} action={sessionsPath(name)} value="unbudget" confirm="Remove its budget" cancel={`${sessionsPath(name)}#ledger-h`}>
           <input slot="fields" type="hidden" name="was" autocomplete="off" value={budget.budget} />

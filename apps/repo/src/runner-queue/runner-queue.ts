@@ -44,6 +44,8 @@ interface CodespaceBody extends RunnerQueueRef {
   readonly capacity: number;
   /** What its next start is. */
   readonly size: AgentSize;
+  /** The image its devcontainer.json named when it was made; left out, the standard one. */
+  readonly image?: AgentImage | undefined;
   readonly idleMinutes: number;
   readonly start: boolean;
   /** Whether it stands by for their agents, as their record of it has it: taken when it's the newer. */
@@ -735,7 +737,23 @@ interface ViewAnswer {
 type ChannelFrame =
   | { readonly kind: "ready"; readonly queued: number }
   | { readonly kind: "job"; readonly job: Job }
-  | { readonly kind: "report" };
+  | { readonly kind: "report" }
+  | { readonly kind: "door"; readonly id: string; readonly head: DoorAsked };
+
+/**
+ * `door`: a page's call into a person's own computer's machine door (link/computer-door.ts), which githost-runner
+ * answers by dialing back `GET /door/:id` (crates/githostd/src/door_bridge.rs). The door's own path and query, from
+ * the engine's allow-list, and the headers it passes; never the page's cookie or credential, nor any door key.
+ */
+interface DoorAsked {
+  readonly method: string;
+  readonly path: string;
+  readonly headers: readonly (readonly [string, string])[];
+  /** A live connection: the dial-back is passed through as it comes. */
+  readonly upgrade: boolean;
+  /** Whether a body follows on the dial-back, then `{"end":true}`. */
+  readonly body: boolean;
+}
 
 /** What a client needs to call a RunnerQueue (backend-client): the namespace, and the caller's seal (the owner's, the runner's, or a service's for this call). */
 interface RunnerQueueDomainAccess {
@@ -800,6 +818,7 @@ export type {
   ReportAnswer,
   ViewAnswer,
   ChannelFrame,
+  DoorAsked,
   LeftHow,
   WorkflowOs,
   WorkflowArch,

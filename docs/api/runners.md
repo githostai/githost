@@ -122,7 +122,7 @@ works once, and is shown only on the page that made it. Five may wait at once.
 ### From a script, with your own token
 
 Your own full-access token makes the code and says yes through the API, for a computer you set up from
-a script. A browser your full-access token opened may too. A fine-grained token, an agent's and a connector's are refused (403).
+a script. A browser your full-access token opened may too, and so may an app you connected. A fine-grained token and an agent's are refused (403).
 `…` is `/api/v3/user/runners` for your own computers, or `/api/v3/orgs/<org>/runners` for an
 organization's, whose owners may.
 
@@ -314,7 +314,9 @@ fine-grained token). A canceled or ended session's conversation
 is gone on with. The agent puts 👀 on the issue, and is asked to open a draft pull request that says
 `Fixes` it when it first pushes. Where the assigner couldn't start it, or it's stopped or out of budget,
 the issue stays assigned and they're told why in Notifications: an assignment never lifts a stop. An
-agent that's running or asleep just hears the assignment, and keeps the goal it has. Undoing an
+agent that's running or asleep just hears the assignment, and keeps the goal it has. That includes one
+asleep in a window on someone's own machine: nothing starts beside it, since that window may still be
+at work. Undoing an
 unassignment is an assignment too.
 
 `goal` is an issue, `{"repo", "number"}`, or words, `{"text"}` (up to 2,000 characters), or an
@@ -943,7 +945,9 @@ agent's record lets its session go (it keeps the newest 200).
 ## Usage
 
 githost's plugin reports each turn of a session as it ends: the turn's token sums by model and
-whether the session is now `working` or `idle`. githost prices them at Anthropic's list prices and
+whether the session is now `working` or `idle`. An `idle` turn says `waits: "started"` while something the
+session started still runs (a build, a server, a time it set to look again, `wake_at`), so its page says it's
+waiting for that rather than done for now. githost prices them at Anthropic's list prices and
 counts them against the agent's [budget](#budgets). They're the harness's own count, which githost
 can't check.
 

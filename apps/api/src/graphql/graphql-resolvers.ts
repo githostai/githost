@@ -34,7 +34,7 @@ import type * as Pulls from "@githost/repo/pulls";
 import type * as Releases from "@githost/repo/releases";
 import type * as Repo from "@githost/repo/repo";
 import type * as Refs from "@githost/repo/refs";
-import type { Directory } from "@githost/repo/tenant";
+import type { Directory, IssueTypes } from "@githost/repo/tenant";
 import type { Names } from "@githost/rest/names";
 import type { RepoCreate } from "@githost/rest/repos";
 import {
@@ -345,6 +345,48 @@ function assigneeIdOf(id: string): number {
   return Number(n);
 }
 
+/** An issue type of `owner`'s. */
+function issueTypeOf(
+  owner: string,
+  t: Omit<IssueTypes.Val, "color" | "createdAt" | "updatedAt"> & {
+    readonly color: string | null;
+  },
+) {
+  return {
+    id: issueTypeNodeId(owner, t.typeId),
+    name: t.name,
+    description: t.description,
+    // GitHub's IssueTypeColor: one of its eight, upper case.
+    color: (t.color ?? "gray").toUpperCase(),
+    isEnabled: t.isEnabled,
+  };
+}
+
+interface IssueTypesArgs extends PageArgs {
+  readonly orderBy: {
+    readonly field: "CREATED_AT" | "NAME";
+    readonly direction: "ASC" | "DESC";
+  } | null;
+}
+
+/** A page of `owner`'s issue types (`issueTypeList`), oldest first unless `orderBy` says. */
+async function issueTypesOf(
+  ctx: GraphqlContext,
+  ownerId: number,
+  owner: string,
+  a: IssueTypesArgs,
+) {
+  // The Tenant answers them oldest first.
+  const types = [...(await ctx.data.issueTypes(ownerId))];
+  if (a.orderBy?.field === "NAME")
+    types.sort((x, y) => x.name.localeCompare(y.name, "en"));
+  if (a.orderBy?.direction === "DESC") types.reverse();
+  return sliceConnection(
+    types.map((t) => issueTypeOf(owner, t)),
+    a,
+  );
+}
+
 // ---- accounts ----
 
 /** An Actor (User, Bot or Organization) as the directory names it. */
@@ -367,6 +409,17 @@ class ActorNode {
   login(): string {
     return this.a.login;
   }
+  /**
+   * An organization's own rulesets: githost's rules are each repository's (Repository.rulesets), so
+   * an organization has none above them, and says so (gh ruleset list --org).
+   */
+  rulesets(a: PageArgs): Connection<never> {
+    return sliceConnection([], a);
+  }
+  /** An organization's issue types (`issueTypeList`). */
+  issueTypes(a: IssueTypesArgs) {
+    return issueTypesOf(this.ctx, this.a.id, this.a.login, a);
+  }
   name(): string | null {
     const n = this.a.name;
     return n === undefined || n === null || n === "" ? null : n;
@@ -386,9 +439,11 @@ class ActorNode {
   }
   /**
    * Its Projects, open and closed, those the caller may see, in `orderBy`'s order (newest number
-   * first by default): its Tenant, then the directory's page.
+   * first by default): its Tenant, then the directory's page. An agent owns none, and `gh issue
+   * create --project` asks the caller for its own before it looks at the repository's.
    */
-  projectsV2(a: GraphqlProjects.ProjectsArgs) {
+  async projectsV2(a: GraphqlProjects.ProjectsArgs) {
+    if (this.a.type === "Bot") return emptyConnection<never>();
     return GraphqlProjects.ownerProjects(this.ctx, this.a.id, a);
   }
   /**
@@ -1247,6 +1302,11 @@ class RepositoryNode {
       a,
     );
   }
+  /** Its owner's issue types, which its issues may carry (`issueTypeList`): gh issue create --type. */
+  issueTypes(a: IssueTypesArgs) {
+    const { ownerId, owner } = this.opened().dir;
+    return issueTypesOf(this.ctx, ownerId, owner, a);
+  }
   /** The repository's milestones in `states` (both when none or both): a page (`milestoneList`). */
   async milestones(a: MilestonesArgs) {
     const r = this.opened();
@@ -1492,6 +1552,22 @@ class CommentNode {
   includesCreatedEdit(): boolean {
     return false;
   }
+  /** Its edits (contentEdits). */
+  userContentEdits(
+    a: PageArgs,
+  ): Promise<Connection<UserContentEditNode> | null> {
+    return contentEdits(
+      this.ctx,
+      this.r,
+      "comment/" + String(this.c.commentId),
+      {
+        body: this.c.body,
+        author: this.c.author.accountId,
+        createdAt: this.c.createdAt,
+      },
+      a,
+    );
+  }
   isMinimized(): boolean {
     return false;
   }
@@ -1513,6 +1589,129 @@ class CommentNode {
   viewerDidAuthor(): boolean {
     return isViewer(this.ctx, this.c.author);
   }
+}
+
+/** One edit of a body, as UserContentEditNode answers it. */
+interface ContentEdit {
+  /** The version it made; 0 for the text the body was created with. */
+  readonly version: number;
+  readonly editor: number | undefined;
+  readonly at: number;
+  /** The text it left. */
+  readonly text: string;
+}
+
+/** GitHub's UserContentEdit: who edited a body, when, and the text the edit left (`diff`). */
+class UserContentEditNode {
+  readonly __typename = "UserContentEdit";
+  private readonly ctx: GraphqlContext;
+  private readonly r: GraphqlRepo;
+  private readonly thing: string;
+  private readonly e: ContentEdit;
+  private readonly names: Names;
+  constructor(
+    ctx: GraphqlContext,
+    r: GraphqlRepo,
+    thing: string,
+    e: ContentEdit,
+    names: Names,
+  ) {
+    this.ctx = ctx;
+    this.r = r;
+    this.thing = thing;
+    this.e = e;
+    this.names = names;
+  }
+  id(): string {
+    return nodeId(
+      "UserContentEdit",
+      naming(this.r),
+      this.thing + ":" + String(this.e.version),
+    );
+  }
+  createdAt(): string | null {
+    return iso(this.e.at);
+  }
+  updatedAt(): string | null {
+    return iso(this.e.at);
+  }
+  editedAt(): string | null {
+    return iso(this.e.at);
+  }
+  editor(): ActorNode | null {
+    return this.e.editor === undefined
+      ? null
+      : new ActorNode(this.ctx, accountOf(this.names, this.e.editor));
+  }
+  /** githost deletes a version from a history outright, so none is listed as deleted. */
+  deletedAt(): null {
+    return null;
+  }
+  deletedBy(): null {
+    return null;
+  }
+  diff(): string {
+    return this.e.text;
+  }
+}
+
+/** A kept version's text: the body it replaced, as the Repo stored it (JSON, a string or `{body}`). */
+function keptText(prior: string): string {
+  try {
+    const v: unknown = JSON.parse(prior);
+    if (typeof v === "string") return v;
+    if (
+      typeof v === "object" &&
+      v !== null &&
+      "body" in v &&
+      typeof v.body === "string"
+    )
+      return v.body;
+  } catch {
+    // Stored as plain text.
+  }
+  return prior;
+}
+
+/**
+ * A body's edits, newest first, as GitHub's `userContentEdits` lists them: each with the text it
+ * left, and last the text it was created with, by its author. githost keeps what each edit replaced
+ * for 90 days (packages/lib/src/versions.ts), so the text an edit left is the next one's replaced
+ * text, or the body now; the created text is there while version 1 is. null for a reader who may not
+ * see the history.
+ */
+async function contentEdits(
+  ctx: GraphqlContext,
+  r: GraphqlRepo,
+  thing: string,
+  now: {
+    readonly body: string;
+    readonly author: number;
+    readonly createdAt: number;
+  },
+  a: PageArgs,
+): Promise<Connection<UserContentEditNode> | null> {
+  const kept = await ctx.data.contentEdits(r, thing, [now.author]);
+  if (kept === null) return null;
+  const v = kept.value;
+  const edits: ContentEdit[] = v.map((e, i) => ({
+    version: e.version,
+    editor: e.actor,
+    at: e.at,
+    text: i === 0 ? now.body : keptText(v[i - 1]?.prior ?? ""),
+  }));
+  const first = v.at(-1);
+  if (first !== undefined && first.version === 1)
+    edits.push({
+      version: 0,
+      editor: now.author,
+      at: now.createdAt,
+      text: keptText(first.prior),
+    });
+  return sliceConnection(
+    edits.map((e) => new UserContentEditNode(ctx, r, thing, e, kept.names)),
+    a,
+  );
 }
 
 /** The issue part (title, body, people, labels, comments): an issue's, or a pull's. */
@@ -1647,6 +1846,19 @@ abstract class Conversation {
       (c) => new CommentNode(this.ctx, this.scope, c, page.names),
     );
   }
+  /** Its description's edits (contentEdits). */
+  async userContentEdits(
+    a: PageArgs,
+  ): Promise<Connection<UserContentEditNode> | null> {
+    const v = (await this.shared()).value;
+    return await contentEdits(
+      this.ctx,
+      this.scope,
+      "issue/" + String(this.number) + "/body",
+      { body: v.body, author: v.author.accountId, createdAt: v.createdAt },
+      a,
+    );
+  }
   /** The Projects it's an item of (graphql-projects.ts issueProjectItems). */
   projectItems(a: PageArgs) {
     return GraphqlProjects.issueProjectItems(
@@ -1748,16 +1960,7 @@ class IssueNode extends Conversation {
   /** Its issue type, as this repository holds its owner's types (issues-types.ts). */
   async issueType() {
     const t = (await this.shared()).value.type;
-    return t === null
-      ? null
-      : {
-          id: issueTypeNodeId(this.scope.dir.owner, t.typeId),
-          name: t.name,
-          description: t.description,
-          // GitHub's IssueTypeColor: one of its eight, upper case.
-          color: (t.color ?? "gray").toUpperCase(),
-          isEnabled: t.isEnabled,
-        };
+    return t === null ? null : issueTypeOf(this.scope.dir.owner, t);
   }
   /** This issue, as a link to it from another repository names it. */
   private key(): Issues.Elsewhere {
@@ -3986,6 +4189,20 @@ const rootValue = {
       .deleteComment(scope, commentId)
       .catch(mutationFail("delete the comment"));
     return { clientMutationId: mutationId(i) };
+  },
+  /** GitHub's deleteIssue: an admin's, the issue hidden at once and restorable on githost for a while. */
+  async deleteIssue(
+    { input: i }: Input<{ readonly issueId: string }>,
+    ctx: GraphqlContext,
+  ) {
+    const s = conversationOf(ctx, i.issueId, ["Issue"]);
+    await ctx.data
+      .deleteIssue(s.scope, s.number)
+      .catch(mutationFail("delete the issue"));
+    return {
+      clientMutationId: mutationId(i),
+      repository: new RepositoryNode(ctx, s.scope, factsOf(s.scope)),
+    };
   },
   /** GitHub's lockLockable: the issue or pull request locked, with a reason or none. */
   async lockLockable(

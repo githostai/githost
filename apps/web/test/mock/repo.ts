@@ -2921,6 +2921,12 @@ export class RepoDomain {
               ]
             : [],
       });
+    // Discarding the viewer's pending review: kept in its history, as pending/<id> (githost#416).
+    if (
+      request.method === "DELETE" &&
+      /^\/pulls\/\d+\/reviews\/pending$/.test(url.pathname)
+    )
+      return new Response(null, { status: 204 });
     if (
       request.method === "POST" &&
       (url.pathname === "/issues/versions/delete" ||
@@ -3212,6 +3218,17 @@ export class RepoDomain {
         dependencies: { blockedBy: [], blocking: [] },
       });
     }
+    // Issue 77 was deleted by an admin (githost#551): its reads answer 410, and /deleted says who and when.
+    if (url.pathname === "/issues/77/page")
+      return json({ type: "deleted", message: "This issue was deleted" }, 410);
+    if (url.pathname === "/issues/77/deleted")
+      return json({
+        number: 77,
+        deletedAt: now - H,
+        deletedBy: ADA,
+        restorableUntil: now + 89 * 24 * H,
+        purged: false,
+      });
     // An issue's page read: issue 5 with one comment and a label event; a pull's number says isPull.
     const paged = /^\/issues\/(\d+)\/page$/.exec(url.pathname)?.[1];
     if (paged !== undefined) {
@@ -3244,6 +3261,26 @@ export class RepoDomain {
             source: null,
           },
         },
+        // builder deleted its own comment on #5: who may restore it gets a link to its history (githost#416).
+        ...(it.number === 5
+          ? [
+              {
+                kind: "event",
+                event: {
+                  eventId: 95,
+                  issue: it.number,
+                  actor: { accountId: BUILDER, ownerId: null },
+                  at: now - 2.4 * H,
+                  data: {
+                    event: "comment_deleted",
+                    comment: 77,
+                    commentAuthor: BUILDER,
+                  },
+                  source: null,
+                },
+              },
+            ]
+          : []),
         // Mentions from other repositories: ada/notes, which the reader reads, and one they can't
         // (no such id in the readable read), which the page leaves out (cross-repo-titles).
         ...[
@@ -3939,6 +3976,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               commitOid: null,
               pull: null,
               for: null,
+              fixed: false,
             },
             {
               isPull: false,
@@ -3950,6 +3988,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               commitOid: null,
               pull: 8,
               for: null,
+              fixed: true,
             },
           ],
         })
@@ -4259,7 +4298,13 @@ const orgSpaces = () => {
       access: false,
       accessEndedAt: now - 72 * HOUR,
     }),
-    one(33, 103, { repoId: 13, state: "Shutdown", stateAt: now - 500 * HOUR }),
+    one(33, 103, {
+      repoId: 13,
+      size: "standard-2",
+      state: "Shutdown",
+      stateAt: now - 500 * HOUR,
+      usedAt: now - 500 * HOUR,
+    }),
   ];
 };
 const codespacesSetting = { visibility: "selected_members", chosen: [102] };
@@ -5981,6 +6026,7 @@ export class InboxDomain {
                 },
                 reason: "transcript_ask",
                 mentions: [],
+                heard: [],
               },
             ],
             more: false,
@@ -6006,6 +6052,7 @@ export class InboxDomain {
                     passages: ["@ada I kept **one** format. Say if not."],
                   },
                 ],
+                heard: [],
               },
             ],
             more: false,

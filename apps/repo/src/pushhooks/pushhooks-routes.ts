@@ -15,7 +15,41 @@ import {
 /** The service claim repo's githost-mod-runs consumer begins and ends a run under. */
 const MOD_RUNS = { iss: ["repo"], purpose: "mod-runs" } as const;
 
+/** As Actions secrets: someone signed in, or a front for them. */
+const SECRETS = [principal, service(FRONTS, "collab")];
+
 const PUSH_HOOKS_ROUTES: readonly Route[] = [
+  {
+    aspect: "pushhooks",
+    method: "GET",
+    path: "/push-hooks/secrets",
+    accepts: SECRETS,
+    subrequests: 1,
+    rows: { read: 30, written: 0 },
+    summary:
+      "The Actions secrets this repository's mods may send, each with the origins it may go to and when that was set, never a value (secrets:write): {secrets: [{name, origins, updatedAt}]}, at most 20.",
+  },
+  {
+    aspect: "pushhooks",
+    method: "PUT",
+    path: "/push-hooks/secrets/:name",
+    accepts: SECRETS,
+    subrequests: 1,
+    // The Actions secret, the grants counted (≤ 20), and the row with its audit entry.
+    rows: { read: 40, written: 6 },
+    summary:
+      "Let the mods send Actions secret :name, only to {origins: [...]}: 1 to 5 public https origins (secrets:write). 201 new, 204 changed; 404 when there's no such Actions secret; 422 for an origin a hook couldn't call, or past 20.",
+  },
+  {
+    aspect: "pushhooks",
+    method: "DELETE",
+    path: "/push-hooks/secrets/:name",
+    accepts: SECRETS,
+    subrequests: 1,
+    rows: { read: 10, written: 6 },
+    summary:
+      "The mods may no longer send :name (secrets:write). 204; 404 when they couldn't. The Actions secret stays.",
+  },
   {
     aspect: "pushhooks",
     method: "GET",

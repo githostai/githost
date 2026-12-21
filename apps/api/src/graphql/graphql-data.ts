@@ -13,6 +13,7 @@ import {
 } from "@githost/directory/read";
 import type { Account } from "@githost/github-shapes/users";
 import { HttpError } from "@githost/lib/http-error";
+import { MAX_VERSIONS_LIMIT, type VersionListed } from "@githost/lib/versions";
 import type * as Ci from "@githost/repo/ci";
 import * as CiClient from "@githost/repo/ci-client";
 import type * as Issues from "@githost/repo/issues";
@@ -51,8 +52,10 @@ import { readOrder, type IssueQuery } from "@githost/rest/search-query";
 import type * as Releases from "@githost/repo/releases";
 import * as ReleasesClient from "@githost/repo/releases-client";
 import {
+  issueTypes as listIssueTypes,
   listRepos as listTenantRepos,
   type Directory,
+  type IssueTypes,
 } from "@githost/repo/tenant";
 
 /** A repository the request reads: one it opened, or one its issues link to. */
@@ -259,6 +262,9 @@ class GraphqlData {
     Named<Repo.Page<Issues.CommentVal>>
   >();
   private readonly families = new Memo<Issues.Family>();
+  private readonly editReads = new Memo<Named<
+    readonly VersionListed[]
+  > | null>();
   private readonly commentTails = new Memo<
     Named<readonly Issues.CommentVal[]>
   >();
@@ -283,6 +289,7 @@ class GraphqlData {
   private readonly labelPicks = new Memo<Issues.Picker<Issues.LabelVal>>();
   private readonly milestonePages = new Memo<Repo.Page<Issues.MilestoneVal>>();
   private readonly ruleReads = new Memo<readonly Protection.Val[]>();
+  private readonly typeReads = new Memo<readonly IssueTypes.Val[]>();
   private readonly totals = new Memo<number>();
   private readonly filePages = new Memo<
     Awaited<ReturnType<typeof RestCommits.listPullFiles>>
@@ -630,6 +637,14 @@ class GraphqlData {
     return this.ruleReads.once(
       "rules " + r.dir.id,
       async () => (await readRules(this.deps.collab, r.dir.id, false)).rules,
+    );
+  }
+
+  /** `issueTypeList` source: an organization's issue types, oldest first; none for a person (1). */
+  issueTypes(ownerId: number): Promise<readonly IssueTypes.Val[]> {
+    return this.typeReads.once(
+      "types " + String(ownerId),
+      async () => await listIssueTypes(this.deps.tenant, { tenantId: ownerId }),
     );
   }
 
@@ -988,6 +1003,39 @@ class GraphqlData {
         );
       },
     );
+  }
+
+  /**
+   * `contentEdits` source: a body's kept versions, newest first (1), and the names of their editors
+   * and of `authors` (1). null for a reader who may not see its history: the Repo's 404, since a
+   * history is who may make the change's to read (docs/contributing/issues.md).
+   */
+  contentEdits(
+    r: GraphqlRepo,
+    thing: string,
+    authors: readonly number[],
+  ): Promise<Named<readonly VersionListed[]> | null> {
+    return this.editReads.once("edits " + r.dir.id + " " + thing, async () => {
+      let items: readonly VersionListed[];
+      try {
+        items = (
+          await IssuesClient.listVersions(this.deps.collab, r.dir.id, thing, {
+            limit: MAX_VERSIONS_LIMIT,
+          })
+        ).items;
+      } catch (error) {
+        if (error instanceof HttpError && error.status === 404) return null;
+        throw error;
+      }
+      return await this.named(
+        items,
+        [],
+        [
+          ...authors,
+          ...items.flatMap((v) => (v.actor === undefined ? [] : [v.actor])),
+        ],
+      );
+    });
   }
 
   /** `commentsLast` source: a conversation's last `last` comments, oldest first (1), and names (1). */
@@ -1374,6 +1422,11 @@ class GraphqlData {
       }),
     );
     return await failing(this.named(c, [], actorIds(c.author)));
+  }
+
+  /** `deleteIssue`: the Repo's DELETE /issues/:n (1), a repository admin's; restorable for the window. */
+  async deleteIssue(r: GraphqlRepo, number: number): Promise<void> {
+    await failing(IssuesClient.deleteIssue(this.deps.collab, r.dir.id, number));
   }
 
   /** `deleteIssueComment`: the Repo's DELETE /issues/comments/:id (1). */

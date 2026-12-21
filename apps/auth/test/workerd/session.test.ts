@@ -5070,6 +5070,36 @@ describe("a session's moments, for its supervisors", () => {
     ]);
   });
 
+  it("tell its home the run waits on the usage limit while it does, and that a start githost gave up on failed", async () => {
+    const runs = (): Promise<unknown[]> =>
+      inAccount(AGENT, (c) =>
+        c.sql
+          .exec<{ event: string }>("SELECT event FROM StreamEvent ORDER BY seq")
+          .toArray()
+          .map((r): unknown => JSON.parse(r.event))
+          .filter((e) => field(e, "type") === "account/run")
+          .map((e) => [field(e, "state"), field(e, "cause")]),
+      );
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep", { until: Date.now() + 60_000 }));
+    expect((await runs()).at(-1)).toEqual(["asleep", "limit"]);
+    await move(moveOf(id, 3, "running"));
+    expect((await runs()).at(-1)).toEqual(["running", null]);
+    await move(moveOf(id, 4, "ended", { why: "stopped", cause: "stopped" }));
+    const second = await started();
+    const undone = await call(
+      AGENT,
+      await serviceSeal("auth", "session", { for: AGENT }),
+      "POST",
+      "/session/undo",
+      { session: second, why: "failed: The queue is down" },
+    );
+    expect(undone.status, JSON.stringify(undone.body)).toBe(204);
+    expect((await runs()).at(-1)).toEqual(["none", "start-failed"]);
+  });
+
   it("say a session the home was never told of is at work, once, at its next move", async () => {
     await world();
     const id = await started();
@@ -5794,6 +5824,16 @@ describe("the wake check", () => {
     expect(await waitsTold()).toEqual(["budget"]);
     expect(await wakeCheck({})).toEqual({ wake: false, why: "budget" });
     expect(await waitsTold()).toEqual(["budget"]);
+    // An operator's retell tells it again as it stands, changed or not, for an Inbox that missed it.
+    const retold = await call(
+      AGENT,
+      await serviceSeal("api", "standing", { for: ACCOUNTS.person }),
+      "POST",
+      "/session/retell",
+      {},
+    );
+    expect(retold.status).toBe(204);
+    expect(await waitsTold()).toEqual(["budget", "budget"]);
   });
 
   it("marks a session unheard when its runner sends a turn its plugin never reported, until the plugin reports", async () => {
@@ -8633,7 +8673,7 @@ describe("an agent's machine (program#394)", () => {
     await onRunner(ACCOUNTS.person);
     expect(await said()).toEqual({
       name: wren.name,
-      displayName: "wren",
+      displayName: "wren-1",
       held: "not-standing-by",
     });
     // Someone else's computer: whoever opens it doesn't learn its name or why.
@@ -8940,6 +8980,35 @@ describe("an agent's machine (program#394)", () => {
     // Asleep, its machine may be up for a visit: the door answers whether it is.
     expect((await open("person")).status).toBe(204);
   });
+
+  it("says there's no machine where there's no session, and lets a start that's on its way be (program#474, 1452)", async () => {
+    await world();
+    // No session at all: nothing to wake, so not "asleep", which a page would offer to wake.
+    expect(await open("person")).toMatchObject({
+      status: 409,
+      type: "no-machine",
+    });
+    const id = await started();
+    // Starting (opening its page may have woken it): Wake leaves it be, and the page says it's starting.
+    expect(
+      (await call(AGENT, await seal("person"), "POST", "/machine/wake", null))
+        .status,
+    ).toBe(202);
+    expect(
+      (await jobs()).filter((j) => JSON.stringify(j).includes('"kind":"open"')),
+    ).toHaveLength(0);
+    expect(await open("person")).toMatchObject({
+      status: 409,
+      type: "starting",
+    });
+    // Ended: no machine again.
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "ended", { why: "stopped" }));
+    expect(await open("person")).toMatchObject({
+      status: 409,
+      type: "no-machine",
+    });
+  });
 });
 
 describe("a session on a person's own machine, beside the runners' (its plugin began it)", () => {
@@ -8978,6 +9047,20 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
     expect(r.status, JSON.stringify(r.body)).toBe(204);
   };
   const plain = { why: null, detail: null };
+
+  it("has no machine to open, and says so rather than seeming asleep (program#474, 1452)", async () => {
+    await world();
+    await begin();
+    const answer = await call(
+      AGENT,
+      await seal("person"),
+      "GET",
+      "/machine/ls?path=",
+      null,
+    );
+    expect(answer.status).toBe(409);
+    expect(field(answer.body, "type")).toBe("in-claude-code");
+  });
 
   it("tells its home it started, came back and ended, and not its plain sleep", async () => {
     await world();

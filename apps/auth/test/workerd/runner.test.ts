@@ -381,18 +381,15 @@ describe("a runner's credential", () => {
     expect(strangers).toEqual([]);
   });
 
-  it("is added and removed by the person, never a connector acting for them", async () => {
+  it("is added and removed by the person in an app they connected, which is them (githost#583)", async () => {
     await world();
-    const connector = await principalSeal("person", "session", true);
-    const made = await call("person", connector, "POST", "/joins", null);
-    expect(made.status).toBe(403);
+    const chat = await principalSeal("person", "session", true);
+    const made = await call("person", chat, "POST", "/joins", null);
+    expect(made.status).toBe(201);
     const { id } = await register("person", "person");
-    for (const [method, path, body] of [
-      ["DELETE", "/runners/" + id, null],
-    ] as const)
-      expect((await call("person", connector, method, path, body)).status).toBe(
-        403,
-      );
+    expect(
+      (await call("person", chat, "DELETE", "/runners/" + id, null)).status,
+    ).toBeLessThan(300);
   });
 
   it("is added by the person signed in, and removed by a full credential, never a fine-grained token", async () => {
@@ -1192,6 +1189,33 @@ describe("pick", () => {
         CodespaceSql.selectAsk(context.sql, id),
       ),
     ).toMatchObject({ up: true, standing: true });
+    // Once their access to its repository has ended it doesn't open, so it's no place for a start: not
+    // listed, not picked by name or as the place they chose, and nothing asks it up.
+    await inAccount("person", (context) => {
+      context.sql.exec("DELETE FROM CodespaceAsk");
+      context.sql.exec(
+        "UPDATE Codespace SET accessEndedAt = 5 WHERE id = ?",
+        id,
+      );
+    });
+    const ended = await call(
+      "person",
+      await seal("person"),
+      "GET",
+      "/runners",
+      null,
+    );
+    expect(ended.body).toMatchObject({ codespaces: [] });
+    expect((await pick(name)).body).toMatchObject({
+      picked: false,
+      why: "unknown",
+    });
+    expect(JSON.stringify((await pick(null)).body)).not.toContain(id);
+    expect(
+      await inAccount("person", (context) =>
+        CodespaceSql.selectAsk(context.sql, id),
+      ),
+    ).toBeUndefined();
   });
 
   it("takes a computer by its name, in any case, and refuses a name two share, with both ids", async () => {

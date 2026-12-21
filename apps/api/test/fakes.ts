@@ -396,7 +396,11 @@ function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
     },
     connector: {
       token: newToken("u", 101),
-      principal: { ...ADMIN, kind: "connector" },
+      principal: {
+        ...ADMIN,
+        kind: "user",
+        credential: { kind: "connector", app: "Claude" },
+      },
       kind: "u",
     },
     // hubot's fine-grained tokens: one repository and issues, and every repository with
@@ -3697,6 +3701,7 @@ function checkRun(headOid: string, name: string): Ci.CheckVal {
     summaryBytes: null,
     cause: null,
     waitsFor: null,
+    ranOn: null,
     createdAt: 0,
     updatedAt: 0,
   };
@@ -3900,6 +3905,7 @@ function fakeCi(s: Sent): Answer | undefined {
         summaryBytes: null,
         cause: null,
         waitsFor: null,
+        ranOn: null,
         createdAt: 1000,
         updatedAt: 1000,
       } satisfies Ci.CheckVal,

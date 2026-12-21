@@ -121,6 +121,11 @@ export interface JobFacts {
   readonly createdAt: number;
   /** Why it ended, when its steps didn't decide it: a name from the causes table. */
   readonly cause: string | null;
+  /** The person's computer a `self-hosted` job was sent to, and the labels it ran under; null in a Container. */
+  readonly ranOn: {
+    readonly name: string;
+    readonly labels: readonly string[];
+  } | null;
 }
 
 /** The parts of Repo's CheckVal the check run shape reads. */
@@ -374,9 +379,10 @@ export function jobShape(s: Naming, j: JobFacts) {
     name: j.name,
     steps: j.steps.map(stepShape),
     check_run_url: api + "/check-runs/" + j.checkId,
-    labels: ["githost"],
+    labels: j.ranOn === null ? ["githost"] : [...j.ranOn.labels],
+    // A computer's id is githostd's, not a number, so GitHub's runner_id stays null.
     runner_id: null,
-    runner_name: null,
+    runner_name: j.ranOn?.name ?? null,
     runner_group_id: null,
     runner_group_name: null,
     workflow_name: j.workflowName,

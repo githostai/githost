@@ -22,6 +22,7 @@ import {
   type MachineChange,
   type MachineListing,
   type HeldIn,
+  type ImageMissing,
   type MachineRefusal,
   placeOf,
   type StandIn,
@@ -30,6 +31,7 @@ import {
 } from "../lib/machine-view";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
+import { ImageLine } from "./workspace/ImageLine.tsx";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
 interface Props {
@@ -49,6 +51,10 @@ interface Props {
   pushes?: boolean | undefined;
   /** A codespace of one's own that isn't running: its files from its repository, shown while it starts. */
   standIn?: StandIn | undefined;
+  /** One's own codespace whose person's access to its repository ended: it says so, and nothing is asked of it. */
+  ended?: boolean | undefined;
+  /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
+  imageMissing?: ImageMissing | undefined;
 }
 
 /** The machine as read on arriving: its folder and what changed in the last hour. */
@@ -72,7 +78,11 @@ export default function Machine(props: Props): ReactNode {
     | { readonly kind: "open"; readonly opened: Opened }
     | { readonly kind: "refused"; readonly refusal: MachineRefusal }
     | { readonly kind: "waking"; readonly since: number }
-  >({ kind: "arriving" });
+  >(
+    props.ended === true
+      ? { kind: "refused", refusal: { kind: "access-ended" } }
+      : { kind: "arriving" },
+  );
   const [tick, setTick] = useState(0);
 
   const arrive = useCallback(async (): Promise<MachineRefusal | Opened> => {
@@ -135,6 +145,7 @@ export default function Machine(props: Props): ReactNode {
   // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away, and
   // a person's own codespace whenever it's down.
   useEffect(() => {
+    if (props.ended === true) return;
     void (async () => {
       const r = await arrive();
       if (
@@ -421,12 +432,29 @@ export default function Machine(props: Props): ReactNode {
           </div>
         </>
       )}
+      {r.kind === "in-claude-code" && (
+        <>
+          <h1 id="mc-refused-h">
+            {short} works in Claude Code on its person's computer
+          </h1>
+          <p>
+            It's connected through githost's plugin, so its files and terminals
+            are on that computer, not here. You can still message it, give it
+            work or stop it from its page.
+          </p>
+          <div className="mc-acts">
+            <a className="btn" href={back}>
+              Back to {backTo}
+            </a>
+          </div>
+        </>
+      )}
       {r.kind === "no-machine" && (
         <>
           <h1 id="mc-refused-h">{short} isn't running, so it has no machine</h1>
           <p>
-            Its machine comes with a session. Start {short} from its page, or
-            try again once a session that's starting or stopping has settled.
+            Its machine comes with a session. Starting {short} starts one, and
+            its files and terminals open here once it's up.
           </p>
           <div className="mc-acts">
             {whose.agent !== undefined && (
@@ -434,7 +462,7 @@ export default function Machine(props: Props): ReactNode {
                 className="btn btn-primary"
                 href={sessionsPath(whose.agent, { start: "1" })}
               >
-                Start a session…
+                Start {short}…
               </a>
             )}
             <a className="btn" href={back}>
@@ -449,20 +477,6 @@ export default function Machine(props: Props): ReactNode {
             {short}'s machine can't open until a limit is lifted
           </h1>
           <p>{r.line} Its work is saved.</p>
-          <div className="mc-acts">
-            <a className="btn" href={back}>
-              Back to {backTo}
-            </a>
-          </div>
-        </>
-      )}
-      {r.kind === "own-computer" && (
-        <>
-          <h1 id="mc-refused-h">{short} runs on somebody's own computer</h1>
-          <p>
-            Its files are on the computer it was started on. githost opens only
-            the machines it runs itself.
-          </p>
           <div className="mc-acts">
             <a className="btn" href={back}>
               Back to {backTo}
@@ -528,6 +542,20 @@ export default function Machine(props: Props): ReactNode {
               href={`/signin?next=${encodeURIComponent(window.location.pathname)}`}
             >
               Sign in
+            </a>
+          </div>
+        </>
+      )}
+      {r.kind === "access-ended" && (
+        <>
+          <h1 id="mc-refused-h">{short} can't start</h1>
+          <p>
+            Your access to its repository has ended, so it doesn't start or open
+            again. Your codespaces says what becomes of its work.
+          </p>
+          <div className="mc-acts">
+            <a className="btn" href={back}>
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -705,6 +733,7 @@ function Open({
   lately,
   now,
   pushes,
+  imageMissing,
   limitedAt: limitedAtFirst,
 }: Props & Opened): ReactNode {
   const limit = useLimit(whose, limitedAtFirst);
@@ -767,6 +796,9 @@ function Open({
           </p>
         )}
       </div>
+      {whose.agent === undefined && imageMissing !== undefined && (
+        <ImageLine codespace={whose.codespace} missing={imageMissing} />
+      )}
       <div className="mc-with">
         <Workspace
           ref={workspace}

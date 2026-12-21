@@ -70,7 +70,7 @@ interface Told {
   readonly accountId: number;
   readonly reason: Inbox.Reason;
   readonly reach: Inbox.ReachChoice | null;
-  /** The actor, told of its own act (ci-jobs-ops.ts failedTell). */
+  /** The actor, told of its own act (ci-jobs-ops.ts finishedTell). */
   readonly mine?: boolean;
 }
 
@@ -540,6 +540,7 @@ function hear(
   event: Events.Val,
   outbox: Notify.Outbox,
 ): void {
+  if (event.subject.kind === "run") putRight(context, event, outbox);
   const told = toldOf(event);
   if (!NotifyRecipients.notifies(event.type, told.length)) return;
   const rest = event.teamMentions?.rest ?? null;
@@ -663,7 +664,7 @@ function rewriteTeamPage(
 }
 
 /**
- * A run that failed or timed out (ci-jobs-ops.ts failedTell), or waits for approval (recordRun's
+ * A run that failed or timed out (ci-jobs-ops.ts finishedTell), or waits for approval (recordRun's
  * `asks`): it tells exactly whom its payload names, whoever started it among them, with the run as its
  * subject. An approval is asked on the run's pull request where it has one, so a pull request's
  * workflows and its every push are one line; its approval takes that back, and whoever gave it has
@@ -707,7 +708,7 @@ function recordRun(
         }
       : {
           type: "CheckSuite",
-          id: runId,
+          id: lineOf(event),
           title,
           url: "/repos/" + String(entity.repoId) + "/actions/runs/" + runId,
         };
@@ -749,6 +750,65 @@ function recordRun(
         admin: false,
         // A run a stranger's push asked for waits for its approvers' next turn, as anything they do does.
         reach: choiceFor(event, accountId),
+        at: event.at,
+      },
+    });
+}
+
+/** The line a run is told on: a failure's, its workflow's on its branch (finishedTell); else its own. */
+const lineOf = (event: Events.Val): string =>
+  typeof event.payload.line === "string"
+    ? event.payload.line
+    : event.subject.id;
+
+/**
+ * A pass that puts right its workflow's failures on its branch (finishedTell's `putRight`): each of
+ * them whose line that is holds it as seen, quietly, so it's no longer ready for them (githost#730). It
+ * stays in their notifications, read; it tells nobody anything, and an Inbox with no such line has
+ * nothing to change. At most TELL_MAX of them.
+ */
+function putRight(
+  context: Pick<Repo.Context, "entity">,
+  event: Events.Val,
+  outbox: Notify.Outbox,
+): void {
+  const { putRight: ids } = event.payload;
+  if (!Array.isArray(ids)) return;
+  const { entity } = context;
+  const id = "r" + String(entity.repoId) + "." + String(event.seq);
+  const runId = event.subject.id;
+  const accounts = ids
+    .filter((a): a is number => typeof a === "number")
+    .slice(0, TELL_MAX);
+  for (const accountId of accounts)
+    outbox.put(Notify.inboxDest(accountId), {
+      type: "inbox/delivery",
+      at: event.at,
+      delivery: {
+        event: id,
+        repo: {
+          repoId: entity.repoId,
+          tenantId: entity.tenantId,
+          visibility: entity.visibility,
+        },
+        subject: {
+          type: "CheckSuite",
+          id: lineOf(event),
+          title: "Build " + runId,
+          url: "/repos/" + String(entity.repoId) + "/actions/runs/" + runId,
+        },
+        reason: "ci_activity",
+        involved: null,
+        actor:
+          event.actor === null
+            ? null
+            : ActorRef.actorRef(event.actor.accountId, event.actor.ownerId),
+        retiredMentionId: null,
+        watch: null,
+        state: { v: event.seq, ...NotifyState.facet("event", "", id) },
+        look: false,
+        quiet: true,
+        admin: false,
         at: event.at,
       },
     });

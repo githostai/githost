@@ -64,8 +64,9 @@ interface Props {
   /** The viewer's pending review's id, when they have one. */
   pending?: number | null | undefined;
   /** Posted comments the viewer may edit and delete: whose (`may`), the page they post to, and the
-   *  comment being edited or deleted now (the page's `edit-line` or `delete-line`), if any. */
-  change?: { may: (login: string) => boolean; here: string; editing: string | null; deleting: string | null } | undefined;
+   *  comment being edited or deleted now (the page's `edit-line` or `delete-line`), if any, and where
+   *  each one's history is (its History item). */
+  change?: { may: (login: string) => boolean; here: string; editing: string | null; deleting: string | null; history?: ((id: number) => string) | undefined } | undefined;
   /** Where a thread cut short (`thread.more`) is read further; absent, it only says it's cut. */
   moreHref?: string | undefined;
   /** What the `moreHref` link says: where the rest is read. */
@@ -139,6 +140,7 @@ const Fold = t.resolved !== undefined ? "details" : "div";
               <Menu label={`Actions on ${c.user.login}'s comment`} icon="kebab-horizontal" align="end" summaryClass="btn btn-sm btn-invisible" class="tc-menu">
                 <ul class="menu-list">
                   <li><a href={`${at("edit-line", c.id)}#discussion_r${c.id}`}>Edit</a></li>
+                  {change?.history !== undefined && <li><a href={change.history(c.id)}>History</a></li>}
                   <li><a class="menu-danger" href={`${at("delete-line", c.id)}#discussion_r${c.id}-delete`}>Delete</a></li>
                 </ul>
               </Menu>

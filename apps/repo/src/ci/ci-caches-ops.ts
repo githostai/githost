@@ -19,6 +19,7 @@
 // reservation is refused. The parts an upload may send are the reservation's size in CACHE_PART parts; complete
 // checks the size that arrived.
 import { HttpError } from "@githost/lib/http-error";
+import * as CiPlansSql from "./ci-plans-sql.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as PacksActor from "../packs/packs-actor.ts";
@@ -126,6 +127,12 @@ function scopes(
   return { write, read: [...new Set(read)], runId: run.runId };
 }
 
+/** 409 for a job told to stop: a cancelled job, or one whose computer was taken off, saves no cache. */
+function stillGoing(context: Repo.Context, jobId: number): void {
+  if (CiPlansSql.toldToStop(context.sql, jobId))
+    fail(409, "this job was told to stop, so it saves no cache", "conflict");
+}
+
 const validKey = (k: unknown): k is string =>
   typeof k === "string" && k.length > 0 && k.length <= 512 && !k.includes(",");
 const validVersion = (v: unknown): v is string =>
@@ -229,6 +236,7 @@ async function reserve(
   now: number,
 ): Promise<Ci.CacheReserved> {
   const sc = scopes(context, jobId);
+  stillGoing(context, jobId);
   const key = field(body, "key");
   const version = field(body, "version");
   const size = field(body, "size");
@@ -421,6 +429,7 @@ function complete(
   const c = ownUpload(context, jobId, id);
   if (c.uploadId === null || field(body, "uploadId") !== c.uploadId)
     fail(403, "uploadId isn't this cache entry's upload", "forbidden");
+  stillGoing(context, jobId);
   const size = field(body, "size");
   const parts = hashesOf(field(body, "parts") ?? []);
   const said = parts?.reduce((sum, p) => sum + p.size, 0) ?? c.size;

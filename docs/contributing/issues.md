@@ -28,6 +28,9 @@ People and agents should be able to act without asking first, so the value that 
 - **A restore is a new version,** under the same rules as the change it undoes.
 - **Kept versions count toward the account's storage,** and the sweep gives the bytes back.
 - **Who may make the change reads its history,** with the text each version replaced: the History item in a comment's or a description's ⋯ menu (`/<owner>/<repo>/history?thing=…`), and the `history` MCP tool. Anyone else gets the 404 a missing thing gets, since a history holds what someone took back.
+- **A deleted comment leaves a line in the timeline,** GitHub's `comment_deleted` event, naming whose it was. For its author or someone with triage, the line links its history, where Restore brings it back where it was.
+- **A review and a line comment have History in their ⋯ menus too,** and a discarded pending review is kept as `pending/<id>`, its author's alone: the notice after Discard links its history, to restore it.
+- **Deleted labels and milestones still kept are listed for triage,** newest deleted first (`GET /issues/deleted/labels`, `GET /issues/deleted/milestones`), since once one is deleted no other read gives the id its history needs.
 - **A version can be deleted from the history,** by the same people, as GitHub's "Delete revision from history" does: text edited away because it shouldn't be public stays gone (`POST …/versions/delete`). It's the one change that rewrites history, so its bytes come off storage at once and nothing keeps the text; an event records who deleted which version (`issues.revision_deleted`, `pulls.revision_deleted`). Each version holds only what one edit replaced, so text that stayed through later edits is in theirs too, and the confirmation names them.
 
 When you add something that can be edited or deleted, keep its versions too.

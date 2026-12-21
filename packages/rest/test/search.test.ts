@@ -849,8 +849,8 @@ void describe("search issues and repositories", () => {
     const { deps, counts } = world(mona);
     const before = total(counts);
     await assert.rejects(
-      searchIssues(deps, meta("header in:body head:v1 is:open")),
-      refused(422, "can't apply in:body, head:v1:"),
+      searchIssues(deps, meta("header in:readme head:v1 is:open")),
+      refused(422, "can't apply in:readme, head:v1:"),
     );
     await assert.rejects(
       searchIssues(deps, meta("header state:open is:closed")),
@@ -867,6 +867,18 @@ void describe("search issues and repositories", () => {
     assert.equal(p.get("q"), '"fatal error:header"');
     assert.equal(p.get("kind"), "pull");
     assert.equal(p.get("state"), "open");
+  });
+
+  void it("takes user:@me and org:@me as the caller's own, and refuses them signed out (#204)", async () => {
+    const { deps } = world(mona);
+    await searchRepositories(deps, meta("web user:@me"));
+    assert.equal(lastAsked().get("owner"), "mona");
+    await searchRepositories(deps, meta("org:@Me"));
+    assert.equal(lastAsked().get("owner"), "mona");
+    await assert.rejects(
+      searchRepositories(world().deps, meta("web user:@me")),
+      refused(422, "sign in"),
+    );
   });
 
   void it("gives repositories as GitHub's, ranked, narrowed by user: and in:, and sorted by the latest push", async () => {
