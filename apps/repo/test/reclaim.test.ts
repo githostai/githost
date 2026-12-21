@@ -577,6 +577,72 @@ describe("reclaim", () => {
     }
   });
 
+  it("puts a newer scan's set in force after the newest pack left the list (#690)", async () => {
+    // A kept tip removed for good: the scan after it no longer reaches its commits, but the rewrites
+    // between the two scans had taken the newest packs out of the list, so the highest seq listed
+    // was lower than the set in force's. That set stayed, and a read by id was given the removed
+    // commits until storage was rewritten without them.
+    const started: JobRequest[] = [];
+    const [p0, p1] = await repository(9296, 2, started);
+    if (p0 === undefined || p1 === undefined) throw new Error("two packs");
+    const scanned = (key: string) => ({
+      key,
+      bytes: 1000,
+      live: 1000,
+      unreachable: 0,
+      hidden: 0,
+      duplicates: 0,
+    });
+    await step(9296);
+    const first = started[0];
+    if (first?.job.kind !== "scan") throw new Error("no scan started");
+    const firstReach = first.job.reach;
+    await reportAndSwap(
+      9296,
+      first,
+      {
+        ok: true,
+        kind: "scan",
+        value: {
+          packs: [scanned(p0), scanned(p1)],
+          reachable: 25,
+          missing: 0,
+          reach: firstReach,
+        },
+      },
+      true,
+    );
+    await inRepo(9296, (c) => {
+      expect(PacksSql.selectReach(c.sql)?.key).toBe(firstReach);
+      // A rewrite left the newest pack out of the list.
+      writePacksByHand(c.sql, "DELETE FROM packs WHERE key = ?", p1);
+      ReclaimOps.markReclaim(c.sql, Date.now());
+    });
+    await step(9296);
+    const second = started.at(-1);
+    if (second?.job.kind !== "scan" || second === first)
+      throw new Error("no second scan");
+    const secondReach = second.job.reach;
+    await reportAndSwap(
+      9296,
+      second,
+      {
+        ok: true,
+        kind: "scan",
+        value: {
+          packs: [scanned(p0)],
+          reachable: 20,
+          missing: 0,
+          reach: secondReach,
+        },
+      },
+      true,
+    );
+    await inRepo(9296, (c) => {
+      expect(PacksSql.selectReach(c.sql)?.key).toBe(secondReach);
+    });
+  });
+
   it("puts a scan's reachable set in force at its swap, beside the packs listed since that may be read whole", async () => {
     const started: JobRequest[] = [];
     const [p0, p1] = await repository(9250, 2, started);
