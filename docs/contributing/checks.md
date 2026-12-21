@@ -14,6 +14,8 @@ Read this before you land a change, write a test, or change what either runs.
 
 `node scripts/check.ts` (or `pnpm gate:quick`) compares what you have, uncommitted and new files included, with `origin/main`. Fetch first, or set `GATE_BASE`: it refuses a change of hundreds of files, since that usually means an old base. `--list` says what it would run, and `--no-tests` leaves the tests out.
 
+In the program that builds githost, dozens of agents share one computer, so there `check.ts` runs on GitHub's machines. Commit first, since GitHub sees only what's committed. **GitHub's copy is public, and what goes there can't be taken back:** `--here` checks on your own machine, for a fix nobody may read before it's live.
+
 **If `main` is already failing something your change meets, fix or list that first.** Most failed runs on a busy evening were that, and not the change.
 
 - **The source scans and the format** of the files you touched, **lint** of everything, since a changed type can break a file nobody touched, and the **types** of the packages you touched and of every package that imports them, directly or through another, since a type passes through each signature that names it.

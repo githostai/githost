@@ -1,4 +1,4 @@
-// The claude aspect's ops (the wiki's How-an-agent-uses-a-key-it-never-sees), at a person's or an organization's
+// The claude aspect's ops (docs/contributing/secrets.md), at a person's or an organization's
 // object: answering a container's "may I call Claude?". The credential it would call with is the owner's Codespaces
 // secret, which api reads from the keys object once this says yes (api's runner-protocol.ts claude()).
 import { HttpError } from "@githost/lib/http-error";
