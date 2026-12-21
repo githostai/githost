@@ -6,8 +6,8 @@ import { HttpError } from "@githost/lib/http-error";
 import { ApiError } from "./api";
 import { titleAndBody, untouched, wasOf } from "./edit-conflict";
 import { formText } from "./form";
-import type { ReactionContent } from "./collab";
-import { REACTIONS, names } from "./collab";
+import type { LockReason, ReactionContent } from "./collab";
+import { LOCK_REASONS, REACTIONS, names } from "./collab";
 
 export type Outcome = {
   done: string;
@@ -60,6 +60,8 @@ export interface IssueWrites {
   ): Promise<void>;
   /** The viewer subscribes to it (Subscribe), or unsubscribes (docs/using/notifications.md#subscriptions). */
   subscribe(on: boolean): Promise<void>;
+  /** Lock the conversation, with GitHub's reason or none, so only those with write access comment; or unlock it (`reason` undefined). */
+  lock(on: boolean, reason?: LockReason | null): Promise<void>;
   /**
    * Make it a sub-issue of `to` (moving it from any parent it has), or take it from `from`, the
    * parent the page showed, with `to` null.
@@ -228,6 +230,17 @@ export async function issueAction(
               : "Closed as completed."
             : "Closed without merging.",
       };
+    }
+    // The sidebar's Lock conversation (components/collab/SideLock.astro), for triage.
+    case "lock": {
+      const r = formText(form, "reason");
+      const reason = LOCK_REASONS.find((x) => x === r) ?? null;
+      await w.lock(true, reason);
+      return { done: "Locked the conversation." };
+    }
+    case "unlock": {
+      await w.lock(false);
+      return { done: "Unlocked the conversation." };
     }
     case "reopen": {
       if (body !== "") await w.comment(body);
