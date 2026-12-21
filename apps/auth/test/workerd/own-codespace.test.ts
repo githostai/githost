@@ -633,7 +633,7 @@ describe("what the owner of its repository is told of it", () => {
   it("asks the rule again when told to, and never takes silence for a yes", async () => {
     heardSoFar.clear();
     await world();
-    const { id } = await one();
+    const { id, path } = await one();
     const ended = async () => (await read(id))?.accessEndedAt ?? null;
     await repoIs({ visibility: "private", tenantId: ACCOUNTS.org });
     await tenantIs(ACCOUNTS.org, { mayUse: true });
@@ -645,9 +645,11 @@ describe("what the owner of its repository is told of it", () => {
     expect(at).toBeGreaterThan(0);
     // Its owners hear since when, as for any change: the list says when it goes.
     await lookAgain();
-    expect((await heard(ACCOUNTS.org)).at(-1)?.[2]).toMatchObject({
-      accessEndedAt: at,
-    });
+    expect(await heard(ACCOUNTS.org)).toContainEqual([
+      "PUT",
+      path,
+      expect.objectContaining({ accessEndedAt: at }),
+    ]);
     // Neither being told again nor a Tenant that can't be asked moves it, or gives anything back.
     await look(id);
     expect(await ended()).toBe(at);
