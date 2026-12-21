@@ -317,6 +317,28 @@ function requireComputer(context: Account.Context, ref: Runner.Ref): void {
     );
 }
 
+/**
+ * A runner an agent can be chosen for (PUT /places/:agentId): a computer of this account's not removed, or
+ * a codespace of the one choosing (program#474), which is only ever its person's own. Another's codespace
+ * is the same 404 as none, so its id tells nobody it's there; an agent's own container is a 422.
+ */
+function requirePlaceable(
+  context: Account.Context,
+  id: string,
+  by: number,
+): void {
+  const runner = RunnerSql.select(context.sql, {
+    accountId: context.entity.accountId,
+    id,
+  });
+  if (runner === undefined || runner.revokedAt !== null) throw noSuchRunner();
+  if (runner.kind === "codespace") {
+    if (runner.createdBy !== by) throw noSuchRunner();
+    return;
+  }
+  requireComputer(context, runner);
+}
+
 /** DELETE /runners/:id: remove a runner; its credential stops at once. */
 async function removeRunner(
   access: Account.ContextAccess,
@@ -1171,7 +1193,10 @@ async function pickRunner(
     // The one its conversation is on, while it's there; gone, a new conversation on another goes on
     // with its role and goal sooner than this one waits for a computer that may not come back.
     if (conversation !== undefined)
-      return !kept(conversation) || online(conversation)
+      // A codespace asleep is woken by the start, not passed over for another (program#474).
+      return !kept(conversation) ||
+        online(conversation) ||
+        conversation.runner.kind === "codespace"
         ? one(conversation)
         : (elsewhere() ?? one(conversation));
     // Beside the agent that starts it, while that computer is on and has room.
@@ -1436,6 +1461,7 @@ export {
   removeRunner,
   requireRunnerRole as requireRole,
   requireLiveComputer as requireComputer,
+  requirePlaceable,
   verifyContainer,
   linkRunner,
   runnerSaid,
