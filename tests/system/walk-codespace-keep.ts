@@ -444,11 +444,18 @@ try {
     2,
     async () =>
       JSON.stringify(await call(cal, "GET", "/api/v3/user/notices?all=true")),
-    (v) => v.includes("codespace-kept:") || v.includes("codespace-unsaved:"),
+    (v) => v.includes("codespace vault ended"),
   );
-  if (!told.last.includes("codespace-kept:"))
+  // The notice's key isn't in the API, so its words: what was saved, where, and what couldn't be.
+  if (
+    !told.last.includes(
+      "What you hadn't pushed was saved at ended/cal/vault-",
+    ) ||
+    !told.last.includes("in cal/notes and acme/vault") ||
+    !told.last.includes("Work you hadn't pushed in ada/pub couldn't be saved")
+  )
     fail(
-      `the person's notice isn't that it was kept: ${told.last.slice(0, 600)}`,
+      `the person's notice doesn't say what was kept and where: ${told.last.slice(0, 600)}`,
     );
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
