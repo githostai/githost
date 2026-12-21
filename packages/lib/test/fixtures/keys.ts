@@ -97,6 +97,13 @@ const SERVICE_RINGS: Readonly<Record<IssuerName, readonly TestRingEntry[]>> = {
       "20kJLfxb21u7KZkq1ro5bSdghXwO1PETln5C2XB7O_U",
     ),
   ],
+  ports: [
+    entry(
+      "k1",
+      "tyVOqMcpsAs2bMcmh6cSOJe_VudYE6RtWPn8YumgO7g",
+      "SL7fqEje5aAu2062nr3fp9gUKtd43_v87D-nuKMRKjw",
+    ),
+  ],
 };
 
 /** A ring no config lists: what a signer with a stolen name but its own key could make. */

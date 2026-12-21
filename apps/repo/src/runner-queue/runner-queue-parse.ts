@@ -627,6 +627,7 @@ function parseReport(body: Json): Report {
       typeof body.claude_signed_in === "boolean"
         ? body.claude_signed_in
         : undefined,
+    sandbox_refused: cutStr(body, "sandbox_refused", MAX_WHY),
     standing_by: choiceSaid(body.standing_by),
     // Never refused: a number out of range leaves it as it is.
     capacity:

@@ -285,8 +285,9 @@ impl Client {
     }
 
     /// Take this computer off githost (`DELETE /api/runner`), on its own credential. `Ok(true)`: it's
-    /// off now. `Ok(false)`: githost doesn't take this credential (401), so it was already off, or
-    /// never this githost's. Anything else, or no answer, is an error, and the computer may still be on.
+    /// off now, including when githost answers that it was removed (403), as it can to the very call
+    /// that removed it. `Ok(false)`: githost doesn't take this credential (401), so it was already off,
+    /// or never this githost's. Anything else, or no answer, is an error, and the computer may still be on.
     pub fn leave(&self) -> Res<bool> {
         let url = format!("{}/api/runner", self.host);
         let mut r = self
@@ -296,7 +297,7 @@ impl Client {
             .call()
             .map_err(|e| format!("couldn't reach {}: {e}", self.host))?;
         match r.status().as_u16() {
-            204 | 200 => Ok(true),
+            204 | 200 | 403 => Ok(true),
             401 => Ok(false),
             status => {
                 let mut s = String::new();
@@ -657,6 +658,27 @@ mod tests {
             .unwrap_err();
         assert!(!e.contains("TLS required"), "{e}");
         hung_up.join().unwrap().unwrap();
+    }
+
+    /// Leaving is done when githost says the computer was removed, as it can to the call that removed
+    /// it; a credential it doesn't take was already off; anything else may have left it on.
+    #[test]
+    fn leaving_reads_a_removed_computer_as_off() {
+        for (status, off) in [(204, Some(true)), (403, Some(true)), (401, Some(false)), (500, None)] {
+            let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+            let host = format!("http://{}", server.server_addr().to_ip().unwrap());
+            let answers = std::thread::spawn(move || {
+                let rq = server.recv().unwrap();
+                let said = (rq.method().to_string(), rq.url().to_string());
+                let body = r#"{"error":"This runner was removed"}"#;
+                rq.respond(tiny_http::Response::from_string(body).with_status_code(status))
+                    .unwrap();
+                said
+            });
+            let left = Client::new(&host, "t").leave();
+            assert_eq!(left.as_ref().ok().copied(), off, "{status}: {left:?}");
+            assert_eq!(answers.join().unwrap(), ("DELETE".to_string(), "/api/runner".to_string()));
+        }
     }
 
     /// Any HTTP answer is an answer, a refusal included; a port where nothing listens isn't.

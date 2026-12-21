@@ -3572,6 +3572,24 @@ fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_el
     clone_at(&clean, "mara", "keep-once", &person.join("clean"));
     clone_at(&theirs, "someone", "theirs", &person.join("theirs"));
     std::fs::write(person.join("theirs/y.txt"), "y\n").unwrap();
+    clone_at(&theirs, "someone", "theirs", &person.join("theirs-clean"));
+    // Clones whose remote isn't on githost: one with a commit it never pushed, one as it was fetched.
+    for name in ["off", "off-clean"] {
+        let dir = person.join(name);
+        clone_at(&clean, "mara", "keep-once", &dir);
+        git(
+            &dir,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "https://bob:hunter2@example.test/bob/off.git",
+            ],
+        );
+    }
+    std::fs::write(person.join("off/z.txt"), "z\n").unwrap();
+    git(&person.join("off"), &["add", "z.txt"]);
+    git(&person.join("off"), &["commit", "-qm", "never pushed"]);
     // The keep's credential doesn't reach `theirs`.
     fake.only_repos("mara", &["work", "other", "clean"]);
     let _c = Contained::start_as(&fake, &person, &[("GITHOST_MACHINE", "codespace")]);
@@ -3612,7 +3630,20 @@ fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_el
         "no bundle on a codespace"
     );
     assert_eq!(of("/clean")["nothing"], true, "{answer}");
-    assert_eq!(of("/theirs")["elsewhere"], true, "{answer}");
+    assert_eq!(shop["repository"], "work", "{answer}");
+    assert_eq!(of("/other")["repository"], "other", "{answer}");
+    // githost won't take it, and nothing will change that: unkept, named by its repository.
+    let theirs = of("/theirs");
+    assert!(theirs["unkept"].is_string(), "{answer}");
+    assert_eq!(theirs["repository"], "theirs", "{answer}");
+    assert!(theirs.get("failed").is_none(), "{answer}");
+    assert_eq!(of("/theirs-clean")["nothing"], true, "{answer}");
+    // Off githost, read from its own last fetch: named by its remote, without the password.
+    let off = of("/off");
+    assert!(off["unkept"].is_string(), "{answer}");
+    assert_eq!(off["url"], "https://example.test/bob/off.git", "{answer}");
+    assert!(!answer.to_string().contains("hunter2"), "{answer}");
+    assert_eq!(of("/off-clean")["nothing"], true, "{answer}");
     assert!(
         !clones
             .iter()

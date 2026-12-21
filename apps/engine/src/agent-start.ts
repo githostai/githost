@@ -1,4 +1,4 @@
-// What an agent's container starts as (container-domain.ts).
+// What an agent's container starts as, and a person's codespace's (container-domain.ts).
 import { LOGIN_HOST } from "./agent-login.ts";
 import type { ContainerStartupOptions } from "@cloudflare/workers-types";
 import {
@@ -65,6 +65,31 @@ function agentStart(
 }
 
 /**
+ * What a person's own codespace starts with (githost/program#474): where githost is, its size, and the door's
+ * key. No Claude key, saved key or secret of anyone's: its person signs in to Claude in it themselves.
+ */
+function codespaceStart(
+  image: string | undefined,
+  origin: string,
+  size: AgentSize,
+  door: string,
+): ContainerStartupOptions {
+  return {
+    ...(image !== undefined ? { image } : {}),
+    instance: size,
+    env: {
+      GITHOST_MACHINE: "codespace",
+      GITHOST_URL: origin,
+      GITHOST_GATEWAY: "http://" + GATEWAY_HOST,
+      // githostd sends one with each call, and ContainerEgress drops it.
+      GITHOSTD_TOKEN: "added-outside",
+      GITHOST_SIZE: size,
+      GITHOSTD_DOOR_KEY: door,
+    },
+  };
+}
+
+/**
  * The named image (Cloudflare's durable_object policy: the class's `images`) an agent's container starts
  * from. A deploy that hasn't built the one asked for yet starts the standard one, and says so, rather
  * than not starting the agent at all.
@@ -82,4 +107,4 @@ function imageOf(
   return images[AGENT_IMAGE_KEYS[DEFAULT_AGENT_IMAGE]];
 }
 
-export { GATEWAY_HOST, agentStart, imageOf };
+export { GATEWAY_HOST, agentStart, codespaceStart, imageOf };
