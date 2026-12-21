@@ -585,9 +585,14 @@ function recompact(
   const before = Session.toldOf(row) ?? NOTHING_TOLD;
   // Held by a spent budget only while it's asleep: anything else it does is past that.
   const heldAt = next.state === "asleep" ? row.heldAt : null;
-  const stopped = stoppedOf(context, heldAt, open);
+  // Stopped by someone: read once, for what its home is told and why a message would wait.
+  const marked =
+    context.entity.type === "Bot" &&
+    context.entity.retiredAt === null &&
+    StopSql.selectMark(sql, accountId) !== undefined;
+  const stopped = stoppedOf(context, heldAt, open, marked);
   const said = stopped === null ? null : JSON.stringify(stopped);
-  tellWaitsIfChanged(context, row, stopped);
+  tellWaitsIfChanged(context, row, stopped, marked);
   const moved =
     before.state !== next.state ||
     before.since !== next.since ||
@@ -632,10 +637,11 @@ function recompact(
 function waitsOf(
   context: Account.Context,
   stopped: Ingest.AgentStopped | null,
+  marked: boolean,
 ): string | null {
-  const { entity, sql } = context;
+  const { entity } = context;
   if (entity.type !== "Bot" || entity.retiredAt !== null) return null;
-  if (StopSql.selectMark(sql, entity.accountId) !== undefined) return "stopped";
+  if (marked) return "stopped";
   const cause = stopped?.cause;
   if (cause === undefined) return null;
   return isCause(cause) && causeRow(cause).messageWakes === true ? null : cause;
@@ -650,9 +656,10 @@ function tellWaitsIfChanged(
   context: Account.Context,
   row: Session.StateRow,
   stopped: Ingest.AgentStopped | null,
+  marked: boolean,
 ): void {
   if (context.entity.type !== "Bot") return;
-  const waits = waitsOf(context, stopped);
+  const waits = waitsOf(context, stopped, marked);
   if (waits === row.toldWaits) return;
   const now = Date.now();
   SessionSql.setToldWaits(context.sql, context.entity.accountId, waits);
@@ -736,11 +743,13 @@ function stoppedOf(
   heldAt: number | null,
   /** Its newest session not ended (SessionSql.selectOpen). */
   open: Session.Val | undefined,
+  /** A stop mark is on it or a tree above it (StopSql.selectMark), read by the caller. */
+  marked: boolean,
 ): Ingest.AgentStopped | null {
   const { sql, entity } = context;
   const { accountId } = entity;
   if (entity.type !== "Bot" || entity.retiredAt !== null) return null;
-  if (StopSql.selectMark(sql, accountId) !== undefined) return null;
+  if (marked) return null;
   const session = open ?? SessionSql.selectNewest(sql, accountId);
   // Its person closed it on their own machine: that's how such a run is over, not a stop.
   if (session?.state === "ended" && session.endedWhy === ENDED_THERE)
