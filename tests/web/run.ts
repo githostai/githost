@@ -10061,6 +10061,7 @@ jobs:
         "/settings/tokens",
         "/settings/tokens?new=1",
         "/settings/tokens/ending",
+        "/settings/blocked_users",
       ]) {
         const r = await b.get(path);
         expect(r.status === 200, `${path}: ${r.status}`);
@@ -11654,6 +11655,21 @@ jobs:
           x.status === 303 && x.location!.includes("done="),
           `${what}: ${x.status} ${x.location}`,
         );
+      const blocked = `${page}/blocked_users`;
+      ok(await b.post(blocked, { action: "block", login: "hale" }), "a block");
+      const list = await b.get(blocked);
+      const listed = /name="id" value="(\d+)"/.exec(list.html)?.[1] ?? "";
+      expect(listed !== "", `${blocked}: hale isn't listed`);
+      v = await audit(blocked, list.html);
+      expect(v.length === 0, v.join("\n    "));
+      ok(
+        await b.post(blocked, {
+          action: "unblock",
+          id: listed,
+          login: "hale",
+        }),
+        "an unblock",
+      );
       ok(await b.post(privileges, { role: "read" }), "base permissions");
       expect(
         /<option value="read" selected/.test((await b.get(privileges)).html),

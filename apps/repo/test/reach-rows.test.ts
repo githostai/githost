@@ -26,6 +26,8 @@ const ORG = 7304;
 /** People the organization's invitations and grants are for, never members before. */
 const NEWCOMER = 7390;
 const OUTSIDER = 7391;
+/** Someone it blocks, whom only a site administrator can make a member. */
+const BLOCKED = 7392;
 /** n of each: members, invitees, the repository's readers, lapsed invitees, people known and holding nothing. */
 const MEMBER = 80_000;
 const INVITEE = 81_000;
@@ -164,6 +166,7 @@ const HOMES = [
   PERSON,
   NEWCOMER,
   OUTSIDER,
+  BLOCKED,
   MEMBER,
   MEMBER + 1,
   READER,
@@ -221,6 +224,7 @@ async function world(n: number): Promise<void> {
         JSON.stringify([PERSON]),
       ]),
     )}`,
+    `INSERT INTO blocks (blocked_id, blocked_at, by_id) VALUES (${String(BLOCKED)}, 1, ${String(PERSON)})`,
     `INSERT INTO agent_grants (account_id, version, limits) VALUES ${values(
       agents.map((id) => [id, 1, null]),
     )}`,
@@ -501,6 +505,14 @@ async function routes(n: number): Promise<void> {
       ", a member made an owner",
       use("PUT", "/reach/by-admin/members/:accountId", () =>
         ok(api, "PUT", `/reach/by-admin/members/${String(READER)}`, {
+          role: "owner",
+        }),
+      ),
+    ],
+    [
+      ", someone blocked made an owner",
+      use("PUT", "/reach/by-admin/members/:accountId", () =>
+        ok(api, "PUT", `/reach/by-admin/members/${String(BLOCKED)}`, {
           role: "owner",
         }),
       ),
