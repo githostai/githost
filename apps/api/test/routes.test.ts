@@ -22,6 +22,7 @@ import * as Protection from "@githost/rest/protection";
 import * as Webhooks from "@githost/rest/webhooks";
 import * as Pulls from "@githost/rest/pulls";
 import * as Reviews from "@githost/rest/reviews";
+import * as ReleaseNotes from "@githost/rest/release-notes";
 import * as Releases from "@githost/rest/releases";
 import * as Deployments from "@githost/rest/deployments";
 import * as CommitsRest from "@githost/rest/commits";
@@ -827,7 +828,18 @@ const DEPLOYMENT_CALLS: readonly (readonly [
 /** Releases and their assets (an upload's bytes are a JSON body here: its bound is the same). */
 const RELEASE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ["GET", R_ + "/releases", PIN_ + "/releases", undefined],
-  ["POST", R_ + "/releases", PIN_ + "/releases", { tag_name: "v1" }],
+  [
+    "POST",
+    R_ + "/releases",
+    PIN_ + "/releases",
+    { tag_name: "v1", generate_release_notes: true },
+  ],
+  [
+    "POST",
+    R_ + "/releases/generate-notes",
+    PIN_ + "/releases/generate-notes",
+    { tag_name: "v1" },
+  ],
   ["GET", R_ + "/releases/latest", PIN_ + "/releases/latest", undefined],
   ["GET", R_ + "/releases/tags/:tag", PIN_ + "/releases/tags/v1", undefined],
   ["GET", R_ + "/releases/:release_id", PIN_ + "/releases/1", undefined],
@@ -5676,6 +5688,8 @@ describe("each route's subrequest bound", () => {
     ).toEqual({
       "GET /releases": CALLER + Releases.BOUNDS.listReleases,
       "POST /releases": CALLER + Releases.BOUNDS.createRelease,
+      "POST /releases/generate-notes":
+        CALLER + ReleaseNotes.BOUNDS.generateNotes,
       "GET /releases/latest": CALLER + Releases.BOUNDS.getRelease,
       "GET /releases/tags/:tag": CALLER + Releases.BOUNDS.getRelease,
       "GET /releases/:release_id": CALLER + Releases.BOUNDS.getRelease,

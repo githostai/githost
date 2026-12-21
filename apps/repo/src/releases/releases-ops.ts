@@ -18,6 +18,7 @@ import * as Acts from "../acts/acts.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { countItems } from "@githost/lib/row-meter-part";
 import { reachOf } from "../objects/objects-own.ts";
+import * as PullsSql from "../pulls/pulls-sql.ts";
 import * as RecordEvent from "../events/record.ts";
 import type * as Events from "../events/events.ts";
 import * as RefsOps from "../refs/refs-ops.ts";
@@ -38,6 +39,7 @@ import {
   MAX_ASSET_BYTES,
   MAX_ASSET_PARTS,
   MAX_ASSETS,
+  MAX_NOTED,
   MAX_TAGS_ASKED,
   STALE_UPLOAD_MS,
 } from "./releases.ts";
@@ -429,6 +431,60 @@ function boundText(fields: Releases.Patch): void {
   over("target", fields.target);
   over("name", fields.name);
   over("body", fields.body);
+}
+
+/** `POST /releases/notes`: the commits a release's notes would cover. */
+async function notesSpan(
+  access: Repo.ContextAccess,
+  ask: Releases.NotesAsk,
+): Promise<Releases.NotesSpan> {
+  const { sql, entity } = access.context;
+  await can(access, "contents:write");
+  if (!validTag(ask.tag)) invalid("tag_name is not a valid tag name");
+  const target = ask.target ?? entity.defaultBranch;
+  const head =
+    commitOf(sql, ask.tag) ??
+    targetTip(sql, target, undefined) ??
+    // An older commit: reading its history finds whether it's here.
+    (OID.test(target)
+      ? target
+      : invalid("target_commitish names nothing here"));
+  if (ask.previousTag !== undefined)
+    return {
+      head,
+      previous: {
+        tag: ask.previousTag,
+        oid:
+          commitOf(sql, ask.previousTag) ??
+          invalid("previous_tag_name is not a tag here"),
+      },
+    };
+  return { head, previous: ReleasesSql.selectBefore(sql, ask.tag) ?? null };
+}
+
+/** The commit tag `tag` is at; undefined when there's no such tag. */
+function commitOf(sql: Repo.Context["sql"], tag: string): Repo.Oid | undefined {
+  const ref = validTag(tag) ? RefsSql.select(sql, TAGS + tag) : undefined;
+  return ref === undefined ? undefined : (ref.peeled ?? ref.oid);
+}
+
+/**
+ * `POST /releases/notes/pulls`: the pull requests that merged as one of `commits`. contents:write is
+ * enough, as on GitHub: a release workflow's token has only that, and who may write the release's
+ * notes may read what they'd list.
+ */
+async function notesPulls(
+  access: Repo.ContextAccess,
+  commits: readonly Repo.Oid[],
+): Promise<Releases.NotedPulls> {
+  await can(access, "contents:write");
+  countItems(commits.length);
+  const found = PullsSql.selectNoted(
+    access.context.sql,
+    commits,
+    MAX_NOTED + 1,
+  );
+  return { items: found.slice(0, MAX_NOTED), more: found.length > MAX_NOTED };
 }
 
 /** `POST /releases`: 422 for a bad tag or target, or a tag that already has a release. */
@@ -1141,6 +1197,8 @@ async function downloadAsset(
 }
 
 export {
+  notesSpan,
+  notesPulls,
   ALREADY_EXISTS,
   BAD_TARGET,
   listReleases,
