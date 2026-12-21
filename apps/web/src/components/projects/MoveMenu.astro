@@ -37,18 +37,18 @@ const del = `pj-del-${m.item}-${crypto.randomUUID().slice(0, 8)}`;
     {m.field !== undefined && <input type="hidden" name="field" value={m.field.fieldId} />}
     {m.lane !== undefined && m.lanes.length > 0 && <input type="hidden" name="laneField" value={m.lane.fieldId} />}
     {m.lane !== undefined && m.lanes.length > 0 && <input type="hidden" name="laneWas" value={m.laneWas} />}
-    {m.top && <button type="submit" class="menu-item" name="after" value=""><Icon name="move-to-top" />Move to top</button>}
-    {m.bottom !== undefined && <button type="submit" class="menu-item" name="bottom" value={m.bottom}><Icon name="move-to-bottom" />Move to bottom</button>}
+    {m.top && <button type="submit" class="menu-item" name="after" value=""><Icon name="move-to-top" /><span data-pj-many="top">Move to top</span></button>}
+    {m.bottom !== undefined && <button type="submit" class="menu-item" name="bottom" value={m.bottom}><Icon name="move-to-bottom" /><span data-pj-many="bottom">Move to bottom</span></button>}
     {m.columns.length > 0 && (
       <>
-        <p class:list={["pj-move-h small muted", { first: !reorder }]}>Move to</p>
+        <p class:list={["pj-move-h small muted", { first: !reorder }]} data-pj-many="to">Move to</p>
         {m.columns.map((c) => <button type="submit" class="menu-item" name="to" value={c.key}>{c.name}</button>)}
       </>
     )}
     {m.lanes.length > 0 && (
       <>
-        <p class:list={["pj-move-h small muted", { first: !reorder && m.columns.length === 0 }]}>{m.lane?.dataType === "ASSIGNEES" ? "Assign to" : `Move to another ${laneName}`}</p>
-        {m.lanes.map((l) => <button type="submit" class="menu-item" name="lane" value={l.key}>{l.name}</button>)}
+        <p class:list={["pj-move-h small muted", { first: !reorder && m.columns.length === 0 }]} data-pj-alone>{m.lane?.dataType === "ASSIGNEES" ? "Assign to" : `Move to another ${laneName}`}</p>
+        {m.lanes.map((l) => <button type="submit" class="menu-item" name="lane" value={l.key} data-pj-alone>{l.name}</button>)}
       </>
     )}
     {!reorder && m.columns.length === 0 && m.lanes.length === 0 && <p class="pj-move-h first small muted">Sorted by a field, so it stays where the sort puts it.</p>}
@@ -58,8 +58,8 @@ const del = `pj-del-${m.item}-${crypto.randomUUID().slice(0, 8)}`;
   <form method="post" action={m.action} class="pj-move-menu pj-archive-one" data-pj-op="archive">
     <input type="hidden" name="op" value="archive" />
     <input type="hidden" name="item" value={m.item} />
-    <button type="submit" class="menu-item"><Icon name="archive" />Archive</button>
-    <button type="button" class="menu-item pj-delete" popovertarget={del} style={`anchor-name: --${del}`}><Icon name="trash" />Delete from project…</button>
+    <button type="submit" class="menu-item"><Icon name="archive" /><span data-pj-many="archive">Archive</span></button>
+    <button type="button" class="menu-item pj-delete" data-pj-alone popovertarget={del} style={`anchor-name: --${del}`}><Icon name="trash" />Delete from project…</button>
   </form>
   <DeleteItem id={del} item={m.item} title={m.title} type={m.type} from={m.from} action={m.action} inPlace />
 </Menu>

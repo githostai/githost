@@ -116,6 +116,7 @@ and one **Undo** puts them all back.
 - With a mouse, hold Ctrl (⌘ on a Mac) and click each card, or Shift and click to choose every card in between.
 - On a touch screen, choose **Select** in a card's **⋯** menu, then tap the others. Hold one to drag them.
 - With the keyboard, press X on each card's title, then Space on one of them and the arrow keys.
+- Without dragging, open the **⋯** menu of any chosen card: it moves or archives all of them, and says how many.
 
 Up to 50 cards move at once, within one swimlane. A card whose column someone else changed stays where it is.
 

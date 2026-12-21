@@ -92,6 +92,8 @@ const title = o?.kind === "conflict" ? (o.item === undefined ? undefined : "Some
   /* As wide as what it says: its icon, words and Undo on one row, the words alone wrapping when it's narrow. */
   .pj-flash[data-float] :global(.flash) { margin: 0; flex-wrap: nowrap; }
   .pj-flash[data-float] :global(.flash-body) { min-width: 0; }
+  /* Beside its words, level with them: a button is taller than a line, so what's over goes into the padding. */
+  .pj-flash[data-float] :global(.flash-actions) { align-self: center; margin-block: calc(-1 * var(--space-pair)); }
   .pj-flash:not([data-float]) :global(.pj-dismiss) { display: none; }
   /* Above the bar of what's checked, when both are there; and what's in focus stays clear of it (WCAG 2.4.11). */
   :global(html:has([data-pick]:checked)) .pj-flash[data-float] { bottom: calc(5rem + var(--space-2)); }

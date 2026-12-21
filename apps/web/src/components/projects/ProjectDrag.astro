@@ -21,7 +21,8 @@
  * A drop posts one `op=move` form to the view (`data-action`): the item, its `expect`, the item now
  * before it (`after`, empty for the top) when no sort applies, and the column's and lane's values
  * when they changed; several cards post one `op=paste` (lib/projects/moves.ts PasteForm), each with the
- * column's value, the one it had and, when no sort applies, the card it goes after. The card stays where it was dropped, saying "Saving…", and the drops go one at
+ * column's value, the one it had and, when no sort applies, the card it goes after. A chosen card's Move menu
+ * moves and archives them all, saying how many. The card stays where it was dropped, saying "Saving…", and the drops go one at
  * a time. The answer is the redirect's page: the board and the outcome above it are swapped for its
  * once nothing is in flight and nothing is being dragged. A 409 or refusal swaps at once, so the
  * card visibly goes back to where it is now. The Move menu's, Undo's, Add item's and a cell's
@@ -40,8 +41,9 @@ import Icon from "../Icon.astro";
 {/* A write whose answer wasn't the view, where ProjectFlash says what one did: why, and the step that
      helps (lib/lost-save.ts). pj-live says it aloud. */}
 <template id="pj-unsaved"><Flash variant="danger"><span data-why></span><button slot="actions" type="button" class="btn btn-sm" data-again>Try again</button><a slot="actions" class="btn btn-sm" data-step></a><button slot="actions" type="button" class="btn btn-sm btn-invisible pj-dismiss" data-pj-dismiss aria-label="Dismiss"><Icon name="x" /></button></Flash></template>
+<template id="pj-stays"><Flash variant="quiet">Selected cards stay in their swimlane. Drag one on its own to change its swimlane.<button slot="actions" type="button" class="btn btn-sm btn-invisible pj-dismiss" data-pj-dismiss aria-label="Dismiss"><Icon name="x" /></button></Flash></template>
 {/* How many cards are chosen, at the foot of the window as PickBar's is, so nothing under the pointer moves. */}
-<div id="pj-picked" class="pj-picked" hidden><strong data-n></strong><span class="muted">Drag one to move them all</span><button type="button" class="btn btn-sm">Clear<span class="sr-only"> the selection</span></button></div>
+<div id="pj-picked" class="pj-picked" hidden><strong data-n></strong><span class="muted">Drag one, or use its ⋯ menu</span><button type="button" class="btn btn-sm">Clear<span class="sr-only"> the selection</span></button></div>
 <script>
   import { lostSave } from "../../lib/lost-save";
   import { MAX_PASTE, OUTCOME_KEY } from "../../lib/projects/moves";
@@ -79,7 +81,7 @@ import Icon from "../Icon.astro";
 
   type Spot = { list: HTMLElement; next: Element | null };
   /** `withs`: the other chosen cards, in the page's order; `order`: all of them, the lifted one included. */
-  type Drag = { withs: HTMLElement[]; order: HTMLElement[]; item: HTMLElement; board: HTMLElement; from: Spot; ghost: HTMLElement | null; dx: number; dy: number; keyboard: boolean };
+  type Drag = { withs: HTMLElement[]; order: HTMLElement[]; item: HTMLElement; board: HTMLElement; from: Spot; ghost: HTMLElement | null; barred: boolean; dx: number; dy: number; keyboard: boolean };
   let drag: Drag | null = null;
   let pending = 0;
   let deferred: { doc: Document; url: string } | null = null;
@@ -110,6 +112,7 @@ import Icon from "../Icon.astro";
     if (lastPicked !== null && !there.has(lastPicked)) lastPicked = null;
     for (const i of document.querySelectorAll<HTMLElement>(`[data-pj-board] ${ITEM}`)) {
       const on = picked.has(idOf(i));
+      paintMenu(i, on ? cards : []);
       if (on === i.classList.contains("is-picked")) continue;
       i.classList.toggle("is-picked", on);
       const title = titleOf(i);
@@ -129,6 +132,57 @@ import Icon from "../Icon.astro";
     bar.hidden = cards.length === 0;
     const n = bar.querySelector("[data-n]");
     if (n !== null) n.textContent = `${cards.length} selected`;
+  }
+  /** A chosen card's menu acts on all of them, and says so; what's for one card alone leaves it. */
+  function paintMenu(item: HTMLElement, cards: readonly HTMLElement[]) {
+    const n = cards.length;
+    const many = n > 1;
+    if (!many && item.dataset.many === undefined) return;
+    if (many) item.dataset.many = "";
+    else delete item.dataset.many;
+    const words: Record<string, string> = { to: `Move ${n} items to`, top: `Move ${n} items to top`, bottom: `Move ${n} items to bottom`, archive: `Archive ${n} items` };
+    // To the top or bottom of which column, when they're in several?
+    const one = new Set(cards.map((c) => c.parentElement)).size === 1;
+    for (const e of item.querySelectorAll<HTMLElement>("[data-pj-many]")) {
+      e.dataset.one ??= e.textContent ?? "";
+      const what = e.dataset.pjMany ?? "";
+      e.textContent = many ? (words[what] ?? e.dataset.one) : e.dataset.one;
+      const button = e.closest<HTMLElement>("button");
+      if (button !== null && (what === "top" || what === "bottom")) button.hidden = many && !one;
+    }
+    for (const e of item.querySelectorAll<HTMLElement>("[data-pj-alone]")) e.hidden = many;
+  }
+  /** What a chosen card's menu posts for all of them; null when none of them would change. */
+  function forAll(cards: readonly HTMLElement[], form: URLSearchParams): URLSearchParams | null {
+    if (form.get("op") === "archive") {
+      const body = new URLSearchParams({ op: "archive" });
+      for (const c of cards) body.append("item", idOf(c));
+      return body;
+    }
+    const raw = (col: string | undefined) => (col === undefined || col === "none" ? "" : col);
+    const of = (c: HTMLElement) => c.parentElement?.dataset.col;
+    const to = form.get("to");
+    const moving = to === null ? cards : cards.filter((c) => of(c) !== to);
+    const [first] = moving;
+    if (first === undefined) return null;
+    const body = new URLSearchParams({ op: "paste", field: form.get("field") ?? "", raw: raw(to ?? of(first)) });
+    let after = form.get("after");
+    const last = form.get("bottom");
+    if (last !== null) {
+      // The column's last card may be one of them: they go after the last that isn't.
+      const chosen = new Set(cards.map(idOf));
+      const rest = first.parentElement === null ? [] : items(first.parentElement).filter((i) => !chosen.has(idOf(i)));
+      after = chosen.has(last) ? idOf(rest.at(-1) ?? first) : last;
+      if (chosen.has(after)) return null;
+    }
+    for (const c of moving) {
+      body.append("cell", idOf(c));
+      body.append("was", raw(of(c)));
+      if (after === null) continue;
+      body.append("after", after);
+      after = idOf(c);
+    }
+    return body;
   }
   function clearPicked() {
     picked.clear();
@@ -174,7 +228,7 @@ import Icon from "../Icon.astro";
     if (picked.size > 0 && !picked.has(idOf(item))) clearPicked();
     const order = picked.size > 1 ? pickedCards() : [item];
     const withs = order.filter((i) => i !== item);
-    drag = { withs, order, item, board, from: { list, next: item.nextElementSibling }, ghost: null, dx: x - r.left, dy: y - r.top, keyboard };
+    drag = { withs, order, item, board, from: { list, next: item.nextElementSibling }, ghost: null, barred: false, dx: x - r.left, dy: y - r.top, keyboard };
     item.classList.add("is-lifted");
     for (const i of withs) i.classList.add("is-with");
     document.documentElement.classList.add("pj-dragging");
@@ -206,7 +260,10 @@ import Icon from "../Icon.astro";
         const n = document.createElement("span");
         n.className = "pj-ghost-n";
         n.textContent = String(order.length);
-        lifted.append(n);
+        const no = document.createElement("span");
+        no.className = "pj-ghost-no";
+        no.textContent = "Selected cards stay in their swimlane";
+        lifted.append(n, no);
         lifted.classList.add("pj-ghost-many");
       }
       lifted.style.width = `${r.width}px`;
@@ -314,6 +371,16 @@ import Icon from "../Icon.astro";
   function drop() {
     if (drag === null) return;
     const d = drag;
+    if (d.barred) {
+      cancel();
+      const place = document.querySelector("[data-pj-flash]");
+      const made = document.querySelector<HTMLTemplateElement>("#pj-stays")?.content.cloneNode(true);
+      if (place === null || !(made instanceof DocumentFragment)) return;
+      say(made.querySelector(".flash-body")?.textContent?.trim() ?? "");
+      place.setAttribute("data-float", "");
+      place.replaceChildren(made);
+      return;
+    }
     if (d.withs.length > 0) return dropAll(d);
     const { item, from, keyboard, board } = d;
     const list = item.parentElement as HTMLElement;
@@ -348,6 +415,12 @@ import Icon from "../Icon.astro";
       (hit.closest(".pj-cols") === null ? undefined : [...drag.board.querySelectorAll<HTMLElement>("[data-pj-drop]")].find((z) => { const r = z.getBoundingClientRect(); return x >= r.left && x <= r.right && y > r.bottom; })) ??
       null;
     const list = hit.closest<HTMLElement>(LIST) ?? zone?.querySelector<HTMLElement>(LIST) ?? null;
+    const barred = list !== null && drag.withs.length > 0 && boardOf(list) === drag.board && !allowed(drag, list);
+    if (barred !== drag.barred) {
+      drag.barred = barred;
+      drag.ghost?.classList.toggle("is-barred", barred);
+      if (barred) putBack(drag);
+    }
     if (list === null || !allowed(drag, list)) return;
     document.querySelectorAll(".is-over").forEach((e) => e !== zone && e.classList.remove("is-over"));
     zone?.classList.add("is-over");
@@ -716,12 +789,20 @@ import Icon from "../Icon.astro";
     // A button with its own formaction goes to its page (Add item's "Create new issue…").
     if (e.submitter?.hasAttribute("formaction") === true) return;
     e.preventDefault();
-    const body = new URLSearchParams();
+    let body = new URLSearchParams();
     for (const [k, v] of new FormData(form, e.submitter)) if (typeof v === "string") body.append(k, v);
     const op = form.dataset.pjOp;
     const itemId = body.get("item") ?? "";
     const item = itemId === "" ? null : document.querySelector<HTMLElement>(`[data-pj-board] [data-item="${CSS.escape(itemId)}"]`);
     form.closest<HTMLElement>(".popover")?.querySelector<HTMLElement>("[popover]")?.hidePopover?.();
+    // From a chosen card's own menu, it's for all of them.
+    const together = item !== null && item.contains(form) && picked.size > 1 && picked.has(itemId) && (op === "move" || op === "archive");
+    if (together) {
+      const all = forAll(pickedCards(), body);
+      if (all === null) return say("Those cards are there already.");
+      body = all;
+      clearPicked();
+    }
     let focus: (() => void) | null = null;
     let undo: (() => void) | null = null;
     let refill: (() => void) | null = null;
@@ -831,6 +912,10 @@ import Icon from "../Icon.astro";
   [data-pj-board] .saving { opacity: 0.85; }
   /* Chosen, to move with others: a ring all round, and a tint, so it isn't color alone against its neighbors. */
   html [data-pj-board] [data-pj-item].is-picked { border-color: var(--fg-accent); background: var(--bg-selected); box-shadow: 0 0 0 1px var(--fg-accent); }
+  /* Over a swimlane they can't go to: the stack says so, before it's let go. */
+  .pj-ghost-no { display: none; position: absolute; top: calc(100% + var(--space-inline)); left: 0; width: max-content; max-width: min(18rem, 80vw); padding: var(--space-pair) var(--space-inline); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); color: var(--fg-default); font-size: var(--text-sm); }
+  .pj-ghost.is-barred .pj-ghost-no { display: block; }
+  html:has(.pj-picked:not([hidden])) .pj-flash[data-float] { bottom: calc(5rem + var(--space-inline)); }
   /* Carried with the lifted one: they close up until they land. */
   html.pj-dragging body [data-pj-board] [data-pj-item][data-item].is-with { display: none; }
   html body > .pj-ghost.pj-ghost-many { box-shadow: 5px 5px 0 -1px var(--bg-canvas), 5px 5px 0 0 var(--border-control), 0 14px 36px rgb(0 0 0 / 0.22); }
