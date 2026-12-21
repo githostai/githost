@@ -44,7 +44,7 @@ const rows = agents.flatMap((a) => {
         <p class="hl-who">
           <a class="hl-name" href={accountPath(r.login, "agent")} title={r.login}>{r.shown}</a><span class="sr-only"> (agent)</span>
           {r.for !== undefined && <span class="hl-for ink-links">for <a href={`/${r.for}`}>{r.for}</a></span>}
-          {r.asksYou !== null && r.stopped === null && <span class="hl-asks">Waiting for you <Time at={r.asksYou} format="lasting" /></span>}
+          {r.asksYou !== null && r.stopped === null && <a class="hl-asks" href={`${accountPath(r.login, "agent")}#write-text`}>Waiting for you <Time at={r.asksYou} format="lasting" /></a>}
         </p>
         {goals && r.goal !== null && (
           <p class="hl-goal">{r.goal.sentence}{r.goal.state !== "open" && <span class="hl-goal-state">{" "}{r.goal.state === "done" ? "Done" : "It says it's done"}</span>}</p>
@@ -52,7 +52,7 @@ const rows = agents.flatMap((a) => {
         {r.stopped !== null ? (
           <p class:list={["hl-stopped", { "hl-chosen": r.stopped.chosen }]}>{r.stopped.chosen ? "Stopped " : "Stopped: "}{r.stopped.why}{r.stopped.since !== null && <>, <Time at={r.stopped.since} format="words" /></>}</p>
         ) : r.said === null ? (
-          <p class="hl-none">It hasn't said anything yet.</p>
+          r.asksYou === null && <p class="hl-none">It hasn't said anything yet.</p>
         ) : (
           <>
             <div class="hl-said ink-links"><StatusText text={leadWords(r.said.text)} home={r.said.issue?.repo ?? null} /></div>
@@ -79,6 +79,7 @@ const rows = agents.flatMap((a) => {
   .hl-stopped { color: var(--fg-attention); }
   /* What it waits for is the reader's answer: attention's ink, as on its own page. */
   .hl-asks { margin-inline-start: var(--space-inline); font-size: var(--text-sm); color: var(--fg-attention); white-space: nowrap; }
+  .hl-asks:hover { text-decoration: underline; }
   .hl-stopped.hl-chosen, .hl-none { color: var(--fg-muted); }
   .hl-agent .meta-line { margin-top: var(--space-pair); }
 </style>
