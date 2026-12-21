@@ -44,6 +44,7 @@ const PARTS: readonly string[] = [
   "pull request",
   "fork",
   "watches",
+  "granted",
   ...STATES.map((s) => `session ${s}`),
   "transcript",
 ];
@@ -86,6 +87,7 @@ export async function seedMore({
   client,
   project: { makeProject, projectFacts },
   join: { joinComputer },
+  grants,
 }: {
   readonly base: string;
   readonly admin: string;
@@ -95,6 +97,11 @@ export async function seedMore({
   /** The older version's tests/upgrade/project.ts and tests/runner/join.ts. */
   readonly project: Pick<typeof Project, "makeProject" | "projectFacts">;
   readonly join: Pick<typeof Join, "joinComputer">;
+  /**
+   * Every permission the older version lets a grant name (its claims.ts GRANT_PERMISSIONS), so a stored
+   * grant holds each one that version could store, with nobody keeping a list in step.
+   */
+  readonly grants: readonly string[];
 }): Promise<More> {
   const hal = manifest.principals["hal"]?.token ?? "";
   const ada = manifest.principals["ada"]?.token ?? "";
@@ -201,6 +208,49 @@ export async function seedMore({
       },
     );
     reads.set("key", async () => await asAda.json("GET", KEY));
+    // ---- An agent granted every permission the older version can grant, write where it takes it ----
+    // A permission the next version drops must leave the grant working, wherever a copy of it is kept.
+    const granted = await asHal.json<{ token: string; login?: string }>(
+      "POST",
+      "/api/v3/user/agents",
+      {
+        body: {
+          name: "granted",
+          grant: {
+            permissions: Object.fromEntries(
+              grants.map((p) => [p, p === "metadata" ? "read" : "write"]),
+            ),
+            repositories: ["uporg/svc"],
+          },
+        },
+        ok: [201],
+      },
+    );
+    const asGranted = client(base, granted.token);
+    const portPath = `/api/v3/repos/uporg/svc/issues/${String(port)}`;
+    reads.set("granted", async () => ({
+      repo: field(
+        await asGranted.json("GET", "/api/v3/repos/uporg/svc"),
+        "full_name",
+      ),
+      issue: field(await asGranted.json("GET", portPath), "title"),
+    }));
+    next.push(async () => {
+      try {
+        await asGranted.json("POST", `${portPath}/comments`, {
+          body: {
+            body: "Said by an agent granted everything, after the upgrade.",
+          },
+          ok: [201],
+        });
+        return [];
+      } catch (e) {
+        return [
+          `the agent granted everything can't comment: ${e instanceof Error ? e.message : String(e)}`,
+        ];
+      }
+    });
+
     // ---- A webhook, off so nothing is sent: the seed's own is to this machine, which githost refuses ----
     const hook = field(
       await asAda.json("POST", `${UPA}/hooks`, {
