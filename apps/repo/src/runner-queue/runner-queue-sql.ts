@@ -168,8 +168,8 @@ interface Said {
   readonly versions: RunnerVersions;
   /** Left out: neither is known. */
   readonly platform: RunnerQueue.ReportPlatform | undefined;
-  /** Left out: it never said, so it takes no workflow jobs (RunnerQueue.WORKFLOWS_UNSAID). */
-  readonly workflows: RunnerQueue.ReportWorkflows | undefined;
+  /** Why it takes no workflow jobs, or null when it said it does. */
+  readonly workflowsRefused: string | null;
 }
 
 /**
@@ -181,7 +181,7 @@ function seen(
   now: number,
   said: Said,
 ): RunnerQueue.Val | undefined {
-  const { versions, platform, workflows } = said;
+  const { versions, platform } = said;
   const rows = sql
     .exec<RunnerRow>(
       "UPDATE runner SET seen_at = ?, disk_free = ?, budgets = ?, conditions = ?, " +
@@ -197,7 +197,7 @@ function seen(
       versions.claude ?? null,
       platform?.os ?? null,
       platform?.arch ?? null,
-      workflows?.refused ?? null,
+      said.workflowsRefused,
     )
     .toArray();
   return valOf(rows[0]);

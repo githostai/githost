@@ -595,7 +595,7 @@ void describe("the claims seal", () => {
 });
 
 void describe("which ring and issuer may state which claims", () => {
-  void it("is one table: principal and runner auth's principal ring, job, mod and packs repo's service ring, report the engine's, service any Worker's", () => {
+  void it("is one table: principal and runner auth's principal ring, job, mod and packs repo's service ring, report the engine's and repo's, service any Worker's", () => {
     assert.deepEqual(
       Object.fromEntries(
         Object.entries(KIND_KEYS).map(([row, k]) => [row, [k.ring, k.iss]]),
@@ -605,7 +605,7 @@ void describe("which ring and issuer may state which claims", () => {
         runner: ["principal", ["auth"]],
         job: ["service", ["repo"]],
         mod: ["service", ["repo"]],
-        report: ["service", ["engine"]],
+        report: ["service", ["engine", "repo"]],
         packs: ["service", ["repo"]],
         service: [
           "service",
@@ -641,8 +641,7 @@ void describe("which ring and issuer may state which claims", () => {
       [api, mod, wrongIssuer],
       [api, packs, wrongIssuer],
       [authService, packs, wrongIssuer],
-      // A job's report from anyone but the engine, repo included.
-      [repo, report, wrongIssuer],
+      // A job's report from anyone but the engine (in a Container) and repo (on a person's computer).
       [api, report, wrongIssuer],
       [authService, report, wrongIssuer],
       // A service claim from the principal ring: its kid k2 is looked for in auth's service ring,
@@ -1243,6 +1242,19 @@ void describe("the program a person acted through (githost#112)", () => {
   });
 });
 
+void describe("a connection's acts", () => {
+  void it("come back as they were sealed, and are absent where none were approved", async () => {
+    const auth = await principalKey();
+    for (const credential of [
+      { kind: "connector", app: "Claude" },
+      { kind: "connector", app: "Claude", acts: ["goals", "stop"] },
+    ] as const) {
+      const sub = { ...connector, token: null, credential };
+      assert.deepEqual(await open(await sign(auth, sub)), sub);
+    }
+  });
+});
+
 void describe("a principal seal carries no authority", () => {
   void it("has exactly the identity keys, at compile time and in the parser", () => {
     // Compile time: a key added to Principal fails this line until the list here changes too.
@@ -1478,6 +1490,10 @@ void describe("a principal seal carries no authority", () => {
       { ...user, credential: { kind: "password" } },
       { ...connector, credential: { kind: "connector" } },
       { ...connector, credential: { kind: "connector", app: "" } },
+      ...[[], [""], [1], "goals", null, Array(17).fill("a")].map((acts) => ({
+        ...connector,
+        credential: { kind: "connector", app: "Claude", acts },
+      })),
     ])
       assert.deepEqual(
         await refusalOf(open(await signRaw(auth, payloadOf(auth, sub)))),

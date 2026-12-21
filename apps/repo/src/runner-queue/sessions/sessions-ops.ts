@@ -8,7 +8,7 @@ import type { RunnerVersions } from "@githost/lib/runner-versions";
 import { failedCause } from "@githost/lib/failed-turn";
 import * as OutboxActor from "../outbox/outbox-actor.ts";
 import type * as Ctx from "../runner-queue-context.ts";
-import type * as RunnerQueue from "../runner-queue.ts";
+import * as RunnerQueue from "../runner-queue.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as LinkOps from "../link/link-ops.ts";
 import * as RunnerSql from "../runner-queue-sql.ts";
@@ -328,6 +328,11 @@ function noteHeard(
     (seenAt === null ||
       now - seenAt > SEEN_STEP_MS ||
       !LinkOps.connected(context));
+  // One that doesn't say takes none, whatever else it says of itself: a yes is only ever said.
+  const workflowsRefused =
+    report.workflows === undefined
+      ? RunnerQueue.WORKFLOWS_UNSAID
+      : report.workflows.refused;
   let storedDiskFree =
     before === undefined ? context.entity.diskFree : before.storedDiskFree;
   if (
@@ -336,7 +341,7 @@ function noteHeard(
     !sameConditions(conditions, context.entity.conditions) ||
     !sameVersions(versions, context.entity) ||
     !samePlatform(report.platform, context.entity) ||
-    !sameWorkflows(report.workflows, context.entity) ||
+    workflowsRefused !== context.entity.workflowsRefused ||
     moved(storedDiskFree, diskFree, DISK_STEP)
   ) {
     const entity = RunnerSql.seen(sql, now, {
@@ -345,7 +350,7 @@ function noteHeard(
       conditions,
       versions,
       platform: report.platform,
-      workflows: report.workflows,
+      workflowsRefused,
     });
     if (entity !== undefined) context.entity = entity;
     storedDiskFree = diskFree;
@@ -392,14 +397,6 @@ function samePlatform(
   return (
     (said?.os ?? null) === stored.os && (said?.arch ?? null) === stored.arch
   );
-}
-
-/** Whether a report's word on workflow jobs is the one stored, none said matching none stored. */
-function sameWorkflows(
-  said: RunnerQueue.ReportWorkflows | undefined,
-  stored: RunnerQueue.Val,
-): boolean {
-  return (said?.refused ?? null) === stored.workflowsRefused;
 }
 
 /** The runner row with what was heard since the object started in place of what's stored. */

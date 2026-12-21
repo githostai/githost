@@ -139,6 +139,7 @@ function runnerWorld(): FakeWorld {
               openJobs: 0,
               limitedAt: null,
               jobsPrunedBefore: null,
+              workflowRepos: [],
             },
           }
         : s.path === "/jobs/take"
@@ -290,6 +291,12 @@ const HOOK_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ["GET", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", undefined],
   ["PATCH", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", { active: false }],
   ["DELETE", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", undefined],
+  [
+    "DELETE",
+    "/api/v3/admin/users/:username",
+    "/api/v3/admin/users/mona",
+    undefined,
+  ],
   ["GET", R_ + "/hooks/:hook_id/config", PIN_ + "/hooks/1/config", undefined],
   [
     "PATCH",
@@ -845,6 +852,7 @@ const RELEASE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     { bytes: "x" },
   ],
   ["POST", R_ + "/images", PIN_ + "/images?alt=A+shot", { bytes: "x" }],
+  ["DELETE", R_ + "/images/:id", PIN_ + "/images/img1", undefined],
   [
     "POST",
     R_ + "/releases/:release_id/assets/uploads",
@@ -4248,6 +4256,33 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "POST",
+    route: "/api/runner/ci/take",
+    name: "a computer takes a workflow job, which its repository hands over",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runner/verify"
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+              }
+            : undefined,
+        repo: (s) =>
+          s.path === "/ci/computer-jobs/7/take"
+            ? { status: 200, body: { jobId: 7 } }
+            : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/ci/take", {
+        auth: "Bearer " + RUNNER_CREDENTIAL,
+        body: { repoId: "501", jobId: 7 },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return w;
+    },
+  },
+  {
     method: "GET",
     route: "/api/runner/channel",
     // The fakes hand over no socket. Its queue is asked once, and the socket is in that answer.
@@ -5384,6 +5419,8 @@ describe("each route's subrequest bound", () => {
         CALLER + Overlaps.BOUNDS.listOverlaps,
       // The repository by name, then RepoService's upload stream (images-ops.ts).
       "/api/v3/repos/:owner/:repo/images": CALLER + 2,
+      // The repository by name, then its object.
+      "/api/v3/repos/:owner/:repo/images/:id": CALLER + 2,
       "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":
         CALLER + SecretScanning.BOUNDS.createPushProtectionBypass,
       "/api/v3/repos/:owner/:repo/watches": CALLER + Watches.BOUNDS.repoWatches,
@@ -6023,6 +6060,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/repos/:owner/:repo/mirror/push": CALLER + 2,
       "GET /api/runner": 4,
       "GET /api/runner/channel": 2,
+      "POST /api/runner/ci/take": 2,
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
