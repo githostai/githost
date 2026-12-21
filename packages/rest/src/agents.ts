@@ -732,7 +732,7 @@ export function listedShape(
     // What it's on, for whoever may read its repository; withheld otherwise.
     goal: a.goal,
     goal_withheld: a.goalWithheld,
-    // The goal it was set, for whoever reads its statuses (null with status_withheld).
+    // The goal it was set, for whoever answers for it (null with spend_withheld).
     held_goal: heldGoalOf(names, a),
     // What was chosen for it, null where nobody chose; what runs is its session's to say.
     model: a.choice.model,
@@ -766,6 +766,8 @@ export function listedShape(
             at: iso(s.at),
           },
     status_withheld: a.statusWithheld,
+    status_elsewhere: a.statusElsewhere,
+    spend_withheld: a.spendWithheld,
     ready_for_you: a.readyForYou,
     changed_at: iso(a.changedAt === 0 ? null : a.changedAt),
     // The viewer's own newest message to it, when it was heard and what it sent them next, with

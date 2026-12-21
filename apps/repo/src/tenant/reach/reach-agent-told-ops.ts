@@ -1,0 +1,261 @@
+// An agent told that its role here changed (githost#674), so one waiting for a role goes on once it's given,
+// with nothing more typed, and one whose role was lowered or taken hears it before a refusal halfway through.
+// Every way of changing an agent's own role comes through here: a direct grant (reach-told-ops.ts queue, which
+// every collaborator change already calls) and "all of" an owner's repositories (reach-ops.ts putAgentAll,
+// removeAgentAll). A team's grant and an organization's base role tell nothing: an agent never works through
+// them. The same role again is no change, and tells nobody.
+//
+// - The agent hears it in one line. It's asked to look now (`reach: "now"`) only when given or raised by
+//   someone above it: its person, or an agent between them. From anyone else, and whenever it's lowered or
+//   taken, the line waits for its next turn (`send`): otherwise adding somebody's agent to a repository would
+//   wake it and spend its budget.
+// - Its person hears it too when somebody else did it: they may have asked that administrator, and one press
+//   on the line sets the agent going, so spending is still their choice.
+//
+// Queued in the change's transaction (`told/agent-role`, a lane of its own after the Tenant's other work) and
+// sent from the drain: two calls at most. Neither line names a repository for the Inbox to hold until its
+// reader reads it (`repo: null`), as an invitation isn't held: whoever gave the role chose to tell the agent,
+// and its person answers for it. The Inbox keeps one per event, so a send tried again is one line.
+import { isAgentId } from "@githost/directory/read";
+import { HttpError } from "@githost/lib/http-error";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import * as InboxClient from "../../inbox/inbox-client.ts";
+import type * as Inbox from "../../inbox/inbox.ts";
+import { mintRepoSeal } from "../../repo/mint.ts";
+import * as DirectorySql from "../directory/directory-sql.ts";
+import type * as Tenant from "../tenant.ts";
+import type * as Reach from "./reach.ts";
+import * as AccessSetSql from "./access-set-sql.ts";
+import { within } from "./within.ts";
+
+/** `told/agent-role`: agent `accountId`'s own role on `repoId` (null: all of this owner's repositories) changed. */
+interface AgentRoleMessage {
+  readonly type: "told/agent-role";
+  readonly repoId: number | null;
+  readonly accountId: number;
+  readonly from: Reach.Role | null;
+  readonly to: Reach.Role | null;
+  /** Who changed it; null for githost's own doing. */
+  readonly by: number | null;
+  readonly at: number;
+}
+
+const RANK: Readonly<Record<Reach.Role, number>> = {
+  read: 1,
+  triage: 2,
+  write: 3,
+  maintain: 4,
+  admin: 5,
+};
+
+const rank = (role: Reach.Role | null): number =>
+  role === null ? 0 : RANK[role];
+
+/**
+ * Queue the telling, in the change's transaction: only for an agent, and only when its role is another
+ * than it was.
+ */
+function queue(
+  context: Tenant.Context,
+  change: Omit<AgentRoleMessage, "type">,
+): void {
+  if (!isAgentId(change.accountId) || change.from === change.to) return;
+  const message: AgentRoleMessage = { type: "told/agent-role", ...change };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_IDLE,
+    scheduled: change.at,
+  });
+}
+
+/** A role as a page writes it. */
+const named = (role: Reach.Role): string =>
+  role.charAt(0).toUpperCase() + role.slice(1);
+
+/** The agents above `accountId` and the person they start from, nearest first, as this Tenant's tree has it. */
+function aboveOf(
+  context: Tenant.Kept,
+  accountId: number,
+): { readonly above: readonly number[]; readonly person: number | undefined } {
+  const chain = AccessSetSql.selectLineage(context.sql, accountId)?.chain ?? [];
+  const at = chain.findIndex((id) => !isAgentId(id));
+  return at < 0
+    ? { above: chain, person: undefined }
+    : { above: chain.slice(0, at + 1), person: chain[at] };
+}
+
+/** What a role lets an agent do, as the end of a line says it: "… can now <this>." */
+const CAN: Readonly<Record<Reach.Role, string>> = {
+  read: "read and comment there",
+  triage:
+    "read, comment, and label, assign and close issues and pull requests there",
+  write: "push and merge pull requests there",
+  maintain:
+    "push, merge, and manage everything there but access, visibility, and deleting or transferring it",
+  admin: "do anything there, including deciding who has access",
+};
+
+/**
+ * What changed, as one line says it: who, what, where, and what the agent can do now, read by a model
+ * mid-task and by a person who didn't do it. `you` for the agent's own line; else its login, for its person.
+ */
+function sentence(
+  by: string,
+  agent: string | null,
+  where: string,
+  m: AgentRoleMessage,
+): string {
+  const whom = agent ?? "you";
+  const they = agent === null ? "you" : "it";
+  if (m.to === null)
+    return (
+      by +
+      " took away " +
+      (agent === null ? "your" : agent + "'s") +
+      " role in " +
+      where +
+      ", so " +
+      they +
+      " can't change anything there any more."
+    );
+  const raised = m.from === null || rank(m.to) > rank(m.from);
+  return (
+    by +
+    (raised ? " gave " + whom + " " : " lowered " + whom + " to ") +
+    named(m.to) +
+    " in " +
+    where +
+    ", so " +
+    they +
+    " can now " +
+    (raised ? "" : "only ") +
+    CAN[m.to] +
+    "."
+  );
+}
+
+/** Each line to send, and to whom: none once the repository or the agent isn't known here. */
+function deliveriesOf(
+  context: Tenant.Kept,
+  m: AgentRoleMessage,
+): readonly { readonly to: number; readonly delivery: Inbox.Delivery }[] {
+  const { sql } = context;
+  const tenantId = context.entity.tenantId;
+  const owner = DirectorySql.selectAccount(sql, tenantId)?.login;
+  if (owner === undefined) return [];
+  let where: string;
+  let url: string;
+  if (m.repoId === null) {
+    where = "all of " + owner + "'s repositories";
+    url = context.env.PUBLIC_ORIGIN + "/" + encodeURIComponent(owner);
+  } else {
+    const repo = DirectorySql.selectRepo(sql, m.repoId);
+    if (repo === undefined) return [];
+    where = owner + "/" + repo.name;
+    url =
+      context.env.PUBLIC_ORIGIN +
+      "/" +
+      encodeURIComponent(owner) +
+      "/" +
+      encodeURIComponent(repo.name);
+  }
+  const agent = DirectorySql.selectAccount(sql, m.accountId)?.login;
+  // An agent that did it is named with its owner, so its person knows whom to ask.
+  const giver =
+    m.by === null ? undefined : DirectorySql.selectAccount(sql, m.by);
+  const giverOwner =
+    giver === undefined || giver.ownerId === null || !isAgentId(giver.accountId)
+      ? undefined
+      : DirectorySql.selectAccount(sql, giver.ownerId)?.login;
+  const byLogin =
+    m.by === null
+      ? "githost"
+      : (giver?.login ?? "someone") +
+        (giverOwner === undefined ? "" : " (" + giverOwner + "'s)");
+  const { above, person } = aboveOf(context, m.accountId);
+  const raised = rank(m.to) > rank(m.from);
+  const fromAbove = m.by !== null && above.includes(m.by);
+  const common = (title: string): Omit<Inbox.Delivery, "reach"> => ({
+    // One per change: a role given, taken and given again is three lines.
+    event:
+      "role-" +
+      String(tenantId) +
+      "-" +
+      String(m.repoId ?? 0) +
+      "-" +
+      String(m.accountId) +
+      "-" +
+      String(m.at),
+    repo: null,
+    subject: { type: "AccountNotice", title, url },
+    reason: "account",
+    involved: null,
+    actor:
+      m.by === null
+        ? null
+        : {
+            accountId: m.by,
+            kind: isAgentId(m.by) ? "Bot" : "User",
+            ownerId: isAgentId(m.by)
+              ? (DirectorySql.selectAccount(sql, m.by)?.ownerId ?? null)
+              : null,
+          },
+    retiredMentionId: null,
+    watch: null,
+    state: null,
+    look: false,
+    admin: false,
+    at: m.at,
+  });
+  const out: { readonly to: number; readonly delivery: Inbox.Delivery }[] = [
+    {
+      to: m.accountId,
+      delivery: {
+        ...common(sentence(byLogin, null, where, m)),
+        reach: raised && fromAbove ? "now" : "send",
+      },
+    },
+  ];
+  if (person !== undefined && m.by !== person && agent !== undefined)
+    out.push({
+      to: person,
+      delivery: common(sentence(byLogin, agent, where, m)),
+    });
+  return out;
+}
+
+/**
+ * `told/agent-role`: each line sent, one call each. An Inbox that isn't there (404, 410: an account gone) is
+ * let go; any other failure throws, and the drain tries again, the Inbox keeping one per event.
+ */
+async function tell(
+  context: Tenant.Context,
+  message: AgentRoleMessage,
+): Promise<void> {
+  const lines = deliveriesOf(context, message);
+  if (lines.length === 0) return;
+  const token = await mintRepoSeal(context.env.SERVICE_KEYS, {
+    sub: { kind: "service", purpose: "deliver", anonymous: true },
+    rid: crypto.randomUUID(),
+  });
+  for (const line of lines)
+    try {
+      await within(
+        InboxClient.deliver(
+          { InboxDomain: context.env.InboxDomain, token },
+          { accountId: line.to },
+          line.delivery,
+        ),
+      );
+    } catch (error) {
+      if (
+        error instanceof HttpError &&
+        (error.status === 404 || error.status === 410)
+      )
+        continue;
+      throw error;
+    }
+}
+
+export type { AgentRoleMessage };
+export { deliveriesOf, queue, tell };

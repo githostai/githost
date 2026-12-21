@@ -133,13 +133,21 @@ fn walk(root: &Path, ignored: bool) -> WalkParallel {
 
 /// Ask `each` about every file under `root`, by its path there with `/` between folders, until it says
 /// false or a limit is met → whether it saw them all.
-fn every_file(root: &Path, ignored: bool, stop: &AtomicBool, each: &(dyn Fn(&Path, String) -> bool + Sync)) -> bool {
+fn every_file(
+    root: &Path,
+    ignored: bool,
+    stop: &AtomicBool,
+    each: &(dyn Fn(&Path, String) -> bool + Sync),
+) -> bool {
     let until = Instant::now() + MAX_TIME;
     let (seen, whole) = (AtomicUsize::new(0), AtomicBool::new(true));
     walk(root, ignored).run(|| {
         let (seen, whole) = (&seen, &whole);
         Box::new(move |e| {
-            if stop.load(Ordering::Relaxed) || Instant::now() > until || seen.fetch_add(1, Ordering::Relaxed) > MAX_SEEN {
+            if stop.load(Ordering::Relaxed)
+                || Instant::now() > until
+                || seen.fetch_add(1, Ordering::Relaxed) > MAX_SEEN
+            {
                 whole.store(false, Ordering::Relaxed);
                 return WalkState::Quit;
             }
@@ -148,9 +156,13 @@ fn every_file(root: &Path, ignored: bool, stop: &AtomicBool, each: &(dyn Fn(&Pat
             if !e.file_type().is_some_and(|t| t.is_file()) {
                 return WalkState::Continue;
             }
-            let Ok(rel) = e.path().strip_prefix(root) else { return WalkState::Continue };
+            let Ok(rel) = e.path().strip_prefix(root) else {
+                return WalkState::Continue;
+            };
             // A name that isn't UTF-8 couldn't be asked for again.
-            let Some(rel) = rel.to_str() else { return WalkState::Continue };
+            let Some(rel) = rel.to_str() else {
+                return WalkState::Continue;
+            };
             if each(e.path(), rel.replace(std::path::MAIN_SEPARATOR, "/")) {
                 WalkState::Continue
             } else {
@@ -211,10 +223,19 @@ pub(crate) struct Names(Mutex<Option<Listed>>);
 impl Names {
     /// The list, from a walk that ended since this was asked for (one it waited for), else from its own;
     /// None when its reader left while it waited.
-    fn list(&self, root: &Path, q: &str, ignored: bool, gone: impl Fn() -> bool) -> Option<(Arc<str>, String)> {
+    fn list(
+        &self,
+        root: &Path,
+        q: &str,
+        ignored: bool,
+        gone: impl Fn() -> bool,
+    ) -> Option<(Arc<str>, String)> {
         let asked = Instant::now();
         let mut last = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(l) = last.as_ref().filter(|l| l.at >= asked && l.q == q && l.ignored == ignored) {
+        if let Some(l) = last
+            .as_ref()
+            .filter(|l| l.at >= asked && l.q == q && l.ignored == ignored)
+        {
             return Some((l.body.clone(), l.tag.clone()));
         }
         if gone() {
@@ -222,16 +243,34 @@ impl Names {
         }
         let body: Arc<str> = names(root, q, ignored, MAX_NAMES).to_string().into();
         let tag = format!("\"{}\"", hex(&Sha256::digest(body.as_bytes())[..16]));
-        *last = Some(Listed { q: q.to_string(), ignored, body: body.clone(), tag: tag.clone(), at: Instant::now() });
+        *last = Some(Listed {
+            q: q.to_string(),
+            ignored,
+            body: body.clone(),
+            tag: tag.clone(),
+            at: Instant::now(),
+        });
         Some((body, tag))
     }
 
     /// `GET /names`. `known` is the caller's `If-None-Match`: a list that hasn't changed since is a 304 with
     /// no body, so a page can ask again as often as agents make files.
-    pub(crate) fn answer(&self, root: &Path, q: &str, ignored: bool, known: Option<&str>, w: &mut TcpStream) -> std::io::Result<()> {
-        let Some((body, tag)) = self.list(root, q, ignored, || left(w)) else { return Ok(()) };
+    pub(crate) fn answer(
+        &self,
+        root: &Path,
+        q: &str,
+        ignored: bool,
+        known: Option<&str>,
+        w: &mut TcpStream,
+    ) -> std::io::Result<()> {
+        let Some((body, tag)) = self.list(root, q, ignored, || left(w)) else {
+            return Ok(());
+        };
         // A proxy on the way may have marked it weak (`W/`).
-        let same = known.is_some_and(|k| k.split(',').any(|k| k.trim().trim_start_matches("W/") == tag));
+        let same = known.is_some_and(|k| {
+            k.split(',')
+                .any(|k| k.trim().trim_start_matches("W/") == tag)
+        });
         if same {
             return w.write_all(format!("HTTP/1.1 304 Not Modified\r\nETag: {tag}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").as_bytes());
         }
@@ -292,16 +331,27 @@ impl Asked<'_> {
             .size_limit(10 << 20)
             .dfa_size_limit(10 << 20)
             .build(self.q)
-            .map_err(|e| (400, format!("that isn't a regular expression this can search for: {e}")))
+            .map_err(|e| {
+                (
+                    400,
+                    format!("that isn't a regular expression this can search for: {e}"),
+                )
+            })
     }
 
     fn globs(&self, root: &Path) -> Result<Override, Refused> {
         let bad = |e: ignore::Error| (400, format!("files to include: {e}"));
         let mut b = OverrideBuilder::new(root);
-        for g in self.include.split(',').map(str::trim).filter(|g| !g.is_empty()) {
+        for g in self
+            .include
+            .split(',')
+            .map(str::trim)
+            .filter(|g| !g.is_empty())
+        {
             b.add(g).map_err(bad)?;
             // A folder's name is everything in it.
-            b.add(&format!("{}/**", g.trim_end_matches('/'))).map_err(bad)?;
+            b.add(&format!("{}/**", g.trim_end_matches('/')))
+                .map_err(bad)?;
         }
         b.build().map_err(bad)
     }
@@ -315,14 +365,28 @@ impl Asked<'_> {
 ///   or null when every file was searched.
 ///
 /// Err before anything is written is a refusal; the connection failing ends the search.
-pub(crate) fn search(searches: &Searches, root: &Path, asked: &Asked<'_>, w: &mut TcpStream) -> Result<std::io::Result<()>, Refused> {
+pub(crate) fn search(
+    searches: &Searches,
+    root: &Path,
+    asked: &Asked<'_>,
+    w: &mut TcpStream,
+) -> Result<std::io::Result<()>, Refused> {
     let matcher = asked.matcher()?;
     let globs = asked.globs(root)?;
-    let place = searches.place(asked.page).ok_or((503, "too many searches at once; try again".to_string()))?;
+    let place = searches
+        .place(asked.page)
+        .ok_or((503, "too many searches at once; try again".to_string()))?;
     Ok(answer(root, asked, &matcher, &globs, &place, w))
 }
 
-fn answer(root: &Path, asked: &Asked<'_>, matcher: &RegexMatcher, globs: &Override, place: &Place<'_>, w: &mut TcpStream) -> std::io::Result<()> {
+fn answer(
+    root: &Path,
+    asked: &Asked<'_>,
+    matcher: &RegexMatcher,
+    globs: &Override,
+    place: &Place<'_>,
+    w: &mut TcpStream,
+) -> std::io::Result<()> {
     give_way();
     // No length: the answer ends as the connection does.
     w.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")?;
@@ -339,7 +403,9 @@ fn answer(root: &Path, asked: &Asked<'_>, matcher: &RegexMatcher, globs: &Overri
                 if globs.matched(path, false).is_ignore() {
                     return true;
                 }
-                let Some(v) = in_file(path, &rel, matcher, lines, stop) else { return true };
+                let Some(v) = in_file(path, &rel, matcher, lines, stop) else {
+                    return true;
+                };
                 send.send(v).is_ok() && lines.load(Ordering::Relaxed) < MAX_LINES
             })
         });
@@ -373,7 +439,13 @@ fn answer(root: &Path, asked: &Asked<'_>, matcher: &RegexMatcher, globs: &Overri
         } else {
             Some("time")
         };
-        w.write_all(format!("{}\n", json!({ "done": true, "files": files, "lines": lines, "stopped": stopped })).as_bytes())
+        w.write_all(
+            format!(
+                "{}\n",
+                json!({ "done": true, "files": files, "lines": lines, "stopped": stopped })
+            )
+            .as_bytes(),
+        )
     })
 }
 
@@ -390,9 +462,21 @@ fn open(path: &Path) -> Option<std::fs::File> {
 }
 
 /// The lines of the file at `path` that match, as the answer's line for it; None with none.
-fn in_file(path: &Path, rel: &str, matcher: &RegexMatcher, lines: &AtomicUsize, stop: &AtomicBool) -> Option<Value> {
+fn in_file(
+    path: &Path,
+    rel: &str,
+    matcher: &RegexMatcher,
+    lines: &AtomicUsize,
+    stop: &AtomicBool,
+) -> Option<Value> {
     let f = open(path)?;
-    let mut found = Lines { matcher, lines, stop, found: Vec::new(), more: false };
+    let mut found = Lines {
+        matcher,
+        lines,
+        stop,
+        found: Vec::new(),
+        more: false,
+    };
     let mut searcher = SearcherBuilder::new()
         .binary_detection(BinaryDetection::quit(0))
         .line_number(true)
@@ -401,7 +485,8 @@ fn in_file(path: &Path, rel: &str, matcher: &RegexMatcher, lines: &AtomicUsize, 
         .build();
     // A file that stops being readable partway, or has a line too long to hold, gives what came before.
     let _ = searcher.search_file(matcher, &f, &mut found);
-    (!found.found.is_empty()).then(|| json!({ "path": rel, "lines": found.found, "more": found.more }))
+    (!found.found.is_empty())
+        .then(|| json!({ "path": rel, "lines": found.found, "more": found.more }))
 }
 
 /// Takes one file's matching lines.
@@ -429,7 +514,11 @@ impl Sink for Lines<'_> {
             self.more = true;
             return Ok(false);
         }
-        self.found.push(line_of(self.matcher, m.line_number().unwrap_or(0), m.bytes()));
+        self.found.push(line_of(
+            self.matcher,
+            m.line_number().unwrap_or(0),
+            m.bytes(),
+        ));
         Ok(true)
     }
 }
@@ -492,7 +581,9 @@ fn on(b: &[u8], mut i: usize, n: usize) -> usize {
 
 /// The folder as the walk takes it, every link in its own path resolved.
 pub(crate) fn root(folder: &Path) -> Result<PathBuf, Refused> {
-    folder.canonicalize().map_err(|e| (503, format!("the agent's folder: {e}")))
+    folder
+        .canonicalize()
+        .map_err(|e| (503, format!("the agent's folder: {e}")))
 }
 
 #[cfg(all(test, unix))]
@@ -506,7 +597,8 @@ mod tests {
 
     impl Folder {
         fn of(name: &str, files: &[(&str, &str)]) -> Folder {
-            let d = std::env::temp_dir().join(format!("githostd-find-{name}-{}", std::process::id()));
+            let d =
+                std::env::temp_dir().join(format!("githostd-find-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&d);
             std::fs::create_dir_all(&d).unwrap();
             let f = Folder(d.canonicalize().unwrap());
@@ -531,7 +623,12 @@ mod tests {
     fn listed(f: &Folder, q: &str, ignored: bool) -> Vec<String> {
         let v = names(&f.0, q, ignored, MAX_NAMES);
         assert_eq!(v["truncated"], false);
-        v["files"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect()
+        v["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect()
     }
 
     /// Two ends of one connection: the search's, and its reader's.
@@ -549,11 +646,17 @@ mod tests {
             r.read_to_string(&mut out).unwrap();
             out
         });
-        search(&Searches::default(), &f.0, asked, &mut w).unwrap().unwrap();
+        search(&Searches::default(), &f.0, asked, &mut w)
+            .unwrap()
+            .unwrap();
         drop(w);
         let out = read.join().unwrap();
         let body = out.split_once("\r\n\r\n").unwrap().1;
-        let mut all: Vec<Value> = body.lines().filter(|l| !l.is_empty()).map(|l| serde_json::from_str(l).unwrap()).collect();
+        let mut all: Vec<Value> = body
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
         let last = all.pop().unwrap();
         all.sort_by_key(|v| v["path"].as_str().unwrap().to_string());
         (all, last)
@@ -565,14 +668,51 @@ mod tests {
 
     #[test]
     fn names_leave_out_what_the_project_ignores_until_asked() {
-        let f = Folder::of("names", &[(".gitignore", "node_modules\n*.log\n"), (".github/workflows/ci.yml", ""), ("src/machine_door.rs", ""), ("a b.md", ""), ("run.log", ""), ("node_modules/x/index.js", ""), (".git/config", ""), ("src/.githost-door-1-2", "")]);
-        assert_eq!(listed(&f, "", false), [".github/workflows/ci.yml", ".gitignore", "a b.md", "src/machine_door.rs"]);
-        assert_eq!(listed(&f, "", true), [".github/workflows/ci.yml", ".gitignore", "a b.md", "node_modules/x/index.js", "run.log", "src/machine_door.rs"]);
+        let f = Folder::of(
+            "names",
+            &[
+                (".gitignore", "node_modules\n*.log\n"),
+                (".github/workflows/ci.yml", ""),
+                ("src/machine_door.rs", ""),
+                ("a b.md", ""),
+                ("run.log", ""),
+                ("node_modules/x/index.js", ""),
+                (".git/config", ""),
+                ("src/.githost-door-1-2", ""),
+            ],
+        );
+        assert_eq!(
+            listed(&f, "", false),
+            [
+                ".github/workflows/ci.yml",
+                ".gitignore",
+                "a b.md",
+                "src/machine_door.rs"
+            ]
+        );
+        assert_eq!(
+            listed(&f, "", true),
+            [
+                ".github/workflows/ci.yml",
+                ".gitignore",
+                "a b.md",
+                "node_modules/x/index.js",
+                "run.log",
+                "src/machine_door.rs"
+            ]
+        );
     }
 
     #[test]
     fn names_by_letters_in_order() {
-        let f = Folder::of("letters", &[("src/machine_door.rs", ""), ("src/main.rs", ""), ("docs/Über.md", "")]);
+        let f = Folder::of(
+            "letters",
+            &[
+                ("src/machine_door.rs", ""),
+                ("src/main.rs", ""),
+                ("docs/Über.md", ""),
+            ],
+        );
         assert_eq!(listed(&f, "MDoor", false), ["src/machine_door.rs"]);
         assert_eq!(listed(&f, "mach door", false), ["src/machine_door.rs"]);
         assert_eq!(listed(&f, "über", false), ["docs/Über.md"]);
@@ -583,7 +723,10 @@ mod tests {
     fn a_list_past_its_limit_says_so_and_one_unchanged_isnt_sent_again() {
         let f = Folder::of("limit", &[("a", ""), ("b", ""), ("c", "")]);
         let v = names(&f.0, "", false, 2);
-        assert_eq!((v["files"].as_array().unwrap().len(), &v["truncated"]), (2, &json!(true)));
+        assert_eq!(
+            (v["files"].as_array().unwrap().len(), &v["truncated"]),
+            (2, &json!(true))
+        );
         let all = Names::default();
         let text = |known: Option<&str>| {
             let (mut w, mut r) = pair();
@@ -594,8 +737,15 @@ mod tests {
             out
         };
         let first = text(None);
-        let tag = first.lines().find_map(|l| l.strip_prefix("ETag: ")).unwrap().to_string();
-        assert!(first.ends_with(r#"{"files":["a","b","c"],"truncated":false}"#), "{first}");
+        let tag = first
+            .lines()
+            .find_map(|l| l.strip_prefix("ETag: "))
+            .unwrap()
+            .to_string();
+        assert!(
+            first.ends_with(r#"{"files":["a","b","c"],"truncated":false}"#),
+            "{first}"
+        );
         assert!(text(Some(&tag)).starts_with("HTTP/1.1 304 "));
         assert!(text(Some(&format!("W/{tag}"))).starts_with("HTTP/1.1 304 "));
         f.put("d", "");
@@ -610,7 +760,9 @@ mod tests {
         let last = all.0.lock().unwrap();
         std::thread::scope(|s| {
             // Asked while another walk is on (this lock), so whichever goes first answers all three.
-            let asking: Vec<_> = (0..3).map(|_| s.spawn(|| all.list(&f.0, "", false, || false).unwrap())).collect();
+            let asking: Vec<_> = (0..3)
+                .map(|_| s.spawn(|| all.list(&f.0, "", false, || false).unwrap()))
+                .collect();
             std::thread::sleep(Duration::from_millis(200));
             drop(last);
             let got: Vec<_> = asking.into_iter().map(|t| t.join().unwrap()).collect();
@@ -619,7 +771,12 @@ mod tests {
         // Asked after it: a walk of its own, which sees what's new.
         let before = ended(&all);
         f.put("b", "");
-        assert!(all.list(&f.0, "", false, || false).unwrap().0.contains("\"b\""));
+        assert!(
+            all.list(&f.0, "", false, || false)
+                .unwrap()
+                .0
+                .contains("\"b\"")
+        );
         assert_ne!(ended(&all), before);
         let before = ended(&all);
         assert!(all.list(&f.0, "", false, || true).is_none());
@@ -634,23 +791,89 @@ mod tests {
 
     #[test]
     fn a_search_says_each_match_where_the_page_counts_it() {
-        let f = Folder::of("search", &[("a.txt", "no\n😀 Door, door\r\nend"), ("b/c.rs", "indoors\n"), ("bin", "door\0door")]);
-        let (found, last) = searched(&f, &Asked { q: "door", ..Asked::default() });
+        let f = Folder::of(
+            "search",
+            &[
+                ("a.txt", "no\n😀 Door, door\r\nend"),
+                ("b/c.rs", "indoors\n"),
+                ("bin", "door\0door"),
+            ],
+        );
+        let (found, last) = searched(
+            &f,
+            &Asked {
+                q: "door",
+                ..Asked::default()
+            },
+        );
         assert_eq!(paths(&found), ["a.txt", "b/c.rs"]);
         // The emoji is two of JavaScript's characters.
-        assert_eq!(found[0]["lines"], json!([{ "line": 2, "text": "😀 Door, door", "at": 0, "hits": [[3, 7], [9, 13]] }]));
-        assert_eq!(last, json!({ "done": true, "files": 2, "lines": 2, "stopped": null }));
-        let (found, _) = searched(&f, &Asked { q: "door", case: true, word: true, ..Asked::default() });
-        assert_eq!(found, [json!({ "path": "a.txt", "lines": [{ "line": 2, "text": "😀 Door, door", "at": 0, "hits": [[9, 13]] }], "more": false })]);
+        assert_eq!(
+            found[0]["lines"],
+            json!([{ "line": 2, "text": "😀 Door, door", "at": 0, "hits": [[3, 7], [9, 13]] }])
+        );
+        assert_eq!(
+            last,
+            json!({ "done": true, "files": 2, "lines": 2, "stopped": null })
+        );
+        let (found, _) = searched(
+            &f,
+            &Asked {
+                q: "door",
+                case: true,
+                word: true,
+                ..Asked::default()
+            },
+        );
+        assert_eq!(
+            found,
+            [
+                json!({ "path": "a.txt", "lines": [{ "line": 2, "text": "😀 Door, door", "at": 0, "hits": [[9, 13]] }], "more": false })
+            ]
+        );
     }
 
     #[test]
     fn plain_text_is_taken_as_it_is_and_an_expression_as_one() {
         let f = Folder::of("regex", &[("a.txt", "a.b\naxb\r\n")]);
-        let lines = |asked: &Asked<'_>| searched(&f, asked).0.iter().flat_map(|v| v["lines"].as_array().unwrap().clone()).map(|l| l["line"].as_u64().unwrap()).collect::<Vec<_>>();
-        assert_eq!(lines(&Asked { q: "a.b", ..Asked::default() }), [1]);
-        assert_eq!(lines(&Asked { q: "^a.b$", regex: true, ..Asked::default() }), [1, 2]);
-        let refused = |q, include| search(&Searches::default(), &f.0, &Asked { q, include, regex: true, ..Asked::default() }, &mut pair().0).unwrap_err().0;
+        let lines = |asked: &Asked<'_>| {
+            searched(&f, asked)
+                .0
+                .iter()
+                .flat_map(|v| v["lines"].as_array().unwrap().clone())
+                .map(|l| l["line"].as_u64().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            lines(&Asked {
+                q: "a.b",
+                ..Asked::default()
+            }),
+            [1]
+        );
+        assert_eq!(
+            lines(&Asked {
+                q: "^a.b$",
+                regex: true,
+                ..Asked::default()
+            }),
+            [1, 2]
+        );
+        let refused = |q, include| {
+            search(
+                &Searches::default(),
+                &f.0,
+                &Asked {
+                    q,
+                    include,
+                    regex: true,
+                    ..Asked::default()
+                },
+                &mut pair().0,
+            )
+            .unwrap_err()
+            .0
+        };
         assert_eq!(refused("a(", ""), 400);
         assert_eq!(refused("", ""), 400);
         assert_eq!(refused("a", "{a"), 400);
@@ -658,8 +881,32 @@ mod tests {
 
     #[test]
     fn only_the_files_asked_for_and_never_what_is_ignored() {
-        let f = Folder::of("include", &[(".gitignore", "out\n"), ("src/a.ts", "x"), ("src/a.test.ts", "x"), ("lib/b.ts", "x"), ("c.md", "x"), ("out/d.ts", "x")]);
-        let of = |include, ignored| paths(&searched(&f, &Asked { q: "x", include, ignored, ..Asked::default() }).0).join(" ");
+        let f = Folder::of(
+            "include",
+            &[
+                (".gitignore", "out\n"),
+                ("src/a.ts", "x"),
+                ("src/a.test.ts", "x"),
+                ("lib/b.ts", "x"),
+                ("c.md", "x"),
+                ("out/d.ts", "x"),
+            ],
+        );
+        let of = |include, ignored| {
+            paths(
+                &searched(
+                    &f,
+                    &Asked {
+                        q: "x",
+                        include,
+                        ignored,
+                        ..Asked::default()
+                    },
+                )
+                .0,
+            )
+            .join(" ")
+        };
         assert_eq!(of("", false), "c.md lib/b.ts src/a.test.ts src/a.ts");
         // Naming a kind of file doesn't bring in the ignored ones of that kind.
         assert_eq!(of("*.ts", false), "lib/b.ts src/a.test.ts src/a.ts");
@@ -675,7 +922,19 @@ mod tests {
         std::os::unix::fs::symlink(out.0.join("secret"), f.0.join("s")).unwrap();
         std::os::unix::fs::symlink(&out.0, f.0.join("o")).unwrap();
         assert_eq!(listed(&f, "", true), ["a"]);
-        assert_eq!(paths(&searched(&f, &Asked { q: "door", ..Asked::default() }).0), ["a"]);
+        assert_eq!(
+            paths(
+                &searched(
+                    &f,
+                    &Asked {
+                        q: "door",
+                        ..Asked::default()
+                    }
+                )
+                .0
+            ),
+            ["a"]
+        );
         // Put there after the walk saw a file.
         assert!(open(&f.0.join("s")).is_none());
         let pipe = std::ffi::CString::new(f.0.join("p").to_str().unwrap()).unwrap();
@@ -686,11 +945,26 @@ mod tests {
 
     #[test]
     fn a_long_line_is_cut_around_its_first_match() {
-        let f = Folder::of("long", &[("a", &format!("{}é door{}", "é".repeat(500), " door".repeat(400)))]);
-        let (found, _) = searched(&f, &Asked { q: "door", ..Asked::default() });
+        let f = Folder::of(
+            "long",
+            &[(
+                "a",
+                &format!("{}é door{}", "é".repeat(500), " door".repeat(400)),
+            )],
+        );
+        let (found, _) = searched(
+            &f,
+            &Asked {
+                q: "door",
+                ..Asked::default()
+            },
+        );
         let l = &found[0]["lines"][0];
         let text: Vec<char> = l["text"].as_str().unwrap().chars().collect();
-        assert_eq!((text.len(), l["at"].as_u64().unwrap()), (MAX_TEXT, 502 - BEFORE as u64));
+        assert_eq!(
+            (text.len(), l["at"].as_u64().unwrap()),
+            (MAX_TEXT, 502 - BEFORE as u64)
+        );
         assert_eq!(l["hits"][0], json!([BEFORE, BEFORE + 4]));
         assert_eq!(text[BEFORE..BEFORE + 4].iter().collect::<String>(), "door");
     }
@@ -701,9 +975,24 @@ mod tests {
         for i in 0..20 {
             f.put(&format!("{i}"), &"x\n".repeat(MAX_FILE_LINES + 1));
         }
-        let (found, last) = searched(&f, &Asked { q: "x", ..Asked::default() });
-        assert_eq!((&last["stopped"], &last["lines"]), (&json!("lines"), &json!(MAX_LINES)));
-        assert_eq!(found.iter().map(|v| v["lines"].as_array().unwrap().len()).sum::<usize>(), MAX_LINES);
+        let (found, last) = searched(
+            &f,
+            &Asked {
+                q: "x",
+                ..Asked::default()
+            },
+        );
+        assert_eq!(
+            (&last["stopped"], &last["lines"]),
+            (&json!("lines"), &json!(MAX_LINES))
+        );
+        assert_eq!(
+            found
+                .iter()
+                .map(|v| v["lines"].as_array().unwrap().len())
+                .sum::<usize>(),
+            MAX_LINES
+        );
         assert!(found.iter().all(|v| v["more"] == true));
     }
 
@@ -726,12 +1015,27 @@ mod tests {
         // More to find than an unread connection holds, so the search is under way when its reader goes.
         let f = Folder::of("stop", &[]);
         for i in 0..400 {
-            f.put(&format!("{i}"), &format!("{}\n", "x".repeat(MAX_TEXT)).repeat(5));
+            f.put(
+                &format!("{i}"),
+                &format!("{}\n", "x".repeat(MAX_TEXT)).repeat(5),
+            );
         }
         let (mut w, r) = pair();
         let since = Instant::now();
         std::thread::scope(|s| {
-            let searching = s.spawn(|| search(&all, &f.0, &Asked { q: "x", page: "two", ..Asked::default() }, &mut w).unwrap());
+            let searching = s.spawn(|| {
+                search(
+                    &all,
+                    &f.0,
+                    &Asked {
+                        q: "x",
+                        page: "two",
+                        ..Asked::default()
+                    },
+                    &mut w,
+                )
+                .unwrap()
+            });
             let mut r = BufReader::new(r);
             let mut line = String::new();
             r.read_line(&mut line).unwrap();
@@ -739,7 +1043,10 @@ mod tests {
             drop(r);
             assert!(searching.join().unwrap().is_err());
         });
-        assert!(since.elapsed() < MAX_TIME / 2, "ended with its reader, not at its limit");
+        assert!(
+            since.elapsed() < MAX_TIME / 2,
+            "ended with its reader, not at its limit"
+        );
         assert!(all.0.lock().unwrap().is_empty());
     }
 
@@ -751,7 +1058,10 @@ mod tests {
     fn searches_give_way_to_a_busy_machine() {
         let f = Folder::of("busy", &[]);
         for i in 0..4_000 {
-            f.put(&format!("{}/{i}.rs", i % 50), &"fn main() { println!(\"a line of code\"); }\n".repeat(200));
+            f.put(
+                &format!("{}/{i}.rs", i % 50),
+                &"fn main() { println!(\"a line of code\"); }\n".repeat(200),
+            );
         }
         let count = || {
             let (since, mut n) = (Instant::now(), 0u64);
@@ -764,7 +1074,13 @@ mod tests {
         };
         let one = || {
             let since = Instant::now();
-            searched(&f, &Asked { q: "nothing has this", ..Asked::default() });
+            searched(
+                &f,
+                &Asked {
+                    q: "nothing has this",
+                    ..Asked::default()
+                },
+            );
             since.elapsed()
         };
         // The files just written go to the disk now, on the same processor, and would count against searches.
@@ -789,7 +1105,12 @@ mod tests {
             let all = searching.join().unwrap();
             (n, all.iter().max().copied().unwrap(), all.len())
         });
-        println!("a search on an idle processor: {idle:?}; on a busy one: {busy:?} at most, of {searches}");
-        println!("the work beside them went at {}% of its own speed", beside * 100 / alone);
+        println!(
+            "a search on an idle processor: {idle:?}; on a busy one: {busy:?} at most, of {searches}"
+        );
+        println!(
+            "the work beside them went at {}% of its own speed",
+            beside * 100 / alone
+        );
     }
 }

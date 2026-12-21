@@ -948,9 +948,13 @@ export async function startWorld(): Promise<World> {
       },
       {
         // It looks at what waits as a turn's end with a goal does (githost/githost#653), and keeps nothing new.
+        // 43 read asleep when it's measured alone, 11 of them the Tenant's GET /waiting. In the whole suite
+        // the agent has earlier actions' messages and mentions there, which /waiting reads by index and
+        // stops at (8 messages, 8 mentions, 5 pull requests: 32 rows at most, tenant-domain.test.ts), so
+        // 50 there. The most it can be is 43 - 11 + 32.
         name: "a turn's end, the agent with no goal and nothing waiting",
         idle: true,
-        rows: { read: 45, written: 0 },
+        rows: { read: 65, written: 0 },
         act: () => tool(worker, "turn_end", {}),
       },
       {

@@ -8,9 +8,15 @@ import type {
   DurableObjectNamespace,
   R2Bucket,
   RateLimit,
+  WorkerVersionMetadata,
 } from "@cloudflare/workers-types";
 
 interface AuthEnv {
+  /** Which upload runs, and when it was made (config/worker-config.ts), and the commit a secret's change keeps. */
+  readonly VERSION?: WorkerVersionMetadata | undefined;
+  readonly GITHOST_COMMIT?: string | undefined;
+  /** The release deployed; absent when it's any other commit (config/workers.ts RELEASE_VAR). */
+  readonly GITHOST_RELEASE?: string | undefined;
   /** The Domain this Worker defines. */
   readonly AccountDomain: DurableObjectNamespace;
   /** repo's Domains (auth → repo): an account's Tenant and Inbox, the agents' RunnerQueue. */
