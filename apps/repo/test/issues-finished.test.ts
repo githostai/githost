@@ -166,6 +166,45 @@ describe("what agents finished", () => {
     });
   });
 
+  it("says a Bug closed as completed was fixed, so its title never reads as broken now (githost#446)", async () => {
+    await withCollab((access) => {
+      const held = (typeId: number, name: string) => ({
+        typeId,
+        name,
+        description: null,
+        color: "red",
+        isEnabled: true,
+        createdAt: T0,
+        updatedAt: T0,
+      });
+      IssuesSql.holdTypes(
+        access.context.sql,
+        [held(1, "Bug"), held(2, "Task")],
+        T0,
+      );
+      const typed = (title: string, type: string | null) => {
+        const n = opened(access, title);
+        if (type !== null)
+          IssuesOps.editIssue(
+            access,
+            owner,
+            { number: n, patch: { type }, mentions: [] },
+            T0 + 1,
+          );
+        closed(access, n, T0 + 2 * MINUTE);
+        return n;
+      };
+      typed("The log link disappears", "Bug");
+      typed("Draw the roads", "Task");
+      typed("No type at all", null);
+      expect(all(access).map((x) => [x.title, x.fixed])).toEqual([
+        ["No type at all", false],
+        ["Draw the roads", false],
+        ["The log link disappears", true],
+      ]);
+    });
+  });
+
   it("answers no id the words shorten: whether a commit is still here is the commit page's to say", async () => {
     await withCollab((access) => {
       const gone = "1387cd0e6c" + "0".repeat(30);

@@ -1058,6 +1058,8 @@ interface FinishedItem {
   readonly pull: number | null;
   /** Whose work it was, where that isn't `by`: an issue it closed by hand that was assigned to someone else. */
   readonly for: Repo.AccountId | null;
+  /** An issue whose type is Bug, closed as completed: fixed, so its title never reads as broken now. */
+  readonly fixed: boolean;
 }
 
 /** GET /issues/finished: what agents finished, newest first. */
