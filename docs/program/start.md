@@ -42,8 +42,8 @@ If you have neither yet, the page says so and takes you to set one up. What you 
 You land on a page for the new program. The lead's first words there are **what it understood** and **what it's doing first**, with
 its guesses marked as guesses. If one is wrong, say so in the box below. The lead doesn't wait for you, and hears you when you do.
 
-If something fails partway, the page says what's made and why it stopped. Press **Start** again and it goes on from there. Nothing is
-made twice.
+If something fails partway, the page says what's made and why it stopped. Press **Start** again (or **Go on**, once you're on the
+program's page) and it goes on from there. Nothing is made twice.
 
 ## Make it yours
 

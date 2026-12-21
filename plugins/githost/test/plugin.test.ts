@@ -26,6 +26,7 @@ import {
   cdGitRefusal,
   refusalOf,
   Purse,
+  errorOf,
   Refused,
   SPENT,
   type Store,
@@ -2129,6 +2130,51 @@ void describe("metering", () => {
     assert.equal(await resend(store, report, me, () => at), 0);
   });
 
+  void test("only githost's own no is a refusal: an outage, a rate limit and a cut connection come back as errors too, and are asked again", () => {
+    const refusal = (status: number, error: string, type?: string): string =>
+      `begin_session: ${status} ${error}\n${JSON.stringify({ status, error, type })}`;
+    for (const text of [
+      'Error POSTing to endpoint: {"jsonrpc":"2.0","id":null,"error":{"code":-32029,"message":"Too many requests"}}',
+      "Error POSTing to endpoint: unavailable",
+      "Error POSTing to endpoint: <html><body>502 Bad Gateway</body></html>",
+      "ECONNRESET: The socket connection was closed unexpectedly",
+      "Internal error",
+      "",
+      refusal(503, "agents are unavailable"),
+      refusal(429, "too many"),
+    ])
+      assert.ok(
+        !(errorOf("begin_session", text, undefined) instanceof Refused),
+        text,
+      );
+
+    const no = errorOf(
+      "begin_session",
+      refusal(403, "not yours", "forbidden"),
+      undefined,
+    );
+    assert.ok(no instanceof Refused);
+    assert.equal(no.status, 403);
+    assert.equal(no.type, "forbidden");
+    // Read from the structured content where a Claude Code passes it on.
+    const held = errorOf("x", "gone", {
+      status: 410,
+      error: "gone",
+      type: "too-late",
+    });
+    assert.ok(held instanceof Refused);
+    assert.equal(held.status, 410);
+    // Arguments githost can't read, and a tool this connection hasn't got, are no however often asked.
+    for (const text of [
+      'bad arguments\n{"error":"native_id is missing"}',
+      "unknown tool: begin_session",
+    ])
+      assert.ok(
+        errorOf("begin_session", text, undefined) instanceof Refused,
+        text,
+      );
+  });
+
   void test("turns githost will never take (410 too late, 404 a pruned session) are settled, and the log says what was lost", async () => {
     const logs: string[] = [];
     let status = 410;
@@ -2142,8 +2188,13 @@ void describe("metering", () => {
       mcp: {
         connect: async () => ({ isConnected: true }),
         call: async () => ({
-          content: [{ type: "text", text: "too late" }],
-          structuredContent: { status, error: "refused", type },
+          // As Claude Code hands a plugin a refusal: its text, with no structured content.
+          content: [
+            {
+              type: "text",
+              text: `report_usage: ${status} refused\n${JSON.stringify({ status, error: "refused", type })}`,
+            },
+          ],
           isError: true,
         }),
       },
