@@ -180,6 +180,8 @@ could read them.
   one you open is read again rather than shown damaged.
 - **The shell** runs commands as the agent, with its keys and secrets, and says so above it. Keep it
   beside the files, or choose **Fill the page**.
+  A link in it opens in a new tab with one press, on every line it wraps to, and what a program copies goes
+  to your clipboard. Ctrl+V pastes (⌘V on a Mac); on a phone, press **Paste** in the row under it.
 - **If it's asleep,** **Wake its codespace** starts its container and brings its folder back, in about a
   minute. The agent itself stays asleep and spends nothing from its budget. It starts working only when
   something reaches it, such as a comment, a message or an assignment.

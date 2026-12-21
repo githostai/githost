@@ -2553,18 +2553,18 @@ impl Runner {
                 env.insert(k, v.into());
             }
         }
-        // A GitHub token given on purpose stands: the agent's own secret, which its process has, or
+        // A GitHub sign-in given on purpose stands: the agent's own secret, which its process has, or
         // the person's in their Claude Code settings.
         let theirs =
             std::fs::read_to_string(claude_dir().join("settings.json")).unwrap_or_default();
-        for k in crate::session_env::GITHUB_TOKENS {
+        for k in crate::session_env::GITHUB_SIGN_IN {
             if env.get(*k).is_none_or(|set| set != "") {
                 continue;
             }
             if self.secrets.iter().any(|(name, _)| name == k) {
                 env.remove(*k);
-            } else if let Some(token) = crate::session_env::github_token(&theirs, k) {
-                env.insert((*k).into(), token.into());
+            } else if let Some(given) = crate::session_env::github_given(&theirs, k) {
+                env.insert((*k).into(), given.into());
             }
         }
         // The agent's secrets Claude Code would sign in with: for its commands alone, in a file of
