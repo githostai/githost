@@ -1,5 +1,4 @@
-// Every codespace's terminal on one page (program#474), used signed in on a served githost with codespaces
-// open (PEOPLES_CODESPACES=open), at 390 and 1440, light and dark, on a made-up person and repository: mara
+// Every codespace's terminal on one page (program#474), used signed in on a served githost, at 390 and 1440, light and dark, on a made-up person and repository: mara
 // makes ten codespaces in one press with agents let in, lands on the page of terminals, and finds the ones
 // waiting for her sign-in to Claude first. The walk counts the page's subrequests from the serve's own timing
 // line, so a page of ten makes as many as a page of one. Whether a machine comes up behind each is the
@@ -53,7 +52,6 @@ const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
     PORT: new URL(BASE).port,
     ACCEPTANCE_TOKEN: "t" + code,
     ADMIN_CLAIM: code,
-    PEOPLES_CODESPACES: "open",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
