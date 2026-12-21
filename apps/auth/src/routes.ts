@@ -1359,11 +1359,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/codespace/tunnel",
     accepts: [service(["api"], "tunnel")],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "{token}: a codespace's Dev Tunnels management call (api's /tunnels/{id}, program#394), the token its only credential: a `ports` tunnel token for this agent (tunnel-token.ts, no calls), then the machine rule asked now for the person it names (their organization standing 1; whose login, only on a refusal, 1). {agentId, by}; 404 for anything wrong.",
-    // Measured: 3 R.
-    rows: { read: 4, written: 0 },
+      "{token, ports?}: a codespace's Dev Tunnels management call (api's /tunnels/{id}, program#394), the token its only credential: a `ports` tunnel token for this agent (tunnel-token.ts, no calls), then the machine rule asked now for the person it names (their organization standing 1; whose login, only on a refusal, 1). {agentId, by, ports}, `ports` what listens in its machine where the call asks for it, read from its door through its runner's queue (1), none while it isn't up; else null. 404 for anything wrong.",
+    // Measured: 3 R; asked for its ports, its live session's rows too.
+    rows: { read: 14, written: 0 },
   },
   {
     aspect: "session",
