@@ -17,7 +17,7 @@
 import { causeWords } from "@githost/auth/cause-words";
 import { actOf, asksYou, heldAsk, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { gist } from "../../lib/feedrows";
-import { askedHref, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
+import { askedHref, askShown, NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
 import StateLabel from "../StateLabel.astro";
 import type { Writing } from "../../lib/account/steer-row";
 import { foldedWords, statusInTwo } from "../../lib/status-html";
@@ -159,7 +159,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     )}
     {asksMe && (
       <div class="sr-asked">
-        <p class="ink-links">{held !== null ? <>{held.line}</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{gist(askedWords)}</q></> : "."}</> : <>Asked you in a comment <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
+        <p class="ink-links">{held !== null ? <>{held.line}</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />{askedWords !== undefined ? <>: <q>{askShown(askedWords)}</q></> : "."}</> : <>Asked you in a comment <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
         {writable && box === null && held === null && asked !== null && <a class="sr-act" href={steer.href}>Answer<span class="sr-only"> {shown}</span></a>}
         {held !== null && <a class="sr-act" href={held.href}>Open {held.place}<span class="sr-only"> for {shown}</span></a>}
         {askedAt !== null && <a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a>}

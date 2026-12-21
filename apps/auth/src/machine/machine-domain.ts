@@ -17,6 +17,17 @@ async function postBegin(
   );
 }
 
+/** POST /session/machine/back. */
+async function postBack(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = MachineOps.parseBeginBody(await AccountOps.readJson(request));
+  return AccountOps.json(
+    await SessionOps.backOnMachine(access, body, Date.now()),
+  );
+}
+
 /** POST /session/machine/end. */
 async function postEnd(
   access: Account.ContextAccess,
@@ -74,6 +85,7 @@ export {
   getChoices,
   getMachines,
   postAsk,
+  postBack,
   postBegin,
   postEnd,
   putAnswer,
