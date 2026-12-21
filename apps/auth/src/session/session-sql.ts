@@ -29,6 +29,7 @@ import stops0001 from "../../migrations/session-stops/0001-stops-by.sql";
 import resting0001 from "../../migrations/session-resting/0001-told.sql";
 import machineAsk0001 from "../../migrations/session-machine-ask/0001-ask.sql";
 import stopCause0001 from "../../migrations/session-stop-cause/0001-stop-cause.sql";
+import told0001 from "../../migrations/session-told/0001-told.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 import * as Session from "./session.ts";
@@ -86,6 +87,9 @@ const fromMigrations: readonly Migration[] = [
     name: "ask",
     sql: machineAsk0001,
   },
+  // What its home was last told, and which sessions moved since: columns of SessionState and Session,
+  // after session-machine-ask.
+  { aspect: "session-told", version: 1, name: "told", sql: told0001 },
 ];
 
 const COLUMNS =
@@ -106,7 +110,8 @@ const SELECT =
   "FROM Session s LEFT JOIN SessionGuide g ON g.accountId = s.accountId AND g.session = s.id ";
 
 const STATE_COLUMNS =
-  "accountId, heardAt, prunedBefore, listedGeneration, listedDirty, stopped, heldAt, restingSince";
+  "accountId, heardAt, prunedBefore, listedGeneration, listedDirty, stopped, heldAt, restingSince, " +
+  "toldState, toldSince, toldSession, toldCause, toldLast, toldComputer";
 
 const LIVE = "('starting', 'running', 'asleep')";
 /**
@@ -367,42 +372,9 @@ function compactOf(
       };
 }
 
-/**
- * The compact state as the first change since it was last taken found it, by the storage it was
- * changed through: what session-ops.ts recompact compares with, in place of a stored copy.
- */
-const compactBefore = new WeakMap<SqlStorage, Session.Run>();
-
-/**
- * Before a change that can move the compact state: keep it as it stands, unless one is kept already.
- * `known`, a session of this agent as it stands, is the open one when it's live (Session.isLive): an
- * agent has one live session, and it's the newest not ended, since a session that stops another is
- * started after it. So it's read again only when it isn't.
- */
-function noteCompact(
-  sql: SqlStorage,
-  accountId: number,
-  known?: Session.Val,
-): void {
-  if (compactBefore.has(sql)) return;
-  compactBefore.set(
-    sql,
-    known !== undefined && isLive(known)
-      ? compactOf(sql, accountId, known)
-      : selectCompact(sql, accountId),
-  );
-}
-
 /** Neither stopping nor ended: the agent's one live session (SessionOneLive), and so its open one. */
 const isLive = (s: Session.Val): boolean =>
   s.state === "starting" || s.state === "running" || s.state === "asleep";
-
-/** The compact state as the changes since the last take found it, and forget it; undefined: none. */
-function takeCompactBefore(sql: SqlStorage): Session.Run | undefined {
-  const before = compactBefore.get(sql);
-  compactBefore.delete(sql);
-  return before;
-}
 
 /** The agent's newest session that ran on a runner: a conversation was started in it. */
 function selectLastRan(
@@ -465,7 +437,6 @@ function insertSession(
   def: Session.Def,
   now: number,
 ): Session.Val {
-  noteCompact(sql, def.accountId);
   sql
     .exec(
       "INSERT INTO Session (" +
@@ -652,7 +623,6 @@ function moveSession(
 ): Session.Val | undefined {
   const before = move.before ?? selectSession(sql, ref);
   if (before === undefined || before.state === "ended") return undefined;
-  noteCompact(sql, ref.accountId, before);
   const to =
     before.state === "stopping" && state !== "ended" ? "stopping" : state;
   const nativeId = move.nativeId ?? null;
@@ -673,11 +643,13 @@ function moveSession(
     said !== undefined && (said.moment || asleep || to === "running");
   const written = sql
     .exec<Omit<Session.Row, keyof typeof NO_GUIDE>>(
-      "UPDATE Session SET unheardAt = CASE WHEN state = ? THEN unheardAt ELSE NULL END, " +
+      // Untold: its home hears of it from the session/told pass, or the next recompact (session-ops.ts).
+      "UPDATE Session SET untold = 1, unheardAt = CASE WHEN state = ? THEN unheardAt ELSE NULL END, " +
         "state = ?, since = CASE WHEN state = ? THEN since ELSE ? END, " +
         "nativeId = coalesce(?, nativeId), workdir = coalesce(?, workdir), " +
         // Only an end sets endedAt, and only a stop stoppingAt: Session's indexes are by them
         // (session-open/0002), so a column named here, even to the same value, rewrites them.
+        // Every end sets untold with endedAt (takeUntold).
         (to === "ended" ? "endedAt = ?, endedWhy = ?, " : "") +
         "endedBy = coalesce(endedBy, ?), kept = coalesce(?, kept), " +
         (to === "stopping"
@@ -847,8 +819,6 @@ function reopenSession(
   why: string,
   now: number,
 ): Session.Val | undefined {
-  // What the home was told stands as before this write, so recompact tells it what changed.
-  noteCompact(sql, ref.accountId);
   const reopened = sql
     .exec(
       "UPDATE Session SET state = 'running', since = ?, endedAt = NULL, endedWhy = NULL, stopCause = NULL, " +
@@ -942,7 +912,6 @@ function setGoal(
 
 /** A running session nothing takes deliveries for: true when newly so. */
 function markUnheard(sql: SqlStorage, ref: Session.Ref, now: number): boolean {
-  noteCompact(sql, ref.accountId);
   return (
     sql
       .exec(
@@ -1000,7 +969,6 @@ function clearWoken(sql: SqlStorage, ref: Session.Ref): void {
 
 /** Its deliveries are taken again: no longer unheard. True when it was. */
 function markHeard(sql: SqlStorage, ref: Session.Ref): boolean {
-  noteCompact(sql, ref.accountId);
   return (
     sql
       .exec(
@@ -1022,7 +990,7 @@ function setWakeRefused(
 ): void {
   sql
     .exec(
-      "UPDATE Session SET wakeRefused = ?, stopCause = ? WHERE accountId = ? AND id = ? RETURNING id",
+      "UPDATE Session SET wakeRefused = ?, stopCause = ?, untold = 1 WHERE accountId = ? AND id = ? RETURNING id",
       why,
       why === null ? null : cause,
       ref.accountId,
@@ -1075,10 +1043,9 @@ function revertSession(
   state: Session.State,
   since: number,
 ): void {
-  noteCompact(sql, ref.accountId);
   sql
     .exec(
-      "UPDATE Session SET state = ?, since = ?, endedBy = NULL, stoppingAt = NULL, stopsBy = NULL WHERE accountId = ? AND id = ? " +
+      "UPDATE Session SET untold = 1, state = ?, since = ?, endedBy = NULL, stoppingAt = NULL, stopsBy = NULL WHERE accountId = ? AND id = ? " +
         "AND state = 'stopping' RETURNING id",
       state,
       since,
@@ -1508,7 +1475,6 @@ interface SessionPruned {
  * moved it meanwhile (a stop), no job of its was ever queued.
  */
 function deleteUnstarted(sql: SqlStorage, ref: Session.Ref): void {
-  noteCompact(sql, ref.accountId);
   sql.exec(
     "DELETE FROM Session WHERE accountId = ? AND id = ?",
     ref.accountId,
@@ -1576,7 +1542,7 @@ function ensureState(sql: SqlStorage, accountId: number): Session.StateRow {
     .exec<Session.StateRow>(
       "INSERT INTO SessionState (" +
         STATE_COLUMNS +
-        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL, NULL) RETURNING " +
+        ") VALUES (?, 0, NULL, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL) RETURNING " +
         STATE_COLUMNS,
       accountId,
     )
@@ -1601,6 +1567,8 @@ interface SessionStateChange {
   /** What its home is told stopped it (JSON), or null. */
   readonly stopped: string | null;
   readonly heldAt: number | null;
+  /** What its home is told now, when it's told: its told columns are set to it. */
+  readonly told: Session.Told | undefined;
   /** The owner is to hear where it runs: the listed mark is set, and the generation goes up. */
   readonly listed: boolean;
 }
@@ -1609,19 +1577,49 @@ interface SessionStateChange {
 function writeState(
   sql: SqlStorage,
   accountId: number,
-  { stopped, heldAt, listed }: SessionStateChange,
+  { stopped, heldAt, listed, told }: SessionStateChange,
 ): void {
   sql
     .exec(
       "UPDATE SessionState SET stopped = ?1, heldAt = ?2, " +
-        "listedGeneration = listedGeneration + ?3, listedDirty = max(listedDirty, ?3) " +
-        "WHERE accountId = ?4 RETURNING accountId",
+        "listedGeneration = listedGeneration + ?3, listedDirty = max(listedDirty, ?3)" +
+        (told === undefined ? "" : ", " + toldSet(5)) +
+        " WHERE accountId = ?4 RETURNING accountId",
       stopped,
       heldAt,
       listed ? 1 : 0,
       accountId,
+      ...toldParams(told),
     )
     .toArray();
+}
+
+/** The told columns set, from parameter `from` on (toldParams). */
+const toldSet = (from: number): string =>
+  [
+    "toldState",
+    "toldSince",
+    "toldSession",
+    "toldCause",
+    "toldLast",
+    "toldComputer",
+  ]
+    .map((c, i) => c + " = ?" + String(from + i))
+    .join(", ");
+
+function toldParams(
+  told: Session.Told | undefined,
+): (string | number | null)[] {
+  return told === undefined
+    ? []
+    : [
+        told.state,
+        told.since,
+        told.session,
+        told.cause,
+        told.last,
+        told.computer,
+      ];
 }
 
 /** Since when its home was told it's between turns (session/resting), or null: it's in a turn again. */
@@ -1639,19 +1637,46 @@ function setResting(
     .toArray();
 }
 
-/** What its home is told stopped it (JSON), or null. */
-function setStopped(
+/**
+ * The sessions that moved since its home was last told (`untold`), told now: each flag cleared, and
+ * the ended ones answered oldest first, so each end is told once. They're found by Session's indexes,
+ * reading only the open sessions and the ends back to the newest told one: a telling clears every
+ * flag, so every end after a told one is untold. So whatever ends a session sets `untold` with its
+ * `endedAt` (moveSession does): an end that didn't would stand as told, and hide every untold end
+ * older than it behind the boundary for good.
+ */
+function takeUntold(
   sql: SqlStorage,
   accountId: number,
-  stopped: string | null,
-): void {
+): {
+  readonly id: string;
+  readonly endedAt: number;
+  readonly stopCause: string | null;
+}[] {
   sql
     .exec(
-      "UPDATE SessionState SET stopped = ? WHERE accountId = ? RETURNING accountId",
-      stopped,
+      "UPDATE Session SET untold = 0 WHERE accountId = ? AND endedAt IS NULL AND untold = 1 RETURNING id",
       accountId,
     )
     .toArray();
+  // Back from the newest end to the newest told one, by SessionEndedAt: the untold ends and one more.
+  const ended = sql
+    .exec<{ id: string; endedAt: number; stopCause: string | null }>(
+      "SELECT id, endedAt, stopCause FROM Session WHERE accountId = ?1 AND endedAt IS NOT NULL AND untold = 1 " +
+        "AND endedAt >= coalesce((SELECT endedAt FROM Session WHERE accountId = ?1 AND endedAt IS NOT NULL " +
+        "AND untold = 0 ORDER BY endedAt DESC LIMIT 1), 0) ORDER BY endedAt",
+      accountId,
+    )
+    .toArray();
+  for (const row of ended)
+    sql
+      .exec(
+        "UPDATE Session SET untold = 0 WHERE accountId = ? AND id = ? RETURNING id",
+        accountId,
+        row.id,
+      )
+      .toArray();
+  return ended;
 }
 
 /** The start held on its person, as its queue last said; null for none, or a row that never had one. */
@@ -1899,9 +1924,7 @@ function setMachineState(
 export {
   selectMachineAsk,
   setMachineAsk,
-  noteCompact,
   selectCompact,
-  takeCompactBefore,
   isLive,
   selectLastMetered,
   setActivity,
@@ -1964,7 +1987,7 @@ export {
   setGoal,
   setResumed,
   setHeld,
-  setStopped,
+  takeUntold,
   setWakeRefused,
   compactOf,
   markMomentTold,

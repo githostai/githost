@@ -22,11 +22,12 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import { isAgentId } from "@githost/directory/read";
+import { isAgentId, namedByIds } from "@githost/directory/read";
 import { ownedOrgs } from "@githost/directory/org-owners";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
 import * as TenantClient from "@githost/repo/tenant";
+import * as InboxClient from "@githost/repo/inbox";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import type * as Account from "../account/account.ts";
@@ -37,6 +38,7 @@ import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as CodespaceActOps from "../codespace/codespace-act-ops.ts";
+import * as CodespaceOps from "../codespace/codespace-ops.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Credential from "../credential/credential.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
@@ -256,7 +258,43 @@ async function listRunners(
       accountId,
       now - Runner.REMOVED_SHOWN_MS,
     ).map(view),
+    codespaces: CodespaceOps.seesCodespaces(access)
+      ? codespacesOf(context)
+      : [],
   };
+}
+
+/** Its person's own codespaces as places a start can go, by name (MAX_RUNNERS, two reads). */
+function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
+  const { sql, entity } = context;
+  const records = new Map(
+    CodespaceSql.list(sql, {
+      repoId: null,
+      waiting: false,
+      after: null,
+      limit: Runner.MAX_RUNNERS,
+    }).map((c) => [c.id, c] as const),
+  );
+  return RunnerSql.selectCodespaceLoads(sql, entity.accountId)
+    .toSorted((a, b) => a.runner.name.localeCompare(b.runner.name))
+    .flatMap(({ runner, live }) => {
+      const c = records.get(runner.id);
+      return c === undefined
+        ? []
+        : [
+            {
+              id: runner.id,
+              name: runner.name,
+              displayName: c.displayName,
+              capacity: runner.capacity,
+              live,
+              standingBy: c.standingBy,
+              state: c.state,
+              signedIn: c.signedIn,
+              sandboxRefused: c.sandboxRefused,
+            },
+          ];
+    });
 }
 
 /**
@@ -280,17 +318,155 @@ async function getRunner(
   };
 }
 
-/** POST /runner/link: a computer's socket opened or closed, as its RunnerQueue says. None removed since. */
-function linkRunner(
+/**
+ * POST /runner/link: a computer's socket opened or closed, as its RunnerQueue says. None removed since.
+ * Gone with agents on it, or back after that, its person hears (tellComputersPerson): the one who can
+ * turn it on again (githost#229).
+ */
+async function linkRunner(
   access: Account.ContextAccess,
   message: Inbound.RunnerLinkMessage,
-): void {
+): Promise<void> {
   const { context } = access;
   const ref = { accountId: context.entity.accountId, id: message.runner };
-  RunnerSql.link(context.sql, ref, {
+  const kept = RunnerSql.link(context.sql, ref, {
     online: message.online,
     at: message.at,
   });
+  const { stopped } = message;
+  if (!kept || stopped === undefined) return;
+  const runner = RunnerSql.select(context.sql, ref);
+  // A person's computer or their own codespace: a container is its agent's, and never goes this way.
+  if (runner === undefined || runner.kind === "container") return;
+  try {
+    await tellComputersPerson(access, runner, message.online, stopped);
+  } catch (error) {
+    console.error("runner " + runner.id + ": telling its person", error);
+  }
+}
+
+/**
+ * A computer's person, told that it went offline with agents on it, or that it's back (3 calls at
+ * most): for a person's own computer or codespace, that person; for an organization's computer,
+ * whoever added it, while they're still among its members, who can read its computers (1), the rule
+ * runnerBack's page link follows (session-ops.ts): if that page narrows to owners, this moves with it. An agent is named only where its
+ * person sees it on the computer's page: always on their own computer; on an organization's, the
+ * organization's agents and their own. The rest are counted. The logins from the directory (1), and one
+ * delivery (1), one line for the leaving, which its coming back settles. Its agents' makers hear
+ * theirs from each agent's Account; one who's this person too hears only this (session-ops.ts).
+ */
+async function tellComputersPerson(
+  access: Account.ContextAccess,
+  runner: Runner.Val,
+  online: boolean,
+  stopped: Inbound.RunnerLinkStopped,
+): Promise<void> {
+  const { context } = access;
+  const { entity } = context;
+  if (entity.type === "Bot") return;
+  const person = entity.type === "User" ? entity.accountId : runner.createdBy;
+  if (isAgentId(person)) return;
+  if (entity.type === "Organization") {
+    const which = await standing(access, person);
+    if (!which.members.includes(person)) return;
+  }
+  const page =
+    (entity.type === "Organization"
+      ? "/orgs/" + encodeURIComponent(entity.login)
+      : "") +
+    "/settings/runners/" +
+    encodeURIComponent(runner.id);
+  const title = online
+    ? runner.name + " is back online"
+    : offlineLine(
+        runner.name,
+        stopped,
+        (await namedByIds(context.directory, stopped.agents)).agents,
+        entity.type === "User" ? undefined : [entity.accountId, person],
+      );
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "deliver",
+    aud: ["repo"],
+    acting: { for: person },
+    rid: access.rid,
+  });
+  await InboxClient.deliver(
+    { InboxDomain: context.env.InboxDomain, token },
+    { accountId: person },
+    {
+      event:
+        (online ? "computer-back:" : "computer-offline:") +
+        runner.id +
+        ":" +
+        String(stopped.leftAt),
+      repo: null,
+      subject: {
+        type: "AccountNotice",
+        id: "computer-offline:" + runner.id + ":" + String(stopped.leftAt),
+        title,
+        url: page,
+      },
+      reason: "account",
+      involved: null,
+      actor: null,
+      retiredMentionId: null,
+      watch: null,
+      state: null,
+      look: false,
+      settled: online,
+      admin: false,
+      reach: null,
+      at: Date.now(),
+    },
+  );
+}
+
+/**
+ * "studio went offline, and 2 agents stopped with it: githost/round-44 and 1 you can't see. They start
+ * again when studio is back with githost-runner running." `seers` are on an organization's computer
+ * the owners whose agents its person sees (the organization's and their own); on a person's own
+ * computer, undefined: every agent is named.
+ */
+function offlineLine(
+  name: string,
+  stopped: Inbound.RunnerLinkStopped,
+  agents: ReadonlyMap<
+    number,
+    { readonly login: string; readonly ownerId: number }
+  >,
+  seers: readonly number[] | undefined,
+): string {
+  const seen = (ownerId: number): boolean =>
+    seers === undefined || seers.includes(ownerId);
+  const named = stopped.agents
+    .map((id) => agents.get(id))
+    .filter((a) => a !== undefined && seen(a.ownerId))
+    .map((a) => a?.login ?? "");
+  const hidden = stopped.agents.length - named.length;
+  const more = stopped.count - stopped.agents.length;
+  const parts = [
+    ...named,
+    ...(more > 0 ? [String(more) + " more"] : []),
+    ...(hidden > 0 ? [String(hidden) + " you can't see"] : []),
+  ];
+  const list =
+    parts.length === 1
+      ? (parts[0] ?? "")
+      : parts.slice(0, -1).join(", ") + " and " + (parts.at(-1) ?? "");
+  const one = stopped.count === 1;
+  return (
+    name +
+    " went offline, and " +
+    (one ? "1 agent" : String(stopped.count) + " agents") +
+    " stopped with it" +
+    (named.length > 0 ? ": " + list : "") +
+    ". " +
+    (one ? "It starts" : "They start") +
+    " again when " +
+    name +
+    " is back with githost-runner running."
+  );
 }
 
 /** POST /runner/said: what a computer says of itself, as its RunnerQueue tells it. None removed since. */
@@ -1422,6 +1598,7 @@ async function changeAllowed(
 }
 
 export {
+  offlineLine,
   applyEnd,
   ADDER_GONE_COST,
   ADDER_GONE_PAGE,

@@ -168,7 +168,7 @@ async function postLink(
       type: "invalid",
       message: "A runner/link message for this account",
     });
-  RunnerOps.linkRunner(access, body);
+  await RunnerOps.linkRunner(access, body);
   return new Response(null, { status: 204 });
 }
 
