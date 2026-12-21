@@ -1,4 +1,4 @@
-// A stranger's address, counted on its own object (src/address/address-domain.ts): every request
+// A stranger's address, counted on its own object (src/limit/limit-domain.ts): every request
 // of one address reaches the one object, however many callers it comes from, and
 // each limit is counted apart from the others.
 import { env, evictDurableObject, runInDurableObject } from "cloudflare:test";
@@ -13,7 +13,7 @@ describe("an address's limits", () => {
     const at = address();
     // Forty callers, each with a stub of its own.
     const callers = Array.from({ length: 40 }, () =>
-      env.AddressDomain.getByName(at),
+      env.LimitDomain.getByName(at),
     );
     const answers = await Promise.all(
       Array.from({ length: 650 }, (_, i) =>
@@ -25,7 +25,7 @@ describe("an address's limits", () => {
 
   it("counts each limit apart, and each address apart", async () => {
     const at = address();
-    const one = env.AddressDomain.getByName(at);
+    const one = env.LimitDomain.getByName(at);
     for (let i = 0; i < 60; i++)
       expect(await one.charge("AnonLimiter")).toBe(true);
     expect(await one.charge("AnonLimiter")).toBe(false);
@@ -33,17 +33,17 @@ describe("an address's limits", () => {
     expect(await one.charge("PageLimiter")).toBe(true);
     expect(await one.charge("RawLimiter")).toBe(true);
     expect(
-      await env.AddressDomain.getByName(address()).charge("AnonLimiter"),
+      await env.LimitDomain.getByName(address()).charge("AnonLimiter"),
     ).toBe(true);
   });
 
   it("keeps its count across a sleep, to within a tenth of the limit", async () => {
     const at = address();
-    const stub = env.AddressDomain.getByName(at);
+    const stub = env.LimitDomain.getByName(at);
     for (let i = 0; i < 599; i++) await stub.charge("PageLimiter");
     // Put to sleep, as 10 seconds without a request does: its memory goes, its last save stays.
-    await evictDurableObject(env.AddressDomainAsIs.getByName(at));
-    const after = env.AddressDomain.getByName(at);
+    await evictDurableObject(env.LimitDomainAsIs.getByName(at));
+    const after = env.LimitDomain.getByName(at);
     let under = 0;
     for (let i = 0; i < 100; i++)
       if (await after.charge("PageLimiter")) under += 1;
@@ -55,16 +55,16 @@ describe("an address's limits", () => {
   it("keeps no storage for an address under its limits", async () => {
     const at = address();
     // Charged once, woken again (which reads what it saved), and charged once more.
-    expect(await env.AddressDomain.getByName(at).charge("PageLimiter")).toBe(
+    expect(await env.LimitDomain.getByName(at).charge("PageLimiter")).toBe(
       true,
     );
-    await evictDurableObject(env.AddressDomainAsIs.getByName(at));
-    expect(await env.AddressDomain.getByName(at).charge("PageLimiter")).toBe(
+    await evictDurableObject(env.LimitDomainAsIs.getByName(at));
+    expect(await env.LimitDomain.getByName(at).charge("PageLimiter")).toBe(
       true,
     );
     const size = (name: string) =>
       runInDurableObject(
-        env.AddressDomainAsIs.getByName(name),
+        env.LimitDomainAsIs.getByName(name),
         (_: unknown, state: { storage: { sql: { databaseSize: number } } }) =>
           state.storage.sql.databaseSize,
       );
@@ -73,7 +73,7 @@ describe("an address's limits", () => {
     expect(await size(at)).toBe(untouched);
     const saver = address();
     for (let i = 0; i < 60; i++)
-      await env.AddressDomain.getByName(saver).charge("PageLimiter");
+      await env.LimitDomain.getByName(saver).charge("PageLimiter");
     expect(await size(saver)).toBeGreaterThan(untouched);
   });
 });

@@ -7,7 +7,6 @@ import { addressKey } from "@githost/lib/client-ip";
 import { reads } from "@githost/directory/d1";
 import { HttpError } from "@githost/lib/http-error";
 import { errorResponse } from "./error-response.ts";
-import type { RateLimit } from "@cloudflare/workers-types";
 import type { Env } from "./cloudflare.ts";
 import { matchRoute } from "./route-guard.ts";
 import { PUBLIC_ROUTES, type Public } from "./routes.ts";
@@ -17,13 +16,14 @@ import * as DevicePublic from "./device/device-public.ts";
 import * as OAuthPublic from "./oauth/oauth-public.ts";
 import * as BrowserSignIn from "./signin/browser-signin.ts";
 import * as SignInFlow from "./signin/signin-flow.ts";
+import { limitOn, type Limiter } from "@githost/lib/limits";
 
-/** Under the limit? A limiter that fails lets the request through: shedding is no gate. */
-async function allowed(limiter: RateLimit, key: string): Promise<boolean> {
+/** Under the limit? Each key is counted on its own object, so one that fails refuses that key alone. */
+async function allowed(limiter: Limiter, key: string): Promise<boolean> {
   try {
     return (await limiter.limit({ key })).success;
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -51,9 +51,9 @@ async function shed(
   const credential =
     route.shed === "credential" ? presented(request) : undefined;
   return credential === undefined
-    ? !(await allowed(env.AnonLimiter, address))
+    ? !(await allowed(limitOn(env.LimitDomain, "AnonLimiter"), address))
     : !(await allowed(
-        env.CredentialLimiter,
+        limitOn(env.LimitDomain, "CredentialLimiter"),
         "session:" + (await sha256b64url(credential)),
       ));
 }

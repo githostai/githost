@@ -7636,7 +7636,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
         brought: {
           count: 1,
           more: false,
-          people: [{ accountId: A.member, agents: 1 }],
+          people: [{ accountId: A.member, agents: 1, agentIds: [BROUGHT] }],
         },
       });
       const res = await setting(false);
@@ -21800,7 +21800,15 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
               last: null,
             },
             null,
-            { account: null, at: null, on: null, repoId: null, thing: null },
+            {
+              account: null,
+              at: null,
+              on: null,
+              repoId: null,
+              thing: null,
+              machine: null,
+              machineName: null,
+            },
             null,
             1,
           );
@@ -21833,7 +21841,15 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
             last: null,
           },
           null,
-          { account: null, at: null, on: null, repoId: null, thing: null },
+          {
+            account: null,
+            at: null,
+            on: null,
+            repoId: null,
+            thing: null,
+            machine: null,
+            machineName: null,
+          },
           null,
           2,
         );

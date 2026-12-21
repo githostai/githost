@@ -220,6 +220,7 @@ describe("making codespaces", () => {
         runnerId: c.id,
         ownerId: ACCOUNTS.person,
         name: c.name,
+        displayName: c.displayName,
         capacity: 3,
         size: "standard-2",
         idleMinutes: 30,
@@ -290,6 +291,27 @@ describe("making codespaces", () => {
       ref: "main",
       setupCommit: null,
     });
+  });
+
+  it("says whether its person may before they press, and never takes no answer for one", async () => {
+    await world();
+    const use = (bearer?: string): Promise<Answer> =>
+      send("GET", "/codespaces/use?repo=" + String(REPO), undefined, bearer);
+    expect((await use()).body).toEqual({ may: true });
+    await set(tenant(ACCOUNTS.org), { mayUse: false });
+    expect((await use()).body).toMatchObject({ may: false, why: "off" });
+    await set(tenant(ACCOUNTS.org), { mayUse: true, useDown: true });
+    expect((await use()).status).toBe(503);
+    await set(tenant(ACCOUNTS.org), { useDown: false });
+    await set(repo(), { repoView: undefined });
+    expect((await use()).body).toEqual({ may: false, why: "no-access" });
+    for (const seal of [
+      await principalSeal("stranger", "full"),
+      await principalSeal("agent", "session"),
+      await principalSeal("person", "fine-grained"),
+    ])
+      expect([401, 403, 404]).toContain((await use(seal)).status);
+    expect((await send("GET", "/codespaces/use", undefined)).status).toBe(422);
   });
 
   it("makes none past the month's machine time, or past how many a person keeps", async () => {
@@ -815,6 +837,30 @@ describe("changing one", () => {
     expect((await send("PATCH", path, sure)).status).toBe(200);
     await settle();
     expect(await read(c.id)).toBeUndefined();
+  });
+});
+
+describe("renaming one", () => {
+  it("tells its queue the new name at once, asking nothing of it (program#474)", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const before = (await heard(c.id)).length;
+    const path = "/codespaces/" + c.name;
+    expect((await send("PATCH", path, { displayName: "pier" })).status).toBe(
+      200,
+    );
+    await settle();
+    expect((await heard(c.id)).slice(before)).toEqual(["PUT /codespace"]);
+    expect(await lastPut(c.id)).toMatchObject({
+      displayName: "pier",
+      start: false,
+    });
+    expect(await lastPut(c.id)).not.toHaveProperty("press");
+    // Only its size changed: that's its next start's, and nothing goes now.
+    await send("PATCH", path, { size: "standard-3" });
+    await settle();
+    expect((await heard(c.id)).slice(before)).toEqual(["PUT /codespace"]);
   });
 });
 

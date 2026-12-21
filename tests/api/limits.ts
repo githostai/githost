@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Rate limits end to end (docs/api/rate-limits.md): GitHub's X-RateLimit-* headers, the primary
 // limit (403, remaining 0), free 304s and the 200-after-conditional's late charge, the secondary
-// limit (429, Retry-After), owners' caps on their agents, anonymous callers by IP (the AnonLimiter
-// binding), GraphQL's points, git charged as the API is, /acceptance unthrottled, and Octokit's
+// limit (429, Retry-After), owners' caps on their agents, anonymous callers by IP (AnonLimiter),
+// GraphQL's points, git charged as the API is, /acceptance unthrottled, and Octokit's
 // throttling plugin reacting to the headers.
 //
 // The accounts it tests have tiny caps (CAPS), set through the administrator's form (PATCH
@@ -623,7 +623,7 @@ async function main() {
   );
 
   await check(
-    "anonymous callers are limited per IP (60 a minute, the AnonLimiter binding)",
+    "anonymous callers are limited per IP (60 a minute, AnonLimiter)",
     async () => {
       const ip = {
         "cf-connecting-ip": `10.9.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`,

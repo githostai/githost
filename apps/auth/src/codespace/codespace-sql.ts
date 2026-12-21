@@ -7,6 +7,7 @@ import migration0001 from "../../migrations/codespace/0001-initial.sql";
 import migration0002 from "../../migrations/codespace/0002-told.sql";
 import migration0003 from "../../migrations/codespace/0003-ask.sql";
 import migration0004 from "../../migrations/codespace/0004-setup.sql";
+import migration0005 from "../../migrations/codespace/0005-credential.sql";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import * as Codespace from "./codespace.ts";
 
@@ -15,6 +16,12 @@ const migrations: readonly Migration[] = [
   { aspect: "codespace", version: 2, name: "told", sql: migration0002 },
   { aspect: "codespace", version: 3, name: "ask", sql: migration0003 },
   { aspect: "codespace", version: 4, name: "setup", sql: migration0004 },
+  {
+    aspect: "codespace",
+    version: 5,
+    name: "credential",
+    sql: migration0005,
+  },
 ];
 
 const COLUMNS =
@@ -519,6 +526,58 @@ function listExpired(
     .map(Codespace.fromRow);
 }
 
+/** Keep a credential's hash. Its codespace keeps the newest few: a githostd that asks and forgets adds none. */
+function insertToken(
+  sql: SqlStorage,
+  token: {
+    readonly hash: string;
+    readonly codespaceId: string;
+    readonly expiresAt: number;
+  },
+): void {
+  sql.exec(
+    "DELETE FROM CodespaceToken WHERE hash IN (SELECT hash FROM CodespaceToken WHERE codespaceId = ? " +
+      "ORDER BY expiresAt DESC LIMIT -1 OFFSET ?)",
+    token.codespaceId,
+    Codespace.TOKENS_KEPT - 1,
+  );
+  sql.exec(
+    "INSERT INTO CodespaceToken (hash, codespaceId, expiresAt) VALUES (?, ?, ?)",
+    token.hash,
+    token.codespaceId,
+    token.expiresAt,
+  );
+}
+
+/** When a credential ends and the codespace it's for, live or not; undefined when none has this hash. */
+function selectToken(
+  sql: SqlStorage,
+  hash: string,
+):
+  | { readonly expiresAt: number; readonly codespace: Codespace.Val }
+  | undefined {
+  const row = sql
+    .exec<{ readonly codespaceId: string; readonly expiresAt: number }>(
+      "SELECT codespaceId, expiresAt FROM CodespaceToken WHERE hash = ?",
+      hash,
+    )
+    .toArray()[0];
+  const codespace =
+    row === undefined ? undefined : selectById(sql, row.codespaceId);
+  return row === undefined || codespace === undefined
+    ? undefined
+    : { expiresAt: row.expiresAt, codespace };
+}
+
+/** End one by its hash; whether there was one. */
+function removeToken(sql: SqlStorage, hash: string): boolean {
+  return (
+    sql
+      .exec("DELETE FROM CodespaceToken WHERE hash = ? RETURNING hash", hash)
+      .toArray().length > 0
+  );
+}
+
 export type { Untold };
 export {
   addOrgSecrets,
@@ -527,17 +586,20 @@ export {
   countTo,
   heard,
   insert,
+  insertToken,
   isWanted,
   list,
   listExpired,
   migrations,
   nextExpiry,
   remove,
+  removeToken,
   removeTold,
   select,
   selectAsk,
   selectById,
   selectMade,
+  selectToken,
   selectUntold,
   setAccess,
   setGit,

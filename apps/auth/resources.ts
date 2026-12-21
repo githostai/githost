@@ -1,8 +1,6 @@
 // The auth Worker's resources (config/resources.ts). It consumes what repo tells Account by
 // queue: wakes, and the RunnerQueue's session moves.
 import {
-  anonLimiter,
-  credentialLimiter,
   DEAD,
   NONE,
   VERIFY_VARS,
@@ -134,7 +132,6 @@ export const resources: ResourcesOf = (mode) => ({
   },
   // Its apex paths are public (config/workers.ts), so it sheds for itself, as every public Worker
   // does: each presented credential, and every unverified one by IP.
-  ratelimits: [anonLimiter(mode), credentialLimiter(mode)],
   // An OAuth client is all secret, its id included, kept per environment (lead, 2026-12-14).
   secrets: [
     "PRINCIPAL_KEYS",
