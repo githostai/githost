@@ -692,6 +692,17 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "GET /transcripts/:session/whole":
         return await TranscriptDomain.getWhole(access, params["session"] ?? "");
+      case "GET /transcripts/:session/changes":
+        return await TranscriptDomain.getChanges(
+          access,
+          params["session"] ?? "",
+        );
+      case "PUT /transcripts/:session/changes":
+        return await TranscriptDomain.putChanges(
+          access,
+          params["session"] ?? "",
+          request,
+        );
       case "DELETE /transcripts/:session":
         return await TranscriptDomain.deleteTranscript(
           access,

@@ -10,6 +10,7 @@
 //   POST  /api/v3/users/:agent/remove                   {path}: 202 {job}, a folder removed from its home
 //   POST  /api/v3/users/:agent/sessions/:id/wake        202
 //   GET   /api/v3/users/:agent/sessions/:id/transcript  ?offset=N[&limit=B]: a page of its transcript
+//   GET   /api/v3/users/:agent/sessions/:id/changes: what it changed and hasn't pushed, names and counts
 //   GET   /api/v3/users/:agent/sessions/:id/transcript.jsonl: all of it, a download (202 until assembled)
 //   POST  /api/v3/users/:agent/sessions/:id/usage       {turns}: the agent's own report
 //   POST  /api/v3/user/sessions/:id/usage               the same, for the caller itself
@@ -884,6 +885,20 @@ async function transcript(
   return new Response(page.text, { headers });
 }
 
+/** What its agent had changed and not pushed when its computer last looked; `seen_at` null where it never did. */
+async function changes(
+  call: RestCall,
+  login: string,
+  id: string,
+): Promise<Response> {
+  const r = await resolve(call, login, false);
+  const held = await SessionClient.getChanges(access(call, r), ref(r), id);
+  return json({
+    seen_at: held.at === null ? null : iso(held.at),
+    clones: held.clones,
+  });
+}
+
 /**
  * The session's whole transcript, as its harness wrote it, as a download: streamed from the one R2
  * object auth assembles it into (program#390), never held here. Until it's assembled, 202 with
@@ -1341,6 +1356,7 @@ const notAllowed = (): HttpError =>
  * @route POST /api/v3/users/:agent/sessions/:session_id/cancel
  * @route POST /api/v3/users/:agent/sessions/:session_id/wake
  * @route GET /api/v3/users/:agent/sessions/:session_id/transcript
+ * @route GET /api/v3/users/:agent/sessions/:session_id/changes
  * @route GET /api/v3/users/:agent/sessions/:session_id/transcript.jsonl
  * @route POST /api/v3/users/:agent/sessions/:session_id/usage
  */
@@ -1365,6 +1381,10 @@ async function sessionsRoute(
   }
   if (act === "transcript") {
     if (m === "GET") return await transcript(call, agent, id);
+    throw notAllowed();
+  }
+  if (act === "changes") {
+    if (m === "GET") return await changes(call, agent, id);
     throw notAllowed();
   }
   if (act === "transcript.jsonl") {
