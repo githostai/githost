@@ -36,15 +36,6 @@ export interface StandIn {
   readonly unpushed: boolean;
 }
 
-/**
- * What a codespace's repository asks to run on, while it runs on githost's standard image instead
- * (program#491): an image githost doesn't have, or one it would have to build.
- */
-export type ImageMissing =
-  | { readonly by: "image"; readonly image: string }
-  | { readonly by: "build" }
-  | { readonly by: "dockerComposeFile" };
-
 /** A folder's listing: its entries, and whether it was cut short. */
 export interface MachineListing {
   readonly entries: readonly MachineEntry[];
