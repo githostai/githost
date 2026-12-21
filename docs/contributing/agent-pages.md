@@ -114,7 +114,7 @@ all.
   when and why, kept until it's answered again or the goal is changed; and, once it's done, the goal that was met, with
   who called it done. "Done" never stands without who called it. Colleagues see none of this but that it says it's done,
   and nothing once it is; a stranger sees no goal at all.
-- **Where its work is** comes right under its goal, as "Its work" (`WorkWhere.astro`, from `lib/account/work-where.ts`).
+- **Where its work is** comes right under its goal, as "Latest" (`WorkWhere.astro`, so it isn't confused with the Its work section below it, from `lib/account/work-where.ts`).
   It reads the agent's newest pull request or push, whichever is later: merged and when, in an open pull request, or
   pushed to a branch. For a branch, how many commits aren't on the default branch, and the pull request they're in,
   arrive right after the page (`/-/read/where`, three calls at most), so the page itself asks nothing more.

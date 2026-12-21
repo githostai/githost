@@ -20,7 +20,7 @@ const { where: w, all } = Astro.props;
 const files = (n: number | undefined) => (n === undefined ? null : `${n.toLocaleString("en-US")} ${n === 1 ? "file" : "files"} changed`);
 ---
 <p class="where-line">
-  <span class="where-label">Its work</span>
+  <span class="where-label">Latest</span>
   <span>
     {w.kind === "pull" ? (
       <>
