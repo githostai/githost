@@ -231,7 +231,7 @@ function removeRepo(sql: SqlStorage, repoId: number): RepoRow | undefined {
     .toArray();
   sql
     .exec(
-      "DELETE FROM invitations WHERE repo_id = ? RETURNING invite_id",
+      "DELETE FROM invitations INDEXED BY invitations_repo WHERE repo_id = ? RETURNING invite_id",
       repoId,
     )
     .toArray();

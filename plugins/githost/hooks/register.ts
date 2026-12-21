@@ -408,18 +408,14 @@ const MAX_MESSAGE = 16_384;
 export function renderMessage(m: Message, meantFor = "", sent = ""): string {
   const via = flat(m.via, 100);
   const kind = flat(m.kind, 20);
-  // The person first, whatever their program is named: the name is only what they typed.
-  const program = kind === "user" && via !== "";
-  const from = program ? `${flat(m.from, 60)} via ${via}` : flat(m.from, 60);
+  const from = flat(m.from, 60);
+  // githost knows only that a person's token sent it, and the name they gave it: not who or what
+  // used it. So that's all it says, after the person.
+  const token =
+    kind === "user" && via !== "" ? `, with the token "${via}"` : "";
   const who =
     kind === "user"
-      ? program
-        ? m.yourPerson
-          ? "a program, for your person"
-          : "a program, for a person not yours"
-        : m.yourPerson
-          ? "your person"
-          : "a person, not yours"
+      ? (m.yourPerson ? "your person" : "a person, not yours") + token
       : kind === "agent"
         ? m.otherOwner
           ? "an agent of another owner"

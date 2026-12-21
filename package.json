@@ -23,7 +23,7 @@
     "ui:shots": "node scripts/ui-shots.ts --shoot",
     "docs:shots": "node scripts/docs-shots.ts",
     "brand": "node brand/render.ts",
-    "test:ui": "node tests/ui/run.ts --serve --rule all --every-page",
+    "test:ui": "node tests/ui/run.ts --serve --rule all --every-page --axe",
     "ui:rule": "node tests/ui/run.ts --serve --rule all",
     "ui:same": "node scripts/ui-same.ts",
     "lint": "node scripts/astro-types.ts && oxlint",

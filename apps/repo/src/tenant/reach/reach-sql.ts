@@ -19,6 +19,7 @@ import accessSet0003 from "../../../migrations/access-set/0003-places-stand.sql"
 import migration0027 from "../../../migrations/reach/0027-team-places-paged.sql";
 import migration0028 from "../../../migrations/reach/0028-agent-keys-above.sql";
 import migration0029 from "../../../migrations/reach/0029-members-public.sql";
+import migration0030 from "../../../migrations/reach/0030-invitations-by-repo.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -63,6 +64,12 @@ const reachMigrations: readonly Migration[] = [
     version: 29,
     name: "members-public",
     sql: migration0029,
+  },
+  {
+    aspect: "reach",
+    version: 30,
+    name: "invitations-by-repo",
+    sql: migration0030,
   },
   // After reach's own and the audit log's: it adds to `access` and reads the log.
   {
@@ -174,12 +181,12 @@ function placeKept(tm: string): string {
  *
  * What it costs: a place's team is looked up (a primary-key read) only while some deleted team's rows
  * are still going, which teams_gone says, as it's written in the act that deletes a team and cleared once
- * that team's rows are gone; it doesn't name the place, so SQLite reads it once a statement. Then
- * placeKept.
+ * that team's rows are gone; it doesn't name the place, so SQLite reads it once a statement, through
+ * its key (`team_id > 0`: every team id is, and it keeps the read a search, not a scan). Then placeKept.
  */
 function placeStands(tm: string): string {
   return (
-    "((CASE WHEN NOT EXISTS (SELECT 1 FROM teams_gone) THEN 1 WHEN EXISTS (SELECT 1 FROM teams lt " +
+    "((CASE WHEN NOT EXISTS (SELECT 1 FROM teams_gone WHERE team_id > 0) THEN 1 WHEN EXISTS (SELECT 1 FROM teams lt " +
     "WHERE lt.team_id = " +
     tm +
     ".team_id) THEN 1 ELSE 0 END) = 1 AND " +
@@ -2260,7 +2267,7 @@ function selectRepoInvitations(
 ): { readonly inviteId: number; readonly inviteeId: number }[] {
   return sql
     .exec<{ readonly inviteId: number; readonly inviteeId: number }>(
-      "SELECT invite_id AS inviteId, invitee_id AS inviteeId FROM invitations WHERE repo_id = ?",
+      "SELECT invite_id AS inviteId, invitee_id AS inviteeId FROM invitations INDEXED BY invitations_repo WHERE repo_id = ?",
       repoId,
     )
     .toArray();
