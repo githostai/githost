@@ -205,6 +205,21 @@ it deletes nothing. It also deletes nothing while something in use has no tag in
 only githost's own tags. Run one at a time, and never with `--delete` while a deploy is running.
 Deploying an older githost builds its images again, as a first deploy does.
 
+## Deleted codespaces' disks
+
+When someone deletes a codespace, githost lets go of its saved disk at once: nothing can start it again. Only the
+sign-in you deploy with can delete it from Cloudflare, so every deploy does that as its last step and says how many went.
+A disk let go of in the last ten minutes waits for the next deploy, and one that's never removed goes by itself 30 days
+after it was saved or last started.
+
+If you deploy less often than you'd like those files gone, run the same step on a schedule:
+
+```sh
+CLOUDFLARE_ACCOUNT_ID=<the account's id> node scripts/selfhost/remove-disks.ts --bucket <prefix>-folders --delete
+```
+
+Without `--delete` it says what it would remove. It removes only the disks githost has let go of.
+
 ## A trial instance
 
 To try a deploy without touching the instance people use, put a second one beside it:

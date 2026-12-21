@@ -95,7 +95,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/upload.astro": 13, // the repository (2), then the branch's tip and the folder (2); a post reads the folder as it was opened (1) and commits (1), and only when it's refused the tip and folder again (2) and who changed the file meanwhile (1); plus the shell's fixed calls
   "[owner]/[repo]/upload/file.ts": 5, // a file the upload page sends ahead of its commit: the repository (2), then RepoService streaming it to storage (1), plus the shell's 2
   "[owner]/[repo]/agents.astro": 9, // the repository (2), what agents said and their merged pull requests (2), the names and the agents the words mention (1), what the words point to (1), plus the shell's 2
-  "[owner]/[repo]/mods.astro": 9, // the repository (2), its registration (1), register.ts for its authors' words (1), what the agents it starts spent (1) and one ask per owner whether the viewer may see it (2), plus the shell's 2
+  "[owner]/[repo]/mods.astro": 10, // the repository (2), its registration (1), register.ts for its authors' words (1), the secrets its mods may send, for a writer (1), what the agents it starts spent (1) and one ask per owner whether the viewer may see it (2), plus the shell's 2
   "[owner]/[repo]/branches.astro": 13, // 6 with the deleted branches (…/archived-refs?deleted=1); a restore's post +1, and +1 more only when it's refused for a taken name; a new branch's post +2 (the source's tip, the ref), with the lists again when it's refused
   "[owner]/[repo]/queue/[...branch].astro": 7, // repo, GET …/merge-queue?branch= (entries with titles and their merge groups' checks, from the Repo DO), plus the shell's fixed calls
   "[owner]/[repo]/deployments/index.astro": 9, // the repository (2), the environments with their newest deployments (1), the people (1); plus the shell's fixed calls
@@ -164,6 +164,10 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/settings/index.astro": 12, // 7, and a move's confirmation counts what stays behind: the repository's, its keys', its Codespaces secrets', and its Tenant's grants and teams
   "[owner]/[repo]/settings/keys/index.astro": 9, // the keys, whether workflows have secrets, agents' asks and the names, plus the shell's and page's fixed calls
   "[owner]/[repo]/settings/keys/asks/[id].astro": 10, // the keys, workflow secrets, the asks and the names (keysList), plus the shell's; answering or declining one more
+  "[owner]/[repo]/settings/hooks/index.astro": 6, // the shell's 3 (6 measured signed in), the repository (2), its webhooks (1)
+  "[owner]/[repo]/settings/hooks/[id].astro": 8, // the shell's 3 (8 measured with a delivery open), the repository (2), the hook, a page of its deliveries, and the one opened; a ping, redelivery or delete is 1
+  "[owner]/[repo]/settings/hooks/new.astro": 6, // the shell's 3 (5 measured, before an add), the repository (2), the add
+  "[owner]/[repo]/settings/hooks/[id]/edit.astro": 7, // the shell's 3, the repository (2), the hook, and the change
   "[owner]/[repo]/settings/security_analysis.astro": 6, // the shell's and the repository's, then a save of push protection
   "[owner]/[repo]/security/secret-scanning/unblock-secret/[placeholder].astro": 7, // the shell's and the repository's, the placeholder, and taking its bypass
   "[owner]/[repo]/settings/mirror.astro": 10, // the mirror, then the keys and the names (or, with none, the keys to choose from), plus the shell's; a change one more

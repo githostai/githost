@@ -2049,19 +2049,28 @@ async function main() {
         const session = `Bearer ${must(tess.session, "tess's session")}`;
         const mint = (body: object) =>
           ok<Minted>("POST", "/api/v3/user/tokens", { auth: session, body });
+        // A full-access token is its person, so it makes one too; a fine-grained one never does.
+        const byToken = await ok<Minted>("POST", "/api/v3/user/tokens", {
+          auth: bearer(tess),
+          body: {
+            name: "x",
+            permissions: { contents: "read" },
+            repositories: "all",
+          },
+        });
         eq(
           (
             await call("POST", "/api/v3/user/tokens", {
-              auth: bearer(tess),
+              auth: `Bearer ${byToken.token}`,
               body: {
-                name: "x",
+                name: "y",
                 permissions: { contents: "read" },
                 repositories: "all",
               },
             })
           ).status,
           403,
-          "a full token can't mint one",
+          "a fine-grained token can't mint one",
         );
         const ro = await mint({
           name: "ro",
