@@ -41,9 +41,7 @@
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": [
-    "page /-/ui renders real data and is axe-clean"
-  ],
+  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
   "../components/collab/SideProjects.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],
@@ -791,6 +789,9 @@
     "settings: sign-in methods and the instance's sign-in settings, axe-clean"
   ],
   "settings/instance/sign-in.astro": [
+    "settings: sign-in methods and the instance's sign-in settings, axe-clean"
+  ],
+  "settings/instance/version.astro": [
     "settings: sign-in methods and the instance's sign-in settings, axe-clean"
   ],
   "settings/notifications.astro": [

@@ -191,12 +191,12 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names}]}. One that's here already changes nothing. auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
     // Its items are the entries (2 read, 6 written: the row, its four indexes and the sequence) and the
-    // accounts they name, each counted once (1 read; 2 written the first time this Tenant hears of it).
+    // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it).
     rows: {
       read: 2,
       // The day's check of the names, queued with the first (audit-names.ts).
       written: 4,
-      each: { read: 2, written: 6, most: 2 * AUDIT_COPIES },
+      each: { read: 3, written: 6, most: 2 * AUDIT_COPIES },
     },
   },
   {
@@ -1006,8 +1006,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "Give one of this owner's agents \"all of <owner>'s repositories\" at {role}, covering repositories made later: one row (the owner, on a full credential; never the agent itself). Lowered, the agents below it are capped in the same act (a mark), then their rows in pages. The directory once for its path where this Tenant doesn't hold its tree. 200 the row.",
-    // A mark writes the mark clock too (mark_clock).
-    rows: { read: 40, written: 17 },
+    // A mark writes the mark clock too (mark_clock). The agent's telling (#674) is a queue row and its index:
+    // measured 19 written lowering it (access-rows.test.ts), 17 before.
+    rows: { read: 40, written: 20 },
   },
   {
     aspect: "reach",
@@ -1017,8 +1018,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: TOLD_AT_ONCE,
     summary:
       'Take "all of <owner>\'s repositories" from an agent and from every agent below it, in the same act (one mark on every repository here), its own collaborator rows staying. 204.',
-    // A mark writes the mark clock too (mark_clock).
-    rows: { read: 40, written: 17 },
+    // A mark writes the mark clock too (mark_clock). The agent's telling (#674) is a queue row and its index:
+    // measured 19 written lowering it (access-rows.test.ts), 17 before.
+    rows: { read: 40, written: 20 },
   },
   {
     aspect: "reach",
