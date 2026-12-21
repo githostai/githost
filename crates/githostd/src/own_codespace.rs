@@ -99,6 +99,11 @@ struct Kept {
     /// An agent asked for the run that's going on. Cut short, it isn't gone on with as the person.
     #[serde(default)]
     by_agent: bool,
+    /// The setup its person last said yes to, where an agent's `retry-setup` has since put its own in
+    /// `devcontainer`: what each later start runs as the person (`postStartCommand`). An agent's is for
+    /// the run it asked for alone. None: `devcontainer` is the person's.
+    #[serde(default)]
+    persons: Option<Devcontainer>,
     /// The container start (`container_start`) `postStartCommand` last ran in.
     started_in: String,
 }
@@ -268,6 +273,12 @@ impl OwnCodespace {
             next.workspace = None;
             next.phase = None;
         }
+        // A person's retry runs the folder's file, or with none there what they last said yes to: never an agent's.
+        let now = if by_agent {
+            now
+        } else {
+            now.or_else(|| next.persons.clone())
+        };
         if let Some(now) = now {
             let done = next.phase.as_deref().and_then(Phase::of_name);
             next.phase = next
@@ -275,6 +286,12 @@ impl OwnCodespace {
                 .as_ref()
                 .and_then(|was| unchanged(was, &now, done))
                 .map(|p| p.name().into());
+            // An agent's run never changes what later starts run as the person; their own retry does.
+            if by_agent {
+                next.persons = next.persons.take().or_else(|| next.devcontainer.clone());
+            } else {
+                next.persons = None;
+            }
             next.devcontainer = Some(now);
         }
         next.setup = match (&next.workspace, &next.devcontainer) {
@@ -341,6 +358,7 @@ impl OwnCodespace {
             phase: None,
             feature_env: Vec::new(),
             by_agent: false,
+            persons: None,
             started_in: String::new(),
         });
         k.name = opened.name.clone();
@@ -459,7 +477,10 @@ impl OwnCodespace {
     /// What runs at each start of its container.
     fn start(&self, k: &mut Kept, m: &Machine, log: &Log) -> Res<()> {
         k.started_in = m.start.clone();
-        let (Some(dc), Some(workspace)) = (&k.devcontainer, &k.workspace) else {
+        // As the person: what they said yes to, never what an agent's retry ran.
+        let (Some(dc), Some(workspace)) =
+            (k.persons.as_ref().or(k.devcontainer.as_ref()), &k.workspace)
+        else {
             return Ok(());
         };
         if dc.recovery || dc.post_start_command.is_none() {
@@ -567,6 +588,12 @@ mod tests {
         /// githostd starts and opens it.
         fn open(&self, opened: &Opened) -> OwnCodespace {
             let own = OwnCodespace::load(&self.d.join("home")).unwrap();
+            self.run(&own, opened);
+            own
+        }
+
+        /// The same githostd opens it again, as a `retry-setup` has it.
+        fn run(&self, own: &OwnCodespace, opened: &Opened) {
             let clone = |r: &Repository, to: &Path| {
                 self.clones.set(self.clones.get() + 1);
                 std::fs::create_dir_all(to).unwrap();
@@ -596,7 +623,6 @@ mod tests {
                 told: &|s| self.told.borrow_mut().push(s.clone()),
             };
             own.open(opened, &machine).unwrap();
-            own
         }
 
         fn ran(&self) -> String {
@@ -754,6 +780,58 @@ mod tests {
         let own = t.open(&harbor(Some(commands())));
         assert_eq!((own.setup(), t.clones.get()), (Some(Setup::Done), 2));
         assert_eq!(t.ran(), "create\npost\nstart\n");
+    }
+
+    #[test]
+    fn what_later_starts_run_as_the_person_is_never_an_agents() {
+        let t = Try::new("again-agents-start");
+        std::fs::create_dir_all(t.d.join("workspaces")).unwrap();
+        std::fs::write(t.d.join("workspaces/fail"), "").unwrap();
+        let opened = harbor(Some(commands()));
+        let own = t.open(&opened);
+        t.told();
+        // An agent fixes the failed step in the folder, and gives itself a start of its own.
+        let mut theirs = commands();
+        theirs["postCreateCommand"] = "echo fixed >> ran".into();
+        theirs["postStartCommand"] = "echo agents >> ran".into();
+        own.again(Some(serde_json::from_value(theirs).unwrap()), true)
+            .unwrap();
+        // Its own run, with its own access, takes the fixed step from what it wrote; a start's command is
+        // only ever the person's.
+        t.run(&own, &opened);
+        assert_eq!(t.ran(), "create\npost\nfixed\nstart\n");
+        // And so is each later start's, as the person.
+        for start in ["two", "three"] {
+            *t.start.borrow_mut() = start.into();
+            t.open(&opened);
+        }
+        assert_eq!(t.ran(), "create\npost\nfixed\nstart\nstart\nstart\n");
+    }
+
+    #[test]
+    fn a_persons_retry_with_no_file_in_the_folder_runs_theirs_not_an_agents() {
+        let t = Try::new("again-agents-gone");
+        std::fs::create_dir_all(t.d.join("workspaces")).unwrap();
+        std::fs::write(t.d.join("workspaces/fail"), "").unwrap();
+        let opened = harbor(Some(commands()));
+        let own = t.open(&opened);
+        t.told();
+        // An agent's retry with commands of its own fails, and its file is gone from the folder.
+        let mut theirs = commands();
+        theirs["postCreateCommand"] = "echo agents >> ran; false".into();
+        theirs["postStartCommand"] = "echo agents >> ran".into();
+        own.again(Some(serde_json::from_value(theirs).unwrap()), true)
+            .unwrap();
+        t.run(&own, &opened);
+        assert_eq!(t.ran(), "create\npost\nagents\n");
+        assert!(matches!(own.setup(), Some(Setup::Failed { .. })));
+        // The person's retry runs what they last said yes to, and so does each later start.
+        std::fs::remove_file(t.d.join("workspaces/fail")).unwrap();
+        own.again(None, false).unwrap();
+        t.run(&own, &opened);
+        *t.start.borrow_mut() = "two".into();
+        t.open(&opened);
+        assert_eq!(t.ran(), "create\npost\nagents\npost\nstart\nstart\n");
     }
 
     #[test]
