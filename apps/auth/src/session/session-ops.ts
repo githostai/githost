@@ -1876,6 +1876,7 @@ async function startAs(
     container,
     overflowed,
     waits,
+    on,
   } = await pickRunner(access, agent, by, {
     runner: body.runner ?? renewed?.runner ?? null,
     renews: renewed !== undefined,
@@ -2113,6 +2114,7 @@ async function startAs(
     ...viewFor(access, started),
     pending: pendingOf(context, ref),
     again: false,
+    on,
     ...(waits === undefined ? {} : { waits }),
   };
 }
@@ -3273,6 +3275,7 @@ async function pickRunner(
   readonly overflowed?: Session.Overflow;
   /** Why the computer can't run it yet. */
   readonly waits?: Session.Short;
+  readonly on: Session.On;
 }> {
   const { runner } = ask;
   const { context } = access;
@@ -3374,10 +3377,21 @@ async function pickRunner(
   // On another computer than its conversation's, which is offline, or back on githost, its computer
   // removed: said on the session as a start on githost for want of a computer is (githost#237).
   const moved = picked.moved === undefined ? {} : { overflowed: picked.moved };
-  if (container !== null) return { id, container, ...moved };
+  const onGithost: Session.On = { kind: "githost", name: null, others: [] };
+  if (container !== null) return { id, container, on: onGithost, ...moved };
+  // A codespace's name is its person's alone to hear (program#474).
+  const codespace = picked.kind === "codespace";
+  const on: Session.On = {
+    kind: codespace ? "codespace" : "computer",
+    name: codespace && by.id !== agent.ownerId ? null : picked.name,
+    others: (picked.others ?? []).map(({ name, kind }) => ({
+      name,
+      kind: kind === "codespace" ? ("codespace" as const) : "computer",
+    })),
+  };
   if (picked.overflows === true) {
     const short = await shortOf(access, id);
-    if (short === undefined) return { id, container, ...moved };
+    if (short === undefined) return { id, container, on, ...moved };
     const there = await RunnerClient.pickRunner(
       owner,
       { accountId: agent.ownerId },
@@ -3385,13 +3399,18 @@ async function pickRunner(
     );
     // Its credential gone meanwhile: it waits for the computer.
     return there.picked
-      ? { id: there.id, container: there.container, overflowed: short }
-      : { id, container, waits: short };
+      ? {
+          id: there.id,
+          container: there.container,
+          overflowed: short,
+          on: onGithost,
+        }
+      : { id, container, waits: short, on };
   }
-  if (!picked.online) return { id, container, waits: "offline" };
+  if (!picked.online) return { id, container, waits: "offline", on };
   return picked.live >= picked.capacity
-    ? { id, container, waits: "full" }
-    : { id, container, ...moved };
+    ? { id, container, waits: "full", on }
+    : { id, container, on, ...moved };
 }
 
 /** Where a person chose an agent runs, after "runs on". */

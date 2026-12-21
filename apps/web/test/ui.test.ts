@@ -867,7 +867,7 @@ void describe("server rendering", () => {
     assert.equal(ms.status, 200);
     assert.ok(Number(ms.headers.get("x-githost-web-subrequests")) <= 9);
     const mp = await ms.text();
-    assert.match(mp, /v1\.0[\s\S]*?No due date[\s\S]*?0%<\/strong> complete/);
+    assert.match(mp, /v1\.0[\s\S]*?No due date[\s\S]*?0% complete<\/strong>/);
     // Counts take in pull requests, so each kind has its own link, to where it's listed.
     assert.match(mp, /1 open<[\s\S]*?0 closed</);
     assert.match(
