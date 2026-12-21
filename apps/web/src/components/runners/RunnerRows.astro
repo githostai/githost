@@ -40,6 +40,9 @@ const { runners, here, whose } = Astro.props;
                     <dl class="set-facts">
                       <div><dt>Status</dt><dd><StateLabel kind="runner" state={on ? "online" : "offline"} size="sm" /></dd></div>
                       {!on && last !== null && <div><dt>Last heard from</dt><dd><Time at={last} /></dd></div>}
+                      {/* What githost-runner there says needs doing (a Claude Code sign-in it can't find, Claude Code's sandbox): the
+                          computer's own page has its words and what to do. */}
+                      {r.conditions.length > 0 && <div><dt>githost-runner says</dt><dd><a href={`${here}/${encodeURIComponent(r.id)}`}>{r.conditions.length === 1 ? "one thing" : `${r.conditions.length} things`} to look at</a></dd></div>}
                       <div><dt>Capacity</dt><dd>{r.capacity} {r.capacity === 1 ? "session" : "sessions"} at once</dd></div>
                     </dl>
                   </div>
