@@ -270,7 +270,7 @@ describe("a codespace's credential", () => {
     expect((await ask()).status).toBe(503);
   });
 
-  it("is none, and none given before is used, while it stands by for its person's agents", async () => {
+  it("is given, and used, whether or not it stands by for its person's agents", async () => {
     await world();
     const token = await given();
     const standing = (on: boolean) =>
@@ -282,8 +282,8 @@ describe("a codespace's credential", () => {
         );
       });
     await standing(true);
-    expect((await ask()).body).toEqual({ token: null, why: "standing-by" });
-    expect((await verify(token)).status).toBe(401);
+    expect((await ask()).body).toMatchObject({ login: "mona" });
+    expect((await verify(token)).status).toBe(200);
     await standing(false);
     expect((await verify(token)).status).toBe(200);
   });

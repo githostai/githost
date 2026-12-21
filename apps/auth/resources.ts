@@ -156,8 +156,7 @@ export const resources: ResourcesOf = (mode) => ({
     PUBLIC_ORIGIN: LOCAL_ORIGIN,
     // "on" runs agents in githost's containers (claude.ts): on unless the operator turns it off.
     AGENT_CONTAINERS: "on",
-    // "open" lets people make codespaces of their own (codespace-make-ops.ts): closed unless set. Don't
-    // open it until the walls (feat/474-codespace-walls) are on main: see PEOPLES_CODESPACES in cloudflare.ts.
+    // "open" lets people make codespaces of their own (codespace-make-ops.ts): closed unless set.
     PEOPLES_CODESPACES: "",
     // mcp's origin: connector tokens are for exactly `<MCP_ORIGIN>/mcp`, the resource mcp serves.
     // In an instance it is mcp's host, set for auth and mcp alike (config/worker-config.ts).

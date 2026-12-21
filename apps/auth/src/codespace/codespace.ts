@@ -233,7 +233,7 @@ type CodespaceCredential =
     }
   | {
       readonly token: null;
-      readonly why: "no-repository" | "no-access" | "standing-by";
+      readonly why: "no-repository" | "no-access";
     }
   | {
       readonly token: null;

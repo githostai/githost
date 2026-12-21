@@ -54,9 +54,8 @@ interface AuthEnv {
   readonly AGENT_CONTAINERS: string;
   /**
    * "open": people make codespaces of their own here (program#474). Anything else makes none, and so
-   * none opens by any way in. Opening it gives the person's own terminal there its credential for `git` and
-   * `gh`, and only the walls (feat/474-codespace-walls) keep agents working there from reading it: don't
-   * open it until they're on main. This warning goes in the commit that lands them.
+   * none opens by any way in. Don't open it on an instance until the walls walk
+   * (`an_agent_in_a_persons_codespace_cant_act_as_its_person`, tests/walls.rs) passes on that instance's own image.
    */
   readonly PEOPLES_CODESPACES: string;
   /** Sign-in providers, each on when both of its pair are set (providers.ts). */
