@@ -904,3 +904,82 @@ describe("closes #n as each push", () => {
     expect(out.state).toBe("closed");
   });
 });
+
+describe("what a pull request closes, and what closes an issue (GET /issues/:n/closing)", () => {
+  const AS = "acme/widgets";
+  const open = (access: Repo.ContextAccess, body: string, base = "main") =>
+    PullsOps.openPull(
+      access,
+      acting(PERSON, "write"),
+      {
+        create: {
+          title: "Fix it",
+          body,
+          head: { ref: "fix-" + String(Math.random()), oid: B, repoId: 1001 },
+          base: { ref: base, oid: A, repoId: 1001 },
+        },
+        mentions: [],
+      },
+      T0,
+    ).number;
+
+  it("names the issues a pull's description closes, in its order, and none it only mentions", async () => {
+    await withCollab((access) => {
+      const [one, two, three, four] = ["one", "two", "three", "four"].map((t) =>
+        issue(access, t),
+      );
+      const other = open(access, "Nothing");
+      const pull = open(
+        access,
+        `Closes #${String(two)}, fixes ACME/widgets#${String(one)}. See #${String(three)}. ` +
+          `Fixes other/repo#${String(four)}, fixes #${String(other)}, fixes #9999. \`fixes #${String(four)}\``,
+      );
+      const answer = IssuesClosing.closing(access, pull, AS);
+      expect(answer.issues.map((i) => i.number)).toEqual([two, one]);
+      expect(answer.issues[0]).toEqual({
+        number: two,
+        title: "two",
+        state: "open",
+        stateReason: null,
+      });
+      expect(answer.pulls).toEqual([]);
+    });
+  });
+
+  it("names the pulls that close an issue, the latest first, each once, with where it stands", async () => {
+    await withCollab((access) => {
+      const n = issue(access, "broken");
+      const first = open(access, "Fixes #" + String(n));
+      open(access, "Related to #" + String(n));
+      const last = open(
+        access,
+        `Fixes #${String(n)}. Again: fixes #${String(n)}`,
+      );
+      PullsSql.update(access.context.sql, {
+        number: first,
+        merged: {
+          at: T0,
+          by: { accountId: OWNER, ownerId: null },
+          oid: C,
+          method: "merge",
+        },
+      });
+      const { issues, pulls } = IssuesClosing.closing(access, n, AS);
+      expect(issues).toEqual([]);
+      expect(pulls.map((p) => [p.number, p.merged])).toEqual([
+        [last, false],
+        [first, true],
+      ]);
+      expect(Object.keys(pulls[0] ?? {})).not.toContain("body");
+    });
+  });
+
+  it("leaves out a pull into another branch, whose merge closes nothing", async () => {
+    await withCollab((access) => {
+      const n = issue(access, "broken");
+      const pull = open(access, "Fixes #" + String(n), "release");
+      expect(IssuesClosing.closing(access, pull, AS).issues).toEqual([]);
+      expect(IssuesClosing.closing(access, n, AS).pulls).toEqual([]);
+    });
+  });
+});

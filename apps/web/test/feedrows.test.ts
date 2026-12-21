@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GitEvent } from "../src/lib/api.ts";
-import { feedRows, gist, ownersIn } from "../src/lib/feedrows.ts";
+import { excerpt, feedRows, gist, ownersIn } from "../src/lib/feedrows.ts";
 
 const push = (
   id: number,
@@ -72,4 +72,30 @@ void test("what a message says first stops at its list, unless the words lead in
   );
   assert.equal(gist("- one\n- two"), "one; two");
   assert.equal(gist("Done.\r\nIt's merged."), "Done. It's merged.");
+});
+
+void test("a comment's excerpt reads as words, whole or cut short", () => {
+  const image =
+    "left\n\n![Blue between two words.](https://githost.example/i/a_b_c.png)\n\nright";
+  assert.equal(excerpt(image), "left (image: Blue between two words.) right");
+  // The body was cut inside the address, or inside the words (lib/events/read.ts bodyOf).
+  assert.equal(
+    excerpt("left ![Blue between two words.](https://githost.ex…"),
+    "left (image: Blue between two words.)…",
+  );
+  assert.equal(excerpt("left ![Blue betw…"), "left (image: Blue betw)…");
+  assert.equal(excerpt("![](https://x.example/a.png)"), "(image)");
+  assert.equal(
+    excerpt("See [the plan](https://x.example/a_(b)) and [more](https://x.ex…"),
+    "See the plan and more…",
+  );
+  assert.equal(
+    excerpt("## Walked\n\n> it was **wrong**\n\nNow _right_, ***really***."),
+    "Walked it was wrong Now right, really.",
+  );
+  // A name's underscores, a lone star and a list in brackets are what was written.
+  assert.equal(
+    excerpt("`merge_commit_sha` and head_repo_id, 2 * 3 * 4, [x] done"),
+    "merge_commit_sha and head_repo_id, 2 * 3 * 4, [x] done",
+  );
 });
