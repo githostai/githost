@@ -2183,10 +2183,9 @@ impl Runner {
         if self.cfg.container.is_none() {
             return;
         }
-        let Some(door) = crate::machine_door::Door::new(
-            crate::machine_door::key(),
-            OnDoor(self.clone()),
-        ) else {
+        let Some(door) =
+            crate::machine_door::Door::new(crate::machine_door::key(), OnDoor(self.clone()))
+        else {
             return;
         };
         // What an earlier githostd's tunnels left (tunnel_sshd.rs): their sshds died with it.
@@ -2327,7 +2326,8 @@ impl Runner {
             env.retain(|(n, _)| *n != k);
             env.push((k, v));
         }
-        env.retain(|(n, _)| n != "CLAUDE_ENV_FILE");
+        // Its person's, not the session's: marked as that (sweep.rs), it'd be ended when the agent sleeps.
+        env.retain(|(n, _)| n != "CLAUDE_ENV_FILE" && n != "GITHOST_SESSION");
         env
     }
 
@@ -2338,14 +2338,24 @@ impl Runner {
         Ok(json!({ "ok": true }))
     }
 
-    /// Whether a visit keeps the container up: one was opened, and an SSH connection is open or the
-    /// machine was used within `VISIT_IDLE` (counting from the visit's start). A page left open with
-    /// nobody using it doesn't.
+    /// Whether a person has this session open in a terminal and typed in it lately.
+    fn has_company(&self, s: &Session) -> bool {
+        let door = self.machine_door.lock().unwrap().clone();
+        door.is_some_and(|d| d.with_agent(&s.native.id, VISIT_IDLE))
+    }
+
+    /// Whether a person keeps the container up. Someone at work in a terminal does, whether or not
+    /// the machine was woken for them: its agent falling asleep mustn't end their shell. So does a
+    /// visit, once opened, while an SSH connection is open or the machine was used within `VISIT_IDLE`
+    /// (counting from the visit's start). A page left open with nobody using it doesn't.
     fn visiting(&self) -> bool {
+        let door = self.machine_door.lock().unwrap().clone();
+        if door.as_ref().is_some_and(|d| d.at_work(VISIT_IDLE)) {
+            return true;
+        }
         let Some((at, _)) = self.visit.lock().unwrap().clone() else {
             return false;
         };
-        let door = self.machine_door.lock().unwrap().clone();
         if door.as_ref().is_some_and(|d| d.held()) {
             return true;
         }
@@ -5622,6 +5632,8 @@ impl Runner {
                 let idle = if s.state == "running"
                     && alive
                     && !beginning
+                    // Someone in its session, partway through what they're writing.
+                    && !self.has_company(&s)
                     && let Some(idle_after) =
                         idle_secs(s.idle_timeout_minutes, self.cfg.idle_sleep_secs)
                     && row

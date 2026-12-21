@@ -85,6 +85,8 @@ struct State {
     screen: Screen,
     windows: Vec<Window>,
     resized: Option<Instant>,
+    /// When someone last typed here, or it was opened.
+    typed: Instant,
     /// Its shell has ended, so its process id may be another's by now.
     ended: bool,
 }
@@ -245,6 +247,7 @@ impl Terminals {
                 screen: Screen::new(setup.cols, setup.rows),
                 windows: Vec::new(),
                 resized: None,
+                typed: Instant::now(),
                 ended: false,
             }),
         });
@@ -436,6 +439,7 @@ impl Terminals {
     /// Send what someone typed: false once the terminal has ended.
     pub fn typed(&self, t: &Terminal, bytes: Vec<u8>) -> bool {
         (self.used)();
+        hold(&t.state).typed = Instant::now();
         t.input.send(bytes).is_ok()
     }
 
@@ -475,6 +479,23 @@ impl Terminals {
             }
             Ask::End => end(t),
         }
+    }
+
+    /// Whether any terminal is open, whoever's.
+    pub fn any(&self) -> bool {
+        !hold(&self.all).is_empty()
+    }
+
+    /// When someone who has the agent's session `id` open now last typed in it.
+    pub fn last_told(&self, id: &str) -> Option<Instant> {
+        let all: Vec<_> = hold(&self.all).clone();
+        all.iter()
+            .filter(|t| t.agent.as_deref() == Some(id))
+            .filter_map(|t| {
+                let state = hold(&t.state);
+                (!state.windows.is_empty()).then_some(state.typed)
+            })
+            .max()
     }
 
     /// End every terminal of `by`'s: they may no longer open this machine.

@@ -133,10 +133,7 @@ pub struct Door {
 
 impl Door {
     /// A door with `key`, None when the key is empty (the door then doesn't open).
-    pub fn new(
-        key: &str,
-        machine: impl Machine + 'static,
-    ) -> Option<Arc<Door>> {
+    pub fn new(key: &str, machine: impl Machine + 'static) -> Option<Arc<Door>> {
         if key.is_empty() {
             return None;
         }
@@ -164,6 +161,32 @@ impl Door {
     /// Whether an SSH connection is open: that keeps the machine up, however quiet. A page's doesn't.
     pub fn held(&self) -> bool {
         self.tunnels.load(Ordering::SeqCst) > 0
+    }
+
+    /// Whether a person is at work in a terminal here: one is open, and it was typed in or printed to
+    /// within `lately`.
+    pub fn at_work(&self, lately: Duration) -> bool {
+        #[cfg(unix)]
+        return self.terminals.any() && self.last_activity().elapsed() < lately;
+        #[cfg(not(unix))]
+        {
+            let _ = lately;
+            false
+        }
+    }
+
+    /// Whether a person has the agent's session `id` open and typed in it within `lately`.
+    pub fn with_agent(&self, id: &str, lately: Duration) -> bool {
+        #[cfg(unix)]
+        return self
+            .terminals
+            .last_told(id)
+            .is_some_and(|at| at.elapsed() < lately);
+        #[cfg(not(unix))]
+        {
+            let _ = (id, lately);
+            false
+        }
     }
 
     pub(crate) fn touch(&self) {
@@ -1425,7 +1448,12 @@ mod tests {
             if session.is_some_and(|s| s != "s1") {
                 return Err("it's asleep".into());
             }
-            let show = ["sh", "-c", "echo \"it's $0\"; read x; echo \"told $x\"", "at work"];
+            let show = [
+                "sh",
+                "-c",
+                "echo \"it's $0\"; read x; echo \"told $x\"",
+                "at work",
+            ];
             Ok(Agent {
                 id: "a1".into(),
                 show: show.map(String::from).to_vec(),
@@ -1857,7 +1885,8 @@ mod tests {
         }
 
         fn ask(&mut self, text: &str) {
-            self.s.write_all(&client_frame(1, text.as_bytes())).unwrap();
+            // The terminal may have ended meanwhile, which the test reads next.
+            let _ = self.s.write_all(&client_frame(1, text.as_bytes()));
         }
     }
 
@@ -2001,7 +2030,7 @@ mod tests {
             return;
         }
         let d = tmp("agent");
-        let (_door, port) = door_on(&d);
+        let (door, port) = door_on(&d);
         let mut a = Win::open(port, "7", "terminal=agent&cols=80&rows=24");
         a.shows("it's at work");
         a.until("the list", |w| w.last("terminals")[0]["agent"] == true);
@@ -2014,6 +2043,9 @@ mod tests {
         let mut shell = Win::open(port, "7", "");
         assert_ne!(shell.id(), a.id());
         shell.shows("first-2");
+        let lately = Duration::from_secs(60);
+        assert!(door.with_agent("a1", lately) && !door.with_agent("a2", lately));
+        assert!(!door.with_agent("a1", Duration::ZERO) && door.at_work(lately));
         a.types("hello\r");
         b.shows("told hello");
         a.until("ended", |w| w.closed);

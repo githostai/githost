@@ -5,8 +5,9 @@
 // container. A shell is one WebSocket held through the chain.
 //
 // What the door answers (crates/githostd/src/machine_door.rs), with paths relative to the agent's folder:
-// - `shell?cols&rows`: a WebSocket; binary frames are the pty's bytes both ways, a text frame
-//   `{"resize":[cols,rows]}` resizes it.
+// - `shell?terminal&cols&rows`: a WebSocket on one of the viewer's terminals there, which goes on without it.
+//   Binary frames are what to draw and what's typed, and text frames are the two ends' own talk
+//   (machine_door.rs says each).
 // - `ls?path`: `{entries:[{name,type,size,mtime,branch?}], truncated}`; no path is the folder itself, and is
 //   recorded as arriving.
 // - `file?path&offset&length`: bytes, at most 1 MiB; a negative offset counts from the end (a log's tail).
