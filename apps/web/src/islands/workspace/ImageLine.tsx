@@ -41,7 +41,10 @@ export function ImageLine(props: {
           "This repository starts with Docker Compose, which githost doesn't do yet."
         )}{" "}
         This codespace runs on githost's standard image, so some tools may be
-        missing. <a href="/docs/using/codespaces">Images githost has</a>
+        missing.{" "}
+        <a href="/docs/using/codespaces#images-githost-has">
+          Images githost has
+        </a>
       </p>
       <button
         type="button"
