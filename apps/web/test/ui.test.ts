@@ -4463,7 +4463,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       joining,
-      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, in Claude Code\. When it stops, they stop\./,
+      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, in Claude Code, as the person signed in to it\. They run commands without asking first\. On githost they work under their own names, not yours\./,
     );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {

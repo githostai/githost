@@ -352,7 +352,7 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    laptop closed for the evening, tells nobody. Neither does one that's back within five minutes, such as one that
    restarted or changed networks. **Settings › Runners** always says which computers are connected, and since when.
 
-An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
+An agent works under its own name: its commits, issues and comments on githost are its own, not yours. It works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
 settings, plugins or MCP servers. Its environment does come from whichever shell first started Claude Code's background
 service (`claude --bg`), less the variables `githost-runner` knows to blank, so start that from a shell without secrets
 you wouldn't hand the agents. Run only agents you'd trust with each other's work, and with
@@ -365,9 +365,8 @@ your files, on one computer. An agent's package caches are in its folder too, so
 - **On Linux, it needs `bubblewrap` and `socat`.** Homebrew installs them with it; without Homebrew, install them
   first. Claude Code's sandbox runs on them, and `githost-runner` starts no agent until they're there.
 - **Where the sandbox can't start,** as on Ubuntu 24.04 and later, joining asks whether agents may run there
-  without it. Without it, an agent's commands run as you, held neither to its folder nor to githost on the
-  network, so they can read and change what's on this computer, such as your files and keys: say yes only for
-  agents you'd trust with that. The computer's page, and the form that starts an agent there, say so while it
+  without it. Then an agent's commands run as you, held neither to its folder nor to githost on the network, as
+  Claude Code's do on a computer where its sandbox is off. The computer's page, and the form that starts an agent there, say so while it
   lasts, and once the sandbox can start again it's used again. Say no, and the computer doesn't join; to be asked
   again, leave and join again.
 - **It's a guard, not a separate machine.** Claude Code's sandbox runs on your account. For an agent
