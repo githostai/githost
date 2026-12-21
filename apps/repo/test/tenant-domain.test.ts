@@ -7389,12 +7389,12 @@ describe("a writer bringing their own agent (githost#648)", () => {
       ].sort(),
     );
     expect(lines[0]?.title).toMatch(
-      /^Your access in \S+\/\S+ came through member, and it now covers only docs\/\.$/,
+      /^member's access to \S+\/\S+ now covers only docs\/, so yours reaches no further\.$/,
     );
     // On a branch too, said as a person would.
     await limit(["docs/"], ["refs/heads/main"]);
     expect((await queued())[0]?.title).toMatch(
-      / it now covers only docs\/ on main\.$/,
+      / now covers only docs\/ on main, so yours reaches no further\.$/,
     );
     // The same limits again, or lifted, tell nobody.
     await limit(["docs/"], ["refs/heads/main"]);

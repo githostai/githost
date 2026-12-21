@@ -20,9 +20,9 @@
 // per event, so a send tried again is one line.
 //
 // An agent its person brought (githost#648) works within that person's branches and folders as they stand, so
-// when an administrator narrows the person's, the agent's narrow with them, with no change to its own row. The
+// when an administrator changes the person's, the agent's follow, with no change to its own row. The
 // same message, with `through`, tells each such agent so in one line, never waking it and never told to its
-// person, who saw their own change: "Your access in acme/web came through ada, and it now covers only docs/."
+// person, who saw their own change: "ada's access to acme/web now covers only docs/, so yours reaches no further."
 // It's the line githost#686 says when such a limit is withdrawn.
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -50,13 +50,13 @@ interface AgentRoleMessage {
   readonly at: number;
   /**
    * The person this agent was brought by, whose own limits here are now `refs` and `paths` (not both null):
-   * a narrowing that reaches it through them (githost#648), its role the same.
+   * a change of limits that reaches it through them (githost#648), its role the same.
    */
   readonly through?: Through | undefined;
 }
 
 /**
- * `told/brought-limits`: `person`'s own limits on `repoId` narrowed to `refs` and `paths`, to be told to each
+ * `told/brought-limits`: `person`'s own limits on `repoId` changed to `refs` and `paths`, to be told to each
  * agent they brought there (githost#648), one `told/agent-role` each.
  */
 interface BroughtLimitsMessage {
@@ -69,7 +69,7 @@ interface BroughtLimitsMessage {
   readonly at: number;
 }
 
-/** A person's narrowed limits, as told to an agent they brought. */
+/** A person's changed limits, as told to an agent they brought. */
 interface Through {
   readonly person: number;
   readonly refs: readonly string[] | null;
@@ -209,7 +209,10 @@ function listed(items: readonly string[]): string {
     : items.slice(0, -1).join(", ") + " and " + items[items.length - 1];
 }
 
-/** What a person's limits leave, as the end of the line says it: "docs/", "docs/ on main", "the branch main". */
+/**
+ * What a person's limits leave, as the line says it after "now covers": "only docs/", "only docs/ on main",
+ * "only the branch main"; "no branch" or "no folder" where a limit is empty.
+ */
 function covers(through: Through): string {
   const branches =
     through.refs === null
@@ -217,19 +220,18 @@ function covers(through: Through): string {
       : through.refs.map((r) =>
           r.startsWith("refs/heads/") ? r.slice("refs/heads/".length) : r,
         );
+  if (branches !== null && branches.length === 0) return "no branch";
+  if (through.paths !== null && through.paths.length === 0) return "no folder";
   if (through.paths === null)
-    return branches === null || branches.length === 0
-      ? "nothing it can change"
-      : (branches.length === 1 ? "the branch " : "the branches ") +
-          listed(branches);
-  if (through.paths.length === 0) return "nothing it can change";
+    return (
+      "only " +
+      ((branches?.length ?? 0) === 1 ? "the branch " : "the branches ") +
+      listed(branches ?? [])
+    );
   return (
+    "only " +
     listed(through.paths) +
-    (branches === null
-      ? ""
-      : branches.length === 0
-        ? ", on no branch"
-        : " on " + listed(branches))
+    (branches === null ? "" : " on " + listed(branches))
   );
 }
 
@@ -309,17 +311,17 @@ function deliveriesOf(
     at: m.at,
   });
   if (m.through !== undefined) {
-    const bringer =
-      DirectorySql.selectAccount(sql, m.through.person)?.login ??
-      "whoever brought you here";
+    // Whose limit it is, and that the agent's follows: said as the cause, so it needn't be worked out.
+    const bringer = DirectorySql.selectAccount(sql, m.through.person)?.login;
+    const now = " now covers " + covers(m.through);
     const line = common(
-      "Your access in " +
-        where +
-        " came through " +
-        bringer +
-        ", and it now covers only " +
-        covers(m.through) +
-        ".",
+      bringer === undefined
+        ? "The access you were brought to " + where + " with" + now + "."
+        : bringer +
+            "'s access to " +
+            where +
+            now +
+            ", so yours reaches no further.",
     );
     return [
       {
