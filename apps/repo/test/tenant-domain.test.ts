@@ -6621,6 +6621,32 @@ describe("the repositories a person names as they make an agent (githost#648)", 
     expect(await row(A.agent)).toEqual([]);
   });
 
+  it("names the person making the agent as who gave it its role, so they aren't told of their own act (githost#729)", async () => {
+    await refusedOf(await asks("person", [REPOS.orgRepo], A.agent));
+    const told = await runInDurableObject(
+      env.TenantDomain.getByName(org()),
+      (instance: TenantDomain, state: DurableObjectState) => {
+        const context = instance.context;
+        if (context === undefined) throw new Error("no context");
+        return state.storage.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'told/agent-role'",
+          )
+          .toArray()
+          .map((r) => {
+            const m = JSON.parse(
+              r.payload,
+            ) as ReachAgentToldOps.AgentRoleMessage;
+            return {
+              by: m.by,
+              to: ReachAgentToldOps.deliveriesOf(context, m).map((l) => l.to),
+            };
+          });
+      },
+    );
+    expect(told).toEqual([{ by: A.person, to: [A.agent] }]);
+  });
+
   it("gives them to that person's own agent as an administrator's grant, and nothing where they aren't one", async () => {
     expect(
       await refusedOf(await asks("person", [REPOS.orgRepo, NOWHERE], A.agent)),
