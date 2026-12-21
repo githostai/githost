@@ -93,6 +93,15 @@ async function takeAway(
   await callRepo(access, repoId, "DELETE", userPath(ref, agentId));
 }
 
+/** Take several uses away at once: those gone already stay gone. */
+async function takeUses(
+  access: CollabAccess,
+  repoId: number,
+  uses: readonly Keys.UseRef[],
+): Promise<void> {
+  await callRepo(access, repoId, "POST", "/keys/take", { uses });
+}
+
 /** The same, by a key's name, for programs (api's /api/repos/:owner/:repo/keys). */
 const namedPath = (name: string): string =>
   "/keys/named/" + encodeURIComponent(name);
@@ -256,6 +265,7 @@ export {
   takeAway,
   takeMirror,
   takeMirrorNamed,
+  takeUses,
   takeNamed,
   takeWorkflowsNamed,
   used,

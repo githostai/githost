@@ -264,6 +264,12 @@ async function routeKeys(
     case "DELETE /keys/:number(\\d+)/mirror":
       await KeysClient.takeMirror(keys, home, ref, by);
       return new Response(null, { status: 204 });
+    case "POST /keys/take":
+      await KeysClient.takeUses(keys, home, {
+        ...KeysParse.readTake(await readObject(request)),
+        ...by,
+      });
+      return new Response(null, { status: 204 });
     case "PUT /keys/:number(\\d+)/users/:agentId(\\d+)": {
       requireSaver(access);
       const body = KeysParse.readGive(await readObject(request));

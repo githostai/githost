@@ -235,6 +235,17 @@ const KEYS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "keys",
+    method: "POST",
+    path: "/keys/take",
+    accepts: [MANAGE],
+    subrequests: 0,
+    // Rows: MAX_TAKEN of one agent's, each a giving and its entry: 1,208 read and 1,002 written. A quarter more. (keys-domain.test.ts "rows at two sizes")
+    rows: { read: 1_510, written: 1_255 },
+    summary:
+      "Take several uses away at once: Keys.TakeBody, at most Keys.MAX_TAKEN. One that's gone already is no refusal. 204.",
+  },
+  {
+    aspect: "keys",
     method: "GET",
     path: "/agents/:agentId(\\d+)",
     accepts: [MANAGE],
@@ -522,6 +533,17 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary: "Take an agent's use of a key away (secrets:write). 204.",
+  },
+  {
+    aspect: "keys",
+    method: "POST",
+    path: "/keys/take",
+    accepts: [principal],
+    subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
+    summary:
+      "Take several uses away at once (secrets:write): {uses: [{number, user}]}, `user` an agent's id, workflows or mirror. One that's gone already is no refusal. 204.",
   },
   {
     aspect: "keys",

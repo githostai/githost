@@ -322,6 +322,13 @@ class KeysDomain extends DurableObject<Env> {
           Date.now(),
         );
         return noContent();
+      case "POST /keys/take":
+        KeysOps.takeUses(
+          access,
+          KeysParse.parseTake(await readObject(request)),
+          Date.now(),
+        );
+        return noContent();
       case "GET /mirror/:name":
         return json(KeysOps.mirrorKey(access, params["name"] ?? ""));
       case "PUT /keys/:number(\\d+)/users/:agentId(\\d+)": {

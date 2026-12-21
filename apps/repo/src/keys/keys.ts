@@ -305,6 +305,22 @@ interface GiveBody extends KeysWrite {
   readonly admin: boolean;
 }
 
+/** Who a use is: an agent, by its id, or the repository's workflows or its mirror. */
+type UseBy = number | "workflows" | "mirror";
+/** One use of a key. */
+interface UseRef extends KeyRef {
+  readonly user: UseBy;
+}
+
+/** Most uses one POST /keys/take takes away: every key a repository can have, from one agent. */
+const MAX_TAKEN = MAX_KEYS;
+
+/** POST /keys/take, from Repo. */
+interface TakeBody extends KeysWrite {
+  /** At most MAX_TAKEN. */
+  readonly uses: readonly UseRef[];
+}
+
 /** A request that would carry a key: each header it was found in. */
 interface Use extends KeyPlace.Request {
   /** The key's id. */
@@ -679,6 +695,9 @@ export type {
   Told,
   ChangeBody,
   GiveBody,
+  TakeBody,
+  UseBy,
+  UseRef,
   SaverKind,
   KeyDef as Def,
   KeyGiven as Given,
@@ -735,6 +754,7 @@ export {
   MAX_KEYS,
   MAX_USERS,
   MAX_USES,
+  MAX_TAKEN,
   MAX_VALUE,
   keysName,
 };

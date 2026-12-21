@@ -1003,6 +1003,24 @@ function takeAway(
   if (!taken) throw notFound();
 }
 
+/**
+ * POST /keys/take: several uses taken away at once, where a person looks over what an agent or somebody leaving
+ * has. One that's gone already is as asked, so it's no refusal.
+ */
+function takeUses(
+  access: Keys.ContextAccess,
+  body: Keys.TakeBody,
+  now: number,
+): void {
+  const { sql } = access.context;
+  write(access, body, now, () => {
+    for (const { number, user } of body.uses)
+      if (user === "workflows") KeysSql.deleteWorkflows(sql, { number });
+      else if (user === "mirror") KeysSql.deleteMirror(sql, { number });
+      else KeysSql.deleteUser(sql, { number, agentId: user });
+  });
+}
+
 /** GET /agents/:agentId, from its home: what it was given here, whether or not it may use it now. */
 function givenTo(
   access: Keys.ContextAccess,
@@ -1662,6 +1680,7 @@ export {
   startJob,
   takeAway,
   takeMirror,
+  takeUses,
   takeWorkflows,
   told,
   use,

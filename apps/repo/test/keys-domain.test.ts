@@ -624,6 +624,35 @@ describe("the next use is refused once", () => {
     expect((await asPerson(repoId, "DELETE", path)).status).toBe(404);
   });
 
+  it("several uses are taken away at once: an agent's, the workflows' and the mirror's, and one gone already", async () => {
+    const { repoId, agent, key } = await ready();
+    const other = await makeAgent(repoId);
+    await ok(give(repoId, key, other));
+    const path = "/keys/" + String(key.number);
+    await ok(asPerson(repoId, "PUT", path + "/workflows", {}));
+    await ok(asPerson(repoId, "PUT", path + "/mirror", {}));
+    const uses = [agent.id, "workflows", "mirror"].map((user) => ({
+      number: key.number,
+      user,
+    }));
+    const take = (body: unknown) =>
+      asPerson(repoId, "POST", "/keys/take", body);
+    expect((await take({ uses })).status).toBe(204);
+    expect(await use(key, agent)).toMatchObject({ may: false });
+    // Whoever wasn't named keeps it.
+    expect(await use(key, other)).toMatchObject({ may: true });
+    const left = await ok(asPerson<Keys.View>(repoId, "GET", path));
+    expect(left.users.map((u) => u.agentId)).toEqual([other.id]);
+    expect(left).toMatchObject({ workflows: null, mirror: null });
+    expect((await take({ uses })).status).toBe(204);
+    for (const body of [
+      {},
+      { uses: [{ number: key.number, user: "everyone" }] },
+      { uses: Array.from({ length: Keys.MAX_TAKEN + 1 }, () => uses[0]) },
+    ])
+      expect([400, 422]).toContain((await take(body)).status);
+  });
+
   it("the use runs out", async () => {
     const { repoId, agent, key } = await ready();
     await ok(give(repoId, key, agent, Date.now() + 400));
@@ -4072,6 +4101,12 @@ describe("rows at two sizes", () => {
         { told: [{ id: OWNER, login: "p" + String(OWNER), chain: false }] },
       ),
     );
+    const theirs = await ok(asPerson<Keys.Answer>(repoId, "GET", "/keys"));
+    await at("POST /keys/take", () =>
+      asPerson(repoId, "POST", "/keys/take", {
+        uses: theirs.keys.map((k) => ({ number: k.number, user: first.id })),
+      }),
+    );
     await at("DELETE /keys/:number(\\d+)", () => asPerson(repoId, "DELETE", n));
     await at("DELETE /keys/named/:name", () =>
       asPerson(repoId, "DELETE", "/keys/named/SITE_TOKEN_1"),
@@ -4146,7 +4181,7 @@ describe("rows at two sizes", () => {
     async () => {
       for (const size of [3, Keys.MAX_KEYS]) {
         const used = await measured(size);
-        expect(used.size).toBe(36);
+        expect(used.size).toBe(37);
         for (const [route, { repo, keys, status }] of used) {
           expect(status, route).toBeLessThan(300);
           if (route.startsWith("KEYS ")) {
