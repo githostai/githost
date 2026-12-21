@@ -1101,6 +1101,7 @@ dependencies = [
  "githost-commit",
  "githost-wire",
  "gix",
+ "gix-imara-diff",
  "libc",
  "prost",
  "rand",

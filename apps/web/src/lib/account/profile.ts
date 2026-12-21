@@ -516,6 +516,8 @@ export interface AgentProfile {
   readonly stopped: { readonly org: string } | null;
   /** Someone stopped it (its Stop): on the overview, what that did; null when nobody has. */
   readonly halt: AgentHalt | null;
+  /** It's stopped, and the viewer isn't told by whom or why: only that it isn't available. */
+  readonly unavailable: boolean;
   /** Why it rests with its goal unmet, for whoever reads its sessions (rest-words.ts). */
   readonly resting: RestShown | null;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
@@ -643,7 +645,7 @@ export type StreamEntry =
     }
   | {
       /**
-       * A person in its codespace (program#394): its machine acts as one line, from the first to the
+       * A person on its machine (program#394): its machine acts as one line, from the first to the
        * last, with how many shells they opened and files they took out and put in.
        */
       readonly kind: "visit";
@@ -1029,7 +1031,7 @@ async function profileOf(
             return Tenant.agentTimeline(await tenantAccess(s, on), home, {
               accountId: agent.id,
               with: null,
-              // A person in its codespace: its machine acts, read folded into visits.
+              // A person on its machine: its machine acts, read folded into visits.
               kinds: ["message", "status", "session", "act"],
               what: ["machine"],
               steering: false,
@@ -1392,6 +1394,7 @@ async function profileOf(
       const name = repo(id);
       return name !== undefined && reads(name) ? name : undefined;
     }),
+    unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null
         ? null

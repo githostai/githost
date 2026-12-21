@@ -629,6 +629,7 @@ function receive(
           break;
         case "acted":
           ViewsSql.putActed(sql, item.accountId, body.from, item.event);
+          ViewsSql.putElsewhere(sql, item.accountId, body.from, item.event.at);
           RetentionOps.written(context, Date.now());
           break;
         case "reworded":
@@ -659,6 +660,17 @@ function sources(
       }),
     ),
     total: ViewsSql.countSources(context.sql, from),
+  };
+}
+
+/** `GET /views/held`: what the person whose home this is holds at other Tenants. */
+function held(context: Tenant.Context, now: number): Views.HeldAnswer {
+  const { sql, entity } = context;
+  return {
+    tenants: ViewsSql.countSources(sql, entity.tenantId),
+    invitations: received(context, entity.tenantId, null, now).invitations.map(
+      ({ tenantId, inviteId }) => ({ tenantId, inviteId }),
+    ),
   };
 }
 
@@ -1012,6 +1024,7 @@ export {
   activity,
   agentRepos,
   deliver,
+  held,
   deliverNow,
   deliverQueued,
   grantChanged,

@@ -30,6 +30,13 @@
 //!   `{entries: [{path, type, size, mtime}], truncated}` with `path` relative to the folder.
 //!
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
+//! - `GET /changes`: what the agent changed in each clone there, and its commits, since it left the default
+//!   branch (`changes.rs`). `GET /diff?path=<clone>&file=<path in it>`: one file's, as
+//!   `{diff, truncated}`, a unified diff.
+//! - `GET /machine`, `POST /machine/rest`, `POST /machine/rise`: in a person's codespace, what githost asks
+//!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
+//! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
+//!   `{ports: [{port, program, since}]}`, `since` when the program started.
 //! - `GET /shell?terminal=&cols=&rows=`: a WebSocket that joins one of this person's terminals
 //!   (terminals.rs), a login shell in the agent's folder with its session's environment.
 //!   `terminal=<id>` joins that one, `terminal=new` starts another, and with none it's their first,
@@ -119,6 +126,11 @@ pub trait Machine: Send + Sync {
     fn ended(&self, id: &str) {
         let _ = id;
     }
+    /// What githost asks of a person's codespace itself. None where the machine isn't one.
+    fn asked(&self, ask: OfCodespace) -> Option<Result<serde_json::Value, String>> {
+        let _ = ask;
+        None
+    }
     /// The agent's session a person steps into: `session` as githost names it, or the newest. Err
     /// says why there's none to step into.
     fn agent(&self, session: Option<&str>) -> Result<Agent, String> {
@@ -157,6 +169,14 @@ impl Used {
             self.acted = self.stirred;
         }
     }
+}
+
+/// What githost asks of a person's codespace itself (`Machine::asked`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum OfCodespace {
+    State,
+    Rest,
+    Rise,
 }
 
 pub struct Door {
@@ -430,10 +450,26 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     if let Err(answer) = guard(door, &h) {
         return w.write_all(&answer);
     }
+    // githost's own, about the machine: nobody is in it for that, so it isn't a visit.
+    let ask = match (h.method.as_str(), h.path.as_str()) {
+        ("GET", "/machine") => Some(OfCodespace::State),
+        ("POST", "/machine/rest") => Some(OfCodespace::Rest),
+        ("POST", "/machine/rise") => Some(OfCodespace::Rise),
+        _ => None,
+    };
+    if let Some(ask) = ask {
+        let said = match door.machine.asked(ask) {
+            None => plain(404, "this machine isn't a codespace of someone's own"),
+            Some(Ok(v)) => json_answer(&v),
+            Some(Err(why)) => plain(503, &why),
+        };
+        return w.write_all(&said);
+    }
     match (h.method.as_str(), h.path.as_str()) {
         // What a page left open or githost asks by itself is nobody in it: whether it's up, what changed lately
-        // (to hear of the month's limit), whether anyone is here, and a terminal joined again.
-        (_, "/health" | "/lately" | "/shell" | "/used") => {}
+        // (to hear of the month's limit), the agent's changes, a new port, whether anyone is here, and a terminal
+        // joined again.
+        (_, "/health" | "/lately" | "/changes" | "/ports" | "/shell" | "/used") => {}
         ("PUT", "/file") => door.note(Use::Act),
         // A read somebody asked for and one the page made by itself look the same here, so the page says.
         _ if h.param("asked") == Some("1") => door.note(Use::Act),
@@ -452,6 +488,10 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     #[cfg(unix)]
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/tunnel") {
         return tunnel(door, &h, r, w);
+    }
+    #[cfg(unix)]
+    if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
+        return w.write_all(&json_answer(&crate::ports::json()));
     }
     let folder = match door.machine.folder() {
         Ok(f) => f,
@@ -491,6 +531,16 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(3600);
             w.write_all(&json_answer(&lately(&folder, within)))
+        }
+        ("GET", "/changes") => w.write_all(&json_answer(&crate::changes::changes(&folder))),
+        ("GET", "/diff") => {
+            let file = h.param("file").unwrap_or("");
+            w.write_all(&match crate::changes::diff(&folder, rel, file) {
+                Some((b, cut)) => json_answer(&serde_json::json!({
+                    "diff": String::from_utf8_lossy(&b), "truncated": cut,
+                })),
+                None => plain(404, "no such file in a clone here"),
+            })
         }
         #[cfg(unix)]
         ("GET", "/shell") => {
@@ -1581,6 +1631,41 @@ mod tests {
     }
 
     #[test]
+    fn a_codespace_answers_about_itself_and_no_other_machine_does() {
+        /// A codespace with a job under way, so it can't rest yet.
+        struct Busy(PathBuf);
+        impl Machine for Busy {
+            fn folder(&self) -> Result<PathBuf, String> {
+                Ok(self.0.clone())
+            }
+            fn env(&self) -> Vec<(String, String)> {
+                Vec::new()
+            }
+            fn asked(&self, ask: OfCodespace) -> Option<Result<serde_json::Value, String>> {
+                Some(match ask {
+                    OfCodespace::State => Ok(serde_json::json!({ "resting": false })),
+                    OfCodespace::Rest => Err("a job here is still under way".into()),
+                    OfCodespace::Rise => Ok(serde_json::json!({})),
+                })
+            }
+        }
+        let d = tmp("machine");
+        let (_, agents) = door_on(&d);
+        assert_eq!(get(agents, "/machine").0, 404);
+        let door = Door::new("k3y", Busy(d.clone())).unwrap();
+        let port = serve(door.clone(), 0).unwrap();
+        let before = door.last_activity();
+        let (status, _, body) = get(port, "/machine");
+        assert_eq!((status, &body[..]), (200, &br#"{"resting":false}"#[..]));
+        let rest = "POST /machine/rest HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nx-githost-door: k3y\r\n\r\n";
+        assert_eq!(ask(port, rest, b"").0, 503);
+        // Only through githost, which has the key.
+        assert_ne!(ask(port, &rest.replace("k3y", "no"), b"").0, 503);
+        assert_eq!(door.last_activity(), before, "githost asking isn't a visit");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn no_key_no_door() {
         assert!(Door::new("", Here(PathBuf::new())).is_none());
     }
@@ -1993,13 +2078,10 @@ mod tests {
         assert!(text.contains("postgres://s3cret"), "{text}");
         assert!(text.contains(d.to_str().unwrap()), "{text}");
         // Halfway through answering a question, as someone signing in is, the page goes.
-        w.types("read -p 'Paste the code: ' c; echo \"got $c\"\r");
-        w.until("the question", |w| {
-            String::from_utf8_lossy(&w.seen)
-                .matches("Paste the code: ")
-                .count()
-                > 1
-        });
+        // The quotes keep the command's own echo from reading as the question: what's typed before it's
+        // asked shows ahead of it.
+        w.types("read -p 'Paste the c''ode: ' c; echo \"got $c\"\r");
+        w.shows("Paste the code: ");
         w.types("made-");
         w.shows("Paste the code: made-");
         drop(w);

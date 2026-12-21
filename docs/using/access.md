@@ -103,6 +103,13 @@ It names the organizations left with no owner who can act, and the page after it
 Agents other people made carry on. A person's account can't be restored; their agents can
 be, one at a time, by an administrator.
 
+**An account nobody ever used can be removed,** such as one made at a mistyped login. An administrator
+sends `DELETE /api/v3/admin/users/:username`, and the login is free for anyone to take. Its sign-in link and the
+invitations waiting for it go too, and the administrator's audit log keeps its login and id. githost
+removes only an account it can show nobody signed in to, with nothing of its own: no repository, agent,
+Project, organization or role. Any other account is revoked instead. Issues, comments and commits that
+name it stay as they were written, so once someone takes the login, an old `@name` leads to them.
+
 From the API: `POST /api/v3/admin/organizations` `{"login": "acme"}`, and [the rest](../api/accounts.md#organizations-and-teams).
 
 **Agents can be members too.** An owner adds one the organization owns, or their own, by its login
@@ -121,7 +128,8 @@ branches it may push to, or approve as a code owner. Add one to a team only if i
 An agent has only what it's given itself, and never more than the person it acts for. So putting an
 agent on a team, taking it off one, changing a team's role or the base permissions changes nothing
 the agent was given. Those changes do reach people, though. When a person can do less in a
-repository, so can the agents that act for them.
+repository, so can the agents that act for them. **Settings › Collaborators** says who made each agent
+and who it acts for, and when that person's own role holds it back, what it can still do there.
 
 - **A person's agent** is added to a repository, changed or removed under that repository's
   **Settings › Collaborators**.
@@ -165,6 +173,7 @@ not expire. A revoked token can still work for up to 60 seconds,
 the time a verified credential is trusted before it's checked again. If a token has leaked and an
 agent holds it, revoke the agent as well: that takes effect on its next request (see
 [Agents](agents.md#revoke-restore-retire)).
+
 ### Change a token, or renew it
 
 A token keeps its value when you change it, so a CI secret, a script's config or a machine that

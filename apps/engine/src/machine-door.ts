@@ -42,6 +42,9 @@ const OPS = new Set([
   "file",
   "tar",
   "lately",
+  "changes",
+  "diff",
+  "ports",
   "health",
 ]);
 type MachineOp =
@@ -51,6 +54,9 @@ type MachineOp =
   | "file"
   | "tar"
   | "lately"
+  | "changes"
+  | "diff"
+  | "ports"
   | "health";
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
@@ -85,6 +91,7 @@ interface DoorPort {
 /** The query a machine call may pass to the door: only these names, each once. */
 const PASSED = [
   "path",
+  "file",
   "offset",
   "length",
   "within",
@@ -144,9 +151,10 @@ async function relay(
 ): Promise<Response> {
   const url = doorUrl(op, new URL(request.url).searchParams);
   const headers = new Headers({ [DOOR_HEADER]: key });
-  // A page left open asks what changed lately by itself, to hear of the month's limit: that's nobody in it.
-  // A page left open joins its terminal again by itself too, when its connection drops.
-  if (op !== "lately" && op !== "shell") visits.touch(now());
+  // What a page left open asks by itself is nobody in it: what changed lately (to hear of the month's limit), the
+  // agent's changes, what's listening, and its terminal joined again when a connection drops.
+  if (!["lately", "changes", "ports", "shell"].includes(op))
+    visits.touch(now());
   if (op === "shell" || op === "tunnel") {
     headers.set("Upgrade", "websocket");
     // Whose terminals: githostd shows a person only their own.
