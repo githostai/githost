@@ -33,6 +33,19 @@ type SourceRow = {
   readonly deleted: number;
 };
 
+/**
+ * How many sources an account has (its primary key's range). A deleted organization's count: it can
+ * be restored, and whoever was in it is in it again.
+ */
+function countSources(sql: SqlStorage, accountId: number): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT COUNT(*) AS n FROM sources WHERE account_id = ?",
+      accountId,
+    )
+    .one().n;
+}
+
 /** The Tenants that count this account among their members. */
 function selectMemberSources(sql: SqlStorage, accountId: number): number[] {
   return sql
@@ -790,6 +803,7 @@ export {
   selectApplied,
   selectPending,
   selectReceived,
+  countSources,
   selectMemberSources,
   selectSources,
   setApplied,
