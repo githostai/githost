@@ -5560,8 +5560,11 @@ void describe("server rendering", () => {
     });
     assert.equal(renewed.status, 200);
     const renewedText = await renewed.text();
-    assert.match(renewedText, /Token “renewed at” renewed\./);
+    // Named by how the end was asked for: a length, which auth cuts to its giver's end.
+    assert.match(renewedText, /Token “renewed in” renewed\./);
     assert.match(renewedText, /ghp_renewedonce/);
+    // 30 days asked, five given: it says so.
+    assert.match(renewedText, /It ends sooner than you chose, on /);
     // A token that manages an organization's agents, with no end, is read back whole before it's made.
     assert.match(form, /value="never"[^>]*>No expiration</);
     assert.match(
