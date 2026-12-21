@@ -21,6 +21,7 @@ repository, which draws its header and tabs, or `crumbs` for one outside. `Setti
 1. **One h1**, the page's subject, through `PageHeader`. In a repository that's the issue or the file, and the repository's
    name is a link. Markdown inside a page with its own subject goes through `nested()` (`lib/nest.ts`), which moves its
    headings down a level.
+   A page that belongs to a list, outside its tabs, starts with the way back to it: `BackLink`, named as that list's title.
 2. **Sections** are `<section aria-labelledby>` with an h2, spaced by `.stack`. `.cols` is a main column and a sidebar.
 3. **Every view has an address.** Filters, tabs and confirmations are links (`?state=`, `?confirm=`), not client state.
 
@@ -126,6 +127,7 @@ Plain labels beat clever ones.
 - **Apostrophes are straight** (`it's`), and quotation marks around somebody's words are curly. `scripts/sources.ts` refuses a
   curly apostrophe.
 - **A line under a heading is there only if it adds a fact.**
+- **An agent has read what was sent to it, or hasn't yet.** One word everywhere: "Read 3 minutes ago", "Not read yet".
 - **Work belongs to whoever did it.** Say an agent was "started by" someone, not "owned by". "for rhea" after its name says on
   whose behalf it works, when that isn't its owner.
 - **Trouble comes with what's being done about it:** "Main is failing, and web-fixer is on it in #812".

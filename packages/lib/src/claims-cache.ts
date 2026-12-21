@@ -21,6 +21,8 @@ const CACHE_MARGIN_MS = 10_000;
 interface ClaimsCacheEntry {
   readonly token: string;
   readonly exp: number;
+  /** What auth said beside an agent's seal, for telling the agent (auth's Credential.Verified). Never decided by. */
+  readonly grantScopes?: Readonly<Record<string, "read" | "write">> | undefined;
 }
 
 /** A bounded cache of claims by key, oldest use first. */
@@ -62,12 +64,21 @@ function getCached(
   key: string,
   now: number,
 ): string | undefined {
+  return getCachedEntry(cache, key, now)?.token;
+}
+
+/** getCached, with what was cached beside the claim. */
+function getCachedEntry(
+  cache: ClaimsCache,
+  key: string,
+  now: number,
+): ClaimsCacheEntry | undefined {
   const entry = cache.entries.get(key);
   if (entry === undefined) return undefined;
   cache.entries.delete(key);
   if (!isFresh(entry, now)) return undefined;
   cache.entries.set(key, entry);
-  return entry.token;
+  return entry;
 }
 
 /**
@@ -156,6 +167,7 @@ export {
   createCache,
   forget,
   getCached,
+  getCachedEntry,
   putCached,
   credentialHash,
   sealCacheKey,

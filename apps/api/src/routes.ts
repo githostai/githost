@@ -334,7 +334,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{limits: {caps, jobs, sessions, machineMicros}, issueTypes}: what GET /api/admin/accounts/:name says someone set for a person or an organization, put back by the instance's restore alone (403 for anyone else, a site administrator's token included). The account on the directory's primary (1), its Account's PUT /caps on the restore's seal when a cap was set (≤1), its Tenant's POST /settings/backup on S(api, instance-restore) (1). 204; the same again changes nothing; 404 no such account; 409 other issue types than its own for an organization with a repository; 422 malformed, or an agent.",
+      "{limits: {caps, jobs, sessions, machineMicros, ownMachineMicros}, issueTypes}: what GET /api/admin/accounts/:name says someone set for a person or an organization, put back by the instance's restore alone (403 for anyone else, a site administrator's token included). The account on the directory's primary (1), its Account's PUT /caps on the restore's seal when a cap was set (≤1), its Tenant's POST /settings/backup on S(api, instance-restore) (1). 204; the same again changes nothing; 404 no such account; 409 other issue types than its own for an organization with a repository; 422 malformed, or an agent.",
   },
   {
     aspect: "admin",
@@ -770,7 +770,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{account, month, month_ends_at, limit_usd, used_usd, running, usd_per_hour}: what the account's cloud machines cost this month, and the most they may. The caller, auth's site-admin check (1), the directory (1), the Tenant's GET /usage/machines with S(api, places) (1). 404 for anyone not a site administrator; 422 for an agent, whose machine counts against its owner.",
+      "{account, month, month_ends_at, limit_usd, own_limit_usd, used_usd, running, usd_per_hour}: what the account's cloud machines cost this month, and the most the site and the account itself let them. The caller, auth's site-admin check (1), the directory (1), the Tenant's GET /usage/machines with S(api, places) (1). 404 for anyone not a site administrator; 422 for an agent, whose machine counts against its owner.",
   },
   {
     aspect: "admin",
@@ -1124,6 +1124,24 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/user/machine-time",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "What the caller's cloud machines cost this month, who used the most of it, and both limits (billing.md): the Tenant's GET /usage/machines/most (1), the names (1). 403 for an agent, whose machines count against its owner; 401 signed out.",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/user/machine-time",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{limit_usd}, the most the caller lets their own cloud machines cost a month, or null for none: the Tenant's PUT /usage/machines/own (1), the names (1). Answers as GET. A person's full credential; 422 a bad number.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/user/orgs",
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
@@ -1280,6 +1298,24 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3 + 4,
     summary:
       "{name?, description?, default_repository_permission?: none|read|write|admin, members_can_create_*: false} (owners; any other field, or another value of a fixed one, 422 and named, with nothing changed): org-v3 patchOrg (≤7: the org from the directory, auth's PATCH / for name and description on the caller's seal, the Tenant's PUT /reach/base on it, then rest getOrg's 4 for the answer).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/machine-time",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "What the org's cloud machines cost this month, as GET /user/machine-time, for its owners: the org from the directory (1), its Tenant's GET /usage/machines/most (1), the names (1). 403 for others inside it, 404 outside.",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/machine-time",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{limit_usd}, the most the org lets its own cloud machines cost a month, or null for none, by an owner in person, never an agent: the org (1), its Tenant's PUT /usage/machines/own (1), the names (1). Answers as GET; 422 a bad number.",
   },
   {
     aspect: "rest",
@@ -6148,18 +6184,18 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/v3/user/agents",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "{name, display_name?, grant?, may_start?, secrets?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (its grant: anything its owner allows, within what a person chose for the maker, if anything; left out, the maker's own; its budget_usd out of its own; its secrets among those the maker uses): the grant's repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1). Its token is answered once. Any other field is 422. 201.",
+      "{name, display_name?, grant?, may_start?, secrets?, token?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (its grant: anything its owner allows, within what a person chose for the maker, if anything; left out, the maker's own; its budget_usd out of its own; its secrets among those the maker uses): the grant's repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1), and, when any repository named wasn't given, the names of those (1). Its token is answered once, or none is made with token: false. Any other field is 422. 201.",
   },
   {
     aspect: "principals",
     method: "POST",
     path: "/api/v3/orgs/:org/agents",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 5,
     summary:
-      "{name, display_name?, grant?, may_start?}: an agent of the organization's, by an owner's full credential or their token with agents: write for it (then grant is required, inside the token): the org by login (1), the grant's repositories as the caller reads them (1), its Account POST /agents on the caller's seal (1), the chain's names (1). 403 for an agent, which makes its own on /user/agents. Any other field is 422. 201.",
+      "{name, display_name?, grant?, may_start?, secrets?, token?}: an agent of the organization's, by an owner's full credential or their token with agents: write for it (then grant is required, inside the token): the org by login (1), the grant's repositories as the caller reads them (1), its Account POST /agents on the caller's seal (1), the chain's names (1), and the names of the public repositories it only takes part in, if any (1). 403 for an agent, which makes its own on /user/agents. Any other field is 422. 201.",
   },
   {
     aspect: "principals",

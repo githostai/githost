@@ -469,6 +469,62 @@ describe("reclaim", () => {
     });
   });
 
+  it("merges hidden packs before visible ones once more than eight wait, and only then", async () => {
+    // Pushed to without a stop, a repository always has a visible merge due (#651).
+    const started: JobRequest[] = [];
+    const visible = await repository(9274, 9, started);
+    const hidden = Array.from(
+      { length: 9 },
+      (_, i) => `r9274/${String(1700000000100 + i)}-h${String(i)}.pack`,
+    );
+    const list = (keys: readonly string[]): Promise<void> =>
+      inRepo(9274, (c) => {
+        c.storage.transactionSync(() => {
+          for (const key of keys)
+            listPack(
+              c.sql,
+              {
+                key,
+                objects: 2,
+                bytes: 200,
+                duplicates: 0,
+                agent: "githost",
+                cut: null,
+                merged: null,
+                hidden: true,
+              },
+              1,
+            );
+        });
+      });
+    const merging = async (): Promise<{
+      req: JobRequest;
+      merge: readonly string[];
+      key: string;
+    }> => {
+      started.length = 0;
+      await inRepo(9274, (c) => JobsOps.repack(c));
+      const [req] = started;
+      if (req?.job.kind !== "repack") throw new Error("no repack started");
+      return { req, merge: req.job.merge, key: req.job.key };
+    };
+    await list(hidden.slice(0, 8));
+    const first = await merging();
+    expect(first.merge.every((k) => visible.includes(k))).toBe(true);
+    // Refused, so the visible merge is due still.
+    await reportAndSwap(9274, first.req, { ok: false, error: "again" });
+    await list(hidden.slice(8));
+    const second = await merging();
+    expect(second.merge.every((k) => hidden.includes(k))).toBe(true);
+    await reportAndSwap(9274, second.req, {
+      ok: true,
+      kind: "repack",
+      value: { key: second.key, objects: 18, bytes: 1800 },
+    });
+    const third = await merging();
+    expect(third.merge.every((k) => visible.includes(k))).toBe(true);
+  });
+
   it("logs each swap's outcome with the list it leaves", async () => {
     const started: JobRequest[] = [];
     const keys = await repository(9269, 2, started);

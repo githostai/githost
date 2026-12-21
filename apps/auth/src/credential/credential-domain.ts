@@ -547,11 +547,13 @@ const isTime = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 /** GET /tokens/ending: the account itself, on a full credential. */
-function getTokensEnding(access: Account.ContextAccess): Response {
+async function getTokensEnding(
+  access: Account.ContextAccess,
+): Promise<Response> {
   AccountOps.requireNotSession(access);
   AccountOps.requireFullCredential(access);
   AccountOps.requireSelf(access);
-  return AccountOps.json(EndingOps.list(access.context));
+  return AccountOps.json(await EndingOps.list(access.context));
 }
 
 /** DELETE /tokens/ending/:id: an agent's tokens end at another time now (`S(auth, tree)`). 204, known or not. */
@@ -608,7 +610,7 @@ async function putTokensEnd(
 }
 
 /**
- * POST /tokens/ending `{agentId, login, chain, endsAt, madeAt, usedAt, warning}`: an agent that answers to this account
+ * POST /tokens/ending `{agentId, login, chain, givers, endsAt, madeAt, usedAt, warning}`: an agent that answers to this account
  * saying the last of its tokens ends (`S(auth, tree)`). A repeat changes nothing.
  */
 async function postTokensEnding(
@@ -625,21 +627,56 @@ async function postTokensEnding(
     typeof body.login !== "string" ||
     !Array.isArray(body.chain) ||
     !body.chain.every(isTime) ||
+    !Array.isArray(body.givers) ||
+    !body.givers.every(isTime) ||
     !isTime(body.endsAt) ||
     !isTime(body.madeAt) ||
     (body.usedAt !== null && !isTime(body.usedAt)) ||
     (body.warning !== "week" && body.warning !== "day")
   )
     throw invalid(
-      "Expected {agentId, login, chain, endsAt, madeAt, usedAt, warning}",
+      "Expected {agentId, login, chain, givers, endsAt, madeAt, usedAt, warning}",
     );
-  const { agentId, login, chain, endsAt, madeAt, usedAt, warning } = body;
+  const { agentId, login, chain, givers, endsAt, madeAt, usedAt, warning } =
+    body;
   EndingOps.hear(
     access.context,
-    { agentId, login, chain, endsAt, madeAt, usedAt, warning },
+    { agentId, login, chain, givers, endsAt, madeAt, usedAt, warning },
     Date.now(),
   );
   return new Response(null, { status: 204 });
+}
+
+/**
+ * POST /tokens/made-with `{agents: [[id, …above]]}`: another owner's list asking, of agents this account's
+ * tokens gave one to, whether such a token was revoked since (`S(auth, tree)`). In the same order.
+ */
+async function postTokensMadeWith(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  requireForThis(access);
+  const body = await AccountOps.readJson(request);
+  const agents: unknown = AccountOps.isRecord(body) ? body.agents : undefined;
+  const isIds = (value: unknown): value is number[] =>
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= Credential.MAX_MADE_WITH_IDS &&
+    value.every(isTime);
+  if (
+    !Array.isArray(agents) ||
+    agents.length > Credential.MAX_ENDING ||
+    !agents.every(isIds)
+  )
+    throw invalid(
+      "Expected {agents}: at most " +
+        String(Credential.MAX_ENDING) +
+        " lists of ids",
+    );
+  const { sql, entity } = access.context;
+  return AccountOps.json({
+    madeWith: EndingSql.selectMadeWith(sql, entity.accountId, agents),
+  } satisfies Credential.MadeWithAnswer);
 }
 
 /** A rotation's grant change that its home didn't take: queued already; logged, not answered. */
@@ -763,6 +800,7 @@ export {
   patchToken,
   postTokens,
   postTokensEnding,
+  postTokensMadeWith,
   postTokensFull,
   postTokensMadeBy,
   postVerify,

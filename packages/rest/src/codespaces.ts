@@ -173,7 +173,7 @@ export function codespaceShape(
       encodeURIComponent(ownerLogin) +
       "/" +
       encodeURIComponent(agentName) +
-      "/machine",
+      "/codespace",
     machines_url: url + "/machines",
     start_url: url + "/start",
     stop_url: url + "/stop",

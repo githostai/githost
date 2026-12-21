@@ -1719,6 +1719,24 @@ fn unanswered(conversation: &Path) -> usize {
         .count()
 }
 
+/// Most of a transcript githost takes at once.
+const MAX_PIECE: usize = 4 << 20;
+
+/// Where the piece of a transcript that starts at `from` ends: at a line's end, so that a key it prints isn't cut
+/// in two, whose first half would be stored before githost could tell what it was. A line still being written waits
+/// for its end, unless the session is over (`last`), and one longer than a piece goes in several.
+fn piece_end(data: &[u8], from: usize, last: bool) -> usize {
+    let most = data.len().min(from + MAX_PIECE);
+    if last && most == data.len() {
+        return most;
+    }
+    match data[from..most].iter().rposition(|&b| b == b'\n') {
+        Some(at) => from + at + 1,
+        None if most - from == MAX_PIECE => most,
+        None => from,
+    }
+}
+
 /// Where a copy of a conversation goes past the one it copied: the end of the copy's last line holding
 /// a record of the original. Claude Code keeps each record's `uuid` when it writes a copy.
 fn after_copied(copy: &[u8], copied: &[u8]) -> u64 {
@@ -1763,11 +1781,12 @@ fn homeless(said: &str) -> String {
 
 fn home_as_tilde(said: &str, home: &Path) -> String {
     let home = home.to_string_lossy();
-    let home = home.trim_end_matches('/');
+    let home = home.trim_end_matches(std::path::is_separator);
     if home.is_empty() {
         return said.to_string();
     }
-    said.replace(&format!("{home}/"), "~/")
+    let sep = std::path::MAIN_SEPARATOR;
+    said.replace(&format!("{home}{sep}"), &format!("~{sep}"))
 }
 
 /// What a computer's page says while its agents run without Claude Code's sandbox, which can't run there,
@@ -2439,8 +2458,8 @@ impl Runner {
                 env.push((k, v));
             }
         }
-        // A person's own terminal in their codespace, where gh.sh may use a sign-in they saved. A mark that
-        // has to be there, so any shell this misses is refused one.
+        // A person's own terminal in their codespace, where gh.sh tells them why it can't sign in yet. It
+        // chooses words only: gh.sh never uses a saved sign-in, marked or not, and an agent can set it too.
         env.retain(|(n, _)| n != OWN_TERMINAL);
         if self.cfg.codespace() && asked.is_none() {
             env.retain(|(n, _)| n != "GITHOST_URL");
@@ -2732,8 +2751,13 @@ impl Runner {
         // nothing would.
         let mut walls = None;
         if self.cfg.container.is_none() {
+            let others: Vec<PathBuf> = crate::config::beside(&self.home)
+                .iter()
+                .filter_map(|h| crate::config::Config::load(h).ok()?.root)
+                .collect();
             let w = crate::walls::Walls::new(&crate::walls::Places {
                 home: &self.home,
+                others: &others,
                 root: &self.root(),
                 claude: &claude_dir(),
                 workdir: &s.workdir,
@@ -2956,16 +2980,14 @@ impl Runner {
     /// folder on /dev/shm.
     fn remove_tmp(&self, key: &str) {
         let _ = std::fs::remove_dir_all(staging_dir(&self.home, key));
-        let _ = std::fs::remove_dir_all(self.home.join("tmp").join(key));
+        let _ = std::fs::remove_dir_all(crate::config::session_tmp(&self.home, key));
         let _ = std::fs::remove_dir_all(shm_root(&self.home).join(key));
     }
 
     /// The session's temporary folder (writable in its sandbox), made if missing.
     fn tmp_dir(&self, s: &Session) -> Res<PathBuf> {
-        let d = self
-            .home
-            .join("tmp")
-            .join(s.files_of.as_deref().unwrap_or(&s.session));
+        let key = s.files_of.as_deref().unwrap_or(&s.session);
+        let d = crate::config::session_tmp(&self.home, key);
         std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
         #[cfg(unix)]
         {
@@ -3863,9 +3885,21 @@ impl Runner {
         )
     }
 
+    /// How many agents may run at once. On a person's computer it's read from config.json each time, so
+    /// a number they change counts from the next start, with nothing stopped. One that can't be read (the
+    /// file half saved) leaves it as it was when githost-runner started.
+    fn capacity(&self) -> usize {
+        let file = self.home.join("config.json");
+        if self.cfg.container.is_some() || !file.exists() {
+            return self.cfg.capacity;
+        }
+        crate::config::Config::load(&self.home).map_or(self.cfg.capacity, |c| c.capacity)
+    }
+
     fn at_capacity(&self) -> Res<()> {
-        if self.running() >= self.cfg.capacity {
-            return Err(at_capacity(self.cfg.capacity));
+        let capacity = self.capacity();
+        if self.running() >= capacity {
+            return Err(at_capacity(capacity));
         }
         Ok(())
     }
@@ -3883,8 +3917,9 @@ impl Runner {
             .values()
             .filter(|s| s.state == "running" && s.session != session)
             .count();
-        if others >= self.cfg.capacity {
-            return Err(at_capacity(self.cfg.capacity));
+        let capacity = self.capacity();
+        if others >= capacity {
+            return Err(at_capacity(capacity));
         }
         Ok(())
     }
@@ -4353,7 +4388,7 @@ impl Runner {
         };
         // The session is the runner's from here, so the helpers answer for it while it clones.
         // Capacity is checked again as the slot is taken: other agents' starts run alongside.
-        let capacity = self.cfg.capacity;
+        let capacity = self.capacity();
         let prior = self.with_state(|st| {
             if running_in(st) >= capacity {
                 return Err(at_capacity(capacity));
@@ -5264,7 +5299,7 @@ impl Runner {
         s.transcript_base = old_len;
         // If Claude Code goes on in a copy, githost's transcript begins after what it copied.
         s.transcript_file = s.native.session_id.clone();
-        let capacity = self.cfg.capacity;
+        let capacity = self.capacity();
         self.with_state(|st| {
             if running_in(st) >= capacity {
                 return Err(at_capacity(capacity));
@@ -6376,7 +6411,7 @@ impl Runner {
         let mut said = json!({
             "sessions": sessions,
             "machine": { "state": mstate, "since": since * 1000, "idle_timeout_minutes": self.idle_timeout_minutes() },
-            "capacity": self.cfg.capacity,
+            "capacity": self.capacity(),
             "budgets": self.budget_plugin().is_ok(),
             "conditions": conditions,
             "versions": self.versions.lock().unwrap().0,
@@ -6549,11 +6584,11 @@ impl Runner {
             .find(|p| p.exists())
     }
 
-    /// Send githost what it hasn't got of the transcript, by offset, in pieces of at most 4 MiB,
-    /// when a turn has ended (docs/contributing/runners.md): the harness says the session isn't in a turn
-    /// (`in_turn` false) and the file has stopped growing since the last tick, so the turn's last
-    /// records are in. During a long turn, only while someone watches (`LIVE_TAIL_SECS`). Sleep
-    /// and end send at once, whole. A quiet
+    /// Send githost what it hasn't got of the transcript, by offset, in pieces of at most 4 MiB
+    /// that end where a line does, when a turn has ended (docs/contributing/runners.md): the harness
+    /// says the session isn't in a turn (`in_turn` false) and the file has stopped growing since the
+    /// last tick, so the turn's last records are in. During a long turn, only while someone watches
+    /// (`LIVE_TAIL_SECS`). Sleep and end send at once, whole. A quiet
     /// session sends nothing. Until it's sent, the conversation file on this machine's disk is the
     /// turn's write-ahead copy, and githost's offset (409) is how a later upload catches up.
     fn upload_transcript_at_turn_end(&self, s: &Session, in_turn: bool) {
@@ -6794,10 +6829,11 @@ impl Runner {
             .saturating_sub(at_base)
             .min(data.len() as u64);
         let mut resent = 0;
-        // Bounded: a piece per 4 MiB, plus a few offset corrections from githost, and three pieces sent
-        // again with the try that gives up on one.
-        for _ in 0..(data.len() >> 22) + 8 {
-            let end = (off as usize + (4 << 20)).min(data.len());
+        // Bounded: any two pieces in a row hold more than MAX_PIECE, since the second begins with the line the
+        // first had no room for. Plus a few offset corrections from githost, and three pieces sent again with
+        // the try that gives up on one.
+        for _ in 0..2 * (data.len() / MAX_PIECE) + 8 {
+            let end = piece_end(data, off as usize, last);
             let fin = last && end == data.len();
             if end as u64 == off && !fin {
                 break;
@@ -8634,6 +8670,25 @@ mod tests {
     }
 
     #[test]
+    fn how_many_agents_it_takes_is_read_again_from_its_settings() {
+        let d =
+            std::env::temp_dir().join(format!("githostd-reads-capacity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let is = |text: &str| std::fs::write(d.join("config.json"), text).unwrap();
+        is(r#"{ "host": "https://h.example", "capacity": 4 }"#);
+        let cfg = Config::load(&d).unwrap();
+        let r = Runner::new(d.clone(), cfg, "t", None);
+        assert_eq!(r.capacity(), 4);
+        is(r#"{ "host": "https://h.example", "capacity": 6 }"#);
+        assert_eq!(r.capacity(), 6);
+        assert_eq!(r.said()["capacity"], 6, "and githost hears of it");
+        is("{ half saved");
+        assert_eq!(r.capacity(), 4, "as it was when it started");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn a_session_marked_running_whose_process_is_gone_can_still_be_woken() {
         let d = std::env::temp_dir().join(format!("githostd-capacity-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -9064,6 +9119,29 @@ mod tests {
     }
 
     #[test]
+    fn a_transcripts_piece_ends_where_a_line_does() {
+        let written = b"{one}\n{two}\n{thr";
+        assert_eq!(piece_end(written, 0, false), 12);
+        // The line still being written waits, and goes when the session is over.
+        assert_eq!(piece_end(written, 12, false), 12);
+        assert_eq!(piece_end(written, 12, true), written.len());
+        // A line with no room left in a piece goes whole in the next one, over or not.
+        let mut long = vec![b'a'; MAX_PIECE - 10];
+        long.push(b'\n');
+        long.extend([b'b'; 100]);
+        long.push(b'\n');
+        for last in [false, true] {
+            assert_eq!(piece_end(&long, 0, last), MAX_PIECE - 9);
+            assert_eq!(piece_end(&long, MAX_PIECE - 9, last), long.len());
+        }
+        // One longer than a piece goes in several.
+        let huge = vec![b'a'; MAX_PIECE + 5];
+        assert_eq!(piece_end(&huge, 0, false), MAX_PIECE);
+        assert_eq!(piece_end(&huge, MAX_PIECE, false), MAX_PIECE);
+        assert_eq!(piece_end(&huge, MAX_PIECE, true), huge.len());
+    }
+
+    #[test]
     fn a_copy_goes_on_after_the_records_it_copied() {
         // As Claude Code 2.1.348 writes a copy: its own bookkeeping first, the original's records with
         // their uuids, then what the copy said.
@@ -9197,18 +9275,20 @@ mod tests {
 
     #[test]
     fn a_condition_shows_the_persons_home_as_a_tilde_and_nothing_else() {
-        let home = Path::new("/h/ada");
+        // As this system writes its paths.
+        let p = |s: &str| s.replace('/', std::path::MAIN_SEPARATOR_STR);
+        let tilde = |said: &str, home: &str| home_as_tilde(&p(said), Path::new(&p(home)));
         assert_eq!(
-            home_as_tilde(
+            tilde(
                 "Claude Code doesn't trust /h/ada/.githostd/agents yet",
-                home
+                "/h/ada"
             ),
-            "Claude Code doesn't trust ~/.githostd/agents yet"
+            p("Claude Code doesn't trust ~/.githostd/agents yet")
         );
         // Another folder that only begins with the same letters isn't the home.
-        assert_eq!(home_as_tilde("in /h/adam/x", home), "in /h/adam/x");
-        assert_eq!(home_as_tilde("in /h/ada/x", Path::new("/h/ada/")), "in ~/x");
-        assert_eq!(home_as_tilde("in /x", Path::new("")), "in /x");
+        assert_eq!(tilde("in /h/adam/x", "/h/ada"), p("in /h/adam/x"));
+        assert_eq!(tilde("in /h/ada/x", "/h/ada/"), p("in ~/x"));
+        assert_eq!(tilde("in /x", ""), p("in /x"));
     }
 
     #[test]

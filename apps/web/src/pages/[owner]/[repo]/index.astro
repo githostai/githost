@@ -87,9 +87,9 @@ const note = flash(Astro.url);
       {note !== null && !(forkShown(fork) && Astro.url.searchParams.get("at") === "sync") && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
       <ForkStanding repo={repo} fork={fork} back={back} />
       <RecentPushes repo={name} base={repo.defaultBranch} parent={fork?.parent} pushes={pushes} />
-      {noBranch ? <RepoStart name={name} repo={repo} url={url} /> : missing !== undefined ? <NoDefault name={name} repo={repo} missing={missing} refs={data.refs} /> : readme !== null ? <RepoReadme name={name} ref={ref} readme={readme} fold /> : (
+      {noBranch ? <RepoStart name={name} repo={repo} url={url} /> : missing !== undefined ? <NoDefault name={name} repo={repo} missing={missing} refs={data.refs} /> : readme !== null ? <RepoReadme name={name} ref="" readme={readme} fold /> : (
         <>
-          {tree !== null && tree.entries.length > 0 && <FileList repo={name} ref={ref} entries={tree.entries} latest={newestOf(entryCommits)} commits={entryCommits} />}
+          {tree !== null && tree.entries.length > 0 && <FileList repo={name} ref={ref} at="" entries={tree.entries} latest={newestOf(entryCommits)} commits={entryCommits} />}
           <div class="no-readme">
             <p class="muted">{canWrite ? `No README yet. A README.md at the top says what ${repo.name} is, and shows here.` : `${repo.name} has no README yet.`}</p>
             {canWrite && <Button size="sm" href={addFilePath(name, refName(ref), "", "README.md")}>Add a README</Button>}

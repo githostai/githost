@@ -5,6 +5,7 @@
 // action on repo's state arrives as auth's service claim for purpose `admin`.
 import type { Principal as ClaimsPrincipal } from "@githost/lib/claims";
 import type * as Directory from "./directory/directory.ts";
+import * as DirectorySql from "./directory/directory-sql.ts";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -342,6 +343,15 @@ function requireOwner(
 }
 
 /**
+ * An owner's own act that no agent does for them, though it may act as an owner elsewhere
+ * (ownsAsAgent): one that holds what agents may use.
+ */
+function requireOwnerInPerson(access: Tenant.ContextAccess): void {
+  if (requireOwner(access, "write").kind === "agent")
+    forbidden("Only a person may do this, never an agent");
+}
+
+/**
  * Whether a principal maintains team `teamId` here: its own row on that same team says `maintainer`,
  * so a maintainer of one team has nothing over another. A person's row is enough (a row stands only
  * while they're the org's member). An agent holds no such row (putTeamMember refuses one: agents work
@@ -420,6 +430,31 @@ function requireRepoAdmin(
   repoId: number,
 ): ClaimsPrincipal {
   return requireRepoRole(access, repoId, "admin", "write");
+}
+
+/**
+ * Why the principal can't give a role on a repository here, or null where it administers it (requireRepoAdmin).
+ * One it can't read answers as one that isn't here, whatever its token leaves out.
+ */
+function notAdministered(
+  access: Tenant.ContextAccess,
+  repoId: number,
+): "not-found" | "not-admin" | null {
+  const { sql } = access.context;
+  const p = principalOf(access);
+  if (
+    DirectorySql.selectRepo(sql, repoId) === undefined ||
+    (!isOwner(access, p) &&
+      rankWithin(access, p, repoId, { public: true, direct: true }) === 0)
+  )
+    return "not-found";
+  try {
+    requireRepoAdmin(access, repoId);
+    return null;
+  } catch (error) {
+    if (!(error instanceof HttpError)) throw error;
+    return error.status === 404 ? "not-found" : "not-admin";
+  }
 }
 
 /** A read of a repository's grants for its export: a repository admin's, or a site administrator's. */
@@ -578,7 +613,9 @@ export {
   requireInsideOrAdmin,
   requireOwnCredential,
   requireOwner,
+  requireOwnerInPerson,
   requireOwnerOrAdmin,
+  notAdministered,
   requireRepoAdmin,
   requireRepoAdminOrSite,
   requireRepoMaintainer,
