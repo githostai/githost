@@ -305,7 +305,6 @@ function subjectOf(access: Pick<Repo.ContextAccess, "claims">): CanSubject {
   switch (c.kind) {
     case "user":
     case "agent":
-    case "connector":
       return {
         accountId: c.id,
         ownerId: c.owner,
@@ -350,8 +349,7 @@ async function factsOf(
   const repo = access.context.entity;
   const c = decidingClaims(access.claims);
   const principal =
-    c !== undefined &&
-    (c.kind === "user" || c.kind === "agent" || c.kind === "connector")
+    c !== undefined && (c.kind === "user" || c.kind === "agent")
       ? c
       : undefined;
   const base: CanFactsBase = {
@@ -1561,8 +1559,7 @@ function canNow(
  */
 function callerOf(access: Repo.ContextAccess): ClaimsPrincipal | null {
   const c = decidingClaims(access.claims);
-  return c !== undefined &&
-    (c.kind === "user" || c.kind === "agent" || c.kind === "connector")
+  return c !== undefined && (c.kind === "user" || c.kind === "agent")
     ? c
     : null;
 }

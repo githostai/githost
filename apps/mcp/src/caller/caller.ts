@@ -1,7 +1,11 @@
 // Who a request is: the bearer it
 // presents, turned into auth's principal seal once and cached by the credential's sha256. Identity
 // only: what the principal may do is each Domain's to decide from its own rows.
-import type { IssuerName, Principal } from "@githost/lib/claims";
+import {
+  viaConnection,
+  type IssuerName,
+  type Principal,
+} from "@githost/lib/claims";
 
 /** A request whose bearer verified. */
 interface Caller {
@@ -36,7 +40,7 @@ function bearerOf(authorization: string | null): string | undefined {
 
 /** Whether a principal acts through a person's connector (an OAuth client of mcp's). */
 function isConnector(principal: Principal): boolean {
-  return principal.kind === "connector";
+  return viaConnection(principal);
 }
 
 export type { Caller, CallerOutcome };
