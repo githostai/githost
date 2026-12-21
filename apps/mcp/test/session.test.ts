@@ -67,7 +67,7 @@ describe("a session through mcp", () => {
     expect(row).toMatchObject({
       sessionId: id,
       principalId: PERSON.id,
-      kind: "connector",
+      kind: "user",
       clientName: "claude-ai",
       drawsViews: true,
     });
@@ -122,24 +122,28 @@ describe("a session through mcp", () => {
     const mine = await rpc(w, {
       token: w.accounts.connector.token,
       method: "ping",
+      modern: false,
       sessionId: String(id),
     });
     expect(mine.status).toBe(200);
     const theirs = await rpc(w, {
       token: w.accounts.agent.token,
       method: "ping",
+      modern: false,
       sessionId: String(id),
     });
     expect(theirs.status).toBe(404);
     const none = await rpc(w, {
       token: w.accounts.connector.token,
       method: "ping",
+      modern: false,
       sessionId: Session.newSessionId(),
     });
     expect(none.status).toBe(404);
     const malformed = await rpc(w, {
       token: w.accounts.connector.token,
       method: "ping",
+      modern: false,
       sessionId: "not-a-session",
     });
     expect(malformed.status).toBe(404);
@@ -148,7 +152,8 @@ describe("a session through mcp", () => {
   it("answers 404 for a session given another tool list, so its client initializes again and reads this one (githost#710)", async () => {
     const w = fakeWorld();
     const ping = async (token: string, sessionId: string) =>
-      (await rpc(w, { token, method: "ping", sessionId })).status;
+      (await rpc(w, { token, method: "ping", modern: false, sessionId }))
+        .status;
     const agent = String(
       await initialize(w, w.accounts.agent.token, { name: "claude-code" }),
     );
@@ -164,6 +169,16 @@ describe("a session through mcp", () => {
     expect(await ping(w.accounts.connector.token, older(person))).toBe(404);
     // One handed out before ids named their list.
     expect(await ping(w.accounts.connector.token, String(rest))).toBe(404);
+    // A 2026 request has no session: the header is ignored, whatever it says.
+    expect(
+      (
+        await rpc(w, {
+          token: w.accounts.agent.token,
+          method: "ping",
+          sessionId: older(agent),
+        })
+      ).status,
+    ).toBe(200);
     // Initializing again names the list it's given now.
     const again = await initialize(w, w.accounts.agent.token, {
       name: "claude-code",

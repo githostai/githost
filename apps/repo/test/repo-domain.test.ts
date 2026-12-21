@@ -1383,7 +1383,7 @@ describe("Repo shell", () => {
       expect(await env.packs.head(key), key).not.toBeNull();
   });
 
-  it("is deleted for good only by an owner themselves: never an admin, an agent, a fine-grained token or a connected app", async () => {
+  it("is deleted for good only by an owner themselves: never an admin, an agent or a fine-grained token", async () => {
     const ADMIN = 41;
     const ORG_OWNER = 42;
     const AGENT = 43;
@@ -1436,14 +1436,6 @@ describe("Repo shell", () => {
         credential: { kind: "token", id: "t1", expiresAt: null },
       }),
     ).toMatchObject({ status: 403 });
-    // A connected app has no reach here at all.
-    expect(
-      await purge({
-        ...user(OWNER),
-        kind: "connector",
-        credential: { kind: "connector", app: "app" },
-      }),
-    ).toMatchObject({ status: 404 });
     // A deleted repository is its owner's people's alone (can.ts factsOf): a collaborator, even an
     // admin, and its owner's own agent, with every right its owner could give it, don't reach it.
     expect(await purge(user(ADMIN))).toMatchObject({ status: 404 });
@@ -1465,6 +1457,25 @@ describe("Repo shell", () => {
         credential: { kind: "token", id: "t3", expiresAt: null },
       }),
     ).toEqual({ status: 202 });
+  });
+
+  it("is deleted for good by an owner in an app they connected, which is them (githost#583)", async () => {
+    const { stub } = await repo("private", fakes());
+    await stub.fetch("https://repo/", {
+      method: "DELETE",
+      headers: await as(OWNER),
+    });
+    await drain(stub);
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...user(OWNER), credential: { kind: "connector", app: "app" } },
+    });
+    const r = await stub.fetch("https://repo/purge", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + seal },
+    });
+    expect(r.status).toBe(202);
   });
 
   it("purges by its owner, or at the window's end, freeing the name and wiping the object", async () => {

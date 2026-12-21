@@ -2,7 +2,7 @@
 // - refusals that need no one: the Origin and Host (403), no bearer (401, after charging the
 //   address), the body's content type, size and shape, notifications (202), the protocol revision;
 // - the caller (caller-ops.ts): the seal cache, or the address's shed and auth's verify;
-// - the session, when the request names one: SessionDomain's read, 404 when it isn't this
+// - the session, when a 2025 request names one: SessionDomain's read, 404 when it isn't this
 //   caller's (a session never authenticates; the bearer did);
 // - the method. tools/call runs the tool with its client calls signed S(mcp, purpose) on the seal,
 //   and a Domain's 401 `grant-stale` re-verifies once and retries once.
@@ -32,6 +32,7 @@ import type { Bindings } from "../cloudflare.ts";
 import { publicOrigin, wwwAuthenticate } from "../metadata/metadata.ts";
 import * as SessionClient from "../session/session-client.ts";
 import * as Session from "../session/session.ts";
+import { LISTEN_METHOD, listenStream, wantsTools } from "./listen.ts";
 import * as Listing from "./listing.ts";
 import { noRepository, reads as readsRepo } from "../tools/collab-kit.ts";
 import { diskImage } from "../tools/image-kit.ts";
@@ -119,7 +120,21 @@ interface McpCall {
   readonly req: CallerRequest;
 }
 
-/** A successful answer: 2026's carries its resultType and the server's info. */
+/** What every 2026 result carries: its resultType and the server's info. */
+function modernResult(
+  call: McpCall,
+  result: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  return {
+    resultType: "complete",
+    ...result,
+    _meta: {
+      [SERVER_INFO_META]: serverInfo(publicOrigin(call.env, call.url)),
+    },
+  };
+}
+
+/** A successful answer, in the shape of the request's revision. */
 function ok(
   call: McpCall,
   result: Readonly<Record<string, unknown>>,
@@ -127,15 +142,7 @@ function ok(
   return json(200, {
     jsonrpc: "2.0",
     id: call.rpc.id,
-    result: call.modern
-      ? {
-          resultType: "complete",
-          ...result,
-          _meta: {
-            [SERVER_INFO_META]: serverInfo(publicOrigin(call.env, call.url)),
-          },
-        }
-      : result,
+    result: call.modern ? modernResult(call, result) : result,
   });
 }
 
@@ -540,7 +547,10 @@ async function dispatch(call: McpCall): Promise<Response> {
     case "server/discover":
       return ok(call, {
         supportedVersions: SUPPORTED,
-        capabilities: connector ? { tools: {}, resources: {} } : { tools: {} },
+        capabilities: {
+          tools: { listChanged: true },
+          ...(connector ? { resources: {} } : {}),
+        },
         instructions: said(call, drawsViews(call)),
         ttlMs: 3_600_000,
         // They name the caller, and differ for an agent and a person's connection.
@@ -555,6 +565,15 @@ async function dispatch(call: McpCall): Promise<Response> {
         ),
         ...(call.modern ? { ttlMs: 300_000, cacheScope: "private" } : {}),
       });
+    case LISTEN_METHOD:
+      // 2026's alone: a 2025 client hears of changed tools by its session (listing.ts).
+      return call.modern
+        ? listenStream(
+            call.rpc.id,
+            wantsTools(call.rpc.params),
+            modernResult(call, {}),
+          )
+        : methodNotFound(call);
     case "tools/call":
       return await callTool(call);
     case "resources/list":
@@ -565,13 +584,17 @@ async function dispatch(call: McpCall): Promise<Response> {
   }
 }
 
-/** The session the request names, read for this caller; a Response when it names none of theirs. */
+/**
+ * The session the request names, read for this caller; a Response when it names none of theirs. A
+ * 2026 request has none: that revision dropped sessions, and says to ignore the header.
+ */
 async function sessionOf(
   call: Omit<McpCall, "session">,
   request: Request,
 ): Promise<Session.Val | undefined | Response> {
   const id = request.headers.get(SESSION_HEADER);
-  if (id === null || call.rpc.method === "initialize") return undefined;
+  if (id === null || call.modern || call.rpc.method === "initialize")
+    return undefined;
   const gone = rpcError(
     404,
     call.rpc.id,

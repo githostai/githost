@@ -175,8 +175,8 @@ async function principalSeal(
 ): Promise<string> {
   const def = WORLD[as];
   const sub: Principal = {
-    kind:
-      connector !== false ? "connector" : def.type === "Bot" ? "agent" : "user",
+    // A connection is its person, through the app (githost#583).
+    kind: def.type === "Bot" && connector === false ? "agent" : "user",
     id: def.accountId,
     login: def.login,
     owner: def.type === "Bot" ? def.ownerId : null,
