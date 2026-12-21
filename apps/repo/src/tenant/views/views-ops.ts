@@ -1038,6 +1038,7 @@ function agentRepos(
   const page = merged.slice(0, q.limit);
   const last = page.at(-1);
   return {
+    every: ReachSql.roleAt(ReachSql.heldAll(sql, q.accountId)),
     repos: page,
     next:
       merged.length > q.limit && last !== undefined

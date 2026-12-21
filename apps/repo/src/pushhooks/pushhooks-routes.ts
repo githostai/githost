@@ -38,7 +38,7 @@ const PUSH_HOOKS_ROUTES: readonly Route[] = [
     // The Actions secret, the grants counted (≤ 20), and the row with its audit entry.
     rows: { read: 40, written: 6 },
     summary:
-      "Let the mods send Actions secret :name, only to {origins: [...]}: 1 to 5 public https origins (secrets:write). 201 new, 204 changed; 404 when there's no such Actions secret; 422 for an origin a hook couldn't call, or past 20.",
+      "Let the mods send Actions secret :name, only to {origins: [...]}: 1 to 5 public https origins (mods-secrets:admin). 201 new, 204 changed; 404 when there's no such Actions secret; 422 for an origin a hook couldn't call, or past 20.",
   },
   {
     aspect: "pushhooks",

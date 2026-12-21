@@ -229,6 +229,24 @@ interface IssueFamily extends IssueDependencies {
   readonly subIssueOrder: readonly SubIssueKey[];
 }
 
+/** A pull request as the issue it closes shows it. */
+interface IssueClosingPull {
+  readonly number: number;
+  readonly title: string;
+  readonly state: IssueState;
+  readonly merged: boolean;
+  readonly draft: boolean;
+}
+
+/**
+ * GET /issues/:n/closing: for a pull request into the default branch, the issues here its description
+ * closes when it merges ("Fixes #3"); for an issue, the pull requests here that close it so.
+ */
+interface IssueClosing {
+  readonly issues: readonly IssueHead[];
+  readonly pulls: readonly IssueClosingPull[];
+}
+
 /** One end of a dependency, as the other shows it: the issue, its repository, and when it was linked. */
 interface IssueDependency extends IssueHead {
   readonly repoId: number;
@@ -1117,6 +1135,15 @@ interface IssueTemplates {
   readonly more: boolean;
 }
 
+/**
+ * The labels or milestones deleted and still kept (the restore window), newest deleted first, for
+ * who may restore them: `more` when there are more past `items`.
+ */
+interface Restorable<T> {
+  readonly items: readonly (T & { readonly deletedAt: Repo.Millis })[];
+  readonly more: boolean;
+}
+
 /** A deleted issue (githost#551): who deleted it, when, and until when an admin may restore it. */
 interface IssueDeleted {
   readonly number: number;
@@ -1128,6 +1155,7 @@ interface IssueDeleted {
 }
 
 export type {
+  Restorable,
   IssueDeleted as Deleted,
   IssueTexts as Texts,
   IssueTemplate as Template,
@@ -1168,6 +1196,8 @@ export type {
   IssueTypeRef as TypeRef,
   IssueHead as Head,
   IssueFamily as Family,
+  IssueClosing as Closing,
+  IssueClosingPull as ClosingPull,
   SubIssueAdd,
   SubIssueMove,
   SubIssueKey,

@@ -211,9 +211,7 @@ function principalOf(
   const sealed =
     c?.kind === "service" && c.acting.kind === "on" ? c.acting.claims : c;
   return sealed !== undefined &&
-    (sealed.kind === "user" ||
-      sealed.kind === "agent" ||
-      sealed.kind === "connector")
+    (sealed.kind === "user" || sealed.kind === "agent")
     ? sealed
     : undefined;
 }

@@ -45,9 +45,7 @@ async function standingOf(
   // A person's agent is headed by its owner; an organization's, by the person who made the first.
   if (chain.at(-1) !== entity.ownerId) {
     const org = await AccountOps.orgStandingOf(access, entity.ownerId, id);
-    // A connector acts for a person, never as an owner.
-    if (org.owner && principal.kind === "user")
-      return { id, login, rank: "owner" };
+    if (org.owner) return { id, login, rank: "owner" };
     if (org.member && chain.includes(id)) return { id, login, rank: "person" };
   }
   if (await AccountOps.isSiteAdmin(access))

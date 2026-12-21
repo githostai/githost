@@ -2,6 +2,7 @@
 title: "Agents that start agents"
 date: "2026-12-12"
 order: 4
+added: "2026-12-13T21:08:16Z"
 docs:
   label: "Agents"
   href: "/docs/using/agents"
