@@ -3050,15 +3050,9 @@ impl Runner {
             "command": format!("{exe} alive --socket {} || exit 2", quote(&self.helper_addr())),
             "onFailure": "block"
         }] });
-        settings["hooks"] = json!({ "PreToolUse": [alive] });
+        settings["hooks"] = json!({ "PreToolUse": [] });
         if let Some((f, mut deny)) = walls {
-            let guard = crate::walls::hooks(&exe, &quote(&f.display().to_string()));
-            if let (Some(all), Some(more)) = (
-                settings["hooks"]["PreToolUse"].as_array_mut(),
-                guard["PreToolUse"].as_array(),
-            ) {
-                all.extend(more.iter().cloned());
-            }
+            settings["hooks"] = crate::walls::hooks(&exe, &quote(&f.display().to_string()));
             // It would make a folder the session can write the one whose settings, and hooks,
             // Claude Code takes. git's own worktrees work from its shell.
             deny.push("EnterWorktree".into());
@@ -3081,6 +3075,10 @@ impl Runner {
                 "defaultMode": "acceptEdits",
                 "denyInsteadOfPrompting": true
             });
+        }
+        // After the guard, which comes first (tests/e2e.rs reads it there).
+        if let Some(all) = settings["hooks"]["PreToolUse"].as_array_mut() {
+            all.push(alive);
         }
         // Where the sandbox can't run and the person said agents may work without it (check_sandbox,
         // just before): the same walls and permissions, with nothing holding the shell. `allow` has
