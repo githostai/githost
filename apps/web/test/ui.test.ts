@@ -7199,8 +7199,15 @@ void describe("server rendering", () => {
     assert.equal(link.status, 200);
     assert.match(link.headers.get("cache-control") ?? "", /no-store/);
     assert.match(await link.text(), /signin\/link\?code=onceonly/);
+    // Refused, the page says why beside the form, with the login as it was typed.
     const nobody = await links({ action: "link", login: "zed", hours: "24" });
-    assert.match(nobody.headers.get("location") ?? "", /failed=.*No\+such/);
+    assert.equal(nobody.status, 200);
+    const refused = await nobody.text();
+    assert.match(
+      refused,
+      /<form[^>]*#links[^>]*class="set-add"[^>]*>\s*<div class="flash[^"]*"[\s\S]*No such/,
+    );
+    assert.match(refused, /id="link-login"[^>]*value="zed"/);
     const ended = await links({ action: "unlink", login: "grace" });
     assert.match(ended.headers.get("location") ?? "", /done=Revoked\+the/);
   });

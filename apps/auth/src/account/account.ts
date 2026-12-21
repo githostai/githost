@@ -131,6 +131,8 @@ type AccountCreateBody =
       readonly grant: Agents.Grant | null;
       /** A person's choice it's held to (#105): its maker's, or its person's grant; null or absent: none. */
       readonly chosen?: Agents.Chosen | null | undefined;
+      /** Whether it may make and start agents (githost#530). */
+      readonly mayStart: boolean;
       /** Who made it: its person owner, or another of the owner's agents. */
       readonly creatorId: number;
       /** Its chain, creator first, up to the root (at most lib's MAX_CLAIMS_CHAIN). */
@@ -151,7 +153,7 @@ type AccountCreateBody =
 interface AccountPlaceholder {
   /** The identity's creation, shown as the account's: never after it was really made. */
   readonly createdAt: number;
-  /** Who made it: an owner of its organization, or one of its agents with agents: write. */
+  /** Who made it: an owner of its organization, or one of its agents that may start agents. */
   readonly by: number;
 }
 
