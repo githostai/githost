@@ -533,7 +533,7 @@ function tail(why: string): string {
   return at === -1 ? "" : why.slice(at + 1).trim();
 }
 
-/** A session moment (the home's timeline): its fixed word and the runner's words. */
+/** What a move did to a session, for whoever is told of it: its fixed word and the runner's words. */
 interface MomentFacts {
   readonly moment: string;
   readonly why: string | null;
@@ -546,7 +546,7 @@ interface MomentFacts {
 }
 
 /**
- * Why, from a session moment rather than the session (Standing, the stream, the stopped list), or
+ * Why, from what a move did rather than from the session (session-ops' tellMaker notices), or
  * null for a moment that isn't an end, a failure or a wait.
  */
 function momentEnding(m: MomentFacts): Ending | null {
