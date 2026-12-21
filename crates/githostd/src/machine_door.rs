@@ -1574,8 +1574,7 @@ fn watch(door: &Arc<Door>, h: &Head, r: BufReader<TcpStream>, w: TcpStream) -> s
     // What the page names goes to the thread that looks, which ends when this one stops sending.
     let (named, lists) = std::sync::mpsc::channel::<Vec<u8>>();
     let looking = {
-        let (out, door) = (out.clone(), door.clone());
-        let session = h.param("as").map(str::to_string);
+        let (out, door, session) = (out.clone(), door.clone(), session);
         std::thread::spawn(move || {
             use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
             let mut open = crate::watch::Open::default();
