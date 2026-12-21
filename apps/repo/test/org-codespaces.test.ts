@@ -296,6 +296,18 @@ describe("who may use codespaces on a repository", () => {
     expect(await use(MEMBER, OWN, MEMBER)).toEqual(YES);
     expect(await use(STRANGER, FORK, MEMBER)).toEqual(HIDDEN);
     expect(await set("all_members_and_outside_collaborators")).toBe(204);
+    // Deleted, and still able to be undeleted: it's off the Tenant's list, and its fork is refused.
+    await put(ORG, `DELETE FROM repos WHERE repo_id = ${String(SHUT)}`);
+    expect(await use(MEMBER, FORK, MEMBER)).toEqual({
+      may: false,
+      why: "original",
+    });
+    await put(
+      ORG,
+      `INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES
+        (${String(SHUT)}, 'shut', ${String(ORG)}, 'private')`,
+    );
+    expect(await use(MEMBER, FORK, MEMBER)).toEqual(YES);
     await put(
       ORG,
       `DELETE FROM access WHERE account_id = ${String(MEMBER)}`,
