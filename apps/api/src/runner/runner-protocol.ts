@@ -92,6 +92,7 @@ import { remoteControlLinkOf } from "@githost/lib/remote-control";
 import { versionsOf } from "@githost/lib/runner-versions";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** The longest a take waits for a job, seconds (main's WAIT_MAX_S). */
 const WAIT_MAX_S = 50;
@@ -169,7 +170,10 @@ function containerOf(
 /** A credential that doesn't verify charges its address, as everywhere: past the limit, 429. */
 async function badCredential(call: ProtocolCall): Promise<HttpError> {
   const ip = call.request.headers.get("cf-connecting-ip");
-  return (await chargeVerify(call.env.VerifyLimiter, ip))
+  return (await chargeVerify(
+    limitOn(call.env.LimitDomain, "VerifyLimiter"),
+    ip,
+  ))
     ? refuse(401, "bad runner credential")
     : refuse(429, "too many bad runner credentials from this address");
 }

@@ -30,8 +30,13 @@ import { makeWorld, rawToken, seedSignIn, send } from "./replay.ts";
 const ORIGIN = "http://127.0.0.1:8787";
 const CLAIM_CODE = "fixture-claim-code-0123456789-abcdef";
 
-/** A browser's cookie jar: what auth set, by name. */
+/** The next browser's address: each its own, as people's are, so none spends another's sign-in limit. */
+let browsers = 0;
+const nextAddress = (): string => `198.51.100.${(browsers++ % 250) + 1}`;
+
+/** A browser's cookie jar: what auth set, by name, and the address it browses from. */
 class Jar {
+  readonly address = nextAddress();
   readonly cookies = new Map<string, string>();
   /** Each cookie's Path, as last set: where the browser would send it. */
   readonly paths = new Map<string, string>();
@@ -66,6 +71,7 @@ async function browse(
     redirect: "manual",
     headers: {
       Cookie: jar.header(),
+      "CF-Connecting-IP": jar.address,
       ...(fields === null
         ? {}
         : {
@@ -863,6 +869,7 @@ describe("a start at another address of the instance", () => {
       headers: {
         Origin: elsewhere,
         "Content-Type": "application/x-www-form-urlencoded",
+        "CF-Connecting-IP": nextAddress(),
       },
       body: "next=%2F",
     });

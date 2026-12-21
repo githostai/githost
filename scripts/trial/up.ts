@@ -3,7 +3,7 @@
 // a restore (docs/selfhost/backup.md) or a load (./load.ts) on Cloudflare without touching an instance
 // people use.
 //
-//   node scripts/trial/up.ts --host trial.example.com --prefix trial --namespace 3101 [--acceptance]
+//   node scripts/trial/up.ts --host trial.example.com --prefix trial [--acceptance]
 //
 // Run it again to bring the trial to the checkout's commit. Take it down, its provider included, with
 //   pnpm selfhost --remove --host trial.example.com --prefix trial --confirm trial
@@ -16,9 +16,6 @@
 //
 // --also-at is another address its sign-in works at, for rehearsing a move to it (`pnpm selfhost
 // --take-address-from`). --saved-keys-from is `pnpm selfhost`'s, for a trial that a restore goes onto.
-//
-// --namespace is the first of eight rate limiters' ids, which are the account's: take ones no other
-// instance has (githost's default is 3001 on).
 //
 // A trial backs itself up every six hours like any instance, under its own hostname in the account's
 // backups bucket, and --remove leaves those. `cf` has no command that stops it. Cloudflare's API does, after
@@ -61,22 +58,17 @@ const { values: flags } = parseArgs({
   options: {
     host: { type: "string" },
     prefix: { type: "string" },
-    namespace: { type: "string" },
     dir: { type: "string" },
     acceptance: { type: "boolean", default: false },
     "also-at": { type: "string" },
     "saved-keys-from": { type: "string" },
   },
 });
-const { host = "", prefix = "", namespace = "" } = flags;
+const { host = "", prefix = "" } = flags;
 if (!validHost(host))
   throw new Error("--host <hostname>: the trial's, in a zone on the account");
 if (!/^[a-z][a-z0-9-]{0,20}$/.test(prefix))
   throw new Error("--prefix <name>: lowercase letters, digits and dashes");
-if (!/^[1-9]\d*$/.test(namespace))
-  throw new Error(
-    "--namespace <n>: eight ids from n on that no instance in the account has",
-  );
 
 if (flags["also-at"] !== undefined && !validHost(flags["also-at"]))
   throw new Error("--also-at <hostname>");
@@ -204,7 +196,7 @@ const code = await new Promise<number | null>((done, refuse) => {
     process.execPath,
     [
       join(root, "scripts/selfhost-system.ts"),
-      ...["--host", host, "--prefix", prefix, "--namespace", namespace],
+      ...["--host", host, "--prefix", prefix],
       ...["--config", at("githost.config.jsonc"), "--secrets-dir", folder],
       ...(flags.acceptance ? ["--acceptance"] : []),
       ...(flags["saved-keys-from"] === undefined
