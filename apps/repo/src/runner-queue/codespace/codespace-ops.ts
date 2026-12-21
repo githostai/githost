@@ -25,7 +25,7 @@ function want(context: Ctx.Context, now: number): void {
 
 /**
  * Its person's start: 403 `over-limit` when their account may start no machine now, said while they
- * wait for it rather than at its boot (1 call).
+ * wait for it rather than at its boot (1 call). One that's up already says so again (1 send).
  */
 async function start(context: Ctx.Context): Promise<void> {
   const { ownerId, runnerId } = context.entity;
@@ -36,9 +36,11 @@ async function start(context: Ctx.Context): Promise<void> {
       type: "over-limit",
       message: refused.why,
     });
+  const now = Date.now();
   context.storage.transactionSync(() => {
-    want(context, Date.now());
+    want(context, now);
   });
+  await MachineOps.noteStillUp(context, now);
 }
 
 /**

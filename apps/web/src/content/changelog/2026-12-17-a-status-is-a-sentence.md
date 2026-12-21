@@ -1,5 +1,5 @@
 ---
-title: "Agents say what they're doing, in a sentence"
+title: "An agent's status shows on the issues it's on"
 date: "2026-12-17"
 order: 1
 docs:

@@ -25,7 +25,12 @@ interface UsageNoticeQueued {
   readonly at: number;
 }
 
-type UsageMessage = UsageNoticeQueued;
+/** More reservations expired than one reading of the meters releases: release the rest. */
+interface UsageExpiredQueued {
+  readonly type: "usage/expired";
+}
+
+type UsageMessage = UsageNoticeQueued | UsageExpiredQueued;
 
 const usagePolicies: Queue.Policies<UsageMessage> = {
   "usage/notice": {
@@ -34,6 +39,13 @@ const usagePolicies: Queue.Policies<UsageMessage> = {
     cost: 1,
     // Measured in repo's own tests (rows-from-units.ts): at most 1 read and 1 written past the floor.
     rows: { read: 20, written: 4 },
+  },
+  "usage/expired": {
+    kind: "must-not-be-lost",
+    why: "An expired reservation counts toward the payer's storage and repositories until it's released, so past a page of them a payer could be refused room nobody holds. Each reading of the meters releases RELEASE first; this releases the rest, a page at a time, when there are more. Queued so no call releases more than a page.",
+    cost: 0,
+    // A page of PRUNE_PAGE reservations released, the total's row, and the queue's own.
+    rows: { read: 100 + 20, written: 100 + 6 },
   },
 };
 
@@ -62,6 +74,13 @@ async function receiveUsageMessage(
   message: UsageMessage,
 ): Promise<void> {
   const { context } = access;
+  if (message.type === "usage/expired") {
+    const { sql, storage } = context;
+    storage.transactionSync(() =>
+      UsageOps.releaseExpired(sql, Date.now(), UsageOps.PRUNE_PAGE),
+    );
+    return;
+  }
   const sent: UsageNoticeMessage = {
     kind: "usage-notice",
     tenantId: context.entity.tenantId,

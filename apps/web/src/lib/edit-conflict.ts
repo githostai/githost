@@ -54,6 +54,8 @@ export interface ConflictField {
   clash: boolean;
   /** One line (a title), not a text. */
   line: boolean;
+  /** It can't be saved empty. */
+  required: boolean;
 }
 
 /** A refused edit as the page shows it again: saving once more replaces what's stored, on purpose. */
@@ -132,6 +134,7 @@ function fieldOf(
   label: string,
   stored: string,
   line = false,
+  required = line,
 ): ConflictField {
   const mine = formText(form, name);
   const left = untouched(form, name);
@@ -142,6 +145,39 @@ function fieldOf(
     stored,
     clash: !left && evened(mine).trim() !== evened(stored).trim(),
     line,
+    required,
+  };
+}
+
+/**
+ * A line a form changed after somebody else changed it too, since the form showed it (`<name>_was`):
+ * the page shows both and saves nothing. Null when it may be saved, because the form doesn't say
+ * what it showed, what's stored is still that, or both now say the same. For a text whose service
+ * takes no version to refuse with, the page reads what's stored and asks this before it saves; the
+ * moment between the two is the only place a change can still slip past.
+ */
+export function staleLine(
+  form: FormData,
+  field: { name: string; label: string; stored: string; required: boolean },
+  page: { noun: string; action: string; anchor: string },
+): EditConflict | null {
+  const was = wasOf(form, field.name);
+  const now = evened(field.stored).trim();
+  if (was === undefined || evened(was).trim() === now) return null;
+  if (evened(formText(form, field.name)).trim() === now) return null;
+  return {
+    ...page,
+    hidden: [],
+    fields: [
+      fieldOf(
+        form,
+        field.name,
+        field.label,
+        field.stored,
+        true,
+        field.required,
+      ),
+    ],
   };
 }
 

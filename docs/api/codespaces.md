@@ -131,6 +131,13 @@ service its `connection` names for the tunnel's relay, and opens an SSH session 
 - **`gh codespace ports forward <port>:<local port>`** makes an app in the codespace answer at
   `http://localhost:<local port>` on your computer, live updates included, for as long as it runs. It can be
   started before the app is, and carries on while the app restarts.
+- **In your browser,** where this githost has a domain for apps: an app on port 5173 of the machine
+  `mona-helper-9ix` opens at `https://m9ix-5173.<apps domain>`, live updates included. The app needs no changes
+  and can listen on `localhost`. githost signs you in on the way, and only someone who may open the machine gets
+  there. Each port is a site of its own, apart from githost, so a page there can't act as you. It takes requests
+  from its own pages only: if a front end calls an API on another port, have the front end's server pass those
+  requests on (in Vite, `server.proxy`). Without a domain for apps, use `ports forward`.
+  [How it works](../contributing/ports.md).
 - **`gh codespace cp` needs `-e`** (or `-- -O`), because of a bug in gh itself: it runs `scp` in a mode
   the server side doesn't take ([cli/cli#12775](https://github.com/cli/cli/issues/12775)). GitHub's own
   codespaces have it too.

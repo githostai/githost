@@ -5018,7 +5018,7 @@ function currentSession(context: Account.Context): Session.View | null {
   return newest === undefined ? null : Session.viewOf(newest);
 }
 
-/** GET /session/list?before=&limit=: a page of its sessions, newest first. */
+/** GET /session/list?before=&limit=: a page of its sessions, the one not ended first, then newest first. */
 async function listSessions(
   access: Account.ContextAccess,
   params: URLSearchParams,
@@ -5037,13 +5037,25 @@ async function listSessions(
   if (before !== null && (!Number.isSafeInteger(before) || before < 0))
     throw invalid("before: a start time");
   const { context } = access;
+  // The session not ended comes first, then the rest by start. A run taken back in the window its
+  // person typed in (githost#315) is older than the one it ended, and readers take the first session
+  // as where the agent stands now. It's kept off every later page, so no page shows it twice.
+  const open = SessionSql.selectOpen(context.sql, context.entity.accountId);
+  const first = before === null ? open : undefined;
   const rows = SessionSql.list(
     context.sql,
     context.entity.accountId,
     before,
-    limit + 1,
-  );
-  const page = rows.slice(0, limit);
+    limit + 2,
+  ).filter((s) => s.id !== open?.id);
+  const rest = rows.slice(0, first === undefined ? limit : limit - 1);
+  const page = first === undefined ? rest : [first, ...rest];
+  // Where the next page starts: after the last of the rest, or from the top when the open session
+  // filled this one alone.
+  const next =
+    rows.length > rest.length
+      ? (rest.at(-1)?.startedAt ?? Number.MAX_SAFE_INTEGER)
+      : null;
   const details = await detailsOf(access, page);
   return {
     sessions: page.flatMap((row, i) => {
@@ -5052,7 +5064,7 @@ async function listSessions(
     }),
     chosen: SessionSql.selectModelChoice(context.sql, context.entity.accountId),
     yourLogin: nextOnTheirLogin(access),
-    next: rows.length > limit ? (page.at(-1)?.startedAt ?? null) : null,
+    next,
     prunedBefore:
       SessionSql.selectState(context.sql, context.entity.accountId)
         ?.prunedBefore ?? null,
@@ -6405,8 +6417,8 @@ async function sessionMoved(
       : after === undefined && !caught.resaid
         ? undefined
         : says;
-    // A session its home hasn't been told of (it began before githost kept moments) is said to be at
-    // work at its next move, so it isn't read as no session at all.
+    // A session whose home hasn't been told a moment of it yet, at a move that carries none, is said
+    // to be at work, so its home doesn't read it as no session at all.
     if (
       after !== undefined &&
       (moment !== undefined ||

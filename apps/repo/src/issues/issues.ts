@@ -22,6 +22,8 @@ type IssueReaction = (typeof REACTIONS)[number];
 
 /** GitHub's own caps: labels and assignees on one issue. They keep every write bounded. */
 const MAX_LABELS = 100;
+/** Longest label name, in characters, made by itself or by naming it on an issue. */
+const MAX_LABEL_NAME = 100;
 const MAX_ASSIGNEES = 10;
 /** Longest title and body (GitHub's 65536), in characters. */
 const MAX_TITLE = 1024;
@@ -1160,6 +1162,7 @@ export {
   MAX_ITEM,
   MAX_FINISHED,
   MAX_LABELS,
+  MAX_LABEL_NAME,
   MAX_LINK_NUMBERS,
   MAX_TEXTS,
   MAX_SUB_DEPTH,

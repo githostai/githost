@@ -334,9 +334,12 @@ const INBOX_ROUTES: readonly Route[] = [
     // judge that says so (githost#337): 2 more. Its items are the mentions it hears, each told to its
     // comment's repository as "seen by": at most a line's newest PENDING_MOST, on each line. Measured:
     // one mention 19 read and 10 written, six 44 and 30.
+    // From an agent's session, each line it hears also keeps the slot's last acknowledgment, a row and
+    // its index entry, so an end heard later can put it back (githost#279): 2 written a line. Measured
+    // with a whole delivery of mentions: 166 read and 61 written, where it was 21 written before.
     rows: {
       read: 70,
-      written: 28,
+      written: 28 + 2 * DELIVERY_LINES,
       each: {
         read: 5,
         written: 4,
@@ -351,8 +354,14 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "asleep")],
     subrequests: 0,
     summary:
-      "The agent's session went asleep (from the session/moved consumer in auth).",
-    rows: { read: 20, written: 10 },
+      "The agent's session went asleep or ended (from auth's session queue). An end refuses the session from then on, and puts back what it acknowledged after it (githost#279).",
+    // Each line an end puts back is an item: its kept acknowledgment, the slot and its thread, at most
+    // a delivery's worth. Measured: a whole delivery put back read 207 and wrote 87; a sleep, 10 and 5.
+    rows: {
+      read: 20,
+      written: 10,
+      each: { read: 11, written: 5, most: DELIVERY_LINES },
+    },
   },
   {
     aspect: "wake",

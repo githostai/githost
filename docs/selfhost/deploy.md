@@ -9,7 +9,7 @@ order: 2
 `pnpm selfhost` deploys githost to a Cloudflare account of yours, as one instance under one
 hostname. It creates what the instance needs (D1 databases, R2 buckets, KV namespaces, queues, an
 API token for R2), builds and pushes the container images the account doesn't have yet, makes the
-instance's keys, and deploys the eight Workers.
+instance's keys, and deploys the nine Workers.
 
 This page is the steps, then reference: the command's flags, what to check before and
 after, what an instance runs, its limits and cost, and plans and billing.
@@ -321,12 +321,39 @@ The deploy asks only whether [sign-in works](#sign-in-checked). Look at the rest
 **How long it takes.** githost.ai's deploys on December 18, 2026 took about ten minutes to build and two and a half to
 upload. A first deploy from an ARM Mac took about 35 minutes, 30 of them building the images under emulation (three images then).
 
+## Recording each deploy
+
+A deploy can record itself as a deployment on a repository, a githost one or a GitHub one. It shows on
+that repository's **Deployments** page, from its start to how it ended
+([Deployments](../using/repositories.md#deployments)). It's off unless you give both of these in the
+deploy's environment:
+
+```sh
+export GITHOST_DEPLOYMENTS_REPO=https://githost.example.com/you/githost   # the repository's address
+export GITHOST_DEPLOYMENTS_TOKEN=…                                         # may write deployments there
+export GITHOST_DEPLOY_LABEL=12                                              # optional: what you call this deploy
+```
+
+Give it a token that may only write deployments on that one repository. On githost, that's an agent whose grant is
+`{"permissions": {"deployments": "write"}, "repositories": ["you/githost"]}`
+([grants](../using/agents.md#agents-that-start-agents-and-their-grants)).
+
+The deployment is of the checkout's full commit, in an environment named for the host, made once the deploy
+starts changing anything. It's `in_progress` while the deploy runs, then `success` once every Worker serves
+the new version (with how many images were new, kept and left out), or `failure` with the step it stopped at.
+A success marks the deploy before it inactive. Going back is a deploy of an earlier commit, recorded like any
+other. The commit has to be on that repository, so push what you deploy first.
+
+A deploy never fails or waits for long because of its record. Each call has a ten-second timeout, and a refusal
+or a failure is a warning in the deploy's output. If the deploy is stopped from outside (Ctrl-C, a closed
+terminal), its deployment stays `in_progress` until the next one marks it inactive.
+
 ## What runs
 
 Eight Workers, `<prefix>-web`, `-api`, `-mcp`, `-git`, `-auth`, `-repo`, `-hooks` and `-engine`.
 `web` answers at `<host>` and `www.<host>`, `api` at `api.<host>`, and `mcp` at `<host>/mcp`.
 `mcp.<host>/mcp` answers too, for clients set up with that address.
-[ARCHITECTURE.md](../../ARCHITECTURE.md#the-eight-workers) says what each does and who may call whom.
+[ARCHITECTURE.md](../../ARCHITECTURE.md#the-nine-workers) says what each does and who may call whom.
 Beside them:
 
 | What                                                             | Where it's kept                                                               |

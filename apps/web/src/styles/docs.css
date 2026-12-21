@@ -195,6 +195,23 @@ mark { background: var(--bg-attention-subtle); color: inherit; border-radius: 2p
 }
 .docs-shot figcaption { margin-top: var(--space-inline); color: var(--fg-muted); font-size: var(--text-sm); }
 
+/* A table of three or more columns with prose in it (lib/docs/html.ts marks it) is a card a row on a
+   phone: its first cell is the card's title, and every other cell says its column's heading first. A
+   table scrolled sideways hides its last columns from anyone who doesn't know to scroll. */
+@media (max-width: 39.99rem) {
+  .markdown table.docs-cards { display: block; width: auto; overflow: visible; }
+  .docs-cards thead { display: none; }
+  .docs-cards tbody { display: grid; gap: var(--gap-rows); }
+  .docs-cards tr { display: block; padding: var(--pad-row); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--bg-canvas); }
+  .markdown .docs-cards td,
+  .markdown .docs-cards tr:nth-child(2n) td { display: block; min-width: 0; padding: 0; border: 0; background: none; text-align: start; }
+  .docs-cards td:empty { display: none; }
+  .docs-cards td + td { margin-top: var(--space-line); }
+  .docs-cards td:first-child { font-weight: var(--fw-semibold); }
+  .docs-cards td:not(:first-child)::before { content: attr(data-label) "  "; color: var(--fg-muted); }
+  .docs-cards td.prose::before { display: block; }
+}
+
 /* ---- Foot: previous and next, the source. */
 .docs-foot { max-width: 46rem; margin-top: var(--space-8); } /* spacing: sets a page's parts apart, farther than its sections */
 .docs-pager { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-parts); }

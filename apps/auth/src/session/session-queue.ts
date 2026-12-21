@@ -25,6 +25,7 @@ import * as InboxClient from "@githost/repo/inbox";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type { Env } from "../cloudflare.ts";
 import { signService } from "../sign.ts";
+import * as CodespaceClient from "../codespace/codespace-client.ts";
 import * as RunnerClient from "../runner/runner-client.ts";
 import * as SessionClient from "./session-client.ts";
 
@@ -124,9 +125,12 @@ async function wakeOne(
 
 /** One githost-session-moved message: its agent's Account applies it, a move, a disk's mark, its machine's state or a remove's answer; its owner's, a computer's connection and what it says of itself. */
 async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
-  // A computer's socket, and what it says of itself, are its owner's to know; the rest is the agent's.
+  // A computer's socket, and what it says of itself, are its owner's to know, and a codespace its person's;
+  // the rest is the agent's.
   const account =
-    message.kind === "runner/link" || message.kind === "runner/said"
+    message.kind === "runner/link" ||
+    message.kind === "runner/said" ||
+    message.kind === "runner/codespace"
       ? message.ownerId
       : message.agentId;
   const access = {
@@ -135,6 +139,20 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
   };
   if (message.kind === "runner/link") {
     await RunnerClient.linkRunner(access, { accountId: account }, message);
+    // How long after the computer connected or left its owner's list says so (githost#229).
+    console.log(
+      "runner " +
+        message.runner +
+        " told " +
+        (message.online === true ? "online" : "offline") +
+        " " +
+        String(Date.now() - message.at) +
+        " ms after",
+    );
+    return;
+  }
+  if (message.kind === "runner/codespace") {
+    await CodespaceClient.told(access, { accountId: account }, message);
     return;
   }
   if (message.kind === "runner/said") {
@@ -159,6 +177,7 @@ type RunnerMessage =
   | Inbound.RunnerDiskMessage
   | Inbound.RunnerMachineMessage
   | Inbound.RunnerLinkMessage
+  | Inbound.RunnerCodespaceMessage
   | Inbound.RunnerSaidMessage
   | Inbound.RunnerRemovedMessage
   | Inbound.RunnerBackMessage;
@@ -168,6 +187,7 @@ const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isRunnerDiskMessage(v) ||
   Inbound.isRunnerMachineMessage(v) ||
   Inbound.isRunnerLinkMessage(v) ||
+  Inbound.isRunnerCodespaceMessage(v) ||
   Inbound.isRunnerSaidMessage(v) ||
   Inbound.isRunnerRemovedMessage(v) ||
   Inbound.isRunnerBackMessage(v);
