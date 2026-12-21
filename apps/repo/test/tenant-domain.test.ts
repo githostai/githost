@@ -1017,6 +1017,7 @@ describe("the one rule", () => {
       paths: null,
       limitedBy: null,
       maker: A.person,
+      person: A.person,
     });
     // In a team whose role is above its grant's, the team is named apart: it doesn't reach agents.
     await ok(t, "PUT", "/reach/members/" + String(A.orgAgent), as("person"), {
@@ -4588,6 +4589,7 @@ describe("lists", () => {
           paths: null,
           limitedBy: null,
           maker: A.person,
+          person: A.person,
         },
       ],
       shutOut: [],
@@ -6778,6 +6780,49 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       sources: [{ sourceId: A.org, role: "owner" }],
       total: 1,
     });
+  });
+
+  it("tells auth what a person holds elsewhere, and withdraws their own invitations for it alone", async () => {
+    // auth removing the account `who`, which nobody ever used (githost#320).
+    const removing = (who: "stranger" | "person"): Caller => ({
+      kind: "service",
+      iss: "auth",
+      purpose: "remove",
+      for: who,
+    });
+    const invited = Object(
+      await ok(org(), "POST", "/reach/invitations", as("person"), {
+        kind: "repo",
+        repoId: REPOS.orgRepo,
+        inviteeId: A.stranger,
+        role: "read",
+      }),
+    ) as { inviteId: number };
+    const waiting = { tenantId: A.org, inviteId: invited.inviteId };
+    const held = async () =>
+      Object(await ok(home(), "GET", "/views/held", removing("stranger"))) as {
+        tenants: number;
+        invitations: unknown[];
+      };
+    expect((await held()).tenants).toBe(0);
+    expect((await held()).invitations).toContainEqual(waiting);
+    // Only at their own home, and only what's theirs.
+    const elsewhere = await call(
+      home(),
+      "GET",
+      "/views/held",
+      removing("person"),
+    );
+    expect(elsewhere.status).toBe(404);
+    await elsewhere.text();
+    const path = "/reach/invitations/" + String(invited.inviteId);
+    await ok(org(), "DELETE", path, removing("person"));
+    expect((await held()).invitations).toContainEqual(waiting);
+    await ok(org(), "DELETE", path, removing("stranger"));
+    expect((await held()).invitations).not.toContainEqual(waiting);
+    // A role there counts, as a member's or on one repository.
+    await ok(org(), "POST", "/reach/invitations/1/accept", as("stranger"));
+    expect((await held()).tenants).toBe(1);
   });
 
   it("makes an org a source at its new member's home, with the role, and signs it after a miss", async () => {
@@ -10508,7 +10553,13 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(await waits()).toEqual([]);
 
     // A message: while the agent had the last word, to a person a day at most, to an agent an hour.
-    const say = (id: string, at: number, sent: boolean, other: Account) =>
+    const say = (
+      id: string,
+      at: number,
+      sent: boolean,
+      other: Account,
+      asks = false,
+    ) =>
       ok(home, "POST", "/timeline/messages", repoSvc("timeline"), {
         messages: [
           {
@@ -10523,6 +10574,7 @@ describe("the feed and reviews, as a reader sees them", () => {
             text: "Which carrier first?",
             session: null,
             steering: false,
+            ...(asks ? { asks: true } : {}),
           },
         ],
         heard: [],
@@ -10581,6 +10633,22 @@ describe("the feed and reviews, as a reader sees them", () => {
     await tell(wrote("orgAgent", 13, [], hours(0.4)));
     await say("w8", hours(0.4), false, "orgAgent");
     await say("w9", hours(0.4), false, "person");
+    expect(await answer()).toEqual({
+      waiting: [],
+      lapsed: null,
+      elsewhere: [],
+    });
+    // One it asked in stands for its kind over a later report to someone else, until it's answered.
+    const asks = (on: Waiting.Waiting): unknown =>
+      on.waiting.map((w) => [w.what.account, w.asks ?? false]);
+    await say("a1", hours(0.35), true, "person", true);
+    await say("a2", hours(0.3), true, "member");
+    expect(asks(await answer())).toEqual([[A.person, true]]);
+    // Its next word there is its last one, and only a report.
+    await say("a3", hours(0.25), true, "person");
+    await say("a4", hours(0.2), false, "member");
+    expect(asks(await answer())).toEqual([[A.person, false]]);
+    await say("a5", hours(0.15), false, "person");
     expect(await answer()).toEqual({
       waiting: [],
       lapsed: null,
@@ -17371,7 +17439,7 @@ describe("an agent an agent made", () => {
       ),
     ).toMatchObject({
       shutOut: expect.arrayContaining([
-        { accountId: WORKER, maker: A.agent },
+        { accountId: WORKER, maker: A.agent, person: A.person },
       ]) as unknown,
     });
     // Given by name, its own row decides there: lower than "all of", and lower it stays.

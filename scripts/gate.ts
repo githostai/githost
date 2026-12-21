@@ -175,14 +175,19 @@ const filesOf = (...patterns: string[]): string[] =>
     return found.sort();
   });
 const SUITES: Suite[] = [
-  // The preflight checks' own tests (machine paths and TypeScript only; the scans run below), and the bin cache's.
+  // The preflight checks' own tests (machine paths and TypeScript only; the scans run below), the bin cache's, and the
+  // upgrade test's (its own run needs the commit an instance is on: docs/contributing/storage.md).
   {
     name: "paths",
     cmd: [
       node,
       "--test",
       "--test-reporter=spec",
-      ...filesOf("tests/paths/*.test.ts", "tests/build/*.test.ts"),
+      ...filesOf(
+        "tests/paths/*.test.ts",
+        "tests/build/*.test.ts",
+        "tests/upgrade/*.test.ts",
+      ),
     ],
     build: false,
     light: true,
