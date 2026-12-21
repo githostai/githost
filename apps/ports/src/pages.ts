@@ -1,5 +1,6 @@
 // The few pages githost itself shows at an app's address, where the app has none to show. They ask for
 // nothing, since nobody should ever type anything into a page at an address an app can also serve.
+import { VERIFY_PERIOD_S } from "@githost/lib/shed";
 
 const STYLE = `
 :root{color-scheme:light dark;--fg:#1f2328;--muted:#59636e;--bg:#fff;--line:#d1d9e0}
@@ -90,6 +91,17 @@ function cantOpen(githost: string): Response {
   );
 }
 
+/** The address's network has sent too many passes or codes nobody here knows (serve.ts `admit`). */
+function tooMany(): Response {
+  const res = page(
+    429,
+    "Too many tries from your network",
+    `<p>githost turns away new visits here for a minute when one network sends too many it can't check. <a href="">Try again</a> in a minute.</p>`,
+  );
+  res.headers.set("retry-after", String(VERIFY_PERIOD_S));
+  return res;
+}
+
 function unavailable(): Response {
   return page(
     503,
@@ -98,4 +110,11 @@ function unavailable(): Response {
   );
 }
 
-export { cantOpen, cookiesBlocked, fromElsewhere, nothingListens, unavailable };
+export {
+  cantOpen,
+  cookiesBlocked,
+  fromElsewhere,
+  nothingListens,
+  tooMany,
+  unavailable,
+};
