@@ -627,6 +627,18 @@ describe("an organization's agent's grant, heard before its turn", () => {
       first: (id) => give(id, R3, "read"),
     },
     {
+      name: "keeping a role given beyond its list",
+      grants: [grantOf([R1]), grantOf([R1, R2]), grantOf([R2])],
+      ends: [null, "write", "write"],
+      first: (id) => give(id, R3, "write"),
+    },
+    {
+      name: "restored after an end, keeping a role given beyond its list",
+      grants: [grantOf([R1]), NOTHING, grantOf([R1, R2])],
+      ends: ["write", null, "write"],
+      first: (id) => give(id, R3, "write"),
+    },
+    {
       name: "keeping a role given by hand",
       grants: [grantOf([R1, R3]), grantOf([R1, R2, R3])],
       ends: ["write", "write", "read"],
