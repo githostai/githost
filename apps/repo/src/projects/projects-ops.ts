@@ -203,6 +203,8 @@ interface ProjectContext {
   readonly ports: ProjectPorts;
   readonly caller: ProjectCaller;
   readonly now: number;
+  /** The reader's zone, as githost's web says it (Projects.ZONE_HEADER), for a filter's `@today`; none from the API. */
+  readonly zone: string | undefined;
 }
 
 const notFound = (): never => {
@@ -3937,6 +3939,7 @@ async function gridInOrder(
     query: { ...query, page: { groups: { after: null } } },
     items,
     callerLogin: ctx.caller?.login,
+    zone: ctx.zone,
     people: readable.logins,
     now: ctx.now,
     role,
@@ -4106,6 +4109,7 @@ async function boardInOrder(
     query: { ...query, page: { groups: { after: null } } },
     items,
     callerLogin: ctx.caller?.login,
+    zone: ctx.zone,
     people: readable.logins,
     now: ctx.now,
     role,
@@ -4204,6 +4208,7 @@ async function grid(
     query,
     items,
     callerLogin: ctx.caller?.login,
+    zone: ctx.zone,
     people: readable.logins,
     now: ctx.now,
     role,
@@ -4243,6 +4248,7 @@ async function exportView(
     },
     items,
     callerLogin: ctx.caller?.login,
+    zone: ctx.zone,
     people: readable.logins,
     now: ctx.now,
     role,
@@ -4287,6 +4293,7 @@ async function roadmap(
     query,
     items,
     callerLogin: ctx.caller?.login,
+    zone: ctx.zone,
     people: readable.logins,
     now: ctx.now,
     role,
@@ -4395,6 +4402,7 @@ async function viewItems(
       view,
       items,
       callerLogin: ctx.caller?.login,
+      zone: ctx.zone,
       people: readable.logins,
       now: ctx.now,
       role,
@@ -4580,6 +4588,7 @@ async function insights(
       chart: drawn,
       items,
       callerLogin: ctx.caller?.login,
+      zone: ctx.zone,
       people: readable.logins,
       now: ctx.now,
     }),
@@ -4646,6 +4655,7 @@ async function burnup(
   const { match, errors } = ProjectsFilter.compile(chart.filter ?? "", {
     fields,
     callerLogin: ctx.caller?.login,
+    zone: ctx.zone,
     people: readable.logins,
     now: ctx.now,
   });
