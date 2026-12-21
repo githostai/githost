@@ -62,6 +62,9 @@ export default function Starting(props: Props): ReactNode {
     () => keptOpen(sessionStorage, whoseKey(whose), login)?.on,
   );
   const [texts, setTexts] = useState<ReadonlyMap<string, Text>>(new Map());
+  // Pressed into a file, or typed at it: it can't change until the machine is up, and saying so where the keys
+  // went keeps them from reading as broken. What's typed isn't carried in: the clone's copy may differ (`unpushed`).
+  const [tried, setTried] = useState(false);
 
   const list = useCallback(
     async (dir: string) => {
@@ -227,9 +230,26 @@ export default function Starting(props: Props): ReactNode {
           ) : shown.kind === "waits" ? (
             <p className="ws-note">{shown.why}</p>
           ) : (
-            <pre className="ws-standin-text" tabIndex={0} aria-label={on}>
-              {shown.text}
-            </pre>
+            <>
+              {tried && (
+                <p className="ws-standin-hint" role="status">
+                  You can change it once {short} is up.
+                </p>
+              )}
+              <pre
+                className="ws-standin-text"
+                tabIndex={0}
+                aria-label={on}
+                aria-description={`Read-only while ${short} starts`}
+                onPointerDown={() => setTried(true)}
+                onKeyDown={(e) => {
+                  if (e.key.length === 1 && !e.metaKey && !e.ctrlKey)
+                    setTried(true);
+                }}
+              >
+                {shown.text}
+              </pre>
+            </>
           )}
         </div>
       </div>
