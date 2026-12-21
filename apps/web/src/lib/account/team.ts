@@ -7,6 +7,9 @@ import type { Services } from "../services/request";
 import { onTenant } from "./on-tenant";
 import type { AgentsOwner } from "./agents";
 import { goalsRead } from "./tree";
+import { accountsByIds } from "@githost/directory/read";
+import { readableRepos } from "../home/read";
+import { askedHref } from "./asked-in";
 import { conditionOf, type Condition } from "./condition.ts";
 
 /** Agents the page reads of the tree: auth's most. */
@@ -19,6 +22,22 @@ export interface Said {
   readonly issue: { readonly repo: string; readonly number: number } | null;
 }
 
+/**
+ * Whom it waits on, as its rest said (githost#684): "Waiting for an answer from you", "Waiting for
+ * hooks-lead on harbor/host#142". `on` names where, only in a repository the viewer reads.
+ */
+export interface TeamWait {
+  /** Their login; null where it can't be named. */
+  readonly who: string | null;
+  /** It waits on the viewer. */
+  readonly you: boolean;
+  /** A message to them, not something in a repository. */
+  readonly message: boolean;
+  /** Where: `owner/name#12` and its page; null for a message or a repository the viewer can't read. */
+  readonly on: { readonly text: string; readonly href: string } | null;
+  readonly since: number;
+}
+
 export interface TeamAgent {
   readonly id: number;
   readonly login: string;
@@ -27,8 +46,12 @@ export interface TeamAgent {
   readonly started: number;
   readonly condition: Condition;
   readonly said: Said | null;
-  /** The viewer may not read its statuses, so `said` null says nothing. */
+  /** The viewer may not read its newest status, so `said` null says nothing. */
+  readonly wordsWithheld: boolean;
+  /** The viewer doesn't answer for it, so `spent` and `budget` null say nothing. */
   readonly withheld: boolean;
+  /** Whom it waits on; null where it doesn't, or the viewer isn't told. */
+  readonly waits: TeamWait | null;
   /** Notional dollars spent, all told; null before it has a budget or spends. */
   readonly spent: number | null;
   /** Its budget in dollars; null for none. */
@@ -162,6 +185,42 @@ export async function readMembers(
         : [{ goal: `${a.status.issue.repo}#1` }],
     ),
   );
+  // Who each waits on, and where, named: a read of each, or none where nobody on the page waits.
+  const asks = page.agents.flatMap((a) =>
+    a.revokedAt === null && a.asks !== null ? [a.asks] : [],
+  );
+  const accountIds = [...new Set(asks.map((x) => x.account))];
+  const repoIds = [
+    ...new Set(asks.flatMap((x) => (x.repoId === null ? [] : [x.repoId]))),
+  ];
+  const [people, places] = await Promise.all([
+    accountIds.length === 0
+      ? new Map<number, string>()
+      : (async () => {
+          s.budget.spend("directory accounts by id");
+          const found = await accountsByIds(await s.directory(), accountIds);
+          return new Map([...found].map(([id, x]) => [id, x.login] as const));
+        })().catch(() => new Map<number, string>()),
+    readableRepos(s, repoIds)
+      .then((r) => r.names)
+      .catch(() => new Map<number, string>()),
+  ]);
+  const waitOf = (
+    x: NonNullable<(typeof page.agents)[number]["asks"]>,
+  ): TeamWait => {
+    const repo = x.repoId === null ? undefined : places.get(x.repoId);
+    const href = repo === undefined ? null : askedHref(repo, x.thing);
+    return {
+      who: people.get(x.account) ?? null,
+      you: s.viewerId !== null && x.account === s.viewerId,
+      message: x.on === null || x.on === "message",
+      on:
+        href === null || repo === undefined
+          ? null
+          : { text: `${repo}#${(x.thing ?? "").split("/")[1] ?? ""}`, href },
+      since: x.at,
+    };
+  };
   const agents = page.agents
     .filter((a) => a.revokedAt === null)
     .map((a): TeamAgent => {
@@ -183,7 +242,9 @@ export async function readMembers(
                     ? null
                     : { repo: st.issue.repo, number: st.issue.number },
               },
+        wordsWithheld: a.statusWithheld,
         withheld: a.spendWithheld,
+        waits: a.asks === null ? null : waitOf(a.asks),
         spent: a.spend === null ? null : micro(a.spend.spent),
         budget:
           a.spend === null || a.spend.budget === null
