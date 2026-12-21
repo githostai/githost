@@ -44,6 +44,8 @@ const OTHER = 44;
 const GONE = 2;
 /** Someone whose storage plan is full. */
 const FULL = 55;
+/** An organization whose storage plan is full. */
+const FULL_ORG = 77;
 /** STRANGER's agent: agents' ids start at 2^30. */
 const AGENT = 2 ** 30 + 66;
 
@@ -96,7 +98,22 @@ function fakes(
           );
           return t === FULL
             ? { ok: false, reason: "over-limit", message: "u55 is full" }
-            : { ok: true, reservationId: t === OWNER ? "" : "res-1" };
+            : t === FULL_ORG
+              ? {
+                  ok: false,
+                  reason: "over-limit",
+                  message: "acme is full (largest: acme/secret 1 GB)",
+                  limit: {
+                    code: "storage_limit",
+                    account: "acme",
+                    plan: "Free",
+                    used: 2,
+                    included: 1,
+                    refusedAt: 1,
+                    page: "",
+                  },
+                }
+              : { ok: true, reservationId: "res-1" };
         },
         countImages: async (t, b) => {
           if (t === GONE)
@@ -236,6 +253,7 @@ async function repo(
   repoId: number,
   f: Fakes,
   visibility: "public" | "private" = "public",
+  ownerId = OWNER,
 ): Promise<Stub> {
   const stub = env.RepoDomain.getByName("r" + String(repoId)) as Stub;
   await runInDurableObject(stub, (instance: RepoDomain) => {
@@ -255,8 +273,8 @@ async function repo(
     },
     body: JSON.stringify({
       repoId,
-      ownerId: OWNER,
-      tenantId: OWNER,
+      ownerId,
+      tenantId: ownerId,
       name: "web",
       visibility,
     }),
@@ -369,9 +387,17 @@ describe("images", () => {
     expect(got.headers.get("ETag")).not.toBeNull();
     expect(new Uint8Array(await got.arrayBuffer())).toEqual(PNG);
 
-    // Its count, queued in the reserve's transaction, reaches the uploader's payer.
+    // Its settle, queued in the reserve's transaction, reaches the owner's Tenant.
     await runDurableObjectAlarm(stub);
-    expect(f.calls).toContain("count " + String(PNG.length) + " of 11 -");
+    expect(f.calls).toContain(
+      "settle image:" +
+        String(repoId) +
+        ":" +
+        image.imageId +
+        " " +
+        String(PNG.length) +
+        " res-1",
+    );
   });
 
   it("refuses what isn't a PNG, JPEG, GIF or WebP by its bytes, before anything is reserved", async () => {
@@ -633,7 +659,7 @@ describe("images", () => {
     await notIds.text();
   });
 
-  it("counts each image against whoever pays for its uploader, never the repository's owner", async () => {
+  it("counts an outsider's image in a public repository against whoever pays for them, never the owner", async () => {
     const f = fakes(new Map([[TRIAGER, "triage"]]));
     const repoId = nextRepo++;
     const stub = await repo(repoId, f);
@@ -660,19 +686,16 @@ describe("images", () => {
       "reserve image " + String(n) + " of " + String(STRANGER),
       "reserve image " + String(n) + " of " + String(OWNER),
     ]);
-    expect(await payers()).toEqual([
-      { id: OWNER, bytes: n },
-      { id: STRANGER, bytes: 2 * n },
-    ]);
+    // The owner's own counts with the repository.
+    expect(await payers()).toEqual([{ id: STRANGER, bytes: 2 * n }]);
     for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
-    expect(f.calls).toContain("count " + String(n) + " of 11 -");
     expect(f.calls).toContain("count " + String(2 * n) + " of 22 res-1");
 
     // One whose own plan is full is refused by it, and nothing is kept.
     const refused = await upload(FULL, repoId, PNG);
     expect(refused.status).toBe(403);
     expect(await refused.text()).toContain("u55 is full");
-    expect(await payers()).toHaveLength(2);
+    expect(await payers()).toHaveLength(1);
 
     // Whoever deletes it, the uploader's payer gets the room back; with none left, it's forgotten.
     f.calls.length = 0;
@@ -682,8 +705,56 @@ describe("images", () => {
     expect(await remove(stub, TRIAGER, agents.imageId)).toBe(204);
     for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
     expect(f.calls).toContain("count 0 of 22 -");
-    expect(await payers()).toEqual([{ id: OWNER, bytes: n }]);
+    expect(await payers()).toEqual([]);
     expect(f.calls.filter((c) => c.startsWith("settle"))).toEqual([]);
+  });
+
+  it("counts the image of anyone the owner let in against the owner: with triage, or in a private repository", async () => {
+    const f = fakes(
+      new Map([
+        [TRIAGER, "read"],
+        [OTHER, "triage"],
+      ]),
+    );
+    const open = nextRepo++;
+    await repo(open, f);
+    const shut = nextRepo++;
+    const stub = await repo(shut, f, "private");
+    for (const [who, where] of [
+      [OTHER, open],
+      [TRIAGER, shut],
+    ] as const) {
+      const up = await upload(who, where, PNG);
+      expect(up.status).toBe(201);
+      expect((await up.json<Images.Val>()).payerId).toBeUndefined();
+    }
+    const line = "reserve image " + String(PNG.length) + " of " + String(OWNER);
+    expect(f.calls.filter((c) => c.startsWith("reserve"))).toEqual([
+      line,
+      line,
+    ]);
+    for (let i = 0; i < 5; i++) await runDurableObjectAlarm(stub);
+    expect(f.calls.some((c) => c.startsWith("settle image:"))).toBe(true);
+    expect(f.calls.filter((c) => c.startsWith("count"))).toEqual([]);
+  });
+
+  it("says whose storage is full to someone who can't make room there, and nothing else of the owner's", async () => {
+    const f = fakes(
+      new Map([
+        [OTHER, "read"],
+        [TRIAGER, "admin"],
+      ]),
+    );
+    const repoId = nextRepo++;
+    await repo(repoId, f, "private", FULL_ORG);
+    const member = await upload(OTHER, repoId, PNG);
+    expect(member.status).toBe(403);
+    const said = await member.text();
+    expect(said).toContain("the storage of acme, which is full");
+    expect(said).not.toContain("acme/secret");
+    const admin = await upload(TRIAGER, repoId, PNG);
+    expect(admin.status).toBe(403);
+    expect(await admin.text()).toContain("acme/secret");
   });
 
   it("tells every payer a purged repository holds none of theirs, two a step, and one that's gone stops nothing", async () => {
@@ -710,54 +781,65 @@ describe("images", () => {
     ]);
   });
 
-  it("carries what an older repository counted: the owner's as it was, everyone else's to their payer", async () => {
-    const stub = await repo(nextRepo++, fakes());
-    const after = await sqlOf(stub, (sql) => {
-      sql.exec("DROP TABLE images; DROP TABLE images_payers;");
-      sql.exec(migration0001 + migration0002 + migration0003);
-      const put = (
-        id: string,
-        uploader: number,
-        owner: number | null,
-        charged: string,
-        gone: number | null,
-      ): void => {
+  it("carries what an older repository counted: the owner's as it was, a public one's outsiders' to their payer", async () => {
+    const carried = async (visibility: "public" | "private") =>
+      sqlOf(await repo(nextRepo++, fakes(), visibility), (sql) => {
+        sql.exec("DROP TABLE images; DROP TABLE images_payers;");
+        sql.exec(migration0001 + migration0002 + migration0003);
+        const put = (
+          id: string,
+          uploader: number,
+          owner: number | null,
+          charged: string,
+          gone: number | null,
+        ): void => {
+          sql.exec(
+            "INSERT INTO images (image_id, repo_id, type, bytes, state, uploader_id, uploader_owner_id, created_at, updated_at, charged, gone_at) " +
+              "VALUES (?, 1, 'image/png', 10, 'uploaded', ?, ?, 0, 0, ?, ?)",
+            id,
+            uploader,
+            owner,
+            charged,
+            gone,
+          );
+        };
+        put("a", OWNER, null, "owner", null);
+        put("b", STRANGER, null, "allowance", null);
+        put("c", AGENT, STRANGER, "allowance", null);
+        put("d", OTHER, null, "allowance", 5);
+        const settle = (id: string): string =>
+          JSON.stringify({ type: "images/settle", id, bytes: 10, failures: 0 });
+        sql.exec("DELETE FROM actor_queue");
         sql.exec(
-          "INSERT INTO images (image_id, repo_id, type, bytes, state, uploader_id, uploader_owner_id, created_at, updated_at, charged, gone_at) " +
-            "VALUES (?, 1, 'image/png', 10, 'uploaded', ?, ?, 0, 0, ?, ?)",
-          id,
-          uploader,
-          owner,
-          charged,
-          gone,
+          "INSERT INTO actor_queue (type, payload, messageId, priority, scheduled) VALUES ('images/settle', ?, 1, 1, 0), ('queue/group', ?, 2, 1, 0)",
+          settle("x"),
+          '{"steps":[{"message":' +
+            settle("y") +
+            ',"messageId":2,"priority":1}]}',
         );
-      };
-      put("a", OWNER, null, "owner", null);
-      put("b", STRANGER, null, "allowance", null);
-      put("c", AGENT, STRANGER, "allowance", null);
-      put("d", OTHER, null, "allowance", 5);
-      const settle = (id: string): string =>
-        JSON.stringify({ type: "images/settle", id, bytes: 10, failures: 0 });
-      sql.exec("DELETE FROM actor_queue");
-      sql.exec(
-        "INSERT INTO actor_queue (type, payload, messageId, priority, scheduled) VALUES ('images/settle', ?, 1, 1, 0), ('queue/group', ?, 2, 1, 0)",
-        settle("x"),
-        '{"steps":[{"message":' +
-          settle("y") +
-          ',"messageId":2,"priority":1}]}',
-      );
-      sql.exec(migration0004);
-      return {
-        images: sql
-          .exec("SELECT image_id AS id, payer_id AS payer FROM images")
-          .toArray(),
-        payers: sql.exec("SELECT * FROM images_payers").toArray(),
-        queue: sql
-          .exec("SELECT type, payload FROM actor_queue ORDER BY type")
-          .toArray(),
-      };
+        sql.exec(migration0004);
+        return {
+          images: sql
+            .exec("SELECT image_id AS id, payer_id AS payer FROM images")
+            .toArray(),
+          payers: sql.exec("SELECT * FROM images_payers").toArray(),
+          queue: sql
+            .exec("SELECT type, payload FROM actor_queue ORDER BY type")
+            .toArray(),
+        };
+      });
+    expect(await carried("private")).toEqual({
+      images: ["a", "b", "c", "d"].map((id) => ({ id, payer: null })),
+      payers: [],
+      queue: expect.arrayContaining([
+        {
+          type: "packs/settle",
+          payload:
+            '{"type":"packs/settle","id":"images-4:1","bytes":20,"failures":0}',
+        },
+      ]) as unknown,
     });
-    expect(after).toEqual({
+    expect(await carried("public")).toEqual({
       images: [
         { id: "a", payer: null },
         { id: "b", payer: STRANGER },

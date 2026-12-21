@@ -1,12 +1,17 @@
--- The images aspect, version 4 (githost/githost#488): each image counts against its uploader's payer
--- (the person, or for an agent whoever owns it), wherever the repository is.
+-- The images aspect, version 4 (githost/githost#488): an image counts against its repository's storage,
+-- but an outsider's in a public repository against whoever pays for them (themselves, or for an agent
+-- whoever owns it).
 --
--- `payer_id` is the account whose storage the image counts against. NULL: it counts with the
--- repository's own bytes, for the repository's payer: one a restore brought (its export says who
--- uploaded it, and nobody is charged on a file's word), or one from before this version by someone
--- with write access, which the owner's Tenant has counted already.
+-- `payer_id` is that outsider's payer. NULL: it counts with the repository's own bytes, for the
+-- repository's payer. So does one a restore brought: its export says who uploaded it, and nobody is
+-- charged on a file's word.
 ALTER TABLE images ADD COLUMN payer_id INTEGER;
-UPDATE images SET payer_id = COALESCE(uploader_owner_id, uploader_id) WHERE charged = 'allowance';
+UPDATE images SET payer_id = COALESCE(uploader_owner_id, uploader_id)
+  WHERE charged = 'allowance' AND (SELECT visibility FROM repo) = 'public';
+-- An outsider's in a private or internal repository was counted to nobody: now it's the owner's.
+INSERT INTO actor_queue (type, payload, messageId, priority, scheduled)
+  SELECT 'packs/settle', json_object('type', 'packs/settle', 'id', 'images-4:' || repo_id, 'bytes', SUM(bytes), 'failures', 0), 0, 1, 0
+  FROM images WHERE charged = 'allowance' AND payer_id IS NULL AND gone_at IS NULL GROUP BY repo_id;
 ALTER TABLE images DROP COLUMN charged;
 DROP TABLE images_allowance;
 

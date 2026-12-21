@@ -9,7 +9,7 @@
 // - Deleting is for the image's uploader, and for whoever may delete others' comments (triage).
 //
 // Bounds: the reserve makes at most 2 subrequests (can()'s Tenant call, asked once for both
-// permissions, and the reserve at the uploader's payer); the download and the delete at most 1 (can()'s);
+// permissions, and the reserve at the image's payer); the download and the delete at most 1 (can()'s);
 // the complete and the abort none. Bytes are counted and deleted after the transaction, by the
 // actor queue (images-actor.ts).
 //
@@ -22,6 +22,7 @@ import { allows, can, type Answer as CanAnswer } from "../repo/can.ts";
 import { overLimit } from "../repo/over-limit.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Tenant from "../repo/tenant-port.ts";
+import * as PacksActor from "../packs/packs-actor.ts";
 import * as ImagesActor from "./images-actor.ts";
 import * as ImagesSql from "./images-sql.ts";
 import type * as Images from "./images.ts";
@@ -47,6 +48,25 @@ const notFound = (): never => {
     message: "Image not found",
   });
 };
+
+/**
+ * The owner's plan refusing an image from someone it let in: whose storage is full, and who can make
+ * room. The plan's own words name the owner's largest repositories and what it has used, which aren't
+ * for everyone who may read this one.
+ */
+function ownerFull(held: Tenant.OverLimit): HttpError {
+  const owner = held.limit?.account ?? "its owner";
+  return new HttpError({
+    status: 403,
+    type: "over-limit",
+    message:
+      "Images here count against the storage of " +
+      owner +
+      ", which is full. Deleting your own elsewhere won't help: ask " +
+      owner +
+      ", or an administrator of this repository, to free space or upgrade the plan.",
+  });
+}
 
 /** Whether a can() refusal is one a caller who may read gets for a write (not a missing repository). */
 const isRefusal = (e: unknown): boolean =>
@@ -109,8 +129,7 @@ async function mayRead(access: Repo.ContextAccess): Promise<boolean> {
  * `POST /images/reserve` (RepoService, on the caller's seal): a new `uploading` image and the R2 key
  * its bytes go to. 404 where the caller can't read the repository; 401 or 403 where they can but may
  * not comment; 429 past MAX_UPLOADS_A_DAY of theirs here; 422 bytes outside 1 to MAX_IMAGE_BYTES or
- * a type that isn't an image's; and 403 over-limit past the storage plan of whoever pays for the
- * uploader (payerOf), which the image counts against, never the repository owner's.
+ * a type that isn't an image's; and 403 over-limit past the storage plan it counts against (payerOf).
  */
 async function reserveImage(
   access: Repo.ContextAccess,
@@ -152,15 +171,21 @@ async function reserveImage(
   // Refused before the storage plan is asked, and again in the transaction, which re-reads it.
   capped();
   const repo = context.entity;
-  const payerId = payerOf(uploader);
-  const held = await context.ports.tenant.reserve(payerId, {
+  const payerId = payerOf(repo, uploader, acting.role);
+  const held = await context.ports.tenant.reserve(payerId ?? repo.tenantId, {
     repoId: repo.repoId,
     bytes: reserve.bytes,
     use: "image",
-    // The payer hears its images' total (images/count), so room is held only near its limit.
-    counted: true,
+    // An uploader's payer hears its images' total (images/count), so room is held only near its limit.
+    ...(payerId === undefined ? {} : { counted: true }),
   });
-  if (!held.ok) throw overLimit(held);
+  if (!held.ok) {
+    const pays =
+      (uploader.ownerId ?? uploader.accountId) === (payerId ?? repo.tenantId);
+    throw pays || rank(acting.role) >= rank("admin")
+      ? overLimit(held)
+      : ownerFull(held);
+  }
   const imageId = crypto.randomUUID();
   return context.storage.transactionSync(() => {
     capped();
@@ -175,8 +200,17 @@ async function reserveImage(
     });
     ImagesActor.enqueueExpireUpload(context, imageId, now);
     // Counted while its row exists.
-    ImagesSql.addPayerBytes(context.sql, payerId, image.bytes);
-    ImagesActor.enqueueCount(context, payerId, held.reservationId, now);
+    if (payerId === undefined)
+      PacksActor.enqueueSettleOf(
+        context.sql,
+        "image:" + String(repo.repoId) + ":" + imageId,
+        held.reservationId,
+        image.bytes,
+      );
+    else {
+      ImagesSql.addPayerBytes(context.sql, payerId, image.bytes);
+      ImagesActor.enqueueCount(context, payerId, held.reservationId, now);
+    }
     return { image, key: imageKey(repo.repoId, imageId) };
   });
 }

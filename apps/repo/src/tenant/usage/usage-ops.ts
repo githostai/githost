@@ -3,8 +3,8 @@
 // object: two pushes reserving at once are handled one after the other, never interleaved.
 //
 // What a plan limits:
-// - storage: everything kept for the payer's repositories, as Repo settles it, the images its people
-//   and agents put into comments in any repository (countImages), plus what's reserved.
+// - storage: everything kept for the payer's repositories, as Repo settles it, the images it or
+//   its agents put into comments in others' public repositories (countImages), plus what's reserved.
 //   Refusing starts at the limit times the grace factor.
 // - repositories: counted at create (a reservation with `repo` set), exact, with no grace.
 // - CI seconds a monthly period (UTC). Past the limit times grace, a new dispatch is refused; a
@@ -169,7 +169,7 @@ function freeSpace(
   return (
     "free space by deleting releases, artifacts or caches you no longer need, " +
     (imageBytes > 0
-      ? "images you or your agents put in comments, in any repository (" +
+      ? "images you or your agents put in comments in others' public repositories (" +
         formatBytes(imageBytes) +
         "), "
       : "") +
@@ -508,8 +508,8 @@ function settle(
 }
 
 /**
- * The images this payer's people and agents have put into a repository's comments are now `bytes`,
- * whoever owns the repository: a total, so hearing it again changes nothing, and 0 once they're
+ * The images this payer or its agents have in the comments of a public repository of someone
+ * else's are now `bytes`: a total, so hearing it again changes nothing, and 0 once they're
  * deleted or the repository is purged. Releases the upload's reservation with it. Answers the
  * notice to send, as settle does.
  */

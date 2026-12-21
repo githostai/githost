@@ -2,8 +2,9 @@
 // same reasons: R2 and the Tenant aren't in the object's transaction, so what a transaction decides
 // about them is queued in it.
 // - images/count: how many bytes of images one payer has here now, told to its Tenant, one call
-//   (githost#488). An image counts against whoever pays for its uploader, wherever the repository
-//   is, so a repository has as many payers as people who put images here: each is told alone. It
+//   (githost#488). An outsider's image in a public repository counts against whoever pays for them
+//   (payerOf), so a repository can have as many payers as outsiders with images here: each is told
+//   alone. Everyone else's counts with the repository, settled as release files are (packs/settle). It
 //   says the total and never a change, so a repeat is a no-op.
 // - images/delete-objects: the R2 delete of images whose rows a transaction removed, one R2 call.
 // - images/expire-upload, STALE_UPLOAD_MS after a reserve: an upload that never completed is removed
@@ -175,7 +176,7 @@ async function tell(
   context: Repo.Context,
   payerId: Repo.AccountId,
   bytes: number,
-  reservationId?: string | undefined,
+  reservationId?: string,
 ): Promise<void> {
   try {
     await context.ports.tenant.countImages(payerId, {

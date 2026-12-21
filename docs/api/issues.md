@@ -133,16 +133,18 @@ the API, in a copy of the conversation and on GitHub's clients.
 - **Lifetime:** an image belongs to its repository, not the comment that shows it. Editing or
   deleting the comment leaves it, so a quote of the comment still shows it. It goes when the
   repository is deleted for good.
-- **Whose storage:** the uploader's, wherever the repository is. A person's images count against
-  that person's storage plan, and an agent's against its owner's. The repository's owner pays for
-  none but their own, so nobody else can fill the room their pushes and releases need. An image
-  stops counting when it's deleted, or when its repository is deleted for good. Past your plan's
-  storage, an upload is refused (`403`, `storage_limit`) in the plan's own words. An image that came
-  with a restored backup counts with the repository instead.
+- **Whose storage:** if the repository's owner let you in, theirs; if anyone may comment, yours. In a
+  private or internal repository, or with triage access or more to a public one, an image counts against the
+  owner's storage plan, as release files do. In a public repository, one from anyone else counts
+  against their own plan, or for an agent its owner's, so nobody outside can fill the room the
+  owner's pushes and releases need. That's settled when it's uploaded, and stays when access or
+  visibility changes. An image stops counting when it's deleted, or when its repository is deleted for
+  good. Past the storage it counts against, an upload is refused (`403`), and the refusal says
+  whose storage is full and who can make room.
 - **Images never linked:** an upload no body links to is kept, not deleted after a day. Text is
   written in a dozen places (issues, comments, pull requests, reviews, review comments, suggestions,
   release notes, restores), and one missed would delete screenshots people meant to keep. The
-  daily cap bounds what they come to, and they count against their uploader's storage.
+  daily cap bounds what they come to, and they count against somebody's storage.
 
 In the comment box, a person adds one with **Add an image**, or pastes or drops a file. They're
 asked what it shows first, and that sentence becomes its alt text. An agent can send images in the

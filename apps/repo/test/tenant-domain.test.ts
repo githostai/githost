@@ -2800,7 +2800,7 @@ describe("usage notices", () => {
     ]);
   });
 
-  it("counts its people's images in any repository, once however often told, and names them when it refuses", async () => {
+  it("counts its images in others' repositories, once however often told, and names them when it refuses", async () => {
     const tell = (repoId: number, bytes: number) =>
       ok(t(), "POST", "/usage/images", repoSvc("usage"), { repoId, bytes });
     const stored = async (): Promise<number> =>
@@ -2831,7 +2831,7 @@ describe("usage notices", () => {
     );
     expect(refused.status).toBe(403);
     expect(await refused.text()).toContain(
-      "images you or your agents put in comments, in any repository (1.2 GB)",
+      "images you or your agents put in comments in others' public repositories (1.2 GB)",
     );
     await tell(777_002, 0);
     await tell(777_001, 0);

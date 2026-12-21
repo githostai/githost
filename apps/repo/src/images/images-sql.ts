@@ -87,7 +87,7 @@ interface ImageInsert {
   readonly type: Images.Type;
   readonly bytes: number;
   readonly uploader: Repo.Actor;
-  readonly payerId: Repo.AccountId;
+  readonly payerId: Repo.AccountId | undefined;
   readonly now: number;
 }
 
@@ -104,7 +104,7 @@ function insertImage(sql: SqlStorage, i: ImageInsert): Images.Val {
         i.bytes,
         i.uploader.accountId,
         i.uploader.ownerId,
-        i.payerId,
+        i.payerId ?? null,
         i.now,
         i.now,
       )

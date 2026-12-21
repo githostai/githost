@@ -107,7 +107,7 @@ interface SettleBody {
 }
 
 /**
- * The images the payer's people and agents have in one repository's comments, whoever owns it: their
+ * The images the payer or its agents have in the comments of someone else's public repository: their
  * total now, so a repeat is a no-op. 0 once they're deleted or the repository is purged.
  */
 interface ImagesBody {
