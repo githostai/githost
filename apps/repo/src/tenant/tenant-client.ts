@@ -19,6 +19,7 @@ import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
 import type * as Ingest from "./ingest/ingest.ts";
 import type * as IssueTypes from "./issue-types/issue-types.ts";
+import type * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
 import type * as SettingsBackup from "./settings/settings-backup.ts";
 import type * as Projects from "../projects/projects.ts";
 import type * as Reach from "./reach/reach.ts";
@@ -2080,6 +2081,77 @@ async function deleteIssueType(
   await callTenant(access, ref, "DELETE", "/issue-types/" + seg(typeId));
 }
 
+/**
+ * `GET /codespaces/use` (S(auth, codespace-use), for the person asked about): whether they may use
+ * codespaces on this owner's repository. An owner that can't be reached throws, which is never a yes.
+ */
+async function codespacesUse(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<OrgCodespaces.Use> {
+  return (
+    await callTenant(access, ref, "GET", "/codespaces/use" + query({ repoId }))
+  ).json<OrgCodespaces.Use>();
+}
+
+/** `GET /codespaces/use/here` (S(repo, codespace-use)): that owner's answer alone, for a private fork of `repoId`. */
+async function codespacesUseHere(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<OrgCodespaces.Use> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/codespaces/use/here" + query({ repoId }),
+    )
+  ).json<OrgCodespaces.Use>();
+}
+
+/** `GET /codespaces/access` (an org owner): the setting, and a page of the people chosen. */
+async function codespacesAccess(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  page: { readonly after: number; readonly limit: number },
+): Promise<OrgCodespaces.Page> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/codespaces/access" + query({ after: page.after, limit: page.limit }),
+    )
+  ).json<OrgCodespaces.Page>();
+}
+
+/** `PUT /codespaces/access` (an org owner). */
+async function setCodespacesAccess(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: OrgCodespaces.Set,
+): Promise<void> {
+  await callTenant(access, ref, "PUT", "/codespaces/access", body);
+}
+
+/** `POST` or `DELETE /codespaces/access/users` (an org owner). */
+async function changeCodespacesUsers(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  act: "add" | "remove",
+  ids: readonly number[],
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    act === "add" ? "POST" : "DELETE",
+    "/codespaces/access/users",
+    { ids },
+  );
+}
+
 /** An issue type's wire body: GitHub's names. */
 const issueTypeBody = (b: IssueTypes.Save) => ({
   name: b.name,
@@ -2365,6 +2437,11 @@ export {
   createIssueType,
   putIssueType,
   deleteIssueType,
+  codespacesUse,
+  codespacesUseHere,
+  codespacesAccess,
+  setCodespacesAccess,
+  changeCodespacesUsers,
   listTenantGrants as grants,
   listTenantShutOut as shutOut,
   createTenantTeam as createTeam,

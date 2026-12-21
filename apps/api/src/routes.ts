@@ -1588,6 +1588,42 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/codespaces/access",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Who may use codespaces on the organization's private and internal repositories (owners): {visibility, total_count, selected_users, next}, the people chosen 100 a page (`?cursor=` the page before's `next`): org-codespaces getAccess (≤3: the org from the directory, the Tenant's GET /codespaces/access, the page's people from the directory).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/codespaces/access",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{visibility, selected_usernames?} (owners): 204; `selected_usernames` (≤100) is exactly who may, and required, with selected_members, and left alone with any other. 400 for anyone neither a member nor a collaborator: org-codespaces putAccess (≤2: the org and the people in one directory batch, the Tenant's PUT /codespaces/access).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/orgs/:org/codespaces/access/selected_users",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{selected_usernames} (≤100; owners): they may too, 204, while the setting is selected_members (422 otherwise, and past 1,000 chosen): org-codespaces changeUsers (≤2: one directory batch, the Tenant's POST /codespaces/access/users).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/codespaces/access/selected_users",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{selected_usernames} (≤100; owners): they no longer may, 204, while the setting is selected_members (422 otherwise): org-codespaces changeUsers (≤2: one directory batch, the Tenant's DELETE /codespaces/access/users).",
+  },
+  {
+    aspect: "rest",
     method: "PUT",
     path: "/api/v3/orgs/:org/memberships/:username",
     accepts: [raw],
@@ -6063,7 +6099,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{name, display_name?, grant?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (its grant: anything its owner allows, within what a person chose for the maker, if anything; left out, the maker's own; its budget_usd out of its own): the grant's repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1). Its token is answered once. Any other field is 422. 201.",
+      "{name, display_name?, grant?, may_start?, secrets?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (its grant: anything its owner allows, within what a person chose for the maker, if anything; left out, the maker's own; its budget_usd out of its own; its secrets among those the maker uses): the grant's repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1). Its token is answered once. Any other field is 422. 201.",
   },
   {
     aspect: "principals",

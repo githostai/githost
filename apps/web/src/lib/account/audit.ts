@@ -74,6 +74,7 @@ const WHAT: Readonly<Record<string, string>> = {
   key: "key",
   "key-use": "who may use a key",
   "computer-use": "who may use a computer",
+  codespaces: "who may use codespaces",
   computer: "computer",
   rule: "branch rule",
   bypass: "branch rule skipped",
@@ -127,6 +128,18 @@ const roleWord = (v: unknown): string | undefined =>
   typeof v === "string" && v !== ""
     ? v.charAt(0).toUpperCase() + v.slice(1).replace(/-/g, " ")
     : undefined;
+
+/** Who an organization lets use codespaces, in words. */
+const CODESPACES: Readonly<Record<string, string>> = {
+  disabled: "nobody",
+  selected_members: "the people it chose",
+  all_members: "all members",
+  all_members_and_outside_collaborators: "everyone with access",
+};
+const codespacesWord = (st: Audit.State | null): string => {
+  const v = st?.["visibility"];
+  return (typeof v === "string" ? CODESPACES[v] : undefined) ?? "someone else";
+};
 
 /** Each field's name in words; one not listed reads as its own word, split at its capitals. */
 const FIELD: Readonly<Record<string, string>> = {
@@ -394,6 +407,12 @@ function sentenceOf(
       return made
         ? `${by} set what everyone in ${r.on} gets to ${role(after) ?? "none"}`
         : `${by} changed what everyone in ${r.on} gets from ${role(before) ?? "none"} to ${role(after) ?? "none"}`;
+    case "codespaces":
+      if (made)
+        return `${by} let ${who} use codespaces on ${r.on}'s private repositories`;
+      if (gone)
+        return `${by} took ${who} off the people ${r.on} lets use codespaces`;
+      return `${by} changed who may use codespaces on ${r.on}'s private repositories to ${codespacesWord(after)}`;
     case "repository":
       return made
         ? `${by} made ${typeof after?.["visibility"] === "string" ? `the ${after["visibility"]} repository ` : ""}${r.on}`
