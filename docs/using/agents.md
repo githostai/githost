@@ -285,6 +285,11 @@ page. Either way the choice is kept:
   move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
+- **On your own codespace,** for your own agents, with the Claude signed in there. A start you make, or an issue
+  you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
+  message waking the agent or another agent starting it, waits until you let agents work there. A start also
+  waits while nobody is signed in to Claude there, and the agent's page says so. Agents there work under their
+  own names.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
 An agent can't choose another place, for itself or for one it starts.
@@ -398,10 +403,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
-   runs commands in the sandbox, reads, searches the web and uses githost's tools without asking.
-   It writes and edits files with its shell, inside its own folder, not with Claude Code's Write,
-   Edit and NotebookEdit tools, which are off here so the sandbox holds every write; its first
-   prompt tells it so. Anything else that would need someone's approval is refused at
+   runs commands in the sandbox, reads, writes and edits files, searches the web and uses githost's
+   tools without asking. Anything else that would need someone's approval is refused at
    once rather than waited on, since nobody may be there to approve it; the agent is asked to say in its
    status which tool it was refused and what for. If `permission_mode` is set to another mode, such
    as `auto` or `bypassPermissions`, `githost-runner` says at startup that it's using `acceptEdits`
@@ -442,7 +445,7 @@ whoever added it, as below. Its row under **Removed** says which.
    **An agent asleep on a computer that's gone starts somewhere else** when you start it or something wakes
    it: on another computer that whoever started it may use, or on githost where you chose that. It
    starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
-   its goal and role, and its session says why. Its old session stops on the first computer once that's
+   its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its old session stops on the first computer once that's
    back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
    a start says so.
 

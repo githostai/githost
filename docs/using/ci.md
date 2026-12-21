@@ -385,7 +385,12 @@ action always comes from github.com, never from a githost repository of the same
   limits an action you don't know.
 - An action's own caching, such as `cache: npm` in `setup-node`, keeps its entries with the
   repository's other [caches](#caches).
-- Problem matchers, which turn a compiler's output into annotations, are ignored.
+- Problem matchers work as on GitHub. One that `setup-node`, `setup-python`, `setup-go` or `setup-dotnet` adds
+  with `::add-matcher::` turns a compiler's or linter's output into annotations on the job's check, and onto
+  the pull request's **Files changed**. A step can add its own from a file in the repository, and
+  `::remove-matcher owner=<owner>::` takes one off. A matcher whose expression githost can't read isn't
+  added, and the log says why. A problem in a file that isn't in the repository goes on the job's own
+  annotation, as on GitHub.
 
 **What's installed.** githost's runner is Ubuntu 24.04, as `ubuntu-latest` is, with git, git-lfs, gh,
 Node 24 and npm, Python 3.12, gcc and make, curl, wget, jq, zip and zstd. It has far less than
@@ -689,7 +694,8 @@ jobs:
 **Offering a computer is its person's choice, one repository at a time.** Adding a computer for agents
 doesn't offer it for workflows. On the computer's page, under **Workflows**, name a repository you
 administer. Only the person who added the computer can offer it, and only to a repository they administer:
-never an agent. For an organization's computer they have to be one of its owners too. Any admin of the repository can take a computer off it, from the
+never an agent. For an organization's computer they have to be one of its owners too. A script can do the same
+on that person's own full-access token ([Runners](../api/runners.md#workflows-it-runs)). Any admin of the repository can take a computer off it, from the
 repository's **Settings › Actions**, and then its jobs running there are cancelled. Both are in the audit
 log.
 

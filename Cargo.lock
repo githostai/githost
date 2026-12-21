@@ -820,6 +820,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fancy-regex"
+version = "0.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1996b6de38a7c9efb92dddfc0f5da1a909aa1bee8a91641da1372caa861157b7"
+dependencies = [
+ "bit-set",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
 name = "faster-hex"
 version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1066,6 +1077,7 @@ name = "githost-job-runner"
 version = "0.1.0"
 dependencies = [
  "crc32fast",
+ "fancy-regex 0.22.0",
  "flate2",
  "githost-wire",
  "githost-workflow",
@@ -1103,7 +1115,7 @@ dependencies = [
 
 [[package]]
 name = "githostd"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "alacritty_terminal",
  "flate2",
@@ -3752,7 +3764,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "656b45c05d95a5704399aeef6bd0ddec7b2b3531b7c9e900abbf7c4d2190c925"
 dependencies = [
  "bincode",
- "fancy-regex",
+ "fancy-regex 0.16.2",
  "flate2",
  "fnv",
  "once_cell",

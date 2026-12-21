@@ -315,6 +315,18 @@ const turnEnd: Tool = {
               },
             },
           ]),
+      // A live Remote Control link is its person's to pick up in the Claude app: it waits on them.
+      ...(turn.remoteControlLive
+        ? [
+            {
+              on: "remote_control",
+              asks: undefined,
+              person: true,
+              until: null,
+              what: { account: null, repoId: null, thing: null },
+            },
+          ]
+        : []),
     ];
     const lapsed = [home, ...others]
       .flatMap((o) => (o.lapsed === null ? [] : [o.lapsed]))

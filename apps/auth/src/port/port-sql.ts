@@ -2,21 +2,24 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/port/0001-initial.sql";
+import migration0002 from "../../migrations/port/0002-machine.sql";
 import * as Port from "./port.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "port", version: 1, name: "initial", sql: migration0001 },
+  { aspect: "port", version: 2, name: "machine", sql: migration0002 },
 ];
 
 type CodeRow = {
   readonly tokenId: string;
-  readonly agentId: number;
+  /** As the address writes it (lib's app-address.ts formatAppMachine). */
+  readonly machine: string;
   readonly port: number;
   readonly state: string;
   readonly path: string;
   readonly expiresAt: number;
 };
-type PassRow = Pick<CodeRow, "tokenId" | "agentId" | "port" | "expiresAt">;
+type PassRow = Pick<CodeRow, "tokenId" | "machine" | "port" | "expiresAt">;
 
 /**
  * Ended rows cleared by each one kept: more than one, so they never pile up, and few, so a day's worth ending
@@ -45,11 +48,11 @@ function insertCode(
     .one();
   if (n >= Port.MAX_CODES) return false;
   sql.exec(
-    "INSERT INTO PortCode (hash, tokenId, agentId, port, state, path, expiresAt) " +
+    "INSERT INTO PortCode (hash, tokenId, machine, port, state, path, expiresAt) " +
       "VALUES (?, ?, ?, ?, ?, ?, ?)",
     hash,
     row.tokenId,
-    row.agentId,
+    row.machine,
     row.port,
     row.state,
     row.path,
@@ -63,7 +66,7 @@ function takeCode(sql: SqlStorage, hash: string): CodeRow | undefined {
   return sql
     .exec<CodeRow>(
       "DELETE FROM PortCode WHERE hash = ? " +
-        "RETURNING tokenId, agentId, port, state, path, expiresAt",
+        "RETURNING tokenId, machine, port, state, path, expiresAt",
       hash,
     )
     .toArray()[0];
@@ -88,10 +91,10 @@ function insertPass(
     Port.MAX_PASSES - 1,
   );
   sql.exec(
-    "INSERT INTO PortPass (hash, tokenId, agentId, port, expiresAt) VALUES (?, ?, ?, ?, ?)",
+    "INSERT INTO PortPass (hash, tokenId, machine, port, expiresAt) VALUES (?, ?, ?, ?, ?)",
     hash,
     row.tokenId,
-    row.agentId,
+    row.machine,
     row.port,
     row.expiresAt,
   );
@@ -101,7 +104,7 @@ function insertPass(
 function selectPass(sql: SqlStorage, hash: string): PassRow | undefined {
   return sql
     .exec<PassRow>(
-      "SELECT tokenId, agentId, port, expiresAt FROM PortPass WHERE hash = ?",
+      "SELECT tokenId, machine, port, expiresAt FROM PortPass WHERE hash = ?",
       hash,
     )
     .toArray()[0];

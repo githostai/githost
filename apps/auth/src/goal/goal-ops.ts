@@ -680,16 +680,18 @@ function turn(access: Account.ContextAccess, body: Goal.TurnBody): Goal.Turn {
   const { sql } = context;
   const { accountId } = SessionOps.refreshAgent(context);
   return context.storage.transactionSync(() => {
-    if (body.nudged !== null) {
-      const live = SessionSql.selectLive(sql, accountId);
-      if (live !== undefined)
-        GoalSql.countNudge(sql, live, body.nudged.usedTool);
-    }
+    const live = SessionSql.selectLive(sql, accountId);
+    if (body.nudged !== null && live !== undefined)
+      GoalSql.countNudge(sql, live, body.nudged.usedTool);
+    const remoteControlLive = live?.remoteControlLink?.live === true;
     const goal = GoalSql.select(sql, accountId);
     if (goal === undefined || goal.state === "done" || goal.state === "cleared")
-      return { goal: null };
+      return { goal: null, remoteControlLive };
     const { sentence, issue, version } = goal;
-    return { goal: { sentence, issue, version, state: goal.state } };
+    return {
+      goal: { sentence, issue, version, state: goal.state },
+      remoteControlLive,
+    };
   });
 }
 
@@ -782,8 +784,8 @@ function rest(
       text:
         agent.login +
         (as === "idle"
-          ? " stopped with its goal unmet and nothing pending: "
-          : " stopped, and asking it to go on got nothing done. Its goal is unmet: ") +
+          ? " ended its turn with its goal unmet and nothing it's waiting on: "
+          : " ended its turn again when asked to go on, and got nothing done. Its goal is unmet: ") +
         goal.sentence,
     });
   });

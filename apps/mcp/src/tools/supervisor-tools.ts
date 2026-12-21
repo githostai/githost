@@ -672,7 +672,7 @@ const agents: Tool = {
   name: "agents",
   title: "Your reports",
   description:
-    "The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `now`, where its newest session stands (`moment`: `started`, `resumed`, `waiting` `until` a time, `failed` or `ended`; `why`, such as `start`, `turn`, `budget`, `stopped` or `runner-lost`; and `detail`, the runner's or Claude Code's own words), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). A page of 50; `next` continues.",
+    "The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `waiting_for_place: true` while it's starting or being woken and waits for a place, because as many of its owner's agents are running as may at once (githost starts it when one finishes); `now`, where its newest session stands (`moment`: `started`, `resumed`, `waiting` `until` a time, `failed` or `ended`; `why`, such as `start`, `turn`, `budget`, `stopped` or `runner-lost`; and `detail`, the runner's or Claude Code's own words), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). A page of 50; `next` continues.",
   inputSchema: object(
     {
       org: ORG,
@@ -733,6 +733,9 @@ const agents: Tool = {
         children: g.children,
         state: g.session.state,
         since: iso(g.session.since),
+        ...(now.waiting.has(g.key.accountId)
+          ? { waiting_for_place: true as const }
+          : {}),
         // Absent, never null, where it couldn't be read: null says no session is known.
         ...nowOf(now, g.key.accountId),
         // A stop stands until it's lifted, which start_agent doesn't do: it can't start one now.
@@ -776,9 +779,12 @@ async function sessionsNow(
   ids: readonly number[],
 ): Promise<{
   readonly now: ReadonlyMap<number, TenantClient.Status.AgentNow | null>;
+  /** Those waiting for a place among their owner's agents running at once. */
+  readonly waiting: ReadonlySet<number>;
   readonly unread: ReadonlySet<number>;
 }> {
-  if (ids.length === 0) return { now: new Map(), unread: new Set() };
+  if (ids.length === 0)
+    return { now: new Map(), waiting: new Set(), unread: new Set() };
   try {
     const answer = await ctx.call(
       "repo",
@@ -791,11 +797,17 @@ async function sessionsNow(
       "status",
     );
     const now = new Map(answer.agents.map((s) => [s.agentId, s.now]));
-    return { now, unread: new Set(ids.filter((id) => !now.has(id))) };
+    return {
+      now,
+      waiting: new Set(
+        answer.agents.flatMap((s) => (s.waitsForPlace ? [s.agentId] : [])),
+      ),
+      unread: new Set(ids.filter((id) => !now.has(id))),
+    };
   } catch (error) {
     // The list stands without it, said as not read: refused, or the Tenant down or on the release before.
     if (error instanceof HttpError)
-      return { now: new Map(), unread: new Set(ids) };
+      return { now: new Map(), waiting: new Set(), unread: new Set(ids) };
     throw error;
   }
 }
@@ -919,10 +931,10 @@ const agent: Tool = {
         GoalClient.getGoal(at(ctx, token), { accountId: report.id }),
       ),
     ]);
-    const named = await namedByIds(
-      ctx.directory,
-      list.sessions.flatMap(sessionIds),
-    );
+    const named = await namedByIds(ctx.directory, [
+      ...list.sessions.flatMap(sessionIds),
+      ...(list.held === null ? [] : [list.held.person]),
+    ]);
     const newest = list.sessions[0];
     const live =
       newest !== undefined && newest.state !== "ended" ? newest : undefined;
@@ -952,6 +964,8 @@ const agent: Tool = {
                 may_answer: on.mayCall,
               },
         waiting_for_you_since: waitingSince,
+        // What its starting session waits on a person for, on their machine; null when nothing holds it.
+        held: heldView(list.held, named),
         // What its next session starts on; null where nobody chose.
         chosen: list.chosen,
         sessions: list.sessions.map((s) => sessionView(s, named)),
@@ -959,10 +973,64 @@ const agent: Tool = {
           ? {}
           : { grant_version: held.version, grant }),
       },
-      standsWords(ctx, report.login, live, suspended, on, waitingSince),
+      [
+        standsWords(ctx, report.login, live, suspended, on, waitingSince),
+        ...(list.held === null ? [] : [heldWords(ctx, list.held, named)]),
+      ].join(" "),
     );
   },
 };
+
+/** What a starting session waits on its person for, as `agent` answers it. */
+function heldView(
+  held: Session.ListHeld | null,
+  named: Named,
+): Record<string, unknown> | null {
+  return held === null
+    ? null
+    : {
+        person: loginOf(named, held.person),
+        on: held.on,
+        reason: held.reason,
+        machine: held.machine?.displayName ?? null,
+        since: iso(held.since),
+      };
+}
+
+/** Why it hasn't started, in words: what its person has to do, and where, when that's the reader. */
+function heldWords(
+  ctx: ToolContext,
+  held: Session.ListHeld,
+  named: Named,
+): string {
+  const yours = held.person === ctx.principal.id;
+  const who = yours ? "you" : (loginOf(named, held.person) ?? "its person");
+  const where =
+    held.machine === null
+      ? held.on === "codespace"
+        ? "codespace"
+        : "computer"
+      : held.on + " " + held.machine.displayName;
+  const their = yours ? "your " + where : who + "'s " + where;
+  const need =
+    held.reason === "sign-in"
+      ? (yours ? "You haven't" : who + " hasn't") +
+        " signed in to Claude in " +
+        their +
+        " yet. It starts once " +
+        (yours ? "you have" : "they have") +
+        "."
+      : held.reason === "runner"
+        ? "githost-runner isn't standing by in " +
+          their +
+          ". It starts when " +
+          (yours ? "you run" : who + " runs") +
+          " `githost-runner` there, or starts it again."
+        : (yours ? "Your " : who + "'s ") +
+          where +
+          " is offline. It starts when it's back.";
+  return "It hasn't started: " + lowerFirst(need);
+}
 
 /** A sentence's words after a colon, its first letter lowercased. */
 const lowerFirst = (said: string): string =>

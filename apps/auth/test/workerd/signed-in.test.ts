@@ -286,6 +286,89 @@ describe("in a session they signed in to, and on nothing a token is or opened", 
   });
 });
 
+describe("another account's agent's token, to a site administrator", () => {
+  beforeEach(async () => {
+    await makeWorld(SERVICE_FIXTURES.signInLink);
+    for (const who of ["person", "admin", "agent"] as const)
+      expect([201, 409]).toContain((await construct(who)).status);
+  });
+
+  const FINE = {
+    name: "ci",
+    full: false,
+    permissions: { contents: "read" },
+    repositories: [],
+    refs: null,
+    paths: null,
+    agentsOrg: null,
+    expires: { kind: "default" },
+  };
+
+  const post = async (
+    seal: string,
+    path: string,
+    body: unknown,
+  ): Promise<Answer> =>
+    await answerOf(
+      await env.AccountDomain.getByName(
+        Account.objectName({ accountId: ACCOUNTS.agent }),
+      ).fetch("https://auth" + path, {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + seal,
+          ...(body === null ? {} : { "Content-Type": "application/json" }),
+        },
+        ...(body === null ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
+
+  it("is made, rotated and restored only for one signed in; its owner keeps using a token", async () => {
+    const full = await rawToken("admin", "personal", "admin");
+    const opened = await atAccount("admin", full, "/sessions", null);
+    expect(opened.status).toBe(201);
+    const byToken = await sealFor("admin", full);
+    const byOpened = await sealFor(
+      "admin",
+      String(field(opened.body, "session")),
+    );
+    const own = await principalSeal("admin", "session");
+    const owner = await principalSeal("person", "full");
+
+    for (const refused of [byToken])
+      expectRefused(await post(refused, "/tokens", FINE), "a token made");
+    const made = await post(own, "/tokens", FINE);
+    expect(made.status).toBe(201);
+    expect((await post(owner, "/tokens", FINE)).status).toBe(201);
+
+    const rotate = (answer: Answer) =>
+      "/tokens/" +
+      String(field(field(answer.body, "view"), "tokenId")) +
+      "/rotate";
+    for (const refused of [byToken])
+      expectRefused(await post(refused, rotate(made), null), "a token rotated");
+    const rotated = await post(own, rotate(made), null);
+    expect(rotated.status).toBe(201);
+    expect((await post(owner, rotate(rotated), null)).status).toBe(201);
+
+    // Revoked by its owner: the owner restores it on a token, an administrator signed in.
+    const restoredBy = async (seal: string) => {
+      expect((await post(owner, "/revoke", null)).status).toBeLessThan(300);
+      for (const refused of [byToken, byOpened])
+        expectRefused(await post(refused, "/restore", null), "a restore");
+      expect((await post(seal, "/restore", null)).status).toBe(200);
+    };
+    await restoredBy(own);
+    await restoredBy(owner);
+    // Revoked by an administrator: as before, only one restores it, and signed in.
+    expect((await post(byToken, "/revoke", null)).status).toBeLessThan(300);
+    expectRefused(await post(byToken, "/restore", null), "a restore");
+    expect(field((await post(owner, "/restore", null)).body, "type")).toBe(
+      "outranked",
+    );
+    expect((await post(own, "/restore", null)).status).toBe(200);
+  });
+});
+
 describe("what a person does to an agent or their computers, never in a browser a token opened", () => {
   beforeEach(async () => {
     await makeWorld(SERVICE_FIXTURES.signInLink);

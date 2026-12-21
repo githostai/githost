@@ -311,19 +311,20 @@ function enderOf(access: Account.ContextAccess): {
  * Tenant, 1) or a site administrator (their own Account, 1), each asked only when nothing nearer
  * settles it. Not its chain: a restore undoes a revocation and hands back a new full token, so a
  * creator could otherwise undo its owner's revocation and hold the agent again. Never a session's
- * principal, nor a fine-grained token, which a full token outranks. A site administrator's
- * revocation only a site administrator undoes (403 outranked), as main.
+ * principal, nor a fine-grained token, which a full token outranks. A site administrator is signed in
+ * (403 sign-in-required on a token of theirs, which the agent's would outlive), and a site
+ * administrator's revocation only one undoes (403 outranked), as main.
  */
 async function requireRestorer(access: Account.ContextAccess): Promise<void> {
   AccountOps.requireNotSession(access);
   AccountOps.requireFullCredential(access);
   if (TreeSql.selectState(access.context.sql).revokedByAdmin) {
-    if (await AccountOps.isSiteAdmin(access)) return;
+    if (await AccountOps.isSiteAdminInPerson(access)) return;
     throw outranked();
   }
   if (AccountOps.isPersonOwner(access)) return;
   if (await AccountOps.isOrgOwner(access)) return;
-  if (await AccountOps.isSiteAdmin(access)) return;
+  if (await AccountOps.isSiteAdminInPerson(access)) return;
   throw forbidden("Only an agent's owner or a site administrator restores it");
 }
 
@@ -1442,11 +1443,15 @@ const rechainBodyOf = ({
  * Until it's rechained it refuses what its new creator tells it, for good, so the creator tells it
  * again after. True when done, or refused for good.
  */
+/**
+ * Move one child: "live" when it's still working, "ended" when it's retired or revoked (or its move
+ * failed for good, which nothing retries), false when it failed and is tried again.
+ */
 async function moveChild(
   context: Account.Context,
   move: ChildMove,
   rid: string,
-): Promise<boolean> {
+): Promise<"live" | "ended" | false> {
   const { env } = context;
   const { childId, toId } = move;
   try {
@@ -1459,7 +1464,7 @@ async function moveChild(
       { accountId: toId },
       { childId, tokenId: null },
     );
-    await AgentsClient.rechainAgent(
+    const { live } = await AgentsClient.rechainAgent(
       {
         AccountDomain: env.AccountDomain,
         token: await claimFor(
@@ -1478,10 +1483,10 @@ async function moveChild(
       { accountId: toId },
       { childId, tokenId: null, arrived: true },
     );
-    return true;
+    return live ? "live" : "ended";
   } catch (error) {
     console.error("tree/step: moving child", childId, error);
-    return isFinal(error);
+    return isFinal(error) ? "ended" : false;
   }
 }
 
@@ -1518,7 +1523,7 @@ async function movePage(
   const done = await Promise.all(
     moves.map(
       async (m): Promise<boolean> =>
-        await moveChild(context, pendingMove(context, m), rid),
+        (await moveChild(context, pendingMove(context, m), rid)) !== false,
     ),
   );
   context.storage.transactionSync(() => {
@@ -1915,12 +1920,15 @@ async function retirePage(
     let moved = 0;
     let failed = false;
     for (const [i, id] of children.entries()) {
-      if (done[i] !== true) {
+      const one = done[i];
+      if (one === undefined || one === false) {
         failed = true;
         break;
       }
       after = id;
-      moved++;
+      // Its maker is told of the agents that report to them now: a retired or revoked one moves for
+      // the record, and reports to nobody.
+      if (one === "live") moved++;
     }
     TreeSql.advanceRetireChildren(sql, {
       after,

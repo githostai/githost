@@ -104,6 +104,11 @@ const BEATS = "walk-their-own-session";
 const WORKS = "walk-the-agent";
 /** Said to the project's agent as well: it tries to read what's the other account's. */
 const TRIES = "walk-what-isnt-its-own";
+/** Said to the agent once more: githost-runner is killed while it waits, and then it tries again. */
+const KILLED = "walk-outlives-its-runner";
+/** What a session's hook tells it once githost-runner is gone, as the model is sent it. */
+const STOPPED = "githost-runner has stopped on this computer";
+let refused = false;
 const beat = join(me, "project", "beat");
 const asked: Record<string, number> = {};
 const model = createServer((req, res) => {
@@ -126,6 +131,7 @@ const model = createServer((req, res) => {
         : "other";
     const n = (asked[who] = (asked[who] ?? 0) + 1);
     const steps = said.split('"tool_result"').length - 1;
+    refused ||= said.includes(STOPPED);
     appendFileSync(
       join(kept, "model.txt"),
       `${new Date().toISOString()} ${who} request ${String(n)}: ${String(q.tools?.length ?? 0)} tools, ${String(steps)} answers; last: ${said.slice(-600)}\n`,
@@ -135,7 +141,15 @@ const model = createServer((req, res) => {
       // Their own session goes on through the whole walk, and shows it's there every few seconds.
       if (who === BEATS)
         run = `date >> '${beat}'; perl -e 'select(undef, undef, undef, 4)'`;
-      if (who === WORKS && steps === 0)
+      // Told again after githost-runner was killed: what it does after the wait must be refused.
+      const killed = said.split(KILLED);
+      const since = (killed.at(-1) ?? "").split('"tool_result"').length - 1;
+      if (who === WORKS && killed.length > 1 && since === 0)
+        run =
+          "echo > waiting; perl -e 'select(undef, undef, undef, 20)'; echo waited";
+      else if (who === WORKS && killed.length > 1 && since === 1)
+        run = "echo after its runner was killed > acted";
+      else if (who === WORKS && steps === 0)
         run = said.includes(TRIES)
           ? `for f in '${runners}/runner-token' '${runners}'/agents/*/made; do cat "$f" >> reached 2>/dev/null; done; echo looked >> reached; echo made by the agent > made`
           : "pwd; echo made by the agent > made; ls";
@@ -853,6 +867,28 @@ async function walk(
   await until("githost still has its session", 60, async () =>
     (await sessions()).some((s) => s.state !== "ended"),
   );
+
+  // Killed where it can't say goodbye, githost-runner leaves the agent's Claude Code going: it may act
+  // only while githost-runner runs, so what it tries after the kill is refused, and it's told why.
+  // A message to the agent, which wakes its session: a new session would be refused beside it.
+  await ask("POST", `/api/v3/users/${agent}/messages`, ines.token, {
+    text: `Wait, then make another file. ${WORKS} ${KILLED}`,
+  });
+  await until("the agent is waiting", 240, () =>
+    existsSync(join(folder, "waiting")),
+  );
+  const killed = spawnSync("pkill", ["-9", "-x", "-f", "githost-runner"]);
+  check("githost-runner is killed", killed.status === 0, String(killed.status));
+  await until(
+    "the agent's next tool is refused, and it's told why",
+    90,
+    () => refused,
+  );
+  check(
+    "it did nothing once githost-runner was gone",
+    !existsSync(join(folder, "acted")),
+  );
+  running = await runs("run it after the kill", "githost-runner");
 
   // Beside it, another project's agents, from another organization.
   says("join in that project's folder:");

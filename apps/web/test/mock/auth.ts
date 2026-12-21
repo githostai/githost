@@ -948,6 +948,8 @@ async function runnerRoutes(
                 },
               ]
             : [],
+        // A person's own codespaces (program#474): ada has none here.
+        codespaces: [],
       }),
     );
   // A code to add a computer, and the one computer that answered it, ready for the page's yes.
@@ -1423,7 +1425,6 @@ const CONNECTION = {
   clientName: "Notes app",
   redirectUri: "https://app.example/callback",
   scopes: ["mcp"],
-  acts: ["goals", "stop"],
   createdAt: Date.UTC(2026, 11, 1),
   lastUsedAt: null,
   endsAt: Date.UTC(2026, 11, 31),
