@@ -1538,7 +1538,7 @@ function fakeAccount(s: Sent): Answer {
       } satisfies Agents.Revoked,
     };
   if (s.method === "POST" && s.path === "/retire")
-    return { status: 204, body: null };
+    return { status: 202, body: { already: false } };
   if (s.method === "POST" && s.path === "/tokens/replace")
     return {
       status: 201,
