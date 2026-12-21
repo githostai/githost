@@ -74,6 +74,10 @@ void test("a typical Codespaces file: env, features, commands, size", async () =
   strictEqual(s.size, "standard-3");
   // A common base: the image githost builds on it, with nothing said of it. Its user is vscode.
   strictEqual(s.image, "devcontainers/typescript-node");
+  deepStrictEqual(s.imageAsked, {
+    by: "image",
+    image: "mcr.microsoft.com/devcontainers/typescript-node:1-22-bookworm",
+  });
   strictEqual(d.base, "typescript-node");
   const notes = d.notes.join("\n");
   ok(!notes.includes("typescript-node"), notes);
@@ -119,12 +123,22 @@ void test("a Dockerfile or compose isn't honored, and says so", async () => {
   strictEqual(s.devcontainer.recovery, false);
   strictEqual(s.devcontainer.postCreateCommand, "x");
   ok(s.devcontainer.notes.some((n) => n.startsWith("build (a Dockerfile)")));
+  deepStrictEqual(s.imageAsked, { by: "build" });
   const c = await start(`{"dockerComposeFile": "c.yml", "service": "app"}`);
   ok(c.devcontainer.notes.some((n) => n.startsWith("dockerComposeFile")));
+  deepStrictEqual(c.imageAsked, { by: "dockerComposeFile" });
   const u = await start(
     `{"image": "mcr.microsoft.com/devcontainers/universal:2"}`,
   );
   ok(u.devcontainer.notes.some((n) => n.includes("universal")));
+  // githost's own stands for it, so it isn't missing.
+  strictEqual(u.imageAsked, undefined);
+  const other = await start(`{"image": "ghcr.io/acme/dev:3"}`);
+  strictEqual(other.image, undefined);
+  deepStrictEqual(other.imageAsked, {
+    by: "image",
+    image: "ghcr.io/acme/dev:3",
+  });
 });
 
 void test("a broken file is a recovery: nothing applied, and why", async () => {

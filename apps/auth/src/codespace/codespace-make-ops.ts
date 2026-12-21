@@ -174,6 +174,7 @@ async function openedOn(
     devcontainerPath: setup?.devcontainer.path ?? body.devcontainerPath,
     setupCommit: body.setup ? commit : null,
     image: setup?.image ?? null,
+    imageAsked: setup?.imageAsked ?? null,
   };
 }
 

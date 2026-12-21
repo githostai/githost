@@ -262,10 +262,10 @@ provenance. An answer carries a link to githost's page for it where a person wou
   when they don't match the body). And `2025-11-25`, `2025-06-18` and `2025-03-26` with the
   `initialize` handshake. Any other version is 400, `-32022`, with the supported list.
 - **When githost's tools change** (githost#710). A 2026 client sends `subscriptions/listen` with
-  `toolsListChanged: true` and holds the stream open. githost acknowledges it, says
-  `notifications/tools/list_changed` once as it opens, and ends it after 10 minutes; the client opens
-  another, which reaches whatever has been deployed since. So a new tool arrives within about 10
-  minutes of a deploy. Claude Code keeps a tool it has already loaded as it first read it, so a new
+  `toolsListChanged: true` and holds the stream open. githost acknowledges it, and says
+  `notifications/tools/list_changed` as it opens and every 10 minutes after, whether or not they
+  changed; the `tools/list` a client answers with reaches whatever has been deployed since. So a new
+  tool arrives within about 10 minutes of a deploy. githost doesn't end the stream itself. Claude Code keeps a tool it has already loaded as it first read it, so a new
   parameter on one doesn't show until the session starts again; passed anyway, it works, as `whoami`
   says (`githost.loaded_tools`). A 2025 client's `Mcp-Session-Id` begins with a hash of the tools it was
   given, and one naming an older list is answered 404: the client initializes again and reads the new one.

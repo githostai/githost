@@ -104,11 +104,19 @@ interface JobDevcontainer {
   readonly notes: readonly string[];
 }
 
+/** The image a file asks for, in the file's own terms: one by name, or one built from a Dockerfile or a compose file. */
+type ImageAsked =
+  | { readonly by: "image"; readonly image: string }
+  | { readonly by: "build" }
+  | { readonly by: "dockerComposeFile" };
+
 /** What a start takes from it: the job's part, the size it asks (none: it asks nothing), and the image. */
 interface DevcontainerStart {
   readonly devcontainer: JobDevcontainer;
   readonly size?: AgentSize | undefined;
   readonly image?: AgentImage | undefined;
+  /** What it asks to run in, whether or not githost has it; none: it asks nothing, or for what githost's own stands for. */
+  readonly imageAsked?: ImageAsked | undefined;
 }
 
 /** Thrown inside the read for what makes it a recovery; its message is the note. */
@@ -345,40 +353,60 @@ function baseOf(image: string): DevcontainerBase | undefined {
   return DEVCONTAINER_BASES.find((b) => b === name);
 }
 
+/** Most characters kept of an image's name: a registry's host, a path of 255 and a digest, with room. */
+const MAX_IMAGE = 512;
+
+/** An ImageAsked as it was kept; undefined for anything that isn't one. */
+function imageAskedOf(v: unknown): ImageAsked | undefined {
+  if (!isObject(v)) return undefined;
+  if (v.by === "build" || v.by === "dockerComposeFile") return { by: v.by };
+  return v.by === "image" && typeof v.image === "string"
+    ? { by: "image", image: v.image }
+    : undefined;
+}
+
 /** What the image keys ask, and the note for what isn't honored. */
 function imageOf(
   config: { readonly [key: string]: unknown },
   notes: string[],
-): { readonly base?: DevcontainerBase; readonly image?: AgentImage } {
+): {
+  readonly base?: DevcontainerBase;
+  readonly image?: AgentImage;
+  readonly asked?: ImageAsked;
+} {
   const { image, build, dockerComposeFile } = config;
   if (dockerComposeFile !== undefined) {
     notes.push(
       "dockerComposeFile isn't honored: the codespace runs on githost's image, with the rest of this file applied",
     );
-    return {};
+    return { asked: { by: "dockerComposeFile" } };
   }
   if (build !== undefined) {
     notes.push(
       "build (a Dockerfile) isn't honored: a codespace runs on githost's image, with the rest of this file applied",
     );
-    return {};
+    return { asked: { by: "build" } };
   }
   if (image === undefined) return {};
   if (typeof image !== "string") throw new Broken("image is a string");
-  const base = baseOf(image);
-  if (base === undefined) {
+  const name = image.trim();
+  if (/^mcr\.microsoft\.com\/devcontainers\/universal(?:[:@].*)?$/.test(name)) {
     notes.push(
-      /^mcr\.microsoft\.com\/devcontainers\/universal(?:[:@].*)?$/.test(
-        image.trim(),
-      )
-        ? "image: githost's own image stands for the universal image, as GitHub's default image does"
-        : "image " +
-            JSON.stringify(image) +
-            " isn't honored: githost runs only images it has built, so the codespace runs on githost's image, with the rest of this file applied",
+      "image: githost's own image stands for the universal image, as GitHub's default image does",
     );
     return {};
   }
-  return { base, image: BASE_IMAGES[base] };
+  const asked: ImageAsked = { by: "image", image: name.slice(0, MAX_IMAGE) };
+  const base = baseOf(name);
+  if (base === undefined) {
+    notes.push(
+      "image " +
+        JSON.stringify(image) +
+        " isn't honored: githost runs only images it has built, so the codespace runs on githost's image, with the rest of this file applied",
+    );
+    return { asked };
+  }
+  return { base, image: BASE_IMAGES[base], asked };
 }
 
 /** Keys githost doesn't honor, each with why, said when the file has them. */
@@ -418,9 +446,10 @@ function readConfig(
 ): Omit<JobDevcontainer, "path" | "commit" | "hash" | "recovery" | "notes"> & {
   readonly host?: HostRequirements | undefined;
   readonly image?: AgentImage | undefined;
+  readonly imageAsked?: ImageAsked | undefined;
 } {
   if (!isObject(config)) throw new Broken("is a JSON object");
-  const { base, image } = imageOf(config, notes);
+  const { base, image, asked: imageAsked } = imageOf(config, notes);
   for (const [key, why] of Object.entries(IGNORED))
     if (config[key] !== undefined) notes.push(key + " is ignored: " + why);
   const remoteUser = config.remoteUser;
@@ -451,6 +480,7 @@ function readConfig(
   return {
     ...(base === undefined ? {} : { base }),
     ...(image === undefined ? {} : { image }),
+    ...(imageAsked === undefined ? {} : { imageAsked }),
     containerEnv,
     remoteEnv,
     features,
@@ -533,7 +563,10 @@ async function devcontainerStart(
     );
   const notes: string[] = [];
   try {
-    const { host, image, ...read } = readConfig(parseJsonc(text), notes);
+    const { host, image, imageAsked, ...read } = readConfig(
+      parseJsonc(text),
+      notes,
+    );
     let size: AgentSize | undefined;
     if (host !== undefined) {
       const met = sizeMeeting(host);
@@ -565,6 +598,7 @@ async function devcontainerStart(
       devcontainer,
       ...(size === undefined ? {} : { size }),
       ...(image === undefined ? {} : { image }),
+      ...(imageAsked === undefined ? {} : { imageAsked }),
     };
   } catch (error) {
     if (error instanceof Broken) return recovery(error.message);
@@ -657,6 +691,7 @@ export type {
   DevcontainerBase,
   DevcontainerCommand,
   DevcontainerStart,
+  ImageAsked,
   JobDevcontainer,
   WaitFor,
 };
@@ -668,6 +703,7 @@ export {
   MAX_DEVCONTAINER,
   baseOf,
   devcontainerStart,
+  imageAskedOf,
   isDevcontainerPath,
   isReservedEnv,
   jobDevcontainerOf,
