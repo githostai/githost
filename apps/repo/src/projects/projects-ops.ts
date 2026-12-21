@@ -4431,8 +4431,8 @@ async function page(
  * page holds those that match: it may hold fewer than `first`, even none, with a cursor to go on from,
  * and `counted` is false, since what matches past it isn't known. So a page reads no more than an
  * unfiltered one, however large the Project (githost#715). A sorted view is cut from the open items
- * the object keeps (selectLiveItems), read whole on the first such read of a wake, until a stored
- * index serves a sort (githost#616); a whole one answers once every owner has (stillChecking).
+ * the object keeps (selectLiveItems), read whole on the first such read of a wake: a stored order
+ * would cost more than it saves (githost#715). A whole one answers once every owner has (stillChecking).
  */
 async function viewItems(
   ctx: ProjectContext,
