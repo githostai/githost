@@ -404,6 +404,12 @@ function planRoutes(
       label: "Free",
       price: "Free",
       description: null,
+      limits: {
+        ciMinutes: 2000,
+        storage: 1e9,
+        repositories: null,
+        agents: null,
+      },
       purchasable: false,
     },
     {
@@ -411,6 +417,12 @@ function planRoutes(
       label: "Team",
       price: "$10 a month",
       description: "For a team",
+      limits: {
+        ciMinutes: 10000,
+        storage: 5e10,
+        repositories: null,
+        agents: null,
+      },
       purchasable: true,
     },
   ];

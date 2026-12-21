@@ -11,7 +11,7 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use support::{Fake, git};
+use support::{CommandLines, Fake, git};
 
 struct Runner {
     child: Child,
@@ -279,6 +279,8 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     )
     .unwrap();
 
+    let lines = CommandLines::watch();
+
     // Start.
     fake.push_job(json!({ "id": "j1", "kind": "start", "agent": { "login": "alice", "name": "Alice", "email": "7+alice@noreply.githost.test" }, "session": "s-alice-1", "goal": { "repo": "work", "number": 1 }, "message": "Fix the thing.", "by": "owner", "repos": [{ "url": url }] }));
     let a = ack_of(&fake, "j1", 60);
@@ -445,6 +447,21 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         pids.iter().all(|p| !alive(*p)),
         "leftover still running: {pids:?}"
     );
+
+    // Nobody else on the computer could read a way to its token: it's on no command line, though the
+    // helpers ran.
+    let lines = lines.seen();
+    let nonce = settings["env"]["GITHOST_SESSION"].as_str().unwrap();
+    // GitHub's machines set CI, and there it has to have looked.
+    if lines.is_empty() && std::env::var_os("CI").is_none() {
+        eprintln!("command lines not checked: `ps` isn't allowed here, as in an agent's sandbox");
+    } else {
+        assert!(lines.iter().any(|l| l.contains("githost-runner")));
+    }
+    for secret in [nonce, "tok-s-alice", &fake.runner_token] {
+        let on: Vec<_> = lines.iter().filter(|l| l.contains(secret)).collect();
+        assert!(on.is_empty(), "{on:?}");
+    }
 
     // Its transcript reached githost, and it shows the MCP connection got its token.
     let t = String::from_utf8(
@@ -718,6 +735,7 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
         .unwrap();
     let mut c = Command::new("sh")
         .args(["-c", &format!("{} get", helper.trim_start_matches('!'))])
+        .env("GITHOST_SESSION", env["GITHOST_SESSION"].as_str().unwrap())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

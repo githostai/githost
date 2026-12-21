@@ -119,7 +119,7 @@ void test("asleep on a person's own machine, it says githost can't start it ther
 void test("asleep after a refused turn has failed, says why, and can be started again", () => {
   const s = asleep({
     cause: "turn-refused",
-    why: "Claude refused its last turn",
+    why: "Claude refused its last turn", detail: null,
     until: null,
     next: "restart",
   });
@@ -133,7 +133,7 @@ void test("asleep after a refused turn has failed, says why, and can be started 
 void test("Claude Code that kept crashing has failed, says so, and is started by a press, not by a look", () => {
   const s = asleep({
     cause: "harness-failed",
-    why: "Claude Code kept crashing in the middle of its turn",
+    why: "Claude Code kept crashing in the middle of its turn", detail: null,
     until: null,
     next: "restart",
   });
@@ -146,7 +146,7 @@ void test("Claude Code that kept crashing has failed, says so, and is started by
   assert.equal(
     asleep({
       cause: "turn-refused",
-      why: "Claude refused its last turn",
+      why: "Claude refused its last turn", detail: null,
       until: null,
       next: "restart",
     }).keptFailing,
@@ -157,7 +157,7 @@ void test("Claude Code that kept crashing has failed, says so, and is started by
 void test("asleep on its owner's Claude limit says so, and when it starts again by itself", () => {
   const s = asleep({
     cause: "limit",
-    why: "out of Claude usage",
+    why: "out of Claude usage", detail: null,
     until: RESET,
     next: "wait",
   });
@@ -169,7 +169,7 @@ void test("asleep on its owner's Claude limit says so, and when it starts again 
 void test("asleep for want of funds, it's out of budget", () => {
   const s = asleep({
     cause: "budget",
-    why: "ran out of budget",
+    why: "ran out of budget", detail: null,
     until: null,
     next: "fund",
   });
@@ -183,7 +183,7 @@ void test("what's against another session of its isn't said of this one", () => 
     compact: { state: "asleep", since: 5, session: "s2" },
     newest: session({
       cause: "turn-refused",
-      why: "Claude refused its last turn",
+      why: "Claude refused its last turn", detail: null,
       until: null,
       next: "restart",
     }),

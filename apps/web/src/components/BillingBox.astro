@@ -14,6 +14,7 @@ import Flash from "./Flash.astro";
 import Time from "./Time.astro";
 import type { BillingView } from "../lib/api";
 import { ENTITLED } from "../lib/billing";
+import { limitsPhrase } from "../lib/plans";
 
 interface Props {
   billing: BillingView;
@@ -30,7 +31,9 @@ const labelOf = (name: string | null) => b.plans.find((p) => p.name === name)?.l
 const s = b.subscription;
 const entitled = !!s && ENTITLED.has(s.status);
 const ends = s?.currentPeriodEnd ? s.currentPeriodEnd * 1000 : null;
-const offers = entitled ? [] : b.plans.filter((p) => p.purchasable);
+/** What can be bought: never the plan the account is already on, as when an administrator set it. */
+const offers = entitled ? [] : b.plans.filter((p) => p.purchasable && p.name !== b.plan);
+const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 /** The plan a lapse falls back to: the first one that isn't sold. */
 const free = b.plans.find((p) => !p.purchasable)?.name ?? null;
 const H = `h${level}` as "h2" | "h3";
@@ -64,6 +67,7 @@ const H = `h${level}` as "h2" | "h3";
               <div class="set-row-main">
                 <p class="set-row-h">{p.label}{p.price && <span class="billing-price"> · {p.price}</span>}</p>
                 {p.description && <p class="set-row-d">{p.description}</p>}
+                <p class="set-row-d">{sentence(limitsPhrase(p))}</p>
               </div>
               <div class="set-row-side">
                 {/* The price is stated before the button: nobody should learn it only on Stripe's page. One primary per view: with a single offer it's the action; with several, none is pushed. */}

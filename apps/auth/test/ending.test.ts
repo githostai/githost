@@ -612,7 +612,7 @@ void describe("ending: a turn the proxy refused for a spent budget", () => {
 
 void describe("ending: its runner's words", () => {
   void it("come whole, with a folder's path in them and what to do (githost#630)", () => {
-    const said = `claude --bg exited 1: Workspace not trusted. Run \`claude\` in /home/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`;
+    const said = `claude --bg exited 1: Workspace not trusted. Run \`claude\` in /srv/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`;
     assert.equal(endedOf("failed: " + said, null, null, null)?.detail, said);
   });
   void it("past the most kept, are cut after a word, and say so", () => {

@@ -10,7 +10,6 @@
 // Calls: sessionPage's 16 at most, then its goal's repository 1 and its title 1, plus the shell's
 // two: 20. Words to it are 3 calls, then a redirect.
 import { wokenWhen } from "../../../../lib/account/woken-from";
-import { modelLabel } from "@githost/lib/agent-model";
 import Confirm from "../../../../components/Confirm.astro";
 import Flash from "../../../../components/Flash.astro";
 import StateLabel from "../../../../components/StateLabel.astro";
@@ -24,6 +23,7 @@ import { asleepOff, offOf, offWords, restingSince } from "../../../../lib/accoun
 import { placesOf } from "../../../../lib/account/profile";
 import WaitingWhy from "../../../../components/agents/WaitingWhy.astro";
 import WokenFrom from "../../../../components/agents/WokenFrom.astro";
+import { ranWords } from "../../../../lib/runs-on";
 import { overflowWords } from "../../../../lib/where";
 import { agentNamed, agentPath, agentsPath, blobPath, commitPath, orgAgentsPath, loginParam, pageWhere, repoPath, treePath, runnersPath, profilePath, sessionPath, sessionsPath, span } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
@@ -165,6 +165,7 @@ const keptOn = mine ?? runner ?? "the computer it ran on";
 // Only once it has one: a session that hasn't begun has nothing to delete.
 const canDelete = me !== null && me.kind !== "agent" && deleted === null && read.transcript !== null && read.transcript.text !== "" && !keptThere;
 const confirmDelete = canDelete && Astro.url.searchParams.get("confirm") === "delete";
+const ranOnWords = ranWords(s);
 const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString());
 ---
 <ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs}>
@@ -192,6 +193,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
           <><span class="ss-fact">{woken === "waking" ? "Being woken by" : woken === "last" ? "Last woken by" : "Woken by"} <a href={s.wokenBy.includes("/") ? agentPath(s.wokenBy) : profilePath(s.wokenBy)}>{you(s.wokenBy)}</a>{woken !== "waking" && <> <Time at={s.wokenAt} /></>}{s.wokenFrom !== null && <>, from <WokenFrom {...s.wokenFrom} /></>}</span></>
         )}
         {s.usage !== null && <span class="ss-fact">{usageWords(s.usage.models)}</span>}
+        {ranOnWords?.differs != null && <span class="ss-fact ss-differs">{ranOnWords.differs}</span>}
       </p>
       {(asleep || s.queued || latest !== undefined) && (
         <p class="ss-latest ink-links">
@@ -245,7 +247,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
         {!neverStarted && detail !== null && <><dt>Its {s.place ?? "machine"} said</dt><dd>{detail}</dd></>}
         {!isLive && !neverStarted && <><dt>Ran</dt><dd>{span(iso(s.startedAt), iso(s.endedAt))}</dd></>}
         {s.usage !== null && <><dt>Reported use</dt><dd><span title={s.usage.models.map((m) => `${m.model}: ${usageWords([m])}`).join("\n")}>{usageWords(s.usage.models)}</span></dd></>}
-        {s.model !== null && s.effort !== null && <><dt>Model</dt><dd>{modelLabel(s.model)}, {s.effort} effort</dd></>}
+        {ranOnWords !== null && <><dt>Model</dt><dd>{ranOnWords.line}</dd></>}
         {s.role !== null && <><dt>Role</dt><dd>{s.role.role}, from <a href={s.role.files[0] !== undefined ? blobPath(s.role.program, s.role.commit, s.role.files[0]) : treePath(s.role.program, s.role.commit)} title={`The guide as read at ${s.role.commit}`}>{s.role.program}</a></dd></>}
         {s.remoteControl && <><dt>Remote Control</dt><dd>{s.remoteControlUrl !== null && isLive ? <a href={s.remoteControlUrl} target="_blank" rel="noopener noreferrer">Talk to it in the Claude app</a> : <span>{isLive ? "On, in its person's Claude app" : "It ran under Remote Control"}</span>}</dd></>}
         <dt>{s.place === "codespace" ? "Ran on" : "Computer"}</dt><dd>{s.place === "codespace" ? <>githost{s.overflowed !== null && <>, {overflowWords(s.overflowed)}</>}</> : runner !== null ? <><a href={runnersPath(owner === me?.name ? null : owner, s.runner)}>{runner}</a>{s.overflowed !== null && <>, {overflowWords(s.overflowed, true)}</>}</> : mine !== undefined ? <a href={machinePage}>{mine}</a> : ranOn(s, null)}</dd>
@@ -305,6 +307,8 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
   .ss-goal { margin: 0; max-inline-size: var(--measure); font-size: var(--text-body); line-height: var(--lh-body); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ss-facts { margin: var(--space-pair) 0 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .ss-facts a { color: var(--fg-default); }
+  /* It ran on another model or effort than it was set to: worth a look, and nothing is broken. */
+  .ss-differs { color: var(--fg-attention); }
   .ss-out { color: var(--fg-attention); }
   .ss-latest { margin: var(--space-inline) 0 0; display: flex; flex-direction: column; gap: var(--space-pair); font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .ss-latest q { color: var(--fg-default); }

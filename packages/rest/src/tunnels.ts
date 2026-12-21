@@ -2,20 +2,24 @@
 // a codespace's `connection.tunnelProperties` (codespaces.ts), then asks the service there for its
 // tunnel, and for `ssh`, `cp` and `ports forward` makes sure of its ports:
 //   GET    /tunnels/{id}                 the tunnel: its relay endpoint, where gh opens its WebSocket
-//   GET    /tunnels/{id}/ports           {value: []}
-//   GET    /tunnels/{id}/ports/{n}       404: no port is kept here
-//   PUT    /tunnels/{id}/ports/{n}       the port, echoed (POST /tunnels/{id}/ports too)
+//   GET    /tunnels/{id}/ports           {value: [...]}: what listens in the machine now
+//   GET    /tunnels/{id}/ports/{n}       that port; 404 while nothing listens on it
+//   PUT    /tunnels/{id}/ports/{n}       the port, echoed (POST /tunnels/{id}/ports too); 403 for one
+//                                        shared with others
 //   DELETE /tunnels/{id}/ports/{n}       done
 // A tunnel is a codespace, named as it is (`<owner>-<name>-<id base36>`). The credential is
 // `Authorization: Tunnel <token>`, the codespace's `ports` token, and nothing else: the agent's Account
 // verifies it (tunnel-token.ts) and asks the machine rule again for the person it names, on a claim only
 // api can sign. It's never a principal: nothing here reads or does anything as that person.
 //
-// githost keeps no ports. gh's port forwarding runs inside the relay's SSH session to githostd's door,
-// which forwards what the client asks; the management calls are only gh making sure the port is
-// listed, so they answer as though it were (a create echoes it, a read finds none, a delete is done).
+// githost keeps no ports: a read asks the machine what listens in it. gh's port forwarding runs inside the
+// relay's SSH session to githostd's door (tunnel.rs), and gh's create and delete are only it making sure
+// the port is listed, so they answer as though it were. Every port is private: only a person who may open
+// the machine reaches one, so a create that would let others in (gh's `ports visibility 3000:public`) is
+// refused, never echoed as though it had been done.
 import { codespaceTunnel } from "@githost/auth/session-client";
 import type { AccountAccess } from "@githost/auth/client";
+import type * as Session from "@githost/auth/session";
 import type { Reads } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import { agentIdOf, codespaceName, tunnelClusterOf } from "./codespaces.ts";
@@ -73,8 +77,8 @@ function portOf(raw: string): number | undefined {
  * One call under `/tunnels/`: `segments` the path after it, `body` a PUT's or POST's JSON (undefined
  * otherwise). 401 without a Tunnel token; 404 for a tunnel that isn't a codespace, a token that isn't
  * this codespace's `ports` token, or a person who may no longer open its machine (the Account's
- * answer, alike for each). Calls: the Account (1), the agent's name for its relay (1, only for the
- * tunnel itself).
+ * answer, alike for each). Calls: the Account (1), which asks the machine for its ports where they're read;
+ * the agent's name for its relay (1, only for the tunnel itself).
  */
 export async function tunnelCall(
   deps: TunnelDeps,
@@ -100,7 +104,12 @@ export async function tunnelCall(
   const name = id.toLowerCase();
   const agentId = agentIdOf(name);
   if (agentId === undefined) throw notFound();
-  await codespaceTunnel(deps.auth, { accountId: agentId }, token);
+  const opened = await codespaceTunnel(
+    deps.auth,
+    { accountId: agentId },
+    token,
+    sub === "ports" && method === "GET",
+  );
   const { clusterId, domain } = tunnelClusterOf(deps.origin);
   const own = { tunnelId: name, clusterId };
   if (sub === undefined) {
@@ -132,18 +141,66 @@ export async function tunnelCall(
       },
     };
   }
-  if (portNumber === undefined)
-    return method === "GET"
-      ? { status: 200, body: { value: [] } }
-      : { status: 200, body: portBody(body, undefined, own) };
-  if (method === "GET")
-    throw new HttpError({
-      status: 404,
-      type: "not-found",
-      message: "No such port",
-    });
+  if (method === "GET") {
+    const listed = (opened.ports ?? []).map((p) => listedPort(p, own));
+    if (portNumber === undefined)
+      return { status: 200, body: { value: listed } };
+    const one = listed.find((p) => p.portNumber === portNumber);
+    if (one === undefined)
+      throw new HttpError({
+        status: 404,
+        type: "not-found",
+        message: `Nothing is listening on port ${String(portNumber)}`,
+      });
+    return { status: 200, body: one };
+  }
   if (method === "DELETE") return { status: 200, body: {} };
   return { status: 200, body: portBody(body, portNumber, own) };
+}
+
+/** A listening port as Dev Tunnels says one. gh reads `accessControl` without checking it's there. */
+interface ListedPort {
+  readonly tunnelId: string;
+  readonly clusterId: string;
+  readonly portNumber: number;
+  readonly protocol: "auto";
+  /** gh leaves out the ones labeled `InternalPort`, and shows these. */
+  readonly labels: readonly ["UserForwardedPort"];
+  /** The program's name; empty where the machine can't say. */
+  readonly description: string;
+  /** No entry lets anyone else in, which gh reads as `private`. */
+  readonly accessControl: { readonly entries: readonly [] };
+}
+
+function listedPort(
+  { port, program }: Session.OpenPort,
+  own: { readonly tunnelId: string; readonly clusterId: string },
+): ListedPort {
+  return {
+    ...own,
+    portNumber: port,
+    protocol: "auto",
+    labels: ["UserForwardedPort"],
+    description: program ?? "",
+    accessControl: { entries: [] },
+  };
+}
+
+/** Whether a port's body asks that others be let in: an access entry that isn't a denial. */
+function letsOthersIn(accessControl: unknown): boolean {
+  const entries: unknown =
+    typeof accessControl === "object" && accessControl !== null
+      ? Reflect.get(accessControl, "entries")
+      : undefined;
+  return (
+    Array.isArray(entries) &&
+    entries.some(
+      (e: unknown) =>
+        typeof e !== "object" ||
+        e === null ||
+        Reflect.get(e, "isDeny") !== true,
+    )
+  );
 }
 
 /** A port as gh sent it, its number and tunnel set: what a create answers. */
@@ -156,6 +213,13 @@ function portBody(
     typeof body === "object" && body !== null && !Array.isArray(body)
       ? { ...(body as Record<string, unknown>) }
       : {};
+  if (letsOthersIn(sent["accessControl"]))
+    throw new HttpError({
+      status: 403,
+      type: "port-private-only",
+      message:
+        "A codespace's ports are private here: only someone who may open the codespace can reach one",
+    });
   const asked = sent["portNumber"];
   const n =
     portNumber ??
