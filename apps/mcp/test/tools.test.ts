@@ -6536,6 +6536,33 @@ describe("the code tools", () => {
     expect(at(none.body, "result", "isError")).toBe(true);
   });
 
+  it("read_file links a wiki's page to the page, and any other read to the file", async () => {
+    const w = fakeWorld({ reads: answerFor });
+    const pageOf = async (args: Record<string, unknown>): Promise<string> =>
+      String(
+        at(
+          (await callTool(w, w.accounts.person.token, "read_file", args)).body,
+          "result",
+          "structuredContent",
+          "page",
+        ),
+      );
+    const repo = "mona/kiosk.wiki";
+    expect(await pageOf({ repo, path: "guide/Setup-notes.md" })).toMatch(
+      /\/mona\/kiosk\/wiki\/Setup-notes$/,
+    );
+    // An older version, some of its lines, a file that's no page, and a file in a repository.
+    for (const args of [
+      { repo, path: "Home.md", ref: "main" },
+      { repo, path: "Home.md", start_line: 1 },
+      { repo, path: "_Sidebar.md" },
+    ])
+      expect(await pageOf(args)).toContain("/mona/kiosk.wiki/blob?");
+    expect(await pageOf({ repo: "mona/kiosk", path: "Home.md" })).toContain(
+      "/mona/kiosk/blob?",
+    );
+  });
+
   it("reads a whole number from its digits wherever a tool takes one, and nothing else", () => {
     const schema = object(
       {
