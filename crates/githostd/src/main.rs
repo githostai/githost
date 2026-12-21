@@ -556,7 +556,7 @@ fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trus
         Err(why) => left.push(why),
         Ok(()) if githostd::walls::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env)) => {
             left.push(
-                "nobody is signed in to Claude Code on this computer: run `claude` and sign in. A key \
+                "nobody is signed in to Claude Code on this computer: run `claude auth login`. A key \
                  set only in your shell doesn't count, since agents don't get it"
                     .into(),
             )

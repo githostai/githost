@@ -1674,9 +1674,7 @@ fn home_as_tilde(said: &str, home: &Path) -> String {
 /// What a computer's page says while its agents run without Claude Code's sandbox, which can't run there,
 /// so whoever starts one knows (`check_sandbox`).
 const UNSANDBOXED: &str = "Agents here run without Claude Code's sandbox, which can't start on this \
-                           computer, so they can change any file the person who joined it can, and reach any \
-                           host. That includes githost-runner's own credential and the other agents' \
-                           tokens, so any agent here could act as any other.";
+                           computer.";
 
 /// On a person's computer, Claude Code's tools that write files: off, so that every write goes
 /// through the shell, which the sandbox holds to the agent's folder.
@@ -6934,12 +6932,13 @@ impl Runner {
         } else if !idle && self.cfg.container.is_none() && self.switch_to().is_none() {
             self.put_to_sleep();
         }
-        // Closed with `shutdown` only once githost has heard each agent is asleep: a call after the
-        // close would count as the computer being there again (runner.ts isOnline).
+        let _ = ticker.join();
+        // Closed with `shutdown` only once githost has heard each agent is asleep and the last look
+        // round has reported: a call after the close would count as the computer being there again
+        // (runner.ts isOnline).
         if let Some(ch) = &channel {
             ch.close();
         }
-        let _ = ticker.join();
         if let Some(saver) = saver {
             let _ = saver.join();
         }
