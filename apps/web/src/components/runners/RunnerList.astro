@@ -14,7 +14,7 @@ import RunnerRows from "./RunnerRows.astro";
 import Time from "../Time.astro";
 import type { Runner } from "../../lib/sessions";
 import type { RemovedRunner } from "../../lib/account/runners";
-import { joinCommand, UNINSTALL, UNINSTALL_WINDOWS, type JoinMade } from "../../lib/account/join";
+import { joinCommand, UNINSTALL, type JoinMade } from "../../lib/account/join";
 
 interface Props {
   runners: Runner[];
@@ -57,8 +57,7 @@ const listFirst = runners.length > 0 && (made === null || made === undefined) &&
                 <button type="button" class="btn copy-btn" data-copy="join-command-windows" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the Windows command</span></button>
                 <p class="sr-only" role="status"><span class="copy-status"></span></p>
               </div>
-              <p class="rl-hint">To take it off later, stop githost-runner (Ctrl-C) and run <code>githost-runner leave</code>. Once that has finished, this removes it:</p>
-              <pre class="rl-cmd"><code>{UNINSTALL_WINDOWS}</code></pre>
+              <p class="rl-hint">To take it off later, stop githost-runner (Ctrl-C), run <code>githost-runner leave</code>, then uninstall githost-runner under Settings › Apps › Installed apps.</p>
             </details>
             <p class="rl-hint">The code works once, for 15 minutes, and is shown only here. Don't send it to anyone. Joining marks the agents' folders as trusted in Claude Code's settings there (<code>~/.claude.json</code>); <code>githost-runner leave</code> undoes it.</p>
           </li>

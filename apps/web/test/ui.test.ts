@@ -4793,7 +4793,10 @@ void describe("server rendering", () => {
         `>irm https://raw\\.githubusercontent\\.com/githostai/githost/main/scripts/release/install\\.ps1 \\| iex; githost-runner join --host ${base.replace(/[.]/g, "\\.")} <span[^>]*>7QK2-M4XD-9TWH</span><`,
       ),
     );
-    assert.match(madeHtml, /Remove-Item -Recurse -Force \$f/);
+    assert.match(
+      madeHtml,
+      /then uninstall githost-runner under Settings › Apps › Installed apps\./,
+    );
     const joinPath = `/settings/runners/join/101-${"0".repeat(31)}1`;
     assert.match(madeHtml, new RegExp(`href="${joinPath}"`));
     // The three words are compared before the yes at the computer, not after it.
