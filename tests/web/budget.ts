@@ -145,7 +145,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/runs/[id].astro": 12, // at most: the shell's 2, the repository (2), the check run (1), then its annotations, the person who reported it and its summary and text rendered (at most 5), and the pull requests holding its commit (1)
   "[owner]/[repo]/history.astro": 6, // a thing's kept versions (githost#416): the repository (2), its versions (1) and the people who made them (1), plus the shell's fixed calls; a restore or a delete is the repository (2) and the write (1) before a redirect
   "[owner]/[repo]/invitations.astro": 6, // the caller's pending repository invitations (one call); answering is one more, then a redirect
-  "[owner]/[repo]/search.astro": 10, // the repository (2), and a code or commit search (1 a repository it names, 5 at most) or an issue search (3) or a wiki's (2: its name, its index), plus the shell's fixed calls
+  "[owner]/[repo]/search.astro": 11, // the repository (2), and a code or commit search (1 a repository it names, 5 at most, and 2 for an owner's list) or an issue search (3) or a wiki's (2: its name, its index), plus the shell's fixed calls
   // +1 pending invitations, to those who manage access. A refused add or change (an old tab's, 409;
   // an organization's own agent, 422) spends its directory lookup and its Tenant call, then draws the
   // page again with what was typed: 12 at most, the same for any repository.

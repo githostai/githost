@@ -3136,6 +3136,12 @@ void describe("server rendering", () => {
     const org = await search("parse org:acme");
     assert.match(org, /<mark[^>]*>parse<\/mark>Csv/);
     assert.doesNotMatch(org, /Searched without/);
+    // Signed out, the same search covers the owner's public repositories.
+    const stranger = await fetch(
+      `${base}/acceptance/empty-repo/search?q=${encodeURIComponent("parse org:acceptance")}`,
+    );
+    assert.equal(stranger.status, 200);
+    assert.match(await stranger.text(), /<mark[^>]*>parse<\/mark>Csv/);
   });
 
   void test("signed out, / is the front page, in the instance's name", async () => {

@@ -26,9 +26,8 @@ import type {
   SurfaceAccess,
 } from "@githost/repo/packs";
 import { HttpError } from "@githost/lib/http-error";
-import type { Viewer } from "@githost/rest/deps";
+import type { Deps, Viewer } from "@githost/rest/deps";
 import * as Search from "@githost/rest/search";
-import type { Access as ReadsAccess } from "@githost/repo/reads";
 import { ApiError } from "../api-error.ts";
 import type { CodeSearch, SearchCommit, SearchPage } from "../api.ts";
 import { fileQuery, repoPath } from "../format.ts";
@@ -98,8 +97,9 @@ export interface CodeReadDeps {
   session: boolean;
   /** Who is asking; undefined for a stranger. */
   viewer: Viewer | undefined;
-  /** repo's reads, for the repositories a search's org: or user: names. */
-  reads: ReadsAccess;
+  /** The directory and the Tenants, for the repositories a search's org: or user: names. */
+  directory: Deps["directory"];
+  tenant: Deps["tenant"];
 }
 
 /** `owner/name` as the pages name a repository; a bare name is the acceptance org's. */
@@ -761,7 +761,8 @@ const searchDeps = (
   origin,
   code: () => Promise.resolve(d.access),
   viewer: d.viewer,
-  reads: d.reads,
+  directory: d.directory,
+  tenant: d.tenant,
 });
 
 export type CodeReads = ReturnType<typeof codeReads>;

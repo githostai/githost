@@ -213,9 +213,10 @@ export function services(init: ServicesInit): Services {
             RepoService: e.RepoService,
             claim: await claim("repo", "code"),
           },
-          reads: {
-            RepoService: e.RepoService,
-            token: await claim("repo", "reads"),
+          directory: await this.directory(),
+          tenant: {
+            TenantDomain: e.TenantDomain,
+            token: held.seal ?? undefined,
           },
           joins: {
             people: async (emails) => {
