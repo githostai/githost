@@ -611,6 +611,7 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       `a report carries at most ${String(RunnerQueueClient.REPORT_MAX_SESSIONS)} sessions and ${String(RunnerQueueClient.REPORT_MAX_FOLDERS)} folders`,
     );
   const diskFree = b["disk_free"];
+  const diskTotal = b["disk_total"];
   return {
     sessions: sessions.map((s: unknown) => {
       const o = fieldsOf(s);
@@ -646,6 +647,7 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       return { agent, bytes };
     }),
     disk_free: typeof diskFree === "number" ? diskFree : undefined,
+    disk_total: typeof diskTotal === "number" ? diskTotal : undefined,
     budgets: b["budgets"] === true,
     // What stands on the computer (its queue keeps the first few, each cut to a sentence).
     conditions: Array.isArray(b["conditions"])
