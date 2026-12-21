@@ -631,14 +631,6 @@ const CALLS = {
     const ref = refOf(f);
     return RunnerClient.getRunner(access, ref, arg(f, 0));
   },
-  "PUT /runners/:id/capacity": (
-    f: Fixture<Runner.Capacity, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return RunnerClient.setRunnerCapacity(access, ref, arg(f, 0), f.body);
-  },
   "GET /runners/:id/allowed": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.listAllowed(account(f, sent), refOf(f), arg(f, 0)),
   "PUT /runners/:id/allowed/:accountId": (f: AnyFixture, sent: Sent[]) =>

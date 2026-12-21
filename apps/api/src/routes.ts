@@ -5050,15 +5050,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
-    method: "PATCH",
-    path: "/api/v3/user/runners/:runner_id",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "{capacity}: auth's PUT /runners/:id/capacity (1), then the RunnerQueue's (1), so the queue leases no more than this; the creator's name (1).",
-  },
-  {
-    aspect: "principals",
     method: "DELETE",
     path: "/api/v3/user/runners/:runner_id",
     accepts: [raw],
@@ -5101,15 +5092,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "One runner with what it last reported: auth's runner and its RunnerQueue's view together (2), the names (1).",
-  },
-  {
-    aspect: "principals",
-    method: "PATCH",
-    path: "/api/v3/orgs/:org/runners/:runner_id",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "{capacity}: auth's PUT /runners/:id/capacity (1), an org's id from the directory (1), then the RunnerQueue's (1), so the queue leases no more than this; the creator's name (1).",
   },
   {
     aspect: "principals",
