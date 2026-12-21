@@ -14,6 +14,7 @@ import migration0022 from "../../migrations/packs/0022-roots-by-index.sql";
 import migration0023 from "../../migrations/packs/0023-receives-by-expiry.sql";
 import migration0024 from "../../migrations/packs/0024-receives-one-row.sql";
 import migration0025 from "../../migrations/packs/0025-cover-heads-by-part.sql";
+import migration0026 from "../../migrations/packs/0026-reach-sha256.sql";
 import rootsLog0001 from "../../migrations/roots-log/0001-roots-log.sql";
 import type { ReclaimPack } from "./packs.ts";
 import type { PackLive } from "./plan.ts";
@@ -40,6 +41,7 @@ const packsMigrations: readonly Migration[] = [
     name: "cover-heads-by-part",
     sql: migration0025,
   },
+  { aspect: "packs", version: 26, name: "reach-sha256", sql: migration0026 },
 ];
 
 /**
@@ -1082,6 +1084,14 @@ interface Reach {
   readonly seq: number;
 }
 
+/**
+ * The reachable set in force: with the SHA-256 (hex) its scan computed, which the engine checks
+ * what it reads against; undefined for one stored before scans reported it.
+ */
+interface ReachInForce extends Reach {
+  readonly sha256: string | undefined;
+}
+
 /** A Container job, as its swap reads it. */
 interface PackJobVal extends PackJobDef {
   readonly state: PackJobState;
@@ -1116,21 +1126,24 @@ function selectMaxSeq(sql: SqlStorage): number {
 }
 
 /** The reachable set in force, if a scan has stored one. */
-function selectReach(sql: SqlStorage): Reach | undefined {
+function selectReach(sql: SqlStorage): ReachInForce | undefined {
   const [row] = sql
-    .exec<{ key: string; seq: number }>(
-      "SELECT key, seq FROM pack_reach WHERE id = 1",
+    .exec<{ key: string; seq: number; sha256: string | null }>(
+      "SELECT key, seq, sha256 FROM pack_reach WHERE id = 1",
     )
     .toArray();
-  return row;
+  return row === undefined
+    ? undefined
+    : { key: row.key, seq: row.seq, sha256: row.sha256 ?? undefined };
 }
 
-function setReach(sql: SqlStorage, reach: Reach, now: number): void {
+function setReach(sql: SqlStorage, reach: ReachInForce, now: number): void {
   sql.exec(
-    "INSERT INTO pack_reach (id, key, seq, at) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET key = excluded.key, seq = excluded.seq, at = excluded.at",
+    "INSERT INTO pack_reach (id, key, seq, at, sha256) VALUES (1, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET key = excluded.key, seq = excluded.seq, at = excluded.at, sha256 = excluded.sha256",
     reach.key,
     reach.seq,
     now,
+    reach.sha256 ?? null,
   );
 }
 
@@ -1143,6 +1156,7 @@ function setReach(sql: SqlStorage, reach: Reach, now: number): void {
  */
 function selectReadable(sql: SqlStorage): {
   reach: string | null;
+  reachSha256?: string | undefined;
   fresh: string[];
 } {
   const reach = selectReach(sql);
@@ -1161,7 +1175,11 @@ function selectReadable(sql: SqlStorage): {
     )
     .toArray()
     .map((r) => r.key);
-  return { reach: reach?.key ?? null, fresh };
+  return {
+    reach: reach?.key ?? null,
+    ...(reach?.sha256 === undefined ? {} : { reachSha256: reach.sha256 }),
+    fresh,
+  };
 }
 
 /**
