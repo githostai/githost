@@ -37,6 +37,7 @@ import type * as Refs from "@githost/repo/refs";
 import type { ReviewsAnswer } from "@githost/repo/reads";
 import type { Directory, IssueTypes } from "@githost/repo/tenant";
 import type { Names } from "@githost/rest/names";
+import { callerOrgs } from "@githost/rest/orgs";
 import type { RepoCreate } from "@githost/rest/repos";
 import {
   GqlFail,
@@ -416,6 +417,23 @@ class ActorNode {
    */
   rulesets(a: PageArgs): Connection<never> {
     return sliceConnection([], a);
+  }
+  /**
+   * The organizations a person is in (`ownOrgs`), as REST's /user/orgs lists them: the caller's own
+   * alone, which its home Tenant holds. An agent is in none (gh org list).
+   */
+  async organizations(a: PageArgs): Promise<Connection<ActorNode>> {
+    if (this.a.type === "Bot") return emptyConnection<ActorNode>();
+    if (this.a.id !== this.ctx.viewer?.id)
+      throw new GqlFail(
+        "FORBIDDEN",
+        "Only your own organizations are listed: ask for viewer { organizations }, or an organization's members",
+      );
+    const orgs = await callerOrgs(this.ctx.data.deps, this.a.id);
+    return sliceConnection(
+      orgs.map((o) => new ActorNode(this.ctx, o)),
+      a,
+    );
   }
   /** An organization's issue types (`issueTypeList`). */
   issueTypes(a: IssueTypesArgs) {
