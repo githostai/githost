@@ -134,13 +134,20 @@ const on = (place: Place.Place, runner: string | null = null) => ({
 describe("choosing where an agent runs", () => {
   it("is its owner's to say, kept, and taken back", async () => {
     await world();
-    const none = { chosen: null, holds: null, next: on("computer") };
+    const codespaces = { state: "none", back: false, left: null };
+    const none = {
+      chosen: null,
+      holds: null,
+      next: on("computer"),
+      codespaces,
+    };
     expect((await choose(null)).body).toEqual(none);
     const chosen = on("computer", "r1");
-    expect((await choose(chosen)).body).toEqual({
+    expect((await choose(chosen)).body).toMatchObject({
       chosen,
       holds: chosen,
       next: chosen,
+      codespaces,
     });
     const read = await call(
       "person",
@@ -234,7 +241,7 @@ describe("choosing where an agent runs", () => {
       );
     });
     const chosen = on("computer", "rharbor");
-    expect((await choose(chosen)).body).toEqual({
+    expect((await choose(chosen)).body).toMatchObject({
       chosen,
       holds: chosen,
       next: chosen,
@@ -250,6 +257,138 @@ describe("choosing where an agent runs", () => {
       );
     });
     expect((await choose(chosen)).body).toMatchObject({ next: "no-computer" });
+  });
+});
+
+/** Codespaces of the person's, by display name: whether agents may work there, and Claude's sign-in. */
+const codespaces = async (
+  made: Readonly<
+    Record<string, { readonly standingBy: boolean; readonly signedIn: boolean }>
+  >,
+): Promise<void> => {
+  await runInDurableObject(stubOf("person"), (_i, state) => {
+    const { sql } = state.storage;
+    for (const [id, { standingBy, signedIn }] of Object.entries(made)) {
+      RunnerSql.insert(sql, {
+        accountId: ACCOUNTS.person,
+        id,
+        name: id,
+        kind: "codespace",
+        capacity: 2,
+        hash: null,
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+        createdAt: Date.now(),
+      });
+      CodespaceSql.insert(
+        sql,
+        {
+          id,
+          number: Codespace.newNumber(),
+          name: Codespace.nameOf(id),
+          displayName: id,
+          on: null,
+          size: "standard-1",
+          idleMinutes: 30,
+          retentionMinutes: 60,
+          standingBy,
+          key: null,
+        },
+        Date.now(),
+      );
+      CodespaceSql.setSignedIn(sql, id, signedIn);
+    }
+  });
+};
+
+describe("a start in its person's codespaces (program#474)", () => {
+  const ready = { standingBy: true, signedIn: true };
+
+  it("never goes to their computer or to githost, though both could take it, whoever starts it", async () => {
+    await world();
+    await keep(true);
+    await codespaces({ harbor: ready });
+    expect((await choose(on("codespaces"))).status).toBe(200);
+    const child = await pick({ by: ACCOUNTS.agent }, CHILD);
+    expect(child).toMatchObject({ picked: true, id: "harbor" });
+    for (const over of [
+      {},
+      { asked: true },
+      { by: ACCOUNTS.agent },
+      { resumes: "r1", ran: { runner: "r1", place: "computer" } },
+      { resumes: "r1", asked: true },
+    ])
+      expect(await pick(over), JSON.stringify(over)).toMatchObject({
+        picked: true,
+        id: "harbor",
+        container: null,
+      });
+    // An agent can't name its way out of it either.
+    for (const runner of ["r1", "githost"])
+      expect(await pick({ by: ACCOUNTS.agent, runner })).toMatchObject({
+        picked: false,
+        why: "not-there",
+        place: "codespaces",
+      });
+  });
+
+  it("is refused with none where agents may work, naming one to its person alone, and brings none up", async () => {
+    await world();
+    await keep(true);
+    await choose(on("codespaces"));
+    expect(await pick()).toEqual({
+      picked: false,
+      why: "no-codespace",
+      name: null,
+    });
+    await codespaces({ harbor: { standingBy: false, signedIn: true } });
+    expect(await pick({ asked: true })).toEqual({
+      picked: false,
+      why: "no-codespace",
+      name: "harbor",
+    });
+    expect(await pick({ by: ACCOUNTS.agent })).toEqual({
+      picked: false,
+      why: "no-codespace",
+      name: null,
+    });
+    const refused = await start();
+    expect(refused.status).toBe(422);
+    expect(field(refused.body, "type")).toBe("no-codespace");
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      expect(
+        CodespaceSql.selectById(state.storage.sql, "harbor"),
+      ).toMatchObject({ standingBy: false });
+    });
+  });
+
+  it("waits for a sign-in, saying so on the start and beforehand", async () => {
+    await world();
+    await codespaces({ harbor: { standingBy: true, signedIn: false } });
+    expect((await choose(on("codespaces"))).body).toMatchObject({
+      codespaces: { state: "sign-in", at: { id: "harbor" }, back: false },
+    });
+    const { status, body } = await start();
+    expect(status, JSON.stringify(body)).toBe(202);
+    expect(body).toMatchObject({ runner: "harbor", waits: "sign-in" });
+  });
+
+  it("is one person's word for one start too, and not an agent's where nobody chose", async () => {
+    await world();
+    await codespaces({ harbor: ready });
+    expect(await pick({ runner: "codespaces" })).toMatchObject({
+      picked: true,
+      id: "harbor",
+    });
+    expect(
+      await pick({ runner: "codespaces", by: ACCOUNTS.agent }),
+    ).toMatchObject({ picked: false, why: "not-there", chosen: false });
+  });
+
+  it("names no one codespace: that's a computer's id", async () => {
+    await world();
+    await codespaces({ harbor: ready });
+    expect((await choose(on("codespaces", "harbor"))).status).toBe(422);
   });
 });
 
@@ -434,7 +573,19 @@ describe("with nobody having chosen, the page and the start agree", () => {
     await keep(true);
     await choose(on("computer-or-githost"));
     await computer(true, 2);
-    const { status, body } = await start();
+    const { status, body } = await call(
+      "agent",
+      await principalSeal("person", "session"),
+      "POST",
+      "/session",
+      {
+        goal: null,
+        message: "Read the logs.",
+        runner: null,
+        fresh: false,
+        resume: true,
+      },
+    );
     expect(status, JSON.stringify(body)).toBe(202);
     const lost = String(field(body, "id"));
     // Gone past the grace: its queue and its owner's list say so, and the session sleeps saying why.
@@ -459,6 +610,22 @@ describe("with nobody having chosen, the page and the start agree", () => {
       "/session/wake",
     );
     expect(woke.status, JSON.stringify(woke.body)).toBeLessThan(300);
+    // It's told again what it was started with, and where it was: its new conversation knows neither.
+    const job = await runInDurableObject(stubOf("agent"), (_i, state) =>
+      JSON.parse(
+        String(
+          state.storage.sql
+            .exec(
+              "SELECT job FROM SessionPrepare ORDER BY askedAt DESC LIMIT 1",
+            )
+            .one()["job"],
+        ),
+      ),
+    );
+    expect(field(job, "spec")).toMatchObject({
+      message: "Read the logs.",
+      moved_from: { session: lost, computer: "laptop" },
+    });
     const told = (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
       .filter((x) => x.path === "/deliver")
       .map((x) => String(field(field(x.body, "subject"), "title")));

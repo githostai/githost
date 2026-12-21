@@ -4660,6 +4660,9 @@ impl Runner {
                 folder.display()
             );
         }
+        if let Some(from) = &job.moved_from {
+            p += &moved_line(from, &job.agent.login);
+        }
         if let Some(m) = job.message.as_deref().filter(|m| !m.trim().is_empty()) {
             p += &format!(
                 "\n\nFrom {}, who started you{}:\n{}",
@@ -8764,6 +8767,35 @@ fn plain(text: &str, most: usize) -> String {
     }
 }
 
+/// What an agent that moved here is told of where it was (githost#237): this conversation knows nothing of the
+/// last one, and what it left unpushed there isn't in its folder here.
+fn moved_line(from: &crate::api::MovedFrom, login: &str) -> String {
+    let (why, work) = from.computer.as_deref().map_or_else(
+        || {
+            (
+                "the computer you were working on was removed".to_owned(),
+                "What you hadn't pushed stayed there.".to_owned(),
+            )
+        },
+        |c| {
+            // A computer's name is its person's words, in a line of githost's.
+            let c = c.split_whitespace().collect::<Vec<_>>().join(" ");
+            (
+                format!("{c}, the computer you were working on, went offline"),
+                format!("What you hadn't pushed is still there, and is pushed when {c} is back."),
+            )
+        },
+    );
+    format!(
+        "\nYou moved here because {why}. You were in the middle of your work, and this is a new \
+         conversation in a new folder. {work} See what's already done before you do it again. If you \
+         need what you'd worked out, `gh api users/{}/sessions/{}/transcript` is your last \
+         conversation, as far as githost has it.",
+        login.replace('/', "%2F"),
+        from.session
+    )
+}
+
 fn goal_line(g: &serde_json::Value, by: Option<&str>) -> String {
     let repo = g["repo"].as_str().unwrap_or("");
     let text = g["text"].as_str().map(str::trim).filter(|t| !t.is_empty());
@@ -8991,6 +9023,26 @@ mod tests {
         at(&d.join("sub/subagents/a.jsonl"), 7_000);
         assert_eq!(newest_write(&d), Some(7_000));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_moved_agent_is_told_where_it_was() {
+        let line = |from: serde_json::Value| {
+            moved_line(&serde_json::from_value(from).unwrap(), "ada/wren")
+        };
+        let offline = line(json!({ "session": "s1", "computer": "studio\n> two" }));
+        assert!(
+            offline.starts_with(
+                "\nYou moved here because studio > two, the computer you were working on, went offline."
+            ),
+            "{offline}"
+        );
+        assert!(
+            offline.contains("`gh api users/ada%2Fwren/sessions/s1/transcript`"),
+            "{offline}"
+        );
+        assert_eq!(offline.matches('\n').count(), 1, "{offline}");
+        assert!(line(json!({ "session": "s1" })).contains("What you hadn't pushed stayed there."));
     }
 
     #[test]

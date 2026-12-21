@@ -4,10 +4,12 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
+import * as CodespaceOps from "../codespace/codespace-ops.ts";
 import type * as Runner from "../runner/runner.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
 import * as SessionClient from "../session/session-client.ts";
 import { signService } from "../sign.ts";
+import * as InCodespaces from "./in-codespaces.ts";
 import * as Place from "./place.ts";
 import * as PlaceSql from "./place-sql.ts";
 
@@ -33,6 +35,10 @@ function parseChoice(body: unknown): Place.Choice | null {
     throw invalid("runner: null or a runner's id");
   if (runner !== null && place === "githost")
     throw invalid("runner: an agent on githost runs on no computer");
+  if (runner !== null && place === "codespaces")
+    throw invalid(
+      'runner: "codespaces" is any of them; for one, use "computer" and its id',
+    );
   return { place, runner };
 }
 
@@ -75,6 +81,14 @@ async function viewOf(
     chosen: PlaceSql.select(context.sql, agentId) ?? null,
     holds,
     next,
+    // Which codespaces they have is their person's alone to read.
+    codespaces: CodespaceOps.seesCodespaces(access)
+      ? InCodespaces.forAgent(
+          RunnerOps.codespacesOf(context),
+          ran?.runner ?? null,
+          true,
+        )
+      : null,
   };
 }
 
@@ -102,6 +116,10 @@ async function setPlace(
   const by = await RunnerOps.requireRole(access, "owner");
   const { context } = access;
   requireOwned(context, agentId);
+  if (choice?.place === "codespaces" && context.entity.type !== "User")
+    throw invalid(
+      "place: codespaces are a person's own, and an organization's agents don't run in them",
+    );
   if (choice !== null && choice.runner !== null)
     RunnerOps.requirePlaceable(context, choice.runner, by);
   context.storage.transactionSync(() =>

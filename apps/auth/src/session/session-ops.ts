@@ -1967,6 +1967,25 @@ async function startAs(
       : body.goal === null
         ? carried
         : asked;
+  // Its computer gone or removed under it, it begins a new conversation here that knows nothing of the last: it's
+  // told again what that one was started with, and that it moved (githost#237).
+  const movedOff =
+    last !== undefined &&
+    resumes === undefined &&
+    (last === movesFrom ||
+      Ending.endedOf(last.endedWhy, null, null, null, last.stopCause)?.cause ===
+        "computer-removed")
+      ? last
+      : undefined;
+  const message =
+    body.message ?? (body.goal === null ? (movedOff?.message ?? null) : null);
+  const movedFrom =
+    movedOff === undefined
+      ? undefined
+      : {
+          session: movedOff.id,
+          computer: LOST_WHY.exec(movedOff.wakeRefused ?? "")?.[1],
+        };
   const origin = context.env.PUBLIC_ORIGIN;
   const job: PrepareJob = {
     spec: {
@@ -1987,7 +2006,8 @@ async function startAs(
       resumes: resumes?.id,
       native_id: resumes?.nativeId ?? undefined,
       goal: goal ?? undefined,
-      message: body.message ?? undefined,
+      message: message ?? undefined,
+      moved_from: movedFrom,
       repos: reposOf(body.repos, goal, origin),
       // Off: the runner uploads none (and an append would be refused).
       ...(keepDays === 0 ? { transcripts: false as const } : {}),
@@ -2044,7 +2064,7 @@ async function startAs(
         runnerOwnerId: agent.ownerId,
         startedBy: by.id,
         goal,
-        message: body.message,
+        message,
         renews: renewed?.id ?? null,
         resumes: resumes?.id ?? null,
         overflowed,
@@ -3285,8 +3305,8 @@ async function pickRunner(
   readonly container: Runner.Container | null;
   /** Why it's on githost rather than on the computer it runs on first, or on another computer than its conversation's. */
   readonly overflowed?: Session.Overflow;
-  /** Why the computer can't run it yet. */
-  readonly waits?: Session.Short;
+  /** Why it can't run there yet. */
+  readonly waits?: Session.StartWaits;
   readonly on: Session.On;
 }> {
   const { runner } = ask;
@@ -3315,9 +3335,9 @@ async function pickRunner(
       type: "not-there",
       message:
         picked.chosen && picked.place !== null
-          ? `${agent.login} runs on ${placeWords(picked.place, picked.name)}: a person chose that, and an agent ` +
+          ? `${agent.login} runs ${placeWords(picked.place, picked.name)}: a person chose that, and an agent ` +
             "can't start it anywhere else. Leave the runner out, and it starts there"
-          : `Nobody has chosen githost for ${agent.login}. Ask whoever it answers to to choose it on its page` +
+          : `Nobody has chosen ${runner === Runner.CODESPACES_RUNNER ? "codespaces" : "githost"} for ${agent.login}. Ask whoever it answers to to choose it on its page` +
             (picked.place === null
               ? ""
               : ", or leave the runner out, and it starts on its owner's computers"),
@@ -3330,6 +3350,15 @@ async function pickRunner(
         (picked.chosen
           ? `${agent.login} runs on a computer, and its owner has none now`
           : "The computer it ran on was removed") + ". Choose where it runs",
+    });
+  if (!picked.picked && picked.why === "no-codespace")
+    throw new HttpError({
+      status: 422,
+      type: "no-codespace",
+      message:
+        picked.name === null
+          ? `There's no codespace where agents may work for ${agent.login} to start in. Its person can make one, or let agents work in one they have`
+          : `Agents may work in none of your codespaces now. Press Let agents work here on ${picked.name}'s page, and start ${agent.login} again`,
     });
   if (!picked.picked && picked.why === "not-allowed") {
     // Said so it can be passed on in a sentence: whose computer, who adds, and whom.
@@ -3419,16 +3448,21 @@ async function pickRunner(
         }
       : { id, container, waits: short, on };
   }
+  // In its person's codespaces, what it waits for there; one asleep is waking for it, not off.
+  if (picked.waits !== undefined)
+    return { id, container, waits: picked.waits, on, ...moved };
+  if (picked.wakes !== undefined) return { id, container, on, ...moved };
   if (!picked.online) return { id, container, waits: "offline", on };
   return picked.live >= picked.capacity
     ? { id, container, waits: "full", on }
     : { id, container, on, ...moved };
 }
 
-/** Where a person chose an agent runs, after "runs on". */
+/** Where a person chose an agent runs, after "runs". */
 function placeWords(place: Place.Place, computer: string | null): string {
-  const on = computer ?? "its owner's computers";
-  if (place === "githost") return "githost";
+  const on = "on " + (computer ?? "its owner's computers");
+  if (place === "githost") return "on githost";
+  if (place === "codespaces") return "in its person's codespaces";
   return place === "computer"
     ? on
     : `${on}, or on githost when that's off or full`;
@@ -7480,14 +7514,7 @@ async function startElsewhere(
         access,
         context.entity,
         personOf(context, context.entity),
-        movedWords(
-          context.entity.login,
-          gone,
-          SessionSql.select(context.sql, {
-            accountId: context.entity.accountId,
-            id: started.id,
-          })?.place === "codespace",
-        ),
+        movedWords(context.entity.login, gone, started.on?.kind),
         "lost-moved",
         now,
       );
@@ -7510,10 +7537,20 @@ async function startElsewhere(
   }
 }
 
-/** What its person reads once an agent on computer `gone` starts again elsewhere: on githost, or another computer. */
-function movedWords(login: string, gone: string, githost: boolean): string {
+/** What its person reads once an agent on computer `gone` starts again elsewhere: on githost, in a codespace of theirs, or on another computer. */
+function movedWords(
+  login: string,
+  gone: string,
+  kind: Session.On["kind"] | undefined,
+): string {
+  const where =
+    kind === "githost"
+      ? "on githost"
+      : kind === "codespace"
+        ? "in one of your codespaces"
+        : "on another of your computers";
   return (
-    `${login} runs on ${githost ? "githost" : "another of your computers"} now, since ${gone} went offline, ` +
+    `${login} runs ${where} now, since ${gone} went offline, ` +
     `in a new conversation. What it hadn't pushed is saved when ${gone} is back with githost-runner running.`
   );
 }

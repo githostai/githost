@@ -12,6 +12,7 @@ import type { ModelChoice, RanOn, RunsOnFrom } from "@githost/lib/agent-model";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
 import type * as Account from "../account/account.ts";
+import type * as InCodespaces from "../place/in-codespaces.ts";
 import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
@@ -491,6 +492,12 @@ type SessionPending = "guide" | "runner";
 type SessionShort = "offline" | "full";
 
 /**
+ * What a start waits for where it went: its computer, or in its person's codespaces (program#474), one there
+ * to finish, a sign-in to Claude, or its person to let agents work there again.
+ */
+type SessionStartWaits = SessionShort | InCodespaces.Waits;
+
+/**
  * Why a session is on githost or another computer rather than where it would have gone: its computer
  * was offline or full, or was removed with none left, and nobody chose where it runs (githost#237).
  */
@@ -504,8 +511,8 @@ type SessionOverflow = SessionShort | "removed";
 interface SessionStarted extends SessionView {
   readonly pending: readonly SessionPending[];
   readonly again: boolean;
-  /** Why it isn't running yet: the computer it's on is offline or full, and has it when it isn't. */
-  readonly waits?: SessionShort;
+  /** Why it isn't running yet: what it waits for where it went, which has it then. */
+  readonly waits?: SessionStartWaits;
   /** The place it went, to whoever started it just now; absent for a start asked again. */
   readonly on?: SessionOn;
 }
@@ -1759,6 +1766,7 @@ export type {
   SessionStartBody as StartBody,
   SessionStarted as Started,
   SessionShort as Short,
+  SessionStartWaits as StartWaits,
   SessionOn as On,
   SessionOverflow as Overflow,
   SessionPending as Pending,
