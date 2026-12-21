@@ -1025,6 +1025,7 @@ async function runnerRoutes(
             : [],
         // A person's own codespaces (program#474): ada has none here.
         codespaces: [],
+        inCodespaces: { state: "none" },
       }),
     );
   // A code to add a computer, and the one computer that answered it, ready for the page's yes.

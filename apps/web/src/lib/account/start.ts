@@ -318,6 +318,12 @@ export async function startPost(
         },
         409,
       );
-    return didnt(e.message.replace(/\.$/, ""));
+    const why = e.message.replace(/\.$/, "");
+    // Said after a colon; the others begin with a name.
+    return didnt(
+      e.type === "no-codespace"
+        ? why.charAt(0).toLowerCase() + why.slice(1)
+        : why,
+    );
   }
 }

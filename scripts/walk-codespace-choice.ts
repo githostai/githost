@@ -98,4 +98,50 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await says("its place names the codespace", /Runs on \S+, your codespace\./);
   await four("sessions-tab");
+
+  // 4. Any of her codespaces: agents may work in none of them yet, so it says so and links the one to act on.
+  const any = page.locator(".wf-choice", { hasText: /^\s*In your codespaces/ });
+  await page.goto(`${base}/agents/mara/tern?tab=sessions&where=1`);
+  check("any of her codespaces is a choice", (await any.count()) === 1);
+  await any.locator("input").check();
+  await says(
+    "it says agents can't work in any of them now, and that it's only there",
+    /In your codespaces Agents can't work in any of them now: press Let agents work here on \S+'s page first\. Only there: never on your own computer, or in a container of githost's\./,
+  );
+  const letIn = any.getByRole("link", { name: /^Let agents work in / });
+  check(
+    "it links that codespace's page",
+    (await letIn.getAttribute("href")) === made.replace(/[?#].*$/, ""),
+    `${String(await letIn.getAttribute("href"))} for ${made}`,
+  );
+  await four("in-codespaces");
+  await page.getByRole("button", { name: /^Save$/ }).click();
+  await page.waitForLoadState("load");
+  await says("its place is her codespaces", /Runs in your codespaces\./);
+  await four("in-codespaces-kept");
+
+  // A start there is refused with what to do, and nothing sends it anywhere else.
+  await page.goto(`${base}/agents/mara/tern?tab=sessions&start=1`);
+  check(
+    "the start form marks it",
+    await any.locator("input").isChecked(),
+    await main(),
+  );
+  await page.locator("#start-message").fill("Tidy the harbor notes");
+  await page
+    .getByRole("button", { name: /^Start/ })
+    .last()
+    .click();
+  await page.waitForLoadState("load");
+  await says(
+    "a start there says why it didn't, and what to press",
+    /didn't start: agents may work in none of your codespaces now\. Press Let agents work here on /,
+  );
+  await four("in-codespaces-refused");
+
+  // 5. A program's lead can be kept there too.
+  await page.goto(`${base}/new/program`);
+  check("a program's page offers it", (await any.count()) === 1, await main());
+  await any.locator("input").check();
+  await four("program");
 }
