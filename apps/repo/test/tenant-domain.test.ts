@@ -7360,16 +7360,26 @@ describe("a writer bringing their own agent (githost#648)", () => {
     const setting = (allowed: boolean) =>
       call(org(), "PUT", "/reach/writers-bring", as("person"), { allowed });
     const drain = async (): Promise<void> => {
+      // The no's own steps, run as the queue runs them, until none is left; the told and views messages
+      // they queue call Tenants and repositories this world doesn't have.
       await runInDurableObject(
         env.TenantDomain.getByName(org()),
-        async (instance: TenantDomain, state: DurableObjectState) => {
-          // Only reach's own steps: the told and views messages call Tenants and repositories this world
-          // doesn't have, and one that fails holds up the rest.
-          state.storage.sql.exec(
-            "DELETE FROM actor_queue WHERE type NOT LIKE 'reach/%'",
-          );
-          state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
-          await instance.alarm();
+        (instance: TenantDomain, state: DurableObjectState) => {
+          const context = instance.context;
+          if (context === undefined) throw new Error("no context");
+          const sql = state.storage.sql;
+          const waiting = (): number =>
+            sql
+              .exec<{ n: number }>(
+                "SELECT COUNT(*) AS n FROM actor_queue WHERE type = 'reach/brought-ended'",
+              )
+              .one().n;
+          for (let i = 0; waiting() > 0 && i < 10; i++) {
+            sql.exec(
+              "DELETE FROM actor_queue WHERE type = 'reach/brought-ended'",
+            );
+            ReachOps.broughtEnded(context, Date.now());
+          }
         },
       );
     };
