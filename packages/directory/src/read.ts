@@ -617,8 +617,11 @@ export function deletedReposQuery(
   const id = before?.id ?? Number.MAX_SAFE_INTEGER;
   return {
     sql:
-      "SELECT r.id, r.owner_id, r.name, r.created_at, r.at, r.deleted_by, a.login AS deleted_by_login " +
+      // Whoever deleted it may be an agent, which accounts never holds: its login is its owner's and its name.
+      "SELECT r.id, r.owner_id, r.name, r.created_at, r.at, r.deleted_by, " +
+      "coalesce(a.login, go.login || '/' || g.name) AS deleted_by_login " +
       "FROM repos r LEFT JOIN accounts a ON a.id = r.deleted_by " +
+      "LEFT JOIN agents g ON g.id = r.deleted_by LEFT JOIN accounts go ON go.id = g.owner_id " +
       "WHERE r.owner_id = ? AND r.state = 'deleted' AND r.wiki_of IS NULL AND (r.at < ? OR (r.at = ? AND r.id < ?)) " +
       "ORDER BY r.at DESC, r.id DESC LIMIT ? OFFSET ?",
     params: [ownerId, at, at, id, Math.min(limit, MAX_LOOKUP) + 1, skip],

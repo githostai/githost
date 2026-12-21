@@ -414,6 +414,11 @@ interface TreeRechainBody {
   readonly move?: TreeRechainMove | undefined;
 }
 
+/** POST /tree/rechain's answer: whether the child moved is still working (neither retired nor revoked). */
+interface TreeRechainAnswer {
+  readonly live: boolean;
+}
+
 /** A child's move other than by its creator's retirement, as the child records it (TreeRechainBody). */
 interface TreeRechainMove {
   readonly kind: TreeMoveKind;
@@ -825,6 +830,7 @@ export type {
   AgentsReplaced as Replaced,
   TreeListedMark as ListedMark,
   TreeRechainBody as RechainBody,
+  TreeRechainAnswer as RechainAnswer,
   TreeListedMarked as ListedMarked,
 };
 export {

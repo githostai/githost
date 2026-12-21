@@ -399,7 +399,7 @@ const heading =
   : title;
 const merged = Astro.url.searchParams.get("merged") === "1";
 ---
-<Layout title={write !== undefined ? `${write.isNew ? "New page" : `Editing ${title}`} · ${wikiName}` : page === HOME && rendered !== null && version === undefined ? wikiName : `${heading} · ${wikiName}`} repo={{ name, tab: "wiki", detail: repo, openPulls: found.openPulls }}>
+<Layout title={write !== undefined ? `${write.isNew ? "New page" : `Editing ${title}`} · ${wikiName}` : `${heading} · ${wikiName}`} repo={{ name, tab: "wiki", detail: repo, openPulls: found.openPulls }}>
   {write !== undefined ? (
     tooLarge ? (
       <div class="wk-write">

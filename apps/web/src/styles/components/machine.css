@@ -1006,6 +1006,8 @@ tr.ch-del {
 .mc-wait {
   max-width: 34rem;
   margin: var(--space-8) auto; /* spacing: the machine's dense controls, a scale of their own */
+  /* The machine fills the screen with no page around it, so the column keeps the page's own edge. */
+  padding-inline: var(--page-pad);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1025,6 +1027,7 @@ tr.ch-del {
 }
 .mc-acts {
   display: flex;
+  align-items: center;
   gap: var(--space-inline);
   margin-top: var(--space-parts);
   flex-wrap: wrap;

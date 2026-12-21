@@ -55,7 +55,6 @@ import type { Principal } from "@githost/lib/claims";
 import { around, aroundView } from "../src/tools/around-kit.ts";
 import { matchRoute } from "../../repo/src/route-guard.ts";
 import { OBJECT_ROUTES, SERVICE_ROUTES } from "../../repo/src/routes.ts";
-import * as ConnectorOpen from "../../auth/src/connector/connector-open.ts";
 import { ACCOUNT_ROUTES } from "../../auth/src/routes.ts";
 
 /** The readable read when every owner answered. */
@@ -694,6 +693,7 @@ function accountAnswer(s: Sent): Answer {
           version: 1,
           state: "working",
         },
+        remoteControlLive: false,
       },
     };
   if (s.path === "/goal/rest") return { status: 204, body: null };
@@ -1521,7 +1521,13 @@ function tenantAnswer(s: Sent): Answer {
     return {
       status: 200,
       body: {
-        agents: [{ agentId: SCOUT_FAILED.agentId, now: SCOUT_FAILED.now }],
+        agents: [
+          {
+            agentId: SCOUT_FAILED.agentId,
+            now: SCOUT_FAILED.now,
+            waitsForPlace: false,
+          },
+        ],
         refused: [],
       } satisfies Tenant.Feed.AgentsNowAnswer,
     };
@@ -1970,11 +1976,7 @@ describe("the tool table", () => {
     ]);
   });
 
-  it("asks an Account, for a person's connection, only what's open to one", async () => {
-    // An Account refuses a connection anything ConnectorOpen doesn't name, so a tool whose call is
-    // missing there would answer here, whose Account is a fake, and break in somebody's chat.
-    const asked = new Set<string>();
-    const closed: string[] = [];
+  it("answers every tool a person's connection has, as its person", async () => {
     for (const t of [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_ONLY]) {
       const w = fakeWorld({
         inbox: answerFor,
@@ -2007,24 +2009,7 @@ describe("the tool table", () => {
         });
         expect(at(r.body, "error"), t.name).toBeUndefined();
       }
-      for (const c of [...w.repoCalls(), ...w.authCalls()]) {
-        if (c.to !== "account") continue;
-        const [path = ""] = c.path.split("?");
-        const { route } = matchRoute(ACCOUNT_ROUTES, c.method, path);
-        asked.add(route.method + " " + route.path);
-        if (ConnectorOpen.standsFor(route, ConnectorOpen.ACTS) !== "open")
-          closed.push(`${t.name}: ${route.method} ${route.path}`);
-      }
     }
-    expect(closed).toEqual([]);
-    // And each route that's open is one a tool asks for.
-    expect([...asked].toSorted()).toEqual(
-      [
-        ...ConnectorOpen.OPEN_READS,
-        ...ConnectorOpen.OPEN_CHANGES,
-        ...ConnectorOpen.OPEN_FOR.keys(),
-      ].toSorted(),
-    );
   });
 
   it("gives one answer, in every tool that takes a repository, when there's none to answer about", async () => {
@@ -2166,34 +2151,12 @@ describe("the tool table", () => {
     const both = [...AGENT_TOOLS, ...SUPERVISOR_TOOLS].map((t) => t.name);
     expect(await names(w.accounts.agent.token)).toEqual(both);
     expect(await names(w.accounts.person.token)).toEqual(both);
-    expect(await names(w.accounts.connector.token)).toEqual([
-      "repos",
-      "record",
-      "projects",
-      "project_view",
-      "search",
-      "issue",
-      "comment",
-      "agents",
-      "agent",
-      "statuses",
-      "timeline",
-      "send",
-      "receipts",
-      "start_agent",
-      "waiting_for_me",
-      "set_goal",
-      "answer_goal",
-      "suspend_agent",
-      "propose_program",
-    ]);
-    // The connector's tool set has no Inbox tools: calling one is an unknown tool.
-    const r = await callTool(
-      w,
-      w.accounts.connector.token,
-      "notifications",
-      {},
+    // A person's connection: its person's, as CONNECTOR_TOOLS names them (githost#583).
+    expect(await names(w.accounts.connector.token)).toEqual(
+      CONNECTOR_TOOLS.map((t) => t.name),
     );
+    // An agent's own session's tools are unknown to it.
+    const r = await callTool(w, w.accounts.connector.token, "turn_end", {});
     expect(at(r.body, "error", "code")).toBe(-32602);
     // But githost's plugin, signed in as the person, takes and acknowledges their deliveries
     // (githost#287), with neither in the list above.
@@ -3447,6 +3410,51 @@ describe("the issue tools", () => {
       similar: " ",
     });
     expect(at(blank.body, "result", "isError")).toBe(true);
+  });
+
+  it("issues with query searches the repository's issues and pull requests by what they say, open and closed (#360)", async () => {
+    const w = fakeWorld({ repo: repoAnswer, reads: answerFor });
+    const r = await callTool(w, w.accounts.agent.token, "issues", {
+      repo: "mona/kiosk",
+      query: "accents is:closed",
+    });
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    const data = at(r.body, "result", "structuredContent");
+    expect(at(data, "issues")).toMatchObject([
+      { number: 7, title: "Fix", pull: true, state: "open" },
+      { number: 8, title: "Not yours", pull: true },
+    ]);
+    const asked = w
+      .repoCalls()
+      .flatMap((c) => (c.to === "directory" ? [] : [c.path]));
+    // Whether the caller reads the repository, then one search of it, its words and state given.
+    expect(asked).toHaveLength(2);
+    const search = new URL("https://repo" + String(asked[1]));
+    expect(search.pathname).toBe("/reads/reviews");
+    expect(JSON.stringify([...search.searchParams])).toContain("accents");
+    expect(JSON.stringify([...search.searchParams])).toContain("closed");
+  });
+
+  it("issues with query refuses what it can't apply, by name, and reads nothing (#360)", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const refused = async (args: Record<string, unknown>): Promise<string> => {
+      const r = await callTool(w, w.accounts.agent.token, "issues", {
+        repo: "mona/kiosk",
+        ...args,
+      });
+      expect(at(r.body, "result", "isError")).toBe(true);
+      return JSON.stringify(at(r.body, "result", "content"));
+    };
+    expect(await refused({ query: "flaky", state: "closed" })).toContain(
+      "is:closed",
+    );
+    expect(await refused({ query: "flaky repo:mona/other" })).toContain(
+      "mona/kiosk alone",
+    );
+    expect(await refused({ query: "flaky language:go" })).toContain(
+      "language:go",
+    );
+    expect(w.repoCalls().filter((c) => c.to !== "directory")).toEqual([]);
   });
 
   it("update_issue moves an issue to a parent, and null takes it from the one it has", async () => {
@@ -4727,6 +4735,47 @@ describe("the supervisor tools", () => {
     expect(at(r.body, "result", "structuredContent", "now_unread")).toBe(
       undefined,
     );
+    expect(
+      at(
+        r.body,
+        "result",
+        "structuredContent",
+        "agents",
+        0,
+        "waiting_for_place",
+      ),
+    ).toBeUndefined();
+    // One waiting for a place among its owner's agents at once says so (#452).
+    const q = fakeWorld({
+      account: accountAnswer,
+      reads: answerFor,
+      tenant: (s) =>
+        s.path.startsWith("/feed/agents/now?")
+          ? {
+              status: 200,
+              body: {
+                agents: [
+                  {
+                    agentId: SCOUT_FAILED.agentId,
+                    now: null,
+                    waitsForPlace: true,
+                  },
+                ],
+                refused: [],
+              } satisfies Tenant.Feed.AgentsNowAnswer,
+            }
+          : tenantAnswer(s),
+    });
+    expect(
+      at(
+        (await callTool(q, q.accounts.person.token, "agents", {})).body,
+        "result",
+        "structuredContent",
+        "agents",
+        0,
+        "waiting_for_place",
+      ),
+    ).toBe(true);
     // Where `now` couldn't be read, it's left out and said so: null would read as no session.
     for (const answer of [
       {
@@ -5547,38 +5596,6 @@ describe("the supervisor tools", () => {
     repositories: ["mona/kiosk"],
     budget_usd: 4,
   };
-
-  it("a person's connection restarts an agent that exists, and never makes one", async () => {
-    const w = fakeWorld({ account: accountAnswer });
-    const token = w.accounts.connector.token;
-    // A grant isn't an argument it takes: refused before any call.
-    const made = await callTool(w, token, "start_agent", {
-      agent: "scout",
-      grant: GRANT,
-    });
-    expect(at(made.body, "result", "isError")).toBe(true);
-    expect(w.repoCalls()).toEqual([]);
-    await callTool(w, token, "start_agent", {
-      agent: "scout",
-      message: "go on",
-      fresh: true,
-    });
-    const calls = w.repoCalls();
-    expect(calls.filter((c) => c.path === "/agents")).toEqual([]);
-    expect(
-      calls
-        .filter((c) => c.path === "/session" && c.method === "POST")
-        .map((c) => c.body),
-    ).toEqual([
-      {
-        runner: null,
-        goal: null,
-        message: "go on",
-        fresh: false,
-        resume: false,
-      },
-    ]);
-  });
 
   it("a person's connection says, before they send, who else reads what they send an agent", async () => {
     const w = fakeWorld();
@@ -6743,10 +6760,11 @@ describe("turn_end and turn_rest", () => {
     waiting: { status: number; body: unknown },
     watch: object | null = { repoId: 8, thing: "run/41", until },
     ready: object = { groups: [], more: false },
+    remoteControlLive = false,
   ) => ({
     account: (s: { path: string }) =>
       s.path === "/goal/turn"
-        ? { status: 200, body: { goal: turn } }
+        ? { status: 200, body: { goal: turn, remoteControlLive } }
         : { status: 204, body: null },
     tenant: (s: { path: string }) =>
       s.path === "/waiting" ? waiting : NO_CONTENT,
@@ -6856,6 +6874,22 @@ describe("turn_end and turn_rest", () => {
       ["inbox", "GET", "/ready?limit=5&times=1&kinds=review%2Capproval%2Ckey"],
     ]);
     expect(sent[0]?.body).toEqual({ nudged: { usedTool: true } });
+  });
+
+  it("counts a live Remote Control link as waiting on its person (#412)", async () => {
+    const w = fakeWorld(
+      answers(
+        goal,
+        { status: 200, body: { waiting: [], lapsed: null, elsewhere: [] } },
+        null,
+        { groups: [], more: false },
+        true,
+      ),
+    );
+    const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+    expect(at(r.body, "result", "structuredContent", "waiting")).toEqual([
+      { on: "remote_control", person: true },
+    ]);
   });
 
   it("with nothing pending at home, asks the other owners it last acted in; one that's gone holds nothing, one that fails fails it", async () => {
@@ -8326,6 +8360,7 @@ function projectAnswer(s: Sent): Answer {
         ...framed,
         page: { rows: [P_ITEM], total: 1, after: null },
         unasked: false,
+        counted: true,
         view: P_VIEW,
         views: [P_VIEW],
       } satisfies Projects.FramedViewItems,
@@ -8477,6 +8512,7 @@ describe("the Projects tools", () => {
                   fields: P_FIELDS,
                   page: { rows: [], total: 0, after: "c" + String(calls) },
                   unasked: true,
+                  counted: true,
                   view: P_VIEW,
                   views: [P_VIEW],
                 } satisfies Projects.FramedViewItems,

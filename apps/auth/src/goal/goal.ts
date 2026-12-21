@@ -148,6 +148,11 @@ interface GoalTurn {
     readonly version: number;
     readonly state: Exclude<GoalState, "done" | "cleared">;
   } | null;
+  /**
+   * Its live session's Remote Control link is live, as its runner last said: its person can talk to it in the
+   * Claude app, so it's waiting on them (githost/githost#412).
+   */
+  readonly remoteControlLive: boolean;
 }
 
 /** POST /goal/rest: it rests, its goal unmet, or with none. */
