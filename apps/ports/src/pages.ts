@@ -6,7 +6,7 @@ const STYLE = `
 @media (prefers-color-scheme:dark){:root{--fg:#f0f6fc;--muted:#9198a1;--bg:#0d1117;--line:#3d444d}}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
 main{max-width:30rem;padding:2rem}
-h1{font-size:1.5rem;line-height:1.25;margin:0 0 .5rem}
+h1{text-wrap:balance;font-size:1.5rem;line-height:1.25;margin:0 0 .5rem}
 p{margin:0 0 1rem;color:var(--muted)}
 code{font:.875em ui-monospace,monospace;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:.1em .35em}
 a{color:inherit}

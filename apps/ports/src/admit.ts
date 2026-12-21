@@ -21,7 +21,10 @@ function isSocket(req: Request): boolean {
   return req.headers.get("upgrade")?.toLowerCase() === "websocket";
 }
 
-/** Whether a person opened this page, by a click or the address bar, and not the page itself: a visit. */
+/**
+ * Whether a person opened this page, by a click or the address bar, and not the page itself: a visit. WebKit doesn't
+ * say (Playwright's 27.2, program#474), so there a page opened by a person is no visit either.
+ */
 function isVisit(req: Request): boolean {
   return isPage(req) && req.headers.get("sec-fetch-user") === "?1";
 }

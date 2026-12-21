@@ -7,7 +7,7 @@
 //
 //   npx playwright-core install --with-deps chromium webkit &&
 //     docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
-//     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-app.ts                  (Linux, away.ts)
+//     WALK_IDLE_SECS=120 GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-app.ts    (Linux, away.ts)
 import { chromium, webkit, type Browser, type Page } from "playwright-core";
 import { formatAppLabel } from "../../packages/lib/src/app-address.ts";
 import { field, machineWalk } from "./walk-machine.ts";
@@ -164,7 +164,8 @@ APP`,
         told,
         headers.includes("mine=a%3D1") &&
           !headers.includes("githost_app") &&
-          !headers.includes("x-githost"),
+          !headers.includes("x-githost") &&
+          !headers.includes('"cf-'),
       );
 
       // What a page served from the machine can do to githost, and to the app beside it.
@@ -224,10 +225,10 @@ APP`,
       await inside(
         `(setsid nohup node -e 'require("http").createServer((q,r)=>r.end("here now")).listen(${String(late)})' > /dev/null 2>&1 &)`,
       );
+      // By its text: that page's own policy refuses the script waitForFunction would run in it.
       const came = await page
-        .waitForFunction(`document.body.textContent === "here now"`, null, {
-          timeout: 20_000,
-        })
+        .getByText("here now", { exact: true })
+        .waitFor({ timeout: 20_000 })
         .then(
           () => true,
           () => false,
@@ -281,14 +282,22 @@ APP`,
   try {
     const page = await signedIn(browser);
     // Asleep, and woken from the page. What ran there doesn't come back, so its port waits for it to be started.
-    const stopped = await w.cs("stop", "-c", w.codespace);
+    // A stop is refused while the agent works, so it's asked until the agent has gone to sleep (WALK_IDLE_SECS).
     const state = async (): Promise<string> =>
       (await w.cs("view", "-c", w.codespace, "--json", "state", "-q", ".state"))
         .out;
     const down = Date.now();
-    while ((await state()) !== "Shutdown" && Date.now() - down < 120_000)
-      await new Promise((r) => setTimeout(r, 2_000));
-    check("gh codespace stop", stopped, (await state()) === "Shutdown");
+    let stopped = await w.cs("stop", "-c", w.codespace);
+    while ((await state()) !== "Shutdown" && Date.now() - down < 600_000) {
+      await new Promise((r) => setTimeout(r, 10_000));
+      if (stopped.code !== 0) stopped = await w.cs("stop", "-c", w.codespace);
+    }
+    const slept = await state();
+    check(
+      `asleep after ${String(Math.round((Date.now() - down) / 1000))} s (${slept})`,
+      stopped,
+      slept === "Shutdown",
+    );
     await page.goto(at(5173, "/deep?x=1"));
     const asleep = (await page.locator("h1").textContent()) ?? "";
     await picture(page, "asleep");

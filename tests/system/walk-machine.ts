@@ -65,7 +65,8 @@ const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
     ADMIN_CLAIM: code,
     GITHOST_AGENT_CONTAINERS: "1",
     GITHOST_AGENT_KEEP: "1",
-    GITHOST_AGENT_ENV: "GITHOSTD_IDLE_SECS=3000",
+    // Longer than a walk, unless the walk is to see its machine asleep.
+    GITHOST_AGENT_ENV: `GITHOSTD_IDLE_SECS=${process.env.WALK_IDLE_SECS ?? "3000"}`,
   },
   stdio: ["ignore", "pipe", "pipe"],
 });

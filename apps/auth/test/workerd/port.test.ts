@@ -272,7 +272,6 @@ describe("a browser let into a port of an agent's machine", () => {
         return spent;
       },
     );
-    console.log(JSON.stringify(spent));
     expect(spent.map((s) => s.full)).toEqual([false, true]);
     // The rest of each route's rows: the seal's token, the session's and the person's own, by key.
     const OTHERS = 10;

@@ -1097,7 +1097,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/ports/code",
     accepts: [principal],
     subrequests: 0,
-    rows: { read: 60, written: 60 },
+    rows: { read: 120, written: 10 },
     summary:
       "{session, agentId, port, state, path}: a one-use code, for a minute, that lets the browser the person signed in with into one port of an agent's machine, at that port's own address (program#474, src/port/port.ts). `session` is that browser's session token, which the pass it becomes ends with; `state` the SHA-256 of what its cookie there holds. A person's own signed-in session only: never a token, a session a token opened, an agent or a connector.",
   },
@@ -1107,7 +1107,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/ports/pass",
     accepts: [service(["ports"], "port")],
     subrequests: 0,
-    rows: { read: 220, written: 220 },
+    rows: { read: 230, written: 10 },
     summary:
       "{code, state, agentId, port}: the code used up, whether or not it's right, for {pass, path, expiresAt}: a pass to that port, for 12 hours at most and no longer than the session behind it. The one 404 for a code that's used, late, for another port, from another browser, or whose session ended.",
   },

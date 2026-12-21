@@ -36,7 +36,12 @@ fn request(h: &Head, port: u16, target: &str) -> Vec<u8> {
         let lower = name.to_ascii_lowercase();
         if lower == ORIGIN {
             out.push_str(&format!("Origin: {value}\r\n"));
-        } else if lower != "host" && lower != "connection" && !lower.starts_with("x-githost-") {
+        } else if lower != "host"
+            && lower != "connection"
+            && !lower.starts_with("x-githost-")
+            // Cloudflare adds its own on the way here (`cf-worker`, which names githost's Worker).
+            && !lower.starts_with("cf-")
+        {
             out.push_str(&format!("{name}: {value}\r\n"));
         }
     }
@@ -140,6 +145,7 @@ mod tests {
                 h("x-githost-door", "k3y"),
                 h("X-Githost-Port", "5173"),
                 h("x-githost-app-origin", "http://localhost:5173"),
+                h("CF-Worker", "githost.example"),
                 h("Cookie", "theirs=1"),
                 h("Connection", "keep-alive"),
                 h("Content-Length", "3"),
