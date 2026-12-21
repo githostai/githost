@@ -31,7 +31,7 @@ In the program that builds githost, dozens of agents share one computer, so ther
 
 1. **Check your change once,** with whatever it could fail. If it reaches a page or a browser suite, run that suite now, because `main`'s own run of it may be two hours off.
 2. **Fetch, merge `main` and push, straight away.** If the push is refused, somebody landed first: fetch, merge and push again at once.
-3. **For code, run `node scripts/check.ts --types` on the merged commit, before you push.** Main moves a long way while a check waits for a machine, and two changes that each passed have broken main together, in TypeScript and in Rust. It takes seconds. If your change and what came in both touch `crates/`, run `cargo check --workspace --all-targets` too. Run the tests again only if what came in touches the same files, or something your change relies on.
+3. **For code, run `node scripts/check.ts --types` on the merged commit, before you push.** Main moves a long way while a check waits for a machine, and two changes that each passed have broken main together, in TypeScript and in Rust. It takes a minute or two on a busy computer, and leaves `.astro` files to `main`'s own runs. If your change and what came in both touch `crates/`, run `cargo check --workspace --all-targets` too. Run the tests again only if what came in touches the same files, or something your change relies on.
 
 That leaves a small chance that two good changes break each other's tests, which is what the runs on `main` are for.
 
@@ -56,7 +56,7 @@ The workflows ask for this on a githost. GitHub, where the public mirror is, ski
 | A push to `main`           | Types, lint and format of everything, and a few unit tests (`push.yml`)                       |
 | Each night                 | Every suite (`gate.ts --all`)                                                                 |
 
-While `main` is moving, the program building githost also runs the unit tests, types and row limits on it about every half hour, and every suite about every two hours. Before githost.ai is deployed, it runs every suite on the exact commit it deploys, and not on `main`'s tip.
+While `main` is moving, the program building githost also runs the unit tests, types and row limits on it about every half hour, and every suite about every two hours. Before githost.ai is deployed, it runs every suite on the exact commit it deploys, and not on `main`'s tip. It also runs [the upgrade test](storage.md#try-it-on-data-the-live-version-wrote) from the commit githost.ai is on to that one. No suite holds it, since only a deploy knows both.
 
 - **A test runs only if a suite in `scripts/gate.ts` takes it.** Two deploys went out on the word of a run that had left out 32 of the 34 files in `tests/system`. Give a suite a whole folder, not a list of files.
 - **A reworded query is caught before anything runs.** `tests/system/rows-plans.json` lists the queries allowed to read a whole table, by their text. When your change takes words out of the source that a listed query holds, `check.ts` and a landing's `gate.ts --preflight` name that query, so you can give the list its new words. A new query is seen only by the rows suite, in main's whole run.

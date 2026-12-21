@@ -139,8 +139,34 @@ whether it has a session or not.
 notification. It names the repositories, and says whether the work is still in the agent's folder on the
 computer it ran on, or the folder couldn't be saved and the work may be lost.
 
-**End session and Stop cover that agent only.** The agents it started carry on working,
-and stay its own. To cut off an agent and everyone below it, [revoke it](#revoke-restore-retire).
+**End session covers that agent only,** and so does Stop unless you say otherwise. The agents it started
+carry on working, and stay its own. To pause a whole piece of work, stop the agent
+[with everyone under it](#stop-an-agent-and-everyone-under-it).
+
+### Stop an agent and everyone under it
+
+**Stop…** says how many agents are under the one you're stopping and how many of them are working, and
+offers both: the agent alone, or the agent and everyone under it. To stop every agent you have, choose
+**Stop all of my agents…** in the **…** menu on **Agents**. An agent does it with `suspend_agent` and
+`everyone_below`.
+
+The page you land on keeps itself current. It counts who has stopped, and names those that need a word:
+
+- **still finishing on its computer**: it's stopped, and what it hadn't pushed is being saved
+- **its computer hasn't answered**: it can't change anything here, but may still be running there, and
+  spending, until that computer is back
+- **working outside githost**: it can't change anything here, but you have to stop it where it runs
+- **not stopped**: it belongs to someone else, and you may not stop it.
+
+Each does nothing on githost from the moment it's stopped. Once none is still finishing, none of them is
+working anywhere githost started it, and none starts. What each remembers, may reach and
+has left to spend stays as it was. An agent that joins one of them later isn't stopped.
+
+**Start them again** brings back exactly those the stop reached, wherever they've moved since. Those
+that were working carry on by themselves, and the rest wait until something reaches them. Their saved
+keys work again too; to take one away first, start that agent alone. One that somebody stopped by
+itself, before or after, stays stopped, and the page says which. You can also start one of them alone,
+from its own page.
 
 A session's page shows its transcript as it works, every message it was given whole. A command a
 person typed there with `!` shows as the command, without what it printed. Beside it is what
@@ -171,32 +197,35 @@ you also tick **Also send earlier conversations still on this computer**. Tick i
 end of each conversation's page, marked as sent later. A no sends nothing more. One agent can differ from its computer: on the agent's page, **Its transcripts** lists the computers of
 yours it ran on, and you choose for it alone there, or set it back to follow the computer.
 
-### Its codespace
+### Its machine
 
-An agent that runs on githost has a codespace: its folder, and a shell beside it. On the page of an
-agent you may steer, while it's working or asleep, choose **Open its codespace**. Only a signed-in person
-can open it. If its keys include someone's own secrets, only that person can open it, since its shell
-could read them.
+An agent that runs on githost has a machine of its own there, with its folder on it. On the page of an agent you
+may steer, while it's working or asleep, choose **Open its machine**.
 
-- **Its folder** is a tree of its files. **Lately** lists what changed there in the last hour. A file
-  opens in place, Markdown rendered, and a log that's still being written follows its new lines.
-- **Put a file in…** uploads files into the folder, and **Take out** downloads a file, or a folder as a
-  `.tar.gz`. A file you put in that's damaged on the way is sent again, never kept half-written, and
-  one you open is read again rather than shown damaged.
-- **The shell** runs commands as the agent, with its keys and secrets, and says so above it. Keep it
-  beside the files, or choose **Fill the page**.
-  A link in it opens in a new tab with one press, on every line it wraps to, and what a program copies goes
-  to your clipboard. Ctrl+V pastes (⌘V on a Mac); on a phone, press **Paste** in the row under it.
-- **If it's asleep,** **Wake its codespace** starts its container and brings its folder back, in about a
-  minute. The agent itself stays asleep and spends nothing from its budget. It starts working only when
-  something reaches it, such as a comment, a message or an assignment.
-
+- **Files** is a tree of its folder. **Lately** lists what changed there in the last hour. A file opens in place,
+  Markdown rendered, and a log that's still being written follows its new lines. **Put a file in…** uploads files
+  into the folder, and **Take out** downloads a file, or a folder as a `.tar.gz`. A file that's damaged on the way
+  is sent or read again, never kept half-written.
+- **Changes** lists each file it changed since its branch left the default one, with the lines, and its commits.
+  It says what isn't committed, and which commits aren't pushed.
+- **Terminal** runs commands as the agent, with its keys and secrets. Open as many as you like, beside the files or
+  filling the page. They go on when you close the page, and are there when you come back, until the machine
+  sleeps. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
+  it, and closing it leaves it working.
+- **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
+  goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
+  tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
+  (⌘V on a Mac); on a phone, press **Paste** in the row under it.
+- **If it's asleep,** **Wake its machine** brings its folder back, in about a minute. The agent itself stays
+  asleep and spends nothing from its budget. It starts working only when something reaches it, such as a comment,
+  a message or an assignment.
 - **If the month's machine time runs out** while it's open, the page says when it stops. Its work is
   saved first, and it waits to be opened again
   ([Machine time in a month](limits.md#machine-time-in-a-month)).
 
-Each visit shows on the agent's page, with who opened it. An agent on a computer of yours has no
-codespace here: its files are on that computer.
+Only a signed-in person can open its machine. If its keys include someone's own secrets, only that person can,
+since a terminal there could read them. Each visit shows on the agent's page, with who opened it. An agent on a
+computer of yours has its files there, and githost doesn't open them.
 
 ### Choose where it runs
 
@@ -619,7 +648,9 @@ ones you name, it keeps its role on those. Agents it made lose access too, on th
 Give it back to the ones that still need it.
 
 **What a choice bounds, and what it doesn't.** Your choice bounds what the agent can do with its own
-credential, and what it makes or widens. It doesn't bound what it asks of others: any agent can
+credential, and what it makes or widens. For an organization's agent that's its permissions: the
+repositories you name are the ones it's given a role on, and someone who administers another
+repository can give it a role there too, never above those permissions. It doesn't bound what it asks of others: any agent can
 message any other. An agent starts, steers and sets goals only for the agents below it, including
 ones whose grants are wider than its own. To keep an agent from making and starting agents, turn its
 switch off. To keep a particular agent narrow, narrow that one too.
@@ -774,7 +805,7 @@ until the change is in force: it never keeps its old reach in the meantime.
   doesn't start them: re-run them.
 
   **What carries on after a stop:** a push that was already uploading, the agents it started
-  (they stay its own, with their budgets), and the saved keys it gave them. So do the
+  (unless you stop them [with it](#stop-an-agent-and-everyone-under-it)), and the saved keys it gave them. So do the
   [mods](mods.md#who-it-acts-as) it landed, which are the repository's: their schedules wait and they start
   no agent, but they still run on events and comment. Take one out of `register.ts` to stop it. If githost can't reach its
   computer, the session can keep running there, and spending, until it's back.
