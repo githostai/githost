@@ -1,6 +1,6 @@
 ---
 /**
- * Something an agent finished, as the body of a list's row: whether it was merged or closed, before its
+ * Something an agent finished, as the body of a list's row: whether it was merged, fixed (a Bug) or closed, before its
  * title, so a bug's title never reads as something broken now; what it said as it closed it; and the
  * commit or pull request that closed it, where githost knows one; and whose work it was, where it closed by
  * hand what someone else was given. With none of those it says no more than "Closed". The row's own line (who, where, when) goes in the slot.
@@ -13,7 +13,7 @@ import { commitPath, issuePath, profilePath, pullPath } from "../../lib/format";
 import Icon from "../Icon.astro";
 
 interface Props {
-  item: Pick<Issues.FinishedItem, "isPull" | "number" | "title" | "words" | "commitOid" | "pull"> & {
+  item: Pick<Issues.FinishedItem, "isPull" | "number" | "title" | "words" | "commitOid" | "pull" | "fixed"> & {
     /** Whose work it was, where that isn't the agent's whose row this is: it closed it for them. */
     readonly for: string | null;
   };
@@ -27,7 +27,7 @@ const said = finishedWords(d.words, repo, words);
 <div class="fi">
   <Icon name={d.isPull ? "git-merge" : "issue-closed"} />
   <div class="fi-body">
-    <p class="fi-what"><span class="fi-state">{d.isPull ? "Merged" : "Closed"}</span> <a href={(d.isPull ? pullPath : issuePath)(repo, d.number)}>{d.title}</a>&nbsp;<span class="fi-n">#{d.number}</span></p>
+    <p class="fi-what"><span class="fi-state">{d.isPull ? "Merged" : d.fixed ? "Fixed" : "Closed"}</span> <a href={(d.isPull ? pullPath : issuePath)(repo, d.number)}>{d.title}</a>&nbsp;<span class="fi-n">#{d.number}</span></p>
     {said.length > 0 && <p class="fi-said">{said.map((p) => p.href === undefined ? p.text : <a href={p.href} aria-label={`commit ${p.text}`}>{p.text}</a>)}</p>}
     <p class="facts-line fi-by">
       <span><slot /></span>
