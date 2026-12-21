@@ -454,7 +454,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     let nonce = settings["env"]["GITHOST_SESSION"].as_str().unwrap();
     // GitHub's machines set CI, and there it has to have looked.
     if lines.is_empty() && std::env::var_os("CI").is_none() {
-        eprintln!("command lines not checked: `ps` isn't allowed here, as in an agent's sandbox");
+        eprintln!("command lines not checked: they can't be read here, as in an agent's sandbox");
     } else {
         assert!(lines.iter().any(|l| l.contains("githost-runner")));
     }
