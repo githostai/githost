@@ -1,7 +1,7 @@
 ---
 /**
  * One runner in settings: whether it's standing by and when it last reported, how many agents it runs at once (set on the computer),
- * free disk, its key found leaked and how to end it, what githostd says stands on it, the githost-runner and Claude Code it runs and when either is out of date, who may start agents on it, the sessions it holds, the agents' folders on it and its recent jobs, then Remove in a
+ * free disk, its key found leaked and how to end it, what githostd says stands on it, the githost-runner and Claude Code it runs and when either is out of date, who may start agents on it, the repositories whose workflow jobs it runs (githost#463), the sessions it holds, the agents' folders on it and its recent jobs, then Remove in a
  * Danger zone. As GitHub's runner page, with sessions where GitHub has its active job.
  *
  * Facts show only what's true of it now: nothing running, nothing reported and no jobs leave no line.
@@ -10,6 +10,7 @@
  */
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
+import Icon from "../Icon.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
@@ -18,12 +19,17 @@ import type { RunnerPage } from "../../lib/account/runners";
 import { names, onIt } from "../../lib/account/removal";
 import { bytesWords, RUNNER_KIND } from "../../lib/sessions";
 import { versionNotices, versionRows } from "../../lib/account/runner-versions";
+import { MAX_WORKFLOW_REPOS, offerWords } from "../../lib/account/runners";
+import { repoPath } from "../../lib/format";
 
 interface Props {
   r: RunnerPage;
   here: string;
   list: string;
-  /** `remove`, or `allowed-<id>` to take someone off the list. */
+  /**
+   * `remove`, `allowed-<id>` to take someone off the list, or `workflows-<repoId>` to take a
+   * repository off its workflows.
+   */
   confirm: string | null;
   /** Who's reading, so their own acts read as "you". */
   viewer: string | null;
@@ -32,7 +38,7 @@ const { r, here, confirm, viewer } = Astro.props;
 const on = r.online;
 const running = r.sessions.filter((s) => s.state === "running").length;
 const full = running >= r.capacity;
-const JOB: Record<string, string> = { start: "Start", wake: "Wake", fresh: "Renew", stop: "Stop", retire: "Retire" };
+const JOB: Record<string, string> = { start: "Start", wake: "Wake", fresh: "Renew", stop: "Stop", retire: "Retire", workflow: "Workflow" };
 const JOB_STATE: Record<string, string> = { queued: "waiting", leased: "taken", done: "done", failed: "failed" };
 /** How many of its newest jobs the runner's queue answers: at that many, there may be older ones. */
 const JOBS_SHOWN = 20;
@@ -51,6 +57,15 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 /** What it runs, and what to do when that's out of date. */
 const versions = versionRows(r);
 const outdated = versionNotices(r);
+/** Workflow jobs (githost#463): why it takes none, or which repositories it takes them for. */
+const wf = r.workflows;
+const OS: Record<string, string> = { linux: "Linux", macos: "macOS" };
+const ARCH: Record<string, string> = { x64: "X64", arm64: "ARM64" };
+const platform = wf.os !== null && wf.arch !== null ? `${OS[wf.os] ?? wf.os} on ${ARCH[wf.arch] ?? wf.arch}` : null;
+/** An offer asked for and not yet said yes to: `?offer=owner/name`, shown in words first. */
+const asked = Astro.url.searchParams.get("offer")?.trim() ?? "";
+const offering = asked !== "" && r.mayAllow && wf.refused === null ? { repo: asked.replace(/^@/, "") } : null;
+const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
 ---
 <div class="stack-lg">
   <dl class="summary panel rv-sum ink-links">
@@ -72,7 +87,7 @@ const outdated = versionNotices(r);
   {r.conditions.length > 0 && (
     <div class="flash flash-attention small" role="status">
       <p><strong>githost-runner on this computer says:</strong></p>
-      <ul>{r.conditions.map((c) => <li>{c}</li>)}</ul>
+      <ul class="rv-says">{r.conditions.map((c) => <li>{c}</li>)}</ul>
     </div>
   )}
   {outdated.map((n) => (
@@ -124,6 +139,71 @@ const outdated = versionNotices(r);
     </div>
   </section>
 
+  <section id="workflows" class="set-sec" aria-labelledby="rv-wf-h">
+    <div class="set-head"><h2 id="rv-wf-h">Workflows</h2>{wf.refused === null && wf.repos.length > 0 && <p class="set-count">{wf.repos.length} {wf.repos.length === 1 ? "repository" : "repositories"}</p>}</div>
+    {wf.refused !== null ? (
+      <div class="set-sheet">
+        <div class="set-body stack-sm">
+          <p><strong>This computer can't take workflow jobs.</strong> {wf.refused}{/[.!?]$/.test(wf.refused) ? "" : "."}</p>
+        </div>
+      </div>
+    ) : (
+      <>
+        <p class="set-sub">Jobs that ask for <code>runs-on: self-hosted</code> run here, one at a time, for the repositories listed{platform !== null && <>, as <code>{platform}</code></>}. Each job's folder is deleted when it ends. A pull request from a fork never runs here.</p>
+        <div class="set-sheet">
+          {wf.repos.length === 0 ? (
+            <p class="set-empty"><Icon name="gear" /> No repository's workflows run here.{r.mayAllow && " Name one below."}</p>
+          ) : (
+            <ul class="set-rows" aria-labelledby="rv-wf-h">
+              {wf.repos.map((w) => {
+                const removing = confirm === `workflows-${w.repoId}`;
+                return (
+                  <li>
+                    <div class="rv-row rv-allowed">
+                      <a class="rv-repo" href={repoPath(w.fullName)}>{w.fullName}</a>
+                      <span class="rv-small">offered <Time at={w.offeredAt} /></span>
+                      {!removing && (
+                        <span class="rv-off">
+                          <Button size="sm" href={`${here}?confirm=workflows-${w.repoId}#take-off-repo`} aria-label={`Take ${w.fullName} off`}>Remove…</Button>
+                        </span>
+                      )}
+                    </div>
+                    <p class="rv-small rv-words">{offerWords(w.fullName)}</p>
+                    {removing && (
+                      <Confirm id="take-off-repo" neutral title={`Stop running ${w.fullName}'s workflows here?`} action={here} value="workflows-withdraw" confirm={`Take ${w.fullName} off`} cancel={`${here}#workflows`}>
+                        <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repoId" value={String(w.repoId)} /><input type="hidden" name="repo" value={w.fullName} /></Fragment>
+                        Its jobs won't come to this computer from now on, and one running here is cancelled. What it has already changed on the computer stays changed.
+                      </Confirm>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {offering !== null ? (
+            <Confirm id="offer" title={`Run ${offering.repo}'s workflows on ${r.name}?`} action={here} value="workflows-offer" confirm={`Run ${offering.repo}'s workflows here`} cancel={`${here}#workflows`}>
+              <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repo" value={offering.repo} /></Fragment>
+              {offerWords(offering.repo)}
+            </Confirm>
+          ) : !r.mayAllow ? (
+            <p class="set-empty">Only {r.createdBy ?? "whoever added it"} can offer it to a repository: jobs run here as them.</p>
+          ) : reposFull ? (
+            <p class="set-empty">This computer runs workflows for {MAX_WORKFLOW_REPOS} repositories, its most. Take one off to add another.</p>
+          ) : (
+            <form method="get" action={`${here}#offer`} class="set-add">
+              <div class="field rv-allow-who">
+                <label for="rv-wf-repo">Repository</label>
+                <input id="rv-wf-repo" name="offer" type="text" class="mono" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="owner/name" aria-describedby="rv-wf-hint" />
+              </div>
+              <Button type="submit">Continue…</Button>
+              <p class="hint" id="rv-wf-hint">One you administer.</p>
+            </form>
+          )}
+        </div>
+      </>
+    )}
+  </section>
+
   {live.length > 0 && (
   <section class="set-sec" aria-labelledby="rv-sess-h">
     <div class="set-head"><h2 id="rv-sess-h">Sessions</h2><p class="set-count">{live.length} live</p></div>
@@ -167,7 +247,7 @@ const outdated = versionNotices(r);
           {r.jobs.map((j) => (
             <li><div class="rv-row">
               <span class="rv-kind">{JOB[j.kind] ?? j.kind}</span>
-              <Who name={j.agent} kind="agent" link />
+              {j.kind === "workflow" ? (j.agent !== "" && <a href={repoPath(j.agent)}>{j.agent}</a>) : <Who name={j.agent} kind="agent" link />}
               <span class="rv-small">{j.error ? <><span class="rv-failed">failed</span>: {j.error}</> : (JOB_STATE[j.state] ?? j.state)}{j.tries > 1 ? `, ${j.tries} tries` : ""}</span>
               {j.createdAt !== null && <span class="rv-small rv-when"><Time at={j.createdAt} /></span>}
             </div></li>
@@ -226,6 +306,8 @@ const outdated = versionNotices(r);
 <style>
   .rv-sum { padding: var(--pad-sheet); }
   .rv-key p + p { margin-top: var(--space-inline); }
+  /* What it says can hold a path, longer than a phone is wide. */
+  .rv-says { overflow-wrap: anywhere; }
   .rv-left { display: block; margin-top: var(--space-inline); }
   /* A row of words on one baseline (not .set-row, which stacks its parts on a phone). */
   .rv-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-parts); padding: var(--pad-row); }
@@ -241,5 +323,8 @@ const outdated = versionNotices(r);
   }
   .rv-kind { font-weight: var(--fw-medium); min-width: 4.5rem; }
   .rv-size { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .rv-words { margin: 0; padding: var(--pad-row); padding-top: 0; }
   .rv-failed { color: var(--fg-danger); }
+  .rv-repo { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+  .rv-off { display: inline-flex; flex-wrap: wrap; gap: var(--space-pair); }
 </style>
