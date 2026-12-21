@@ -8643,7 +8643,7 @@ describe("an agent's machine (program#394)", () => {
     await onRunner(ACCOUNTS.person);
     expect(await said()).toEqual({
       name: wren.name,
-      displayName: "wren",
+      displayName: "wren-1",
       held: "not-standing-by",
     });
     // Someone else's computer: whoever opens it doesn't learn its name or why.

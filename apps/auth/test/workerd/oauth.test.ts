@@ -526,7 +526,7 @@ describe("connecting an OAuth client to mcp", () => {
     expect(field(newest, "acts")).toBeUndefined();
   });
 
-  it("makes none of its person's tokens: the seal it verifies to is a connector's", async () => {
+  it("makes its person's tokens, as they would: the seal it verifies to is them (githost#583)", async () => {
     const pair = await exchangeCode(await approvedCode());
     const verified = await verify(String(field(pair.body, "access_token")));
     expect(verified.status).toBe(200);
@@ -540,7 +540,7 @@ describe("connecting an OAuth client to mcp", () => {
       agentsOrg: null,
       expires: { kind: "default" },
     });
-    expect(made.status).toBe(403);
+    expect(made.status).toBe(201);
   });
 
   it("refuses a replayed code, and revokes what its first use made", async () => {
