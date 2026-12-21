@@ -3990,7 +3990,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /Pull request #2/);
     assert.match(
       page.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "),
-      /Document the parse API #2 (?:a )?ada \d+ d ago/,
+      /Document the parse API #2 (?:a )?ada \d+ days? ago/,
     );
     assert.doesNotMatch(page, /queued by/);
     assert.equal((await get("docs")).status, 404);
@@ -5646,6 +5646,20 @@ void describe("server rendering", () => {
       limited,
       /Out of Claude usage\. It starts again by itself <time/,
     );
+    // On a computer that's off nothing wakes it until githost-runner runs there again.
+    for (const id of ["s10", "s11"]) {
+      const off = await (
+        await get(`/agents/ada/builder-1/sessions/${id}`)
+      ).text();
+      assert.match(
+        off,
+        /It goes on once githost-runner runs on studio again\./,
+      );
+      assert.doesNotMatch(
+        off,
+        /Nothing for it to do now|A comment, a message or an assignment/,
+      );
+    }
     // On a person's own machine nothing here wakes it, so the page doesn't offer to.
     const there = await (await get("/agents/ada/builder-1/sessions/s8")).text();
     assert.match(

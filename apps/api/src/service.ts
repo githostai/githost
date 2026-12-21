@@ -711,6 +711,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "POST"
       ? await PrincipalsOps.postAgent(call, undefined)
       : await get(() => UserAgents.getAgents(call));
+  if (s.length === 2 && a === "user" && b === "suspended_agents")
+    return await SessionsOps.ownSuspendedRoute(call);
   if (s.length === 3 && a === "user" && b === "home" && s[2] === "stops")
     return await get(() => UserAgents.getHomeStops(call));
   if (s.length === 3 && a === "user" && b === "home" && s[2] === "spend")
@@ -1287,6 +1289,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     if (tail[0] === "images" && tail.length === 1)
       return routing.request.method === "POST"
         ? await ImagesOps.postImage(call, b, c)
+        : notAllowed();
+    if (tail[0] === "images" && tail[1] !== undefined && tail.length === 2)
+      return routing.request.method === "DELETE"
+        ? await ImagesOps.deleteImage(call, b, c, tail[1])
         : notAllowed();
     if (tail[0] === "deployments" || tail[0] === "environments")
       return await routeDeployments(call, routing.request.method, b, c, tail);
