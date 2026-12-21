@@ -16,7 +16,7 @@ import * as AccountOps from "../account/account-ops.ts";
 import type { Env } from "../cloudflare.ts";
 import {
   personActedFor,
-  requireSignedInFor,
+  requirePersonFor,
   type Caller,
 } from "../route-guard.ts";
 import type * as Service from "../service/service.ts";
@@ -221,16 +221,16 @@ async function personByLogin(
 /**
  * POST /service/signin/links: a one-time sign-in link for an existing person, replacing any they
  * had. The code is the link's only secret: in the URL answered once, kept only as its hash. Whoever
- * opens it is that person from then on, so it takes a session the administrator signed in to: a
- * leaked token of theirs would otherwise be everyone, for good.
+ * opens it is that person from then on, so it takes the administrator themselves (actsAsPerson):
+ * signed in, or on their full-access token, which is them.
  */
 async function postLink(
   access: SignInAccess,
   request: Request,
 ): Promise<Response> {
-  requireSignedInFor(
+  requirePersonFor(
     access.caller,
-    "A sign-in link is made in a session you signed in to.",
+    "A sign-in link is made by a site administrator themselves.",
   );
   const admin = await requireSiteAdmin(access);
   const body = SignInOps.parseLinkBody(await AccountOps.readJson(request));
@@ -304,17 +304,17 @@ async function getIdentitiesOf(
 }
 
 /**
- * DELETE /service/signin/identities/:provider/:subject: unlink one, never the last way in, in a
- * session the person signed in to: a leaked token mustn't take away how they get back in.
+ * DELETE /service/signin/identities/:provider/:subject: unlink one, never the last way in, by the
+ * person themselves (actsAsPerson): signed in, or on their full-access token.
  */
 async function deleteIdentity(
   access: SignInAccess,
   provider: string,
   subject: string,
 ): Promise<Response> {
-  const accountId = requireSignedInFor(
+  const accountId = requirePersonFor(
     access.caller,
-    "Unlinking a sign-in method takes a session you signed in to: sign out, then sign in with a provider.",
+    "Unlinking a sign-in method takes you.",
   );
   try {
     await SignInOps.unlink(

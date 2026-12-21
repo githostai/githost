@@ -926,6 +926,8 @@ const READABLE: ReadonlyMap<number, Directory.RepoEntry> = new Map([
 
 /** Each merged search read's URL, in order: what a test's search asked. */
 export const READS_ASKED: URL[] = [];
+/** How many repositories the owner `many` has, for org: and user: code search. */
+export const OWNED = 7;
 
 /** An issue or pull request as repo's reviews read lists it (the fields search shapes). */
 const review = (
@@ -1024,6 +1026,30 @@ function readsHandler(
   }
   if (method === "GET" && url.pathname === "/reads/search") {
     READS_ASKED.push(url);
+    // org: or user: for code search: Mona's, the most recently pushed first, her fork among
+    // them; many's, OWNED of them; nobody's, none.
+    const owner = url.searchParams.get("owner")?.toLowerCase();
+    if (owner === "mona" || owner === "many" || owner === "nobody") {
+      const mine = (name: string, i: number) =>
+        entry(KIOSK + 100 + i, name, MONA, "mona", "public");
+      const owned =
+        owner === "mona"
+          ? [
+              mine("kiosk", 0),
+              { ...mine("forked", 1), parentId: WEB },
+              mine("notes", 2),
+            ]
+          : owner === "many"
+            ? Array.from({ length: OWNED }, (_, i) =>
+                entry(KIOSK + 200 + i, "r" + String(i), MONA, "many", "public"),
+              )
+            : [];
+      const limit = Number(url.searchParams.get("limit") ?? "30");
+      return {
+        repos: owned.slice(0, limit),
+        cursor: owned.length > limit ? "r" + String(limit) : null,
+      };
+    }
     // Three matches: two of hubber's and octo-org's private docs; counted. Paged as repo's reads
     // page: `r<n>` (ranked) or `s<n>` (by cursor) resumes after the first n.
     const repos = [

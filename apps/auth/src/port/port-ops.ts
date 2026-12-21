@@ -63,7 +63,10 @@ function recordOf(body: unknown): Record<string, unknown> {
   return body;
 }
 
-/** Whether the web session `tokenId` is one its person signed in to, and still stands, as they do. */
+/**
+ * Whether the web session `tokenId` is its person's, signed in or opened by their full-access token
+ * (which ends it with the token), and still stands, as they do.
+ */
 function sessionStands(
   context: Account.Context,
   tokenId: string,
@@ -79,7 +82,6 @@ function sessionStands(
     entity.revokedAt === null &&
     token !== undefined &&
     token.kind === "s" &&
-    token.openedBy === null &&
     Credential.isLive(token, now)
   );
 }
@@ -120,9 +122,9 @@ async function mintCode(
       type: "machine-person-only",
       message: "Only a person opens an app on a machine, from githost's page",
     });
-  AccountOps.requireSignedInPerson(
+  AccountOps.refuseNarrowPerson(
     access,
-    "Opening an app on a machine takes you, signed in to githost: open it in your browser.",
+    "Opening an app on a machine takes you: open it in your browser.",
   );
   const asked = recordOf(body);
   const at = atOf(asked);
