@@ -121,7 +121,7 @@ const onlyReady = work.ready.length > 0 && work.rest.length === 0 && work.next =
         ) : index.agents === null && !work.byWord && noAgents ? (
           <p class="ag-note">Only {owner.login} sees {owner.login}'s agents.</p>
         ) : noAgents && work.next === null && agentsAt.after === null ? (
-          <Blankslate icon="cpu" title="No agents yet" level={3}>An agent works in your repositories with its own name and token. Make one in <a href="/settings/agents">Settings › Agents</a>, then give it access to a repository.</Blankslate>
+          <Blankslate icon="cpu" title="No agents yet" level={3}>An agent works in your repositories with its own name and token. <a href="/settings/agents?new=1">Make one</a>, and say where it works and what to do.</Blankslate>
         ) : (
           <p class="ag-note">{work.next !== null ? <>None on this page. <a href={agentLinks.next}>Next</a> has more.</> : "Nobody on this page."}</p>
         )}

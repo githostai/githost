@@ -529,6 +529,9 @@ const madeNames = made === null ? "" : (() => {
 })();
 const revokeTitle = madeCount === null ? `Revoke ${short} and every agent it made?` : madeCount === 0 ? `Revoke ${short}?` : `Revoke ${short} and the ${madeCount === 1 ? "agent" : `${madeCount} agents`} it made?`;
 const manageTokens = isSelf ? "/settings/tokens" : `/settings/tokens?${new URLSearchParams({ for: login })}`;
+// Straight after New agent (`made`): the form says what was made. Once it has worked, the address means nothing more.
+const madeAsk = Astro.url.searchParams.get("made");
+const justMade = sessionForm === "start" && a !== null && madeAsk !== null && sessions.length === 0 ? { may: a.mayDo, modelUnset: madeAsk === "no-model", tokens: `${manageTokens}&new=1` } : null;
 // Who may keep a paused agent going: whose it is, signed in themselves. An organization's is its
 // owners', which only auth knows here.
 const mayCarry = me.kind === "user" && me.signedIn === true && a !== null && (a.agent.ownerType === "Organization" || a.agent.owner === me.name);
@@ -996,7 +999,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
 
       {sessionForm === "start" && startOwner !== null && (
-        <StartForm short={short} owner={startOwner} runners={runners} claude={startClaude} maySet={maySet} left={startLeft} place={place} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={sessionsPath(name)} cancel={sessionsPath(name)} />
+        <StartForm short={short} owner={startOwner} runners={runners} claude={startClaude} maySet={maySet} left={startLeft} place={place} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} made={justMade} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={sessionsPath(name, justMade !== null ? { made: madeAsk ?? "1" } : {})} cancel={justMade !== null ? here : sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
         <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, whose)}.` : <>Runs {placeWords(place.holds, runners, whose)}.</>}{" "}

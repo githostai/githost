@@ -7,16 +7,19 @@
  * may, in a tab of its own so what's typed here stays; one that isn't for this agent is named. Where a repository
  * of its has roles, it offers them (RoleField.astro). The spend is always asked
  * for, because an agent with no budget runs unlimited, and the button names it. After a refusal, everything
- * typed comes back. The POST is lib/account/start.ts startPost.
+ * typed comes back. Straight after New agent it's the second of two steps: it says the agent is made and where it
+ * works, and asks what it should do. The POST is lib/account/start.ts startPost.
  *
  * @example <StartForm short="builder-7" action="/agents/ines/builder-7?tab=sessions" … />
  */
 import Button from "../Button.astro";
 import type * as Place from "@githost/auth/place";
 import RoleField from "./RoleField.astro";
+import MaySentence from "../agents/MaySentence.astro";
 import RunsOnFields from "../agents/RunsOnFields.astro";
 import WhereFields from "../agents/WhereFields.astro";
 import { markedIn, ON_GITHOST, noComputerWords, whereChoices, type ClaudeHere } from "../../lib/where";
+import type { MayDo } from "../../lib/account/may-do";
 import type { RolesHere } from "../../lib/roles";
 import { withRole, type NextRunsOn } from "../../lib/runs-on";
 import type { Runner } from "../../lib/sessions";
@@ -47,12 +50,14 @@ interface Props {
   had: string | null;
   /** It goes on in a role from a repository the viewer can't read: said without naming either. */
   keepsUnread: boolean;
+  /** Straight after New agent: what it may do, whether the model chosen there wasn't kept, and where its tokens are. */
+  made: { readonly may: MayDo; readonly modelUnset: boolean; readonly tokens: string } | null;
   values: StartValues | null;
   refused: StartRefusal | null;
   action: string;
   cancel: string;
 }
-const { short, owner, runners, claude, maySet, left, place, runsOn, runsOnNoRole, roles, had, keepsUnread, values, refused, action, cancel } = Astro.props;
+const { short, owner, runners, claude, maySet, left, place, runsOn, runsOnNoRole, roles, had, keepsUnread, made, values, refused, action, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -82,12 +87,18 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
 <form method="post" action={action} class="set-sheet sf" aria-labelledby="start-h" data-start-form data-awaits>
   {left !== null && <input type="hidden" name="left" value={String(left)} />}
   <div class="set-body stack">
-    <h3 id="start-h" class="sess-form-h">Start {short}</h3>
+    {made === null ? <h3 id="start-h" class="sess-form-h">Start {short}</h3> : (
+      <div class="sf-made" role="status" data-focus-on-load={refused === null ? "" : undefined} tabindex="-1">
+        <h3 id="start-h" class="sess-form-h">{short} is made</h3>
+        {made.may !== null && <p class="sf-plain"><MaySentence of={made.may.works.says} repositories={null} />.</p>}
+        {made.modelUnset && <p class="sf-plain">The model and effort you chose weren't saved. Choose them again below.</p>}
+      </div>
+    )}
     {refused !== null && refused.at === "form" && <p class="sf-said" role="status" data-focus-on-load tabindex="-1">{refused.why}</p>}
     <div class="field">
       <label for="start-message">What should it do?</label>
       <textarea id="start-message" name="message" rows="3" maxlength="10000" aria-describedby="start-message-hint">{values?.what ?? ""}</textarea>
-      <span class="hint" id="start-message-hint">It starts on this.</span>
+      <span class="hint" id="start-message-hint">{made === null ? "It starts on this." : <>{made.may?.opensPulls === true && "It opens a pull request when there's something to look at. "}Its page shows how it's going.</>}</span>
     </div>
     <details class="sf-goal" open={roles !== null || (values !== null && values.goal !== "")}>
       <summary>It can also take its work from an issue</summary>
@@ -148,10 +159,11 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <span class="sf-on">{state === "kept" ? <>On githost, on {whose} Claude credential. </> : null}{githost && <a href={computersPage}>Run it on your own computer instead</a>}</span>
     )}
     {(unset || notFor !== null) && !canStart && owner.mine && <span class="sf-on"><a href={computersPage}>Run it on your own computer instead</a></span>}
-    <Button href={cancel}>Cancel</Button>
+    <Button href={cancel}>{made === null ? "Cancel" : "Not now"}</Button>
     <Button type="submit" variant="primary" name="action" value="start" disabled={!canStart} data-sf-go>{canStart ? label(amountNow) : "Start"}</Button>
   </div>
 </form>
+{made !== null && <p class="sf-self">Running it yourself, outside githost? <a href={made.tokens}>Make it a token</a></p>}
 
 <script>
   // The button names the amount, as the fields change.
@@ -179,6 +191,9 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   .sf-said:focus { outline: 2px solid var(--focus-color); outline-offset: 2px; }
   .sf-why { color: var(--fg-danger); font-size: var(--text-sm); }
   .sf-plain, .sf-kept { margin: 0; }
+  .sf-made { display: grid; gap: var(--space-inline); overflow-wrap: anywhere; }
+  .sf-made:focus { outline: none; }
+  .sf-self { margin: var(--space-inline) 0 0; padding-inline: var(--head-inset); color: var(--fg-muted); font-size: var(--text-sm); }
   .sf-kept { margin-top: var(--space-inline); }
   .sf-goal > summary { cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
   .sf-goal[open] > summary { margin-bottom: var(--space-inline); }
