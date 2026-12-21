@@ -57,15 +57,26 @@ type ThreadRow = {
   readonly reach: string | null;
   readonly change: string | null;
   readonly text: string | null;
+  readonly waits: number;
 };
 
 // A thread's change is its slot's (null once read); a thread with no repository shows its slot's
 // message, which a read keeps.
+/**
+ * A review asked for that isn't its reader's to give now: its slot says a review was asked (its `review`
+ * facet) and holds no ask, since the pull request waits on its author, or they gave it, or it was
+ * withdrawn or closed (asks.ts). 0 where it has no slot, or the slot doesn't say.
+ */
+const WAITS =
+  "(t.reason = 'review_requested' AND s.ask IS NULL AND json_extract(s.now_facets, '$.review') IS NOT NULL)";
+
 /** A thread's columns, and its slot's, without the FROM. */
 const SELECTED =
   "t.thread_id AS threadId, t.repo, t.subject, t.reason, t.unread, t.updated_at AS updatedAt, " +
   "t.last_read_at AS lastReadAt, t.actor, t.relation, t.role, t.retired_mention_id AS retiredMentionId, t.watch, " +
-  "s.reach, s.change, CASE WHEN t.repo_id IS NULL THEN json_extract(s.now_facets, '$.message[0]') END AS text ";
+  "s.reach, s.change, CASE WHEN t.repo_id IS NULL THEN json_extract(s.now_facets, '$.message[0]') END AS text, " +
+  WAITS +
+  " AS waits ";
 
 const COLUMNS = SELECTED + "FROM threads t LEFT JOIN slots s ON s.key = t.key";
 
@@ -123,6 +134,7 @@ function threadOf(r: ThreadRow): Inbox.Thread | undefined {
     reach: unread ? choiceOf(r.reach) : null,
     change: unread ? (stored(r.change, netChangeOf) ?? null) : null,
     text: typeof r.text === "string" ? r.text : null,
+    ...(r.waits === 0 ? {} : { waits: true }),
   };
 }
 
@@ -516,7 +528,8 @@ function listThreads(
   if (q.ready === true) {
     where.push(
       "t.reason <> 'message' AND " +
-        "(t.reason = 'account' OR t.reason IN (SELECT value FROM json_each(?)))",
+        "(t.reason = 'account' OR t.reason IN (SELECT value FROM json_each(?))) AND NOT " +
+        WAITS,
     );
     args.push(JSON.stringify(READY_FOR_YOU));
   }
@@ -536,7 +549,10 @@ function listThreads(
     // the page itself would join every thread it passes over.
     const passed = sql
       .exec<{ updatedAt: number; threadId: number }>(
-        "SELECT t.updated_at AS updatedAt, t.thread_id AS threadId FROM threads t WHERE " +
+        "SELECT t.updated_at AS updatedAt, t.thread_id AS threadId FROM threads t " +
+          // What's ready is said by its slot, too.
+          (q.ready === true ? "LEFT JOIN slots s ON s.key = t.key " : "") +
+          "WHERE " +
           where.join(" AND ") +
           " ORDER BY t.updated_at DESC, t.thread_id DESC LIMIT 1 OFFSET ?",
         ...args,

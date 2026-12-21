@@ -364,6 +364,11 @@ interface Thread {
    * whether anything was done about it.
    */
   readonly handedToEnded?: { readonly endedAt: number } | undefined;
+  /**
+   * A review was asked of them, and it isn't their move: the pull request waits on its author, or they
+   * gave it, or it was withdrawn or closed. Absent on every other thread.
+   */
+  readonly waits?: true | undefined;
 }
 
 interface ThreadsQuery {

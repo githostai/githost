@@ -548,17 +548,19 @@ function compactNow(context: Account.Context): Session.Compact {
  * against the state the first change since the last found it (SessionSql.noteCompact), or of what stops
  * it. Its owner hears only that the computer it runs on changed: then the listed mark is set, and the
  * one session/listed message queued if it wasn't. SessionState is written only when a mark changes, so
- * a move writes the session's row alone. Call it in the transaction of the change.
+ * a move writes the session's row alone, and its open session is read once for all of it. Call it in the
+ * transaction of the change. Whether its home is told, which queues the stream's delivery.
  */
-function recompact(context: Account.Context): void {
+function recompact(context: Account.Context): boolean {
   const { sql } = context;
   const accountId = context.entity.accountId;
-  const next = compactNow(context);
+  const open = SessionSql.selectOpen(sql, accountId);
+  const next = SessionSql.compactOf(sql, accountId, open);
   const before = SessionSql.takeCompactBefore(sql) ?? next;
   const row = SessionSql.ensureState(sql, accountId);
   // Held by a spent budget only while it's asleep: anything else it does is past that.
   const heldAt = next.state === "asleep" ? row.heldAt : null;
-  const stopped = stoppedOf(context, heldAt);
+  const stopped = stoppedOf(context, heldAt, open);
   const said = stopped === null ? null : JSON.stringify(stopped);
   const moved =
     before.state !== next.state ||
@@ -570,17 +572,18 @@ function recompact(context: Account.Context): void {
   const listed =
     moved &&
     context.entity.type === "Bot" &&
-    computerAt(context, before) !== computerAt(context, next);
+    computerAt(context, before, open) !== computerAt(context, next, open);
   if (said !== row.stopped || heldAt !== row.heldAt || listed)
     SessionSql.writeState(sql, accountId, { stopped: said, heldAt, listed });
   if (moved && row.restingSince !== null)
     SessionSql.setResting(sql, accountId, null);
   if (listed && row.listedDirty === 0) queueListed(context);
-  if (!told) return;
+  if (!told) return false;
   // Whoever stopped it with the agents around it hears that its session ended.
   if (moved && before.state === "stopping") StopOps.tellRoots(context);
   if (moved && next.state === "none") BudgetToldOps.ended(context);
-  recordRun(context, next, stopped, resting);
+  recordRun(context, next, stopped, resting, open);
+  return true;
 }
 
 /**
@@ -595,12 +598,17 @@ function computerOf(session: Session.Val | undefined): string | null {
     : session.runner;
 }
 
-/** As computerOf, for a compact state; undefined: its session's row is gone, so nobody can say. */
+/**
+ * As computerOf, for a compact state; undefined: its session's row is gone, so nobody can say. The
+ * session `open` isn't read again: what it runs on never changes.
+ */
 function computerAt(
   { sql, entity }: Account.Context,
   { state, session }: Session.Compact,
+  open: Session.Val | undefined,
 ): string | null | undefined {
   if (session === null || state === "none" || state === "stopping") return null;
+  if (open?.id === session) return computerOf(open);
   const kept = SessionSql.select(sql, {
     accountId: entity.accountId,
     id: session,
@@ -618,14 +626,14 @@ function computerAt(
 function stoppedOf(
   context: Account.Context,
   heldAt: number | null,
+  /** Its newest session not ended (SessionSql.selectOpen). */
+  open: Session.Val | undefined,
 ): Ingest.AgentStopped | null {
   const { sql, entity } = context;
   const { accountId } = entity;
   if (entity.type !== "Bot" || entity.retiredAt !== null) return null;
   if (StopSql.selectMark(sql, accountId) !== undefined) return null;
-  const session =
-    SessionSql.selectOpen(sql, accountId) ??
-    SessionSql.selectNewest(sql, accountId);
+  const session = open ?? SessionSql.selectNewest(sql, accountId);
   // Its person closed it on their own machine: that's how such a run is over, not a stop.
   if (session?.state === "ended" && session.endedWhy === ENDED_THERE)
     return null;
@@ -736,10 +744,15 @@ function recordRun(
   compact: Session.Compact,
   stopped: Ingest.AgentStopped | null,
   resting: number | null,
+  open: Session.Val | undefined,
 ): void {
   const agent = context.entity;
   if (agent.type !== "Bot") return;
-  const live = SessionSql.selectLive(context.sql, agent.accountId);
+  // The newest not ended is the live one, unless it's stopping over another still live.
+  const live =
+    open?.state === "stopping"
+      ? SessionSql.selectLive(context.sql, agent.accountId)
+      : open;
   const now = Date.now();
   StreamOps.record(
     context,
@@ -758,7 +771,7 @@ function recordRun(
     },
     now,
   );
-  StreamOps.schedulePending(context, now);
+  StreamOps.scheduleRecorded(context, now);
 }
 
 /**
@@ -768,24 +781,38 @@ function recordRun(
 function restop(context: Account.Context): void {
   const { accountId } = context.entity;
   const row = SessionSql.ensureState(context.sql, accountId);
-  const stopped = stoppedOf(context, row.heldAt);
+  const open = SessionSql.selectOpen(context.sql, accountId);
+  const stopped = stoppedOf(context, row.heldAt, open);
   const said = stopped === null ? null : JSON.stringify(stopped);
   if (said === row.stopped) return;
   SessionSql.setStopped(context.sql, accountId, said);
-  recordRun(context, compactNow(context), stopped, row.restingSince);
+  recordRun(
+    context,
+    SessionSql.compactOf(context.sql, accountId, open),
+    stopped,
+    row.restingSince,
+    open,
+  );
 }
 
 /** Tell the agent's home its run as it stands, changed or not. */
 function recordNow(context: Account.Context): void {
   const { accountId } = context.entity;
   const row = SessionSql.ensureState(context.sql, accountId);
-  const stopped = stoppedOf(context, row.heldAt);
+  const open = SessionSql.selectOpen(context.sql, accountId);
+  const stopped = stoppedOf(context, row.heldAt, open);
   SessionSql.setStopped(
     context.sql,
     accountId,
     stopped === null ? null : JSON.stringify(stopped),
   );
-  recordRun(context, compactNow(context), stopped, row.restingSince);
+  recordRun(
+    context,
+    SessionSql.compactOf(context.sql, accountId, open),
+    stopped,
+    row.restingSince,
+    open,
+  );
 }
 
 /**
@@ -2653,7 +2680,7 @@ async function modStart(
   if (mark !== undefined)
     throw refusedByMod(
       entity.login +
-        " is stopped, and a mod doesn't lift a stop: whoever may can start it by hand",
+        " is stopped, and a mod doesn't lift a stop: whoever could start it by hand can",
     );
   const budget = await BudgetSpendOps.standing(context, access.rid, 2);
   if (budget.state.budget === null)
@@ -3828,12 +3855,15 @@ function lineDelivery(
   line: Session.Line,
 ): InboxClient.Delivery {
   const page = agentPage(agent.login);
-  const byAgent = isAgentId(line.by);
-  const actor: InboxClient.ActorRef = {
-    accountId: line.by,
-    kind: byAgent ? "Bot" : "User",
-    ownerId: byAgent ? agent.ownerId : null,
-  };
+  // A look is githost's own: no one did it, so a wake for it names no one.
+  const actor: InboxClient.ActorRef | null =
+    line.kind === "look"
+      ? null
+      : {
+          accountId: line.by,
+          kind: isAgentId(line.by) ? "Bot" : "User",
+          ownerId: isAgentId(line.by) ? agent.ownerId : null,
+        };
   const common = {
     repo: null,
     reason: "goal" as const,
@@ -4152,22 +4182,50 @@ function runnerMachine(
   });
 }
 
-/** What a machine call records on the agent's stream: arriving, a shell, a file taken out or put in. */
+/** A commit asked for from a page, by the person who asked: whatever the page said of its author is replaced. */
+function committedBy(
+  access: Account.ContextAccess,
+  person: MachineOpener["principal"],
+  request: Request,
+): Request {
+  const { name, email } = gitIdentity(
+    person.login,
+    person.id,
+    access.context.env.PUBLIC_ORIGIN,
+  );
+  const url = new URL(request.url);
+  url.searchParams.set("author_name", name);
+  url.searchParams.set("author_email", email);
+  return new Request(url, request);
+}
+
+/** What a machine call records on the agent's stream: arriving, a shell, a file taken out, put in or changed. */
 function machineActOf(
   op: string,
   request: Request,
-): "open" | "shell" | "take" | "put" | null {
+): "open" | "shell" | "take" | "put" | "change" | null {
   const url = new URL(request.url);
   if (op === "shell" || op === "tunnel") return "shell";
-  if (op === "file" && request.method === "PUT") return "put";
+  if (op === "commit") return "change";
+  // A save of what was opened, and a folder made or something moved or deleted, is work on what's there.
+  if (op === "file" && request.method === "PUT")
+    return request.headers.has("if-match") || url.searchParams.has("act")
+      ? "change"
+      : "put";
   if (op === "tar" || (op === "file" && url.searchParams.get("take") === "1"))
     return "take";
-  if (op === "ls" && (url.searchParams.get("path") ?? "") === "") return "open";
+  // Listed again by the page itself, on news that something in it changed, it's no arrival.
+  if (
+    op === "ls" &&
+    (url.searchParams.get("path") ?? "") === "" &&
+    url.searchParams.get("auto") !== "1"
+  )
+    return "open";
   return null;
 }
 
 /**
- * GET /machine/:op, PUT /machine/file: a person in the agent's machine (program#394, journey 1), carried
+ * GET /machine/:op, PUT /machine/:op: a person in the agent's machine (program#394, journey 1), carried
  * to its container through its runner's queue (1). Who may: its person owner, or a person in its chain
  * (mayRun without its site-administrator branch), by their own hand. An agent whose sessions run on someone's Claude login (Remote Control) has that
  * login on its disk, and since githost#111 a shell there can read it, so its machine opens only for that
@@ -4183,8 +4241,14 @@ async function openMachine(
   // A tunnel comes only by its own route, on its token (openTunnel).
   if (op === "tunnel") throw notFound();
   const { principal, agent } = await requireMachineOpener(access);
-  return await carryMachine(access, principal.id, agent, op, request, now, () =>
-    requireMachineOpener(access),
+  return await carryMachine(
+    access,
+    principal.id,
+    agent,
+    op,
+    op === "commit" ? committedBy(access, principal, request) : request,
+    now,
+    () => requireMachineOpener(access),
   );
 }
 
@@ -4241,6 +4305,13 @@ async function carryMachine(
   const { context } = access;
   // Running, or asleep with its machine woken for a visit (wakeMachine): the container answers which.
   const live = SessionSql.selectLive(context.sql, agent.accountId);
+  // Starting, or held until it may stand by: not asleep, so a page mustn't offer to wake it.
+  if (live?.state === "starting")
+    throw new HttpError({
+      status: 409,
+      type: "starting",
+      message: "It's starting, and its machine opens once it runs",
+    });
   if (
     live === undefined ||
     (live.state !== "running" && live.state !== "asleep") ||
@@ -4275,7 +4346,7 @@ async function carryMachine(
   const act = machineActOf(op, request);
   if (act !== null && (res.ok || res.status === 101)) record(act, now);
   if (
-    (op !== "shell" && op !== "tunnel") ||
+    (op !== "shell" && op !== "tunnel" && op !== "watch") ||
     res.status !== 101 ||
     res.webSocket === null
   )
@@ -4297,7 +4368,8 @@ async function carryMachine(
     res.webSocket,
     stillMay,
     () => {
-      record("closed", Date.now());
+      // Hearing of changes to what's open is no visit, so its end isn't one's either.
+      if (op !== "watch") record("closed", Date.now());
     },
     protocol,
   );
@@ -4481,7 +4553,7 @@ const MAX_PORTS = 1000;
 
 /**
  * What listens in the agent's machine now, for person `by`, whom the machine rule let in: asked of its
- * door through its runner's queue (1). None while its machine isn't up, since nothing listens there then.
+ * door through its runner's queue (1). None while its machine isn't up or is starting, since nothing listens there then.
  */
 async function portsOpen(
   access: Account.ContextAccess,
@@ -4500,7 +4572,12 @@ async function portsOpen(
       () => Promise.resolve(),
     );
   } catch (error) {
-    if (error instanceof HttpError && error.type === "not-running") return [];
+    // Starting, or not running: nothing listens there yet.
+    if (
+      error instanceof HttpError &&
+      (error.type === "not-running" || error.type === "starting")
+    )
+      return [];
     throw error;
   }
   const body: unknown = await res.json().catch(() => null);
@@ -6234,7 +6311,7 @@ async function sessionMoved(
     )
       SessionSql.setResumed(context.sql, ref, body.why);
     const says = momentOf(session, body, until);
-    const toldBefore = SessionSql.isMomentTold(context.sql, ref);
+    const toldBefore = session.momentTold;
     const after = SessionSql.move(context.sql, ref, body.state, now, {
       why: body.state === "ended" ? body.why : null,
       nativeId: body.nativeId,
@@ -6242,6 +6319,8 @@ async function sessionMoved(
       kept: body.kept,
       // Its runner's person stopped everything on it (githost#245): who, as an agent's own stop says.
       by: body.state === "stopping" ? body.by : undefined,
+      // Read just before this transaction; unless the revert above moved it since.
+      before: caught.notRenewed ? undefined : session,
       said: {
         seq: body.seq,
         until,
@@ -6331,8 +6410,8 @@ async function sessionMoved(
       );
     // Delivered to its home off this request (1, from the queue): recorded alone, a moment waited for
     // whatever else of the agent's was next delivered, and most never reached its timeline. Any move
-    // sends what's still waiting, so one kept before that was fixed goes at the session's next turn.
-    StreamOps.schedulePending(context, now);
+    // sends what's still waiting. The run's own delivery (recompact) is this one too.
+    if (!recompact(context)) StreamOps.schedulePending(context, now);
     if (after?.state === "asleep" && until !== null)
       QueueSql.enqueue(
         context.sql,
@@ -6346,7 +6425,6 @@ async function sessionMoved(
         { type: "session/cut", session: ref.id, how: body.cut },
         { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
       );
-    recompact(context);
     // Ended: its transcript is kept its days from now.
     if (after?.state === "ended") {
       TranscriptOps.scheduleAfterChange(context);
@@ -6512,7 +6590,7 @@ function pluginHeard(
 ): void {
   if (s.unheardAt === null || heardSinceUp(s)) return;
   if (!SessionSql.markHeard(context.sql, s)) return;
-  SessionSql.logUnheard(s.unheardAt, now, "listen");
+  SessionSql.logUnheard(s, s.unheardAt, now, "listen");
   recompact(context);
 }
 
@@ -6990,7 +7068,7 @@ function sessionHeard(
     // for what someone did, and "resumed" is a person picking the conversation up (beginOnMachine).
     if (back) SessionSql.move(context.sql, live, "running", Date.now(), {});
     const heard = SessionSql.markHeard(context.sql, live);
-    if (heard) SessionSql.logUnheard(live.unheardAt, body.at, "listen");
+    if (heard) SessionSql.logUnheard(live, live.unheardAt, body.at, "listen");
     if (heard || back) recompact(context);
   });
 }

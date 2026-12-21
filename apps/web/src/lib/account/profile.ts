@@ -596,7 +596,7 @@ export interface AgentProfile {
   readonly outran: Outran | null;
   /** What it may use: the keys it was given and whether it holds its owner's Claude login (agent-keys.ts). */
   readonly uses: AgentKeys;
-  /** What it may do, in sentences (may-do.ts); null off the overview, or where auth refuses the viewer. */
+  /** What it may do, in sentences (may-do.ts); null off the overview and Sessions, or where auth refuses the viewer. */
   readonly mayDo: MayDo;
   /**
    * The viewer's computers its kept sessions ran on, each with their choice for it alone (auth's
@@ -660,6 +660,8 @@ export type StreamEntry =
       readonly shell: number;
       readonly took: number;
       readonly put: number;
+      /** Whether they changed files there: saved, made, moved or deleted. */
+      readonly changed: boolean;
     };
 
 /** A status as the stream shows it: its words as written, when, and the issue it named. */
@@ -686,7 +688,7 @@ export interface StartedAgent {
   /** Stopped by someone, or its creator left the organization. */
   readonly stopped: boolean;
   readonly said: StreamStatus | null;
-  /** The viewer may not read its statuses, nor what it spends: `said` and `spent` null say nothing. */
+  /** The viewer may not read its newest status, so `said` null says nothing; `spent` null alike, where they don't answer for it. */
   readonly saidWithheld: boolean;
   /** Its budget ran out. */
   readonly exhausted: boolean;
@@ -1105,7 +1107,8 @@ async function profileOf(
     shown === null ? null : { ...shown, sentence: shown.sentence ?? "" },
   );
   // What it may do: its repositories' names join the batch below.
-  const mayDoRead = tab === "overview" ? partOrNull(page.grant) : null;
+  const mayDoRead =
+    tab === "overview" || tab === "sessions" ? partOrNull(page.grant) : null;
   const transcripts =
     tab === "overview" ? (partOrNull(page.machines)?.machines ?? []) : [];
   const pullEntries = pullsRead?.reviews ?? [];
@@ -1652,6 +1655,7 @@ async function profileOf(
                     shell: e.shell,
                     took: e.took,
                     put: e.put,
+                    changed: e.changed,
                   };
                 default:
                   throw new Error(

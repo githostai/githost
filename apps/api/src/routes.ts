@@ -1168,6 +1168,15 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/orgs/:org/agents/now",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "What an organization's agents are doing, the same for anyone: the newest each said in the last day about its public repositories that show their statuses, newest first. ?page=, ?per_page= (30, at most 100), of at most 100 agents. Signed out, charged to the address's own limit for this (NowLimiter). The organization (1), the copy everyone shares, up to 5 seconds old (1), and on a miss its Tenant's GET /statuses/shown (1), the names (1) and keeping it (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/orgs/:org/members",
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 4,
@@ -2128,7 +2137,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{id, name, full_name}: a deleted repository live again, by its admin, by id (its name is hidden): rest restoreDeletedRepo (the Repo's POST /restore 1, its owner's login 1). 409 while the delete is still settling, 404 once it's gone for good, 403 when the payer has no room.",
+      "{id, name, full_name}: a deleted repository live again, by its owner, an owner of its organization, or whoever deleted it while they could still delete it; 404 to anyone else: rest restoreDeletedRepo (the Repo's POST /restore 1, its owner's login 1). 409 while the delete is still settling, 404 once it's gone for good, 403 when the payer has no room.",
   },
   {
     aspect: "rest",
@@ -2417,6 +2426,15 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 7,
     summary:
       "{organization?, name?, default_branch_only?}: a fork under the caller or an org, made by repo's service on S(api, create) on the caller's seal: rest createFork (≤7). 202 with the repository; 422 a name taken, 403 another's account or over the limit, 404 a parent the caller can't read, 409 retry.",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/repos/:owner/:repo/restore",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{id, name, full_name}: POST /deleted-repos/:id/restore by the name it was deleted under: rest restoreRepoNamed (the directory 1, then restoreDeletedRepo's 2).",
   },
   {
     aspect: "rest",
@@ -5041,15 +5059,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
-    method: "PATCH",
-    path: "/api/v3/user/runners/:runner_id",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "{capacity}: auth's PUT /runners/:id/capacity (1), then the RunnerQueue's (1), so the queue leases no more than this; the creator's name (1).",
-  },
-  {
-    aspect: "principals",
     method: "DELETE",
     path: "/api/v3/user/runners/:runner_id",
     accepts: [raw],
@@ -5092,15 +5101,6 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 4,
     summary:
       "One runner with what it last reported: auth's runner and its RunnerQueue's view together (2), the names (1).",
-  },
-  {
-    aspect: "principals",
-    method: "PATCH",
-    path: "/api/v3/orgs/:org/runners/:runner_id",
-    accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
-    summary:
-      "{capacity}: auth's PUT /runners/:id/capacity (1), an org's id from the directory (1), then the RunnerQueue's (1), so the queue leases no more than this; the creator's name (1).",
   },
   {
     aspect: "principals",
@@ -6184,18 +6184,18 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/v3/user/agents",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "{name, display_name?, grant?, may_start?, secrets?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (its grant: anything its owner allows, within what a person chose for the maker, if anything; left out, the maker's own; its budget_usd out of its own; its secrets among those the maker uses): the grant's repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1). Its token is answered once. Any other field is 422. 201.",
+      "{name, display_name?, grant?, may_start?, secrets?, token?}: an agent of the caller's, or, asked by an agent, one of its owner's that it makes (its grant: anything its owner allows, within what a person chose for the maker, if anything; left out, the maker's own; its budget_usd out of its own; its secrets among those the maker uses): the grant's repositories as the caller reads them (1), the owner's Account POST /agents (1), the chain's names (1), and, when any repository named wasn't given, the names of those (1). Its token is answered once, or none is made with token: false. Any other field is 422. 201.",
   },
   {
     aspect: "principals",
     method: "POST",
     path: "/api/v3/orgs/:org/agents",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 5,
     summary:
-      "{name, display_name?, grant?, may_start?}: an agent of the organization's, by an owner's full credential or their token with agents: write for it (then grant is required, inside the token): the org by login (1), the grant's repositories as the caller reads them (1), its Account POST /agents on the caller's seal (1), the chain's names (1). 403 for an agent, which makes its own on /user/agents. Any other field is 422. 201.",
+      "{name, display_name?, grant?, may_start?, secrets?, token?}: an agent of the organization's, by an owner's full credential or their token with agents: write for it (then grant is required, inside the token): the org by login (1), the grant's repositories as the caller reads them (1), its Account POST /agents on the caller's seal (1), the chain's names (1), and the names of the public repositories it only takes part in, if any (1). 403 for an agent, which makes its own on /user/agents. Any other field is 422. 201.",
   },
   {
     aspect: "principals",

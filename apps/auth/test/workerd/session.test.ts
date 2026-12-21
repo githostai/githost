@@ -5305,6 +5305,12 @@ describe("what a move writes (#373)", () => {
     expect(running.written).toBe(2);
     expect(starts(first.by)).toEqual([session, event, queued, queued]);
     expect(first.written).toBe(6);
+    // What it reads (#373): the agent, its session, its open session once for the compact state, the
+    // run and what stops it, the stream's cursor and the queue. Before the open session was read once
+    // and the run's delivery queued without reading the cursor again: 28, 28 and 27. Before the
+    // session was read once for the move and whether its home was told a moment with it: 19 each.
+    // A move to asleep reads 1 more, queueing its Inbox's word.
+    expect([asleep.read, running.read, first.read]).toEqual([18, 17, 18]);
   });
 });
 
@@ -5700,7 +5706,7 @@ describe("the wake check", () => {
     ]);
   });
 
-  it("logs how long a session went unheard, and what ended it, once each", async () => {
+  it("logs whose session went unheard, how long, and what ended it, once each", async () => {
     await world();
     const id = await started();
     await move(moveOf(id, 1, "running"));
@@ -5729,7 +5735,10 @@ describe("the wake check", () => {
       // Nothing is marked now, so a second take says nothing.
       await take(end + 1);
       expect(lines()).toEqual([
-        ["session/unheard: cleared", { ms: 90_000, cleared: "listen" }],
+        [
+          "session/unheard: cleared",
+          { agent: AGENT, session: id, ms: 90_000, cleared: "listen" },
+        ],
       ]);
 
       await wakeCheck({ at: end + 2 });
@@ -5811,6 +5820,22 @@ describe("an agent whose session was canceled", () => {
         .slice(count)
         .filter((j) => text(field(j, "spec"), "kind") === "resume"),
     ).toEqual([]);
+  });
+
+  it("goes on after a cancel though it had failed before it (#279)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "failed: stopped 5 times in a row while it worked, the last time because Claude Code crashed in the middle of its turn",
+      }),
+    );
+    await move(moveOf(id, 3, "running"));
+    await cancel();
+    await move(moveOf(id, 4, "ended", { why: "stopped" }));
+    // Failed before it was canceled: the cancel is what's gone on from, not the failure (#279).
+    expect(await asking()).toEqual({ wake: false, why: "started" });
   });
 
   it("stays canceled for what came before, what nobody addressed to it, a stranger, and an agent beside it", async () => {
@@ -8109,10 +8134,10 @@ describe("an agent's machine (program#394)", () => {
   it("opens only for a person who may steer it, only while it runs, and records each arrival", async () => {
     await world();
     const id = await started();
-    // Not running yet: no machine to open.
+    // Starting: no machine to open yet, and it isn't asleep, so nothing offers to wake it.
     expect(await open("person")).toMatchObject({
       status: 409,
-      type: "not-running",
+      type: "starting",
     });
     await move(moveOf(id, 1, "running"));
     // Nobody else's, and never the agent's own.
@@ -8160,6 +8185,41 @@ describe("an agent's machine (program#394)", () => {
     );
     expect(put.map((s) => [s.method, s.body, s.digest])).toEqual([
       ["PUT", "234", digest],
+    ]);
+  });
+
+  it("names whoever asked as a commit's author, whatever the page said", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const body = { files: ["a"], message: "First" };
+    const res = await SessionClient.machine(
+      { AccountDomain: env.AccountDomain, token: await seal("person") },
+      { accountId: AGENT },
+      "commit",
+      new Request(
+        "https://web/-/machine/commit?path=shop&author_name=hubot&author_name=x&author_email=hubot%40example.com",
+        { method: "PUT", body: JSON.stringify(body) },
+      ),
+    );
+    expect(res.status).toBe(204);
+    const sent = (await sentTo(env.RunnerQueueDomain, "rr1")).filter((s) =>
+      s.path.startsWith("/machine/commit"),
+    );
+    expect(sent.map((s) => [s.method, s.body])).toEqual([["PUT", body]]);
+    const search = new URL(sent[0]?.path ?? "", "https://queue").searchParams;
+    expect(search.get("path")).toBe("shop");
+    expect(search.getAll("author_name")).toEqual(["mona"]);
+    expect(search.getAll("author_email")).toEqual([
+      `${String(ACCOUNTS.person)}+mona@noreply.127.0.0.1`,
+    ]);
+    const acts = await inAccount(AGENT, (c) =>
+      AuditSql.selectAfter(c.sql, 0, 50)
+        .map((r) => r.entry)
+        .filter((e) => e.what === "machine"),
+    );
+    expect(acts.map((e) => [e.who?.id, e.after?.["op"]])).toEqual([
+      [ACCOUNTS.person, "change"],
     ]);
   });
 

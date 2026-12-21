@@ -307,6 +307,7 @@ async function tenantRole(
           chain: q.chain.join(","),
           homeId: q.homeId,
           asker: q.asker ?? null,
+          deletedOwner: q.deletedOwner ?? null,
         }),
     )
   ).json<Reach.RoleAnswer>();
@@ -908,6 +909,20 @@ async function putTenantAccess(
   ).json<Reach.GrantPut>();
 }
 
+/**
+ * `POST /reach/named` (auth `named`, on the maker's seal): the repositories here a new agent's grant names,
+ * given to it, or with no agent yet, which couldn't be.
+ */
+async function giveTenantNamed(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Reach.NamedBody,
+): Promise<Reach.NamedAnswer> {
+  return (
+    await callTenant(access, ref, "POST", "/reach/named", body)
+  ).json<Reach.NamedAnswer>();
+}
+
 /** `PUT /reach/restore/base` (S(api, admin)): an organization's base role, no owner asked, and why. */
 async function restoreTenantBase(
   access: Tenant.DomainAccess,
@@ -1242,6 +1257,16 @@ async function publicWorkOfAgent(
       "/views/public" + query({ accountId: agentId }),
     )
   ).json<Views.PublicWorked>();
+}
+
+/** `GET /statuses/shown` (api `shown`): what an organization's agents are doing, as anyone may read it. */
+async function shownTenantStatuses(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Status.Shown> {
+  return (
+    await callTenant(access, ref, "GET", "/statuses/shown")
+  ).json<Status.Shown>();
 }
 
 /** `DELETE /statuses/:id` (the agent that said it, or its owner): its words go, here and in every repository given a copy. */
@@ -2578,6 +2603,7 @@ export {
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
+  shownTenantStatuses as shownStatuses,
   backupAgentEnd as agentEnd,
   restoreAgentHome,
   backupTenantSettings as backupSettings,
@@ -2599,6 +2625,7 @@ export {
   tenantRoles as roles,
   tenantMentioned as mentioned,
   bulkTenantAccess as bulkAccess,
+  giveTenantNamed as giveNamed,
   tenantReceivedInvitations as receivedInvitations,
   tenantViewSources as viewSources,
   tenantHeld as held,

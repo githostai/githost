@@ -4,13 +4,16 @@
 pub mod api;
 pub mod cause;
 pub mod changes;
+pub mod choice;
 pub mod claude_login;
 pub mod cli;
 pub mod clones;
+pub mod commit;
 pub mod config;
 pub mod devcontainer;
 pub mod disk;
 pub mod ended;
+mod find;
 pub mod harness;
 pub mod helper;
 pub mod join;
@@ -43,6 +46,8 @@ pub mod tunnel_grpc;
 #[cfg(unix)]
 pub mod tunnel_sshd;
 pub mod unpushed;
+pub mod unsaved;
 pub mod util;
 pub mod walls;
+pub mod watch;
 pub mod web_door;

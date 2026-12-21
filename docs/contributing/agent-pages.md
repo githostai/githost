@@ -100,6 +100,11 @@ all.
   when and why, kept until it's answered again or the goal is changed; and, once it's done, the goal that was met, with
   who called it done. "Done" never stands without who called it. Colleagues see none of this but that it says it's done,
   and nothing once it is; a stranger sees no goal at all.
+- **What an agent hasn't pushed** is one sentence wherever a page says it (`NotPushed.astro`, from
+  `lib/account/not-pushed.ts`). It counts files and never lines, says as of when, and says where they are now: on its
+  computer, kept on a branch of their own once it ended, only on that computer when keeping them was refused, or on a
+  computer that hasn't come back. Each file's name goes through `FileName.astro`, which writes a control or
+  right-to-left character as its code (`\u202E`), so a name can't pass as another.
 - **Its role** shows only to someone who reads the repository it comes from, and to anyone else the page says nothing of
   it. It links the file at the commit it was read at, so one renamed or deleted since still opens.
 - **What it may do** is read from what its grant covers, checked against the server's own rules, and not from what was
@@ -203,7 +208,9 @@ The page shows no counts, states, spend or messages, and no sign of anything lef
 first, because people new to githost said they'd have closed it otherwise. Then come a few agents' newest words, what got
 done, and the rest at a press, so that what got done isn't several screens down on a phone (`lib/repo/at-work-words.ts`).
 
-While it's open and in view it asks for new words. They never move what's being read: a notice at the foot of the screen
+While it's open and in view it asks for new words. Where anyone may read the page, it asks REST's `agents/now` every 10
+seconds, one small answer everybody watching shares, and for the page itself only when that changed, or once a minute for
+what got done. So words taken back are gone in about 15 seconds. Elsewhere it asks for itself every 20. They never move what's being read: a notice at the foot of the screen
 says who spoke, and a press brings them in. Words taken back leave at once.
 
 ## Writing to an agent
@@ -222,8 +229,8 @@ suggested over the other.
   readers knew who could read a message and asked, every one of them, when the agent would
   ([#599](https://githost.ai/githost/githost/issues/599)).
 - **Sending never starts an agent that someone stopped.** The words wait, and Start is its own button.
-- **"Not heard yet" becomes "Heard"** once the agent has taken them. Nothing links what an agent sent to what it was told,
-  so the page claims only the order: the first thing it said after it heard you.
+- **"Not read yet" becomes "Read"** once the agent has taken them. Nothing links what an agent sent to what it was told,
+  so the page claims only the order: the first thing it said after it read yours.
 - **What passes between you and an agent looks different from its status,** because the status is for everyone who can see
   the list.
 - **The button is always there.** Shown on hover, it would be missing on a phone.
@@ -237,4 +244,4 @@ which goes to the agent as words it can act on.
 Look at the page as each kind of reader, on [the made-up team](checking-pages.md#the-made-up-team). A walk can sign in as
 one of its agents, or as nobody. Resting, waking and being heard need something to play the agent's computer: register a
 runner, take the start, report the session running, and answer each wake with a turn. A stand-in that answers without
-taking the message shows "Not heard yet" above its own answer.
+taking the message shows "Not read yet" above its own answer.

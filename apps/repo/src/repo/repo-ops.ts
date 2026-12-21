@@ -32,7 +32,6 @@ import * as ProjectItemsSql from "../project-items/project-items-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
-import * as StoredSql from "../stored/stored-sql.ts";
 import * as WebhooksSql from "../webhooks/webhooks-sql.ts";
 import * as WatchesOps from "../watches/watches-ops.ts";
 import type * as Audit from "@githost/lib/audit";
@@ -172,13 +171,7 @@ function constructRepo(
       CiDefaultOps.forked(context.sql, now);
     }
     if (reservationId !== null)
-      PacksActor.enqueueSettleOf(
-        context.sql,
-        "create:" + String(def.repoId),
-        reservationId,
-        0,
-        1,
-      );
+      PacksActor.enqueueSettleOf(context.sql, reservationId, 1);
     return made;
   });
 }
@@ -511,7 +504,8 @@ function restorable(context: Repo.Context): RepoSql.Deletion {
 
 /**
  * POST /restore: a deleted repository back, within its window, by its owner or an owner of its
- * organization (for an agent's repository, the agent's owner: can.ts factsOf). The payer
+ * organization (for an agent's repository, the agent's owner), or by whoever deleted it, while they
+ * could still delete it (can.ts factsOf). The payer
  * reserves its slot first (a refusal is 403 over-limit, and nothing changes); then one transaction
  * makes it live with a `restored` event (the Tenant lists it again as itself), ends the deletion, and
  * queues `repo/restore`: the directory row back to ready, and the reservation settled.
@@ -741,7 +735,7 @@ async function transferRepo(
   // epoch at the new owner, whose versions are epoch * 2^32 + seq, so it stays small.
   const generation = before.generation + 1;
   // A person's move counts what's stored at the new payer; a hand-back stays within one, uncounted.
-  const bytes = person ? StoredSql.select(context.sql).bytes : 0;
+  const bytes = person ? RepoSql.selectStored(context.sql).bytes : 0;
   let reservationId: string | null = null;
   if (t.toTenant !== before.tenantId) {
     const held = await context.ports.tenant.reserve(t.toTenant, {
@@ -819,7 +813,6 @@ async function transferRepo(
             toId: current.ownerId,
             toTenant: current.tenantId,
             reservationId: null,
-            bytes: 0,
           },
           now,
         );
@@ -861,7 +854,6 @@ async function transferRepo(
           toId: t.to,
           toTenant: t.toTenant,
           reservationId,
-          bytes,
         },
         now,
       );

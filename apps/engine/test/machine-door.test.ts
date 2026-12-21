@@ -22,11 +22,14 @@ void describe("machine door", () => {
         isMachineOp("shell") &&
         isMachineOp("tunnel") &&
         isMachineOp("file") &&
-        isMachineOp("ports"),
+        isMachineOp("ports") &&
+        isMachineOp("watch"),
     );
     assert.ok(!isMachineOp("rm") && !isMachineOp("../ls"));
     assert.ok(
       allowed("file", "PUT") &&
+        allowed("commit", "PUT") &&
+        !allowed("commit", "GET") &&
         !allowed("ls", "PUT") &&
         !allowed("file", "DELETE"),
     );
@@ -41,6 +44,75 @@ void describe("machine door", () => {
       doorUrl("lately", new URLSearchParams("")),
       "http://door/lately",
     );
+  });
+
+  void it("passes on what a search asks, and hands over each file as it's found", async () => {
+    assert.equal(
+      doorUrl(
+        "search",
+        new URLSearchParams("agent=o/n&word=1&include=*.ts&page=p1&q=never"),
+      ),
+      "http://door/search?word=1&include=*.ts&page=p1",
+    );
+    let sought: string | null | undefined;
+    let more: ((line: string | undefined) => void) | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        more = (line) =>
+          line === undefined
+            ? c.close()
+            : c.enqueue(new TextEncoder().encode(line));
+      },
+    });
+    const visits = new Visits();
+    const res = await relay(
+      {
+        async fetch(_url, passed) {
+          sought = new Headers(passed?.headers).get("x-githost-find");
+          return new Response(body);
+        },
+      },
+      "k",
+      "search",
+      new Request("https://container/machine/search", {
+        headers: { "x-githost-find": "a%20b" },
+      }),
+      visits,
+      () => VISIT_IDLE_MS,
+      () => new Response(null, { status: 500 }),
+    );
+    assert.ok(visits.under(VISIT_IDLE_MS));
+    assert.equal(sought, "a%20b");
+    const reader: ReadableStreamDefaultReader<Uint8Array> | undefined =
+      res.body?.getReader();
+    assert.ok(reader !== undefined);
+    more?.('{"path":"a"}\n');
+    const first = await reader.read();
+    assert.equal(new TextDecoder().decode(first.value), '{"path":"a"}\n');
+    more?.(undefined);
+    assert.equal((await reader.read()).done, true);
+  });
+
+  void it("asks for the names again only as a list that may not have changed", async () => {
+    let asked: string | null | undefined;
+    const res = await relay(
+      {
+        async fetch(_url, passed) {
+          asked = new Headers(passed?.headers).get("if-none-match");
+          return new Response(null, { status: 304, headers: { etag: '"a"' } });
+        },
+      },
+      "k",
+      "names",
+      new Request("https://container/machine/names", {
+        headers: { "if-none-match": '"a"' },
+      }),
+      new Visits(),
+      () => 1_000,
+      () => new Response(null, { status: 500 }),
+    );
+    assert.equal(asked, '"a"');
+    assert.deepEqual([res.status, res.headers.get("etag")], [304, '"a"']);
   });
 
   void it("makes a fresh 256-bit key each time", () => {
@@ -86,12 +158,16 @@ void describe("machine door", () => {
 
   void it("counts no visit for what a page left open asks by itself", async () => {
     const visits = new Visits();
-    const ask = async (op: "lately" | "ports" | "ls"): Promise<void> => {
+    const ask = async (
+      op: "lately" | "ports" | "names" | "ls" | "draft",
+      query = "",
+      method = "GET",
+    ): Promise<void> => {
       const res = await relay(
         { fetch: async () => new Response("{}") },
         "k",
         op,
-        new Request("https://container/machine/" + op),
+        new Request("https://container/machine/" + op + query, { method }),
         visits,
         () => VISIT_IDLE_MS,
         () => new Response(null, { status: 500 }),
@@ -100,9 +176,40 @@ void describe("machine door", () => {
     };
     await ask("lately");
     await ask("ports");
+    await ask("ls", "?auto=1");
+    await ask("draft", "?auto=1", "PUT");
+    await ask("names");
     assert.ok(!visits.under(VISIT_IDLE_MS));
-    await ask("ls");
+    // Words sent after typing are what says somebody is writing there.
+    await ask("draft", "", "PUT");
     assert.ok(visits.under(VISIT_IDLE_MS));
+  });
+
+  void it("counts a commit as use until git ends, whether or not the page is still there", async () => {
+    for (const stays of [true, false]) {
+      const visits = new Visits();
+      let git: ReadableStreamDefaultController<Uint8Array> | undefined;
+      const printed = new ReadableStream<Uint8Array>({
+        start: (c) => {
+          git = c;
+        },
+      });
+      const res = await relay(
+        { fetch: async () => new Response(printed) },
+        "k",
+        "commit",
+        new Request("https://container/machine/commit", { method: "PUT" }),
+        visits,
+        () => 0,
+        () => new Response(null, { status: 500 }),
+      );
+      const said = stays ? res.text() : res.body?.cancel();
+      assert.ok(visits.under(VISIT_IDLE_MS * 2), "a quiet hook, long after");
+      git?.enqueue(new TextEncoder().encode("done"));
+      git?.close();
+      assert.equal(await said, stays ? "done" : undefined);
+      assert.ok(!visits.under(VISIT_IDLE_MS * 2));
+    }
   });
 
   void it("says whose terminal it is, and counts what's typed or printed but no page left open", async () => {
@@ -110,7 +217,9 @@ void describe("machine door", () => {
     let sent: Headers | undefined;
     let url = "";
     let touch = (): void => undefined;
-    const open = async (op: "shell" | "tunnel"): Promise<() => void> => {
+    const open = async (
+      op: "shell" | "tunnel" | "watch",
+    ): Promise<() => void> => {
       let ended = (): void => undefined;
       // A 101 with a socket, which only a Worker's Response can be.
       const upgraded = Object.defineProperties(new Response(null), {
@@ -143,9 +252,11 @@ void describe("machine door", () => {
       );
       return ended;
     };
+    await open("watch");
+    assert.equal(sent?.get("upgrade"), "websocket");
     await open("shell");
     assert.equal(url, "http://door/shell?terminal=a-1&as=s-1");
-    assert.equal(sent?.get("x-githost-by"), "7");
+    assert.equal(sent.get("x-githost-by"), "7");
     assert.ok(!visits.under(VISIT_IDLE_MS));
     touch();
     assert.ok(visits.under(VISIT_IDLE_MS));
@@ -187,6 +298,35 @@ void describe("machine door", () => {
     assert.equal(sent?.get("content-digest"), digest);
     assert.equal(refused.status, 422);
     assert.deepEqual(await refused.json(), { type: "damaged" });
+  });
+
+  void it("carries the tag a file is saved by, and its new one back", async () => {
+    let sent: Headers | undefined;
+    const res = await relay(
+      {
+        async fetch(_url, passed) {
+          sent = new Headers(passed?.headers);
+          return new Response("theirs", {
+            status: 412,
+            headers: { etag: '"now"' },
+          });
+        },
+      },
+      "k",
+      "file",
+      new Request("https://container/machine/file?path=x", {
+        method: "PUT",
+        body: "ours",
+        headers: { "if-match": '"opened"' },
+      }),
+      new Visits(),
+      () => 1_000,
+      () => new Response(null, { status: 500 }),
+    );
+    assert.equal(sent?.get("if-match"), '"opened"');
+    assert.equal(res.status, 412);
+    assert.equal(res.headers.get("etag"), '"now"');
+    assert.equal(await res.text(), "theirs");
   });
 
   void it("counts an open SSH connection as a visit however long it's quiet", () => {

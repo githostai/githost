@@ -2,7 +2,6 @@
 // and each recipient's Inbox, and how the fan-out sends it (one call per destination object, held
 // and retried when one fails, dropped when it's gone). Each case borrows a fresh RepoDomain's
 // storage with the repository's row and ports that answer as the case scripts it.
-import * as ActsSql from "../src/acts/acts-sql.ts";
 import { actOf, byOf } from "./fixtures/acts.ts";
 import { runInDurableObject } from "cloudflare:test";
 import { unusedForks } from "./fixtures/forks-port.ts";
@@ -17,33 +16,20 @@ import { HttpError } from "@githost/lib/http-error";
 import { applyAspectMigrations } from "@githost/lib/migrate";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
-import * as QueueSql from "@githost/lib/queue-sql";
-import * as WebhooksSql from "../src/webhooks/webhooks-sql.ts";
-import * as DefaultChecksSql from "../src/default-checks/default-checks-sql.ts";
-import * as CiSql from "../src/ci/ci-sql.ts";
-import * as EventsSql from "../src/events/events-sql.ts";
 import type * as Events from "../src/events/events.ts";
 import * as RecordEvent from "../src/events/record.ts";
 import * as IssuesOps from "../src/issues/issues-ops.ts";
-import * as SubscriptionsSql from "../src/subscriptions/subscriptions-sql.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
-import * as ProjectItemsSql from "../src/project-items/project-items-sql.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
-import * as PullsSql from "../src/pulls/pulls-sql.ts";
 import * as RefsOps from "../src/refs/refs-ops.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Refs from "../src/refs/refs.ts";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
 import { facts, translate } from "../src/replication/replication-translate.ts";
-import * as PushHooksSql from "../src/pushhooks/pushhooks-sql.ts";
 import * as ReplicationSql from "../src/replication/replication-sql.ts";
-import type { RepoDomain } from "../src/repo/repo-domain.ts";
+import { MIGRATIONS, type RepoDomain } from "../src/repo/repo-domain.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
-import * as MirrorSql from "../src/mirror/mirror-sql.ts";
-import * as SecretScanningSql from "../src/secret-scanning/secret-scanning-sql.ts";
-import * as RetentionSql from "../src/retention/retention-sql.ts";
-import * as StoredSql from "../src/stored/stored-sql.ts";
 import * as StreamOps from "../src/inbox/stream/stream-ops.ts";
 import type * as Stream from "../src/inbox/stream/stream.ts";
 import { parseEvent } from "../src/tenant/ingest/ingest-ops.ts";
@@ -92,32 +78,7 @@ async function withRepo<T>(
     stub,
     async (_instance: RepoDomain, state: DurableObjectState) => {
       before?.(state.storage);
-      applyAspectMigrations(state.storage, [
-        ...ActsSql.migrations,
-        ...PacksSql.rootsLogMigrations,
-        ...QueueSql.migrations,
-        ...AuditSql.migrations,
-        ...EventsSql.migrations,
-        ...RetentionSql.migrations,
-        ...MirrorSql.migrations,
-        ...SecretScanningSql.migrations,
-        ...WebhooksSql.migrations,
-        ...IssuesSql.migrations,
-        ...SubscriptionsSql.migrations,
-        ...ProjectItemsSql.migrations,
-        ...PullsSql.migrations,
-        ...RefsSql.migrations,
-        ...PacksSql.migrations,
-        ...StoredSql.migrations,
-        ...RepoSql.migrations,
-        ...ReplicationSql.migrations,
-        // Every event is offered to the default branch's workflows (ci-default-ops.ts recorded).
-        ...CiSql.migrations,
-        // What an issue says, and a transfer, ask whether the default branch passes.
-        ...DefaultChecksSql.migrations,
-        // The ref-write door reads the push-hooks registration (pushhooks-actor.ts refMoved).
-        ...PushHooksSql.migrations,
-      ]);
+      applyAspectMigrations(state.storage, MIGRATIONS);
       RepoSql.insert(state.storage.sql, repo, T0);
       const sent: Sent[] = [];
       const script = { answer: ackAll };
