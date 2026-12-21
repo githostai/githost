@@ -4240,6 +4240,30 @@ describe("projectsV2: an owner's and a repository's Projects (listedProjects)", 
     expect((await listed(w, "first: 10")).numbers).toEqual([4, 3, 2, 1]);
   });
 
+  it("answers an agent's own as none, so gh's --project goes on to the repository's and organization's (#204)", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      "{ viewer{ projectsV2(first: 100, orderBy: {field: TITLE, direction: ASC}){ totalCount nodes{ id title } pageInfo{ hasNextPage endCursor } } } }",
+      {},
+      { auth: "Bearer " + w.accounts.agent.token },
+    );
+    bounded(r);
+    expect(answerOf(r)).toEqual({
+      data: {
+        viewer: {
+          projectsV2: {
+            totalCount: 0,
+            nodes: [],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        },
+      },
+      errors: [],
+    });
+    expect(w.sent.filter((s) => s.to === "tenant")).toEqual([]);
+  });
+
   it("lists a repository's linked Projects: another owner's private one to that owner alone", async () => {
     const repoList = async (w: FakeWorld, as?: { readonly auth: string }) => {
       const r = await gql(

@@ -393,9 +393,11 @@ class ActorNode {
   }
   /**
    * Its Projects, open and closed, those the caller may see, in `orderBy`'s order (newest number
-   * first by default): its Tenant, then the directory's page.
+   * first by default): its Tenant, then the directory's page. An agent owns none, and `gh issue
+   * create --project` asks the caller for its own before it looks at the repository's.
    */
-  projectsV2(a: GraphqlProjects.ProjectsArgs) {
+  async projectsV2(a: GraphqlProjects.ProjectsArgs) {
+    if (this.a.type === "Bot") return emptyConnection<never>();
     return GraphqlProjects.ownerProjects(this.ctx, this.a.id, a);
   }
   /**
