@@ -30,10 +30,13 @@ void test("what a compare address names", () => {
     assert.equal(versionsOf(bad), null);
 });
 
-void test("an edit says which sections it touched, and nothing where that wouldn't help", () => {
+void test("an edit says which part of the page it touched, and the words where that's one part", () => {
   const page =
     "# Plan\n\nWhy.\n\n## Now\n\nA.\n\n## Next\n\nB.\n\n## Later\n\nC.\n";
-  assert.equal(touched(page, page.replace("B.", "B2.")), "Next");
+  assert.equal(
+    touched(page, page.replace("B.", "B2.")),
+    "Next: “B.” is now “B2.”",
+  );
   assert.equal(
     touched(page, page.replace("A.", "A2.").replace("B.", "B2.")),
     "Now and Next",
@@ -42,13 +45,32 @@ void test("an edit says which sections it touched, and nothing where that wouldn
     touched(page, page.replace(/([ABC])\./g, "$12.")),
     "Now and 2 more sections",
   );
-  assert.equal(touched(page, page.replace("Why.", "Because.")), "the opening");
+  assert.equal(
+    touched(page, page.replace("Why.", "Because.")),
+    "the opening: “Why.” is now “Because.”",
+  );
   assert.equal(touched(page, `${page}\n## Never\n\nD.\n`), "Never");
   assert.equal(touched(page, page.replaceAll("\n", "\r\n")), "");
-  assert.equal(touched("One line.\n", "Another.\n"), "");
+  // Two edits to a page with no headings are told apart by their words.
+  const plain = "The quick fox.\n\nIt sleeps at noon.\n";
+  assert.equal(
+    touched(plain, plain.replace("quick", "slow")),
+    "“quick” is now “slow”",
+  );
+  assert.equal(
+    touched(plain, plain.replace(" at noon", "")),
+    "“sleeps at noon.” is now “sleeps.”",
+  );
+  assert.equal(touched(plain, `${plain}\nTwice.\n`), "added “Twice.”");
+  assert.equal(
+    touched(plain, `${plain}\n${"word ".repeat(20)}\n`),
+    "added “word word word word word wo…”",
+  );
+  // Markdown's marks aren't words.
+  assert.equal(touched(plain, plain.replace("quick", "**quick**")), "");
   // A comment in a code block is no heading.
   const code = "## Run\n\n```sh\n## not one\nls\n```\n";
-  assert.equal(touched(code, code.replace("ls", "ls -l")), "Run");
+  assert.equal(touched(code, code.replace("ls", "ls -l")), "Run: added “-l”");
 });
 
 void test("an edit is its page's when it's to one page, and a commit when it's to more", () => {
