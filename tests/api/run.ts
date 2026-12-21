@@ -3346,8 +3346,12 @@ async function main() {
               { auth },
             );
             eq(
-              [owned.status, owned.json.total_count],
-              [200, 0],
+              [
+                owned.status,
+                owned.json.total_count,
+                owned.json.incomplete_results,
+              ],
+              [200, 0, false],
               `${who}, ${kind} by org: ${owned.text}`,
             );
             expect(!owned.text.includes(S), `${who}: ${owned.text}`);

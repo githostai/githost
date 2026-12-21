@@ -7,8 +7,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { reads as directoryReads } from "@githost/directory/read";
-import type { DomainStub } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import type {
   CodeActions,
@@ -35,7 +33,6 @@ import {
 } from "../src/lib/code/reads.ts";
 import { INLINE, intParam, parseRanges } from "../src/lib/code/shape.ts";
 import type { Person } from "../src/lib/directory/people.ts";
-import { SqliteD1 } from "../../../packages/directory/test/sqlite-d1.ts";
 
 const fixtures = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -80,6 +77,7 @@ function fakeJoins(
     people: Record<string, Person>;
     pulls: Awaited<ReturnType<CodeJoins["pullsForHeads"]>>;
     releases: Awaited<ReturnType<CodeJoins["releasesForTags"]>>;
+    owned: Record<string, readonly string[]>;
   }> = {},
 ) {
   const calls: string[] = [];
@@ -95,6 +93,13 @@ function fakeJoins(
     releasesForTags: (repo, tags) => {
       calls.push(`releases:${repo}:${tags.join(",")}`);
       return Promise.resolve(over.releases ?? []);
+    },
+    ownerRepos: (login, fork) => {
+      calls.push(`owned:${login}:${String(fork)}`);
+      const repos = over.owned?.[login];
+      return Promise.resolve(
+        repos === undefined ? undefined : { repos, more: false },
+      );
     },
   };
   return { joins, calls };
@@ -141,58 +146,21 @@ const commit = (oid: string, email = "a@example.com"): CodeCommit => ({
   provenance: { pushed_by: null, chain: [], chain_ids: [], sessions: [] },
 });
 
-/** The directory, with acme (3) in it, and its Tenant listing `owned`; each URL asked is kept. */
-function fakeOwner(owned: readonly string[] = []) {
-  const asked: { readonly tenant: string; readonly url: URL }[] = [];
-  const d1 = new SqliteD1();
-  d1.migrate(
-    join(
-      import.meta.dirname,
-      "../../../packages/directory/migrations/directory",
-    ),
-  );
-  d1.db.exec(
-    "INSERT INTO accounts (id, login, login_lc, type, created_at) VALUES (3, 'acme', 'acme', 'Organization', 1)",
-  );
-  const stub = (tenant: string): DomainStub => ({
-    fetch: (input) => {
-      asked.push({ tenant, url: new URL(input) });
-      const body = { repos: owned.map((name) => ({ name })), next: null };
-      return Promise.resolve({
-        ok: true,
-        status: 200,
-        headers: { get: () => null },
-        json: <T>(): Promise<T> => Promise.resolve(body as T),
-        text: () => Promise.resolve(JSON.stringify(body)),
-      });
-    },
-  });
-  return {
-    asked,
-    directory: directoryReads(d1),
-    tenant: { TenantDomain: { getByName: stub }, token: undefined },
-  };
-}
-
 function reads(
   answer: (req: Sent) => Answer,
   joins = fakeJoins(),
   session = false,
-  owner = fakeOwner(),
 ) {
   const c = fakeClient(answer);
   return {
     ...c,
     calls: joins.calls,
-    ownerAsked: owner.asked,
     code: codeReads({
       client: c.client,
       access: ACCESS,
       joins: joins.joins,
       session,
       viewer: session ? { accountId: 1 } : undefined,
-      directory: owner.directory,
-      tenant: owner.tenant,
     }),
   };
 }
@@ -228,7 +196,7 @@ void describe("search", () => {
     );
   });
 
-  void test("org: or user: searches the owner's repositories besides the page's own, as its Tenant lists them to a stranger too (#587)", async () => {
+  void test("org: or user: searches the owner's repositories besides the page's own, listed once (#587)", async () => {
     const r = reads(
       () =>
         json<"search">({
@@ -238,19 +206,14 @@ void describe("search", () => {
           indexed: "a".repeat(40),
           behind: false,
         }),
-      fakeJoins(),
-      false,
-      fakeOwner(["widgets", "gears"]),
+      fakeJoins({ owned: { acme: ["acme/widgets", "acme/gears"] } }),
     );
     await r.code.searchCode(
       "acme/widgets",
       { q: "x org:acme", page: 1, per_page: 20 },
       "https://githost.example",
     );
-    assert.deepEqual(
-      r.ownerAsked.map((a) => [a.tenant, a.url.pathname]),
-      [["t3", "/directory/repos"]],
-    );
+    assert.deepEqual(r.calls, ["owned:acme:null"]);
     assert.deepEqual(
       r.sent.map((s) => s.repo),
       [
