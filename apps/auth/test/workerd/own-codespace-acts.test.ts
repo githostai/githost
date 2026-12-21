@@ -237,6 +237,38 @@ describe("making codespaces", () => {
     }
   });
 
+  it("runs the image its devcontainer.json names at the chosen ref, as GitHub's do", async () => {
+    await world();
+    const path = ".devcontainer/devcontainer.json";
+    await set(repo(), {
+      setup: {
+        devcontainer: { path, commit: OID },
+        image: "devcontainers/typescript-node",
+      },
+    });
+    const c = await makeOne(ON_REPO);
+    expect(c.on).toMatchObject({
+      setupCommit: OID,
+      devcontainerPath: path,
+      image: "devcontainers/typescript-node",
+    });
+    expect(
+      await runInDurableObject(repo(), (_i, state) =>
+        state.storage.get("setupAsked"),
+      ),
+    ).toBe("?commit=" + OID);
+    expect(await read(c.id)).toMatchObject({ on: c.on });
+    await settle();
+    expect(await lastPut(c.id)).toMatchObject({
+      image: "devcontainers/typescript-node",
+    });
+    // Setup left out: nothing is read, and it starts githost's standard image.
+    const bare = await makeOne({ ...ON_REPO, setup: false });
+    expect(bare.on).toMatchObject({ devcontainerPath: null, image: null });
+    await settle();
+    expect(await lastPut(bare.id)).not.toHaveProperty("image");
+  });
+
   it("makes no more when the same press is sent again, at once or later", async () => {
     await world();
     const body = { ...ON_REPO, count: 2, key: "press-1" };

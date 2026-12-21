@@ -771,6 +771,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
           message: "This codespace was deleted",
         });
       if (row.size !== def.size) RunnerSql.setSize(sql, def.size);
+      if (def.image !== undefined && row.image !== def.image)
+        RunnerSql.setImage(sql, def.image);
       CodespaceSql.putSettings(
         sql,
         { idleMinutes: def.idleMinutes, displayName: def.displayName },
