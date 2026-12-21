@@ -212,6 +212,10 @@ levels they share are written once. Writes cost far more than reads, so the tree
 (migration 0026) aren't in it: those days are walked from where the log begins, with the same limit and note. A filter,
 a sum, or an item the reader can't read takes the walk, since the totals count every item.
 
+A point is the end of its day in the reader's zone, which the page sends as `zone`, so a day has one count in every range
+(#637); the last point is the range's end, now when that's today. Days are stepped by date (`zone-days.ts`), since 24 hours
+isn't a day where the clocks change.
+
 A custom range is two days in the reader's zone (`customSpan` in `project-insights.ts`). It and Max read every change,
 since they start no earlier than the first item's oldest one: a Project restored with its history has changes from
 before its items' own add. Past `MAX_COPIED_ITEMS` open items nothing is charted, and the page says why.

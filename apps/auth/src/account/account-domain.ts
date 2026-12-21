@@ -39,6 +39,7 @@ import * as LedgerSql from "../budget/ledger-sql.ts";
 import * as ClaudeDomain from "../claude/claude-domain.ts";
 import * as CodespacesOps from "../codespaces/codespaces-ops.ts";
 import * as ConnectorDomain from "../connector/connector-domain.ts";
+import * as ConnectorOps from "../connector/connector-ops.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
 import * as DeviceDomain from "../device/device-domain.ts";
 import * as CredentialDomain from "../credential/credential-domain.ts";
@@ -59,6 +60,8 @@ import * as StopOps from "../stop/stop-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import * as JoinDomain from "../join/join-domain.ts";
 import * as JoinSql from "../join/join-sql.ts";
+import * as CodespaceDomain from "../codespace/codespace-domain.ts";
+import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
@@ -113,6 +116,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...NoticeSql.migrations,
   ...CapsSql.migrations,
   ...PlaceSql.migrations,
+  ...CodespaceSql.migrations,
   ...JoinSql.migrations,
 ];
 
@@ -330,6 +334,7 @@ class AccountDomain extends DurableObject<Env> {
     if (context === undefined) throw notFound();
     const access: Account.ContextAccess = { context, caller, rid };
     AgentsOps.requireFreshSeal(access);
+    ConnectorOps.requireOpen(access, route);
     switch (key) {
       case "POST /pitr/ended":
         BudgetSpendOps.endRuns(context);
@@ -553,6 +558,10 @@ class AccountDomain extends DurableObject<Env> {
           params["accountId"] ?? "",
           "removed",
         );
+      case "GET /codespaces":
+        return CodespaceDomain.list(access, new URL(request.url));
+      case "GET /codespaces/:name":
+        return CodespaceDomain.get(access, params["name"] ?? "");
       case "GET /places/:agentId":
         return await PlaceDomain.get(access, params["agentId"] ?? "");
       case "PUT /places/:agentId":

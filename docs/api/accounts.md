@@ -119,7 +119,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   who is asleep, stuck or gone is one call for a whole organization.
   With `?sort=tree|changed|status`, each row also has `run`, its newest live session as a workflow run
   (`{"id", "status", "since"}`, `null` when none is live). `status` is `in_progress` while it works,
-  `queued` while it starts, and `waiting` while it's asleep or has been between turns for 45 seconds.
+  `queued` while it starts or waits for a place to run in, and `waiting` while it's asleep or has been between turns for 45 seconds.
   Each such row also has `held_goal`, the goal it was set, or `null`:
   `{"state", "sentence", "set_by", "set_at", "claim", "last_call", "may_call", "version"}`.
   - `set_by` and `last_call.by` are logins.
@@ -395,7 +395,8 @@ again**):
   it. `422` for a retired agent: its session is stopped already, and CI runs it started before that
   finish. Revoke it to cut those off from githost, or cancel them.
 - `GET /api/v3/users/:agent` shows `stopped: {"reason": "stopped", "by", "at", "why"}` while it's
-  suspended.
+  suspended, to whoever may read its sessions (the agent, its person, its chain, an owner of its org) and
+  a site administrator. Anyone else reads `{"reason": "unavailable"}`.
 - A suspended agent isn't started: `409` `suspended`, saying who suspended it and when.
   `DELETE /api/v3/users/:agent/suspended` → `204` unsuspends it (pages say **Start it again**),
   starting nothing itself; what's addressed to it then wakes it. Only whoever suspended it, or
@@ -431,7 +432,8 @@ An org's agent does at most what its creator can, so when the member who made it
 can do nothing there, at once. It is never silent:
 
 - `GET /api/v3/users/:agent` shows `stopped: {"reason": "creator_left", "org"}` (`null`
-  otherwise), and its page says so;
+  otherwise), and its page says so, to the same readers as a suspension: anyone else reads
+  `{"reason": "unavailable"}`;
 - the org's agents list, `GET /api/v3/orgs/:org/agents`, has the same `stopped` on each agent;
 - the org's owners get one notice saying who left, how many agents stopped, and the first three by
   name.

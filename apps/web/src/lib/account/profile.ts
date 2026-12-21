@@ -48,6 +48,7 @@ import {
 import { exactly, type Paged } from "../paging";
 import { peopleStanding } from "../repo/collab";
 import { namedOf, readReviews, repoNames } from "../reviews/read";
+import { runShown } from "./condition";
 import { PULLS_READ, pullOf, type AgentPull } from "./agent-pulls";
 import { readSaidTo, type SaidTo } from "../said-to";
 import { readStatusLinks } from "../status-links";
@@ -515,6 +516,8 @@ export interface AgentProfile {
   readonly stopped: { readonly org: string } | null;
   /** Someone stopped it (its Stop): on the overview, what that did; null when nobody has. */
   readonly halt: AgentHalt | null;
+  /** It's stopped, and the viewer isn't told by whom or why: only that it isn't available. */
+  readonly unavailable: boolean;
   /** Why it rests with its goal unmet, for whoever reads its sessions (rest-words.ts). */
   readonly resting: RestShown | null;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
@@ -1391,6 +1394,7 @@ async function profileOf(
       const name = repo(id);
       return name !== undefined && reads(name) ? name : undefined;
     }),
+    unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null
         ? null
@@ -1541,8 +1545,7 @@ async function profileOf(
     started: made.map((m): StartedAgent => ({
       login: `${agent.owner}/${m.login}`,
       name: m.login,
-      // Between turns, it's at rest as an asleep one is (githost#470).
-      state: m.run.resting === null ? m.run.state : "asleep",
+      state: runShown(m),
       spent: m.spend === null ? null : m.spend.spent / 1_000_000,
       budget:
         m.spend === null || m.spend.budget === null
