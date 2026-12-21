@@ -22,6 +22,7 @@ import type { Caller } from "../../src/route-guard.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as Runner from "../../src/runner/runner.ts";
 import * as JoinOps from "../../src/join/join-ops.ts";
+import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as RunnerOps from "../../src/runner/runner-ops.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import { RUNNER_FIXTURES } from "../fixtures/runner.ts";
@@ -1100,6 +1101,30 @@ describe("pick", () => {
       { agentId: ACCOUNTS.agent, by: ACCOUNTS.agent, runner: name },
     );
     expect(beside.body).toMatchObject({ picked: true, id });
+    // Started for somebody else (another's agent mentioning it, say), it goes nowhere of theirs on its own...
+    const waker = 987_654;
+    expect((await pickBy(waker, null)).body).toMatchObject({
+      picked: false,
+      why: "not-allowed",
+    });
+    // ...but once its person chose the codespace for it, it goes back there, whoever wakes it.
+    await inAccount("person", (context) => {
+      PlaceSql.set(
+        context.sql,
+        ACCOUNTS.agent,
+        { place: "computer", runner: id },
+        { id: ACCOUNTS.person, at: Date.now() },
+      );
+    });
+    expect((await pickBy(waker, null)).body).toMatchObject({
+      picked: true,
+      id,
+    });
+    // Named by them, it's still nobody else's to know of.
+    expect((await pickBy(waker, name)).body).toMatchObject({
+      picked: false,
+      why: "unknown",
+    });
   });
 
   it("takes a computer by its name, in any case, and refuses a name two share, with both ids", async () => {

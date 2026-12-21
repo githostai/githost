@@ -52,6 +52,12 @@ pub struct Places<'a> {
     pub home: &'a Path,
     /// The agents' folders of the other computers here, where they're set to be outside it.
     pub others: &'a [PathBuf],
+    /// In the person's codespace, their home: hidden whole, and only the session's own given back. An
+    /// agent there could otherwise read whatever they keep in it, their sign-ins (`gh`'s, git's, SSH
+    /// keys) among it, and act as them. Not on their own computer, where they were told the rest of it
+    /// isn't hidden, "such as your files and your keys", and where the sandbox can't start nothing
+    /// could be.
+    pub person: Option<&'a Path>,
     /// The agents' folders, which may be elsewhere.
     pub root: &'a Path,
     /// Claude Code's folder, where every session's conversation is.
@@ -97,6 +103,11 @@ impl Walls {
         let mut hidden = vec![everyones, real(p.root), real(&projects)];
         hidden.extend(others.iter().map(|n| real(&p.claude.join(n))));
         hidden.extend(p.others.iter().map(|r| real(r)));
+        if let Some(person) = p.person {
+            hidden.push(real(person));
+            // A session's shell starts from a snapshot Claude Code keeps there.
+            read.push(real(&p.claude.join("shell-snapshots")));
+        }
         let exe = real(p.exe);
         if hidden.iter().any(|h| under(&exe, h)) {
             read.push(exe);
@@ -129,7 +140,13 @@ impl Walls {
             return Vec::new();
         };
         let at = |p: &Path| literal(&rule_path(p));
-        let mut out: Vec<String> = claudes.iter().map(|p| at(p)).collect();
+        // Not one that holds the session's own, as the person's home in their codespace does: a rule
+        // refuses whatever is under it, whatever else allows. The guard and the sandbox hold that one.
+        let mut out: Vec<String> = claudes
+            .iter()
+            .filter(|h| !self.read.iter().any(|r| under(r, h)))
+            .map(|p| at(p))
+            .collect();
         // The session's own, as `new` has them: its folder, its temporary one, its files, and the
         // folder of its conversation.
         let [workdir, tmp, files, conversation, ..] = &self.read[..] else {
@@ -244,7 +261,7 @@ impl Walls {
         }
         if within(&self.hidden) {
             return Some(
-                "githost-runner's own files, and other agents', aren't this session's to read",
+                "githost-runner's own files, other agents' and the person's own here aren't this session's to read",
             );
         }
         if at.is_dir() && self.hidden.iter().any(|h| under(h, &at)) {
@@ -903,6 +920,7 @@ mod tests {
         let walls = Walls::new(&Places {
             home: &g,
             others: &[],
+            person: None,
             root: &g.join("agents"),
             claude: &d.join("claude"),
             workdir: &g.join("agents/o/me"),
@@ -1147,6 +1165,7 @@ mod tests {
         let walls = Walls::new(&Places {
             home: &home,
             others: std::slice::from_ref(&elsewhere),
+            person: None,
             root: &home.join("agents"),
             claude: &c.d.join("claude"),
             workdir: &mine[0],

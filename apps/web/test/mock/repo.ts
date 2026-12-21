@@ -1459,7 +1459,14 @@ const started = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "none", since: null, session: null, resting: null },
+  run: {
+    state: "none",
+    since: null,
+    session: null,
+    resting: null,
+    cause: null,
+    last: null,
+  },
   asks: null,
   goal: null,
   held: null,
@@ -1656,7 +1663,14 @@ function builderMade(): Listing.Listed[] {
   const at = Date.now() - 3_600_000;
   return [
     started(BUILDER + 4, "ledger-bot", at, {
-      run: { state: "running", since: at, session: "s9", resting: null },
+      run: {
+        state: "running",
+        since: at,
+        session: "s9",
+        resting: null,
+        cause: null,
+        last: null,
+      },
       asks: null,
       spend: {
         spent: 4_500_000,
@@ -3929,7 +3943,14 @@ const teamRow = (
   unavailable: false,
   goalWithheld: false,
   mayCall: false,
-  run: { state: "none", since: null, session: null, resting: null },
+  run: {
+    state: "none",
+    since: null,
+    session: null,
+    resting: null,
+    cause: null,
+    last: null,
+  },
   asks: null,
   goal: null,
   held: null,
@@ -3956,7 +3977,14 @@ const teamRow = (
 const TEAM: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
     created: 2,
-    run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    run: {
+      state: "running",
+      since: now - 3 * H,
+      session: "s1",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     asks: null,
     status: {
       id: 41,
@@ -4028,7 +4056,14 @@ const SPOKEN: readonly Listing.Listed[] = [
       lastCall: null,
       version: 3,
     },
-    run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    run: {
+      state: "running",
+      since: now - 3 * H,
+      session: "s1",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     asks: null,
     status: {
       id: 41,
@@ -4096,7 +4131,14 @@ const SPOKEN: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 7, "new-hand", 0, {
     saidAt: now - 90 * H,
     creatorId: BUILDER,
-    run: { state: "asleep", since: now - H, session: "s2", resting: null },
+    run: {
+      state: "asleep",
+      since: now - H,
+      session: "s2",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     asks: {
       account: 101,
       at: now - H,
@@ -4120,7 +4162,14 @@ const SPOKEN: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 9, "scribe", 0, {
     saidAt: now - 95 * H,
     creatorId: BUILDER,
-    run: { state: "asleep", since: now - 3 * H, session: "s5", resting: null },
+    run: {
+      state: "asleep",
+      since: now - 3 * H,
+      session: "s5",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     asks: {
       account: 101,
       at: now - 3 * H,
