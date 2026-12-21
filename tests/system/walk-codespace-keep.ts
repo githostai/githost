@@ -7,6 +7,9 @@
 //   docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
 //     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-codespace-keep.ts      (Linux, away.ts)
 //
+// With `--refused`, the organization forbids new ended/ branches: its own work can't be saved, the person and
+// the organization's owner are told, and the codespace is still there.
+//
 // Starts its own serve with agents' containers on. Prints what each step answered, and FAILED for each
 // thing that isn't so; exits 1 if any.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -21,6 +24,8 @@ import {
 } from "../signin/claim.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
+/** `--refused`: the organization forbids new ended/ branches, so the codespace's own work can't be saved. */
+const REFUSED = process.argv.includes("--refused");
 const CODE = randomBytes(32).toString("base64url");
 const ADMIN = "ada";
 const OWNER = "bob";
@@ -187,16 +192,25 @@ const containers = (): readonly string[] =>
     .filter((id) => id !== "");
 
 /**
- * The container up, as a person's terminal finds it: local development's Container runtime pauses an
- * idle one (seen on main from December 21), and nothing here can exec into a paused container.
+ * Waits while the container is paused, and says so. scripts/agent-container-host.ts saves its disk with
+ * `docker commit`, which pauses it for as long as that takes, and nothing can exec into it meanwhile.
+ * Never unpaused from here: that would cut into the save. One that stays paused fails the walk.
  */
 const unpaused = (id: string): void => {
-  const paused = execFileSync(
-    "docker",
-    ["inspect", "-f", "{{.State.Paused}}", id],
-    { encoding: "utf8" },
-  ).trim();
-  if (paused === "true") execFileSync("docker", ["unpause", id]);
+  const paused = (): boolean =>
+    execFileSync("docker", ["inspect", "-f", "{{.State.Paused}}", id], {
+      encoding: "utf8",
+    }).trim() === "true";
+  if (!paused()) return;
+  const since = Date.now();
+  while (paused()) {
+    if (Date.now() - since > 60_000)
+      throw new Error(`container ${id} has been paused for a minute`);
+    execFileSync("sleep", ["0.2"]);
+  }
+  console.log(
+    `## the container was paused for ${String(Date.now() - since)} ms, as its disk was saved`,
+  );
 };
 
 /** A shell command in the codespace, as its person, in their home folder. */
@@ -310,16 +324,18 @@ try {
     id,
     "test -d /workspaces/vault/.git && echo yes || echo no",
   ).trim();
-  if (setUp !== "yes") unpaused(id);
-  execFileSync("docker", [
-    "exec",
-    "-u",
-    "root",
-    id,
-    "sh",
-    "-c",
-    "mkdir -p /workspaces && chmod 1777 /workspaces",
-  ]);
+  if (setUp !== "yes") {
+    unpaused(id);
+    execFileSync("docker", [
+      "exec",
+      "-u",
+      "root",
+      id,
+      "sh",
+      "-c",
+      "mkdir -p /workspaces && chmod 1777 /workspaces",
+    ]);
+  }
   const vaultWork =
     setUp === "yes"
       ? inside(
@@ -352,6 +368,22 @@ try {
   );
   step("asleep", await call(cal, "GET", `/api/v3/user/codespaces/${name}`));
 
+  if (REFUSED) {
+    const rule = encodeURIComponent("ended/**");
+    await did(
+      bob,
+      "PUT",
+      `/api/v3/repos/${ORG}/vault/branches/${rule}/protection`,
+      {
+        required_status_checks: null,
+        required_pull_request_reviews: null,
+        restrictions: null,
+        enforce_admins: true,
+        block_creations: true,
+      },
+    );
+  }
+
   // The person leaves the organization: their access to the codespace's repository ends at once.
   const left = Date.now();
   await did(bob, "DELETE", `/api/v3/orgs/${ORG}/members/${PERSON}`);
@@ -367,16 +399,21 @@ try {
     for (const out of [follow.stdout, follow.stderr])
       createInterface({ input: out }).on("line", (l) => githostd.push(l));
   }
-  const kept = await until(
-    "the organization's repository got no ended/ branch",
-    6,
-    () => ended(bob, `${ORG}/vault`),
-    (refs) => refs.length > 0,
-  );
-  step(
-    `kept ${String(Math.round((Date.now() - left) / 1000))} s after access ended: ${ORG}/vault`,
-    kept.last,
-  );
+  const saved: readonly string[] = REFUSED
+    ? []
+    : (
+        await until(
+          "the organization's repository got no ended/ branch",
+          6,
+          () => ended(bob, `${ORG}/vault`),
+          (refs) => refs.length > 0,
+        )
+      ).last;
+  if (!REFUSED)
+    step(
+      `kept ${String(Math.round((Date.now() - left) / 1000))} s after access ended: ${ORG}/vault`,
+      saved,
+    );
   const notes = await until(
     "the person's own repository got no ended/ branch",
     5,
@@ -391,7 +428,7 @@ try {
   const pub = await ended(admin.token, `${ADMIN}/pub`);
   if (pub.length > 0)
     fail(`a repository the person only reads got a branch: ${pub.join(", ")}`);
-  const [ref] = kept.last;
+  const [ref] = saved;
   if (ref !== undefined && !ref.startsWith(`refs/heads/ended/${PERSON}/`))
     fail(`the branch isn't the person's: ${ref}`);
 
@@ -447,11 +484,13 @@ try {
     );
   if (
     at("/workspaces/vault", "own") !== true ||
-    at("/workspaces/vault", "kept") === undefined
+    at("/workspaces/vault", REFUSED ? "failed" : "kept") === undefined
   )
     fail(
-      `the codespace's own repository's clone isn't kept as its own: ${record}`,
+      `the codespace's own repository's clone isn't ${REFUSED ? "refused" : "kept"} as its own: ${record}`,
     );
+  if (REFUSED && (await ended(bob, `${ORG}/vault`)).length > 0)
+    fail("the organization's rule didn't hold the ended/ branch");
   if (at("/home/agent/notes", "own") !== undefined)
     fail("a clone of another repository says it's the codespace's own");
 
@@ -465,16 +504,44 @@ try {
     (v) => /your codespace vault\S* ended/.test(v),
   );
   // The notice's key isn't in the API, so its words: what was saved, where, and what couldn't be.
-  if (
-    !told.last.includes(
-      "What you hadn't pushed was saved at ended/cal/vault-",
-    ) ||
-    !told.last.includes("in cal/notes and acme/vault") ||
-    !told.last.includes("Work you hadn't pushed in ada/pub couldn't be saved")
-  )
-    fail(
-      `the person's notice doesn't say what was kept and where: ${told.last.slice(0, 600)}`,
+  const words = REFUSED
+    ? [
+        "what you hadn't pushed couldn't be saved to acme/vault yet",
+        "githost tries again until the codespace is deleted",
+      ]
+    : [
+        "What you hadn't pushed was saved at ended/cal/vault-",
+        "in cal/notes and acme/vault",
+        "Work you hadn't pushed in ada/pub couldn't be saved",
+      ];
+  for (const w of words)
+    if (!told.last.includes(w))
+      fail(
+        `the person's notice doesn't say "${w}": ${told.last.slice(0, 600)}`,
+      );
+
+  // The repository's owner hears only of work of its own that couldn't be saved, and what they can do.
+  const about = "'s access to a repository of acme ended";
+  const heard = async (): Promise<string> =>
+    JSON.stringify(await call(bob, "GET", "/api/v3/user/notices?all=true"));
+  if (REFUSED) {
+    const owner = await until(
+      "the organization's owner wasn't told its work couldn't be saved",
+      2,
+      heard,
+      (v) => v.includes(about),
     );
+    for (const w of ["Letting the push through", "giving cal access again"])
+      if (!owner.last.includes(w))
+        fail(
+          `the owner's notice doesn't say "${w}": ${owner.last.slice(0, 600)}`,
+        );
+    // The disk is all that has the work now: it's still there to come back to.
+    const still = await call(cal, "GET", `/api/v3/user/codespaces/${name}`);
+    if (still.status !== 200)
+      fail(`the codespace is gone with its work: ${String(still.status)}`);
+  } else if ((await heard()).includes(about))
+    fail("the organization's owner was told of work that was saved");
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 } finally {
