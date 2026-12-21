@@ -808,6 +808,8 @@ function failWaiting(
   now: number,
   /** Leave the wakes queued: their sessions sleep, and say why. */
   wakesWait = false,
+  /** Why, as a key of lib's causes table, where it's known; each job's kind's own otherwise. */
+  cause?: Cause,
 ): void {
   const held = isHeld(context);
   for (const job of JobsSql.selectTakeable(context.sql, now)) {
@@ -822,7 +824,7 @@ function failWaiting(
       job,
       nothingRuns && job.kind === "stop"
         ? { ok: true }
-        : { ok: false, error: why },
+        : { ok: false, error: why, cause },
       now,
       false,
     );

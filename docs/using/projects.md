@@ -64,9 +64,10 @@ list (`status:Todo,Done`), a range or a comparison says what an item may be, not
 nothing. A field the column or group already gives keeps the column's value.
 
 Click a draft to read it beside the view, its text formatted as an issue's is, with its lists, tables and links. Its
-title's `code` reads as code wherever the Project shows it, and who it's assigned to is under its text. **Edit title
-and body** opens what was typed, to change it, and its **Assignees**: logins with commas between, an agent's as
-owner/name, at most 10. Nobody is told, since a draft is the Project's alone. When it's ready to be worked on,
+title's `code` reads as code wherever the Project shows it, and who it's assigned to is under its text. **Edit
+assignees** offers the people who can be given it, as an issue's sidebar does: for a person's Project, its owner and
+whoever has a role on it; for an organization's, its members too. Tick up to 10 and **Apply assignees**. Nobody is told,
+since a draft is the Project's alone. **Edit title and body** opens what was typed, to change it. When it's ready to be worked on,
 **Convert to issue** opens it as an issue in the repository you choose.
 
 Click an issue or pull request to work on it beside the view: read its description and its last ten

@@ -7112,9 +7112,18 @@ describe("the code tools", () => {
           items: object({ line: { type: "integer" } }, []),
         },
         inner: object({ number: { type: "integer" } }, []),
+        flag: { type: "boolean" },
+        flagged: { type: ["boolean", "null"] },
+        said: { type: ["boolean", "string"] },
       },
       [],
     );
+    // A session that began before the tool took a flag sends it as text (githost#710).
+    expect(
+      named(schema, { flag: "true", flagged: "false", said: "true" }),
+    ).toEqual({ flag: true, flagged: false, said: "true" });
+    for (const flag of ["", "True", "1", "yes"])
+      expect(named(schema, { flag })).toEqual({ flag });
     expect(
       named(schema, {
         n: "111",

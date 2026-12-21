@@ -3920,6 +3920,22 @@ async function access(ctx: ProjectContext): Promise<Projects.FramedAccess> {
 }
 
 /**
+ * GET /assignable: a writer's, whom its drafts may be assigned to (Projects.AssignableAnswer). The
+ * Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).
+ */
+async function assignable(
+  ctx: ProjectContext,
+): Promise<Projects.AssignableAnswer> {
+  const { project } = await allowed(ctx, "write");
+  const ids = ProjectsSql.selectCollaborators(ctx.sql).map((c) => c.person.id);
+  return {
+    ownerId: project.ownerId,
+    ownerType: project.ownerType,
+    ids: project.ownerType === "User" ? [project.ownerId, ...ids] : ids,
+  };
+}
+
+/**
  * PUT /base-role: an admin's, on an organization's Project (422 else: a person has no members).
  * What every member may do here; a collaborator's own role holds when it's higher. The Tenant
  * (1), and the directory for its agents (1).
@@ -5054,6 +5070,7 @@ export {
   updateTeamCollaborators,
   grid,
   access,
+  assignable,
   setBaseRole,
   updateCollaborators,
   page,

@@ -363,6 +363,7 @@ async function round({ items: size, wide }: Shape): Promise<void> {
   if (status === undefined) throw new Error("no Status");
 
   await at("GET /access", () => call(P, me, "GET", "/access"));
+  await at("GET /assignable", () => call(P, me, "GET", "/assignable"));
   await at("PUT /collaborators", () =>
     call(P, me, "PUT", "/collaborators", {
       collaborators: [
@@ -650,5 +651,5 @@ it("keeps each Project route within the rows it declares, on every shape", async
         );
   }
   expect(over).toEqual([]);
-  expect(measured.size).toBe(47);
+  expect(measured.size).toBe(48);
 }, 900_000);
