@@ -63,7 +63,8 @@ and result read the same.
   (`endJobsOn`), as a person's cancel does, with the reason on each as an annotation. Their runner hears so at
   its next report and ends each cancelled, its log whole; the pump ends one that doesn't, as for any stop.
   Ending them here at once would end their report credential with them, and their log with it. One only sent
-  to it goes to another computer.
+  to it goes to another computer. A job told to stop, by this or any cancel, ends cancelled whatever its last
+  report says, and keeps no outputs, artifacts or caches, so a computer taken off can't turn a check green.
   The computer's own queue stops them too, because its person may have lost their role at the repository, and
   then the repository refuses to hear them. The queue asks githostd for a report (a `report` frame), githostd
   says which workflow jobs it's `running`, and the answer's `stop_workflows` names those it no longer takes.

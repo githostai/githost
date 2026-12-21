@@ -415,12 +415,16 @@ describe("a self-hosted job", () => {
       (
         await call(w, "POST", running, reportToken, {
           status: "completed",
-          conclusion: "cancelled",
+          conclusion: "success",
+          outputs: { built: "yes" },
         })
       ).status,
     ).toBe(200);
+    // A success said after it was told to stop lands as cancelled, and passes no outputs on.
     const job = (await jobsNow(w))["build"];
     expect([job?.status, job?.conclusion]).toEqual(["completed", "cancelled"]);
+    const plan = await inRepo(w, (ctx) => CiPlansSql.selectJob(ctx.sql, jobId));
+    expect(plan?.outputs).toEqual({});
   });
 
   it("ends at once when its computer is gone", async () => {
