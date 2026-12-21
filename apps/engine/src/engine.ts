@@ -1549,8 +1549,17 @@ export interface Split {
 
 /** A Container job: repo's pack maintenance, reported by queue (PackJobReport). */
 export type Job =
-  /** Merge `merge` (of the live `keys`) into one pack stored under `key`. */
-  | { kind: "repack"; merge: string[]; key: string }
+  /**
+   * Merge `merge` (of the live `keys`) into one pack stored under `key`, without what a pack it isn't
+   * merging holds. `readable`, for a merge of packs listed since the last scan: an object whose every
+   * such copy a read by id isn't given stays in the merge (main.rs selected).
+   */
+  | {
+      kind: "repack";
+      merge: string[];
+      key: string;
+      readable?: Omit<Readable, "ids"> | undefined;
+    }
   /**
    * Reachability from the job's `roots` (JobRoots): each live pack's live, unreachable and
    * duplicated bytes. A job's roots are an object of their own, `<repo>/<id>.roots` (packstore.ts
@@ -1847,6 +1856,10 @@ export interface RepackResult {
   key: string;
   objects: number;
   bytes: number;
+}
+export interface MergeResult extends RepackResult {
+  /** Of `objects`, how many a pack it didn't merge holds too (the job's `readable`); absent: none. */
+  duplicates?: number | undefined;
 }
 export interface ScanResult {
   packs: {
@@ -2231,7 +2244,7 @@ export interface PackJobReport {
   roots?: RootsRead;
   /** The job's answer, or why it failed. */
   result:
-    | { ok: true; kind: "repack"; value: RepackResult }
+    | { ok: true; kind: "repack"; value: MergeResult }
     | { ok: true; kind: "scan"; value: ScanResult }
     | { ok: true; kind: "rewrite"; value: RewriteResult }
     | { ok: true; kind: "index"; value: IndexResult }
