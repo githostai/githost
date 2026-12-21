@@ -315,6 +315,29 @@ try {
   });
 
   await step(
+    "a folder made, a file moved into it, and both deleted",
+    async () => {
+      const act = async (query: Record<string, string>): Promise<number> =>
+        (await call("file", query, { method: "PUT" })).status;
+      must((await act({ path: "walk/new", act: "folder" })) === 200, "made");
+      must(
+        (await act({ path: "walk/new", act: "folder" })) === 412,
+        "not twice",
+      );
+      must((await save("walk/b.txt", "b")).status === 201, "a file to move");
+      const move = { path: "walk/new/b.txt", from: "walk/b.txt", act: "move" };
+      must((await act(move)) === 200, "moved");
+      must(
+        (await (await call("file", { path: move.path })).text()) === "b",
+        "whole",
+      );
+      must((await act({ path: "walk/new", act: "remove" })) === 200, "deleted");
+      must(!(await call("ls", { path: "walk/new" })).ok, "gone");
+      return "each done, and a second folder of the name refused";
+    },
+  );
+
+  await step(
     "many saves against a command that writes as fast as it can",
     async () => {
       // Every line the command wrote that a save replaced would be a line nobody was told of. It appends by reading and
