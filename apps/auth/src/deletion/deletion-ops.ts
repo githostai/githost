@@ -16,6 +16,7 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import { actsAsPerson } from "@githost/lib/claims";
 import { signInRequired } from "../route-guard.ts";
 import { signService } from "../sign.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
@@ -65,9 +66,9 @@ const gone = (): HttpError =>
   new HttpError({ status: 404, type: "not_found", message: "Not Found" });
 
 /**
- * Who deletes or restores an organization: an owner of it, signed in themselves. Never a token, a
- * session a token opened, an agent or a connector, however wide: it stops every agent and ends every
- * computer the organization has. Its Tenant says who owns it (1). 403 otherwise; 404 for anyone who
+ * Who deletes or restores an organization: an owner of it, as themselves (lib's actsAsPerson: signed
+ * in, or on their full-access token). Never a fine-grained token, an agent or a connector, however
+ * wide: it stops every agent and ends every computer the organization has. Its Tenant says who owns it (1). 403 otherwise; 404 for anyone who
  * isn't a member, as for an organization they can't see.
  */
 async function requireOwner(
@@ -77,15 +78,8 @@ async function requireOwner(
   const { entity } = access.context;
   if (entity.type !== "Organization") throw gone();
   const principal = AccountOps.principalOf(access);
-  if (
-    principal === undefined ||
-    principal.kind !== "user" ||
-    principal.credential.kind !== "signed-in"
-  )
-    throw signInRequired(
-      what +
-        " takes an owner of it, signed in to githost themselves: never a token or an agent.",
-    );
+  if (principal === undefined || !actsAsPerson(principal))
+    throw signInRequired(what + " takes an owner of it, themselves.");
   const standing = await AccountOps.orgStandingOf(
     access,
     entity.accountId,
@@ -110,7 +104,7 @@ async function view(access: Account.ContextAccess): Promise<Deletion.View> {
 
 /**
  * A member of the organization (its Tenant says, 1); 404 for anyone else, the organization unseen.
- * Whether they may restore it: an owner, signed in themselves.
+ * Whether they may restore it: an owner, as themselves (actsAsPerson).
  */
 async function requireMember(access: Account.ContextAccess): Promise<boolean> {
   const { entity } = access.context;
@@ -123,7 +117,7 @@ async function requireMember(access: Account.ContextAccess): Promise<boolean> {
     principal.id,
   );
   if (!standing.member) throw gone();
-  return standing.owner && principal.credential.kind === "signed-in";
+  return standing.owner && actsAsPerson(principal);
 }
 
 /**

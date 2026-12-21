@@ -85,7 +85,8 @@ describe("what a person's connection can call", () => {
       listed.length,
       "bytes",
     );
-    expect(listed.length).toBeLessThan(400_000);
+    // 93 KB as the agents describe them; 52 KB cut to what a chat needs (githost#583).
+    expect(listed.length).toBeLessThan(53_000);
   });
 });
 

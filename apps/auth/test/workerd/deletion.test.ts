@@ -16,6 +16,7 @@ import { ACCOUNTS } from "../fixtures/fixture.ts";
 import {
   construct,
   makeWorld,
+  principalSeal,
   sentTo,
   serviceSeal,
   setMembers,
@@ -150,11 +151,14 @@ beforeEach(async () => {
 });
 
 describe("deleting an organization", () => {
-  it("is an owner's, signed in themselves: never a token, a member or anyone else", async () => {
-    const full = await fullTokenSeal();
-    const refused = await call(org, full, "PUT", "/deletion");
+  it("is an owner's, as themselves: never a fine-grained token, a member or anyone else", async () => {
+    const refused = await call(
+      org,
+      await principalSeal("person", "fine-grained"),
+      "PUT",
+      "/deletion",
+    );
     expect(refused.status).toBe(403);
-    expect(refused.body).toMatchObject({ type: "sign-in-required" });
     expect(
       (await call(org, await signedIn("stranger"), "PUT", "/deletion")).status,
     ).toBe(403);
@@ -162,6 +166,10 @@ describe("deleting an organization", () => {
       (await call(org, await signedIn("admin"), "PUT", "/deletion")).status,
     ).toBe(404);
     expect(await deletionEvents()).toEqual([]);
+    // Their full-access token is them.
+    expect(
+      (await call(org, await fullTokenSeal(), "PUT", "/deletion")).status,
+    ).toBe(200);
   });
 
   it("marks it for its window, tells the directory and its Tenant, and finds it for nobody but its members' question and its owners' Restore", async () => {
@@ -353,13 +361,20 @@ describe("its agents", () => {
     const [idle, busy] = [agents[0], agents[9]];
     if (idle === undefined || busy === undefined) throw new Error("no agents");
     await working(busy.id);
-    // A member may not, nor a token of the owner's.
+    // A member may not, nor a fine-grained token of the owner's.
     expect(
       (await call(org, await signedIn("stranger"), "PUT", "/agents-stopped"))
         .status,
     ).toBe(403);
     expect(
-      (await call(org, await fullTokenSeal(), "PUT", "/agents-stopped")).status,
+      (
+        await call(
+          org,
+          await principalSeal("person", "fine-grained"),
+          "PUT",
+          "/agents-stopped",
+        )
+      ).status,
     ).toBe(403);
     expect(await standing(busy.id)).toEqual({ revoked: false, stopped: null });
 

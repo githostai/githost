@@ -5,6 +5,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0011 from "../../migrations/tree/0011-tables.sql";
 import handBack0001 from "../../migrations/hand-back/0001-unreached.sql";
 import handBack0002 from "../../migrations/hand-back/0002-above.sql";
+import handBack0003 from "../../migrations/hand-back/0003-retirer.sql";
 import * as Audit from "@githost/lib/audit";
 import * as Agents from "../agents/agents.ts";
 
@@ -13,6 +14,7 @@ const treeMigrations: readonly Migration[] = [
   { aspect: "tree", version: 11, name: "tables", sql: migration0011 },
   { aspect: "hand-back", version: 1, name: "unreached", sql: handBack0001 },
   { aspect: "hand-back", version: 2, name: "above", sql: handBack0002 },
+  { aspect: "hand-back", version: 3, name: "retirer", sql: handBack0003 },
 ];
 
 const STATE_COLUMNS =
@@ -167,14 +169,38 @@ function setRevokedByAdmin(sql: SqlStorage, admin: boolean): void {
     .toArray();
 }
 
-/** Who retired this agent, by login as it was then; once, the first retirement's. */
-function setRetiredBy(sql: SqlStorage, login: string): void {
+/** Who retired this agent, by login as it was then and by account; once, the first retirement's. */
+function setRetiredBy(
+  sql: SqlStorage,
+  by: {
+    readonly login: string;
+    readonly id: number;
+    readonly owner: number | null;
+  },
+): void {
   sql
     .exec(
-      "UPDATE TreeState SET retiredBy = ? WHERE id = 1 AND retiredBy IS NULL RETURNING id",
-      login,
+      "UPDATE TreeState SET retiredBy = ?, retiredById = ?, retiredByOwner = ? " +
+        "WHERE id = 1 AND retiredBy IS NULL RETURNING id",
+      by.login,
+      by.id,
+      by.owner,
     )
     .toArray();
+}
+
+/** Who retired this agent, by account, as its handed-on work names them; undefined when nobody named did. */
+function selectRetirer(
+  sql: SqlStorage,
+): { readonly accountId: number; readonly ownerId: number | null } | undefined {
+  const row = sql
+    .exec<{ retiredById: number | null; retiredByOwner: number | null }>(
+      "SELECT retiredById, retiredByOwner FROM TreeState WHERE id = 1",
+    )
+    .one();
+  return row.retiredById === null
+    ? undefined
+    : { accountId: row.retiredById, ownerId: row.retiredByOwner };
 }
 
 /** Who retired this agent; null when it isn't retired, or nobody named did it. */
@@ -655,6 +681,7 @@ export {
   rewindRetire,
   selectHeard,
   selectRetiredBy,
+  selectRetirer,
   selectState,
   setHeard,
   setQueued,
