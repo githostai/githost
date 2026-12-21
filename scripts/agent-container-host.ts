@@ -25,8 +25,10 @@
 //
 // For ContainerDomain's stand-in, under /c/<name>:
 //   GET            whether it runs: {running}
-//   POST /start    {env, instance, internet}: `docker run` with that environment, its calls to githost's
-//                  own hosts sent back here (below)
+//   POST /start    {env, instance, internet, disk}: `docker run` with that environment, its calls to githost's
+//                  own hosts sent back here (below); `disk`, a saved one's id, instead of the image
+//   POST /disk     saves its disk as it is (`docker commit`): {id, size}. Its environment isn't part of it.
+//   POST /undisk?id=  removes a saved one: {gone}, false while another stands on it
 //   POST /wait     answers {exitCode} when it exits, then removes it
 //   POST /destroy  `docker rm -f`;  POST /signal?n=  `docker kill -s`
 //   ANY  /port/<port>/<path>  its port, WebSockets included (the machine door, the tunnel)
@@ -37,6 +39,7 @@
 // Every container it starts is named githost-ac-* and labeled with this checkout. When it stops it removes
 // its checkout's containers and their volumes, since the disk is shared, and leaves other checkouts' alone.
 import { execFile, execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import {
   createServer,
@@ -55,6 +58,8 @@ import { promisify } from "node:util";
 const run = promisify(execFile);
 const SECRET_HEADER = "x-githost-stand-in";
 const PREFIX = "githost-ac-";
+/** The saved disks' images: `githost-ac-disk:<id>`. */
+const DISKS = PREFIX + "disk";
 /** Marks this checkout's containers: several checkouts can be walking on one machine. */
 const LABEL = `githost.agent-containers=${join(import.meta.dirname, "..")}`;
 
@@ -268,6 +273,8 @@ async function start(name: string, body: unknown): Promise<void> {
   // A stopped one left behind (its waiter gone with an earlier host) goes first.
   await docker("rm", "-f", "-v", dockerName(name)).catch(() => "");
   const https = Reflect.get(Object(body), "https") as string[] | undefined;
+  const disk: unknown = Reflect.get(Object(body), "disk");
+  const from = typeof disk === "string" ? `${DISKS}:${disk}` : image;
   const intercepts =
     HTTPS_HERE && https !== undefined && https.length > 0
       ? await intercepting(name, https)
@@ -305,7 +312,7 @@ async function start(name: string, body: unknown): Promise<void> {
       : ["-v", `${githostd}:/usr/local/bin/githost-runner:ro`]),
     ...(plugin === "" ? [] : ["-v", `${plugin}:/opt/githost/plugin:ro`]),
     ...(claude === "" ? [] : ["-v", `${claude}:/usr/local/bin/claude:ro`]),
-    image,
+    from,
   ];
   try {
     await docker(...args);
@@ -313,7 +320,7 @@ async function start(name: string, body: unknown): Promise<void> {
     rmSync(file, { force: true });
   }
   if (!HOST_NETWORK) await carryLoopback(name, env?.GITHOST_URL);
-  log(`started ${dockerName(name)} (${image})`);
+  log(`started ${dockerName(name)} (${from})`);
 }
 
 /**
@@ -362,6 +369,58 @@ async function carryLoopback(
     await new Promise((r) => setTimeout(r, 200));
   }
   log(`loopback port ${port} in ${dockerName(name)} isn't listening`);
+}
+
+/**
+ * Save the running container's disk, as the platform's snapshotContainer does. Docker keeps a container's
+ * environment in the image it makes, and the platform doesn't: each name is blanked, and the next start gives its own.
+ */
+async function saveDisk(name: string): Promise<{ id: string; size: number }> {
+  const id = randomUUID();
+  const of = dockerName(name);
+  const env = JSON.parse(
+    await docker("inspect", "-f", "{{json .Config.Env}}", of),
+  ) as string[];
+  const theirs = new Set(
+    JSON.parse(
+      await docker("inspect", "-f", "{{json .Config.Env}}", image),
+    ) as string[],
+  );
+  const blank = env.flatMap((pair) =>
+    theirs.has(pair) ? [] : ["-c", `ENV ${pair.split("=")[0] ?? ""}=`],
+  );
+  await docker(
+    "commit",
+    "-c",
+    `LABEL ${LABEL}`,
+    ...blank,
+    of,
+    `${DISKS}:${id}`,
+  );
+  const size = await docker("inspect", "-f", "{{.Size}}", `${DISKS}:${id}`);
+  log(`saved the disk of ${of}`);
+  return { id, size: Number(size) };
+}
+
+/** Remove a saved disk; false while another stands on it. One that's gone already is gone. */
+async function removeDisk(id: string): Promise<boolean> {
+  const children = await docker(
+    "images",
+    "-q",
+    "--filter",
+    `since=${DISKS}:${id}`,
+    DISKS,
+  ).catch(() => "");
+  const layers = async (ref: string): Promise<string> =>
+    await docker("inspect", "-f", '{{join .RootFS.Layers ","}}', ref).catch(
+      () => "",
+    );
+  const own = await layers(`${DISKS}:${id}`);
+  if (own === "") return true;
+  for (const child of children.split("\n").filter((c) => c !== ""))
+    if ((await layers(child)).startsWith(own + ",")) return false;
+  await docker("rmi", `${DISKS}:${id}`);
+  return true;
 }
 
 /** Answers when the container exits, with its code, and removes it and its volumes. */
@@ -516,6 +575,14 @@ const server = createServer((req, res) => {
           await docker("rm", "-f", "-v", dockerName(name)).catch(() => "");
           reply(res, 200, {});
           return;
+        case "POST /disk":
+          reply(res, 200, await saveDisk(name));
+          return;
+        case "POST /undisk":
+          reply(res, 200, {
+            gone: await removeDisk(url.searchParams.get("id") ?? ""),
+          });
+          return;
         case "POST /signal":
           await docker(
             "kill",
@@ -552,7 +619,7 @@ server.on("upgrade", (req: IncomingMessage, socket: Socket, head: Buffer) => {
   );
 });
 
-/** Removes every container this checkout's hosts started, with their volumes. */
+/** Removes every container this checkout's hosts started, with their volumes, and every disk they saved. */
 async function removeAll(): Promise<void> {
   const ids = (
     await docker("ps", "-aq", "--filter", `label=${LABEL}`).catch(() => "")
@@ -560,6 +627,14 @@ async function removeAll(): Promise<void> {
     .split("\n")
     .filter((s) => s !== "");
   if (ids.length > 0) await docker("rm", "-f", "-v", ...ids).catch(() => "");
+  const disks = (
+    await docker("images", "-q", "--filter", `label=${LABEL}`, DISKS).catch(
+      () => "",
+    )
+  )
+    .split("\n")
+    .filter((s) => s !== "");
+  if (disks.length > 0) await docker("rmi", "-f", ...disks).catch(() => "");
 }
 
 for (const sig of ["SIGTERM", "SIGINT"] as const)
