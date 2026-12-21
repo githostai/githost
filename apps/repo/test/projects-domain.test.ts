@@ -1617,6 +1617,7 @@ describe("a private Project", () => {
       );
     });
     for (const path of [
+      "/items?query=one",
       "/views/1/grid?filter=one",
       "/views/1/grid?layout=board",
       "/views/1/export",
@@ -1685,6 +1686,104 @@ describe("a private Project", () => {
 });
 
 describe("its fields and items", () => {
+  it("a draft's assignees: set when it's made, replaced whole, taken off; at most 10, people and agents (githost#616)", async () => {
+    const p = await makeProject(OWNER, "p6161", OWNER, "Crew");
+    const owner = await sealOf(OWNER);
+    const P = projectOf(p.id);
+    const mara = { id: OWNER, login: "p6161", type: "User" } as const;
+    const bot = { id: 9_616_001, login: "p6161/scout", type: "Bot" } as const;
+    const { item } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+        title: "Paint the north pier",
+        assignees: [mara, bot, mara],
+      }),
+    );
+    const who = (i: Projects.ItemVal) =>
+      i.content.type === "DraftIssue"
+        ? i.content.draft.assignees.map((a) => a.id)
+        : undefined;
+    // Once each, in the order given; each named as they're called now when read.
+    expect(who(item)).toEqual([OWNER, bot.id]);
+    const at = "/items/" + String(item.itemId);
+    const patch = (draft: unknown) =>
+      call<Projects.ChangedItem>(P, owner, "PATCH", at, { values: [], draft });
+    // A title alone leaves them; a set replaces them; [] takes everyone off.
+    expect(who((await ok(patch({ title: "Paint the pier" }))).item)).toEqual([
+      OWNER,
+      bot.id,
+    ]);
+    expect(who((await ok(patch({ assignees: [bot] }))).item)).toEqual([bot.id]);
+    expect(who((await ok(patch({ assignees: [] }))).item)).toEqual([]);
+    const org = { id: 9_616_002, login: "harbor-org", type: "Organization" };
+    expect((await patch({ assignees: [org] })).status).toBe(422);
+    const eleven = Array.from({ length: 11 }, (_, k) => ({
+      id: 9_616_100 + k,
+      login: "crew" + String(k),
+      type: "User",
+    }));
+    // More than the contract allows is the caller's mistake: the fronts cap at 10 first.
+    expect((await patch({ assignees: eleven })).status).toBe(400);
+    // Whom a writer is offered: a person's Project's owner, first.
+    const offered = await ok(
+      call<Projects.AssignableAnswer>(P, owner, "GET", "/assignable"),
+    );
+    expect(offered).toMatchObject({ ownerId: OWNER, ownerType: "User" });
+    expect(offered.ids[0]).toBe(OWNER);
+  });
+
+  it("filters its items by a query, as a view's filter does, a page at a time (githost#616)", async () => {
+    const p = await makeProject(OWNER, "p6162", OWNER, "Filtered");
+    const owner = await sealOf(OWNER);
+    const P = projectOf(p.id);
+    const mara = { id: OWNER, login: "p6162", type: "User" } as const;
+    for (const [title, assignees] of [
+      ["Buoy one", [mara]],
+      ["Buoy two", []],
+      ["Buoy three", [mara]],
+      ["Ferry slip", [mara]],
+    ] as const)
+      await ok(
+        call<Projects.FramedItem>(P, owner, "POST", "/drafts", {
+          title,
+          assignees,
+        }),
+      );
+    const titles = (page: Projects.FramedItems) =>
+      page.page.rows.map((i) =>
+        i.content.type === "DraftIssue" ? i.content.draft.title : "",
+      );
+    const q = (query: string, extra = "") =>
+      ok(
+        call<Projects.FramedItems>(
+          P,
+          owner,
+          "GET",
+          "/items?first=1&query=" + encodeURIComponent(query) + extra,
+        ),
+      );
+    const one = await q("buoy has:assignee");
+    expect(titles(one)).toEqual(["Buoy one"]);
+    expect(one.page.total).toBe(2);
+    const two = await q(
+      "buoy has:assignee",
+      "&after=" + encodeURIComponent(one.page.after ?? ""),
+    );
+    expect(titles(two)).toEqual(["Buoy three"]);
+    expect(two.page.after).toBeNull();
+    expect((await q("no:assignee")).page.total).toBe(1);
+    // Archived items aren't in what a query reads.
+    expect(
+      (
+        await call(
+          P,
+          owner,
+          "GET",
+          "/items?archived=yes&query=" + encodeURIComponent("buoy"),
+        )
+      ).status,
+    ).toBe(422);
+  });
+
   it("assigns an item's issue in its repository, in the same write as a move, or changes nothing", async () => {
     const p = await makeProject(OWNER, "p4801", OWNER, "Lanes");
     const repo = await makeRepo(OWNER);

@@ -3684,7 +3684,7 @@ describe("a start no runner takes", () => {
     const ended = f.sent.filter((m) => m.session === "b-1");
     expect(ended.map((m) => m.state)).toEqual(["ended"]);
     expect(ended[0]?.why).toMatch(
-      /^failed: never started: no runner took it, and studio hasn't been in touch with githost since \d{4}-\d\d-\d\d \d\d:\d\d UTC$/,
+      /^failed: never started: no runner took it, and studio was offline$/,
     );
   });
 
@@ -5079,6 +5079,26 @@ describe("a container runner", () => {
       ...firstJob("c-1"),
       spec: { kind: "wake", agent: firstJob("c-1").spec.agent, session: "c-1" },
     });
+
+  it("tells the cause the engine named for a container it couldn't start (githost#712)", async () => {
+    const { f, said } = await asleep();
+    f.booted = {
+      kind: "refused",
+      error: "its secrets couldn't be read: githost answered 404",
+      cause: "secrets-unread",
+    };
+    await wake();
+    await later(0);
+    await later(0);
+    expect(f.sent.slice(said)).toMatchObject([
+      {
+        session: "c-1",
+        state: "asleep",
+        why: "failed: githost couldn't run it: its secrets couldn't be read: githost answered 404",
+        cause: "secrets-unread",
+      },
+    ]);
+  });
 
   it("says why an asleep session's container couldn't start to wake it, once, and it can be woken again", async () => {
     const { f, said } = await asleep();

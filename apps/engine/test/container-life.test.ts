@@ -52,6 +52,8 @@ class World {
   record: Life.Record | undefined;
   /** Why the platform won't start it. */
   refusal: string | null = null;
+  /** What its start's options throw, in place of `refusal`. */
+  thrown: Error | null = null;
   /** githost's calls, in order. */
   calls: string[] = [];
   /** The end reports' bodies. */
@@ -105,6 +107,7 @@ class World {
         { get: () => this.running },
       ),
       start: (what) => {
+        if (this.thrown !== null) return Promise.reject(this.thrown);
         if (this.refusal !== null)
           return Promise.reject(new Error(this.refusal));
         this.starts++;
@@ -254,6 +257,30 @@ void describe("an agent's container", () => {
     assert.equal(w.starts, 0);
   });
 
+  void it("says why a start that can't go on didn't, by its cause, and asks again only where that may help (githost#712)", async () => {
+    const w = new World();
+    w.thrown = new Life.StartRefused(
+      "its secrets couldn't be read: githost answered 404",
+      "secrets-unread",
+      true,
+    );
+    assert.deepEqual(await w.life.boot(OF), {
+      kind: "refused",
+      message: "its secrets couldn't be read: githost answered 404",
+      cause: "secrets-unread",
+    });
+    w.thrown = new Life.StartRefused(
+      "its secrets couldn't be read: githost answered 503",
+      "secrets-unread",
+      false,
+    );
+    assert.partialDeepStrictEqual(await w.life.boot(OF), {
+      kind: "retry",
+      cause: "secrets-unread",
+    });
+    assert.equal(w.starts, 0);
+  });
+
   void it("isn't started once the agent's budget is spent, but to stop or retire it", async () => {
     const w = new World();
     w.ends = { spent_at: 1 };
@@ -266,7 +293,12 @@ void describe("an agent's container", () => {
       const finishing = new World();
       finishing.ends = { spent_at: 1, [name]: 2 };
       assert.equal((await finishing.life.boot(OF)).kind, "up", name);
+      // Only to keep its work: it's started without asking for its secrets (githost#712).
+      assert.partialDeepStrictEqual(finishing.started, [{ finishing: true }]);
     }
+    const working = new World();
+    await working.life.boot(OF);
+    assert.partialDeepStrictEqual(working.started, [{ finishing: false }]);
     // The month's machine time holds it back the same way, from when it runs out and not before.
     const month = new World();
     month.ends = { limited_at: month.now + 1 };

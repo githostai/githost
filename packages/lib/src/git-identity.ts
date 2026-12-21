@@ -29,3 +29,14 @@ export function gitIdentity(
     email: String(id) + "+" + login.replace(/\//g, ".") + "@noreply." + host,
   };
 }
+
+/**
+ * A commit a person asked a machine for (op `commit`), with them as its author: whatever the request
+ * said of its author is replaced by `identity`, so a page can't commit as anyone else.
+ */
+export function committedAs(identity: GitIdentity, request: Request): Request {
+  const url = new URL(request.url);
+  url.searchParams.set("author_name", identity.name);
+  url.searchParams.set("author_email", identity.email);
+  return new Request(url, request);
+}

@@ -89,6 +89,16 @@ const ISSUES_ROUTES: readonly Route[] = [
   {
     aspect: "issues",
     method: "GET",
+    path: "/issues/templates",
+    accepts: read,
+    subrequests: 4,
+    summary:
+      "What the New issue page offers, at the default branch's tip (Issues.Templates), for whoever may read the repository's files (contents:read, 1): the Markdown templates in .github/ISSUE_TEMPLATE/ by file name, at most 90, each with the name, about, title, labels, assignees and type its front matter names and its text; config.yml's blank_issues_enabled and contact_links; a lone ISSUE_TEMPLATE.md where the folder offers no template; the folder's YAML forms by name, not offered; and each file left out, with why (the engine's tree and blobs, 2). None before a first commit.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "issues",
+    method: "GET",
     path: "/issues/finished",
     accepts: read,
     subrequests: 4,

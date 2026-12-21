@@ -42,12 +42,14 @@ const run = (seq: number, name: string, over: Partial<Run> = {}): Run => ({
   refusal: null,
   ms: 1,
   bundle: "b",
+  wrote: false,
   ...over,
 });
 const listing = (over: Partial<Listing>, hooks: Hook[]): Listing => ({
   registration: { tree: "t", bundle: "b", hooks, permissions: null },
   permissions: { issues: "write" },
   landed: { by: "ana", pull: null, startProblem: null, starts: [] },
+  stopped: [],
   registering: { count: 0, limit: 100, resets: 0 },
   schedules: [],
   runs: [],
@@ -354,6 +356,8 @@ const KNOWN: Readonly<Record<keyof Hook, true>> = {
   from: true,
   start: true,
   schedule: true,
+  // #562: a hook that may call githost's API. The page's words for it come with mods-author's side.
+  fetch: true,
 };
 
 void test("no hook is registered with something the page doesn't know of", () => {

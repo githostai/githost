@@ -270,6 +270,17 @@ jobs:
           Set-Location crates/githostd
           & "$env:RUNNER_TEMP/trials/walls.exe" --ignored --nocapture --test-threads=1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Uninstalled as Installed apps does
+        timeout-minutes: 5
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\githost-runner'
+          $folder = Join-Path $env:LOCALAPPDATA 'Programs\githost-runner'
+          $entry = Get-ItemProperty $key
+          if ($entry.DisplayVersion -ne $env:VERSION) { throw "Installed apps lists $($entry.DisplayVersion)" }
+          Start-Process cmd.exe -ArgumentList '/c', $entry.UninstallString -Wait -NoNewWindow
+          if (Test-Path $folder) { throw "$folder is still there" }
+          if (([Environment]::GetEnvironmentVariable('Path', 'User') -split ';') -contains $folder) { throw "$folder is still on PATH" }
+          if (Test-Path $key) { throw 'Installed apps still lists it' }
 
   try:
     name: try (${{ matrix.os }})

@@ -7284,6 +7284,16 @@ describe("a writer bringing their own agent (githost#648)", () => {
     expect(await row(BROUGHT)).toEqual([
       { role: "write", refs: null, broughtBy: A.member },
     ]);
+    // Whoever administers it sees who brought it, where they see who has access.
+    const listed = (await ok(
+      org(),
+      "GET",
+      "/reach/people?affiliation=direct&repoId=" + String(REPOS.orgRepo),
+      as("person"),
+    )) as { people: { accountId: number; broughtBy?: number }[] };
+    expect(listed.people.find((p) => p.accountId === BROUGHT)?.broughtBy).toBe(
+      A.member,
+    );
     expect(await countedAs(BROUGHT, [A.member])).toBe(A.member);
     // A second agent of theirs counts as them too: one person, however many agents, is one review.
     expect(await said(await put("member", BROUGHT + 1, "triage"))).toEqual([
@@ -21781,7 +21791,14 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
           ListingSql.setRun(
             sql,
             id,
-            { state: run, since: 1, session: null, resting: null },
+            {
+              state: run,
+              since: 1,
+              session: null,
+              resting: null,
+              cause: null,
+              last: null,
+            },
             null,
             { account: null, at: null, on: null, repoId: null, thing: null },
             null,
@@ -21807,7 +21824,14 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
         ListingSql.setRun(
           sql,
           7,
-          { state: "ended", since: 2, session: null, resting: null },
+          {
+            state: "ended",
+            since: 2,
+            session: null,
+            resting: null,
+            cause: null,
+            last: null,
+          },
           null,
           { account: null, at: null, on: null, repoId: null, thing: null },
           null,

@@ -109,6 +109,34 @@ interface Landing {
   readonly pull: number | null;
 }
 
+/** What set a run off, by its ids. */
+type RunOf =
+  | {
+      readonly kind: "event";
+      /** The event, in the repository's log, and which of GitHub's events it is. */
+      readonly seq: number;
+      readonly event: string;
+      readonly action: string | null;
+      /** Whose act it was, as it was recorded (Events.By). */
+      readonly act: Acts.Id;
+      readonly foreign: boolean;
+    }
+  | {
+      readonly kind: "schedule";
+      /** When it was due. */
+      readonly at: number;
+    };
+
+/** One run, on githost-mod-runs. */
+interface RunMessage {
+  readonly kind: "mod-run";
+  readonly repoId: number;
+  /** push_hook_runs.seq. */
+  readonly run: number;
+  readonly hook: string;
+  readonly of: RunOf;
+}
+
 /**
  * One stored run, as GET /push-hooks lists it. To a reader who can't write here, `agent`, `ref`, `old`
  * and `new` are "", there's no `cause`, and `message` is null.
@@ -117,6 +145,8 @@ interface RunRow extends Run {
   readonly seq: number;
   readonly agent: string;
   readonly at: number;
+  /** It asked githost for a change while it ran, so it may have made one, however it ended. */
+  readonly wrote: boolean;
   /** A named agent's start was refused: told to everyone who can read the run, without a name. */
   readonly startRefused: boolean;
   /**
@@ -174,10 +204,14 @@ interface Listing {
   /** Its schedule hooks: when each is next due, and its last run. */
   readonly schedules: readonly Scheduled[];
   readonly runs: readonly RunRow[];
+  /** Each hook's latest run that stopped partway, wherever it is among the runs kept. */
+  readonly stopped: readonly RunRow[];
   readonly limit: number;
 }
 
 export type {
+  RunMessage,
+  RunOf,
   HookStart,
   Landed,
   Landing,

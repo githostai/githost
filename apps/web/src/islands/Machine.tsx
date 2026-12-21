@@ -14,13 +14,18 @@ import {
   type ReactNode,
 } from "react";
 import { sessionsPath } from "../lib/format";
+import { heldWords } from "../lib/where";
 import {
   limitedAtOf,
   limitLookMs,
+  heldInOf,
   machineUrl,
+  wentToSignIn,
   type MachineChange,
   type MachineListing,
+  type HeldIn,
   type MachineRefusal,
+  placeOf,
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
@@ -69,12 +74,18 @@ export default function Machine(props: Props): ReactNode {
   const arrive = useCallback(async (): Promise<MachineRefusal | Opened> => {
     const res = await fetch(machineUrl(whose, "ls"), {
       credentials: "same-origin",
-    });
+    }).catch(() => null);
+    if (res === null) return { kind: "unreachable", status: 0 };
+    // A session that ended is sent to sign in, and fetch follows it to that page.
+    if (wentToSignIn(res)) return { kind: "signed-out" };
     if (!res.ok) {
-      const { type, message } = await refusalBody(res);
-      return refusalOf(res.status, type, message);
+      const { type, message, held } = await refusalBody(res);
+      return refusalOf(res.status, type, message, held);
     }
-    const folder = (await res.json()) as MachineListing;
+    const folder = (await res
+      .json()
+      .catch(() => null)) as MachineListing | null;
+    if (folder === null) return { kind: "unreachable", status: res.status };
     const changed = await fetch(
       machineUrl(whose, "lately", { within: "3600" }),
       { credentials: "same-origin" },
@@ -103,11 +114,13 @@ export default function Machine(props: Props): ReactNode {
         kind: "refused",
         refusal: { kind: "unreachable", status: 0 },
       });
+    else if (wentToSignIn(res))
+      setState({ kind: "refused", refusal: { kind: "signed-out" } });
     else if (!res.ok) {
-      const { type, message } = await refusalBody(res);
+      const { type, message, held } = await refusalBody(res);
       setState({
         kind: "refused",
-        refusal: refusalOf(res.status, type, message),
+        refusal: refusalOf(res.status, type, message, held),
       });
     }
   }, [whose]);
@@ -187,7 +200,7 @@ export default function Machine(props: Props): ReactNode {
     return (
       <div className="mc-wait" role="status">
         {mark}
-        <p>Opening {short}'s machine…</p>
+        <p>Opening {placeOf(whose, short)}…</p>
       </div>
     );
   if (state.kind === "waking") {
@@ -195,7 +208,7 @@ export default function Machine(props: Props): ReactNode {
     return (
       <section className="mc-wait" aria-labelledby="mc-wake-h">
         {mark}
-        <h1 id="mc-wake-h">Waking {short}'s machine</h1>
+        <h1 id="mc-wake-h">Waking {placeOf(whose, short)}</h1>
         <p>
           This takes about a minute, and {short} itself stays asleep: you get
           its folder and a shell, and {short} doesn't start working.
@@ -225,18 +238,7 @@ export default function Machine(props: Props): ReactNode {
     <section className="mc-wait" aria-labelledby="mc-refused-h">
       {mark}
       {r.kind === "starting" && (
-        <>
-          <h1 id="mc-refused-h">{short} is starting</h1>
-          <p>
-            Its machine opens here once {short} is running. This page looks
-            again by itself.
-          </p>
-          <div className="mc-acts">
-            <a className="btn" href={back}>
-              Back to {short}
-            </a>
-          </div>
-        </>
+        <Starting short={short} back={back} held={r.in} />
       )}
       {r.kind === "asleep" && (
         <>
@@ -371,7 +373,7 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "signed-out" && (
         <>
           <h1 id="mc-refused-h">You're signed out</h1>
-          <p>Sign in again to open {short}'s machine.</p>
+          <p>Sign in again to open {placeOf(whose, short)}.</p>
           <div className="mc-acts">
             <a
               className="btn btn-primary"
@@ -384,7 +386,7 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "unreachable" && (
         <>
-          <h1 id="mc-refused-h">{short}'s machine didn't answer</h1>
+          <h1 id="mc-refused-h">{placeOf(whose, short)} didn't answer</h1>
           <p>
             Nothing in its machine answered just now. Try again in a minute.
           </p>
@@ -416,22 +418,83 @@ export default function Machine(props: Props): ReactNode {
   );
 }
 
-/** A refusal's body: `{message, type}`, or nothing readable. */
-async function refusalBody(
-  res: Response,
-): Promise<{ type: string | undefined; message: string | undefined }> {
+/**
+ * A machine that's starting, or held in a person's codespace until something there changes: which, in the
+ * words every page uses for it (heldWords), with the way to that codespace. It starts by itself then, and
+ * this page looks again by itself, so nothing here asks to be pressed twice.
+ */
+function Starting({
+  short,
+  back,
+  held,
+}: {
+  short: string;
+  back: string;
+  held: HeldIn | undefined;
+}): ReactNode {
+  const backLink = (
+    <a className="btn" href={back}>
+      Back to {short}
+    </a>
+  );
+  if (held === undefined || held.held === null)
+    return (
+      <>
+        <h1 id="mc-refused-h">{short} is starting</h1>
+        <p>
+          Its machine opens here once {short} is running. This page looks again
+          by itself.
+        </p>
+        <div className="mc-acts">{backLink}</div>
+      </>
+    );
+  const words = heldWords({
+    on: "codespace",
+    name: held.displayName,
+    waking: false,
+    standingBy: held.held !== "not-standing-by",
+    sandboxRefused:
+      held.held === "sandbox" ? (held.why ?? "it gave no reason") : null,
+    signedIn: held.held !== "sign-in",
+  });
+  // Signing in and githost-runner are both done in its terminal, on its page.
+  const yours = held.held !== "sandbox";
+  return (
+    <>
+      <h1 id="mc-refused-h">{words.head}</h1>
+      <p>{words.line} This page looks again by itself.</p>
+      <div className="mc-acts">
+        <a
+          className={yours ? "btn btn-primary" : "btn"}
+          href={`/codespaces/${encodeURIComponent(held.name)}`}
+        >
+          Open {held.displayName}
+        </a>
+        {backLink}
+      </div>
+    </>
+  );
+}
+
+/** A refusal's body: `{message, type}`, with the codespace a held start waits in; or nothing readable. */
+async function refusalBody(res: Response): Promise<{
+  type: string | undefined;
+  message: string | undefined;
+  held: HeldIn | undefined;
+}> {
+  const none = { type: undefined, message: undefined, held: undefined };
   try {
     const body: unknown = await res.json();
-    if (typeof body !== "object" || body === null)
-      return { type: undefined, message: undefined };
+    if (typeof body !== "object" || body === null) return none;
     const type: unknown = Reflect.get(body, "type");
     const message: unknown = Reflect.get(body, "message");
     return {
       type: typeof type === "string" ? type : undefined,
       message: typeof message === "string" ? message : undefined,
+      held: heldInOf(body),
     };
   } catch {
-    return { type: undefined, message: undefined };
+    return none;
   }
 }
 
@@ -517,7 +580,9 @@ function Open({
         <span className="mc-slash" aria-hidden="true">
           /
         </span>
-        <h1 className="mc-title">Its machine</h1>
+        <h1 className="mc-title">
+          {whose.agent === undefined ? "Your codespace" : "Its machine"}
+        </h1>
         <span className="mc-state">
           <span
             className={limit?.stopped === true ? "mc-dot off" : "mc-dot"}
