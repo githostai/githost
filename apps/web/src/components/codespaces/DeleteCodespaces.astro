@@ -39,7 +39,8 @@ const lost = ({ unpushed: u }: OwnCodespace): string | null => {
 const [it, its, it2] = one === undefined ? ["They", "their", "them"] : ["It", "its", "it"];
 ---
 <Confirm id="delete-codespace" title={`Delete ${title}?`} action={action} value="delete" confirm={one === undefined ? `Delete ${plural(of.length, "codespace")}` : `Delete ${title}`} cancel={cancel}>
-  {one !== undefined && one.accessEnded === null && kept.length > 0 && (
+  {/* Only one that opens: not once access ended, and not one that couldn't start. */}
+  {one !== undefined && one.accessEnded === null && one.state !== "Failed" && kept.length > 0 && (
     <form slot="first" method="get" action={ownCodespacePath(one.name)}><button class="btn btn-primary">Open it to push first</button></form>
   )}
   {names.length > 4 && <>{names.join(", ")}.{" "}</>}{it} can't be brought back. Nobody can open {it2} from then on, you included, and githost then erases {its} saved disk{one === undefined && "s"}.

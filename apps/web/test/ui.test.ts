@@ -8317,6 +8317,12 @@ void describe("server rendering", () => {
       /3 commits on week-numbers, and changes that aren't committed/,
     );
     assert.match(both, /2 agents at work stop now/);
+    // One that couldn't start doesn't open, so deleting it offers no opening first.
+    const failed = await text(
+      send(`${C}?ask=delete&name=notes-${"4".repeat(16)}`),
+    );
+    assert.match(failed, /Delete notes\?/);
+    assert.doesNotMatch(failed, /Open it to push first/);
 
     const S = `${C}/${WEEKS}/settings`;
     const save = (over: Record<string, string>) =>
