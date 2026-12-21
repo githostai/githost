@@ -5498,6 +5498,57 @@ describe("lists", () => {
     expect(await agentRow()).toMatchObject({ limitedBy: null });
   });
 
+  it("caps an organization's agent by no one, as GET /reach/role doesn't: an organization holds no role of its own (githost#694)", async () => {
+    const o = tenantName("org");
+    const repo = String(REPOS.orgRepo);
+    // An agent of another organization, as the directory has it: this Tenant holds no row for it, nor its chain.
+    await addAccount(env.directory, { id: A.stranger, login: "elsewhere" });
+    await env.directory.batch([
+      env.directory
+        .prepare("UPDATE accounts SET type = 'Organization' WHERE id = ?")
+        .bind(A.stranger),
+      env.directory
+        .prepare("INSERT OR REPLACE INTO id_blocks (b, owner_id) VALUES (?, ?)")
+        .bind(blockOf(A.agent), A.stranger),
+      env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'scout', 'scout')",
+        )
+        .bind(A.agent, A.stranger),
+    ]);
+    const made = await ok(o, "POST", "/reach/invitations", as("person"), {
+      kind: "repo",
+      repoId: REPOS.orgRepo,
+      inviteeId: A.agent,
+      role: "write",
+    });
+    await ok(
+      o,
+      "POST",
+      "/reach/invitations/" +
+        String(Reflect.get(Object(made), "inviteId")) +
+        "/accept",
+      as("stranger"),
+    );
+    const answer = await ok(
+      o,
+      "GET",
+      "/reach/people?repoId=" + repo,
+      as("person"),
+    );
+    const people: unknown = Reflect.get(Object(answer), "people");
+    // The organization has no role here, and takes nothing away: the agent writes, as its requests do.
+    expect(
+      Array.isArray(people)
+        ? people.find((p) => Reflect.get(Object(p), "accountId") === A.agent)
+        : undefined,
+    ).toMatchObject({
+      role: "write",
+      sources: [{ kind: "direct", role: "write" }],
+      limitedBy: null,
+    });
+  });
+
   it("tells an agent its own role changed, waking it only when someone above it gave it, and its person when somebody else did (githost#674)", async () => {
     const o = tenantName("org");
     // Kept from the drain, so each change's message is read as it was queued.
