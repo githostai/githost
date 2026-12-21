@@ -23,6 +23,7 @@ import Time from "../../../components/Time.astro";
 import SettingsLayout from "../../../layouts/SettingsLayout.astro";
 import { box, unsent } from "../../../lib/form-fields";
 import { flash } from "../../../lib/page";
+import { whoDid } from "../../../lib/format";
 
 const { services, me } = Astro.locals;
 if (!me?.admin) return Astro.rewrite("/404");
@@ -194,7 +195,7 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
                   <span class="set-icon"><Icon name="mail" /></span>
                   <div class="set-row-main">
                     <p class="set-row-h"><span class="set-name">{i.email}</span> <Label size="sm">Pending</Label></p>
-                    <dl class="set-facts"><div><dt>Invited</dt><dd><Time at={i.createdAt} format="words" /> by {i.invitedBy}</dd></div></dl>
+                    <dl class="set-facts"><div><dt>Invited</dt><dd><Time at={i.createdAt} format="words" /> by {whoDid(i.invitedBy, me.name)}</dd></div></dl>
                   </div>
                 </div>
                 <form method="post" action={here} class="set-row-side">
@@ -256,7 +257,7 @@ const MODES: { value: Service.JoinMode; label: string; hint: string }[] = [
             </select>
           </div>
           <Button type="submit" name="action" value="link">Create link</Button>
-          <Button type="submit" variant="outline-danger" name="action" value="unlink">Revoke the link</Button>
+          <Button type="submit" name="action" value="unlink">Revoke the link</Button>
         </form>
       </div>
     </section>
