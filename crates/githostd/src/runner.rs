@@ -1132,6 +1132,10 @@ impl crate::machine_door::Machine for OnDoor {
         self.0.door_env(session)
     }
     fn greeting(&self) -> Option<String> {
+        // githost-runner says it itself (`first`).
+        if self.0.opens_on_runner(false) {
+            return None;
+        }
         self.0.cfg.codespace().then(|| {
             if self.0.stands_by() {
                 format!(
@@ -1143,6 +1147,11 @@ impl crate::machine_door::Machine for OnDoor {
                 GREETING.into()
             }
         })
+    }
+    fn first(&self) -> Option<String> {
+        self.0
+            .opens_on_runner(true)
+            .then(|| "githost-runner".to_string())
     }
     fn ended(&self, id: &str) {
         // The last one a githost-runner is in front in: with nowhere left to show itself, going on would be
@@ -3483,7 +3492,28 @@ impl Runner {
             self.stopped_elsewhere.store(true, Ordering::SeqCst);
             self.say_here(crate::standing_by::STOPPED_ELSEWHERE);
         }
+        // Pressed on a page, not typed here: githost-runner is put in front where its person can see it,
+        // in a terminal of its own beside whatever they have open, so a sign-in it needs is there.
+        if said.is_none() && !was && self.opens_on_runner(false) {
+            self.open_runner();
+        }
         more
+    }
+
+    /// githost-runner in a new terminal for whoever has one open here (machine_door.rs `open_running`).
+    fn open_runner(&self) {
+        #[cfg(unix)]
+        if let Some(door) = self.machine_door.lock().unwrap().clone() {
+            let home = self.home.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = door.open_running("githost-runner") {
+                    record(
+                        &home,
+                        json!({ "warning": format!("githost-runner's terminal: {e}") }),
+                    );
+                }
+            });
+        }
     }
 
     /// In a codespace that has just come up: ask githost whether it stands by. Its disk may be from before
@@ -3505,6 +3535,20 @@ impl Runner {
         };
         front.remove(i);
         front.is_empty()
+    }
+
+    /// Whether a person's first terminal here should open on githost-runner: a codespace whose person has
+    /// it stand by (one made for agents does from the start, and any after a sleep), with githost-runner in
+    /// front in no terminal. Where githost's word isn't in yet, `ask` waits for it.
+    fn opens_on_runner(&self, ask: bool) -> bool {
+        self.cfg.codespace()
+            && self.in_front.lock().unwrap().is_empty()
+            && (if ask {
+                self.choice_known()
+            } else {
+                self.known.load(Ordering::SeqCst)
+            })
+            && self.choice.lock().unwrap().on
     }
 
     /// What agents do here from now on, a line each, for a githost-runner in front.
@@ -9134,6 +9178,21 @@ mod tests {
         door.ended("c");
         std::thread::sleep(Duration::from_millis(100));
         assert!(woken.stands_by());
+        // Standing by with githost-runner in front nowhere, as after a sleep or in one made for agents: its
+        // person's first terminal opens on it, which says what the greeting would. In front somewhere,
+        // it's a shell with its greeting.
+        assert_eq!(door.first().as_deref(), Some("githost-runner"));
+        assert_eq!(door.greeting(), None);
+        woken.front_in("d");
+        assert_eq!(door.first(), None);
+        assert!(door.greeting().is_some());
+        woken.front_gone("d");
+        // Stopped, or githost not heard: a shell.
+        assert_eq!(OnDoor(alone.clone()).first(), None);
+        let pressed = has.lock().unwrap().1 + 1;
+        *has.lock().unwrap() = (false, pressed);
+        assert_eq!(woken.report(), Ok(()));
+        assert_eq!(door.first(), None);
         // A person's computer stands by for as long as it runs.
         assert!(Runner::new(d.join("laptop"), Config::default(), "t", None).stands_by());
         let _ = std::fs::remove_dir_all(&d);

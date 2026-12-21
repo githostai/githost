@@ -38,31 +38,36 @@ function actAudited<T>(
   params: AuditActParams,
   change: () => T,
 ): T {
-  const { sql } = storage;
-  return storage.transactionSync(() => {
-    if (sql.exec("SELECT 1 FROM audit_act").toArray().length > 0)
-      return change();
-    const { by, through, login } = params.actor;
-    const head: Audit.Act = {
-      v: 1,
-      act: params.act ?? crypto.randomUUID(),
-      at: params.now,
-      by,
-      admin: params.admin ?? false,
-      through,
-      from: params.from ?? null,
-    };
-    sql.exec(
-      "INSERT INTO audit_act (id, head, homes) VALUES (1, ?, ?)",
-      JSON.stringify(head),
-      JSON.stringify([...new Set(params.homes ?? [])]),
-    );
-    if (by !== null && login !== null)
-      noteAuditName(sql, "account", by.id, login, params.now);
-    const result = change();
-    sql.exec("DELETE FROM audit_act");
-    return result;
-  });
+  return storage.transactionSync(() => actWithin(storage.sql, params, change));
+}
+
+/** As actAudited, for a change already in its caller's transaction, which goes back whole if `change` throws. */
+function actWithin<T>(
+  sql: SqlStorage,
+  params: AuditActParams,
+  change: () => T,
+): T {
+  if (sql.exec("SELECT 1 FROM audit_act").toArray().length > 0) return change();
+  const { by, through, login } = params.actor;
+  const head: Audit.Act = {
+    v: 1,
+    act: params.act ?? crypto.randomUUID(),
+    at: params.now,
+    by,
+    admin: params.admin ?? false,
+    through,
+    from: params.from ?? null,
+  };
+  sql.exec(
+    "INSERT INTO audit_act (id, head, homes) VALUES (1, ?, ?)",
+    JSON.stringify(head),
+    JSON.stringify([...new Set(params.homes ?? [])]),
+  );
+  if (by !== null && login !== null)
+    noteAuditName(sql, "account", by.id, login, params.now);
+  const result = change();
+  sql.exec("DELETE FROM audit_act");
+  return result;
 }
 
 /** The act in force, to go with the work it causes elsewhere; null outside one. */
@@ -256,8 +261,9 @@ function selectAuditPage(sql: SqlStorage, q: AuditPageQuery): Audit.Page {
       (q.what === undefined || entry.what === q.what) &&
       (q.why === undefined || entry.from?.why === q.why)
     ) {
-      const repoId =
-        entry.on.kind === "repository" ? Number(entry.on.id) : undefined;
+      // The one it's on, or the one a secret of an account's is selected for: no entry names two.
+      const named = [entry.on, entry.who].find((x) => x?.kind === "repository");
+      const repoId = named?.id;
       entries.push({
         seq: r.seq,
         origin: r.origin,
@@ -460,6 +466,7 @@ export {
   auditTeamIds as teamIds,
   auditMigrations as migrations,
   actAudited as act,
+  actWithin,
   currentCause,
   insertAuditEntry as entry,
   noteAuditName as noteName,
