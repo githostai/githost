@@ -874,6 +874,7 @@ async function postReceive(
         commands: s.engine.commands,
         refused: s.refused,
         bypass: s.bypass,
+        bypassers: s.bypassers,
         scopes: s.scopes,
         admin: s.admin,
         choosesDefault: s.choosesDefault,

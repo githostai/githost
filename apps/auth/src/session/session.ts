@@ -399,6 +399,27 @@ interface SessionRun extends SessionCompact {
   readonly last: string | null;
 }
 
+/** The run its home was last told, with the computer its live session was on then (SessionState's told columns). */
+interface SessionTold extends SessionRun {
+  readonly computer: string | null;
+}
+
+/** What SessionState says its home was last told; undefined: nothing yet, or a state it doesn't know. */
+function toldOf(row: SessionStateRow): SessionTold | undefined {
+  const state = row.toldState;
+  if (state === null) return undefined;
+  if (state !== "unheard" && state !== "none" && !isSessionState(state))
+    return undefined;
+  return {
+    state,
+    since: row.toldSince,
+    session: row.toldSession,
+    cause: isCause(row.toldCause) ? row.toldCause : null,
+    last: row.toldLast,
+    computer: row.toldComputer,
+  };
+}
+
 /** POST /session: start the agent's session. */
 interface SessionStartBody {
   /** The runner; null: the owner's pick. */
@@ -1523,6 +1544,14 @@ type SessionStateRow = {
   readonly heldAt: number | null;
   /** Since when its home was told its running session is between turns (session/resting). */
   readonly restingSince: number | null;
+  /** The run its home was last told (session-ops.ts recompact): its compact state, null before any. */
+  readonly toldState: string | null;
+  readonly toldSince: number | null;
+  readonly toldSession: string | null;
+  readonly toldCause: string | null;
+  readonly toldLast: string | null;
+  /** The computer the live session it was told runs on (session-ops.ts computerOf). */
+  readonly toldComputer: string | null;
 };
 
 /**
@@ -1640,6 +1669,7 @@ export type {
   SessionView as View,
   SessionCompact as Compact,
   SessionRun as Run,
+  SessionTold as Told,
   SessionStartBody as StartBody,
   SessionStarted as Started,
   SessionShort as Short,
@@ -1733,6 +1763,7 @@ export {
   isOverdue,
   mayHoldToken,
   isSessionState as isState,
+  toldOf,
   listedRetryMs,
   UNHEARD_TOLD_MS,
   RESTING_TOLD_MS,
