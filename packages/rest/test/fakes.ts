@@ -2001,6 +2001,17 @@ function collabHandler(calls: CollabCall[]): Handler {
       return { base: "refs/heads/main", configuration: null, entries: [entry] };
     const issue = COLLAB_FIXTURES.aPersonOpensAnIssue.answer;
     if (method === "POST" && url.pathname === "/issues") return issue;
+    // One issue here and one in another repository, whichever side is asked; none for #2.
+    if (
+      /^\/issues\/\d+\/dependencies\/(blocked_by|blocking)$/.test(url.pathname)
+    )
+      return url.pathname.startsWith("/issues/2/")
+        ? { items: [], next: null, elsewhere: [] }
+        : {
+            items: [issue],
+            next: null,
+            elsewhere: [{ repoId: WEB, number: 3 }],
+          };
     if (/^\/issues\/\d+$/.test(url.pathname)) {
       if (method === "GET") return issue;
       // A patch's state, assignees and milestone, as Repo would apply them.

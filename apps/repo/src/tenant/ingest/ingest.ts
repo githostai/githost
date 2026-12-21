@@ -544,6 +544,16 @@ interface ReviewPeopleEvent extends StreamEventBase {
 /** The most mentioned, and the most commenters, one review/people says. */
 const MAX_PEOPLE = 50;
 
+/**
+ * How a repository's issues stand among their dependencies, where another issue's change moved them:
+ * those a closed or reopened issue blocks or is blocked by. At most Reviews.MAX_BLOCKS an event.
+ */
+interface ReviewBlocksEvent extends StreamEventBase {
+  readonly type: "review/blocks";
+  readonly repoId: number;
+  readonly issues: readonly Reviews.Blocks[];
+}
+
 interface ReviewRemovedEvent extends StreamEventBase {
   readonly type: "review/removed";
   readonly repoId: number;
@@ -566,6 +576,7 @@ type RepoEvent =
   | FeedRewordedEvent
   | ReviewUpsertEvent
   | ReviewPeopleEvent
+  | ReviewBlocksEvent
   | ReviewRemovedEvent
   | WikiPageEvent
   | WikiPageRemovedEvent;

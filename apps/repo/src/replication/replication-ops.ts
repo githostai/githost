@@ -30,6 +30,7 @@
 // yet answers 404 as a deleted one does. Only a 404 that lasts GIVE_UP_ATTEMPTS retries (about a day
 // at the cap) is taken as gone, loudly, so a deleted account's stream doesn't hold the delete saga, or
 // retry, forever.
+import type * as Reviews from "../tenant/reviews/reviews.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -398,6 +399,24 @@ function recordMakers(
  */
 function recordReview(context: Recording, number: number, now: number): void {
   put(context, { to: "tenant", read: "review", number }, now);
+}
+
+/**
+ * How issues here stand among their dependencies, sent outside an event of theirs: another issue
+ * closed or reopened. At most Reviews.MAX_BLOCKS, in one item, however many it moves.
+ */
+function recordBlocks(
+  context: Recording,
+  repoId: number,
+  issues: readonly Reviews.Blocks[],
+  now: number,
+): void {
+  if (issues.length === 0) return;
+  put(
+    context,
+    { to: "tenant", item: { type: "review/blocks", repoId, issues } },
+    now,
+  );
 }
 
 /**
@@ -1217,6 +1236,7 @@ export {
   recordWikiPages,
   recorded,
   retryQueued,
+  recordBlocks,
   savedWork,
   sendsOf,
 };

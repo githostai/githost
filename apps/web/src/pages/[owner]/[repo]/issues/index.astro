@@ -43,7 +43,7 @@ const sp = Astro.url.searchParams;
 const typed = (sp.get("q") ?? "").trim().slice(0, FILTER_MAX);
 const q = typed === "" ? undefined : typed;
 // An issues list lists issues, whatever the query says; with no state in it, both states, as GitHub's.
-const parsed = q === undefined ? undefined : { ...issueQuery(q, { filter: "all", kind: "issue", state: "all" }), kind: "issue" as const };
+const parsed = q === undefined ? undefined : { ...issueQuery(q, { filter: "all", kind: "issue", state: "all", within: name }), kind: "issue" as const };
 const state: "open" | "closed" | "all" = parsed !== undefined ? parsed.state : sp.get("state") === "closed" ? "closed" : sp.get("state") === "all" ? "all" : "open";
 // The orders GitHub's Sort menu offers, as `sort=<field>-<direction>`; the first is the default and
 // never in the URL.
@@ -89,8 +89,8 @@ const PER = 50;
 // page of issues, with both states' counts, the labels and the milestones, each its first 100 or those
 // matching what was typed in its filter (`labels_q`, …) (3, in parallel); the people the rows name (1).
 // At most 7, whatever the repository's size. For a query, search's page in place of the ids (at
-// most 5: lib/search/read.ts searchIssues), then its issues by number from the list (1) and their
-// people (1), so a row says the same however it was reached: at most 11, with who can be assigned.
+// most 7: lib/search/read.ts searchIssues), then its issues by number from the list (1) and their
+// people (1), so a row says the same however it was reached: at most 13, with who can be assigned.
 const menuQ = menuQuery(Astro.url);
 const found = await repoPage(Astro, name);
 if (found instanceof Response) return found;
@@ -152,6 +152,8 @@ const list = { rows: data.list.items.map((i) => issueRowOf(i, data.who)), next: 
 const foundCount = search !== undefined && cursor === undefined ? search.r.page.total_count : undefined;
 const ignored = parsed === undefined ? [] : leftOut(parsed, true);
 const unknown = search?.r.unknown ?? [];
+// An issue blocked-by: or blocking: names that isn't there, or isn't the viewer's to read.
+const missing = unknown.filter((u) => u.includes("#"));
 // A menu's list as menusOf reads it: one page, with its total when repo gives one.
 const menuList = <T,>(m: { items: readonly T[]; total?: number | undefined }) => ({ items: [...m.items], page: 1, next: m.total === undefined ? 2 : null, last: 1, ...(m.total === undefined ? {} : { total: m.total }) });
 const labels = { items: data.labels.items.map(labelOf) };
@@ -283,7 +285,7 @@ const startsHere = canOpen && list.rows.length === 0 && !filtered && f.state !==
           </Menu>
         </div>
         <Blankslate slot="empty" level={2} icon="issue-opened" title={filtered ? "No issues match these filters" : f.state === "closed" ? "No closed issues" : "No open issues"}>
-          {unknown.length > 0 ? `No one is named ${unknown.join(" or ")}. An agent's name has its owner, as in owner/name.` : bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
+          {missing.length > 0 ? `There's no issue to read at ${missing.join(" or ")}.` : unknown.length > 0 ? `No one is named ${unknown.join(" or ")}. An agent's name has its owner, as in owner/name.` : bare.length > 0 ? `If ${bare.join(" or ")} is an agent, use its full name, as in owner/${bare[0]}. Or clear the filters.` : filtered ? "Try another label, assignee or milestone, or clear the filters." : "Issues track work to do: bugs, ideas and what you hand an agent. As they're opened, they're listed here."}
           {startsHere && <Button slot="action" variant="primary" href={newIssuePath(name)}>New issue</Button>}
         </Blankslate>
         {list.rows.map((i) => (

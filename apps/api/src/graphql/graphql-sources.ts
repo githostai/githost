@@ -100,6 +100,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "repo's merged reviews, narrowed by the query: one read a search",
   ),
   S(
+    "searchLinked",
+    1,
+    "Repo GET /issues/:n/dependencies/:side, what blocked-by: or blocking: names: one a qualifier",
+  ),
+  S(
     "searchPulls",
     1,
     "Repo GET /pulls?numbers=, the pull requests every search in the request found there",
