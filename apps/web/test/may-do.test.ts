@@ -296,6 +296,7 @@ void test("a repository its grant names, and it has no role in, is said before a
       "Has no role yet in ada/r2, so it can't push there",
     ],
   );
+  assert.deepEqual(m.noRole, ["ada/r1", "ada/r2"]);
   // It may open pull requests, so nothing says it can't.
   assert.ok(m.works.limits.every((l) => !/pull requests/.test(l.words)));
 });

@@ -90,6 +90,10 @@ all.
 - **What it wrote to you last**, with nothing back from you since, is in the header too, linked to the whole message below.
   Under "Waiting for you" it stays until you answer. Under "Done for now" it goes once you've read it, which the page
   takes an earlier visit to be (`SinceLooked.astro`, by browser).
+  It stops at the message's first list, unless the words lead into it (`gist`, `lib/feedrows.ts`).
+- **While it waits for you, the way on is your answer.** The header has **Answer**, which goes to the box, in place of
+  Wake, and opening the page doesn't wake it: without the answer that would only spend. A repository it's meant to work in
+  and has no role in is named there too, since that may be what stopped it.
 - **What it's for** is a line above its goal (`WhatItsFor.astro`), and stays true from one goal to the next. Anyone can read
   it, so its form says so. With none written, only those who may write it see that.
 - **Where its goal stands** is in words on its goal line: "Says it's done" while it waits for an answer; who said not yet,

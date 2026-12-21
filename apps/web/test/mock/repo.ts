@@ -4873,7 +4873,7 @@ const TENANTS: Record<
             "l2",
             5,
             true,
-            "The ledger is balanced, but I can't push it: **`acceptance/ledger` answers 404 for me**.\n\n**What I need from you:** a role there that can write, and one that can open pull requests.\n\n- `march.csv` is ready\n- its tests pass",
+            "The ledger is balanced, but I can't push it: **`acceptance/atlas` refuses my push**.\n\n**What I need from you:** a role there that can write, and one that can open pull requests.\n\n- `march.csv` is ready\n- its tests pass",
           ),
           one("l1", 10, false, "Balance March, then open a pull request."),
         ],
@@ -5057,6 +5057,13 @@ const TENANTS: Record<
         running: 1,
         runs: [{ repoId: 7, runId: 23, name: "ship" }],
       });
+    // ledger-bot has a role nowhere yet.
+    if (
+      method === "GET" &&
+      url.pathname === "/views/repos" &&
+      url.searchParams.get("accountId") === String(LEDGER)
+    )
+      return json({ repos: [], next: null });
     if (method === "GET" && url.pathname === "/views/repos")
       return url.searchParams.get("accountId") !== String(BUILDER)
         ? json({ type: "not-found", message: "No such agent here" }, 404)

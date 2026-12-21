@@ -260,6 +260,30 @@ export class AccountDomain {
         }),
       );
     }
+    // ledger-bot's: given one repository to change code in, where nobody has given it a role (githost#653).
+    if (
+      request.method === "GET" &&
+      path === "/grant" &&
+      this.name === `a${2 ** 40 + 5}`
+    ) {
+      const grant = {
+        scopes: { contents: "write", metadata: "read" },
+        repos: [7],
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+      };
+      return json(
+        JSON.stringify({
+          grant,
+          version: 1,
+          covers: grant,
+          chosen: null,
+          mayStart: false,
+        }),
+      );
+    }
     // builder-1's goal, set by ada, with its brief, and x-sync's without; every other Account has none here.
     if (request.method === "GET" && path === "/goal")
       return this.name === `a${2 ** 40 + 1}`

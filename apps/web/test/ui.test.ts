@@ -732,13 +732,22 @@ void describe("server rendering", () => {
     assert.doesNotMatch(ledger, /Done for now/);
     assert.match(
       ledger,
-      /<a href="#said-l2"[^>]*>Wrote to you<\/a>[\s\S]*?<q[^>]*>The ledger is balanced, but I can(?:'|&#39;)t push it: acceptance\/ledger answers 404 for me\./,
+      /<a href="#said-l2"[^>]*>Wrote to you<\/a>[\s\S]*?<q[^>]*>The ledger is balanced, but I can(?:'|&#39;)t push it: acceptance\/atlas refuses my push\. What I need from you: a role there that can write, and one that can open pull requests\.<\/q>/,
     );
     assert.match(
       ledger,
       /id="said-l2"[\s\S]*?<strong>What I need from you:<\/strong>/,
     );
     assert.doesNotMatch(ledger, /Waiting for an answer from/);
+    // What may have stopped it is beside what it asks. Its answer is the way on: a wake without one, by hand or as the
+    // page opens, would only spend.
+    assert.match(
+      ledger,
+      /It has no role yet in <a href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<\/a>\. Someone who administers it can give it one\./,
+    );
+    assert.match(ledger, /<a [^>]*href="#write-text"[^>]*>[\s\S]*?Answer/);
+    assert.match(ledger, /id="write-text"/);
+    assert.doesNotMatch(ledger, /data-wake-on-open hidden|value="wake"/);
     // On its other pages, the state alone: the message is on this one.
     const itsSessions = await (
       await get("/agents/ada/ledger-bot?tab=sessions")
