@@ -1186,6 +1186,34 @@ const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's c
 /// Marks a person's own terminal in their own codespace (gh.sh).
 const OWN_TERMINAL: &str = "GITHOST_OWN_TERMINAL";
 
+/// How many agents a person's codespace of each size takes at once until its person says otherwise: 2 GiB of
+/// memory each (packages/lib's AGENT_SIZE_ROOM, which the form shows). A guess, not yet measured.
+fn room_of(size: &str) -> usize {
+    match size {
+        "standard-2" => 3,
+        "standard-3" => 4,
+        "standard-4" => 6,
+        _ => 2,
+    }
+}
+
+/// A codespace's number of agents at once: `capacity` in its config.json, its person's to change, read each
+/// time as on their computer. The first time, it's put there from the codespace's size, and the disk keeps
+/// it. A file they've made without one, or one out of range, leaves it at the size's.
+fn codespace_capacity(file: &Path, size: &str) -> usize {
+    let room = room_of(size);
+    let Ok(raw) = std::fs::read(file) else {
+        let _ = std::fs::write(file, format!("{{\n  \"capacity\": {room}\n}}\n"));
+        return room;
+    };
+    serde_json::from_slice::<serde_json::Value>(&raw)
+        .ok()
+        .and_then(|v| v["capacity"].as_u64())
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|n| (1..=64).contains(n))
+        .unwrap_or(room)
+}
+
 /// The runner's machine, as its door opens it.
 struct OnDoor(Arc<Runner>);
 
@@ -1209,7 +1237,7 @@ impl crate::machine_door::Machine for OnDoor {
                 format!(
                     "{}\n{}\n\n",
                     crate::sign_in::STANDS_BY,
-                    crate::standing_by::GOES_ON
+                    crate::sign_in::GOES_ON
                 )
             } else {
                 GREETING.into()
@@ -3568,7 +3596,7 @@ impl Runner {
                 json!({ "standing_by": false, "from": "githost" }),
             );
             self.stopped_elsewhere.store(true, Ordering::SeqCst);
-            self.say_here(crate::standing_by::STOPPED_ELSEWHERE);
+            self.say_here(crate::sign_in::STOPPED_ELSEWHERE);
         }
         // Pressed on a page, not typed here: githost-runner is put in front where its person can see it,
         // in a terminal of its own beside whatever they have open, so a sign-in it needs is there.
@@ -4109,11 +4137,20 @@ impl Runner {
         )
     }
 
+    /// githost-runner's own folder here, where its config.json is.
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
     /// How many agents may run at once. On a person's computer it's read from config.json each time, so
     /// a number they change counts from the next start, with nothing stopped. One that can't be read (the
-    /// file half saved) leaves it as it was when githost-runner started.
-    fn capacity(&self) -> usize {
+    /// file half saved) leaves it as it was when githost-runner started. A codespace's is its own the same
+    /// way (`codespace_capacity`).
+    pub fn capacity(&self) -> usize {
         let file = self.home.join("config.json");
+        if self.cfg.codespace() {
+            return codespace_capacity(&file, &std::env::var("GITHOST_SIZE").unwrap_or_default());
+        }
         if self.cfg.container.is_some() || !file.exists() {
             return self.cfg.capacity;
         }
@@ -9444,7 +9481,7 @@ mod tests {
         assert!(!woken.stands_by() && woken.stopped_elsewhere.load(Ordering::SeqCst));
         assert_eq!(
             heard.recv_timeout(Duration::from_secs(1)).as_deref(),
-            Ok(crate::standing_by::STOPPED_ELSEWHERE)
+            Ok(crate::sign_in::STOPPED_ELSEWHERE)
         );
         // Typed there with nothing heard of a press since: it's the newest, whatever number it names.
         *has.lock().unwrap() = (false, 5);
@@ -9485,6 +9522,38 @@ mod tests {
         assert_eq!(door.first(), None);
         // A person's computer stands by for as long as it runs.
         assert!(Runner::new(d.join("laptop"), Config::default(), "t", None).stands_by());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_codespaces_agents_at_once_start_from_its_size_and_are_its_persons_to_change() {
+        let d = std::env::temp_dir().join(format!("gd-room-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let file = d.join("config.json");
+        // First, from its size, and written down where its person can change it.
+        assert_eq!(codespace_capacity(&file, "standard-3"), 4);
+        assert!(
+            std::fs::read_to_string(&file)
+                .unwrap()
+                .contains("\"capacity\": 4")
+        );
+        // The disk keeps it, whatever size the codespace is later.
+        assert_eq!(codespace_capacity(&file, "standard-1"), 4);
+        // Their number counts from the next start.
+        std::fs::write(&file, r#"{ "capacity": 7 }"#).unwrap();
+        assert_eq!(codespace_capacity(&file, "standard-3"), 7);
+        // One that can't be used leaves the size's, and their file as they left it.
+        for bad in [
+            r#"{ "capacity": 0 }"#,
+            r#"{ "capacity": 65 }"#,
+            "{ half",
+            "{}",
+        ] {
+            std::fs::write(&file, bad).unwrap();
+            assert_eq!(codespace_capacity(&file, "standard-4"), 6, "{bad}");
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), bad);
+        }
+        assert_eq!(room_of(""), 2);
         let _ = std::fs::remove_dir_all(&d);
     }
 

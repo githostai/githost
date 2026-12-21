@@ -6405,8 +6405,8 @@ async function sessionMoved(
       : after === undefined && !caught.resaid
         ? undefined
         : says;
-    // A session its home hasn't been told of (it began before githost kept moments) is said to be at
-    // work at its next move, so it isn't read as no session at all.
+    // A session whose home hasn't been told a moment of it yet, at a move that carries none, is said
+    // to be at work, so its home doesn't read it as no session at all.
     if (
       after !== undefined &&
       (moment !== undefined ||

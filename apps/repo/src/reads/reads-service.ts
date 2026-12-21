@@ -1478,7 +1478,7 @@ const candidateOf = (r: Directory.RepoEntry): RankCandidate => ({
   local: r.pushedAt ?? 0,
 });
 
-/** A fact store's public candidate as a search result; null for a row stored before its entry was. */
+/** A fact store's public candidate as a search result; null for a row its Tenant hasn't written as public yet. */
 function entryOf(c: RankCandidate): Directory.RepoEntry | null {
   if (c.entry === null) return null;
   return {
@@ -1566,8 +1566,8 @@ async function rankedSearch(
   const repos: Directory.RepoEntry[] = [];
   let unwritten = false;
   for (const c of page) {
-    // A row stored before the stores kept entries has none until its Tenant's backfill rewrites it
-    // (tenant-facts 0002, queued at the Tenant's next wake): left out meanwhile, and said (capped).
+    // A row with no entry yet (its Tenant's rebuild hasn't reached it) is left out meanwhile, and
+    // said (capped).
     const r = own.get(c.id) ?? entryOf(c);
     if (r === null) unwritten = true;
     else repos.push(r);
