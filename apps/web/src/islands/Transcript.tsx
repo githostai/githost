@@ -467,11 +467,16 @@ function stepsWords(steps: readonly Step[]): string {
   const said: string[] = [];
   const ran = count(["Bash"]);
   if (ran > 0) said.push(`ran ${n(ran, "command", "commands")}`);
-  // Files read, each once however often it was opened; a search is a search.
-  const read = new Set(
-    tools.filter((t) => t.name === "Read").map((t) => t.what),
-  ).size;
-  if (read > 0) said.push(`read ${n(read, "file", "files")}`);
+  // Files read, said so the rows beneath can be counted against it: "read 3 files", or where one was
+  // opened more than once, "opened 2 files 3 times". A search is a search.
+  const reads = tools.filter((t) => t.name === "Read");
+  const files = new Set(reads.map((t) => t.what)).size;
+  if (reads.length > 0)
+    said.push(
+      files === reads.length
+        ? `read ${n(files, "file", "files")}`
+        : `opened ${n(files, "file", "files")} ${reads.length} times`,
+    );
   const searched = count(["Grep", "Glob"]);
   if (searched > 0)
     said.push(searched === 1 ? "searched once" : `searched ${searched} times`);
