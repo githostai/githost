@@ -172,6 +172,15 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
       <p class="hm-start-after">Either way, what your agents say they're on shows here once they start.</p>
       <p class="hm-start-self">Running an agent yourself? <a href="/docs/start/agent">Quickstart for agents</a></p>
     </section>
+  ) : quiet ? (
+    // Repositories, but no agents and nothing ready: one thing to do, not sections saying why they're empty.
+    <section aria-labelledby="start-h" class="sheet hm-start">
+      <h2 id="start-h">Start an agent</h2>
+      <div class="hm-begin">
+        <p>{AGENT_IS} Say where it works and what to do, and what it says it's on shows here.</p>
+        <Button variant="primary" href="/settings/agents?new=1" icon="cpu">New agent</Button>
+      </div>
+    </section>
   ) : (
     <>
       {troubles.length + failing.length > 0 && <Troubles troubles={troubles} failing={failing} more={(totals?.stops.incidents_count ?? 0) - troubles.length} said={saidBy} />}

@@ -14,7 +14,7 @@ import type {
   DurableObjectState,
   DurableObjectStub,
 } from "@cloudflare/workers-types";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AGENT_IDS, MODS_ID } from "@githost/directory/read";
 import type { HookChanges } from "@githost/engine/contract";
 import type { HooksService } from "@githost/hooks/client";
@@ -3926,6 +3926,32 @@ describe("githost-mod-runs' consumer", () => {
     // The seal goes to the hooks Worker, and nowhere else.
     expect(JSON.stringify(asked[2]?.body)).not.toContain("seal");
     expect(came).toEqual(["ack"]);
+  });
+
+  it("logs one line a message: the run, its hook and try, how it went and what it cost", async () => {
+    const lines: unknown[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line: unknown) => {
+      lines.push(JSON.parse(String(line)));
+    });
+    try {
+      await deliver(1, BEGAN, answered);
+    } finally {
+      log.mockRestore();
+    }
+    expect(lines).toEqual([
+      {
+        queue: "githost-mod-runs",
+        repo: MESSAGE.repoId,
+        run: MESSAGE.run,
+        hook: "out",
+        attempt: 2,
+        tries: 1,
+        outcome: "done",
+        ms: expect.any(Number) as unknown,
+        // The stand-ins here aren't bindings, so nothing is counted; githost.ai's lines are.
+        subrequests: {},
+      },
+    ]);
   });
 
   it("makes no seal for a hook that no longer says it may call out", async () => {
