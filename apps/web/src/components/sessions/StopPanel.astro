@@ -68,7 +68,7 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
 <section class="panel halt" aria-labelledby="halt-h">
   <h2 id="halt-h" class="halt-h">{heading}</h2>
   <p class="halt-p">
-    {byYou ? "You" : halt.by} stopped it{led ? " with everyone under it" : withOthers.length > 0 && own === undefined && <> with <a href={topHref(withOthers[0]!.top!)}>{topWords(withOthers[0]!.top!)}</a></>} <Time at={halt.at} />{halt.why !== "" ? <>: “{halt.why}”{/[.!?…]$/.test(halt.why.trim()) ? "" : "."}</> : "."}{" "}
+    {byYou ? "You" : halt.by} stopped it{led ? <> with <a href={`${here}/stopped`}>everyone under it</a></> : withOthers.length > 0 && own === undefined && <> with <a href={topHref(withOthers[0]!.top!)}>{topWords(withOthers[0]!.top!)}</a></>} <Time at={halt.at} />{halt.why !== "" ? <>: “{halt.why}”{/[.!?…]$/.test(halt.why.trim()) ? "" : "."}</> : "."}{" "}
     {silent
       ? `${short} can't change anything on githost. It may still be running on ${computer}, and spending, until that computer is back. Then it stops.`
       : `It does nothing on githost ${stopping ? "now" : "until it's started again"}.`}
@@ -121,6 +121,8 @@ const unnamedRuns = left === null ? 0 : left.running - left.runs.length;
   .halt p { margin: 0; }
   .halt-h { margin: 0; font-size: var(--text-md); font-weight: var(--fw-semibold); }
   .halt-p { max-width: 65ch; }
+  .halt-p a { color: var(--fg-accent); text-decoration: underline; text-decoration-color: var(--link-underline); }
+  .halt-p a:is(:hover, :focus-visible) { text-decoration-color: currentColor; }
   .halt-part { display: flex; flex-direction: column; gap: var(--space-pair); }
   .halt-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; } /* spacing: between targets in a list, so each one's ground stands alone */
   .halt-agents { flex-direction: row; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); }

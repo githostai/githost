@@ -67,7 +67,7 @@ const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login,
     <div class="tog-part">
       <h3>Still stopping</h3>
       <ul>
-        {stopping.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a> <span class="tog-why">{a.ending?.place === "computer" ? "its computer hasn't answered" : "its work is being saved"}{a.ending !== null && <>, asked <Time at={at_(a.ending.since) ?? 0} format="words" /></>}</span></li>)}
+        {stopping.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a> <span class="tog-why">· {a.ending?.place === "computer" ? "its computer hasn't answered" : "its work is being saved"}{a.ending !== null && <>, asked <Time at={at_(a.ending.since) ?? 0} format="words" /></>}</span></li>)}
       </ul>
     </div>
   )}
@@ -75,7 +75,7 @@ const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login,
     <div class="tog-part">
       <h3>Not reached yet</h3>
       <p class="tog-why">githost asks {failed.length === 1 ? "it" : "each"} again until it answers.</p>
-      <ul>{failed.map((a) => <li>{a.login === null ? shown(a) : <a href={accountPath(a.login, "agent")}>{shown(a)}</a>} <span class="tog-why">{a.failed}</span></li>)}</ul>
+      <ul>{failed.map((a) => <li>{a.login === null ? shown(a) : <a href={accountPath(a.login, "agent")}>{shown(a)}</a>} <span class="tog-why">· {a.failed}</span></li>)}</ul>
     </div>
   )}
   {outside.length > 0 && (
@@ -88,7 +88,7 @@ const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login,
   {own.length > 0 && (
     <div class="tog-part">
       <h3>{stop ? "Stays stopped when the others start again" : "Still stopped"}</h3>
-      <ul>{own.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a> <span class="tog-why">{whoDid(a.own?.by ?? "", viewer) === "you" ? "You" : a.own?.by} stopped it on its own <Time at={at_(a.own?.at ?? null) ?? 0} format="words" /></span></li>)}</ul>
+      <ul>{own.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a> <span class="tog-why">· {whoDid(a.own?.by ?? "", viewer) === "you" ? "You" : a.own?.by} stopped it on its own <Time at={at_(a.own?.at ?? null) ?? 0} format="words" /></span></li>)}</ul>
     </div>
   )}
   {spared.length > 0 && (
@@ -101,13 +101,13 @@ const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login,
   {refused.length > 0 && (
     <div class="tog-part">
       <h3>Couldn't carry on</h3>
-      <ul>{refused.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a> <span class="tog-why">{a.not_resumed}</span></li>)}</ul>
+      <ul>{refused.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a> <span class="tog-why">· {a.not_resumed}</span></li>)}</ul>
     </div>
   )}
   {all && (
     <div class="tog-part">
       <h3>Everyone</h3>
-      <ul>{at.agents.map((a) => <li>{a.login === null ? shown(a) : <a href={accountPath(a.login, "agent")}>{shown(a)}</a>} <span class="tog-why">{{ waiting: "not reached yet", suspending: "stopping", suspended: "stopped", unsuspended: a.own === null ? "started" : "stopped on its own", spared: "left as it was" }[a.state]}{a.was_working && ", was working"}</span></li>)}</ul>
+      <ul>{at.agents.map((a) => <li>{a.login === null ? shown(a) : <a href={accountPath(a.login, "agent")}>{shown(a)}</a>} <span class="tog-why">· {{ waiting: "not reached yet", suspending: "stopping", suspended: "stopped", unsuspended: a.own === null ? "started" : "stopped on its own", spared: "left as it was" }[a.state]}{a.was_working && ", was working"}</span></li>)}</ul>
     </div>
   )}
   {(next !== null || !all) && (
@@ -126,6 +126,8 @@ const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login,
 <style>
   .tog { display: flex; flex-direction: column; gap: var(--space-parts); padding: var(--gap-rows); overflow-wrap: anywhere; }
   .tog p { margin: 0; max-width: 65ch; }
+  .tog p a { color: var(--fg-accent); text-decoration: underline; text-decoration-color: var(--link-underline); }
+  .tog p a:is(:hover, :focus-visible) { text-decoration-color: currentColor; }
   .tog-h { margin: 0; font-size: var(--text-md); font-weight: var(--fw-semibold); }
   .tog-counts { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); font-variant-numeric: tabular-nums; }
   .tog-part { display: flex; flex-direction: column; gap: var(--space-pair); }
