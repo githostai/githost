@@ -15,7 +15,7 @@ import {
   mergePull,
   mergeQueue,
 } from "../src/pulls.ts";
-import { KIOSK, ORIGIN, WEB, mona, within, world } from "./fakes.ts";
+import { KIOSK, ORIGIN, SECRET, WEB, mona, within, world } from "./fakes.ts";
 
 const is422 = (e: unknown): boolean =>
   e instanceof HttpError && e.status === 422;
@@ -105,6 +105,27 @@ void describe("createPull", () => {
         e.status === 422 &&
         e.message === "head: no repository hubber/secret",
     );
+  });
+
+  void it("names a head's fork only to someone who can open it, and its owner and branch to everyone", async () => {
+    for (const viewer of [mona, undefined]) {
+      for (const [headRepoId, repo] of [
+        [WEB, "hubber/web"],
+        [SECRET, undefined],
+      ] as const) {
+        const { deps, counts } = world(viewer, { headRepoId });
+        const one = await getPull(deps, "mona", "kiosk", 5);
+        within(counts, BOUNDS.getPull, 5);
+        const { items } = await listPulls(deps, "mona", "kiosk", {}, {});
+        for (const p of [one, ...items]) {
+          assert.equal(p.head.repo?.full_name, repo);
+          assert.equal(p.head.user?.login, "hubber");
+          assert.equal(p.head.label, "hubber:" + p.head.ref);
+          assert.equal(JSON.stringify(p).includes("hubber/secret"), false);
+        }
+        assert.equal(items.length, 1);
+      }
+    }
   });
 
   void it("refuses a fork head with no such repository or branch, opening nothing (422)", async () => {

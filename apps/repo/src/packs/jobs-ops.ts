@@ -82,10 +82,12 @@ const mergeable = (
 /**
  * The packs no repack may merge now: a rewrite under way (reclaim's collect) holds its pick and
  * every pack before it in `packs`, which is all its stored output depends on (ReclaimOps staleOf).
- * Held packs count as frozen in the plan (repackPlan), so they also shrink the others' share.
+ * So does what someone waits to see gone (ReclaimOps.owed): the packs whose unreachable bytes are
+ * still to be rewritten out. Held packs count as frozen in the plan (repackPlan), so they also shrink
+ * the others' share.
  */
 function held(sql: SqlStorage, packs: readonly PacksSql.Val[]): Set<string> {
-  const out = new Set<string>();
+  const out = new Set<string>(ReclaimOps.owed(sql));
   const collect = PacksSql.selectCollect(sql);
   if (collect !== undefined) {
     const at = packs.findIndex((p) => p.key === collect.pick);
@@ -342,6 +344,8 @@ async function repack(context: Repo.Context): Promise<void> {
       return undefined;
     }
     const { merge, since, hidden } = next;
+    // Each pack it merges is one of the message's items (packs-actor.ts's rows for packs/repack).
+    countItems(merge.length);
     const key = `${storageKey(context.entity.repoId)}/${String(now)}-${crypto.randomUUID()}.pack`;
     const job: PacksSql.JobDef = {
       jobId: crypto.randomUUID(),
@@ -684,13 +688,11 @@ function swapRepack(
     return;
   }
   const duplicates = value.duplicates ?? 0;
-  for (const k of job.inputs) {
-    PacksSql.deletePack(sql, k);
-    PacksSql.insertGarbage(sql, k, PacksSql.REPACKED, now);
-  }
+  ReclaimOps.noteMerged(sql, job.inputs);
+  for (const k of job.inputs) PacksSql.deletePack(sql, k);
+  PacksSql.insertGarbageAll(sql, job.inputs, PacksSql.REPACKED, now);
   // What only the dropped packs held (a rewrite's leftovers) is no longer served: nor cached.
   if (job.inputs.length > 0) PacksSql.bumpCacheEpoch(sql);
-  if (job.inputs.length > 0) ReclaimOps.noteMerged(sql);
   // Objects kept packs hold were left out, but those no read by id is given there (`duplicates`), so
   // beside those it overlaps none of them; `merged` names what it
   // holds, so a push the engine checked against the packs it replaced isn't counted as overlapping
