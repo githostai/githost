@@ -695,6 +695,7 @@ const projectAddItem: Tool = {
           repo: repo.name,
           numbers: many,
           values: [],
+          named: [],
         }),
       );
       return toolResult(

@@ -964,6 +964,25 @@ const agent: Tool = {
   },
 };
 
+/** A sentence's words after a colon, its first letter lowercased. */
+const lowerFirst = (said: string): string =>
+  said.charAt(0).toLowerCase() + said.slice(1);
+
+/**
+ * An asleep session wakes when someone writes to it, unless its last wake was refused or it waits on
+ * its Claude limit: then saying so would promise what won't happen (githost#583).
+ */
+function asleepWords(live: Session.List["sessions"][number]): string {
+  if (live.waitsUntil !== null)
+    return "is asleep until its Claude limit resets, and nothing wakes it before then";
+  if (live.wakeRefused !== null)
+    return (
+      "is asleep, and writing to it won't wake it: " +
+      lowerFirst(live.wakeRefused.replace(/\.$/, ""))
+    );
+  return "is asleep, and wakes when someone writes to it";
+}
+
 /** How a report stands, in a few sentences for someone who hears them rather than reads the data. */
 function standsWords(
   ctx: ToolContext,
@@ -998,7 +1017,7 @@ function standsWords(
             ? "is working"
             : "is running, between steps"
           : live.state === "asleep"
-            ? "is asleep, and wakes when someone writes to it"
+            ? asleepWords(live)
             : live.state === "starting"
               ? "is starting"
               : "is stopping";
@@ -1157,7 +1176,7 @@ const startAgent: Tool = {
   name: "start_agent",
   title: "Start an agent",
   description:
-    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `grant`, it makes the agent first, as yours (you're its creator, and it's in your chain): it can do at most what the grant says, and its owner allows. Without `grant`, it starts a report you have. Without `runner`, it starts where its person chose; naming one outside that is refused. Where nobody chose, githost picks: its own container when your person keeps a Claude credential for it, else a computer of theirs, an online one with room first, else the one seen last, where the start waits. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record.",
+    "Start an agent on a runner with a goal and your first words to it: a recorded act (started by you, with this goal, on this runner). With `grant`, it makes the agent first, as yours (you're its creator, and it's in your chain): it can do at most what the grant says, and its owner allows. Without `grant`, it starts a report you have. Without `runner`, it starts where its person chose; naming one outside that is refused. Where nobody chose, githost picks: its own container when your person keeps a Claude credential for it, else a computer of theirs, an online one with room first, else the one seen last, where the start waits. A stopped report resumes its last conversation, with its memory, on the runner that holds its folder; `fresh: true` starts it fresh instead, from its record. One asleep because its Claude Code kept crashing, or for want of a budget it has since, is woken where it stopped, as its page's Start it again does.",
   inputSchema: object(
     {
       agent: {

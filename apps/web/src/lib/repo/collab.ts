@@ -394,6 +394,7 @@ export function pullOf(
     updated_at: iso(i.updatedAt),
     closed_at: isoOrNull(i.closedAt),
     locked: i.locked,
+    active_lock_reason: i.locked ? i.lockReason : null,
     review_state: reviewStateOf(p),
     revision: p.revision,
     source: "",
@@ -766,6 +767,8 @@ export function eventOf(
       return { ...base, milestone: d.milestone };
     case "renamed":
       return { ...base, rename: { from: d.from, to: d.to } };
+    case "locked":
+      return { ...base, lock_reason: d.lockReason };
     case "sub_issue_added":
     case "sub_issue_removed":
     case "parent_issue_added":
@@ -1024,6 +1027,7 @@ export function issueOf(
           },
         }),
     locked: i.locked,
+    active_lock_reason: i.locked ? i.lockReason : null,
     comments: i.comments,
     ...(i.isPull ? { pull_request: { merged_at: isoOrNull(i.mergedAt) } } : {}),
     closed_at: isoOrNull(i.closedAt),

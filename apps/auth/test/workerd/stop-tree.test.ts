@@ -275,6 +275,11 @@ describe("stopping an agent with everyone under it", () => {
       true,
       true,
     ]);
+    // Said as they are: still stopped, by their own stops, not started.
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      done: true,
+      counts: { started: 2, stopped: 2, own: 2 },
+    });
   });
 
   it("brings the top back too when it was stopped alone first", async () => {
@@ -560,10 +565,223 @@ describe("stopping an agent with everyone under it", () => {
       SessionSql.selectOpen(c.sql, scout),
     );
     expect(again).toMatchObject({ state: "starting", resumes: session });
+    // Still counted as one that was working, once its stop is off it.
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      counts: { started: 4, working: 1, refused: 0 },
+    });
     // Nobody else had been working.
     expect(
       await within(relay, (c) => SessionSql.selectOpen(c.sql, relay)),
     ).toBeUndefined();
+  });
+
+  it("carries on a session an agent above it started, once they're started again", async () => {
+    const { lead, scout, relay, deep } = await team();
+    // An agent starts its reports only with its switch on, as one that starts them has it.
+    const may = await as("person", lead, "PUT", "/may-start", {
+      mayStart: true,
+    });
+    expect(may.status, JSON.stringify(may.body)).toBeLessThan(300);
+    await storeRunner("person", false);
+    // And the computer it starts them on has it on its list.
+    await within(ACCOUNTS.person, (c) => {
+      c.sql
+        .exec(
+          "INSERT INTO RunnerAllowed (accountId, runnerId, allowedId, addedBy, addedAt) VALUES (?, 'r1', ?, ?, ?) RETURNING runnerId",
+          ACCOUNTS.person,
+          lead,
+          ACCOUNTS.person,
+          Date.now(),
+        )
+        .toArray();
+    });
+    const started = await as("person", scout, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "work",
+      fresh: false,
+      resume: false,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    const session = String(field(started.body, "id"));
+    // Its maker started it, as an agent that starts its reports does.
+    await within(scout, (c) => {
+      c.sql
+        .exec(
+          "UPDATE Session SET startedBy = ? WHERE id = ? RETURNING id",
+          lead,
+          session,
+        )
+        .toArray();
+    });
+    await runDurableObjectAlarm(stub(scout));
+    const move = async (seq: number, state: string, why: string | null) => {
+      const moved = await send(
+        scout,
+        await serviceSeal("auth", "runner-queue/moved", { for: scout }),
+        "POST",
+        "/session/moved",
+        {
+          kind: "session/moved",
+          agentId: scout,
+          session,
+          runner: "r1",
+          seq,
+          state,
+          why,
+          nativeId: "n1",
+          workdir: "/w",
+          kept: null,
+        },
+      );
+      expect(moved.status, JSON.stringify(moved.body)).toBe(204);
+    };
+    await move(1, "running", null);
+    await as("person", lead, "PUT", "/stop/tree");
+    await settle(lead, [scout, relay, deep], 6);
+    await move(2, "ended", "stopped");
+    await settle(lead, [scout, relay, deep], 6);
+    await as("person", lead, "DELETE", "/stop/tree");
+    await settle(lead, [scout, relay, deep], 6);
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      counts: { working: 1, refused: 0 },
+    });
+    expect(
+      await within(scout, (c) => SessionSql.selectOpen(c.sql, scout)),
+    ).toMatchObject({ state: "starting", resumes: session, startedBy: lead });
+  });
+
+  it("goes on after a cancel with a session an agent above it started, asked by its chain (#279)", async () => {
+    const { lead, scout } = await team();
+    // An agent starts its reports only with its switch on, as one that starts them has it.
+    const may = await as("person", lead, "PUT", "/may-start", {
+      mayStart: true,
+    });
+    expect(may.status, JSON.stringify(may.body)).toBeLessThan(300);
+    await storeRunner("person", false);
+    // And the computer it starts them on has it on its list.
+    await within(ACCOUNTS.person, (c) => {
+      c.sql
+        .exec(
+          "INSERT INTO RunnerAllowed (accountId, runnerId, allowedId, addedBy, addedAt) VALUES (?, 'r1', ?, ?, ?) RETURNING runnerId",
+          ACCOUNTS.person,
+          lead,
+          ACCOUNTS.person,
+          Date.now(),
+        )
+        .toArray();
+    });
+    const started = await as("person", scout, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "work",
+      fresh: false,
+      resume: false,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    const session = String(field(started.body, "id"));
+    await within(scout, (c) => {
+      c.sql
+        .exec(
+          "UPDATE Session SET startedBy = ? WHERE id = ? RETURNING id",
+          lead,
+          session,
+        )
+        .toArray();
+    });
+    await runDurableObjectAlarm(stub(scout));
+    const move = async (seq: number, state: string, why: string | null) => {
+      const moved = await send(
+        scout,
+        await serviceSeal("auth", "runner-queue/moved", { for: scout }),
+        "POST",
+        "/session/moved",
+        {
+          kind: "session/moved",
+          agentId: scout,
+          session,
+          runner: "r1",
+          seq,
+          state,
+          why,
+          nativeId: "n1",
+          workdir: "/w",
+          kept: null,
+        },
+      );
+      expect(moved.status, JSON.stringify(moved.body)).toBe(204);
+    };
+    await move(1, "running", null);
+    const canceled = await as("person", scout, "DELETE", "/session");
+    expect(canceled.status, JSON.stringify(canceled.body)).toBe(204);
+    await move(2, "ended", "stopped");
+    // Its lead writes to it: the cancel is gone on from, as its lead, who may start it.
+    const asked = await send(
+      scout,
+      await serviceSeal("auth", "inbox/wake", { for: scout }),
+      "POST",
+      "/session/wake-check",
+      {
+        authors: [lead],
+        at: Date.now(),
+        asked: { by: lead, at: Date.now() + 1000 },
+      },
+    );
+    expect(asked.status, JSON.stringify(asked.body)).toBe(200);
+    expect(asked.body).toEqual({ wake: false, why: "started" });
+    await runDurableObjectAlarm(stub(scout));
+    expect(
+      await within(scout, (c) => SessionSql.selectOpen(c.sql, scout)),
+    ).toMatchObject({ state: "starting", resumes: session, startedBy: lead });
+  });
+
+  it("hears its own session end when it's the top, so the stop is done", async () => {
+    const { lead, scout, relay, deep } = await team();
+    await storeRunner("person", false);
+    const started = await as("person", lead, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "work",
+      fresh: false,
+      resume: false,
+    });
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    const session = String(field(started.body, "id"));
+    await runDurableObjectAlarm(stub(lead));
+    const move = async (seq: number, state: string, why: string | null) => {
+      const moved = await send(
+        lead,
+        await serviceSeal("auth", "runner-queue/moved", { for: lead }),
+        "POST",
+        "/session/moved",
+        {
+          kind: "session/moved",
+          agentId: lead,
+          session,
+          runner: "r1",
+          seq,
+          state,
+          why,
+          nativeId: "n1",
+          workdir: "/w",
+          kept: null,
+        },
+      );
+      expect(moved.status, JSON.stringify(moved.body)).toBe(204);
+    };
+    await move(1, "running", null);
+    await as("person", lead, "PUT", "/stop/tree");
+    await settle(lead, [scout, relay, deep], 6);
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      done: false,
+      counts: { stopping: 1, stopped: 3 },
+    });
+    await move(2, "ended", "stopped");
+    await settle(lead, [scout, relay, deep], 6);
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      done: true,
+      counts: { stopping: 0, stopped: 4, working: 1 },
+    });
   });
 
   it("asks one that doesn't answer again, and holds up nobody else meanwhile", async () => {

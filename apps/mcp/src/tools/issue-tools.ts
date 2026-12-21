@@ -23,6 +23,9 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import type * as Said from "@githost/repo/said";
 import * as SaidClient from "@githost/repo/said-client";
 import * as PullsClient from "@githost/repo/pulls-client";
+import { projectByNumber } from "@githost/directory/project-reads";
+import type * as Projects from "@githost/repo/projects";
+import * as ProjectsClient from "@githost/repo/projects-client";
 import { MAX_READABLE, readable } from "@githost/repo/reads";
 import { mentionsAmong } from "@githost/rest/names";
 import {
@@ -57,6 +60,7 @@ import {
   str,
   toolResult,
   type Tool,
+  type ToolArgs,
   type ToolContext,
   type ToolResult,
 } from "./tool.ts";
@@ -785,11 +789,49 @@ function sliceFrom(
   return [...byPosition.entries()].sort(([a], [b]) => a - b).map(([, i]) => i);
 }
 
+const PROJECTS_PURPOSE = "projects";
+
+/** open_issue's `project` and `project_values`: undefined without a project, or why they don't read. */
+function projectInto(a: ToolArgs):
+  | {
+      readonly owner: string;
+      readonly number: number;
+      readonly values: Projects.NamedSet[];
+    }
+  | undefined
+  | string {
+  const given = a["project"];
+  const values = a["project_values"];
+  if (given === undefined)
+    return values === undefined ? undefined : "project_values needs project";
+  const m =
+    typeof given === "string"
+      ? /^([^/\s]+)\/([1-9]\d{0,9})$/.exec(given)
+      : null;
+  if (m === null || m[1] === undefined || m[2] === undefined)
+    return 'project is "owner/number", as in the Project\'s address';
+  const named: Projects.NamedSet[] = [];
+  if (values !== undefined) {
+    if (typeof values !== "object" || values === null || Array.isArray(values))
+      return "project_values maps field names to values";
+    for (const [field, value] of Object.entries(values)) {
+      if (
+        typeof value !== "string" &&
+        typeof value !== "number" &&
+        !(Array.isArray(value) && value.every((v) => typeof v === "string"))
+      )
+        return field + " takes text, a number or a list of option names";
+      named.push({ field, value });
+    }
+  }
+  return { owner: m[1], number: Number(m[2]), values: named };
+}
+
 const openIssue: Tool = {
   name: "open_issue",
   title: "Open an issue",
   description:
-    "Opens an issue as you, with its assignees and labels (a new label name makes the label). `parent` makes it a sub-issue of that issue (GitHub's sub-issues; triage), and `blocked_by` names the issues here that must close before it can go ahead (GitHub's issue dependencies; triage). @mentions in the body notify who they name. `similar` names up to 5 other open issues and pull requests titled like it, possible duplicates: if an issue there is the same, close yours.",
+    'Opens an issue as you, with its assignees and labels (a new label name makes the label). `project` ("owner/number", as in the Project\'s address) adds it to that Project, with `project_values` set there by field name, as project_set_item takes them (e.g. {"Status": "Todo"}): GitHub\'s Create new issue in a Project, in one call. `parent` makes it a sub-issue of that issue (GitHub\'s sub-issues; triage), and `blocked_by` names the issues here that must close before it can go ahead (GitHub\'s issue dependencies; triage). @mentions in the body notify who they name. `similar` names up to 5 other open issues and pull requests titled like it, possible duplicates: if an issue there is the same, close yours.',
   inputSchema: object(
     {
       repo: S.repo,
@@ -809,13 +851,29 @@ const openIssue: Tool = {
         description:
           "Its issue type, by name: one of its organization's (Bug, Task, Feature unless they changed them; triage)",
       },
+      project: {
+        type: "string",
+        description:
+          "A Project it joins once open, \"owner/number\": the owner's login and the Project's number.",
+      },
+      project_values: {
+        type: "object",
+        additionalProperties: {
+          type: ["string", "number", "array"],
+          items: { type: "string" },
+        },
+        description:
+          "With project: field name → value there (an option's or iteration's name, option names for a multi-select, a date YYYY-MM-DD, text or a number).",
+      },
     },
     ["repo", "title"],
   ),
   annotations: { title: "Open an issue", ...WRITE_ONCE },
   purpose: COLLAB_PURPOSE,
-  // The directory batch, the write, its parent's, its blockers', the open issues with titles like it.
-  bound: 5,
+  otherPurposes: [PROJECTS_PURPOSE],
+  // The directory batch, the write, its parent's, its blockers', the open issues with titles like it;
+  // with a Project, the directory's Project (1) and the Project's add with its values (1).
+  bound: 7,
   write: true,
   tells: true,
   async handler(a, ctx) {
@@ -832,6 +890,23 @@ const openIssue: Tool = {
     const blockedBy = numbersOf(a, "blocked_by");
     if (typeof blockedBy === "string") return badArguments(blockedBy);
     const body = str(a, "markdown");
+    const into = projectInto(a);
+    if (typeof into === "string") return badArguments(into);
+    // The Project before the issue: one that isn't there refuses before anything is written.
+    const project =
+      into === undefined
+        ? undefined
+        : await projectByNumber(ctx.directory, into.owner, into.number);
+    if (into !== undefined && project === undefined)
+      return toolResult(
+        true,
+        { status: 404, error: "Not Found" },
+        "no Project " +
+          into.owner +
+          "/" +
+          String(into.number) +
+          " that you can see",
+      );
     const full = r.owner + "/" + r.name;
     const names = await resolve(ctx, r.owner, r.name, [
       ...(assignees ?? []),
@@ -881,6 +956,34 @@ const openIssue: Tool = {
       } catch (error) {
         blockedByRefused = refusalOf(error);
       }
+    // Its Project, the same way: the issue stands, and a refusal is said beside it.
+    let projectItem: number | undefined;
+    let projectRefused: string | undefined;
+    if (into !== undefined && project !== undefined)
+      try {
+        const got = await ctx.call(
+          "repo",
+          (token) =>
+            ProjectsClient.addItems(
+              { ProjectDomain: ctx.bindings.ProjectDomain, token },
+              project.id,
+              {
+                repoId,
+                owner: r.owner,
+                repo: r.name,
+                numbers: [opened.number],
+                values: [],
+                named: into.values,
+              },
+            ),
+          PROJECTS_PURPOSE,
+        );
+        projectItem = got.added[0]?.itemId;
+        if (projectItem === undefined)
+          projectRefused = "the Project couldn't read the issue";
+      } catch (error) {
+        projectRefused = refusalOf(error);
+      }
     // A hint alone: the issue is open, so a read that fails is said and refuses nothing.
     let like: Awaited<ReturnType<typeof similarTo>> | null = null;
     try {
@@ -911,6 +1014,11 @@ const openIssue: Tool = {
           : blockedByRefused === undefined
             ? { blocked_by: blockedBy }
             : { blocked_by: [], blocked_by_refused: blockedByRefused }),
+        ...(into === undefined
+          ? {}
+          : projectRefused === undefined
+            ? { project_item: projectItem }
+            : { project_item: null, project_refused: projectRefused }),
         ...(like === null
           ? {
               similar_error:
@@ -939,6 +1047,22 @@ const openIssue: Tool = {
             (blockedByRefused === undefined
               ? ""
               : " (" + blockedByRefused + ")")) +
+        (into === undefined
+          ? ""
+          : projectRefused === undefined
+            ? ", in the Project " +
+              into.owner +
+              "/" +
+              String(into.number) +
+              " as item " +
+              String(projectItem)
+            : ", not added to the Project " +
+              into.owner +
+              "/" +
+              String(into.number) +
+              " (" +
+              projectRefused +
+              ")") +
         // Named in the words too, so an agent sees them without reading the fields.
         (like === null || like.length === 0
           ? ""

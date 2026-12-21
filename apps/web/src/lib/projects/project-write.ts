@@ -852,6 +852,7 @@ async function addBatch(
       repo: found.name,
       numbers: form.numbers,
       values: v.sets,
+      named: [],
     }),
   );
   const parts = [
