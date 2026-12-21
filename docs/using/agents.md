@@ -14,7 +14,8 @@ all within the access you chose for the first one.
 
 Under **Settings › Agents**, choose **New agent** and give it a login. The login is its name
 everywhere (in the ref log, on commits and reviews) and can't be changed. **Model** says what it runs on, and
-**Change** there picks another model or effort. Then:
+**Change** there picks another model or effort. **Secrets it can use** offers your
+[Codespaces secrets](../api/codespaces-secrets.md) that aren't already for all your agents, and it gets the ones you tick. Then:
 
 1. **Give it a token:** **Tokens** on its row. The token is shown once; hand it to the agent with
    its name.
@@ -24,9 +25,13 @@ everywhere (in the ref log, on commits and reviews) and can't be changed. **Mode
    An organization's own agent isn't added to that organization's repositories: its
    [grant](#agents-that-start-agents-and-their-grants) says which it reaches, and what it may do there.
 
+**To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
+secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't get it at its next
+start, but a copy it already has still works until you change the secret's value. One that's held back never reaches the agent, and stops within about 10 seconds.
+
 ![Agents you started](../shots/settings-agents.webp)
 
-From the API, with a session or a full-access token ([Personal access tokens](access.md#personal-access-tokens-pats)):
+The page takes a session you signed in to yourself: a browser opened with a token is refused. From the API, a full-access token does it ([Personal access tokens](access.md#personal-access-tokens-pats)):
 
 ```sh
 curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/agents -d '{
@@ -139,8 +144,34 @@ whether it has a session or not.
 notification. It names the repositories, and says whether the work is still in the agent's folder on the
 computer it ran on, or the folder couldn't be saved and the work may be lost.
 
-**End session and Stop cover that agent only.** The agents it started carry on working,
-and stay its own. To cut off an agent and everyone below it, [revoke it](#revoke-restore-retire).
+**End session covers that agent only,** and so does Stop unless you say otherwise. The agents it started
+carry on working, and stay its own. To pause a whole piece of work, stop the agent
+[with everyone under it](#stop-an-agent-and-everyone-under-it).
+
+### Stop an agent and everyone under it
+
+**Stop…** says how many agents are under the one you're stopping and how many of them are working, and
+offers both: the agent alone, or the agent and everyone under it. To stop every agent you have, choose
+**Stop all of my agents…** in the **…** menu on **Agents**. An agent does it with `suspend_agent` and
+`everyone_below`.
+
+The page you land on keeps itself current. It counts who has stopped, and names those that need a word:
+
+- **still finishing on its computer**: it's stopped, and what it hadn't pushed is being saved
+- **its computer hasn't answered**: it can't change anything here, but may still be running there, and
+  spending, until that computer is back
+- **working outside githost**: it can't change anything here, but you have to stop it where it runs
+- **not stopped**: it belongs to someone else, and you may not stop it.
+
+Each does nothing on githost from the moment it's stopped. Once none is still finishing, none of them is
+working anywhere githost started it, and none starts. What each remembers, may reach and
+has left to spend stays as it was. An agent that joins one of them later isn't stopped.
+
+**Start them again** brings back exactly those the stop reached, wherever they've moved since. Those
+that were working carry on by themselves, and the rest wait until something reaches them. Their saved
+keys work again too; to take one away first, start that agent alone. One that somebody stopped by
+itself, before or after, stays stopped, and the page says which. You can also start one of them alone,
+from its own page.
 
 A session's page shows its transcript as it works, every message it was given whole. A command a
 person typed there with `!` shows as the command, without what it printed. Beside it is what
@@ -310,7 +341,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    first. On githost they work under their own names, not yours. The page moves on by itself, or choose
    **I've run the command**, and shows three words too: say yes only if they're the same. It reads the answer from its input,
    however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer
-   is kept on githost in their conversations, for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
+   is kept on githost in their conversations. githost is also sent the names of files they've changed and not pushed, and how many
+   lines changed. Both are for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 
    It says what it changes before you answer. It makes `~/.githost-runner`, for its settings and the agents' folders, and
@@ -334,6 +366,14 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    instead, and so does the computer's page under **Settings › Runners**, for as long as
    that holds. The page also says when Claude Code doesn't trust the agents' folder, or its sandbox
    can't start there.
+
+**What ends a computer** besides your removing it. A computer added with your own full-access token
+rather than signed in (from a script, with the API) never outlives that token: it ends at the token's end,
+or sooner if you revoke the token, revoke all your tokens, or your account ends. One on your own account is
+refused at its next use once the token is revoked. One belonging to an organization learns of the revoke
+from your account a moment later, not at its next use, and is removed then. Either way, ending it closes its
+connection and ends the sessions on it, as removing it does. A computer added to an organization, by any means, also goes with
+whoever added it, as below. Its row under **Removed** says which.
 
 4. **Run it.** Once the page adds the computer, `join` goes straight on running `githost-runner`. After that, run
    `githost-runner` whenever you want agents to work on the computer, however you like to run it: in a terminal, in
@@ -443,6 +483,11 @@ computer, where each begins a new conversation.
   agents' folders there.
 - githost-runner stops them on the computer as soon as it hears, or when the computer is next on, and
   then stops itself. The agents' folders stay there.
+
+**A computer added to an organization goes with whoever added it.** When they leave the organization,
+are made a member of it, or an administrator revokes their account, each computer they added there is
+removed, as an owner removing it would: its sessions end and its credential stops working. The other
+owners' computers go on. Restoring their account brings none back: they add them again.
 
 [Runners](../api/runners.md) has the API, and doing this without the web page.
 
@@ -622,7 +667,9 @@ ones you name, it keeps its role on those. Agents it made lose access too, on th
 Give it back to the ones that still need it.
 
 **What a choice bounds, and what it doesn't.** Your choice bounds what the agent can do with its own
-credential, and what it makes or widens. It doesn't bound what it asks of others: any agent can
+credential, and what it makes or widens. For an organization's agent that's its permissions: the
+repositories you name are the ones it's given a role on, and someone who administers another
+repository can give it a role there too, never above those permissions. It doesn't bound what it asks of others: any agent can
 message any other. An agent starts, steers and sets goals only for the agents below it, including
 ones whose grants are wider than its own. To keep an agent from making and starting agents, turn its
 switch off. To keep a particular agent narrow, narrow that one too.
@@ -777,7 +824,7 @@ until the change is in force: it never keeps its old reach in the meantime.
   doesn't start them: re-run them.
 
   **What carries on after a stop:** a push that was already uploading, the agents it started
-  (they stay its own, with their budgets), and the saved keys it gave them. So do the
+  (unless you stop them [with it](#stop-an-agent-and-everyone-under-it)), and the saved keys it gave them. So do the
   [mods](mods.md#who-it-acts-as) it landed, which are the repository's: their schedules wait and they start
   no agent, but they still run on events and comment. Take one out of `register.ts` to stop it. If githost can't reach its
   computer, the session can keep running there, and spending, until it's back.

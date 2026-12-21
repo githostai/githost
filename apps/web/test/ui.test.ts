@@ -4673,7 +4673,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       joining,
-      /While githost-runner is running there, agents you allow can work there, in Claude Code, as the person signed in to it\. They run commands without asking first\. On githost they work under their own names, not yours\./,
+      /While githost-runner is running there, agents you allow can work on it, in Claude Code, as the person signed in to it\. They run commands without asking first\. On githost they work under their own names, not yours\./,
     );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {
@@ -4919,7 +4919,7 @@ void describe("server rendering", () => {
       name: "",
     });
     assert.equal(taken.status, 200);
-    assert.match(await taken.text(), /That login won(&#39;|')t do/);
+    assert.match(await taken.text(), /The agent wasn(&#39;|')t created: /);
     const revoked = await post("/settings/agents", {
       action: "revoke",
       login: "ada/builder-1",

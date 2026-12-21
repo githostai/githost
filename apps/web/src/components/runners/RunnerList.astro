@@ -86,7 +86,7 @@ const listFirst = runners.length > 0 && (made === null || made === undefined) &&
             <span class="set-icon" aria-hidden="true"><Icon name="device-desktop" /></span>
             <div class="set-row-main">
               <p class="set-row-h"><span class="rl-name rl-gone">{r.name}</span></p>
-              <p class="rl-why">{r.by === "self" ? "Removed itself" : whose === "you" ? "Removed by you" : `Removed by an owner of ${whose}`} <Time at={r.removedAt} />. Its credential no longer works. To use it again, add it again.</p>
+              <p class="rl-why">{r.by === "self" ? "Removed itself" : r.by === "token" ? "Ended with the token it was added with" : r.by === "adder" ? "Ended when whoever added it could no longer add one" : whose === "you" ? "Removed by you" : `Removed by an owner of ${whose}`} <Time at={r.removedAt} />. Its credential no longer works. To use it again, add it again.</p>
             </div>
           </div>
         </li>

@@ -470,8 +470,8 @@ interface SessionReach {
   readonly chain: readonly number[];
   /** What its grant keeps its work to, whatever its role somewhere; null: no grant limits it. */
   readonly grant: {
-    /** Repository ids, or every one it reaches. */
-    readonly repos: readonly number[] | "all";
+    /** Repository ids, every one it reaches, or an organization's agent's: where it has a role, whatever its list. */
+    readonly repos: readonly number[] | "all" | "roles";
     readonly refs: readonly string[] | null;
     readonly paths: readonly string[] | null;
   } | null;
@@ -909,6 +909,45 @@ type TranscriptCheck =
 type TranscriptAppended =
   | { readonly bytes: number; readonly final: boolean }
   | { readonly have: number }
+  | { readonly refused: TranscriptRefusal };
+
+/** A file an agent changed and hasn't pushed: its name and how many lines, never what they say. */
+interface ChangedFile {
+  /** From its clone. */
+  readonly path: string;
+  /** Its old name, where it was only renamed; null otherwise. */
+  readonly was: string | null;
+  /** Null, like `deleted`, where lines aren't counted: a binary file, or a very large one. */
+  readonly added: number | null;
+  readonly deleted: number | null;
+  readonly gone: boolean;
+  readonly new: boolean;
+}
+
+/** A clone in an agent's folder, with what isn't pushed from it. */
+interface ChangedClone {
+  /** From the agent's folder. */
+  readonly path: string;
+  /** Null where it's on no branch. */
+  readonly branch: string | null;
+  /** How many commits aren't pushed. */
+  readonly commits: number;
+  /** How many files aren't, `files` cut or not. */
+  readonly total: number;
+  /** There was too much to compare, so some of them may be as they were: `total` is then the most it can be. */
+  readonly unsure: boolean;
+  readonly files: readonly ChangedFile[];
+}
+
+/** GET /transcripts/:session/changes: what its runner last saw, and when; `at` null where it never looked. */
+interface SessionChanges {
+  readonly at: number | null;
+  readonly clones: readonly ChangedClone[];
+}
+
+/** PUT /transcripts/:session/changes' answer. */
+type ChangesTaken =
+  | { readonly at: number }
   | { readonly refused: TranscriptRefusal };
 
 /** GET /transcripts/:session?from=: a page of the transcript, as JSON lines. */
@@ -1545,6 +1584,10 @@ export type {
   TranscriptAppended,
   TranscriptPage,
   TranscriptWholeState,
+  ChangedClone,
+  ChangedFile,
+  ChangesTaken,
+  SessionChanges as Changes,
 };
 
 export type {
