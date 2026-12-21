@@ -1178,11 +1178,9 @@ const credentialIdOf = (c: ClaimsPrincipal["credential"]): string | null =>
     ? c.id
     : c.kind === "connector"
       ? c.app
-      : c.kind === "instance-restore"
-        ? c.restore
-        : c.kind === "keep"
-          ? c.codespace
-          : null;
+      : c.kind === "keep"
+        ? c.codespace
+        : null;
 
 /** The program a person acts through, as an act's credential keeps it (lib's viaOf). */
 const viaFrom = (

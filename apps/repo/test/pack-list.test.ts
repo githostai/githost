@@ -1,14 +1,13 @@
 // The pack list the Repo object keeps in memory (PacksSql.selectPacks): read once, then the same
 // frozen list until something writes packs, and never a list a rolled-back write left behind. Each
-// way packs is written, a restore's undo among them, leaves the next read a list read afresh.
+// way packs is written, leaves the next read a list read afresh.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
-import * as RestoreSql from "../src/export/restore-sql.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
-import { MIGRATIONS, type RepoDomain } from "../src/repo/repo-domain.ts";
+import { type RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { listPack, writePacksByHand } from "./fixtures/packs.ts";
 import { TEST_KEYS } from "./keys.ts";
@@ -192,28 +191,6 @@ describe("the pack list an object keeps", () => {
       expect(keys(c)).toEqual([pack(0), pack(2)]);
       expect(forgets(c, () => PacksSql.deletePack(c.sql, pack(0)))).toBe(true);
       expect(keys(c)).toEqual([pack(2)]);
-      // A restore's undo empties the tables it rebuilt, packs among them, and makes them again.
-      const aspect = RestoreSql.owners(MIGRATIONS).get("packs");
-      if (aspect === undefined) throw new Error("no aspect owns packs");
-      expect(
-        forgets(c, () => {
-          const undone = RestoreSql.undoStep(
-            c.storage,
-            MIGRATIONS,
-            {
-              identity: null,
-              settings: null,
-              lastEvent: 0,
-              lastRun: 0,
-              made: false,
-              rebuilt: [aspect],
-            },
-            10_000,
-          );
-          expect(undone).toBe(true);
-        }),
-      ).toBe(true);
-      expect(keys(c)).toEqual([]);
     }, EVERY_WAY);
   });
 });

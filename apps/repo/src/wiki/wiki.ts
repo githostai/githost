@@ -1,11 +1,11 @@
 // The wiki aspect's types (program#395; docs/contributing/wikis.md). A repository's
 // wiki is a repository of its own, `<name>.wiki`, linked to it: its own id, packs, engine and refs,
 // with who may read and write it decided as for its parent (repo/can.ts). Its pages are Markdown
-// files on its default branch, each addressed by its name, as on GitHub: the file's name without `.md`,
+// files on its default branch, each addressed by its name, as on GitHub: the file's name without its ending,
 // whatever its folder (wiki-links.ts).
 import type * as Repo from "../repo/repo.ts";
 
-/** A page's file: its path in the wiki's repository, `.md` included (`product/Status.md`). */
+/** A page's file: its path in the wiki's repository, its ending included (`product/Status.md`). */
 type WikiPath = string;
 
 /** A page is at most this many bytes, so a save's merge is fixed work in the object. */
@@ -28,7 +28,7 @@ interface WikiMade {
 interface WikiSave {
   /**
    * The page: its name (`Product-Status`), found wherever its file is (wiki-links.ts; a new one is
-   * `<Name>.md` at the root), or its file's path, ending `.md`, to say exactly which file.
+   * `<Name>.md` at the root), or its file's path, ending `.md` (or `.markdown`), to say exactly which file.
    */
   readonly page: string;
   /** The page's new Markdown, UTF-8, at most MAX_PAGE_BYTES. */

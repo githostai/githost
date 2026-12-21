@@ -44,7 +44,7 @@ import * as IssuesSql from "../issues/issues-sql.ts";
 import type * as Stream from "../inbox/stream/stream.ts";
 import * as NotifyRecord from "../notify/notify-record.ts";
 import type * as Notify from "../notify/notify.ts";
-import { GHOST_ID } from "../export/restore-remap.ts";
+import { GHOST_ID } from "../export/export-named.ts";
 import { isEnded } from "../refs/refs.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Wiki from "../wiki/wiki.ts";

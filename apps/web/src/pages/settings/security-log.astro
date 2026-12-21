@@ -8,7 +8,7 @@ import Pagination from "../../components/Pagination.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
 import { auditOf, auditWord } from "../../lib/account/audit";
 import { viewerRef } from "../../lib/account/read";
-import { keyAt, keyLinks, seqKey } from "../../lib/paging";
+import { idKey, keyAt, keyLinks } from "../../lib/paging";
 
 const { services, me } = Astro.locals;
 if (me?.kind !== "user") return Astro.rewrite("/404");
@@ -18,7 +18,7 @@ const word = (name: string): string | null => {
 };
 const what = word("what");
 const why = word("why");
-const at = keyAt(Astro.url, seqKey);
+const at = keyAt(Astro.url, idKey);
 const page = await auditOf(services, me.name, viewerRef(services).accountId, { before: at.after === null ? null : Number(at.after), what, why }, me.name);
 const links = keyLinks(Astro.url, at, page.next);
 ---
