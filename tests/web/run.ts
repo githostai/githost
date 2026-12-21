@@ -11445,9 +11445,9 @@ jobs:
       });
       expect(
         refused.status === 200 &&
-          refused.html.includes("ada-nowhere isn't made yet.") &&
+          refused.html.includes("ada-nowhere isn&#39;t made yet.") &&
           refused.html.includes(
-            "There's no acceptance/no-such-place that you can see.",
+            "There&#39;s no acceptance/no-such-place that you can see.",
           ) &&
           refused.html.includes("Name it by its owner and its name") &&
           refused.html.includes('value="Nowhere"'),
