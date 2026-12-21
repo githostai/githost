@@ -47,10 +47,10 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
               <button type="button" class="btn copy-btn" data-copy="join-command" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the command</span></button>
               <p class="sr-only" role="status"><span class="copy-status"></span></p>
             </div>
-            <p class="rl-hint">The code works once, for 15 minutes, and is shown only here. Don't send it to anyone.</p>
+            <p class="rl-hint">The code works once, for 15 minutes, and is shown only here. Don't send it to anyone. Joining marks the agents' folders as trusted in Claude Code's settings there (<code>~/.claude.json</code>); <code>githost-runner leave</code> undoes it.</p>
           </li>
           <li><p>githost-runner asks whether {whose === "you" ? "your" : `${whose}'s`} agents may work on the computer. Answer yes. Agents work there while githost-runner is running, and stop when it stops.</p></li>
-          <li><p>Once githost-runner shows three words, this page moves on by itself. Add the computer there if the page shows the same three words.</p></li>
+          <li><p>This page moves on by itself once the computer reaches githost. githost-runner shows three words with its question: add the computer only if they're the same three words as this page shows.</p></li>
         </ol>
         <p class="rl-hint">To take the computer off later, run <code>{UNINSTALL}</code> there.</p>
       </div>
@@ -62,13 +62,14 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
     <form method="post" action={here} class="set-sheet">
       <div class="set-body stack-sm">
         {formError && <Flash variant="danger" title="No code made." focus>{formError}</Flash>}
-        <p>To add a computer, make a code here and run githost-runner with it there. Both sides say yes before it takes any work, and agents work on it only while githost-runner is running.</p>
+        <p>To add a computer, make a code here and run githost-runner with it there. Both sides say yes before it takes any work. Agents work on it only while githost-runner is running, and nothing on it listens on a port.</p>
         <p><Button type="submit" name="action" value="join" icon="plus">Add a computer</Button></p>
       </div>
     </form>
   )}
 </section>
 
+{runners.length > 0 && (
 <section aria-labelledby="runners-h" class="set-sec">
   <div class="set-head">
     <h2 id="runners-h">{whose === "you" ? "Computers that run your agents" : `Computers that run ${whose}'s agents`}</h2>
@@ -77,9 +78,6 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
     </div>
   </div>
   <div class="set-sheet">
-    {runners.length === 0 ? (
-      <p class="set-empty"><Icon name="device-desktop" /> None yet. Add one to run {whose === "you" ? "your" : `${whose}'s`} agents for {whose === "you" ? "you" : "it"}: it takes their sessions while githost-runner is running there, and nothing listens on a port.</p>
-    ) : (
       <ul class="set-rows" aria-labelledby="runners-h">
         {runners.map((r) => {
           const on = r.online;
@@ -93,7 +91,7 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
                     <p class="set-row-h"><a href={`${here}/${encodeURIComponent(r.id)}`} class="rl-name">{r.name}</a> <Label size="sm">{r.kind}</Label></p>
                     <dl class="set-facts">
                       <div><dt>Status</dt><dd><StateLabel kind="runner" state={on ? "online" : "offline"} size="sm" /></dd></div>
-                      {!on && <div><dt>Last heard from</dt><dd>{last !== null ? <Time at={last} /> : "Never"}</dd></div>}
+                      {!on && last !== null && <div><dt>Last heard from</dt><dd><Time at={last} /></dd></div>}
                       <div><dt>Capacity</dt><dd>{r.capacity} {r.capacity === 1 ? "session" : "sessions"} at once</dd></div>
                     </dl>
                   </div>
@@ -103,9 +101,9 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
           );
         })}
       </ul>
-    )}
   </div>
 </section>
+)}
 {removed.length > 0 && (
   <section aria-labelledby="removed-h" class="set-sec">
     <div class="set-head">

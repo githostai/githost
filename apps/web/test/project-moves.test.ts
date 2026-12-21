@@ -734,6 +734,40 @@ void test("a paste pairs each cell with its value and what it held, and its Undo
     bad([["field", "7"], ...cell(1), ...cell(1)]),
     "the form names a cell twice",
   );
+  // One value for every cell (a group's "Move items to…"), each with what it held.
+  assert.deepEqual(
+    paste([
+      ["field", "7"],
+      ["raw", "it-2"],
+      ...[1, 2, 3].flatMap((n): [string, string][] => [
+        ["cell", String(n)],
+        ["was", "it-1"],
+      ]),
+    ]),
+    {
+      op: "paste",
+      fieldId: 7,
+      sets: [1, 2, 3].map((item) => ({
+        item,
+        raw: "it-2",
+        was: "it-1",
+        reopen: null,
+      })),
+      undo: false,
+    },
+  );
+  assert.equal(
+    bad([
+      ["field", "7"],
+      ...[1, 2, 3].flatMap((n): [string, string][] => [
+        ["cell", String(n)],
+        ["was", ""],
+      ]),
+      ["raw", "a"],
+      ["raw", "b"],
+    ]),
+    "the form's cells and values don't pair",
+  );
   assert.equal(
     bad([
       ["field", "7"],

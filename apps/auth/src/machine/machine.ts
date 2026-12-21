@@ -49,8 +49,13 @@ interface MachineBegun {
   readonly transcripts: MachineAnswer;
   /** With `githost`: what the conversation held before the yes may go too (MachineVal's). */
   readonly earlier: boolean;
-  /** The live run for this conversation was found, not started. */
+  /** The live run for this conversation was found, or its own run taken back, not started. */
   readonly again: boolean;
+  /**
+   * The generation at which the run became the agent's live one (githost#315): its window's takes
+   * carry it, and a window whose generation is older hears it has moved.
+   */
+  readonly live: number;
 }
 
 /** POST /session/machine/end: the plugin's session ended (`ended`), or it went away (`away`). */

@@ -1216,6 +1216,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
             makesRepos: false,
           },
         },
+        mayStart: true,
       } satisfies Agents.GrantAnswer,
     };
   if (s.method === "GET" && s.path === "/plan/usage")
@@ -5752,25 +5753,32 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
               options.tenant?.(s) ??
               (s.path === "/settings/backup"
                 ? { status: 200, body: SETTINGS }
-                : s.path === "/places"
-                  ? { status: 200, body: PLACES_STATE }
-                  : s.path === "/usage/machines"
-                    ? { status: 200, body: MACHINES_STATE }
-                    : s.path === "/reach/roles"
-                      ? await fakeTenantRoles(s, options.reach ?? REACH_DEFAULT)
-                      : s.path.startsWith("/reach/mentioned?")
-                        ? await fakeTenantMentioned(
-                            s,
-                            options.reach ?? REACH_DEFAULT,
-                          )
-                        : ((options.orgReads === true
-                            ? await fakeOrgReach(s, shown)
-                            : undefined) ??
-                          (await fakeTenant(
-                            s,
-                            grantFailures,
-                            options.granted,
-                          )))),
+                : /^\/reach\/grants\/\d+\/backup$/.test(s.path)
+                  ? { status: 200, body: { endedAt: null } }
+                  : /^\/reach\/grants\/\d+\/backup$/.test(s.path)
+                    ? { status: 200, body: { endedAt: null } }
+                    : s.path === "/places"
+                      ? { status: 200, body: PLACES_STATE }
+                      : s.path === "/usage/machines"
+                        ? { status: 200, body: MACHINES_STATE }
+                        : s.path === "/reach/roles"
+                          ? await fakeTenantRoles(
+                              s,
+                              options.reach ?? REACH_DEFAULT,
+                            )
+                          : s.path.startsWith("/reach/mentioned?")
+                            ? await fakeTenantMentioned(
+                                s,
+                                options.reach ?? REACH_DEFAULT,
+                              )
+                            : ((options.orgReads === true
+                                ? await fakeOrgReach(s, shown)
+                                : undefined) ??
+                              (await fakeTenant(
+                                s,
+                                grantFailures,
+                                options.granted,
+                              )))),
           ),
       },
       RepoDomain: {

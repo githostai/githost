@@ -4,15 +4,16 @@
  * free disk, its key found leaked and how to end it, what githostd says stands on it, the githost-runner and Claude Code it runs and when either is out of date, who may start agents on it, the sessions it holds, the agents' folders on it and its recent jobs, then Remove in a
  * Danger zone. As GitHub's runner page, with sessions where GitHub has its active job.
  *
- * @example <RunnerView r={runner} here="/settings/runners/3f9c…" list="/settings/runners" confirm={null} />
+ * Facts show only what's true of it now: nothing running, nothing reported and no jobs leave no line.
+ *
+ * @example <RunnerView r={runner} here="/settings/runners/3f9c…" list="/settings/runners" confirm={null} viewer="mona" />
  */
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
-import Icon from "../Icon.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
-import { sessionPath } from "../../lib/format";
+import { sessionPath, whoDid } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
 import { names, onIt } from "../../lib/account/removal";
 import { bytesWords } from "../../lib/sessions";
@@ -24,8 +25,10 @@ interface Props {
   list: string;
   /** `remove`, or `allowed-<id>` to take someone off the list. */
   confirm: string | null;
+  /** Who's reading, so their own acts read as "you". */
+  viewer: string | null;
 }
-const { r, here, confirm } = Astro.props;
+const { r, here, confirm, viewer } = Astro.props;
 const on = r.online;
 const JOB: Record<string, string> = { start: "Start", wake: "Wake", fresh: "Renew", stop: "Stop", retire: "Retire" };
 const JOB_STATE: Record<string, string> = { queued: "waiting", leased: "taken", done: "done", failed: "failed" };
@@ -50,12 +53,11 @@ const outdated = versionNotices(r);
 <div class="stack-lg">
   <dl class="summary panel rv-sum ink-links">
     <div><dt>Status</dt><dd><StateLabel kind="runner" state={on ? "online" : "offline"} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
-    <div><dt>Running</dt><dd>{r.sessions.filter((s) => s.state === "running").length} of {r.capacity}</dd></div>
-    <div><dt>Live sessions</dt><dd>{live.length}</dd></div>
-    <div><dt>Free disk</dt><dd>{r.diskFree !== null ? bytesWords(r.diskFree) : "Not reported"}</dd></div>
+    {on && <div><dt>Running</dt><dd>{r.sessions.filter((s) => s.state === "running").length} of {r.capacity}</dd></div>}
+    {r.diskFree !== null && <div><dt>Free disk</dt><dd>{bytesWords(r.diskFree)}</dd></div>}
     <div><dt>Kind</dt><dd>{r.kind}</dd></div>
     {versions.map((v) => <div><dt>{v.term}</dt><dd>{v.value}</dd></div>)}
-    {r.createdAt !== null && <div><dt>Registered</dt><dd><Time at={r.createdAt} />{r.createdBy && <> by {r.createdBy}</>}</dd></div>}
+    {r.createdAt !== null && <div><dt>Registered</dt><dd><Time at={r.createdAt} />{r.createdBy !== null && r.createdBy !== "" && <> by {whoDid(r.createdBy, viewer)}</>}</dd></div>}
   </dl>
   {r.keyFound !== null && (
     <div class="flash flash-danger rv-key">
@@ -134,12 +136,10 @@ const outdated = versionNotices(r);
     </div>
   </section>
 
+  {live.length > 0 && (
   <section class="set-sec" aria-labelledby="rv-sess-h">
-    <div class="set-head"><h2 id="rv-sess-h">Sessions</h2>{live.length > 0 && <p class="set-count">{live.length} live</p>}</div>
+    <div class="set-head"><h2 id="rv-sess-h">Sessions</h2><p class="set-count">{live.length} live</p></div>
     <div class="set-sheet">
-      {live.length === 0 ? (
-        <p class="set-empty"><Icon name="history" /> No sessions on it now.</p>
-      ) : (
         <ul class="set-rows" aria-labelledby="rv-sess-h">
           {live.map((s) => (
             <li><div class="rv-row">
@@ -150,9 +150,9 @@ const outdated = versionNotices(r);
             </div></li>
           ))}
         </ul>
-      )}
     </div>
   </section>
+  )}
 
   {r.folders.length > 0 && (
     <section class="set-sec" aria-labelledby="rv-fold-h">
@@ -171,12 +171,10 @@ const outdated = versionNotices(r);
     </section>
   )}
 
+  {r.jobs.length > 0 && (
   <section class="set-sec" aria-labelledby="rv-jobs-h">
     <div class="set-head"><h2 id="rv-jobs-h">Recent jobs</h2>{r.jobs.length >= JOBS_SHOWN && <p class="set-count">the newest {r.jobs.length}</p>}</div>
     <div class="set-sheet">
-      {r.jobs.length === 0 ? (
-        <p class="set-empty"><Icon name="inbox" /> No jobs yet.</p>
-      ) : (
         <ul class="set-rows" aria-labelledby="rv-jobs-h">
           {r.jobs.map((j) => (
             <li><div class="rv-row">
@@ -187,9 +185,9 @@ const outdated = versionNotices(r);
             </div></li>
           ))}
         </ul>
-      )}
     </div>
   </section>
+  )}
 
   <section id="danger" class="set-sec" aria-labelledby="rv-danger-h">
     <h2 id="rv-danger-h">Danger zone</h2>

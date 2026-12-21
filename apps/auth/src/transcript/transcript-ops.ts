@@ -202,6 +202,31 @@ async function machinesSession(
     : { row: kept, earlier: answer.earlier };
 }
 
+/**
+ * Whether a session's transcript can go on (githost#315): one deleted, closed with its last piece, or
+ * past its days since the session ended (let go, or about to be) can't, and its conversation begins a
+ * new session. One with nothing sent yet has no row, and goes on.
+ */
+function goesOn(
+  context: Account.Context,
+  session: { readonly id: string; readonly endedAt: number | null },
+  now: number,
+): boolean {
+  const t = TranscriptSql.select(context.sql, {
+    accountId: context.entity.accountId,
+    session: session.id,
+  });
+  if (t !== undefined && (t.deletedAt !== null || t.finalAt !== null))
+    return false;
+  const days =
+    t?.keepDays !== undefined && t.keepDays !== null && t.keepDays > 0
+      ? t.keepDays
+      : Transcript.TRANSCRIPT_DAYS;
+  return (
+    session.endedAt === null || now - session.endedAt < days * Transcript.DAY_MS
+  );
+}
+
 /** May a part go now: the check, and a runner's closed a day after its session ended. */
 function checkAt(
   session: Session.Val,
@@ -375,7 +400,7 @@ async function appendTranscript(
 
 /**
  * Who may read its transcripts: the agent itself, its person owner, or its chain (still a member,
- * 1), and no one else: not a site administrator, not a deputy or an organization's owner outside the
+ * 1), and no one else: not a site administrator, not an organization's owner outside the
  * chain, and never because a repository is public (requirements.md, "Every mechanism"). Anyone else
  * is answered as if there were no such session, the same 404. Only a full credential reads one (a
  * session, or a full-access token): a fine-grained token names repositories and permissions, and
@@ -1051,6 +1076,7 @@ function isUploaded(v: unknown): v is R2UploadedPart {
 export {
   appendTranscript,
   deletionOf,
+  goesOn,
   deleteTranscript,
   askWhole,
   stepWholes,

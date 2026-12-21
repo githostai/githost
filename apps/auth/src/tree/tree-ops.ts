@@ -40,7 +40,6 @@ import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
 import * as AgentsClient from "../agents/agents-client.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
-import * as DeputyOps from "../agents/deputy-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as AccountClient from "../account/account-client.ts";
 import * as InboxClient from "@githost/repo/inbox";
@@ -485,16 +484,12 @@ async function restoreForOrg(
 
 /**
  * Who may retire an agent: its person owner, an account in its chain (its creator first), an owner
- * of its organization (its Tenant, 1), an agent of the organization outside the chain whose grant
- * covers this one's (DeputyOps, 2; 403 when it doesn't) or a site administrator (their own Account,
- * 1), each asked only when nothing nearer settles it. A session's
+ * of its organization (its Tenant, 1) or a site administrator (their own Account, 1), each asked
+ * only when nothing nearer settles it; never a peer agent outside its chain (githost#530). A session's
  * principal may: retiring ends things and mints nothing that outlasts the session, and an agent
  * retiring the helpers it made is the usual case.
  */
-async function requireRetirer(
-  access: Account.ContextAccess,
-  now: number,
-): Promise<void> {
+async function requireRetirer(access: Account.ContextAccess): Promise<void> {
   AccountOps.requireFullCredential(access);
   if (AccountOps.isPersonOwner(access)) return;
   const chain =
@@ -502,8 +497,6 @@ async function requireRetirer(
       ?.chain ?? [];
   if (await AccountOps.isChainMember(access, chain)) return;
   if (await AccountOps.isOrgOwner(access)) return;
-  const deputy = await DeputyOps.deputyOf(access, now);
-  if (deputy !== undefined) return;
   if (await AccountOps.isSiteAdmin(access)) return;
   throw forbidden(
     "Only an agent's owner, its chain or a site administrator retires it",
@@ -528,7 +521,7 @@ async function retire(
       type: "invalid",
       message: "Only an agent is retired",
     });
-  await requireRetirer(access, now);
+  await requireRetirer(access);
   const already = context.entity.retiredAt;
   const retiredAt = already ?? now;
   const actor = AuditActs.actorOf(access);
@@ -688,9 +681,8 @@ function parseCreator(body: unknown): Agents.CreatorBody {
 /**
  * PUT /creator: a person takes an agent back as its creator (main's adopt), typically an org's
  * agent whose creator left the org: its person owner, or an owner of its organization (its Tenant,
- * 1). Or an agent of the same owner with agents: write, not under it (DeputyOps.deputyOf, 2), takes
- * it as its own report (#105: the owner's limit, not the adopter's): its chain becomes the
- * adopter's, and once it's moved, the choice a person made for the adopter, if any, reaches it (1).
+ * 1): its chain becomes the adopter's. An agent adopts none (githost#530): one already its creator
+ * asks again and nothing changes.
  * A stop its creator's leaving put is lifted with it (StopOps.liftCreatorLeft).
  * On a full credential; never a retired agent (409). The adopter records the child first (1),
  * so a revoke there always reaches it; then the agent's creator and chain become the adopter's
@@ -718,7 +710,7 @@ async function adopt(
   const principal = AccountOps.principalOf(access);
   if (principal === undefined)
     throw forbidden(
-      "Its owner, an owner of the org that owns it, or another of its owner's agents with agents: write adopts an agent",
+      "Only its owner, or an owner of the org that owns it, adopts an agent",
     );
   if (body.creatorId !== principal.id)
     throw new HttpError({
@@ -732,9 +724,9 @@ async function adopt(
     const mine =
       AgentsSql.selectTree(context.sql, agent.accountId)?.creatorId ===
       principal.id;
-    if (!mine && (await DeputyOps.deputyOf(access, now)) === undefined)
+    if (!mine)
       throw forbidden(
-        "An agent adopts only another of its owner's agents, not one above it, with agents: write",
+        "An agent doesn't adopt agents: its owner, or an owner of the org that owns it, does",
       );
   } else if (
     principal.kind !== "user" ||
@@ -874,7 +866,7 @@ const conflict = (type: string, message: string): HttpError =>
 /**
  * Who may hand on this account's agents: the account itself (an agent's session may: it's how a lead
  * reorganizes its reports), its person owner, or an owner of its organization (its Tenant, 1). Never
- * a fine-grained token. Another agent with agents: write takes one as its own by adopting it.
+ * a fine-grained token.
  */
 async function requireReassigner(access: Account.ContextAccess): Promise<void> {
   AccountOps.requireFullCredential(access);
@@ -1151,7 +1143,7 @@ function parseMaking(body: unknown): Agents.MakingBody {
 /**
  * POST /tree/making, at the agent making another: everything the child takes from it, judged on its
  * own rows in one transaction before the child's Account exists. The maker is live and not stopped, the
- * token it's on still works, its grant hasn't ended and has agents: write, and the chain has room. Then a budget for the child, if
+ * token it's on still works, its grant hasn't ended, its switch is on (githost#530), and the chain has room. Then a budget for the child, if
  * one is asked, is written out of the one the maker spends from (1 call, and 1 for each it's passed on
  * to), so two creations at once can't spend the same dollar; with none, the child spends from that
  * one too. Grants don't nest (#105): the child
@@ -1186,7 +1178,14 @@ async function startMaking(
       throw forbidden("The token it's making this with has ended");
     // What its grant covers: an organization's agent with none makes only what reads (coverOf).
     const own = AgentsOps.coverOf(context, held.grant);
-    AgentsOps.requireAgentsWrite(entity.login, own, now);
+    AgentsOps.requireMayStart(
+      entity.login,
+      {
+        covers: own,
+        mayStart: AgentsSql.selectMayStart(sql, entity.accountId) ?? false,
+      },
+      now,
+    );
     const chosen = AgentsSql.selectChosen(sql, entity.accountId) ?? null;
     const grant = body.grant ?? held.grant;
     AgentsOps.requireWithinChosen(undefined, grant, [chosen]);

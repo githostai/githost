@@ -105,6 +105,7 @@ const WORLD: Readonly<Record<FixtureAccount, Account.CreateBody>> = {
     type: "Bot",
     name: "scout",
     ownerId: ACCOUNTS.person,
+    mayStart: true,
     grant: {
       scopes: { contents: "read" },
       repos: "all",

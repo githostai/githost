@@ -667,12 +667,13 @@ function fromTemplate(
     statusId === undefined
       ? []
       : (ProjectsSql.selectField(sql, statusId)?.options ?? []);
-  for (const w of t.workflows)
+  for (const w of t.workflows.slice(0, Projects.MAX_WORKFLOWS))
     ProjectsSql.setWorkflow(
       sql,
-      w.kind,
-      w.enabled,
-      status.some((o) => o.id === w.optionId) ? w.optionId : null,
+      {
+        ...w,
+        optionId: status.some((o) => o.id === w.optionId) ? w.optionId : null,
+      },
       now,
       creator,
     );
@@ -822,8 +823,11 @@ function templateOf(
       roadmap: v.roadmap,
       columns: v.columns,
     })),
-    workflows: [...changed].map(([kind, w]) => ({
-      kind,
+    workflows: [...changed.values()].map((w) => ({
+      number: w.number,
+      kind: w.kind,
+      name: w.name,
+      filter: w.filter,
       enabled: w.enabled,
       optionId: w.optionId,
     })),
@@ -1169,7 +1173,7 @@ function keepWorkflows(
     const named = Projects.WORKFLOWS.find((x) => x.kind === w.kind)?.status;
     const option = next.find((o) => o.id === w.optionId);
     if (w.updatedAt === null && option !== undefined && option.name !== named)
-      ProjectsSql.setWorkflow(ctx.sql, w.kind, w.enabled, option.id, ctx.now);
+      ProjectsSql.setWorkflow(ctx.sql, { ...w, optionId: option.id }, ctx.now);
   }
 }
 
@@ -1919,7 +1923,10 @@ async function contentChanged(
   return { itemId: now.itemId, status: statusOf(ctx, now.itemId) };
 }
 
-/** Each workflow as the Project runs it now: GitHub's default where nobody has changed it. */
+/**
+ * Each workflow as the Project runs it now: GitHub's nine, as someone changed them or as GitHub has
+ * them by default, then their duplicates, in number order.
+ */
 function workflowsOf(ctx: ProjectContext): Projects.WorkflowVal[] {
   const changed = ProjectsSql.selectWorkflows(ctx.sql);
   const statusId = ProjectsSql.fieldNamed(ctx.sql, "Status");
@@ -1927,50 +1934,93 @@ function workflowsOf(ctx: ProjectContext): Projects.WorkflowVal[] {
     statusId === undefined
       ? []
       : (ProjectsSql.selectField(ctx.sql, statusId)?.options ?? []);
-  return Projects.WORKFLOWS.map((w) => {
-    const c = changed.get(w.kind);
-    const optionId =
-      c === undefined
-        ? w.status === null
-          ? null
-          : (options.find((o) => o.name === w.status)?.id ?? null)
-        : options.some((o) => o.id === c.optionId)
-          ? c.optionId
-          : null;
-    return {
-      number: w.number,
-      kind: w.kind,
-      name: w.name,
-      enabled: c?.enabled ?? w.enabled,
-      optionId,
-      updatedAt: c?.updatedAt ?? null,
-    };
+  const kept = (optionId: string | null): string | null =>
+    options.some((o) => o.id === optionId) ? optionId : null;
+  const builtIns = Projects.WORKFLOWS.map((w): Projects.WorkflowVal => {
+    const c = changed.get(w.number);
+    return c === undefined
+      ? {
+          number: w.number,
+          kind: w.kind,
+          name: w.name,
+          enabled: w.enabled,
+          optionId:
+            w.status === null
+              ? null
+              : (options.find((o) => o.name === w.status)?.id ?? null),
+          filter: null,
+          builtIn: true,
+          updatedAt: null,
+        }
+      : {
+          number: w.number,
+          kind: w.kind,
+          name: w.name,
+          enabled: c.enabled,
+          optionId: kept(c.optionId),
+          filter: c.filter,
+          builtIn: true,
+          updatedAt: c.updatedAt,
+        };
   });
+  const copies = [...changed.values()]
+    .filter((c) => c.number > Projects.WORKFLOWS.length)
+    .map((c): Projects.WorkflowVal => ({
+      number: c.number,
+      kind: c.kind,
+      name: c.name,
+      enabled: c.enabled,
+      optionId: kept(c.optionId),
+      filter: c.filter,
+      builtIn: false,
+      updatedAt: c.updatedAt,
+    }));
+  // Each copy right after the one of its kind it came from, so the pair reads together.
+  return builtIns.flatMap((b) => [
+    b,
+    ...copies.filter((c) => c.kind === b.kind),
+  ]);
 }
 
 /**
- * A workflow on the item, when it's on: Status set to its option. Answers whether it set one. Only
- * here, in the Project's own write: an issue's Repo hears of it as its write's answer or tellStatus.
+ * The workflows of a kind on the item, those that are on and whose filter takes it: Status set to the
+ * option of the last of them, the unfiltered first, so a narrower one's Status is what stays (an
+ * "Item closed" for `is:pr` over the plain one). Answers whether it set one. Only here, in the
+ * Project's own write: an issue's Repo hears of it as its write's answer or tellStatus. The item is
+ * read only when a filter needs it, once.
  */
 function runWorkflow(
   ctx: ProjectContext,
   itemId: number,
   kind: Projects.WorkflowKind,
 ): boolean {
-  const w = workflowsOf(ctx).find((x) => x.kind === kind);
   const statusId = ProjectsSql.fieldNamed(ctx.sql, "Status");
-  if (
-    w === undefined ||
-    !w.enabled ||
-    w.optionId === null ||
-    statusId === undefined
-  )
-    return false;
+  if (statusId === undefined) return false;
+  const on = workflowsOf(ctx).filter(
+    (w) => w.kind === kind && w.enabled && w.optionId !== null,
+  );
+  const plain = on.filter((w) => w.filter === null);
+  const filtered = on.filter((w) => w.filter !== null);
+  const item =
+    filtered.length === 0 ? undefined : ProjectsSql.selectItem(ctx.sql, itemId);
+  const fields = item === undefined ? [] : ProjectsSql.selectFields(ctx.sql);
+  const takes = (w: Projects.WorkflowVal): boolean => {
+    if (w.filter === null) return true;
+    if (item === undefined) return false;
+    const { match, errors } = ProjectsFilter.compile(w.filter, {
+      fields,
+      callerLogin: undefined,
+      now: ctx.now,
+    });
+    return errors.length === 0 && match(item);
+  };
+  const last = [...plain, ...filtered].filter(takes).at(-1);
+  if (last === undefined || last.optionId === null) return false;
   ProjectsSql.setValue(
     ctx.sql,
     itemId,
     statusId,
-    { kind: "option", text: w.optionId },
+    { kind: "option", text: last.optionId },
     ctx.now,
   );
   return true;
@@ -2280,7 +2330,10 @@ async function offered(
   // Its parent's item, while sub-issues are added: the item's owner is the parent's.
   const subsBy = (): readonly [Projects.ProjectPerson, string] | undefined => {
     const w = workflowsOf(ctx).find((x) => x.kind === "sub_issues_added");
-    const by = ProjectsSql.selectWorkflows(ctx.sql).get("sub_issues_added")?.by;
+    const by =
+      w === undefined
+        ? undefined
+        : ProjectsSql.selectWorkflows(ctx.sql).get(w.number)?.by;
     const parent =
       told.issue.parent === null
         ? undefined
@@ -2367,14 +2420,87 @@ async function patchWorkflow(
     if (!options.some((o) => o.id === p.optionId))
       invalid("a workflow sets one of Status's options");
   }
+  if (p.name !== null && now.builtIn)
+    invalid(
+      "GitHub's own workflows keep their names: duplicate one to name it",
+    );
   ProjectsSql.setWorkflow(
     ctx.sql,
-    now.kind,
-    p.enabled ?? now.enabled,
-    p.optionId ?? now.optionId,
+    {
+      number,
+      kind: now.kind,
+      name: p.name === null ? now.name : workflowName(p.name),
+      filter:
+        p.filter === null
+          ? now.filter
+          : p.filter.trim() === ""
+            ? null
+            : checkRunFilter(ctx, p.filter.trim()),
+      enabled: p.enabled ?? now.enabled,
+      optionId: p.optionId ?? now.optionId,
+    },
     ctx.now,
     callerOf(ctx),
   );
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  return framedWorkflows(ctx, role, readable);
+}
+
+function workflowName(name: string): string {
+  const n = name.trim();
+  if (n === "") invalid("a workflow needs a name");
+  if (n.length > Projects.MAX_WORKFLOW_NAME)
+    invalid(
+      `a workflow's name is at most ${String(Projects.MAX_WORKFLOW_NAME)} characters`,
+    );
+  return n;
+}
+
+/**
+ * POST /workflows/:number/duplicate: an admin's (GitHub's Duplicate workflow). The same kind, filter
+ * and Status as "<name> (copy)", off until someone turns it on, so it doesn't run twice at once.
+ */
+async function duplicateWorkflow(
+  ctx: ProjectContext,
+  number: number,
+): Promise<Projects.FramedWorkflows> {
+  const { role, readable } = await allowed(ctx, "admin", autoAddRepos(ctx));
+  const all = workflowsOf(ctx);
+  const from = all.find((w) => w.number === number) ?? notFound();
+  if (from.kind === "sub_issues_added")
+    invalid("Auto-add sub-issues adds items; it has nothing to tell apart");
+  if (all.length >= Projects.MAX_WORKFLOWS)
+    invalid(
+      `a Project keeps at most ${String(Projects.MAX_WORKFLOWS)} workflows`,
+    );
+  ProjectsSql.setWorkflow(
+    ctx.sql,
+    {
+      number: ProjectsSql.nextWorkflowNumber(ctx.sql),
+      kind: from.kind,
+      name: workflowName(
+        `${from.name} (copy)`.slice(0, Projects.MAX_WORKFLOW_NAME),
+      ),
+      filter: from.filter,
+      enabled: false,
+      optionId: from.optionId,
+    },
+    ctx.now,
+    callerOf(ctx),
+  );
+  ProjectsSql.touchProject(ctx.sql, ctx.now);
+  return framedWorkflows(ctx, role, readable);
+}
+
+/** DELETE /workflows/:number: an admin's; a duplicate only (GitHub's own are turned off instead). */
+async function deleteWorkflow(
+  ctx: ProjectContext,
+  number: number,
+): Promise<Projects.FramedWorkflows> {
+  const { role, readable } = await allowed(ctx, "admin", autoAddRepos(ctx));
+  const w = workflowsOf(ctx).find((x) => x.number === number) ?? notFound();
+  if (w.builtIn) invalid("GitHub's own workflows are turned off, not deleted");
+  ProjectsSql.deleteWorkflow(ctx.sql, number);
   ProjectsSql.touchProject(ctx.sql, ctx.now);
   return framedWorkflows(ctx, role, readable);
 }
@@ -4610,6 +4736,8 @@ export {
   contains,
   workflows,
   patchWorkflow,
+  duplicateWorkflow,
+  deleteWorkflow,
   setAutoArchive,
   archiveNext,
   archiveDue,
