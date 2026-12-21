@@ -2209,6 +2209,10 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
     let read = |name, p: String| tries(name, "Read", json!({ "file_path": p }));
     let credential = format!("{gateway}/api/runner/credential");
     let steps = vec![
+        shell(
+            "shell: how its network goes",
+            "env | grep -i -e proxy -e GIT_CONFIG; echo looked".into(),
+        ),
         works(
             "shell: its own clone, through githostd",
             "Bash",
@@ -2360,6 +2364,18 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         wrong += 1;
     }
     if wrong > 0 {
+        // Everything here is made up, so all of it may be printed.
+        let m = seen.lock().unwrap();
+        for (s, said) in steps.iter().zip(&m.answers) {
+            println!(
+                "--- {}:\n{}",
+                s.name,
+                said.as_deref().unwrap_or("(not tried)")
+            );
+        }
+        drop(m);
+        println!("githostd's records:");
+        last_of(&home.join("records.jsonl"), 40);
         println!("githostd's log:");
         last_of(&base.join("githostd.log"), 60);
         println!(

@@ -829,7 +829,7 @@ pub struct Runner {
     /// Always so anywhere else, where running at all is the choice.
     standing_by: AtomicBool,
     /// In a codespace, why Claude Code's sandbox can't start there, while it can't (`check_sandbox`): no
-    /// agent starts, and its report says so (`no_sandbox`), for githost to hold its starts.
+    /// agent starts, and its report says so (`sandbox_refused`), for githost to hold its starts.
     no_sandbox: Mutex<Option<String>>,
     chosen: AtomicBool,
     /// Who is told what agents do here, besides this process's own output: each githost-runner in front.
@@ -4019,7 +4019,7 @@ impl Runner {
         let no = crate::walls::sandbox_runs(&env).err();
         if self.cfg.codespace() {
             // No agent works here unwalled: the person's own terminal and sign-ins share this machine,
-            // and nobody is here to choose otherwise. Said in the report too (`no_sandbox`), so githost
+            // and nobody is here to choose otherwise. Said in the report too (`sandbox_refused`), so githost
             // holds its starts until it can, rather than handing them here to be refused.
             let why = no.map(|n| n.why().to_string());
             *self.no_sandbox.lock().unwrap() = why.clone();
@@ -6456,7 +6456,7 @@ impl Runner {
             }
             // Present only while no agent can start here: the sandbox's own reason, in its words.
             if let Some(why) = self.no_sandbox.lock().unwrap().clone() {
-                said["no_sandbox"] = json!(why);
+                said["sandbox_refused"] = json!(why);
             }
         }
         said
@@ -6501,7 +6501,7 @@ impl Runner {
             }
         }
         let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"] });
-        for k in ["claude_signed_in", "standing_by", "no_sandbox"] {
+        for k in ["claude_signed_in", "standing_by", "sandbox_refused"] {
             if let Some(v) = said.get(k) {
                 body[k] = v.clone();
             }
@@ -7261,7 +7261,7 @@ impl Runner {
         if let Err(w) = self.check_sandbox() {
             eprintln!("githost-runner: {w}");
             record(&self.home, json!({ "warning": w }));
-            // A codespace's report says it as `no_sandbox` (`check_sandbox`).
+            // A codespace's report says it as `sandbox_refused` (`check_sandbox`).
             if !self.cfg.codespace() {
                 self.conditions.lock().unwrap().push(homeless(&w));
             }
