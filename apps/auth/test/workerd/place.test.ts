@@ -159,6 +159,7 @@ describe("choosing where an agent runs", () => {
       chosen: null,
       holds: chosen,
       next: chosen,
+      codespaces,
     });
     expect((await choose(null)).body).toEqual(none);
   });
@@ -616,7 +617,7 @@ describe("with nobody having chosen, the page and the start agree", () => {
       next: "no-computer",
     });
     expect(String(field((await start()).body, "message"))).toContain(
-      "runs on a computer, and its owner has none now. Choose where it runs",
+      "runs on a computer that isn't there now. Choose where it runs",
     );
     expect((await choose(on("githost"))).body).toMatchObject({
       next: on("githost"),
