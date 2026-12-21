@@ -17,6 +17,9 @@
 // 4. On B, the agent is started, and its Bash calls both hosts with what it was given, stand-ins.
 //    Each host receiving the real value is the evidence: B's engine opened boxes A sealed. A control
 //    call with no key shows the hosts see only what the engine puts in.
+//
+// On both, a limited token that manages an organization's agents can't replace the token of one given a
+// key, nor of the agent above it, and can replace one with neither (auth's requireNoKeys).
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -35,6 +38,8 @@ import { standIn } from "../runner/container/stand-in.ts";
 const ROOT = "root";
 const SHOP = `${ROOT}/shop`;
 const AGENT = "carrier";
+const ORG = "walkers";
+const STOCK = `${ORG}/stock`;
 const NAMED = "named.example.com";
 const SECOND = "second.example.com";
 /** Made here, so no file holds them: who receives each is the walk's evidence. */
@@ -43,6 +48,7 @@ const VALUES = {
   // Given before the agent's access ended on A: over there, and over on B too.
   OLD_KEY: "old-key-" + randomBytes(16).toString("hex"),
   WALK_REPO: "walk-repo-" + randomBytes(16).toString("hex"),
+  ORG_KEY: "org-key-" + randomBytes(16).toString("hex"),
   // The engine sends a stand-in for Claude only a key that says it's made up.
   ANTHROPIC_API_KEY: "sk-ant-stand-in-" + randomBytes(30).toString("hex"),
 };
@@ -198,6 +204,76 @@ async function tool(
     ok: error === undefined && result?.isError !== true,
     answer: error ?? result?.structuredContent ?? result?.content,
   };
+}
+
+/** ORG's agents: one above another that's given a key, and one with nothing to do with either. */
+async function makeOrgAgents(base: string, admin: string): Promise<void> {
+  const as = (token: string, path: string, body: unknown, method = "POST") =>
+    rest(base, token, method, path, body);
+  await as(admin, "/api/v3/admin/organizations", { login: ORG });
+  await as(admin, `/api/v3/orgs/${ORG}/repos`, { name: "stock" });
+  const grant = {
+    permissions: { contents: "read", metadata: "read" },
+    repositories: [STOCK],
+  };
+  const agents = `/api/v3/orgs/${ORG}/agents`;
+  const lead = await as(admin, agents, { name: "lead", grant });
+  await as(admin, agents, { name: "neither", grant });
+  // Made by the lead itself, so it stands under it.
+  await as(String(field(lead, "token")), "/api/v3/user/agents", {
+    name: "keyed",
+    grant,
+  });
+  const key = `/api/repos/${STOCK}/keys/ORG_KEY`;
+  const where = {
+    hosts: [NAMED],
+    headers: [{ header: "authorization", how: "bearer" }],
+    calls: [{ name: "org", method: "GET", path: "/org" }],
+  };
+  await as(
+    admin,
+    key,
+    { value: VALUES.ORG_KEY, about: "An organization's agent's key", where },
+    "PUT",
+  );
+  await as(
+    admin,
+    `${key}/agents/${encodeURIComponent(`${ORG}/keyed`)}`,
+    {},
+    "PUT",
+  );
+}
+
+/** What a limited token made here, signed in, is told when it replaces each of ORG's agents' tokens. */
+async function checkLimitedToken(
+  on: string,
+  base: string,
+  session: string,
+): Promise<void> {
+  const made = await rest(base, session, "POST", "/api/v3/user/tokens", {
+    name: `limited on ${on}`,
+    permissions: { contents: "read", metadata: "read" },
+    repositories: [STOCK],
+    organization: { login: ORG, permissions: { agents: "write" } },
+    expires_at: null,
+  });
+  const token = String(field(made, "token"));
+  for (const [name, status, what] of [
+    ["keyed", 403, "an agent given a key: refused"],
+    ["lead", 403, "the agent above it: refused"],
+    ["neither", 201, "an agent with neither: replaced"],
+  ] as const) {
+    const res = await fetch(`${base}/api/v3/agents/${ORG}/${name}/token`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    // The new token is in a 201's body, so only a refusal's is printed.
+    const said = res.status === 201 ? "" : await res.text();
+    const ok =
+      res.status === status && (status === 201 || said.includes("saved key"));
+    check(`on ${on}, a limited token replacing the token of ${what}`, ok);
+    if (!ok) step(`${name}: ${String(res.status)}`, said);
+  }
 }
 
 /** A Codespaces secret set as gh does: sealed to its level's key. */
@@ -404,6 +480,9 @@ try {
   });
   removeContainers();
 
+  await makeOrgAgents(a.base, a.admin);
+  await checkLimitedToken("A", a.base, a.adminSession);
+
   // ---- 2. A backed up, and stopped ----
   const dir = join(work, "backup");
   const backup = await backupAll(client(a.base, a.admin), dir);
@@ -456,6 +535,8 @@ try {
     "B keeps the end A had, not the restore's",
     typeof endedOnA === "string" && endedOnB === endedOnA,
   );
+
+  await checkLimitedToken("B", b.base, b.adminSession);
 
   // ---- 4. On B, the agent uses both ----
   const agents = await onB("GET", "/api/v3/user/agents");
