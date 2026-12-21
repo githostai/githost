@@ -180,6 +180,7 @@ const TENANT_TABLES: OwnerTables = {
     received_grants:
       "a copy of the grants its accounts hold elsewhere: in those repositories' grants.json",
     actor_feed: "derived: what its accounts did elsewhere, recently",
+    acted_elsewhere: "derived: which other owners that was at",
     agent_reach_marks: "work in flight: agents whose reach is being told again",
     agent_reach_state: "whether that work is queued",
 
@@ -191,6 +192,8 @@ const TENANT_TABLES: OwnerTables = {
     usage:
       "derived: the bytes and repositories it has, counted as they're restored",
     usage_repos: "derived, with usage",
+    usage_images:
+      "the images it put in comments on the source, in any repository: a restored image counts with its repository",
     usage_periods: "the time the source spent for it each month",
     usage_applied: "which changes to usage are counted: with usage",
     reservations: "bytes held for pushes in flight",
