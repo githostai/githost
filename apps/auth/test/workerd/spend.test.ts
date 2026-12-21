@@ -1232,15 +1232,28 @@ describe("usage", () => {
       started: { count: 1, kind: "command", since: 15 },
       wakeAt: 5_000,
     });
-    // A kind githost has no word for is left out, never kept or refused.
-    await report([
-      {
-        ...turn("t2b", 25, 1),
-        state: "idle",
-        waits: "started",
-        started: { count: 1, kind: "pnpm build" },
-      },
-    ]);
+    // A kind githost has no word for, as a newer plugin may send, is left out, never kept or refused.
+    expect(
+      (
+        await call(
+          ACCOUNTS.agent,
+          await seal("agent"),
+          "POST",
+          "/session/usage",
+          {
+            session: "s1",
+            turns: [
+              {
+                ...turn("t2b", 25, 1),
+                state: "idle",
+                waits: "started",
+                started: { count: 1, kind: "pnpm build" },
+              },
+            ],
+          },
+        )
+      ).status,
+    ).toBe(200);
     expect((await doing())?.started).toEqual({ count: 1 });
     // Working again, it waits on nothing.
     await report([{ ...turn("t3", 30, 1), state: "working" }]);
