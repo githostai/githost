@@ -93,6 +93,114 @@ const repo =
 const world = (start: Start) =>
   fakeWorld({ account: account(start), keys, repo: repo(start) });
 
+const CODESPACE = "runner-c";
+
+/** auth at the person of the codespace: where it is, and whether the organization's may go in. */
+const codespaceWorld = (start: unknown, given = true, mayWrite = true) =>
+  fakeWorld({
+    account: (s) =>
+      s.authorization !== CLAIM
+        ? { status: 401, body: { type: "claims-invalid", message: "No" } }
+        : s.path === "/codespaces/start-secrets"
+          ? { status: 200, body: start }
+          : s.path === "/codespaces/org-secrets"
+            ? { status: 200, body: { given } }
+            : undefined,
+    keys,
+    repo: repo({ repo: null, mayWrite }),
+  });
+const OWN = {
+  auth: CLAIM,
+  headers: { "x-githost-owner": "101", "x-githost-codespace": CODESPACE },
+};
+const namesOf = (body: unknown): unknown =>
+  (Reflect.get(Object(body), "secrets") as { name: string }[]).map(
+    (s) => s.name,
+  );
+
+describe("a person's own codespace's secrets", () => {
+  it("are theirs, whichever agents they're for, with its repository's and organization's, which is kept first", async () => {
+    const w = codespaceWorld({ personId: 101, repoId: 501 });
+    const r = await call(w, "POST", PATH, OWN);
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    expect(namesOf(r.body)).toEqual([
+      "MINE",
+      "NPM_TOKEN",
+      "ORG_ONLY",
+      "SHARED",
+    ]);
+    const asked = w.sent.filter((s) => s.to === "keys");
+    expect(asked.map((s) => [s.name, s.body])).toEqual(
+      ["r501", "a1", "a101"].map((name) => [
+        name,
+        { repoId: 501, private: false, person: true },
+      ]),
+    );
+    expect(
+      w.sent.find((s) => s.path === "/codespaces/may-write")?.body,
+    ).toEqual({ ownerId: null, chain: [] });
+    expect(
+      w.sent.find((s) => s.path === "/codespaces/org-secrets")?.body,
+    ).toEqual({ codespace: CODESPACE, names: ["ORG_ONLY"] });
+    expect(w.subrequests()).toBe(7);
+  });
+
+  it("never have what Claude Code signs in with, whatever level keeps it", async () => {
+    const claude = [
+      "ANTHROPIC_API_KEY",
+      "ANTHROPIC_AUTH_TOKEN",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+    ];
+    const w = fakeWorld({
+      account: () => ({ status: 200, body: { personId: 101, repoId: null } }),
+      keys: () => ({
+        status: 200,
+        body: {
+          secrets: [
+            ...claude.map((n) => secret(n, "b1.x")),
+            secret("CLAUDE_CODE_OAUTH_TOKEN", null, PLACE),
+            secret("MINE", "b1.mine"),
+          ],
+        },
+      }),
+    });
+    const r = await call(w, "POST", PATH, OWN);
+    expect(namesOf(r.body)).toEqual(["MINE"]);
+  });
+
+  it("are only the person's where they may not write the repository, and none once their access to it ended", async () => {
+    const reader = codespaceWorld({ personId: 101, repoId: 501 }, true, false);
+    await call(reader, "POST", PATH, OWN);
+    expect(
+      reader.sent.filter((s) => s.to === "keys").map((s) => s.name),
+    ).toEqual(["a101"]);
+    const ended = codespaceWorld(null);
+    const none = await call(ended, "POST", PATH, OWN);
+    expect(none.body).toMatchObject({ secrets: [] });
+    expect(ended.sent.filter((s) => s.to === "keys")).toEqual([]);
+    // Ended while the levels were asked: auth keeps no organization's secret as given, so nothing is.
+    const meanwhile = codespaceWorld({ personId: 101, repoId: 501 }, false);
+    expect((await call(meanwhile, "POST", PATH, OWN)).body).toMatchObject({
+      secrets: [],
+    });
+  });
+
+  it("are used at the key door while they still apply to it", async () => {
+    const w = codespaceWorld({ personId: 101, repoId: 501 });
+    const use = (from: typeof w) =>
+      call(from, "POST", PATH + "/use", {
+        ...OWN,
+        body: { secret: "r501:NPM_TOKEN" },
+      });
+    expect((await use(w)).body).toMatchObject({ may: true, box: "b1.held" });
+    expect(w.subrequests()).toBe(4);
+    expect((await use(codespaceWorld(null))).body).toMatchObject({
+      may: false,
+    });
+  });
+});
+
 describe("a container start's codespace secrets", () => {
   it("are each level's, the repository's over the org's over the person's, a name once, on api's own claim", async () => {
     const w = world({ repo: "acceptance/pin" });

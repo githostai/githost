@@ -307,6 +307,25 @@ void describe("ContainerDomain", () => {
     );
   });
 
+  void it("starts a codespace with its person's secrets, never over a name of githost's own", () => {
+    const { env } = codespaceStart(
+      { image: "image" },
+      "https://githost.example",
+      "standard-1",
+      "door",
+      undefined,
+      { MINE: "v", GITHOST_URL: "x", GITHOST_SECRET_ENV: "MINE" },
+      { NPM_TOKEN: "npm_stand-in" },
+    );
+    assert.equal(env?.["MINE"], "v");
+    assert.equal(env["GITHOST_SECRET_ENV"], "MINE");
+    assert.equal(env["GITHOST_URL"], "https://githost.example");
+    // One held back is a stand-in, passed on by name, and its hosts' calls are trusted.
+    assert.equal(env["NPM_TOKEN"], "npm_stand-in");
+    assert.equal(env["GITHOST_PASS_ENV"], "NPM_TOKEN");
+    assert.equal(env["GITHOST_INTERCEPT"], "1");
+  });
+
   void it("starts a codespace that has a saved disk from it, never from the image too, with the current programs", () => {
     const containerSnapshot = { id: "5f0c2f1e-0000-4000-8000-000000000001" };
     const start = (tools: MachineTools.MachineTools | undefined) =>

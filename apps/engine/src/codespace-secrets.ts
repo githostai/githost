@@ -1,4 +1,4 @@
-// The codespace secrets an agent's container starts with (the wiki's Secrets-variables-and-the-instance):
+// The codespace secrets an agent's container, or a person's own codespace, starts with (the wiki's Secrets-variables-and-the-instance):
 // asked of api's POST /api/runner/secrets as the container's runner (agent-githost.ts callAs: the engine's
 // claim for this container alone), opened here with KEYS_PRIVATE_KEYS, and put in the start's environment.
 //
@@ -122,7 +122,7 @@ function entriesOf(answer: unknown): {
 /** The secrets of the start, opened. */
 async function forStart(
   githost: AgentGithost.Githost,
-  of: AgentGithost.Of,
+  of: AgentGithost.MachineOf,
   opens: string | undefined,
 ): Promise<StartSecrets> {
   if (opens === undefined || opens.trim() === "") return NONE;
@@ -193,9 +193,9 @@ async function forStart(
   }
   if (left.length > 0)
     console.log(
-      "codespace-secrets: left out of agent " +
-        String(of.agentId) +
-        "'s start: " +
+      "codespace-secrets: left out of the start of " +
+        JSON.stringify(AgentGithost.saidOf(of)) +
+        ": " +
         left.join(" "),
     );
   const secretNames = Object.keys(env).sort();
