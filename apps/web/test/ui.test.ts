@@ -8997,6 +8997,66 @@ void describe("server rendering", () => {
     );
   });
 
+  void test("a codespace's page is its person's, and an agent at work there has a place of its own", async () => {
+    const C = "/codespaces/harbor-2222222222222222";
+    const read = async (path: string) => {
+      const res = await fetch(base + path, {
+        headers: { cookie: `githost_session=${SESSION}`, origin: base },
+      });
+      const html = await res.text();
+      return {
+        status: res.status,
+        html: html.replaceAll("&#39;", "'").replaceAll("&quot;", '"'),
+      };
+    };
+    const yours = await read(C);
+    assert.equal(yours.status, 200);
+    assert.match(yours.html, /<title>Codespace harbor\b/);
+    assert.doesNotMatch(yours.html, /"as":\[0,/);
+    // The awake one comes first.
+    assert.match(yours.html, /acceptance\/scout[\s\S]*ada\/builder-1/);
+    // An agent's own place, by its name as somebody might type it.
+    const place = await read(`${C}?agent=Acceptance/scout`);
+    assert.match(place.html, /<title>scout in harbor\b/);
+    assert.match(place.html, /"as":\[0,"s1"\]/);
+    // A link kept after the agent left says so, with who's there and the ways on.
+    const left = await read(`${C}?agent=acceptance/tide`);
+    assert.equal(left.status, 200);
+    assert.match(left.html, /tide isn't at work in harbor/);
+    assert.match(left.html, /href="\/agents\/acceptance\/tide"/);
+    assert.match(
+      left.html,
+      /href="\/codespaces\/harbor-2{16}\?agent=acceptance\/scout"/,
+    );
+    // What isn't a name opens one's own files.
+    const odd = await read(`${C}?agent=${encodeURIComponent("<b>x</b>")}`);
+    assert.match(odd.html, /<title>Codespace harbor\b/);
+    // The open page asks again who's there.
+    const again = await read(
+      "/-/machine/agents?codespace=harbor-2222222222222222",
+    );
+    assert.deepEqual(
+      (
+        JSON.parse(again.html) as {
+          session: string;
+          login: string;
+          awake: boolean;
+        }[]
+      ).map((a) => [a.session, a.login, a.awake]),
+      [
+        ["s1", "acceptance/scout", true],
+        ["s2", "ada/builder-1", false],
+      ],
+    );
+    // Nobody else's, and nobody's when the list can't be read: one's own files still open.
+    assert.equal(
+      (await read("/-/machine/agents?codespace=nobodys-1111111111111111"))
+        .status,
+      404,
+    );
+    assert.equal((await read("/codespaces/docs-7777777777777777")).status, 200);
+  });
+
   void test("an administrator reads which version runs, the security fix first, and stops the daily look; Home says a fix waits", async () => {
     const page = `${base}/settings/instance/version`;
     const as = (path: string, session: string, init: RequestInit = {}) =>
