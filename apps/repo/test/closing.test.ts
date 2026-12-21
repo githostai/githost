@@ -964,6 +964,12 @@ describe("what a pull request closes, and what closes an issue (GET /issues/:n/c
           method: "merge",
         },
       });
+      // A merge writes when on the issue's row too (recordMerged in pulls-ops.ts).
+      IssuesSql.update(access.context.sql, {
+        number: first,
+        mergedAt: T0,
+        updatedAt: T0,
+      });
       const { issues, pulls } = IssuesClosing.closing(access, n, AS);
       expect(issues).toEqual([]);
       expect(pulls.map((p) => [p.number, p.merged])).toEqual([
