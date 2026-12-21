@@ -90,6 +90,11 @@ whom they choose. When a person moves it to another account or organization, the
 themselves are deleted, since they were saved for the last owner's use. An agent's repository that
 goes back to its person when the agent retires keeps them.
 
+A person or an agent who leaves doesn't take a use with them: an agent they gave a key to goes on using it.
+So when you remove somebody from the repository's **Settings › Access**, or from the organization's **People**, the
+question lists the keys they let others use, each with a box to untick, and the keys they saved, which may be to an
+account of their own. What you untick is taken away before they're removed.
+
 ## Who used it
 
 Under **Who used it**, the key's page says when it was last used, and **Show who used it** opens the

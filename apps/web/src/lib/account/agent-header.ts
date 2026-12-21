@@ -3,7 +3,12 @@
 import { agentPath, sessionsPath } from "../format.ts";
 import { PROFILE_TABS } from "../nav.ts";
 import type { AgentSession, Budget } from "../sessions";
-import { agentState, restingSince, type AgentState } from "./agent-state.ts";
+import {
+  agentState,
+  offOf,
+  restingSince,
+  type AgentState,
+} from "./agent-state.ts";
 import type { AgentKeys } from "./agent-keys";
 import type { RestShown } from "./rest-words";
 import type { AgentHalt, AgentProfile, ProfileSessions } from "./profile";
@@ -116,6 +121,8 @@ export function headerOf(
   a: HeaderFacts,
   viewer: { readonly id: number | null; readonly login: string },
   at: { readonly fundedAt: number | null; readonly now: number },
+  /** Its owner's runners, as the page already read them (none where it didn't): whether its computer is off. */
+  runners: Parameters<typeof offOf>[1],
 ): AgentHead {
   const login = a.agent.login;
   const short = a.agent.name;
@@ -171,6 +178,7 @@ export function headerOf(
               gone: retired ? "Retired" : a.revoked ? "Revoked" : null,
               fundedAt: at.fundedAt,
               now: at.now,
+              off: offOf(sessions?.live, runners),
             })),
     viewer: viewer.login,
     creator: a.creator,
