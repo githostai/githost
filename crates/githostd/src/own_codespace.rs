@@ -70,6 +70,9 @@ impl Setup {
 /// What's kept between githostd's starts.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 struct Kept {
+    /// What its person calls it, and its repository, as githost last said.
+    name: String,
+    repository: Option<String>,
     setup: Setup,
     /// Its repository's clone, once it's whole.
     workspace: Option<PathBuf>,
@@ -97,6 +100,10 @@ pub struct Machine<'a> {
     pub clone: &'a dyn Fn(&Repository, &Path) -> Res<()>,
     /// Where and as whom the setup's commands run, in this workspace.
     pub place: &'a dyn Fn(&Path) -> Place,
+    /// Put the setup's environment in the codespace's own shells.
+    pub shells: &'a dyn Fn(&Devcontainer, &Place, &Env),
+    /// False once githostd is stopping: what fails then is no failure of the setup's.
+    pub live: &'a dyn Fn() -> bool,
     /// Told each time the setup's state changes.
     pub told: &'a dyn Fn(&Setup),
 }
@@ -141,6 +148,39 @@ impl OwnCodespace {
             .filter(|w| w.is_dir())
     }
 
+    /// What its person's first terminal says of it, above what they can do there.
+    pub fn about(&self) -> String {
+        let Some(k) = hold(&self.kept).clone() else {
+            return String::new();
+        };
+        let mut out = String::new();
+        if let Some(repository) = &k.repository {
+            let on = k
+                .workspace
+                .as_ref()
+                .and_then(|w| std::fs::read_to_string(w.join(".git/HEAD")).ok())
+                .and_then(|h| {
+                    Some(format!(
+                        " on {}",
+                        h.trim().strip_prefix("ref: refs/heads/")?
+                    ))
+                })
+                .unwrap_or_default();
+            out = format!("{}: {repository}{on}\n", k.name);
+        }
+        out += &match &k.setup {
+            Setup::Done => String::new(),
+            Setup::Cloning => "Its repository is still being cloned.\n".into(),
+            Setup::Running { step } => format!("Its setup is still running ({step}).\n"),
+            Setup::Failed { why, log } => {
+                format!("Its setup failed: {why}\nThe log: {}\n", log.display())
+            }
+        };
+        // Names and git's words, on a terminal.
+        out.retain(|c| c == '\n' || !c.is_control());
+        out
+    }
+
     fn keep(&self, k: &Kept, told: &dyn Fn(&Setup)) -> Res<()> {
         let b = serde_json::to_vec(k).map_err(|e| e.to_string())?;
         crate::util::write_private(&self.file, &b)
@@ -157,6 +197,8 @@ impl OwnCodespace {
     pub fn open(&self, opened: &Opened, m: &Machine) -> Res<()> {
         let log = Log::open(&m.logs);
         let mut k = hold(&self.kept).clone().unwrap_or(Kept {
+            name: String::new(),
+            repository: None,
             setup: Setup::Cloning,
             workspace: None,
             devcontainer: opened.devcontainer.clone(),
@@ -164,8 +206,14 @@ impl OwnCodespace {
             feature_env: Vec::new(),
             started_in: String::new(),
         });
+        k.name = opened.name.clone();
+        k.repository = opened.repository.as_ref().map(|r| r.name.clone());
         if !k.setup.over() {
             let r = self.set_up(&mut k, opened, m, &log);
+            if r.is_err() && !(m.live)() {
+                // Cut short, and not failed: the next start goes on from the last step done.
+                return Ok(());
+            }
             k.setup = match r {
                 Ok(()) => Setup::Done,
                 Err(why) => {
@@ -183,9 +231,8 @@ impl OwnCodespace {
             if let Err(why) = self.start(&mut k, m, &log) {
                 log.line(&why);
             }
-            return self.keep(&k, m.told);
         }
-        Ok(())
+        self.keep(&k, m.told)
     }
 
     fn set_up(&self, k: &mut Kept, opened: &Opened, m: &Machine, log: &Log) -> Res<()> {
@@ -226,6 +273,7 @@ impl OwnCodespace {
             }
             k.feature_env = env;
         }
+        (m.shells)(&dc, &place, &k.feature_env);
         self.start(k, m, log)
     }
 
@@ -319,6 +367,8 @@ mod tests {
         start: RefCell<String>,
         clones: Cell<u32>,
         refused: Cell<Option<&'static str>>,
+        live: Cell<bool>,
+        shells: Cell<u32>,
     }
 
     impl Try {
@@ -333,6 +383,8 @@ mod tests {
                 start: RefCell::new("one".into()),
                 clones: Cell::new(0),
                 refused: Cell::new(None),
+                live: Cell::new(true),
+                shells: Cell::new(0),
             }
         }
 
@@ -362,6 +414,8 @@ mod tests {
                 cache: self.d.join("features"),
                 clone: &clone,
                 place: &place,
+                shells: &|_, _, _| self.shells.set(self.shells.get() + 1),
+                live: &|| self.live.get(),
                 told: &|s| self.told.borrow_mut().push(s.clone()),
             };
             own.open(opened, &machine).unwrap();
@@ -505,6 +559,32 @@ mod tests {
         // A record that can't be read is never taken for a new codespace.
         std::fs::write(t.d.join("home/own-codespace.json"), "{").unwrap();
         assert!(OwnCodespace::load(&t.d.join("home")).is_err());
+    }
+
+    #[test]
+    fn one_stopped_partway_hasnt_failed_and_goes_on_at_the_next_start() {
+        let t = Try::new("stopped");
+        t.live.set(false);
+        t.refused.set(Some("it was stopped"));
+        let own = t.open(&harbor(Some(commands())));
+        assert_eq!(
+            (own.setup(), t.told()),
+            (Some(Setup::Cloning), vec!["cloning".into()])
+        );
+        assert!(own.about().contains("still being cloned"));
+        t.live.set(true);
+        t.refused.set(None);
+        let own = t.open(&harbor(Some(commands())));
+        assert_eq!(
+            (own.setup(), t.ran()),
+            (Some(Setup::Done), "create\npost\nstart\n".into())
+        );
+        assert_eq!(t.shells.get(), 1);
+        // What its person reads first, on the branch it's on now.
+        let git = t.d.join("workspaces/harbor/.git");
+        std::fs::create_dir_all(&git).unwrap();
+        std::fs::write(git.join("HEAD"), "ref: refs/heads/week-numbers\n").unwrap();
+        assert_eq!(own.about(), "harbor: heron/harbor on week-numbers\n");
     }
 
     #[test]

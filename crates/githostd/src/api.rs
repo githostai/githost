@@ -143,6 +143,9 @@ pub struct View {
     /// where githost doesn't know.
     #[serde(default)]
     pub standing_by: Option<bool>,
+    /// In a person's codespace, what it's opened on (own_codespace.rs). Absent where githost doesn't say.
+    #[serde(default)]
+    pub codespace: Option<crate::own_codespace::Opened>,
     #[serde(default)]
     pub id: String,
     #[serde(default)]

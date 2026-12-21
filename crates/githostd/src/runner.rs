@@ -829,6 +829,10 @@ pub struct Runner {
     told: Mutex<Vec<std::sync::mpsc::Sender<String>>>,
     /// Set while githost saves this codespace's disk before stopping it (`rest`).
     resting: AtomicBool,
+    /// A person's codespace, as it's set up. None anywhere else, or where its record can't be read.
+    own: Option<crate::own_codespace::OwnCodespace>,
+    /// Its setup is over, or there's none, so agents may start. Always so anywhere else.
+    set_up: AtomicBool,
     /// Jobs under way.
     at_work: AtomicUsize,
 }
@@ -1117,7 +1121,13 @@ impl crate::machine_door::Machine for OnDoor {
         self.0.door_env(session)
     }
     fn greeting(&self) -> Option<String> {
-        self.0.cfg.codespace().then(|| GREETING.into())
+        self.0.cfg.codespace().then(|| {
+            let about = self.0.own.as_ref().map(|o| o.about());
+            match about.filter(|a| !a.is_empty()) {
+                Some(about) => format!("{about}\n{GREETING}"),
+                None => GREETING.into(),
+            }
+        })
     }
     fn asked(&self, ask: crate::machine_door::OfCodespace) -> Option<Res<serde_json::Value>> {
         use crate::machine_door::OfCodespace;
@@ -1796,6 +1806,15 @@ impl Runner {
             .unwrap_or_default();
         let login = adopt_login(&home, &person_home());
         let codespace = cfg.codespace();
+        let own = codespace
+            .then(|| crate::own_codespace::OwnCodespace::load(&home))
+            .and_then(|own| {
+                own.map_err(|e| {
+                    let w = format!("this codespace's record of its setup can't be read, so nothing of it runs: {e}");
+                    record(&home, json!({ "warning": w }));
+                })
+                .ok()
+            });
         let mut cfg_secrets = crate::secrets::usable(&cfg.pass_env);
         if cfg.codespace() {
             // Claude Code would use one of these in place of the person's sign-in, unasked.
@@ -1889,6 +1908,11 @@ impl Runner {
             chosen: AtomicBool::new(!codespace),
             told: Mutex::default(),
             resting: AtomicBool::new(false),
+            set_up: AtomicBool::new(
+                own.as_ref()
+                    .is_none_or(|o| o.setup().is_some_and(|s| s.over())),
+            ),
+            own,
             at_work: AtomicUsize::new(0),
         })
     }
@@ -2360,11 +2384,14 @@ impl Runner {
         }
     }
 
-    /// The folder the machine door shows (`door_owner`): a session's, a person's home in their
-    /// codespace, or, with no session in an agent's machine, the folder of the agent a visit came for.
+    /// The folder the machine door shows (`door_owner`): a session's, in a person's codespace its
+    /// repository (their home until that's cloned), or, with no session in an agent's machine, the folder of the agent a visit came for.
     fn door_folder(&self, asked: Option<&str>) -> Res<PathBuf> {
         if let Some(s) = self.door_owner(asked)? {
             return Ok(s.workdir);
+        }
+        if let Some(repository) = self.own.as_ref().and_then(|o| o.workspace()) {
+            return Ok(repository);
         }
         if self.cfg.codespace()
             && let Some(home) = std::env::var_os("HOME")
@@ -3318,7 +3345,114 @@ impl Runner {
 
     /// Whether a job may be taken now.
     fn takes_work(&self) -> bool {
-        !self.resting.load(Ordering::SeqCst) && self.standing_by.load(Ordering::SeqCst)
+        !self.resting.load(Ordering::SeqCst)
+            && self.standing_by.load(Ordering::SeqCst)
+            && self.set_up.load(Ordering::SeqCst)
+    }
+
+    /// Make a person's codespace ready to work in (own_codespace.rs), and then let agents start. It asks
+    /// githost what the codespace is opened on until it answers. Where githost doesn't say, there's nothing
+    /// to do.
+    fn open_codespace(&self) {
+        let Some(own) = &self.own else { return };
+        let live = || !self.stopping.load(Ordering::Relaxed);
+        let mut told = false;
+        let opened = loop {
+            match self.api.me() {
+                Ok(v) => break v.codespace,
+                Err(e) if !told => {
+                    told = true;
+                    record(
+                        &self.home,
+                        json!({ "codespace": "asking what it's opened on", "why": e }),
+                    );
+                }
+                Err(_) => {}
+            }
+            std::thread::sleep(Duration::from_secs(5));
+            if !live() {
+                return;
+            }
+        };
+        if let Some(opened) = opened {
+            let machine = crate::own_codespace::Machine {
+                root: "/workspaces".into(),
+                start: container_start(),
+                logs: vec![
+                    crate::devcontainer::CREATION_LOG.into(),
+                    self.home.join("own-codespace.log"),
+                ],
+                cache: self.home.join("features"),
+                clone: &|r, to| self.clone_own(r, to, &live),
+                place: &|w| self.own_place(w),
+                shells: &|dc, place, env| self.write_shell(dc, place, env),
+                live: &live,
+                told: &|s| {
+                    record(&self.home, json!({ "setup": s }));
+                    // Before githost hears it's over: it may answer with work.
+                    if s.over() {
+                        self.set_up.store(true, Ordering::SeqCst);
+                    }
+                    let _ = self.report();
+                },
+            };
+            if let Err(e) = own.open(&opened, &machine) {
+                record(
+                    &self.home,
+                    json!({ "warning": format!("this codespace's setup: {e}") }),
+                );
+            }
+        }
+        if live() {
+            self.set_up.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// A codespace's repository cloned as its person, tried again when it fails in a way that may pass.
+    fn clone_own(
+        &self,
+        r: &crate::own_codespace::Repository,
+        to: &Path,
+        live: &dyn Fn() -> bool,
+    ) -> Res<()> {
+        let mut env = self.door_env(None)?;
+        env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
+        let args = [
+            "clone".to_string(),
+            "-q".into(),
+            format!("--branch={}", r.branch),
+            "--".into(),
+            r.url.clone(),
+            to.display().to_string(),
+        ];
+        let mut tried = 0;
+        loop {
+            tried += 1;
+            let _ = std::fs::remove_dir_all(to);
+            match clone_watched(&args, &env, to, CLONE_STALL, live) {
+                Err(e) if live() && tried < CLONE_TRIES && clone_may_pass(&e) => {
+                    std::thread::sleep(CLONE_BACKOFF * tried);
+                }
+                done => return done,
+            }
+        }
+    }
+
+    /// Where and as whom a codespace's setup runs: as its person, with what their own terminal has.
+    fn own_place(&self, workspace: &Path) -> crate::devcontainer::Place {
+        use sha2::Digest;
+        let kept = |k: &str, or: &str| std::env::var(k).unwrap_or_else(|_| or.into());
+        crate::devcontainer::Place {
+            workspace: workspace.to_path_buf(),
+            user: kept("USER", "agent"),
+            home: kept("HOME", "/").into(),
+            id: crate::util::hex(&sha2::Sha256::digest(
+                workspace.as_os_str().as_encoded_bytes(),
+            ))[..32]
+                .to_string(),
+            base_env: self.door_env(None).unwrap_or_else(|_| self.base_env()),
+            pass_env: self.cfg.pass_env.clone(),
+        }
     }
 
     /// The person's choice, made in this codespace: stand by for their agents, or stop, which puts those
@@ -6338,6 +6472,9 @@ impl Runner {
         });
         if self.cfg.codespace() {
             said["claude_signed_in"] = json!(self.sign_in.lock().unwrap().signed_in);
+            if let Some(setup) = self.own.as_ref().and_then(|o| o.setup()) {
+                said["setup"] = json!(setup);
+            }
             // Not until it's known: a report must never undo what githost has.
             if self.chosen.load(Ordering::SeqCst) {
                 said["standing_by"] = json!(self.standing_by.load(Ordering::SeqCst));
@@ -6385,7 +6522,7 @@ impl Runner {
             }
         }
         let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"] });
-        for k in ["claude_signed_in", "standing_by"] {
+        for k in ["claude_signed_in", "standing_by", "setup"] {
             if let Some(v) = said.get(k) {
                 body[k] = v.clone();
             }
@@ -7040,6 +7177,9 @@ impl Runner {
         if self.cfg.codespace() {
             crate::standing_by::serve(self, &self.home)
                 .map_err(|e| format!("listening for githost-runner here: {e}"))?;
+            // The terminal is open meanwhile: a setup may take many minutes.
+            let r = self.clone();
+            std::thread::spawn(move || r.open_codespace());
         }
         self.adopt();
         self.note_cut_off();
@@ -8756,6 +8896,8 @@ mod tests {
         let first = up(&at);
         assert!(!first.takes_work());
         assert!(first.said().get("standing_by").is_none());
+        // githost says nothing of a setup, so there's none to wait for.
+        first.open_codespace();
         let _ = first.stand_by(true);
         assert!(first.choice() && first.takes_work());
         assert_eq!(first.said()["standing_by"], true);
@@ -8767,6 +8909,51 @@ mod tests {
         assert!(!alone.choice() && !alone.takes_work());
         // A person's computer stands by for as long as it runs.
         assert!(Runner::new(d.join("laptop"), Config::default(), "t", None).takes_work());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_codespaces_agents_wait_for_its_setup_and_githost_hears_how_it_stands() {
+        let d = std::env::temp_dir().join(format!("githostd-opened-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let answers = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", answers.server_addr().to_ip().unwrap());
+        let (tx, reports) = std::sync::mpsc::channel::<serde_json::Value>();
+        std::thread::spawn(move || {
+            for mut rq in answers.incoming_requests() {
+                let mut body = String::new();
+                let _ = rq.as_reader().read_to_string(&mut body);
+                if let Ok(v) = serde_json::from_str(&body) {
+                    let _ = tx.send(v);
+                }
+                let _ = rq.respond(tiny_http::Response::from_string(
+                    r#"{"sessions":[],"standing_by":true,"codespace":{"name":"harbor","repository":null,"devcontainer":null}}"#,
+                ));
+            }
+        });
+        let cfg = Config {
+            container: Some(crate::config::Container {
+                codespace: true,
+                gateway: at,
+                save_secs: 60,
+                claude_token: false,
+                login_door: String::new(),
+            }),
+            ..Config::default()
+        };
+        let r = Runner::new(d.clone(), cfg.clone(), "t", None);
+        assert!(r.choice() && !r.takes_work(), "nothing starts before it");
+        r.open_codespace();
+        assert!(r.takes_work());
+        let heard: Vec<_> = reports.try_iter().collect();
+        assert!(
+            heard.iter().any(|v| v["setup"]["state"] == "done"),
+            "{heard:?}"
+        );
+        // On a disk that's set up, nothing waits for githost to say what it's opened on.
+        let woken = Runner::new(d.clone(), cfg, "t", None);
+        assert!(woken.choice() && woken.takes_work());
         let _ = std::fs::remove_dir_all(&d);
     }
 
