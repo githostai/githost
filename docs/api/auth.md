@@ -387,10 +387,10 @@ where its new tip differs from the branch's old tip, from the default branch's t
 their merge base. So merging the default branch in, which brings everyone else's files, never
 refuses. A push to the default branch itself is judged on its old tip → new tip. A deletion is a
 change. A refused ref gets git's `! [remote rejected]` with the reason, naming the first path
-outside and the grant that refuses it:
+outside and whose limit refuses it:
 
 ```
-lead-2's grant allows writing projects/geocoding/ only; this changes README.md (and 3 more)
+lead-2's role here allows writing projects/geocoding/ only; this changes README.md (and 3 more)
 ```
 
 **Only a push's last commit is judged**, so the commits before it may hold changes its writer couldn't
@@ -414,7 +414,7 @@ It costs only path-limited writers. The engine computes it inside the push's one
 so no write makes an extra subrequest, and a writer without `paths` sends nothing.
 
 **Server-side writes** (`POST /api/v3/repos/:owner/:repo/files`, GitHub's `PUT`/`DELETE …/contents/:path`,
-MCP `commit_files`) are judged on their edits' paths, with a 403 naming the path and the grant.
+MCP `commit_files`) are judged on their edits' paths, with a 403 naming the path and whose limit it is.
 
 **Merges and the merge queue** are judged on what the pull request changes: its merge base to its
 head, both sides of a rename. Merging (REST, GraphQL, the web, and auto-merge, as whoever turned

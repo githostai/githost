@@ -169,7 +169,7 @@ interface HttpErrorInit {
   /** Which refusal it is, where `type` or `planLimit` doesn't say already. */
   readonly code?: RefusalCode | undefined;
   /**
-   * What the route would have taken, for a refusal by a token's, a job's or an agent's grant's
+   * What the route would have taken, for a refusal by a token's or a job's
    * permissions: GitHub's `X-Accepted-GitHub-Permissions` value (acceptedPermissions), sent as that
    * header at every hop. Undefined for every other error.
    */

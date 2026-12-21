@@ -79,7 +79,7 @@ async function standing(
   const v = deps.viewer;
   if (v === undefined) return { member: false, role: null, baseRole };
   // The Tenant tells only those inside who's a member, and how the caller itself stands (an agent
-  // through its grant and its owner, never a member row of its own); to anyone else it isn't
+  // through its roles and its owner, never a member row of its own); to anyone else it isn't
   // there, which here means the caller isn't one.
   const which = await outsideIsNone(
     membersWhich(deps.tenant, { tenantId: org.id }, { ids: [v.accountId] }),

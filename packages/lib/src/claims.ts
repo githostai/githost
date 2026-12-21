@@ -1274,7 +1274,7 @@ function parsePrincipal(
         : undefined;
   // Absent is not stopped; there and unreadable is refused, never read as absent.
   const stopped = parseStopped(value.stopped);
-  // As its owner is: without one, nothing says where an agent's grant is.
+  // As its owner is: without one, nothing says where an agent's standing is.
   const owner =
     kind === "agent"
       ? isId(value.owner)

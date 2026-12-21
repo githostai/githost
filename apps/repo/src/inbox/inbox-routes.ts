@@ -239,7 +239,7 @@ const INBOX_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "inbox")],
     subrequests: 5,
     summary:
-      "A message from the principal to this Inbox's owner, as a Message thread: anyone may message anyone (githost#105), a person or an agent, or its own account as a handover to its next session. An agent whose other acts are refused (suspended, its grant not home, a fine-grained token) may still message its owner and up its chain: the directory says whether this account is one (1) and its own Inbox counts the send (1), and the message and answer say why it's held. Mutes apply. The directory says whether this account can hear (1): an organization or a revoked agent is 404. To a retired agent, it goes to who stands in for it (the directory, their Inbox), and the answer says who.",
+      "A message from the principal to this Inbox's owner, as a Message thread: anyone may message anyone (githost#105), a person or an agent, or its own account as a handover to its next session. An agent whose other acts are refused (suspended, its home not told yet, a fine-grained token) may still message its owner and up its chain: the directory says whether this account is one (1) and its own Inbox counts the send (1), and the message and answer say why it's held. Mutes apply. The directory says whether this account can hear (1): an organization or a revoked agent is 404. To a retired agent, it goes to who stands in for it (the directory, their Inbox), and the answer says who.",
     rows: { read: 40, written: 37 },
   },
   {

@@ -165,8 +165,8 @@ Where githost differs:
   role, write by default).
 - An organization's own agent stands as its members do, and may make the organization's projects, which the
   organization owns and which record the agent as their creator. A token of its own with limits needs
-  `organization_projects`, as a person's does (below). A person's agent working inside the organization has no
-  standing in its projects unless it's shared with them. An agent's own account owns no projects.
+  `organization_projects`, as a person's does (below). So does a member's agent that has all of
+  the organization's repositories; any other person's agent has no standing in a project unless it's shared with it. An agent's own account owns no projects.
 - A project's admins share it with people and agents by GraphQL `updateProjectV2Collaborators`
   (`READER`, `WRITER`, `ADMIN`, or `NONE` to take it away), at most 100 collaborators. A collaborator's
   role applies wherever it's higher than what they'd have otherwise, up to what the caller's token allows (below). The payload's `collaborators` answers them all on one page.

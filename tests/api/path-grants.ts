@@ -105,7 +105,7 @@ export async function run(t: Helpers): Promise<void> {
       expect(r.code !== 0, `refused: ${r.out}`);
       expect(
         r.out.includes(
-          `${w.name}'s grant allows writing projects/geo/, AGENTS.md only; this changes README.md`,
+          `${w.name}'s role here allows writing projects/geo/, AGENTS.md only; this changes README.md`,
         ),
         `the refusal names the grant and the path: ${r.out}`,
       );
@@ -295,7 +295,7 @@ export async function run(t: Helpers): Promise<void> {
       eq(past.status, 403, `past its lead's paths: ${past.text}`);
       expect(
         past.json.message.includes(
-          `${worker}'s grant allows writing projects/geo/ only`,
+          `${worker}'s role here allows writing projects/geo/ only`,
         ),
         `the refusal names its lead's limit: ${past.text}`,
       );
@@ -336,7 +336,7 @@ export async function run(t: Helpers): Promise<void> {
       expect(
         r.code !== 0 &&
           r.out.includes(
-            `${worker}'s grant allows writing projects/geo/tiles/ only; this changes projects/geo/a.md`,
+            `${worker}'s role here allows writing projects/geo/tiles/ only; this changes projects/geo/a.md`,
           ),
         `the worker's refusal names its paths: ${r.out}`,
       );

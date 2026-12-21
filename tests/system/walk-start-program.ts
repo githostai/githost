@@ -602,7 +602,7 @@ try {
   );
 
   // ---- in an organization's repository ----
-  // An organization's own lead gets its role from the organization's Tenant once its grant is heard there, later: the
+  // An organization's own lead gets its role from the organization's Tenant once its making is heard there, later: the
   // press gives it at once (architect's read). What shows it: the lead writes to its repository straight away.
   const ORG = "valley-club";
   const org = await rest("POST", "/api/v3/admin/organizations", token, {

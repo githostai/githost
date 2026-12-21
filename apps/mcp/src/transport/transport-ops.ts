@@ -247,7 +247,7 @@ function refusalOf(error: unknown): HttpError | undefined {
     : undefined;
 }
 
-/** A Domain's 401 that says the seal's grant version is older than the agent's grant. */
+/** A Domain's 401 that says the seal's grant version is older than the agent's. */
 function isGrantStale(error: unknown): boolean {
   const refusal = refusalOf(error);
   return refusal?.status === 401 && refusal.type === "grant-stale";

@@ -152,7 +152,7 @@ async function deleteSessionCurrent(
 /**
  * DELETE /credentials: a person's every token, session and connected app ends; the account stays.
  * The person themselves (signing out everywhere) or a site administrator (whose own Account says so,
- * 1). An agent's tokens end at /tokens, each one narrowing its grant.
+ * 1). An agent's tokens end at /tokens, each one within its roles.
  */
 async function deleteCredentials(
   access: Account.ContextAccess,

@@ -1374,7 +1374,7 @@ type Applied =
 /**
  * Apply one event in a savepoint of its own (nested transactions are savepoints). One that throws
  * (a CHECK its row breaks, a bug) is rolled back alone, so the events behind it can go on. Thrown out
- * of the batch, one such event stalled its whole stream, an agent's grant changes with it, until
+ * of the batch, one such event stalled its whole stream, an agent's standing with it, until
  * someone found it (githost/lead's, 2026-12-17: a session's `remote-control` moment a CHECK refused
  * held its stream half an hour).
  */
@@ -1743,7 +1743,7 @@ function applyBatch(
         }
         if (how === "deny") {
           // An agent's standing, revoke, retire or delete we can't read, but whose agent id we still can:
-          // deny that agent (its grant reads as none until one applies) and carry on, so the old wider
+          // deny that agent (its standing reads as none until one applies) and carry on, so the old wider
           // grant doesn't stand and nothing behind it waits.
           const accountId = rawAccountId(raw);
           if (
@@ -1859,7 +1859,7 @@ function cursorOf(v: string | null) {
 /**
  * `POST /ingest/replay {stream: {kind, id}, seq}`: apply a refused event again, once a deploy has
  * fixed what refused it, as an event delivered now: what it narrows fails closed as on delivery
- * (AUTHORITY), and an agent denied for it applies its grant. Applied, it's forgotten; refused
+ * (AUTHORITY), and an agent denied for it applies its standing. Applied, it's forgotten; refused
  * again, it's kept, and the answer says why. 404 when no such event is kept.
  *
  * Applied after what its stream delivered since: a grant older than the agent's changes nothing (its

@@ -130,7 +130,7 @@ function invalid(message: string): HttpError {
 /**
  * Who reads Actions variables: anyone with a role here, as GitHub has it (collaborator access), or
  * the owner's agent (can()'s `inside`). Sight of a public repository isn't enough, nor is a token or
- * an agent's grant that lacks variables:read or leaves this repository out.
+ * a token that lacks variables:read or leaves this repository out.
  */
 async function readsVariables(access: Repo.ContextAccess): Promise<void> {
   const { inside } = await can(access, "variables:read");

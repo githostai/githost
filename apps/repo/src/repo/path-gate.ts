@@ -5,7 +5,7 @@ import { inside } from "./paths.ts";
 
 /** A limit on the folders and files a caller may change, and whose it is (for the refusal). */
 interface PathScope {
-  /** Whose limit this is: "builder-7's grant" (a row here), "this token". */
+  /** Whose limit this is: "builder-7's role here" (a row here), "this token". */
   readonly source: string;
   /** Folders (`projects/geocoding/`) and files (`AGENTS.md`). */
   readonly paths: readonly string[];

@@ -182,7 +182,7 @@ async function create(
       status: 403,
       type: "forbidden",
       message:
-        "This grant reads the organization's Projects: making one takes organization_projects:write",
+        "This credential only reads the organization's Projects: making one takes organization_projects:write",
     });
   const title = make.title.trim();
   if (title === "" || title.length > 256)

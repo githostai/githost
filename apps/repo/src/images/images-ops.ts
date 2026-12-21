@@ -1,7 +1,7 @@
 // The images aspect's ops (backend-ops): who may put an image here, read one and delete one, and
 // the writes, each one transaction after its can().
 // - Uploading needs what commenting needs: issues:write or pulls:write (a person with read on a
-//   public repository, or a token's or an agent's grant with either permission). A CI job's token
+//   public repository, or a token with either permission). A CI job's token
 //   and a credential that only reads here as a visitor are refused (actingOf), so an upload always
 //   has an account to count against its cap.
 // - Reading needs what reading the conversation needs: issues:read or pulls:read. Every refusal

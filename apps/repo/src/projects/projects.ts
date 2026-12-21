@@ -55,7 +55,7 @@ interface StandingAnswer {
    */
   readonly unasked: readonly number[];
   /**
-   * The highest Project role an agent's grant and token let a collaborator's role give it, by their
+   * The highest Project role an agent's token lets a collaborator's role give it, by their
    * organization_projects ("none" without it); null for anyone else, and for an agent neither bounds.
    */
   readonly cap: "read" | "write" | "none" | null;
