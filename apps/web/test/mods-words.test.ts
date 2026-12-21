@@ -251,7 +251,7 @@ void test("a run that failed says what went wrong, not what it logged first, and
   });
 });
 
-void test("a reader who can't write sees how a run came out and whom it didn't start, not its words", () => {
+void test("a reader who can't write sees how a run came out and that it started nobody, not its words", () => {
   const last = (outcome: Run["outcome"], message: string) =>
     modsOf(
       listing({ runs: [run(1, "a", { outcome, message })] }, [
@@ -269,7 +269,7 @@ void test("a reader who can't write sees how a run came out and whom it didn't s
   );
   assert.equal(
     last("pass", "didn't start acme/fixer: it has no budget; a: looked")?.why,
-    "didn't start acme/fixer",
+    "didn't start its agent",
   );
 });
 

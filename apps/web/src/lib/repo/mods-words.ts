@@ -234,7 +234,7 @@ const failure = (message: string | null): string | null => {
 
 /**
  * How a run went. Its message is for whoever looks after the mod, so a reader who can write here gets it (`words`);
- * any other gets how it came out, and whom it didn't start.
+ * any other gets how it came out, and that it didn't start its agent.
  */
 function lastOf(
   outcome: string,
@@ -252,7 +252,9 @@ function lastOf(
       ? well
         ? said
         : failure(message)
-      : (/^didn't (?:start|wake) [^:;]+/.exec(said ?? "")?.[0] ?? null),
+      : said?.startsWith("didn't start ") === true
+        ? "didn't start its agent"
+        : null,
   };
 }
 
