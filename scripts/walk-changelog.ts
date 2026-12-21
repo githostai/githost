@@ -315,7 +315,8 @@ export default async function walk(w: Walk): Promise<void> {
       await page.waitForTimeout(1000);
     }
     await cut("wiki-search", "/search?q=release&type=wikis", {
-      el: ".sr-count, ol.sr-rows",
+      el: ".sr-head, ol.sr-rows",
+      window: 780,
     });
   });
 
