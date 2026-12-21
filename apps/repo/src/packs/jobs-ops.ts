@@ -82,10 +82,12 @@ const mergeable = (
 /**
  * The packs no repack may merge now: a rewrite under way (reclaim's collect) holds its pick and
  * every pack before it in `packs`, which is all its stored output depends on (ReclaimOps staleOf).
- * Held packs count as frozen in the plan (repackPlan), so they also shrink the others' share.
+ * So does what someone waits to see gone (ReclaimOps.owed): the packs whose unreachable bytes are
+ * still to be rewritten out. Held packs count as frozen in the plan (repackPlan), so they also shrink
+ * the others' share.
  */
 function held(sql: SqlStorage, packs: readonly PacksSql.Val[]): Set<string> {
-  const out = new Set<string>();
+  const out = new Set<string>(ReclaimOps.owed(sql));
   const collect = PacksSql.selectCollect(sql);
   if (collect !== undefined) {
     const at = packs.findIndex((p) => p.key === collect.pick);
@@ -245,6 +247,10 @@ function asPlanned(
  * The merge due now, or undefined: of the packs a clone is given (planned), and when none is due,
  * of the unmarked hidden ones among themselves, the held packs frozen as ever; either on one side
  * of the reachable set in force (unmixed). `since`: its packs were listed since that set.
+ *
+ * More hidden ones than MAX_STREAM_PACKS go first: a repository pushed to without a stop always has a
+ * visible merge due, and each rewrite lists a hidden pack, so they piled up, a row each on every push,
+ * for as long as it was busy (githost/githost#651). One merge of theirs lasts that many rewrites.
  */
 function nextMerge(
   sql: SqlStorage,
@@ -263,30 +269,31 @@ function nextMerge(
       const p = own[i];
       return p === undefined ? [] : [p.key];
     });
+  const hidden = hiddenMergeable(sql, packs);
+  const ofHidden = () => {
+    const keep = held(sql, packs);
+    const plan = repackPlan(
+      hidden.map((p) => (keep.has(p.key) ? { ...p, bytes: Infinity } : p)),
+      MAX_STREAM_PACKS,
+      REPACK_MAX_BYTES,
+    );
+    // The oldest first, at most MAX_MERGE a job, as a visible merge: hundreds wait on a busy
+    // repository, and each merged is an index the engine opens. The output lists after them, so the
+    // next round takes the next oldest rather than merging it again.
+    if (plan === null) return undefined;
+    const merge = keys(hidden, plan.slice(0, MAX_MERGE));
+    const next = unmixed(sql, packs, merge, now);
+    return next === undefined ? undefined : { ...next, hidden: true };
+  };
+  if (hidden.length > MAX_STREAM_PACKS) {
+    const next = ofHidden();
+    if (next !== undefined) return next;
+  }
   const own = mergeable(sql, packs);
   const plan = planned(sql, own);
-  if (plan !== null) {
-    const next = unmixed(sql, packs, keys(own, plan.slice(0, MAX_MERGE)), now);
-    return next === undefined ? undefined : { ...next, hidden: false };
-  }
-  const hidden = hiddenMergeable(sql, packs);
-  const keep = held(sql, packs);
-  const hiddenPlan = repackPlan(
-    hidden.map((p) => (keep.has(p.key) ? { ...p, bytes: Infinity } : p)),
-    MAX_STREAM_PACKS,
-    REPACK_MAX_BYTES,
-  );
-  // The oldest first, at most MAX_MERGE a job, as a visible merge: hundreds wait on a busy
-  // repository, and each merged is an index the engine opens. The output lists after them, so the next round takes the
-  // next oldest rather than merging it again.
-  if (hiddenPlan === null) return undefined;
-  const next = unmixed(
-    sql,
-    packs,
-    keys(hidden, hiddenPlan.slice(0, MAX_MERGE)),
-    now,
-  );
-  return next === undefined ? undefined : { ...next, hidden: true };
+  if (plan === null) return ofHidden();
+  const next = unmixed(sql, packs, keys(own, plan.slice(0, MAX_MERGE)), now);
+  return next === undefined ? undefined : { ...next, hidden: false };
 }
 
 /**
@@ -337,6 +344,8 @@ async function repack(context: Repo.Context): Promise<void> {
       return undefined;
     }
     const { merge, since, hidden } = next;
+    // Each pack it merges is one of the message's items (packs-actor.ts's rows for packs/repack).
+    countItems(merge.length);
     const key = `${storageKey(context.entity.repoId)}/${String(now)}-${crypto.randomUUID()}.pack`;
     const job: PacksSql.JobDef = {
       jobId: crypto.randomUUID(),
@@ -679,13 +688,11 @@ function swapRepack(
     return;
   }
   const duplicates = value.duplicates ?? 0;
-  for (const k of job.inputs) {
-    PacksSql.deletePack(sql, k);
-    PacksSql.insertGarbage(sql, k, PacksSql.REPACKED, now);
-  }
+  ReclaimOps.noteMerged(sql, job.inputs);
+  for (const k of job.inputs) PacksSql.deletePack(sql, k);
+  PacksSql.insertGarbageAll(sql, job.inputs, PacksSql.REPACKED, now);
   // What only the dropped packs held (a rewrite's leftovers) is no longer served: nor cached.
   if (job.inputs.length > 0) PacksSql.bumpCacheEpoch(sql);
-  if (job.inputs.length > 0) ReclaimOps.noteMerged(sql);
   // Objects kept packs hold were left out, but those no read by id is given there (`duplicates`), so
   // beside those it overlaps none of them; `merged` names what it
   // holds, so a push the engine checked against the packs it replaced isn't counted as overlapping

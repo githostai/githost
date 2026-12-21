@@ -150,6 +150,9 @@ export function notHeard(st: AgentState): string {
     return "Not heard yet: nothing is taking its messages.";
   if (st.state === "running")
     return "Not heard yet. It reads this after the step it's on.";
+  // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
+  if (st.state === "starting" && st.why === null)
+    return "Not heard yet. It's waking, and reads this as it starts.";
   return "Not heard yet";
 }
 
@@ -393,9 +396,12 @@ export function stateWords(
   o: {
     readonly exhausted: boolean;
     readonly stopped: boolean;
+    /** Something holds it, and the viewer isn't told what. */
+    readonly unavailable: boolean;
     readonly hadWork: boolean;
   },
 ): { readonly state: string; readonly label: string | undefined } {
+  if (o.unavailable) return { state: "unavailable", label: undefined };
   if (o.stopped) return { state: "none", label: "Stopped" };
   if (o.exhausted && compact !== "none")
     return { state: "exhausted", label: undefined };

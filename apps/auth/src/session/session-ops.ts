@@ -3089,7 +3089,7 @@ async function shortOf(
 /**
  * PUT /stop: stop the agent, with a session or without one (DELETE /session is the same for one that
  * has a session, 404 without). The stop is recorded (StopOps.putStop), so from its next request every
- * token of the agent's own may read and save its work and nothing else, until it's started again
+ * token of the agent's own may save its work and nothing else, until it's started again
  * (startSession) or its stop is lifted (liftStop).
  *
  * Its session is stopping, which keeps its runner's tokens good until the runner answers (an hour
@@ -4180,7 +4180,7 @@ function machineActOf(
 }
 
 /**
- * GET /machine/:op, PUT /machine/file: a person in the agent's machine (program#394, journey 1), carried
+ * GET /machine/:op, PUT /machine/:op: a person in the agent's machine (program#394, journey 1), carried
  * to its container through its runner's queue (1). Who may: its person owner, or a person in its chain
  * (mayRun without its site-administrator branch), by their own hand. An agent whose sessions run on someone's Claude login (Remote Control) has that
  * login on its disk, and since githost#111 a shell there can read it, so its machine opens only for that

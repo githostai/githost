@@ -93,6 +93,7 @@ const IMPORTS_OBJECT_ROUTES: readonly Route[] = [
     aspect: "imports",
     method: "POST",
     path: "/imports/:id/commit",
+    movesRoots: true,
     accepts: API,
     subrequests: 3,
     summary:

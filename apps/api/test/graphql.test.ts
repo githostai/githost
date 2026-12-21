@@ -1776,7 +1776,27 @@ describe("a fork head's repository", () => {
       description: "mona's fork",
     },
   };
-  /** The base's pull from mona/pin; the fork's own GET / as `fork` says. */
+  const FORK_ENTRY: Reads.ReadableAnswer["found"][number]["repo"] = {
+    repoId: FORK.id,
+    name: "pin",
+    ownerId: 101,
+    ownerLogin: "mona",
+    visibility: "public",
+    archived: false,
+    hasWiki: true,
+    createdAt: 1,
+    description: "mona's fork",
+    topics: [],
+    defaultBranch: "main",
+    parentId: PIN.id,
+    updatedAt: 2,
+    pushedAt: null,
+    lastPush: null,
+    refs: 1,
+    openPulls: 0,
+    role: "read",
+  };
+  /** The base's pull from mona/pin; the fork as `fork` says, to its own GET / and to a read by id. */
   const forkWorld = (fork: "seen" | "hidden"): FakeWorld =>
     fakeWorld({
       repos: [FORK],
@@ -1796,7 +1816,21 @@ describe("a fork head's repository", () => {
           return { status: 200, body: { ...VIEW, pull: FORK_PULL } };
         return graphqlRepo(s);
       },
+      service: (s) =>
+        s.path === "/reads/readable" && JSON.stringify(s.body).includes("502")
+          ? {
+              status: 200,
+              body: {
+                asOf: 0,
+                unread: { names: [], ids: [] },
+                found:
+                  fork === "seen" ? [{ asked: "502", repo: FORK_ENTRY }] : [],
+              } satisfies Reads.ReadableAnswer,
+            }
+          : undefined,
     });
+  const readsOf = (w: FakeWorld): number =>
+    w.sent.filter((s) => s.path === "/reads/readable").length;
   const forkReads = (w: FakeWorld): readonly Sent[] =>
     w.sent.filter((s) => s.to === "repo" && s.name === "r" + String(FORK.id));
   const q = (fields: string): string =>
@@ -1830,7 +1864,7 @@ describe("a fork head's repository", () => {
     expect(forkReads(w)[0]?.authorization).toMatch(/^Bearer \S+$/);
   });
 
-  it("reads nothing more for its names alone, as gh asks them", async () => {
+  it("reads whether the caller can open it for its names alone, as gh asks them, once and never its own Repo", async () => {
     const w = forkWorld("seen");
     const r = await gql(w, q("name nameWithOwner owner { login }"), {
       id: PR_ID,
@@ -1847,16 +1881,19 @@ describe("a fork head's repository", () => {
     });
     bounded(r);
     expect(forkReads(w)).toEqual([]);
+    expect(readsOf(w)).toBe(1);
   });
 
   it("answers null for a fork the caller can't see", async () => {
     const w = forkWorld("hidden");
-    const r = await gql(w, q("nameWithOwner isPrivate"), { id: PR_ID });
-    expect(answerOf(r)).toEqual({
-      data: { node: { isCrossRepository: true, headRepository: null } },
-      errors: [],
-    });
-    bounded(r);
+    for (const fields of ["nameWithOwner isPrivate", "nameWithOwner", "id"]) {
+      const r = await gql(w, q(fields), { id: PR_ID });
+      expect(answerOf(r)).toEqual({
+        data: { node: { isCrossRepository: true, headRepository: null } },
+        errors: [],
+      });
+      bounded(r);
+    }
   });
 
   it("is a fork, and names its parent as the caller reads it", async () => {
@@ -3889,6 +3926,20 @@ describe("search, and gh pr status", () => {
     });
     expect(answerOf(r3).errors).toEqual([]);
     expect(reads(oldest, "/reads/reviews")[0]).toContain("order=created-asc");
+  });
+
+  it("gh issue list --search blocked-by: reads what the issue blocks, and holds the search to it", async () => {
+    const w = finding();
+    const r = await gql(
+      w,
+      '{ search(query: "repo:acceptance/pin is:blocked blocked-by:#1", type: ISSUE, first: 10){ issueCount } }',
+    );
+    expect(answerOf(r).errors).toEqual([]);
+    bounded(r);
+    const asked = new URL(reads(w, "/reads/reviews")[0] ?? "", "http://x")
+      .searchParams;
+    expect(asked.get("blocked")).toBe("true");
+    expect(asked.get("among")).toMatch(/^\[\[\d+,\d+\]/);
   });
 
   it("finds nothing for a login nobody has, with no search made", async () => {

@@ -44,6 +44,75 @@ void describe("machine door", () => {
     );
   });
 
+  void it("passes on what a search asks, and hands over each file as it's found", async () => {
+    assert.equal(
+      doorUrl(
+        "search",
+        new URLSearchParams("agent=o/n&word=1&include=*.ts&page=p1&q=never"),
+      ),
+      "http://door/search?word=1&include=*.ts&page=p1",
+    );
+    let sought: string | null | undefined;
+    let more: ((line: string | undefined) => void) | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        more = (line) =>
+          line === undefined
+            ? c.close()
+            : c.enqueue(new TextEncoder().encode(line));
+      },
+    });
+    const visits = new Visits();
+    const res = await relay(
+      {
+        async fetch(_url, passed) {
+          sought = new Headers(passed?.headers).get("x-githost-find");
+          return new Response(body);
+        },
+      },
+      "k",
+      "search",
+      new Request("https://container/machine/search", {
+        headers: { "x-githost-find": "a%20b" },
+      }),
+      visits,
+      () => VISIT_IDLE_MS,
+      () => new Response(null, { status: 500 }),
+    );
+    assert.ok(visits.under(VISIT_IDLE_MS));
+    assert.equal(sought, "a%20b");
+    const reader: ReadableStreamDefaultReader<Uint8Array> | undefined =
+      res.body?.getReader();
+    assert.ok(reader !== undefined);
+    more?.('{"path":"a"}\n');
+    const first = await reader.read();
+    assert.equal(new TextDecoder().decode(first.value), '{"path":"a"}\n');
+    more?.(undefined);
+    assert.equal((await reader.read()).done, true);
+  });
+
+  void it("asks for the names again only as a list that may not have changed", async () => {
+    let asked: string | null | undefined;
+    const res = await relay(
+      {
+        async fetch(_url, passed) {
+          asked = new Headers(passed?.headers).get("if-none-match");
+          return new Response(null, { status: 304, headers: { etag: '"a"' } });
+        },
+      },
+      "k",
+      "names",
+      new Request("https://container/machine/names", {
+        headers: { "if-none-match": '"a"' },
+      }),
+      new Visits(),
+      () => 1_000,
+      () => new Response(null, { status: 500 }),
+    );
+    assert.equal(asked, '"a"');
+    assert.deepEqual([res.status, res.headers.get("etag")], [304, '"a"']);
+  });
+
   void it("makes a fresh 256-bit key each time", () => {
     const a = newDoorKey();
     assert.match(a, /^[0-9a-f]{64}$/);
@@ -88,14 +157,15 @@ void describe("machine door", () => {
   void it("counts no visit for what a page left open asks by itself", async () => {
     const visits = new Visits();
     const ask = async (
-      op: "lately" | "ports" | "ls",
+      op: "lately" | "ports" | "names" | "ls" | "draft",
       query = "",
+      method = "GET",
     ): Promise<void> => {
       const res = await relay(
         { fetch: async () => new Response("{}") },
         "k",
         op,
-        new Request("https://container/machine/" + op + query),
+        new Request("https://container/machine/" + op + query, { method }),
         visits,
         () => VISIT_IDLE_MS,
         () => new Response(null, { status: 500 }),
@@ -105,8 +175,11 @@ void describe("machine door", () => {
     await ask("lately");
     await ask("ports");
     await ask("ls", "?auto=1");
+    await ask("draft", "?auto=1", "PUT");
+    await ask("names");
     assert.ok(!visits.under(VISIT_IDLE_MS));
-    await ask("ls");
+    // Words sent after typing are what says somebody is writing there.
+    await ask("draft", "", "PUT");
     assert.ok(visits.under(VISIT_IDLE_MS));
   });
 
@@ -154,7 +227,7 @@ void describe("machine door", () => {
     assert.equal(sent?.get("upgrade"), "websocket");
     await open("shell");
     assert.equal(url, "http://door/shell?terminal=a-1&as=s-1");
-    assert.equal(sent?.get("x-githost-by"), "7");
+    assert.equal(sent.get("x-githost-by"), "7");
     assert.ok(!visits.under(VISIT_IDLE_MS));
     touch();
     assert.ok(visits.under(VISIT_IDLE_MS));
