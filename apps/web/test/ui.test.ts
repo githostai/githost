@@ -160,6 +160,8 @@ const PAGES: readonly (readonly [
   ["/orgs/acceptance/agents", "Acceptance"],
   ["/orgs/acceptance/settings/agents", "Agents"],
   ["/settings/watching", "Watching"],
+  ["/settings/blocked_users", "Blocked users"],
+  ["/orgs/acceptance/settings/blocked_users", "Blocked users"],
   ["/settings/notifications", "Notifications"],
   ["/settings/billing", "Billing"],
   ["/settings/billing?checkout=done", "Billing"],
@@ -281,6 +283,14 @@ const PAGES: readonly (readonly [
   ["/acceptance/atlas/issues", "Issues"],
   ["/acceptance/atlas/issues?state=closed", "Issues"],
   ["/acceptance/atlas/issues/new", "New issue"],
+  ["/acceptance/atlas/labels", "Labels"],
+  ["/acceptance/atlas/labels?new=1", "Labels"],
+  ["/acceptance/atlas/labels?edit=bug", "Labels"],
+  ["/acceptance/atlas/labels?q=do", "Labels"],
+  ["/acceptance/atlas/milestones", "Milestones"],
+  ["/acceptance/atlas/milestones?state=closed", "Milestones"],
+  ["/acceptance/atlas/milestones?new=1", "New milestone"],
+  ["/acceptance/atlas/milestones?edit=1", "Edit v1.0"],
   ["/acceptance/atlas/queue/main", "Merge queue for main"],
   // The Projects tab lists the repository's linked Projects.
   ["/acceptance/atlas/projects", "Projects"],
@@ -772,6 +782,145 @@ void describe("server rendering", () => {
     assert.doesNotMatch(
       await get("/agents/ada/builder-1"),
       /Couldn't read what builder-1 is on/,
+    );
+  });
+
+  void test("a repository's labels and milestones: listed, made, changed and deleted from their own pages, reached from Issues and Pull requests", async () => {
+    const headers = { cookie: `githost_session=${SESSION}`, origin: base };
+    const get = (path: string) =>
+      fetch(`${base}${path}`, { headers, redirect: "manual" });
+    const post = (path: string, form: Record<string, string>) =>
+      fetch(`${base}${path}`, {
+        method: "POST",
+        body: new URLSearchParams(form),
+        headers,
+        redirect: "manual",
+      });
+    const L = "/acceptance/atlas/labels";
+    const M = "/acceptance/atlas/milestones";
+    // Both lists link to both pages.
+    for (const list of [
+      "/acceptance/atlas/issues",
+      "/acceptance/atlas/pulls",
+    ]) {
+      const page = await (await get(list)).text();
+      assert.match(page, new RegExp(`href="${L}"`));
+      assert.match(page, new RegExp(`href="${M}"`));
+    }
+    // Labels: each with its color and a link to what it's on; triage edits and deletes, asking first. A fixed number of reads.
+    const labels = await get(L);
+    assert.equal(labels.status, 200);
+    assert.ok(Number(labels.headers.get("x-githost-web-subrequests")) <= 8);
+    const lp = await labels.text();
+    assert.match(
+      lp,
+      /href="\/acceptance\/atlas\/issues\?label=bug&(?:amp;)?state=all"/,
+    );
+    assert.match(lp, /atlas\/search\?q=label%3Abug&(?:amp;|#38;)?type=pulls"/);
+    assert.match(lp, /aria-label="Edit bug"/);
+    assert.match(lp, /New label/);
+    assert.match(
+      await (await get(`${L}?confirm=delete&name=bug`)).text(),
+      /Delete bug\?[\s\S]*?It comes off every issue and pull request it(?:'|&#39;)s on/,
+    );
+    assert.match(
+      await (await get(`${L}?edit=bug`)).text(),
+      /aria-label="Change bug"[\s\S]*?value="#d73a4a"/,
+    );
+    const made = await post(L, {
+      action: "save",
+      name: "triage",
+      color: "#1D76DB",
+      description: "",
+    });
+    assert.equal(made.status, 303);
+    assert.match(made.headers.get("location") ?? "", /done=triage\+is\+made/);
+    // A name that's taken comes back as typed, with repo's reason.
+    const taken = await post(L, {
+      action: "save",
+      was: "bug",
+      name: "docs",
+      color: "d73a4a",
+    });
+    assert.equal(taken.status, 422);
+    assert.match(
+      await taken.text(),
+      /Not saved\.[\s\S]*?A label named docs is already here\.[\s\S]*?value="docs"/,
+    );
+    assert.equal(
+      (await post(L, { action: "save", name: "x", color: "blue" })).status,
+      422,
+    );
+    assert.match(
+      (await post(L, { action: "delete", was: "bug" })).headers.get(
+        "location",
+      ) ?? "",
+      /done=bug\+is\+deleted/,
+    );
+    // One deleted lately is under the list, its Restore its history's page.
+    assert.match(
+      lp,
+      /Recently deleted[\s\S]*?wontfix[\s\S]*?history\?thing=label%2F9/,
+    );
+    // Milestones: open and closed with their counts, how far along each is, and the acts for triage.
+    const ms = await get(M);
+    assert.equal(ms.status, 200);
+    assert.ok(Number(ms.headers.get("x-githost-web-subrequests")) <= 9);
+    const mp = await ms.text();
+    assert.match(mp, /v1\.0[\s\S]*?No due date[\s\S]*?0%<\/strong> complete/);
+    // Counts take in pull requests, so each kind has its own link, to where it's listed.
+    assert.match(mp, /1 open<[\s\S]*?0 closed</);
+    assert.match(
+      mp,
+      /atlas\/search\?q=milestone%3Av1\.0&(?:amp;|#38;)?type=pulls"/,
+    );
+    assert.match(
+      mp,
+      /Recently deleted[\s\S]*?v0\.5[\s\S]*?history\?thing=milestone%2F9/,
+    );
+    assert.doesNotMatch(mp, /v0\.9/);
+    assert.match(
+      await (await get(`${M}?state=closed`)).text(),
+      /v0\.9[\s\S]*?value="reopen"/,
+    );
+    assert.match(
+      await (await get(`${M}?confirm=delete&number=1`)).text(),
+      /Delete v1\.0\?[\s\S]*?The issue or pull request in it stays, with no milestone/,
+    );
+    assert.match(await (await get(`${M}?edit=1`)).text(), /value="v1\.0"/);
+    assert.match(
+      (
+        await post(M, {
+          action: "save",
+          title: "v2.0",
+          due: "2027-03-31",
+          description: "",
+        })
+      ).headers.get("location") ?? "",
+      /done=v2\.0\+is\+made/,
+    );
+    assert.equal(
+      (
+        await post(M, {
+          action: "save",
+          title: "v2.0",
+          due: "March",
+          description: "",
+        })
+      ).status,
+      422,
+    );
+    assert.match(
+      (
+        await post(M, { action: "close", number: "1", said: "v1.0" })
+      ).headers.get("location") ?? "",
+      /done=v1\.0\+is\+closed/,
+    );
+    assert.match(
+      (
+        await post(M, { action: "delete", number: "1", said: "v1.0" })
+      ).headers.get("location") ?? "",
+      /done=v1\.0\+is\+deleted/,
     );
   });
 
@@ -5559,8 +5708,11 @@ void describe("server rendering", () => {
     });
     assert.equal(renewed.status, 200);
     const renewedText = await renewed.text();
-    assert.match(renewedText, /Token “renewed at” renewed\./);
+    // Named by how the end was asked for: a length, which auth cuts to its giver's end.
+    assert.match(renewedText, /Token “renewed in” renewed\./);
     assert.match(renewedText, /ghp_renewedonce/);
+    // 30 days asked, five given: it says so.
+    assert.match(renewedText, /It ends sooner than you chose, on /);
     // A token that manages an organization's agents, with no end, is read back whole before it's made.
     assert.match(form, /value="never"[^>]*>No expiration</);
     assert.match(
@@ -5667,6 +5819,92 @@ void describe("server rendering", () => {
     assert.match(
       revoked.headers.get("location") ?? "",
       /done=The\+token\+is\+revoked/,
+    );
+  });
+
+  void test("Blocked users, a person's and an organization's: whom it blocks, blocking by login, and why one is refused (githost#363)", async () => {
+    const cookie = `githost_session=${SESSION}`;
+    const post = (path: string, form: Record<string, string>) =>
+      fetch(`${base}${path}`, {
+        method: "POST",
+        body: new URLSearchParams(form),
+        headers: {
+          cookie,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+    const get = async (path: string) =>
+      (await fetch(`${base}${path}`, { headers: { cookie } })).text();
+    const went = (r: Response): string => {
+      assert.equal(r.status, 303);
+      return decodeURIComponent(
+        (r.headers.get("location") ?? "").replaceAll("+", " "),
+      );
+    };
+    for (const here of [
+      "/settings/blocked_users",
+      "/orgs/acceptance/settings/blocked_users",
+    ]) {
+      const page = await get(here);
+      // In the side navigation, and the list: hopper, with Unblock.
+      assert.match(page, new RegExp(`href="${here}" aria-current="page"`));
+      assert.match(page, /href="\/hopper"/);
+      assert.match(page, /Unblock<span class="sr-only"> hopper</);
+      // What a block does, said before anyone blocks.
+      assert.match(page, /can still read whatever they could read before/);
+      assert.match(
+        page,
+        /Roles their agents hold stay, but do nothing while the block lasts/,
+      );
+      assert.match(
+        went(
+          await post(here, { action: "unblock", id: "103", login: "hopper" }),
+        ),
+        /done=Unblocked hopper\./,
+      );
+      assert.match(
+        went(await post(here, { action: "block", login: "@ada/builder-1" })),
+        /done=Blocked ada\/builder-1\./,
+      );
+      // An organization isn't blocked; nobody by that name says so; the typed login comes back with why.
+      const org = went(
+        await post(here, { action: "block", login: "acceptance" }),
+      );
+      assert.match(
+        org,
+        /failed=acceptance is an organization: block the people in it\./,
+      );
+      assert.match(org, /login=acceptance/);
+      assert.match(
+        went(await post(here, { action: "block", login: "nobody-here" })),
+        /failed=There's nobody called nobody-here\./,
+      );
+      // Someone with a standing there: the Tenant's reason, and the form keeps what was typed.
+      const answer = await post(here, { action: "block", login: "grace" });
+      const location = answer.headers.get("location") ?? "";
+      assert.match(
+        went(answer),
+        /failed=They're a member of this organization: remove them first, then block them\./,
+      );
+      // The page after, as the browser opens it: with the outcome's stamp the answer set.
+      const flashed =
+        /githost_flash=[^;]*/.exec(
+          answer.headers.get("set-cookie") ?? "",
+        )?.[0] ?? "";
+      const back = await (
+        await fetch(`${base}${location.slice(location.indexOf(here))}`, {
+          headers: { cookie: `${cookie}; ${flashed}` },
+        })
+      ).text();
+      assert.match(back, /Not done\./);
+      assert.match(back, /<input id="bl-login"[^>]*value="grace"/);
+    }
+    // An organization's page says whose repositories, and asks to remove a member first.
+    assert.match(
+      await get("/orgs/acceptance/settings/blocked_users"),
+      /You can(?:'|&#39;)t block a member of acceptance, or someone with a role on one of its repositories/,
     );
   });
 

@@ -291,40 +291,7 @@ function received(
         source.number,
       )
     ) {
-      // Its subscribers hear it: with the sentence when the source is this repository or a public
-      // one, so whoever reads this issue may read the words; else only that a private one named it.
-      RecordEvent.event(
-        context,
-        {
-          type: "issues.cross_referenced",
-          actor: by.actor,
-          subject: {
-            kind: row.isPull !== 0 ? "pull" : "issue",
-            id: String(number),
-          },
-          payload: {
-            sourceRepoId: source.repoId,
-            sourceNumber: source.number,
-            from: here
-              ? "here"
-              : source.said === undefined
-                ? "private"
-                : "public",
-            ...(source.said === undefined
-              ? {}
-              : { sourceTitle: source.said.title }),
-            ...(source.commentId === undefined
-              ? {}
-              : { sourceComment: source.commentId }),
-          },
-          sentence: source.said?.sentence,
-        },
-        now,
-        // One from another repository is a stranger's to this one's hooks and workflows, whoever wrote
-        // it (its writer is the actor only so notify leaves them out).
-        { act: by.act ?? Acts.NOBODY },
-      );
-      IssuesSql.insertEvent(
+      const timeline = IssuesSql.insertEvent(
         context.sql,
         number,
         by.actor,
@@ -345,6 +312,38 @@ function received(
               }),
         },
         now,
+      );
+      // Its subscribers hear it: with the sentence when the source is this repository or a public
+      // one, so whoever reads this issue may read the words; else only that a private one named it.
+      RecordEvent.event(
+        context,
+        {
+          type: "issues.cross_referenced",
+          actor: by.actor,
+          subject: {
+            kind: row.isPull !== 0 ? "pull" : "issue",
+            id: String(number),
+          },
+          payload: {
+            sourceRepoId: source.repoId,
+            sourceNumber: source.number,
+            from: here
+              ? "here"
+              : source.said === undefined
+                ? "private"
+                : "public",
+            // Its title is the source's own, or on the timeline row for one elsewhere (words.ts).
+            timeline,
+            ...(source.commentId === undefined
+              ? {}
+              : { sourceComment: source.commentId }),
+          },
+          sentence: source.said?.sentence,
+        },
+        now,
+        // One from another repository is a stranger's to this one's hooks and workflows, whoever wrote
+        // it (its writer is the actor only so notify leaves them out).
+        { act: by.act ?? Acts.NOBODY },
       );
     }
     return true;

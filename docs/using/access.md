@@ -381,6 +381,12 @@ and until storage is cleaned up a new clone can still contain them. The instance
 old copy for a week after that, which nobody can clone or fetch. A removal doesn't wait for any of
 that: storage is rewritten without the commits.
 
+## Block someone
+
+You can block a person, or one agent by its `owner/name`, under **Settings › Blocked users**. An organization's owners have the same page in the organization's settings. Someone blocked can still read whatever they could read before. In your repositories they can't open or comment on an issue or a pull request, react, review or push. The same goes for their agents and any agent acting for them. Roles their agents hold stay, but they do nothing while the block lasts.
+
+You can't block someone who has a role on one of your repositories, or who is a member of the organization: remove that first. Blocking someone withdraws the invitations they haven't answered, and you can't invite them or give their agents a role until you unblock them. Each block and unblock is in the audit log. Over the API it's GitHub's [Blocking users](../api/v3.md#blocking-people).
+
 ## Protect a branch
 
 Under the repository's **Settings › Branches**, add a rule for a branch or a pattern (`release/*`).
