@@ -14,6 +14,7 @@ import * as CodespaceOps from "../../src/codespace/codespace-ops.ts";
 import * as CodespaceActor from "../../src/codespace/codespace-actor.ts";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import {
@@ -912,5 +913,64 @@ describe("what the owner of its repository is told of it", () => {
         await serviceSeal("auth", "codespace-look", { for: ACCOUNTS.person }),
       ),
     ).toBe(204);
+  });
+});
+
+describe("what a codespace says of itself", () => {
+  it("is kept as a computer's is: how many it runs at once, from its own config file, and its conditions", async () => {
+    await world();
+    const id = "rcs-said";
+    await inPerson((context) => {
+      RunnerSql.insert(context.sql, {
+        accountId: ACCOUNTS.person,
+        id,
+        name: "harbor",
+        kind: "codespace",
+        capacity: 2,
+        hash: null,
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+        createdAt: 1000,
+      });
+    });
+    const said = async (capacity: number, at: number): Promise<number> => {
+      const response = await stubOf("person").fetch(
+        "https://auth/runner/said",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization:
+              "Bearer " +
+              (await serviceSeal("auth", "runner-queue/moved", {
+                for: ACCOUNTS.person,
+              })),
+          },
+          body: JSON.stringify({
+            kind: "runner/said",
+            ownerId: ACCOUNTS.person,
+            runner: id,
+            claudeSignedIn: null,
+            conditions: ["Low on disk"],
+            capacity,
+            at,
+          }),
+        },
+      );
+      await response.text();
+      return response.status;
+    };
+    const kept = async () =>
+      await inPerson((context) =>
+        RunnerSql.select(context.sql, { accountId: ACCOUNTS.person, id }),
+      );
+    expect(await said(6, 20)).toBe(204);
+    expect(await kept()).toMatchObject({
+      capacity: 6,
+      conditions: ["Low on disk"],
+    });
+    // An older word, late: it changes nothing.
+    expect(await said(3, 10)).toBe(204);
+    expect((await kept())?.capacity).toBe(6);
   });
 });

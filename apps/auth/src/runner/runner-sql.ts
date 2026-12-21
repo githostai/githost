@@ -302,7 +302,7 @@ function saidRunner(
 ): void {
   sql.exec(
     "UPDATE Runner SET claudeSignedIn = ?, conditions = ?, capacity = ?, saidAt = ? WHERE accountId = ? " +
-      "AND id = ? AND kind = 'local' AND (saidAt IS NULL OR saidAt < ?)",
+      "AND id = ? AND kind IN ('local', 'codespace') AND (saidAt IS NULL OR saidAt < ?)",
     said.claudeSignedIn === null ? null : said.claudeSignedIn ? 1 : 0,
     JSON.stringify(said.conditions),
     said.capacity,
