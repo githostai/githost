@@ -43,6 +43,8 @@ const SILENT: ToldMessage = { type: "link/told", silent: true };
  */
 const TELL_MS = 2_000;
 const RETRY_MS = 30_000;
+/** The most agents its person's line names; the rest are counted. */
+const NAMED = 3;
 
 /** In the caller's transaction: its owner may have to hear how the runner's connection stands. */
 function queueTold(context: Ctx.Context, now: number, silent = false): void {
@@ -104,6 +106,13 @@ async function receiveToldMessage(
     now - at < LinkActor.GRACE_MS
   )
     return;
+  // The agents its going stopped, for its person's line (githost#229): told offline as lost, the
+  // leaving's own; told back after offline was told, the newest leaving that stopped any.
+  const stopped = lost
+    ? RunnerSql.selectLostAt(context.sql, message.lost, NAMED)
+    : online && told === false
+      ? RunnerSql.selectLostAt(context.sql, undefined, NAMED)
+      : undefined;
   try {
     await context.ports.sendLink({
       kind: "runner/link",
@@ -111,6 +120,7 @@ async function receiveToldMessage(
       runner: context.entity.runnerId,
       online,
       at,
+      ...(stopped === undefined ? {} : { stopped }),
     });
   } catch (error) {
     console.error(

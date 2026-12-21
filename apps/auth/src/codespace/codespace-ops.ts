@@ -25,17 +25,31 @@ const notFound = (): HttpError =>
 
 /** The caller, who is this object's person, on a credential that isn't limited; 404 for anyone else. */
 function requirePerson(access: Account.ContextAccess): Principal {
-  const { entity } = access.context;
-  const principal = AccountOps.principalOf(access);
-  if (
-    entity.type !== "User" ||
-    principal === undefined ||
-    principal.kind !== "user" ||
-    principal.id !== entity.accountId
-  )
-    throw notFound();
+  const principal = ownPerson(access);
+  if (principal === undefined) throw notFound();
   AccountOps.requireFullCredential(access);
   return principal;
+}
+
+/** The caller, if it's this object's person themselves; undefined for anyone else, their agents included. */
+function ownPerson(access: Account.ContextAccess): Principal | undefined {
+  const { entity } = access.context;
+  const principal = AccountOps.principalOf(access);
+  return entity.type === "User" &&
+    principal !== undefined &&
+    principal.kind === "user" &&
+    principal.id === entity.accountId
+    ? principal
+    : undefined;
+}
+
+/**
+ * Whether the caller may see this object's codespaces in a list beside its computers (GET /runners): its
+ * person, on a full credential. Anyone else sees none, as though there were none.
+ */
+function seesCodespaces(access: Account.ContextAccess): boolean {
+  const principal = ownPerson(access);
+  return principal !== undefined && principal.token === null;
 }
 
 /** This object's person, live as it stands now, if that's what it is. */
@@ -209,6 +223,7 @@ function held(access: Account.ContextAccess, id: string): Codespace.Held {
 }
 
 export {
+  seesCodespaces,
   askRepo,
   held,
   list,
