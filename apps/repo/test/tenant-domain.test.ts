@@ -9192,6 +9192,13 @@ describe("the feed and reviews, as a reader sees them", () => {
     expect(mine.status).toBe(201);
     await mine.text();
     expect(await list(tenantName("person"))).toEqual([]);
+    // The directory is every test's here.
+    await env.directory.batch([
+      ...[OPEN, QUIET, SHUT, REPOS.personRepo].map((id) =>
+        env.directory.prepare("DELETE FROM repos WHERE id = ?").bind(id),
+      ),
+      env.directory.prepare("DELETE FROM agents WHERE id = ?").bind(A.orgAgent),
+    ]);
   });
 
   it("keeps what an agent says it's on, for those who answer for it", async () => {
