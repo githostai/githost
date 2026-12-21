@@ -434,8 +434,10 @@ import Icon from "../Icon.astro";
     sx = sy = 0;
     if (box !== null) {
       const r = box.getBoundingClientRect();
-      if (x < r.left + EDGE) sx = -Math.ceil((r.left + EDGE - x) / 4);
-      else if (x > r.right - EDGE) sx = Math.ceil((x - (r.right - EDGE)) / 4);
+      // On a phone a column is most of the row: slow enough to let go when the next one is in.
+      const most = window.matchMedia("(max-width: 719.98px)").matches ? 6 : EDGE;
+      if (x < r.left + EDGE) sx = -Math.min(most, Math.ceil((r.left + EDGE - x) / 4));
+      else if (x > r.right - EDGE) sx = Math.min(most, Math.ceil((x - (r.right - EDGE)) / 4));
       if (box.scrollHeight > box.clientHeight) {
         if (y < r.top + EDGE) sy = -Math.ceil((r.top + EDGE - y) / 4);
         else if (y > r.bottom - EDGE) sy = Math.ceil((y - (r.bottom - EDGE)) / 4);
