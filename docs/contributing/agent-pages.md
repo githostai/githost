@@ -199,7 +199,9 @@ says who spoke, and a press brings them in. Words taken back leave at once.
 ## Writing to an agent
 
 **The box says who can read what you write,** by name, between the words and Send: you, the agent, and everyone it answers
-to (`lib/account/readers.ts`). If that list changes while you're writing, the send is refused, your words stay, and the
+to, with why before who ("Only you, maps and those it answers to can read this: lead.", `lib/account/readers.ts`). New
+readers counted eight names right but couldn't tell what they were to the agent
+([#599](https://githost.ai/githost/githost/issues/599)). If that list changes while you're writing, the send is refused, your words stay, and the
 new list is shown. The box says who can _read_ them and never who can write, since anyone who can see an agent may write
 to it.
 
