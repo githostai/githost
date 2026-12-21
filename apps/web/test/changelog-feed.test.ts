@@ -3,17 +3,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { feedXml } from "../src/lib/changelog-feed.ts";
 
-const entry = (id: string, date: string, order: number) => ({
+const entry = (
+  id: string,
+  date: string,
+  order: number,
+  added = `${date}T20:00:00Z`,
+) => ({
   id,
   title: `Title of ${id}`,
   date,
   order,
+  added,
   html: "<p>Text.</p>",
 });
 
 void test("newest day first, and within a day by its order", () => {
   const xml = feedXml([
-    entry("old", "2026-12-18", 1),
+    entry("old", "2026-12-18", 1, "2026-12-21T09:30:00Z"),
     entry("second", "2026-12-20", 2),
     entry("first", "2026-12-20", 1),
   ]);
@@ -22,8 +28,8 @@ void test("newest day first, and within a day by its order", () => {
     ids.map((m) => m[1]),
     ["first", "second", "old"],
   );
-  // The feed changed when its newest entry was made.
-  assert.equal(/<updated>(.+?)</.exec(xml)?.[1], "2026-12-20T11:59:00.000Z");
+  // The feed changed when an entry last joined it, here on a day that already had some.
+  assert.equal(/<updated>(.+?)</.exec(xml)?.[1], "2026-12-21T09:30:00Z");
 });
 
 void test("text is escaped once, a title loses its backticks, and links are whole addresses", () => {

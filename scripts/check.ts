@@ -430,7 +430,15 @@ for (const { name, cmd } of wanted) {
     `${ok ? "ok  " : "FAIL"} ${name} ${((performance.now() - t) / 1000).toFixed(0)} s`,
   );
 }
+// A part that passed never reads as the whole check: --quick's line stands in a log while the tests are still to come.
+const passed = args.includes("--types")
+  ? "the types passed, and nothing else has run"
+  : args.includes("--quick")
+    ? "the quick steps passed, and no test has run"
+    : noTests
+      ? "passed, with no test run"
+      : "passed";
 console.log(
-  `\ncheck: ${failed.length === 0 ? "passed" : `FAILED: ${failed.join(", ")}`} in ${((performance.now() - began) / 1000).toFixed(0)} s`,
+  `\ncheck: ${failed.length === 0 ? passed : `FAILED: ${failed.join(", ")}`} in ${((performance.now() - began) / 1000).toFixed(0)} s`,
 );
 process.exit(failed.length === 0 ? 0 : 1);
