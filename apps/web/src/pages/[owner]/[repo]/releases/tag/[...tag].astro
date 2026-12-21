@@ -9,6 +9,7 @@
  */
 import Button from "../../../../../components/Button.astro";
 import Confirm from "../../../../../components/Confirm.astro";
+import BackLink from "../../../../../components/BackLink.astro";
 import Flash from "../../../../../components/Flash.astro";
 import Icon from "../../../../../components/Icon.astro";
 import Label from "../../../../../components/Label.astro";
@@ -48,7 +49,7 @@ const note = failed === undefined ? flash(Astro.url) : { kind: "bad" as const, t
 const deleting = writer && Astro.url.searchParams.get("confirm") === "delete";
 ---
 <Layout title={`${title} · Releases · ${name}`} repo={{ name, tab: "code", code: "releases", detail: found.detail, openPulls: found.openPulls }}>
-  <p class="small"><a href={releasesPath(name)}>← Releases</a></p>
+  <BackLink href={releasesPath(name)} to="Releases" />
   <PageHeader title={title}>
     <Fragment slot="description">
       <span class="rel-meta">

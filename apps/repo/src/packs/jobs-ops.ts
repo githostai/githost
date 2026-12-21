@@ -36,6 +36,7 @@ import {
   type SwapMessage,
 } from "./jobs.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import * as PacksSql from "./packs-sql.ts";
 import * as OrphansOps from "./orphans-ops.ts";
 import * as ReclaimOps from "./reclaim-ops.ts";
@@ -719,6 +720,8 @@ function swapRepack(
       now,
     );
   else PacksSql.insertGarbage(sql, value.key, "repack stored nothing", now);
+  // The packs' bytes changed (PacksSql counts them): the payer hears within the hour.
+  StoredSql.queueSettle(sql, 0);
   // Until a scan judges the copies it kept, the engine builds every clone: soon, not once a day.
   if (duplicates > 0) ReclaimOps.noteStray(sql, now);
   // A cover built from every merged pack is built from the output now: it holds what they did.
