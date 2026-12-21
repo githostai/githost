@@ -233,6 +233,59 @@ describe("places", () => {
     });
   });
 
+  it("counts the places and waits a Tenant from before the counts already has", async () => {
+    next += 1;
+    const stub = env.RepoDomain.getByName(
+      "places-" + String(next),
+    ) as DurableObjectStub<RepoDomain>;
+    await runInDurableObject(
+      stub,
+      (_instance: RepoDomain, state: DurableObjectState) => {
+        applyAspectMigrations(
+          state.storage,
+          PlacesSql.migrations.filter((m) => m.version < 2),
+        );
+        const { sql } = state.storage;
+        for (const [kind, holder, name] of [
+          ["job", "1", "a"],
+          ["job", "1", "b"],
+          ["job", "2", "c"],
+          ["session", "s1", "s1"],
+        ])
+          sql.exec(
+            "INSERT INTO places (kind, holder, name, until) VALUES (?, ?, ?, ?)",
+            kind,
+            holder,
+            name,
+            T0 + MIN,
+          );
+        for (const [kind, holder, wanted] of [
+          ["job", "3", 5],
+          ["job", "4", 2],
+          ["session", "s2", 1],
+        ] as const)
+          sql.exec(
+            "INSERT INTO place_waits (kind, holder, wanted, since, asked_at, told_at) VALUES (?, ?, ?, ?, ?, NULL)",
+            kind,
+            holder,
+            wanted,
+            T0,
+            T0,
+          );
+        applyAspectMigrations(state.storage, PlacesSql.migrations);
+        expect(
+          sql
+            .exec("SELECT kind, taken, wanted FROM place_counts ORDER BY kind")
+            .toArray(),
+        ).toEqual([
+          { kind: "job", taken: 3, wanted: 7 },
+          { kind: "session", taken: 1, wanted: 1 },
+        ]);
+        expectCounts(sql);
+      },
+    );
+  });
+
   it("lets one further back in line than it reads wait its turn", async () => {
     await withPlaces((sql) => {
       ask(sql, "1", [], names("j", 20), T0);
