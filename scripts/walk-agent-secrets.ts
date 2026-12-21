@@ -39,8 +39,8 @@ export default async function walk({
   );
   const picked = form.locator('input[name="secret"][value="DEPLOY_TOKEN"]');
 
-  // Refused for its login: what was typed and ticked is still there.
-  await page.locator("#agent-login").fill("lead");
+  // Refused for its login, a reserved one: what was typed and ticked is still there.
+  await page.locator("#agent-login").fill("repos");
   await page.locator("#agent-name").fill("Ships the site");
   await picked.check();
   await form.locator('button[value="create"]').click();
