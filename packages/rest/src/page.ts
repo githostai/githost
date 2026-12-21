@@ -54,7 +54,8 @@ export type CursorKind =
   | "deleted"
   | "ci"
   | "reactions"
-  | "agents";
+  | "agents"
+  | "own";
 
 const PREFIX: Readonly<Record<CursorKind, string>> = {
   name: "n",
@@ -71,6 +72,7 @@ const PREFIX: Readonly<Record<CursorKind, string>> = {
   ci: "c",
   reactions: "e",
   agents: "a",
+  own: "o",
 };
 
 const invalid = (message: string): HttpError =>
@@ -146,6 +148,12 @@ export function keyOf(q: PageQuery, kind: CursorKind): string | undefined {
   if (text === undefined || !text.startsWith(head))
     throw invalid("cursor isn't one this list gave");
   return text.slice(head.length);
+}
+
+/** Whether a query's cursor is one of `kind`, so a list of two parts knows which part it resumes. */
+export function cursorIs(q: PageQuery, kind: CursorKind): boolean {
+  if (q.cursor === undefined) return false;
+  return unb64u(q.cursor)?.startsWith(PREFIX[kind] + ".") === true;
 }
 
 /** An id cursor's key; 0 (before every id) on the first page. */

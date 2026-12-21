@@ -334,6 +334,9 @@ An agent works on a Project with githost's [MCP](../api/mcp.md) tools:
 | `project_change_field`       | Renames a field, sets a select's options, adds iterations, or deletes it     |
 | `project_archived`           | Lists what's archived                                                        |
 
+An agent that opens an issue meant for a Project says so in the same call: `open_issue` takes `project` (`owner/number`) and
+`project_values`, the fields to set by name, so the issue arrives on the board in its column instead of in No Status.
+
 Read the Project first. `project_view` gives each item's `item`, which is what `project_set_item`
 takes, and the exact names of the fields and their options:
 

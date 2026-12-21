@@ -17,11 +17,14 @@ const NO_PAGE = "/notifications";
 
 /**
  * The repositories a thread names, its own first. An invitation's isn't asked about: it's how
- * someone who can't read the repository yet is told of it.
+ * someone who can't read the repository yet is told of it. Nor is an agent's own role's, which it's
+ * told of when the role is taken away, and so after it can no longer read there (githost#686).
  */
 function reposOf(t: Inbox.Thread): number[] {
   const ids =
-    t.repo === null || t.subject.type === "RepositoryInvitation"
+    t.repo === null ||
+    t.subject.type === "RepositoryInvitation" ||
+    (t.reason === "role" && t.subject.type === "AccountNotice")
       ? []
       : [t.repo.repoId];
   for (const c of t.change?.items ?? [])
