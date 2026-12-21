@@ -17060,6 +17060,8 @@ jobs:
           `${page}: ${String(got.status)}, not its asleep page or 404`,
         );
       });
+      // A person's own codespace, one ada hasn't: asked of auth, then a 404, after the same call as one of hers.
+      await asked("/codespaces/not-hers", 404);
       // An agent's machine: its id by its login, then its Account, which answers (asleep, or not its
       // person's) after the same two calls as an open one.
       await at("/-/machine/ls", [adaRuns], async () => {
