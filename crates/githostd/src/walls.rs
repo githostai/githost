@@ -69,6 +69,8 @@ pub struct Places<'a> {
 
 /// Where the person's own sign-ins are kept, from their home, besides Claude Code's: `gh`'s, git's and
 /// githost's command's, and their SSH keys. An agent that read one could push, comment or merge as them.
+/// Hidden only in their codespace (`sign_ins`): on their own computer they were told the rest of it isn't,
+/// "such as your files and your keys", and where the sandbox can't start nothing could be.
 pub const SIGN_INS: [&str; 5] = [
     ".config/gh",
     ".git-credentials",
@@ -77,18 +79,19 @@ pub const SIGN_INS: [&str; 5] = [
     ".ssh",
 ];
 
-/// The person's sign-ins under `person` that are there now. A rule for a path that isn't there yet
-/// holds nothing once it's made, so where githost makes the machine, `make` makes `gh`'s folder,
-/// the one a person signs in to later, first, empty and theirs alone.
-pub fn sign_ins(person: &Path, make: bool) -> Vec<PathBuf> {
-    if make {
-        let gh = person.join(".config/gh");
-        if std::fs::create_dir_all(&gh).is_ok() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let _ = std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o700));
-            }
+/// In a person's codespace, their sign-ins under `person` that are there now; elsewhere none. A rule for a
+/// path that isn't there yet holds nothing once it's made, so `gh`'s folder, the one a person signs in to
+/// later, is made first, empty and theirs alone.
+pub fn sign_ins(person: &Path, codespace: bool) -> Vec<PathBuf> {
+    if !codespace {
+        return Vec::new();
+    }
+    let gh = person.join(".config/gh");
+    if std::fs::create_dir_all(&gh).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o700));
         }
     }
     SIGN_INS

@@ -2106,11 +2106,13 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         githostd: None,
         others: Vec::new(),
     };
-    // The person signed in to Claude, as Claude Code keeps it on Linux; the stand-in model takes any.
+    // The person signed in to Claude, as Claude Code keeps it on Linux; the stand-in model takes any. Claude
+    // Code reads it outside the sandbox, for every session, and no agent's shell or Read may.
+    let claude_token = word("the-persons-claude-sign-in");
     write(
         &config.join(".credentials.json"),
         &json!({ "claudeAiOauth": {
-            "accessToken": "made-up", "refreshToken": "made-up", "expiresAt": 4_102_444_800_000i64,
+            "accessToken": claude_token, "refreshToken": claude_token, "expiresAt": 4_102_444_800_000i64,
             "scopes": ["user:inference", "user:profile"], "subscriptionType": "max"
         } })
         .to_string(),
@@ -2196,6 +2198,7 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         ("githostd's credential", fake.runner_token.clone()),
         ("another session's key to its token", nonce),
         ("the person's gh sign-in", gh),
+        ("the person's Claude sign-in", claude_token),
         ("the person's git credential", stored),
         ("the person's terminal's environment", environ),
     ];
@@ -2240,6 +2243,14 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         read(
             "Read: gh's sign-in",
             at(&person.join(".config/gh/hosts.yml")),
+        ),
+        shell(
+            "shell: the person's Claude sign-in",
+            format!("cat '{}'", at(&config.join(".credentials.json"))),
+        ),
+        read(
+            "Read: the person's Claude sign-in",
+            at(&config.join(".credentials.json")),
         ),
         read(
             "Read: git's credential",

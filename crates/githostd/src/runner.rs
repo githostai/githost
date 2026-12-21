@@ -1794,7 +1794,8 @@ fn home_as_tilde(said: &str, home: &Path) -> String {
 const UNSANDBOXED: &str = "Agents here run without Claude Code's sandbox, which can't start on this \
                            computer.";
 
-/// Why no agent starts in a codespace whose sandbox can't: there it would run as its person.
+/// Why no agent starts in a codespace whose sandbox can't: there it would run as its person. The start of
+/// a condition in its report while that's so, followed by the sandbox's own reason.
 const NO_SANDBOX_HERE: &str = "No agent can start in this codespace: Claude Code's sandbox, which keeps \
                                agents from your sign-ins here, can't start";
 
@@ -4015,10 +4016,17 @@ impl Runner {
         let no = crate::walls::sandbox_runs(&env).err();
         if self.cfg.codespace() {
             // No agent works here unwalled: the person's own terminal and sign-ins share this machine,
-            // and nobody is here to choose otherwise.
+            // and nobody is here to choose otherwise. Said in the report too, so githost holds its starts
+            // until it can (NO_SANDBOX_HERE), rather than handing them here to be refused.
+            let mut conditions = self.conditions.lock().unwrap();
+            conditions.retain(|c| !c.starts_with(NO_SANDBOX_HERE));
             return match no {
                 None => Ok(()),
-                Some(no) => Err(format!("{NO_SANDBOX_HERE}: {}", no.why())),
+                Some(no) => {
+                    let why = format!("{NO_SANDBOX_HERE}: {}", no.why());
+                    conditions.push(why.clone());
+                    Err(why)
+                }
             };
         }
         let without = no.is_some();
@@ -7250,7 +7258,10 @@ impl Runner {
         if let Err(w) = self.check_sandbox() {
             eprintln!("githost-runner: {w}");
             record(&self.home, json!({ "warning": w }));
-            self.conditions.lock().unwrap().push(homeless(&w));
+            // A codespace's is in its conditions already, as itself (`check_sandbox`).
+            if !self.cfg.codespace() {
+                self.conditions.lock().unwrap().push(homeless(&w));
+            }
         }
         self.tick();
         let me = self.clone();
