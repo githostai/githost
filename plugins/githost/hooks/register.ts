@@ -3372,6 +3372,8 @@ export interface Sent {
    * with its KEPT_BEFORE not sent yet: the next thing to go.
    */
   skips: [number, number][];
+  /** Where in githost's copy each skip's KEPT_BEFORE is, by skip: a Late block names it. */
+  marks: number[];
   /** The skips sent after all, a block at a time, in order: the last may be under way. */
   late: Late[];
   /** How many of the skips have gone in a Late block, or won't. */
@@ -3874,8 +3876,23 @@ const NOTE_TOO_LONG =
   '{"type":"githost","note":"a line too long to send was kept on the machine"}\n';
 /** In githost's copy where a span of the conversation was kept here (Sent's skips): the page says so. */
 export const KEPT_BEFORE = '{"type":"githost","kept":"before-yes"}\n';
-/** Around a Late block in githost's copy: what follows, up to LATE_TO, was said earlier. */
-export const LATE_FROM = '{"type":"githost","late":"from"}\n';
+/**
+ * Around a Late block in githost's copy: what follows, up to LATE_TO, was said earlier. LATE_FROM
+ * and each LATE_NEXT name the KEPT_BEFORE, by where it is in githost's copy, whose span comes next,
+ * so the page can say at that marker where its span went.
+ */
+export const lateFrom = (kept: number | undefined): string =>
+  JSON.stringify({
+    type: "githost",
+    late: "from",
+    ...(kept === undefined ? {} : { kept }),
+  }) + "\n";
+export const lateNext = (kept: number | undefined): string =>
+  JSON.stringify({
+    type: "githost",
+    late: "next",
+    ...(kept === undefined ? {} : { kept }),
+  }) + "\n";
 export const LATE_TO = '{"type":"githost","late":"to"}\n';
 
 /** A Late block as the store has it: none where it isn't one. */
@@ -3906,6 +3923,12 @@ function lateOf(v: unknown): Late[] {
 const underWay = (s: Sent): boolean => {
   const last = s.late.at(-1);
   return last !== undefined && last.end === undefined;
+};
+
+/** Where skip `i`'s KEPT_BEFORE is in githost's copy, where that's known. */
+const markOf = (s: Sent, i: number): number | undefined => {
+  const m = s.marks[i];
+  return m === undefined || m < 0 ? undefined : m;
 };
 
 /** How many of `s`'s skips are behind it, all but one whose KEPT_BEFORE hasn't gone yet. */
@@ -4006,6 +4029,9 @@ export class Shipper {
                   : [],
               )
             : [],
+          marks: Array.isArray(v.marks)
+            ? v.marks.map((m: unknown) => (typeof m === "number" ? m : -1))
+            : [],
           late: Array.isArray(v.late) ? v.late.flatMap(lateOf) : [],
           resent: typeof v.resent === "number" ? v.resent : 0,
           done: v.done === true,
@@ -4017,6 +4043,7 @@ export class Shipper {
           remote: 0,
           yes: false,
           skips: [],
+          marks: [],
           late: [],
           resent: 0,
           done: false,
@@ -4090,6 +4117,7 @@ export class Shipper {
             remote: 0,
             yes: false,
             skips: [],
+            marks: [],
             late: [],
             resent: 0,
           };
@@ -4373,11 +4401,9 @@ export class Shipper {
       if (own.who !== who || own.rules !== "clear") continue;
       const sent = await this.sent(id, own);
       const idle = this.dock.now() - Date.parse(own.at);
-      if (
-        (sent.done && !this.owed(sent, who)) ||
-        !(idle < SHIP_DAYS * 86_400_000)
-      )
-        continue;
+      // What it kept goes however old it is, once earlier conversations are chosen.
+      const owed = this.owed(sent, who);
+      if ((sent.done || !(idle < SHIP_DAYS * 86_400_000)) && !owed) continue;
       // Another live session here may be sending it now.
       if (idle < BUSY_MS || this.dock.now() - Date.parse(sent.at) < BUSY_MS)
         continue;
@@ -4391,7 +4417,8 @@ export class Shipper {
   }
 
   private async shipNow(id: string): Promise<void> {
-    // githost said yes to more of this one, as of its last answer, and to what came before.
+    // githost said yes to more of this one, as of its last answer, and to what came before. Heard
+    // once a loop, as a no is: unticked while a Late block goes, it goes on until the loop ends.
     let welcome = false;
     let earlier = false;
     for (;;) {
@@ -4432,7 +4459,12 @@ export class Shipper {
       else if (skip !== undefined) {
         r = await this.dock.append(own.session, s.remote, KEPT_BEFORE, false);
         if (r !== undefined && "bytes" in r) {
-          await this.keepSent(id, s, { local: skip[1], remote: r.bytes });
+          const marks = s.marks.slice(0, s.skips.indexOf(skip));
+          await this.keepSent(id, s, {
+            local: skip[1],
+            remote: r.bytes,
+            marks: [...marks, s.remote],
+          });
           continue;
         }
       } else {
@@ -4526,7 +4558,12 @@ export class Shipper {
       last !== undefined && last.end === undefined ? last : undefined;
     const before = s.late.slice(0, block === undefined ? s.late.length : -1);
     if (block === undefined) {
-      const r = await this.dock.append(own.session, s.remote, LATE_FROM, false);
+      const r = await this.dock.append(
+        own.session,
+        s.remote,
+        lateFrom(markOf(s, s.resent)),
+        false,
+      );
       if (r !== undefined && "bytes" in r) {
         // Where one stopped short left off, or the next skip's start.
         const last = before.at(-1);
@@ -4568,14 +4605,32 @@ export class Shipper {
     const piece =
       block.at < to ? await this.piece(own.path, block.at, to) : undefined;
     if (piece === undefined) {
-      const next = s.skips[block.skip + 1];
-      await this.keepSent(id, s, {
-        late: [
-          ...before,
-          { ...block, skip: block.skip + 1, at: next?.[0] ?? block.at },
-        ],
-      });
-      return "on";
+      const following = block.skip + 1;
+      const next = following < behind(s) ? s.skips[following] : undefined;
+      const moved: Late = {
+        ...block,
+        skip: following,
+        at: next?.[0] ?? block.at,
+      };
+      if (next === undefined) {
+        await this.keepSent(id, s, { late: [...before, moved] });
+        return "on";
+      }
+      // The next span: the page hears which marker it's for.
+      const r = await this.dock.append(
+        own.session,
+        s.remote,
+        lateNext(markOf(s, following)),
+        false,
+      );
+      if (r !== undefined && "bytes" in r) {
+        await this.keepSent(id, s, {
+          remote: r.bytes,
+          late: [...before, moved],
+        });
+        return "on";
+      }
+      return r;
     }
     const at = block.at + piece.read;
     if (piece.text === "") {
@@ -4683,6 +4738,7 @@ export class Shipper {
     const skips = s.skips.filter(([, to]) => to > 0);
     const blocks = [...s.late];
     const late: Late[] = [];
+    const marks: number[] = [];
     for (;;) {
       const block = blocks[0];
       if (block !== undefined && local >= block.local) {
@@ -4698,6 +4754,7 @@ export class Shipper {
       if (skip !== undefined && local >= skip[0]) {
         // Its KEPT_BEFORE, where githost's copy goes that far.
         if (remote + byteLength(KEPT_BEFORE) > have) break;
+        marks.push(remote);
         remote += byteLength(KEPT_BEFORE);
         local = skip[1];
         skips.shift();
@@ -4742,6 +4799,7 @@ export class Shipper {
         ? {
             local,
             remote,
+            marks,
             late,
             ...(again === undefined ? {} : { resent: again }),
           }

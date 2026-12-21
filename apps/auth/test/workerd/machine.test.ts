@@ -308,6 +308,19 @@ describe("an agent's session on a person's own machine", () => {
       bytes: 24,
       final: true,
     });
+    const after = await call(
+      AGENT,
+      await person(),
+      "GET",
+      "/transcripts/" + first.session + "?from=16",
+      null,
+    );
+    expect(after.body).toMatchObject({
+      from: 16,
+      text: '{"c":3}\n',
+      next: null,
+      final: true,
+    });
     await answer("githost");
     expect(await append(first.session, 24, '{"d":4}\n')).toEqual({
       refused: "closed",

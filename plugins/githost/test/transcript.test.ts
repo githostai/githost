@@ -8,7 +8,10 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { findLeaks } from "../../../packages/lib/src/leaked.ts";
 import { KNOWN_KEYS } from "../../../packages/lib/src/known-keys.ts";
-import { parse } from "../../../apps/web/src/lib/transcript.ts";
+import { parse, sentOut } from "../../../apps/web/src/lib/transcript.ts";
+
+const byteLength = (text: string): number =>
+  new TextEncoder().encode(text).byteLength;
 import {
   type Dock,
   type Heard,
@@ -19,7 +22,8 @@ import {
   GITHOST_TOKEN,
   hideHome,
   KEPT_BEFORE,
-  LATE_FROM,
+  lateFrom,
+  lateNext,
   LATE_TO,
   KEY_PREFIXES,
   logged,
@@ -1248,13 +1252,13 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
       w.githost(),
       KEPT_BEFORE +
         say("one") +
-        LATE_FROM +
+        lateFrom(0) +
         say("under no") +
         LATE_TO +
         say("two"),
     );
     assert.deepEqual(notes(w.githost()), [
-      "This conversation began before it was shared. What was said until then was kept on the computer.",
+      "This conversation began before it was shared. What was said until then was sent later, and is at the end.",
       "Sent later: what follows was said earlier, while this conversation wasn't shared.",
       "That's the end of what was sent later.",
     ]);
@@ -1293,12 +1297,14 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     w.state.earlier = false;
     w.write(say("after"));
     await ship.ship(N1);
+    const second = byteLength(KEPT_BEFORE + say("one"));
     const first =
       KEPT_BEFORE +
       say("one") +
       KEPT_BEFORE +
-      LATE_FROM +
+      lateFrom(0) +
       say("kept one") +
+      lateNext(second) +
       LATE_TO +
       say("mid") +
       say("after");
@@ -1308,8 +1314,25 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     await ship.ship(N1);
     assert.equal(
       w.githost(),
-      first + LATE_FROM + say("kept two") + LATE_TO + say("later"),
+      first + lateFrom(second) + say("kept two") + LATE_TO + say("later"),
     );
+    // Each marker's note says where its span went, read in pieces too.
+    const whole = w.githost();
+    const cut = whole.indexOf(say("mid"));
+    const head = parse(whole.slice(0, cut));
+    const tail = parse(
+      whole.slice(cut),
+      head.next,
+      new Map(),
+      byteLength(whole.slice(0, cut)),
+    );
+    const kept = sentOut(head.rows, tail.sentLater).flatMap((r) =>
+      r.kind === "note" && r.kept !== undefined ? [r.text] : [],
+    );
+    assert.deepEqual(kept, [
+      "This conversation began before it was shared. What was said until then was sent later, and is at the end.",
+      "What was said here, while it wasn't shared, was sent later, and is at the end.",
+    ]);
   });
 
   void test("githost not answering stops it, and it goes on next time", async () => {
@@ -1331,7 +1354,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     await ship.ship(N1);
     assert.equal(
       w.githost(),
-      KEPT_BEFORE + LATE_FROM + say("kept") + LATE_TO + say("after"),
+      KEPT_BEFORE + lateFrom(0) + say("kept") + LATE_TO + say("after"),
     );
   });
 
@@ -1363,7 +1386,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     await third.catchUp(N3, ADA);
     assert.equal(
       w.githost(),
-      KEPT_BEFORE + say("one") + LATE_FROM + say("under no") + LATE_TO,
+      KEPT_BEFORE + say("one") + lateFrom(0) + say("under no") + LATE_TO,
     );
     assert.equal(w.state.final, true, "still closed");
     const done = w.sent.length;
@@ -1397,7 +1420,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
       await new Promise((r) => setTimeout(r, 5));
     assert.equal(
       w.githost(),
-      KEPT_BEFORE + LATE_FROM + say("under no") + LATE_TO,
+      KEPT_BEFORE + lateFrom(0) + say("under no") + LATE_TO,
     );
     assert.equal(w.state.final, true);
   });
@@ -1422,7 +1445,7 @@ void describe("a yes sends what's said from then on (githost/githost#479)", () =
     assert.equal(
       w.githost(),
       KEPT_BEFORE +
-        LATE_FROM +
+        lateFrom(0) +
         say("under no") +
         LATE_TO +
         say("one") +
