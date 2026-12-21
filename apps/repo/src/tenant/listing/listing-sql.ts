@@ -608,7 +608,7 @@ function setRun(
   patch(
     sql,
     accountId,
-    {
+    (held) => ({
       run_state: run.state,
       run_since: run.since,
       run_session: run.session,
@@ -624,7 +624,13 @@ function setRun(
         stopped === null ? null : stopped.about.kind + ":" + stopped.about.id,
       incident_since: stopped?.since ?? null,
       incident_until: stopped?.until ?? null,
-    },
+      // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last
+      // has it there: one that asks with no status since it was made isn't left at the back (githost#681).
+      // Only when it moves: setting an indexed column, even to itself, writes its index.
+      ...(asks.account !== null && asks.at !== null && asks.at > held.saidAt
+        ? { said_at: asks.at }
+        : {}),
+    }),
     (held) =>
       held.runState !== run.state ||
       held.runSince !== run.since ||
