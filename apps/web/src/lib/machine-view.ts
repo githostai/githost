@@ -12,6 +12,19 @@ export interface MachineEntry {
   readonly branch?: string | undefined;
 }
 
+/**
+ * What a codespace of one's own was opened on, read from its repository while its machine starts, so its files
+ * show before the machine can (islands/workspace/Starting.tsx).
+ */
+export interface StandIn {
+  /** Its repository, `owner/name`. */
+  readonly repo: string;
+  /** The branch its clone was on when githost last looked, else the one it was made on. */
+  readonly ref: string;
+  /** Whether its clone may hold work that isn't on that branch: not committed, not pushed, or never looked at. */
+  readonly unpushed: boolean;
+}
+
 /** A folder's listing: its entries, and whether it was cut short. */
 export interface MachineListing {
   readonly entries: readonly MachineEntry[];
@@ -27,20 +40,18 @@ export interface MachineChange {
 }
 
 /**
- * The person's codespace an agent's start waits in, and why (auth's Codespace.Held): its sandbox can't
- * start, nobody is signed in to Claude there, or its person hasn't let agents work there. `held` null:
- * nothing holds it, so it's only starting.
+ * The person's codespace an agent's start waits in, and why (auth's Codespace.Held): nobody is signed in to
+ * Claude there, or its person hasn't let agents work there. `held` null: nothing holds it, so it's only
+ * starting.
  */
 export interface HeldIn {
   /** Its address, for a link to its page. */
   readonly name: string;
   readonly displayName: string;
-  readonly held: "sandbox" | "sign-in" | "not-standing-by" | null;
-  /** The sandbox's own reason, with `held: "sandbox"`. */
-  readonly why: string | undefined;
+  readonly held: "sign-in" | "not-standing-by" | null;
 }
 
-const HELD_WHYS: readonly unknown[] = ["sandbox", "sign-in", "not-standing-by"];
+const HELD_WHYS: readonly unknown[] = ["sign-in", "not-standing-by"];
 
 /** The `codespace` a 409 `starting` carries, checked; undefined when it carries none, or not as auth writes it. */
 export function heldInOf(body: unknown): HeldIn | undefined {
@@ -50,7 +61,6 @@ export function heldInOf(body: unknown): HeldIn | undefined {
   const name: unknown = Reflect.get(c, "name");
   const displayName: unknown = Reflect.get(c, "displayName");
   const held: unknown = Reflect.get(c, "held");
-  const why: unknown = Reflect.get(c, "why");
   if (
     typeof name !== "string" ||
     name === "" ||
@@ -61,12 +71,32 @@ export function heldInOf(body: unknown): HeldIn | undefined {
   return {
     name,
     displayName: displayName === "" ? name : displayName,
-    held:
-      held === "sandbox" || held === "sign-in" || held === "not-standing-by"
-        ? held
-        : null,
-    why: typeof why === "string" && why !== "" ? why : undefined,
+    held: held === "sign-in" || held === "not-standing-by" ? held : null,
   };
+}
+
+/** The computer of someone's own an agent runs on, as a 409 `offline` names it. */
+export interface Computer {
+  /** Its id, for a link to its page in Settings. */
+  readonly id: string;
+  readonly name: string;
+}
+
+/** The `computer` a 409 `offline` carries, checked; undefined when it carries none, or not as auth writes it. */
+export function computerOf(body: unknown): Computer | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  const c: unknown = Reflect.get(body, "computer");
+  if (typeof c !== "object" || c === null) return undefined;
+  const id: unknown = Reflect.get(c, "id");
+  const name: unknown = Reflect.get(c, "name");
+  if (
+    typeof id !== "string" ||
+    id === "" ||
+    typeof name !== "string" ||
+    name === ""
+  )
+    return undefined;
+  return { id, name };
 }
 
 /** Why a machine didn't open, as the page says it. */
@@ -91,18 +121,26 @@ export type MachineRefusal =
   | { readonly kind: "limit"; readonly line: string }
   /** It runs on a computer of someone's, which githost doesn't open. */
   | { readonly kind: "own-computer" }
+  /**
+   * It runs on its person's own computer, which isn't connected now: githost can't wake a computer, so
+   * there's nothing to press, and the page looks again. Only the computer's person is told this.
+   */
+  | { readonly kind: "offline"; readonly computer: Computer | undefined }
   /** No such agent, or not one you may steer: the machine says which it is to nobody. */
   | { readonly kind: "not-yours" }
   /** Signed out since the page opened. */
   | { readonly kind: "signed-out" }
   | { readonly kind: "unreachable"; readonly status: number };
 
-/** A refusal's answer as the page reads it: its status and the JSON `{message, type}` it carries. */
+/**
+ * A refusal's answer as the page reads it: its status, the JSON `{message, type}` it carries, and the rest of
+ * that body, where a `starting` names the codespace it waits in and an `offline` the computer.
+ */
 export function refusalOf(
   status: number,
   type: string | undefined,
   message: string | undefined,
-  held?: HeldIn,
+  body?: unknown,
 ): MachineRefusal {
   if (type === "no-machine") return { kind: "no-machine" };
   if (type === "own-computer") return { kind: "own-computer" };
@@ -114,7 +152,9 @@ export function refusalOf(
     };
   }
   if (type === "not-running") return { kind: "asleep" };
-  if (type === "starting") return { kind: "starting", in: held };
+  if (type === "starting") return { kind: "starting", in: heldInOf(body) };
+  if (type === "offline")
+    return { kind: "offline", computer: computerOf(body) };
   if (type === "machine-login-person-only")
     return {
       kind: "login",

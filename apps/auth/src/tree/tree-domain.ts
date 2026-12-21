@@ -41,7 +41,12 @@ async function postRechain(
 ): Promise<Response> {
   const body = TreeOps.parseRechain(await AccountOps.readJson(request));
   await TreeOps.rechain(access, body, Date.now());
-  return new Response(null, { status: 204 });
+  // Whether it's still working, so a retired creator's notice counts only the agents that report on.
+  const { entity } = access.context;
+  const answer: Agents.RechainAnswer = {
+    live: entity.retiredAt === null && entity.revokedAt === null,
+  };
+  return Response.json(answer);
 }
 
 /** POST /tree/narrow: a person chose the creator's grant; this agent keeps what lies within it. */

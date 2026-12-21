@@ -225,6 +225,26 @@ describe("REST v3 agent sessions", () => {
     ]);
   });
 
+  it("cancels with its Remote Control off, which stays off, and only off (#412)", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.person.token;
+    const on = await call(w, "POST", `${AGENT}/${SESSION}/cancel`, {
+      auth,
+      body: { remote_control: true },
+    });
+    expect(on.status).toBe(422);
+    const off = await call(w, "POST", `${AGENT}/${SESSION}/cancel`, {
+      auth,
+      body: { remote_control: false },
+    });
+    expect(off.status).toBe(202);
+    expect(off.body).toEqual({ id: SESSION, state: "stopping" });
+    expect(toAccount(w)).toEqual([
+      ["GET", "/session"],
+      ["DELETE", "/session?remoteControl=off"],
+    ]);
+  });
+
   it("cancels, wakes, renews and sets the goal of the live session", async () => {
     const w = world();
     const auth = "Bearer " + w.accounts.person.token;

@@ -13,22 +13,23 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { sessionsPath } from "../lib/format";
+import { runnersPath, sessionsPath } from "../lib/format";
 import { heldWords } from "../lib/where";
 import {
   limitedAtOf,
   limitLookMs,
-  heldInOf,
   machineUrl,
   type MachineChange,
   type MachineListing,
   type HeldIn,
   type MachineRefusal,
   placeOf,
+  type StandIn,
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
 import { useFollowing } from "./Following.tsx";
+import StandingIn from "./workspace/Starting.tsx";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
 interface Props {
@@ -46,6 +47,8 @@ interface Props {
   mark: { day: string; night: string };
   /** A commit goes out from here as this person: their own codespace, never an agent's machine. */
   pushes?: boolean | undefined;
+  /** A codespace of one's own that isn't running: its files from its repository, shown while it starts. */
+  standIn?: StandIn | undefined;
 }
 
 /** The machine as read on arriving: its folder and what changed in the last hour. */
@@ -78,8 +81,8 @@ export default function Machine(props: Props): ReactNode {
     }).catch(() => null);
     if (res === null) return { kind: "unreachable", status: 0 };
     if (!res.ok) {
-      const { type, message, held } = await refusalBody(res);
-      return refusalOf(res.status, type, message, held);
+      const { type, message, body } = await refusalBody(res);
+      return refusalOf(res.status, type, message, body);
     }
     const folder = (await res
       .json()
@@ -114,10 +117,10 @@ export default function Machine(props: Props): ReactNode {
         refusal: { kind: "unreachable", status: 0 },
       });
     else if (!res.ok) {
-      const { type, message, held } = await refusalBody(res);
+      const { type, message, body } = await refusalBody(res);
       setState({
         kind: "refused",
-        refusal: refusalOf(res.status, type, message, held),
+        refusal: refusalOf(res.status, type, message, body),
       });
     }
   }, [whose]);
@@ -177,23 +180,25 @@ export default function Machine(props: Props): ReactNode {
     return () => window.clearTimeout(t);
   }, [state, tick, arrive]);
 
-  // Starting, or held until it may stand by: asked again now and then, while the page is seen, and opened
-  // once it runs. Nothing to press, and nothing that would start a second machine.
-  const starting =
-    state.kind === "refused" && state.refusal.kind === "starting";
+  // Starting, held until it may stand by, or on a computer that's offline: asked again now and then, while
+  // the page is seen, and opened once it runs. Nothing to press, and nothing that would start a second machine.
+  const waits =
+    state.kind === "refused" &&
+    (state.refusal.kind === "starting" || state.refusal.kind === "offline")
+      ? state.refusal.kind
+      : undefined;
   useEffect(() => {
-    if (!starting) return;
+    if (waits === undefined) return;
     const t = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       void (async () => {
         const r = await arrive();
         if ("folder" in r) setState({ kind: "open", opened: r });
-        else if (r.kind !== "starting")
-          setState({ kind: "refused", refusal: r });
+        else if (r.kind !== waits) setState({ kind: "refused", refusal: r });
       })();
     }, 10_000);
     return () => window.clearInterval(t);
-  }, [starting, arrive]);
+  }, [waits, arrive]);
 
   if (state.kind === "open") return <Open {...props} {...state.opened} />;
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
@@ -207,6 +212,55 @@ export default function Machine(props: Props): ReactNode {
       dangerouslySetInnerHTML={{ __html: props.mark.day + props.mark.night }}
     />
   );
+  // One's own, not running, with a repository to read: the workspace's layout at once, its files from the
+  // repository, filling in as it starts; and if it doesn't come up, the same, offering to start it again.
+  const standIn = props.standIn;
+  if (
+    standIn !== undefined &&
+    (state.kind === "arriving" ||
+      state.kind === "waking" ||
+      down(state.refusal))
+  )
+    return (
+      <div className="mc">
+        <div className="mc-strip">
+          <a className="mc-back" href={back} aria-label={`Back to ${backTo}`}>
+            <span
+              className="mark critter square"
+              style={{ "--size": "28px" } as React.CSSProperties}
+              aria-hidden="true"
+              dangerouslySetInnerHTML={{
+                __html: props.mark.day + props.mark.night,
+              }}
+            />
+            <span className="mc-name">{short}</span>
+          </a>
+          <span className="mc-slash" aria-hidden="true">
+            /
+          </span>
+          <h1 className="mc-title">Your codespace</h1>
+          <span className="mc-state">
+            <span className="mc-dot off" aria-hidden="true" />
+            {state.kind === "refused" ? "not running" : "starting"}
+          </span>
+        </div>
+        <div className="mc-with">
+          <StandingIn
+            whose={whose}
+            short={short}
+            login={props.login}
+            standIn={standIn}
+            secs={
+              state.kind === "waking"
+                ? Math.round((Date.now() - state.since) / 1000)
+                : 0
+            }
+            down={state.kind === "refused"}
+            onStart={() => void wake()}
+          />
+        </div>
+      </div>
+    );
   if (state.kind === "arriving")
     return (
       <div className="mc-wait" role="status">
@@ -216,21 +270,39 @@ export default function Machine(props: Props): ReactNode {
     );
   if (state.kind === "waking") {
     const secs = Math.round((Date.now() - state.since) / 1000);
+    // A codespace of one's own most often comes up in seconds (program#474): for a moment it's only opening,
+    // and then it says it's starting and how long it has been, with no figure it can't know.
+    if (own && secs < 5)
+      return (
+        <div className="mc-wait" role="status">
+          {mark}
+          <p>Opening {short}…</p>
+        </div>
+      );
+    if (own)
+      return (
+        <section className="mc-wait" aria-labelledby="mc-wake-h">
+          {mark}
+          <h1 id="mc-wake-h">Starting {short}</h1>
+          <p>Its files are as you left them.</p>
+          <p className="mc-meta" role="status">
+            {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")} so far.{" "}
+            <a href={back}>Back to {backTo}</a>
+          </p>
+        </section>
+      );
     return (
       <section className="mc-wait" aria-labelledby="mc-wake-h">
         {mark}
-        <h1 id="mc-wake-h">
-          {own ? `Starting ${short}` : `Waking ${placeOf(whose, short)}`}
-        </h1>
+        <h1 id="mc-wake-h">Waking {placeOf(whose, short)}</h1>
         <p>
-          {own
-            ? "This takes about a minute, and its files are as you left them."
-            : `This takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
+          This takes about a minute, and {short} itself stays asleep: you get
+          its folder and a shell, and {short} doesn't start working.
         </p>
         <div
           className="mc-wbar"
           role="progressbar"
-          aria-label={own ? `Starting ${short}` : "Waking its machine"}
+          aria-label="Waking its machine"
           aria-valuemin={0}
           aria-valuemax={60}
           aria-valuenow={Math.min(secs, 60)}
@@ -254,6 +326,28 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "starting" && (
         <Starting short={short} back={back} held={r.in} />
       )}
+      {r.kind === "offline" && (
+        <>
+          <h1 id="mc-refused-h">
+            {r.computer === undefined
+              ? `${short}'s computer is offline`
+              : `${r.computer.name} is offline`}
+          </h1>
+          <p>
+            {`${short} runs on ${r.computer === undefined ? "your computer" : r.computer.name}, which isn't connected to githost now. Its machine opens here once it's back, and this page looks again by itself.`}
+          </p>
+          <div className="mc-acts">
+            {r.computer !== undefined && (
+              <a className="btn" href={runnersPath(null, r.computer.id)}>
+                {r.computer.name} in Settings
+              </a>
+            )}
+            <a className="btn" href={back}>
+              Back to {backTo}
+            </a>
+          </div>
+        </>
+      )}
       {r.kind === "asleep" && (
         <>
           <h1 id="mc-refused-h">
@@ -263,7 +357,7 @@ export default function Machine(props: Props): ReactNode {
           </h1>
           <p>
             {own
-              ? "Starting it takes about a minute, and its files are as you left them."
+              ? "Its files are as you left them."
               : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
           </p>
           <div className="mc-acts">
@@ -380,10 +474,7 @@ export default function Machine(props: Props): ReactNode {
             // Opening it started it (`down`), and it didn't come up within three minutes, or starting was refused.
             <>
               <h1 id="mc-refused-h">{short} isn't running</h1>
-              <p>
-                Starting it takes about a minute.{" "}
-                <a href="/codespaces">Your codespaces</a> says how it stands.
-              </p>
+              <p>Its files are as you left them.</p>
               <div className="mc-acts">
                 <button
                   type="button"
@@ -392,6 +483,7 @@ export default function Machine(props: Props): ReactNode {
                 >
                   Start {short}
                 </button>
+                <a href={back}>Back to {backTo}</a>
               </div>
             </>
           ) : (
@@ -401,13 +493,13 @@ export default function Machine(props: Props): ReactNode {
                 Only the people who may steer {short} can open its machine. Ask
                 whoever runs it.
               </p>
+              <div className="mc-acts">
+                <a className="btn" href={back}>
+                  Back to {backTo}
+                </a>
+              </div>
             </>
           )}
-          <div className="mc-acts">
-            <a className="btn" href={back}>
-              Back to {backTo}
-            </a>
-          </div>
         </>
       )}
       {r.kind === "signed-out" && (
@@ -495,15 +587,13 @@ function Starting({
     standingBy: held.held !== "not-standing-by",
     signedIn: held.held !== "sign-in",
   });
-  // Signing in and githost-runner are both done in its terminal, on its page.
-  const yours = held.held !== "sandbox";
   return (
     <>
       <h1 id="mc-refused-h">{words.head}</h1>
       <p>{words.line} This page looks again by itself.</p>
       <div className="mc-acts">
         <a
-          className={yours ? "btn btn-primary" : "btn"}
+          className="btn btn-primary"
           href={`/codespaces/${encodeURIComponent(held.name)}`}
         >
           Open {held.displayName}
@@ -514,13 +604,13 @@ function Starting({
   );
 }
 
-/** A refusal's body: `{message, type}`, with the codespace a held start waits in; or nothing readable. */
+/** A refusal's body: `{message, type}`, and the body itself for what else it names; or nothing readable. */
 async function refusalBody(res: Response): Promise<{
   type: string | undefined;
   message: string | undefined;
-  held: HeldIn | undefined;
+  body: unknown;
 }> {
-  const none = { type: undefined, message: undefined, held: undefined };
+  const none = { type: undefined, message: undefined, body: undefined };
   try {
     const body: unknown = await res.json();
     if (typeof body !== "object" || body === null) return none;
@@ -529,7 +619,7 @@ async function refusalBody(res: Response): Promise<{
     return {
       type: typeof type === "string" ? type : undefined,
       message: typeof message === "string" ? message : undefined,
-      held: heldInOf(body),
+      body,
     };
   } catch {
     return none;
