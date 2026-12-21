@@ -9,6 +9,7 @@ import type { Goal } from "./goal";
 import type { StartCause } from "./started";
 
 export { usd, usdDown, usdExact, usdRow };
+export { sessionWords } from "./session-words.ts";
 export { ledgerChange, type LedgerEntry, type LedgerState } from "./ledger.ts";
 
 export {
@@ -303,6 +304,8 @@ export interface Runner {
   diskFree: number | null;
   /** What stands on it, as githostd last said it, a sentence each: a permission mode it replaced, say. */
   conditions: string[];
+  /** Whether Claude Code is signed in there, as it last said; null: it hasn't. */
+  claudeSignedIn: boolean | null;
   /** What it runs, as githost-runner last reported it: null where it hasn't said. */
   runnerVersion: string | null;
   runnerInstalledVersion: string | null;

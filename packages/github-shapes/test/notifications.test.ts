@@ -327,6 +327,24 @@ void describe("threads", () => {
     });
     assert.ok(!("repository_hidden" in named));
   });
+  void it("says an actor's organization is deleted, and only then", () => {
+    const from = {
+      ...thread,
+      actor: { accountId: 7, kind: "User", ownerId: null },
+    } as const;
+    const of = (deleted: boolean) =>
+      threadShape(from, {
+        origin: ORIGIN,
+        repository: null,
+        fullName: null,
+        people: lookup,
+        retired: () => false,
+        ownerDeleted: () => deleted,
+      }).actor;
+    assert.equal(of(true)?.owner_deleted, true);
+    assert.ok(!("owner_deleted" in (of(false) ?? {})));
+    assert.ok(!("retired" in (of(true) ?? {})));
+  });
   void it("names an agent actor with its owner", () => {
     const agents = new Map(people);
     agents.set(2 ** 40 + 1, {

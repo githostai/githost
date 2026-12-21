@@ -48,6 +48,7 @@ import {
   type Answer,
   type Sent,
 } from "./fakes.ts";
+import { PROPOSAL } from "./proposal.ts";
 import { at, callTool, rpc } from "./rpc.ts";
 import { reads } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
@@ -208,6 +209,8 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     },
     merge_pull_request: { repo: "mona/kiosk", number: 7, sha: "a".repeat(40) },
     cancel_merge: { repo: "mona/kiosk", number: 7 },
+    // Changed, so it's read and written; the bound's most.
+    propose_program: { proposal: PROPOSAL.id, budget_usd: 5 },
     start_agent: {
       agent: "scout",
       goal: { repo: "mona/kiosk", number: 7 },
@@ -675,6 +678,7 @@ const SCOUT_IN_TREE: Agents.TreePage["agents"][number] = {
 };
 
 function accountAnswer(s: Sent): Answer {
+  if (s.path.startsWith("/proposals")) return { status: 200, body: PROPOSAL };
   if (s.path === "/goal/turn")
     return {
       status: 200,
@@ -1974,11 +1978,16 @@ describe("the tool table", () => {
           capabilities: { "io.modelcontextprotocol/ui": {} },
         },
       });
-      const r = await callTool(w, token, t.name, argsFor(t), {
-        modern: false,
-        sessionId: String(init.headers.get("mcp-session-id")),
-      });
-      expect(at(r.body, "error"), t.name).toBeUndefined();
+      const each = [argsFor(t)];
+      // A new one is written elsewhere than a change to one.
+      if (t.name === "propose_program") each.push({ words: "A bird guide." });
+      for (const args of each) {
+        const r = await callTool(w, token, t.name, args, {
+          modern: false,
+          sessionId: String(init.headers.get("mcp-session-id")),
+        });
+        expect(at(r.body, "error"), t.name).toBeUndefined();
+      }
       for (const c of [...w.repoCalls(), ...w.authCalls()]) {
         if (c.to !== "account") continue;
         const [path = ""] = c.path.split("?");
@@ -2149,6 +2158,7 @@ describe("the tool table", () => {
       "send",
       "receipts",
       "start_agent",
+      "propose_program",
     ]);
     // The connector's tool set has no Inbox tools: calling one is an unknown tool.
     const r = await callTool(
@@ -4963,26 +4973,35 @@ describe("the supervisor tools", () => {
     expect(list?.name).toBe("a" + String(SCOUT));
     expect(list?.path).toBe("/session/list?limit=5");
 
-    // A grant comes back as set_grant takes it, its repositories by name; one gone is counted.
+    const GRANTED = {
+      grant: {
+        scopes: { contents: "write", issues: "read" },
+        repos: [501, 502, 999],
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+      },
+      version: 7,
+      covers: null,
+      chosen: null,
+      mayStart: true,
+    } satisfies Agents.GrantAnswer;
+    // A grant comes back as set_grant takes it, its repositories by name; one gone, and one the
+    // caller can't open (502, hubot/kiosk), are counted and never named.
     const granted = fakeWorld({
+      reads: () => ({
+        status: 200,
+        body: {
+          ...ALL_READ,
+          found: [{ asked: "mona/kiosk", repo: KIOSK }],
+        } satisfies Reads.ReadableAnswer,
+      }),
       account: (s) =>
         s.path === "/grant"
           ? {
               status: 200,
-              body: {
-                grant: {
-                  scopes: { contents: "write", issues: "read" },
-                  repos: [501, 999],
-                  refs: null,
-                  paths: null,
-                  expiresAt: null,
-                  makesRepos: false,
-                },
-                version: 7,
-                covers: null,
-                chosen: null,
-                mayStart: true,
-              } satisfies Agents.GrantAnswer,
+              body: GRANTED,
             }
           : accountAnswer(s),
     });
@@ -4997,13 +5016,39 @@ describe("the supervisor tools", () => {
       grant: {
         permissions: { contents: "write", issues: "read" },
         repositories: ["mona/kiosk"],
-        repositories_not_found: 1,
+        repositories_not_found: 2,
         refs: null,
         paths: null,
         expires_at: null,
         make_repositories: false,
       },
     });
+
+    // An owner that doesn't answer: given back, what's named would take the rest from the agent.
+    const partly = fakeWorld({
+      reads: () => ({
+        status: 200,
+        body: {
+          ...ALL_READ,
+          unread: { names: [], ids: [502] },
+          found: [{ asked: "mona/kiosk", repo: KIOSK }],
+        } satisfies Reads.ReadableAnswer,
+      }),
+      account: (s) =>
+        s.path === "/grant" ? { status: 200, body: GRANTED } : accountAnswer(s),
+    });
+    const half = at(
+      (
+        await callTool(partly, partly.accounts.person.token, "agent", {
+          agent: "scout",
+        })
+      ).body,
+      "result",
+      "structuredContent",
+    );
+    expect(half).toMatchObject({ agent: "mona/scout" });
+    expect(half).not.toHaveProperty("grant");
+    expect(half).not.toHaveProperty("grant_version");
 
     // One the caller may not read leaves the grant out, and answers the rest.
     const hidden = fakeWorld({
@@ -5266,6 +5311,7 @@ describe("the supervisor tools", () => {
       agent: "worker",
       name: "The worker",
       grant: GRANT,
+      secrets: ["DEPLOY_TOKEN"],
       message: "go",
     });
     expect(at(r.body, "result", "structuredContent")).toMatchObject({
@@ -5294,6 +5340,7 @@ describe("the supervisor tools", () => {
         makesRepos: false,
       },
       mayStart: true,
+      secrets: ["DEPLOY_TOKEN"],
     });
     expect(
       await Promise.all(
@@ -5843,6 +5890,40 @@ describe("set_bio", () => {
 });
 
 describe("whoami", () => {
+  it("counts its grant's repositories it can't open, and never names them", async () => {
+    const w = fakeWorld({
+      reads: () => ({
+        status: 200,
+        body: {
+          ...ALL_READ,
+          found: [{ asked: "mona/kiosk", repo: KIOSK }],
+        } satisfies Reads.ReadableAnswer,
+      }),
+      account: (s) =>
+        s.path === "/whoami"
+          ? {
+              status: 200,
+              body: {
+                ...WHO,
+                grant: {
+                  ...WHO.grant,
+                  grant: { ...WHO.grant?.grant, repos: [501, 502, 999] },
+                },
+              },
+            }
+          : accountAnswer(s),
+      repo: repoAnswer,
+    });
+    const r = await callTool(w, w.accounts.agent.token, "whoami", {});
+    expect(
+      at(r.body, "result", "structuredContent", "credential", "grant"),
+    ).toMatchObject({
+      repositories: ["mona/kiosk"],
+      repositories_not_found: 2,
+    });
+    expect(JSON.stringify(r.body)).not.toContain("hubot/kiosk");
+  });
+
   it("reads the Account's whoami, names the chain and the session's people, and the goal's title", async () => {
     const w = fakeWorld({ account: accountAnswer, repo: repoAnswer });
     const r = await callTool(w, w.accounts.agent.token, "whoami", {});

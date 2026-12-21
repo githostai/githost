@@ -16,6 +16,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Manifest } from "./seed.ts";
 import { pairOf } from "../../packages/github-shapes/src/ids.ts";
 import { fetchSaying } from "./client.ts";
@@ -94,12 +95,20 @@ export async function snapshot({
     sha256?: string | null;
     bytes?: number;
   }> {
-    const r = await fetchSaying(path.startsWith("http") ? path : base + path, {
-      headers: {
-        authorization: `Bearer ${token}`,
-        ...(accept !== undefined ? { accept } : {}),
-      },
-    });
+    const ask = (): Promise<Response> =>
+      fetchSaying(path.startsWith("http") ? path : base + path, {
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(accept !== undefined ? { accept } : {}),
+        },
+      });
+    let r = await ask();
+    // Past a limit a fast machine reaches: wait as told and ask again, as backup.ts does.
+    for (let attempt = 0; r.status === 429 && attempt < 5; attempt++) {
+      await r.arrayBuffer();
+      await sleep(1000 * Number(r.headers.get("retry-after") ?? 2 ** attempt));
+      r = await ask();
+    }
     if (raw) {
       const b = Buffer.from(await r.arrayBuffer());
       return {

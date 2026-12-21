@@ -493,6 +493,10 @@ function parseReport(body: Json): Report {
     // Never refused: a field that isn't a version is dropped.
     versions: versionsOf(body.versions),
     machine: machineSaid(body.machine),
+    claude_signed_in:
+      typeof body.claude_signed_in === "boolean"
+        ? body.claude_signed_in
+        : undefined,
   };
 }
 
