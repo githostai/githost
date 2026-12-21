@@ -324,7 +324,13 @@ function sessions(): Record<
     goal: { repo: "acceptance/atlas", number: Number(id.slice(1)) + 10 },
     ...extra,
   });
+  // Set to an effort Claude Code doesn't know, which it ran at medium without a word (#235).
   const s3 = waiting("s3", {
+    model: "claude-opus-5-5",
+    effort: "hihg",
+    modelFrom: "default",
+    effortFrom: "chosen",
+    ran: { model: "claude-opus-5-5", effort: "medium" },
     state: "asleep",
     since: at - 1_800_000,
     wakeRefused: null,

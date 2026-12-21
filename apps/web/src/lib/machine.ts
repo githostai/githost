@@ -13,6 +13,7 @@
 //   `x-size` and `x-mtime` say the whole file's. `take=1` records it as taken out.
 // - `tar?path`: a folder as .tar.gz, recorded as taken out.
 // - `lately?within`: what changed within that many seconds, newest first.
+// - `ports`: what listens in the machine, githost's own left out: `{ports:[{port,program,since}]}`.
 // - PUT `file?path`: the body written there; `If-None-Match: *` answers 412 when it exists. Recorded as put in.
 // Each answer carries `x-limited-at` (ms) where the account's month of machine time has a limit that is
 // reached, or will be this month as it's going: the machine stops ten minutes after.
@@ -32,6 +33,7 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   file: ["GET", "PUT"],
   tar: ["GET"],
   lately: ["GET"],
+  ports: ["GET"],
 };
 
 /** Whether `op` is one of the door's, called with a method it takes. */

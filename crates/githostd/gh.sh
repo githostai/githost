@@ -13,6 +13,19 @@ if [ -n "${GITHOST_URL:-}" ] && [ -z "${GH_ENTERPRISE_TOKEN:-}" ]; then
   scheme=${GITHOST_URL%%://*}
   host=${GITHOST_URL#*://}
   host=${host%%/*}
+  # A sign-in to githost of the person's own (gh auth login) is gh's to make and to use: gh refuses to
+  # make one while GH_ENTERPRISE_TOKEN is set, and that would win over one already saved. An agent's
+  # session doesn't see its person's, since gh looks in the folder of settings that session was given.
+  case "${1:-} ${2:-}" in
+    "auth login" | "auth logout" | "auth refresh" | "auth switch" | "auth setup-git") exec /usr/bin/gh "$@" ;;
+  esac
+  if /usr/bin/gh auth token --hostname "$host" >/dev/null 2>&1; then
+    if [ -z "${GH_HOST:-}" ] && [ -z "${GH_TOKEN:-}" ] && [ -z "${GITHUB_TOKEN:-}" ]; then
+      GH_HOST=$host
+      export GH_HOST
+    fi
+    exec /usr/bin/gh "$@"
+  fi
   token=$(printf 'protocol=%s\nhost=%s\n\n' "$scheme" "$host" |
     GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | sed -n 's/^password=//p')
   if [ -n "$token" ]; then
