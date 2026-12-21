@@ -4484,6 +4484,56 @@ describe("closing references (#204: gh's --json closingIssuesReferences and clos
   });
 });
 
+describe("a person's organizations (#204: gh org list)", () => {
+  // As gh org list asks it.
+  const LIST =
+    "query($user: String!, $limit: Int!, $endCursor: String) { user(login: $user) { login organizations(first: $limit, after: $endCursor) { totalCount nodes { login } pageInfo { hasNextPage endCursor } } } }";
+
+  it("lists the caller's own: those they're a member of, not one they only collaborate in", async () => {
+    const w = world();
+    const r = await gql(w, LIST, { user: "mona", limit: 30 });
+    bounded(r);
+    const answer = answerOf(r);
+    expect(answer.errors).toEqual([]);
+    expect(answer.data).toMatchObject({
+      user: {
+        login: "mona",
+        organizations: {
+          totalCount: 1,
+          nodes: [{ login: "acceptance" }],
+          pageInfo: { hasNextPage: false },
+        },
+      },
+    });
+    expect(w.sent.filter((s) => s.path === "/views/sources")).toHaveLength(1);
+  });
+
+  it("answers an agent's as none, and refuses another person's by name", async () => {
+    const w = world();
+    const agent = await gql(
+      w,
+      "{ viewer { organizations(first: 30) { totalCount nodes { login } } } }",
+      {},
+      { auth: "Bearer " + w.accounts.agent.token },
+    );
+    expect(answerOf(agent)).toEqual({
+      data: { viewer: { organizations: { totalCount: 0, nodes: [] } } },
+      errors: [],
+    });
+    const other = await gql(w, LIST, {
+      user: "acceptance-agents",
+      limit: 30,
+    });
+    expect(answerOf(other).errors).toMatchObject([
+      {
+        type: "FORBIDDEN",
+        message: expect.stringMatching("Only your own") as unknown,
+      },
+    ]);
+    expect(w.sent.filter((s) => s.path === "/views/sources")).toEqual([]);
+  });
+});
+
 describe("issue types (#614: gh issue create --type)", () => {
   const types = (color: string, id: number, name: string) => ({
     id: issueTypeNodeId("acceptance", id),
