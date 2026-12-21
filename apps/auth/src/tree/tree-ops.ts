@@ -51,6 +51,7 @@ import * as BudgetMoneyOps from "../budget/budget-money-ops.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import type * as Credential from "../credential/credential.ts";
+import * as RunnerOps from "../runner/runner-ops.ts";
 import * as SessionOps from "../session/session-ops.ts";
 import { signService } from "../sign.ts";
 import * as StopOps from "../stop/stop-ops.ts";
@@ -219,6 +220,9 @@ async function revoke(
     if (admin) TreeSql.setRevokedByAdmin(context.sql, true);
     if (already === null) {
       AccountOps.endAccountIn(context, { revokedAt }, now);
+      // The computers a person added to the organizations they own end there too.
+      if (context.entity.type === "User")
+        RunnerOps.adderGoneLater(context, revokedAt);
       if (context.entity.type === "Bot") {
         SessionOps.stopEnded(context, enderOf(access), now);
         StreamOps.record(

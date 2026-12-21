@@ -3942,6 +3942,43 @@ const CASES: readonly Case[] = [
       },
     })),
   ),
+  // Adding a computer with a code, on a person's own token (runners-ops.ts joinsRoute).
+  ...(
+    [
+      ["POST", "", undefined],
+      ["GET", "/:join_id", undefined],
+      ["POST", "/:join_id/add", { words: "apple river stone" }],
+      ["POST", "/:join_id/refuse", undefined],
+    ] as const
+  ).flatMap(([method, suffix, body]) =>
+    (
+      [
+        ["/api/v3/user/runners/joins", "/api/v3/user/runners/joins"],
+        [
+          "/api/v3/orgs/:org/runners/joins",
+          "/api/v3/orgs/acceptance/runners/joins",
+        ],
+      ] as const
+    ).map(([base, path]): Case => ({
+      method,
+      route: base + suffix,
+      name: "a join on a person's own token",
+      exact: false,
+      async run() {
+        const w = fakeWorld();
+        await call(
+          w,
+          method,
+          path + suffix.replace(":join_id", "101-" + "ab".repeat(16)),
+          {
+            auth: "Bearer " + w.accounts.person.token,
+            ...(body === undefined ? {} : { body }),
+          },
+        );
+        return w;
+      },
+    })),
+  ),
   // Codespaces secrets at a person's and an organization's level (codespaces-secrets-ops.ts).
   ...(
     [
