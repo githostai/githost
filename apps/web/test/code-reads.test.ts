@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import type { DomainStub } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import type {
   CodeActions,
@@ -138,21 +139,49 @@ const commit = (oid: string, email = "a@example.com"): CodeCommit => ({
   provenance: { pushed_by: null, chain: [], chain_ids: [], sessions: [] },
 });
 
+/** repo's reads as a search sees them: `owned`, whatever owner is asked; each URL asked kept. */
+function fakeReads(owned: readonly string[] = []) {
+  const asked: URL[] = [];
+  const RepoService: DomainStub = {
+    fetch: (input) => {
+      asked.push(new URL(input));
+      const body = {
+        repos: owned.map((full, i) => {
+          const [ownerLogin = "", name = ""] = full.split("/");
+          return { repoId: i + 1, name, ownerLogin, parentId: null };
+        }),
+        cursor: null,
+      };
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        json: <T,>(): Promise<T> => Promise.resolve(body as T),
+        text: () => Promise.resolve(JSON.stringify(body)),
+      });
+    },
+  };
+  return { asked, access: { RepoService, token: "web-reads" } };
+}
+
 function reads(
   answer: (req: Sent) => Answer,
   joins = fakeJoins(),
   session = false,
+  repoReads = fakeReads(),
 ) {
   const c = fakeClient(answer);
   return {
     ...c,
     calls: joins.calls,
+    readsAsked: repoReads.asked,
     code: codeReads({
       client: c.client,
       access: ACCESS,
       joins: joins.joins,
       session,
       viewer: session ? { accountId: 1 } : undefined,
+      reads: repoReads.access,
     }),
   };
 }
@@ -184,6 +213,38 @@ void describe("search", () => {
           { owner: "acme", name: "gears" },
           { q: "x", page: 1, per_page: 20 },
         ],
+      ],
+    );
+  });
+
+  void test("org: or user: searches the owner's repositories besides the page's own, listed in one read (#587)", async () => {
+    const r = reads(
+      () =>
+        json<"search">({
+          total_count: 0,
+          incomplete_results: false,
+          items: [],
+          indexed: "a".repeat(40),
+          behind: false,
+        }),
+      fakeJoins(),
+      true,
+      fakeReads(["acme/widgets", "acme/gears"]),
+    );
+    await r.code.searchCode(
+      "acme/widgets",
+      { q: "x org:acme", page: 1, per_page: 20 },
+      "https://githost.example",
+    );
+    assert.deepEqual(
+      r.readsAsked.map((u) => [u.pathname, u.searchParams.get("owner")]),
+      [["/reads/search", "acme"]],
+    );
+    assert.deepEqual(
+      r.sent.map((s) => s.repo),
+      [
+        { owner: "acme", name: "widgets" },
+        { owner: "acme", name: "gears" },
       ],
     );
   });

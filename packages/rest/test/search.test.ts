@@ -23,6 +23,7 @@ import {
   DOCS,
   KIOSK,
   ORIGIN,
+  OWNED,
   READS_ASKED,
   REVIEWS,
   WEB,
@@ -295,7 +296,7 @@ void describe("search code", () => {
         field: "q",
         code: "missing",
         message:
-          "Code search needs a repository: add repo:owner/name (up to 5).",
+          "Code search needs repositories: add repo:owner/name (up to 5), or org: or user: and an owner.",
       },
     ]);
   });
@@ -344,8 +345,86 @@ void describe("search code", () => {
     );
   });
 
-  void it("makes at most one call a named repository", () => {
-    assert.equal(BOUNDS.searchCode, MAX_REPO_QUALIFIERS);
+  void it("makes at most one call a repository it searches, and one for an owner's", () => {
+    assert.equal(BOUNDS.searchCode, 1 + MAX_REPO_QUALIFIERS);
+    assert.equal(BOUNDS.searchCommits, 1 + MAX_REPO_QUALIFIERS);
+  });
+
+  void it("searches the repositories org: or user: names that the caller reads, leaving its forks out (#587)", async () => {
+    const { deps, counts } = world(mona);
+    const asked = READS_ASKED.length;
+    const body = await searchCode(deps, query("wrap user:Mona"));
+    // One list of the owner's, then one code read each of kiosk and notes, merged by score.
+    const reads = READS_ASKED.slice(asked);
+    assert.equal(reads.length, 1);
+    assert.equal(reads[0]?.searchParams.get("owner"), "Mona");
+    assert.equal(counts.code, 2);
+    assert.equal(body["total_count"], 5);
+    assert.deepEqual(listed(body), [
+      "mona/kiosk:src/wrap.ts",
+      "mona/notes:wrap.md",
+      "mona/kiosk:src/header.ts",
+      "mona/notes:a b.md",
+      "mona/kiosk:docs/wrap.md",
+    ]);
+    // With repo:, both: the named one, then the owner's besides, each once.
+    const fresh = await searchCode(
+      deps,
+      query("wrap repo:mona/fresh org:mona repo:mona/kiosk"),
+    );
+    assert.deepEqual(fresh["unindexed"], ["mona/fresh"]);
+    assert.equal(fresh["total_count"], 5);
+    // fork:true reads the owner's fork as well: one more read, which can't be (the fake has no
+    // index for it), and says so.
+    await assert.rejects(
+      searchCode(deps, query("wrap user:mona fork:true")),
+      refused(422, CANNOT),
+    );
+  });
+
+  void it("reads an owner's first repositories, most recently pushed first, and says it left the rest out (#587)", async () => {
+    const asked: string[] = [];
+    const client: Parameters<typeof searchCode>[2] = {
+      read: (_access, req) => {
+        asked.push(req.repo.owner + "/" + req.repo.name);
+        return Promise.resolve({
+          ok: true,
+          value: {
+            total_count: 0,
+            incomplete_results: false,
+            indexed: HEAD,
+            behind: false,
+            items: [],
+          },
+        });
+      },
+    };
+    const { deps } = world(mona);
+    const body = await searchCode(deps, query("wrap org:many"), client);
+    assert.deepEqual(asked, ["many/r0", "many/r1", "many/r2", "many/r3", "many/r4"]);
+    assert.equal(body["incomplete_results"], true);
+    assert.equal(OWNED > MAX_REPO_QUALIFIERS, true);
+    // An owner with none the caller reads answers nothing, with nothing read.
+    asked.length = 0;
+    const none = await searchCode(deps, query("wrap org:nobody"), client);
+    assert.equal(none["total_count"], 0);
+    assert.deepEqual(asked, []);
+  });
+
+  void it("refuses a second owner, or a malformed one, before reading anything (#587)", async () => {
+    const { deps, counts } = world(mona);
+    const asked = READS_ASKED.length;
+    await assert.rejects(
+      searchCode(deps, query("wrap org:mona user:many")),
+      refused(422, "one org: or user:"),
+    );
+    await assert.rejects(
+      searchCode(deps, query("wrap org:-bad-")),
+      refused(422, CANNOT),
+    );
+    assert.equal(READS_ASKED.length, asked);
+    assert.equal(counts.code, 0);
+    assert.equal(chargeOf("wrap org:mona"), MAX_REPO_QUALIFIERS);
   });
 });
 
@@ -442,7 +521,7 @@ void describe("search commits", () => {
     );
     await assert.rejects(
       searchCommits(deps, commits("wrap")),
-      refused(422, "commit search needs a repository"),
+      refused(422, "commit search needs repositories"),
     );
     await assert.rejects(
       searchCommits(deps, commits("repo:mona/kiosk")),
@@ -457,6 +536,15 @@ void describe("search commits", () => {
       searchCommits(world().deps, commits("wrap repo:mona/secret")),
       refused(404, "Not Found"),
     );
+  });
+
+  void it("searches the repositories org: or user: names, as code search does (#587)", async () => {
+    const { deps, counts } = world(mona);
+    const body = await searchCommits(deps, commits("wrap user:mona"));
+    assert.equal(counts.code, 2);
+    // notes' history is still being walked.
+    assert.equal(body["incomplete_results"], true);
+    assert.ok(body["total_count"] > 0);
   });
 });
 
