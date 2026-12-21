@@ -3394,9 +3394,10 @@ describe("the issue tools", () => {
       .find((c) => c.path.startsWith("/issues/similar"));
     const q = new URL("https://x" + String(asked?.path)).searchParams;
     expect([q.get("title"), q.get("except")]).toEqual([args.title, "8"]);
-    // Its most calls: the directory, the issue, its parent, its blockers, the issues like it.
+    // The directory, the issue, its parent, its blockers, the issues like it: a Project adds the
+    // other two of its bound (the open_issue into a Project test counts them all).
     expect(w.repoCalls()).toHaveLength(
-      ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0,
+      (ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0) - 2,
     );
 
     const down = fakeWorld({
@@ -5105,6 +5106,49 @@ describe("the supervisor tools", () => {
     expect(await since({}, "idle")).toBeNull();
     expect(await since({ asks: true, account: 102 }, "idle")).toBeNull();
     expect(await since({ asks: true }, "working")).toBeNull();
+  });
+
+  it("agent says asleep wakes on a message only where it does", async () => {
+    const said = async (sleep: Partial<Session.View>): Promise<string> => {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path.startsWith("/session/list")
+            ? {
+                status: 200,
+                body: {
+                  sessions: [
+                    {
+                      ...SCOUT_SESSION,
+                      state: "asleep",
+                      ...sleep,
+                      usage: null,
+                      renewedBy: null,
+                    },
+                  ],
+                  next: null,
+                  chosen: { model: null, effort: null },
+                  yourLogin: false,
+                  prunedBefore: null,
+                } satisfies Session.List,
+              }
+            : accountAnswer(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, "agent", {
+        agent: "scout",
+      });
+      return (
+        String(at(r.body, "result", "content", 0, "text")).split("\n")[0] ?? ""
+      );
+    };
+    expect(await said({})).toMatch(
+      /^scout is asleep, and wakes when someone writes to it\./,
+    );
+    expect(await said({ wakeRefused: "Its budget is spent." })).toMatch(
+      /^scout is asleep, and writing to it won't wake it: its budget is spent\./,
+    );
+    expect(await said({ waitsUntil: Date.now() + 60_000 })).toMatch(
+      /^scout is asleep until its Claude limit resets, and nothing wakes it before then\./,
+    );
   });
 
   it("agent finds the report by name, reads its newest sessions and names who started them", async () => {
@@ -8459,6 +8503,57 @@ describe("the Projects tools", () => {
           "isError",
         ),
       ).toBe(true);
+  });
+
+  it("open_issue opens an issue into a Project, with its field values, in one call", async () => {
+    const w = fakeWorld({
+      repo: repoAnswer,
+      project: projectAnswer,
+      tenant: tenantAnswer,
+    });
+    const r = await callTool(w, w.accounts.person.token, "open_issue", {
+      repo: "mona/kiosk",
+      title: "Fence the fuel pumps",
+      parent: 4,
+      blocked_by: [5],
+      project: "mona/1",
+      project_values: { Status: "Todo" },
+    });
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    // Its most calls, each once: no Project read grows with anything.
+    expect(w.repoCalls()).toHaveLength(
+      ALL_TOOLS.find((t) => t.name === "open_issue")?.bound ?? 0,
+    );
+    const posted = w.sent.filter((c) => c.to === "project");
+    expect(posted.map((c) => [c.method, c.path])).toEqual([
+      ["POST", "/items/batch"],
+    ]);
+    expect(at(posted[0]?.body, "numbers")).toEqual([8]);
+    expect(at(posted[0]?.body, "values")).toEqual([]);
+    expect(at(posted[0]?.body, "named")).toEqual([
+      { field: "Status", value: "Todo" },
+    ]);
+    expect(at(r.body, "result", "structuredContent", "project_item")).toBe(
+      P_ITEM.itemId,
+    );
+    expect(at(r.body, "result", "content", 0, "text")).toMatch(
+      /in the Project mona\/1/,
+    );
+    for (const wrong of [
+      { project: "mona" },
+      { project: "mona/0" },
+      { project_values: { Status: "Todo" } },
+      { project: "mona/404" },
+    ]) {
+      const before = w.sent.filter((c) => c.to === "repo").length;
+      const refused = await callTool(w, w.accounts.person.token, "open_issue", {
+        repo: "mona/kiosk",
+        title: "Wrong",
+        ...wrong,
+      });
+      expect(at(refused.body, "result", "isError")).toBe(true);
+      expect(w.sent.filter((c) => c.to === "repo").length).toBe(before);
+    }
   });
 
   it("project_add_field makes a date field, and a single select only with its options", async () => {

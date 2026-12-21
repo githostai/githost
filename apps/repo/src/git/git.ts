@@ -160,6 +160,8 @@ type ReceiveStarted =
         readonly refused: readonly RefReport[];
         /** The refs whose pull request requirement can() let this push bypass (logged so). */
         readonly bypass: readonly string[];
+        /** The refs whose rule this pusher may go past (can's `bypasser`): their required checks don't hold it. */
+        readonly bypassers: readonly string[];
         /** A path-limited writer's scopes, which commit checks the engine's answer against. */
         readonly scopes: readonly PathScope[];
         /** The writer is an admin: past a rule that doesn't enforce admins, it may force-push. */
@@ -252,6 +254,8 @@ interface ReceiveCommit {
   readonly refused: readonly RefReport[];
   /** The refs whose pull request requirement can() let this push bypass. */
   readonly bypass: readonly string[];
+  /** Start's `bypassers`. */
+  readonly bypassers: readonly string[];
   readonly scopes: readonly PathScope[];
   /** The writer is an admin (start's `admin`). */
   readonly admin: boolean;

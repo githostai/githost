@@ -8,8 +8,10 @@ import { HttpError } from "@githost/lib/http-error";
 import type { APIRoute } from "astro";
 import {
   codespaceCall,
+  codespacePortsCall,
   isMachineCall,
   machineCall,
+  portsCall,
   sameOrigin,
   tunnelCall,
   wakeMachine,
@@ -83,9 +85,13 @@ const handle: APIRoute = async ({ params, url, request, locals }) => {
     return refuse(400, "codespace is its name");
   try {
     const res =
-      codespace === null
-        ? await machineCall(locals.services, agent, op, request)
-        : await codespaceCall(locals.services, codespace, op, request);
+      codespace !== null
+        ? op === "ports"
+          ? await codespacePortsCall(locals.services, codespace, request)
+          : await codespaceCall(locals.services, codespace, op, request)
+        : op === "ports"
+          ? await portsCall(locals.services, agent, request)
+          : await machineCall(locals.services, agent, op, request);
     // workerd's Response carries the socket; lib.dom's type doesn't name it.
     const webSocket: unknown = Reflect.get(res, "webSocket");
     if (res.status === 101 && webSocket !== null && webSocket !== undefined) {

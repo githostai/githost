@@ -27,6 +27,7 @@ import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as MachineOps from "../machine-ops.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as MachineTime from "../../tenant/machine-time/machine-time.ts";
+import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import { isHeld } from "../codespace/standing-by.ts";
 import { unwant, userOf, wanted } from "../codespace/wanted.ts";
 import * as RunnerQueue from "../runner-queue.ts";
@@ -101,6 +102,11 @@ async function giveUp(
   await MachineOps.noteGone(context, true, now, why);
 }
 
+/** Whether a codespace has a keep its githostd hasn't taken (codespace-sql.ts setKeep). */
+const keeping = (context: Ctx.Context): boolean =>
+  context.entity.kind === "codespace" &&
+  CodespaceSql.selectKeep(context.sql) !== undefined;
+
 async function receiveAsk(context: Ctx.Context): Promise<void> {
   const { sql, storage } = context;
   const now = Date.now();
@@ -114,7 +120,8 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     const waits = isHeld(context)
       ? JobsSql.anyQueuedEnd(sql, now)
       : JobsSql.anyQueued(sql, now);
-    if (waits || wanted(context)) return BootSql.countAsk(sql, now);
+    if (waits || wanted(context) || keeping(context))
+      return BootSql.countAsk(sql, now);
     // None to take: the container holds what's open, and is asked for again if its lease lapses.
     BootSql.settle(sql);
     const lapses = JobsSql.selectNextLapse(sql);
@@ -136,7 +143,9 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   // Read before what follows waits: its githostd asking for work meanwhile clears it, and a stop under way
   // would then go on though its person's last press was start.
   const pressed = wanted(context);
-  const starts = pressed || !JobsSql.anyQueuedEnd(sql, now);
+  // Nor is a codespace's keep: it's its repository's owner's code going back to them.
+  const starts =
+    !keeping(context) && (pressed || !JobsSql.anyQueuedEnd(sql, now));
   if (starts && asked.asks === 1) {
     const refused = await context.ports.admitMinutes(ownerId, runnerId);
     if (refused !== null) {
@@ -161,7 +170,7 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   }
   if (answer.kind === "up") await MachineOps.noteAsked(context, after);
   storage.transactionSync(() => {
-    if (!JobsSql.anyOpen(sql) && !wanted(context)) return;
+    if (!JobsSql.anyOpen(sql) && !wanted(context) && !keeping(context)) return;
     BootSql.recordAnswer(sql, answer.error);
     const wait = Math.min(ASK_MAX_MS, ASK_FIRST_MS * 2 ** (asked.asks - 1));
     queueAsk(context, after + wait);

@@ -825,7 +825,7 @@ describe("pick", () => {
       await serviceSeal("auth", "session", { for: forId }),
       "POST",
       "/runners/pick",
-      { agentId: ACCOUNTS.agent, by: ACCOUNTS.person, runner },
+      { agentId: ACCOUNTS.agent, by: ACCOUNTS.person, runner, asked: true },
     );
   }
 
@@ -1064,6 +1064,36 @@ describe("pick", () => {
       inAccount("person", (context) => {
         CodespaceSql.setStandingBy(context.sql, id, { standingBy, choice });
       });
+    // Listed for its person beside their computers, with what a start form says of it; to nobody else,
+    // their own fine-grained token included, and never among the computers.
+    const listed = await call(
+      "person",
+      await seal("person"),
+      "GET",
+      "/runners",
+      null,
+    );
+    expect(listed.body).toMatchObject({
+      codespaces: [
+        {
+          id,
+          name,
+          displayName: "harbor",
+          capacity: 2,
+          live: 0,
+          standingBy: false,
+          signedIn: null,
+          sandboxRefused: null,
+        },
+      ],
+    });
+    expect(
+      JSON.stringify(Reflect.get(Object(listed.body), "runners")),
+    ).not.toContain(id);
+    const narrow = await principalSeal("person", "fine-grained");
+    const unlisted = await call("person", narrow, "GET", "/runners", null);
+    if (unlisted.status === 200)
+      expect(unlisted.body).toMatchObject({ codespaces: [] });
     // Named by its person, it's picked though nobody has said agents may work there yet, and asked to come
     // up and stand by, as their "Let agents work here" would: the start waits there for that.
     expect((await pick(name)).body).toMatchObject({ picked: true, id });
@@ -1140,6 +1170,28 @@ describe("pick", () => {
         CodespaceSql.selectAsk(context.sql, id),
       ),
     ).toBeUndefined();
+    // githost starting it again in its person's name (a wake, going on after a stop, a move) isn't their
+    // act just now, so it asks nothing: it waits for them.
+    const again = await call(
+      "person",
+      await serviceSeal("auth", "session", { for: ACCOUNTS.agent }),
+      "POST",
+      "/runners/pick",
+      { agentId: ACCOUNTS.agent, by: ACCOUNTS.person, runner: null },
+    );
+    expect(again.body).toMatchObject({ picked: true, id });
+    expect(
+      await inAccount("person", (context) =>
+        CodespaceSql.selectAsk(context.sql, id),
+      ),
+    ).toBeUndefined();
+    // Its person's own start on the place they chose brings it up as much as naming it: no name sent.
+    expect((await pick(null)).body).toMatchObject({ picked: true, id });
+    expect(
+      await inAccount("person", (context) =>
+        CodespaceSql.selectAsk(context.sql, id),
+      ),
+    ).toMatchObject({ up: true, standing: true });
   });
 
   it("takes a computer by its name, in any case, and refuses a name two share, with both ids", async () => {
