@@ -7196,6 +7196,39 @@ describe("who's asking", () => {
       expect(await first("person")).not.toHaveProperty("uncertain");
     });
 
+    it("tells its own people why a message waits, as auth last said, and an outsider only that it may (githost#200)", async () => {
+      await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+      await env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'helper', 'helper')",
+        )
+        .bind(A.agent, A.person)
+        .run();
+      const name = await gone();
+      const message = (from: "person" | "stranger"): Promise<unknown> =>
+        ok(name, "POST", "/messages", as(from), {
+          text: "Hello",
+          repoId: null,
+        });
+      const waits = (cause: string | null, at: number): Promise<unknown> =>
+        ok(name, "POST", "/waits", auth("waits"), { waits: cause, at });
+      // Nothing told yet: taken up.
+      expect(await message("person")).not.toHaveProperty("waits");
+      await waits("budget", 10);
+      expect(await message("person")).toMatchObject({ waits: "budget" });
+      // An outsider hears only that it may wait, whatever the reason.
+      const outside = await message("stranger");
+      expect(outside).toMatchObject({ uncertain: true });
+      expect(outside).not.toHaveProperty("waits");
+      // A telling older than the one kept changes nothing; a newer one does.
+      await waits(null, 5);
+      expect(await message("person")).toMatchObject({ waits: "budget" });
+      await waits(null, 20);
+      expect(await message("person")).not.toHaveProperty("waits");
+      await waits("stopped", 30);
+      expect(await message("person")).toMatchObject({ waits: "stopped" });
+    });
+
     it("keeps a stranger's comment on what it's in, a message and a watch's answer too", async () => {
       const name = await gone();
       given(null);
