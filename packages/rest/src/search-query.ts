@@ -480,6 +480,16 @@ function sortOf(t: string, v: string): IssueSort | undefined {
 const PARENT = /^([\w.-]+\/[\w.-]+)#([1-9]\d{0,15})$/;
 
 /** blocked-by:'s and blocking:'s value: `owner/name#n`, or `#n` or `n` in the repository searched. */
+/**
+ * The site's search across repositories as it reads issues: those that involve the viewer
+ * (involves:@me, unless the query names someone), but under a repo:, user: or org: every one
+ * there the viewer reads, as GitHub's (#669).
+ */
+export function involvingYou(q: IssueQuery): IssueQuery {
+  const scoped = q.repo !== null || q.owner !== null;
+  return { ...q, involves: q.involves ?? (scoped ? null : "@me") };
+}
+
 const LINKED = /^(?:([\w.-]+\/[\w.-]+)#|#)?([1-9]\d{0,15})$/;
 
 /** What blocked-by: or blocking: names, before the search's repository is known. */

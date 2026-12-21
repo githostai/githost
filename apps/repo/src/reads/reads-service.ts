@@ -397,7 +397,11 @@ async function mergedPage<T, R>(
   readonly incomplete: boolean;
 }> {
   const before = Merge.decodeCursor(q.cursor);
-  const { ids, omitted, sigs } = await sourcesOf(env, reader);
+  const { ids, omitted, sigs } = await sourcesOf(
+    env,
+    reader,
+    q.narrow?.ownerId,
+  );
   const sources: Reads.SourceRef[] = ids
     .filter((id) => before.get(id) !== Merge.END)
     .map((tenantId) => ({
@@ -657,6 +661,11 @@ async function repoEventsPage(
 async function sourcesOf(
   env: Env,
   reader: Reader,
+  /**
+   * user: or org: an owner whose own Tenant is among the reader's: its repositories are there and
+   * nowhere else, so only it is read. (An agent's are in its maker's Tenant, which isn't its own.)
+   */
+  owner?: number | undefined,
 ): Promise<{
   readonly ids: readonly number[];
   /** Sources past MAX_SOURCES, not read. */
@@ -681,6 +690,12 @@ async function sourcesOf(
   // is left out, and the answer says how many.
   const others =
     held.total - (held.sources.some((s) => s.sourceId === reader.home) ? 1 : 0);
+  if (owner !== undefined && all.includes(owner))
+    return {
+      ids: [owner],
+      omitted: 0,
+      sigs: new Map(held.sources.map((s) => [s.sourceId, s])),
+    };
   return {
     ids: all.slice(0, MAX_SOURCES),
     omitted: Math.max(0, 1 + others - MAX_SOURCES),

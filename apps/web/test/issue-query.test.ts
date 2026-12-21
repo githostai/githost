@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  involvingYou,
   issueQuery,
   leftOut,
   readOrder,
@@ -412,4 +413,20 @@ void test("gh's parentheses around what was typed aren't words; one typed in a w
   assert.equal(issueQuery("( one two ) is:pr", involved).words, "one two");
   assert.equal(issueQuery('f() "("', involved).words, 'f() "("');
   assert.equal(repoQuery("( tool ) org:geo").words, "tool");
+});
+
+test("the site's search reads what involves you, but under repo:, user: or org: all there is (#669)", () => {
+  const all = { filter: "all", kind: null, state: "all" } as const;
+  assert.equal(involvingYou(issueQuery("crash", all)).involves, "@me");
+  assert.equal(
+    involvingYou(issueQuery("crash user:githost", all)).involves,
+    null,
+  );
+  assert.equal(involvingYou(issueQuery("org:githost", all)).involves, null);
+  assert.equal(involvingYou(issueQuery("repo:a/b crash", all)).involves, null);
+  // One the query names stays.
+  assert.equal(
+    involvingYou(issueQuery("org:githost involves:mona", all)).involves,
+    "mona",
+  );
 });

@@ -196,6 +196,7 @@ export async function recentRepos(
 }
 
 export {
+  involvingYou,
   issueQuery,
   leftOut,
   repoQuery,
