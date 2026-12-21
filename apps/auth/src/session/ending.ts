@@ -196,6 +196,8 @@ function sentence(
       return its + "'s disk is full";
     case "memory-failed":
       return "couldn't restore or save its memory";
+    case "secrets-unread":
+      return "couldn't start: the secrets chosen for it couldn't be read";
     case "turn-refused":
       return "Claude refused its last turn";
     case "unanswered":
@@ -304,6 +306,10 @@ const TOLD: Readonly<Record<Cause, Told>> = {
     act: "start",
   },
   "disk-full": { words: "ran out of disk space", act: "start" },
+  "secrets-unread": {
+    words: "couldn't start: the secrets chosen for it couldn't be read",
+    act: "start",
+  },
   "memory-failed": {
     words: "couldn't restore or save its memory",
     act: "start",

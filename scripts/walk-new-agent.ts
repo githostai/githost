@@ -60,7 +60,7 @@ export default async function walk({
   await says("nothing is made", /scout isn't made yet\./);
   await says(
     "why is beside it",
-    /There's no harbor\/no-such-place that you can see\./,
+    /No repository by that name that you can see\./,
   );
   check(
     "what was typed is kept",
@@ -163,7 +163,7 @@ export default async function walk({
   await says("it's made with the first two owners'", /wanderer is made/);
   await says(
     "the third owner's, refused, with why",
-    /This one wasn't added: nobody-here\/plans: There's no nobody-here\/plans that you can see\./,
+    /This one wasn't added: nobody-here\/plans: No repository by that name that you can see\./,
   );
   await four("three-owners");
 }
