@@ -7636,7 +7636,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
         brought: {
           count: 1,
           more: false,
-          people: [{ accountId: A.member, agents: 1 }],
+          people: [{ accountId: A.member, agents: 1, agentIds: [BROUGHT] }],
         },
       });
       const res = await setting(false);

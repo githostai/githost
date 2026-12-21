@@ -5649,9 +5649,13 @@ void describe("server rendering", () => {
     );
     assert.match(
       turningOff,
-      /2 people have brought 3 agents to its private repositories\. Turning this off removes their roles there now/,
+      /1 person has brought 3 agents to its private repositories\. Turning this off removes their roles there now/,
     );
-    assert.match(turningOff, /brought by grace \(2\) and hopper \(1\)/);
+    // Few enough to name: each agent, and who brought it.
+    assert.match(
+      turningOff,
+      /Removed:<\/strong> the roles of ada\/builder-1, ada\/ledger-bot and ada\/x-sync \(brought by ada\)/,
+    );
     assert.match(turningOff, /roles an administrator gave agents/);
     assert.match(turningOff, /Turn off, and remove 3 agents' roles/);
     await done(
@@ -7328,7 +7332,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       elsewhere,
-      /acceptance\/scout can(?:'|&#39;)t be given access here yet\.[\s\S]*acceptance\/atlas isn(?:'|&#39;)t one of them\./,
+      /acceptance\/scout can(?:'|&#39;)t be given access here\.[\s\S]*acceptance\/atlas isn(?:'|&#39;)t one of them\./,
     );
     assert.doesNotMatch(elsewhere, /Couldn't save\./);
     assert.match(elsewhere, /value="maintain" checked/);
@@ -7400,7 +7404,7 @@ void describe("server rendering", () => {
     // administrator's, and removing it holds.
     assert.match(
       page,
-      /ada\/ledger-bot<\/a>[\s\S]*?Brought here by <a[^>]*>ada<\/a>, who can write here\. It(?:'|&#39;)s held to what they may do here, and counts as them in reviews\./,
+      /ada\/ledger-bot<\/a>[\s\S]*?Brought here by <a[^>]*>ada<\/a>, who can write here\. It(?:'|&#39;)s held to what they may do here, and its reviews count as ada(?:'|&#39;)s, so ada(?:'|&#39;)s approval of its work doesn(?:'|&#39;)t count\./,
     );
     assert.match(
       await get("/acceptance/atlas/settings/access?edit=ada%2Fledger-bot"),
@@ -7457,6 +7461,11 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /grace<\/a>/);
     assert.match(page, /2 waiting to accept/);
     assert.match(page, /hopper/);
+    // builder-1 is ada's: whatever it's offered, ada's own access holds it once it's in.
+    assert.match(
+      page,
+      /Once ada accepts for it, it can do no more here than ada can, whatever its role\./,
+    );
     // The stand-in's invitations are dated past their expiry: said as attention, not "Expires".
     assert.match(page, /label-attention[^>]*>Expired</);
     assert.match(page, /Expired<\/dt><dd[^>]*><time/);
@@ -7557,6 +7566,10 @@ void describe("server rendering", () => {
       /invited <strong[^>]*>builder-1<\/strong> to write to <strong[^>]*>atlas/,
     );
     assert.match(page, /You can accept for <strong[^>]*>builder-1/);
+    assert.match(
+      page,
+      /Once it is, builder-1 can do no more here than you can\./,
+    );
     assert.match(page, /value="accept"/);
     assert.doesNotMatch(page, /hopper/);
     assert.doesNotMatch(page, /scout/);
