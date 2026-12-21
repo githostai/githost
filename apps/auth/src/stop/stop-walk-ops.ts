@@ -635,9 +635,12 @@ function standsOf(
   const ending = open?.state === "stopping" ? open : undefined;
   return {
     login: entity.login,
+    // Started again by this top, it's still stopped while a stop of its own, or another's, holds.
     state:
       under === undefined
-        ? "started"
+        ? StopOps.markOf(context) === undefined
+          ? "started"
+          : "stopped"
         : ending === undefined
           ? "stopped"
           : "stopping",

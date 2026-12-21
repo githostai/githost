@@ -198,10 +198,14 @@ function answered(
   sql
     .exec(
       "UPDATE StopWalkMember SET waiting = ?, after = ?, dueAt = ?, attempt = 0, failed = NULL, " +
-        "stands = ?, state = ? WHERE accountId = ? AND memberId = ? RETURNING memberId",
+        "stands = " +
+        KEEP_WORKING +
+        ", state = ? WHERE accountId = ? AND memberId = ? RETURNING memberId",
       next === null ? 0 : 1,
       next?.after ?? 0,
       next?.at ?? 0,
+      accountId,
+      JSON.stringify(stands),
       JSON.stringify(stands),
       stands.state,
       accountId,
@@ -209,6 +213,15 @@ function answered(
     )
     .toArray();
 }
+
+/**
+ * A member's new stands (the next two parameters, after the top's id), keeping that it was working
+ * while they're being started again: the agent forgets it once that stop is off it, and it's what
+ * the count of those that carry on is.
+ */
+const KEEP_WORKING =
+  "CASE WHEN (SELECT going FROM StopWalk WHERE accountId = ?) = 'start' " +
+  "AND coalesce(stands ->> 'working', 0) = 1 THEN json_set(?, '$.working', json('true')) ELSE ? END";
 
 /** How one stands now, as it told the top by itself; nothing for one the walk doesn't know. */
 function told(
@@ -219,8 +232,11 @@ function told(
 ): void {
   sql
     .exec(
-      "UPDATE StopWalkMember SET stands = ?, state = ? WHERE accountId = ? AND memberId = ? " +
-        "AND state IS NOT 'spared' RETURNING memberId",
+      "UPDATE StopWalkMember SET stands = " +
+        KEEP_WORKING +
+        ", state = ? WHERE accountId = ? AND memberId = ? AND state IS NOT 'spared' RETURNING memberId",
+      accountId,
+      JSON.stringify(stands),
       JSON.stringify(stands),
       stands.state,
       accountId,

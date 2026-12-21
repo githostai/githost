@@ -38,7 +38,12 @@ import {
 } from "@githost/lib/agent-size";
 import { waitsForPlace, type MachineState } from "@githost/lib/machine-state";
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { accountsByIds, isAgentId, repoByName } from "@githost/directory/read";
+import {
+  accountsByIds,
+  isAgentId,
+  namedByIds,
+  repoByName,
+} from "@githost/directory/read";
 import { meetEffort, meetModels } from "@githost/lib/grant";
 import * as Goal from "../goal/goal.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
@@ -6951,10 +6956,10 @@ async function goOnAfterStop(
   const budget = await BudgetSpendOps.standing(context, rid);
   if (budget.spentAt !== null) return { refused: "its budget is spent" };
   const starter = last.startedBy;
-  const login = (await accountsByIds(context.directory, [starter])).get(
-    starter,
-  )?.login;
+  // An agent's id is never an account's: named, as a person's is, in one batch.
+  const named = await namedByIds(context.directory, [starter]);
   const agent = isAgentId(starter);
+  const login = (agent ? named.agents : named.accounts).get(starter)?.login;
   const [by] =
     login === undefined
       ? []
