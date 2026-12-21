@@ -38,7 +38,7 @@ import { RELEASES_FIXTURES } from "../../../apps/repo/test/fixtures/releases.ts"
 import { REPOS as INBOX_REPOS } from "../../../apps/repo/test/fixtures/fixture.ts";
 import { repo as repoFixture } from "../../../apps/repo/test/fixtures/repo-values.ts";
 import { SqliteD1 } from "../../directory/test/sqlite-d1.ts";
-import { codeHandler } from "./code-fake.ts";
+import { codeHandler, HEAD, PARENT } from "./code-fake.ts";
 import type { Deps, Viewer } from "../src/deps.ts";
 
 export const ORIGIN = "https://githost.test";
@@ -1726,6 +1726,17 @@ function collabHandler(calls: CollabCall[]): Handler {
     if (method === "GET" && url.pathname === "/releases")
       return { items: [v1], next: null };
     if (method === "POST" && url.pathname === "/releases") return v1;
+    // A release's notes: main's commits past v1.0.0's, one of them a pull request of Mona's.
+    if (method === "POST" && url.pathname === "/releases/notes")
+      return {
+        head: HEAD,
+        previous: { tag: v1.tag, oid: PARENT },
+      };
+    if (method === "POST" && url.pathname === "/releases/notes/pulls")
+      return {
+        items: [{ number: 7, title: "Wrap the header", authorId: MONA }],
+        more: false,
+      };
     if (
       method === "GET" &&
       (url.pathname === "/releases/latest" ||

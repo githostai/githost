@@ -8,10 +8,11 @@
 // saves the form first with `then=edit`, which answers with the editor again, sends them, and
 // publishes last, so no one is told of a release whose files aren't there yet.
 //
-// Bounds, in subrequests: a preview renders (3); a save is 1, and one refused because someone changed
+// Bounds, in subrequests: a preview renders (3); notes written from what's merged read 5; a save is 1, and one refused because someone changed
 // the release reads it again (1).
 import { HttpError } from "@githost/lib/http-error";
 import type * as Releases from "@githost/repo/releases";
+import { notesFor } from "@githost/rest/release-notes";
 import * as ReleasesClient from "@githost/repo/releases-client";
 import { failure } from "../collab-forms";
 import type { Services } from "../services/request";
@@ -288,6 +289,59 @@ export async function answerRelease(
     : { ...answer, removing };
 }
 
+/**
+ * The form with notes written from what's merged since the release before, after what's typed there, and
+ * its tag as the title when it has none. Nothing is saved.
+ */
+async function withNotes(
+  s: Services,
+  found: FoundRepo,
+  fields: ReleaseFields,
+  opened: OpenedRelease | undefined,
+): Promise<ReleaseState> {
+  if (fields.tag === "")
+    return {
+      fields,
+      opened,
+      error: "Choose a tag first, or name a new one: the notes are for it.",
+    };
+  const [owner = "", name = ""] = found.detail.name.split("/");
+  try {
+    const notes = await s.withSeal(async (on) => {
+      s.budget.spend("repo release notes' span");
+      s.budget.spend("repo code log");
+      s.budget.spend("repo code log, its second page");
+      s.budget.spend("repo release notes' pull requests");
+      s.budget.spend("directory names of who opened them");
+      return notesFor(
+        await s.rest(on),
+        { id: found.repoId, owner, name },
+        {
+          tag: fields.tag,
+          ...(fields.target === "" ? {} : { target: fields.target }),
+        },
+      );
+    });
+    const said = fields.body.trimEnd();
+    return {
+      fields: {
+        ...fields,
+        name: fields.name === "" ? notes.name : fields.name,
+        // Asked twice, the same notes go in once.
+        body:
+          said === ""
+            ? notes.body
+            : said.includes(notes.body)
+              ? fields.body
+              : said + "\n\n" + notes.body,
+      },
+      opened,
+    };
+  } catch (e) {
+    return { fields, opened, error: refusal(e, fields) };
+  }
+}
+
 async function answered(
   s: Services,
   found: FoundRepo,
@@ -297,6 +351,7 @@ async function answered(
   const fields = posted(form);
   const opened = postedOpened(form);
   const view = text(form, "view");
+  if (view === "notes") return await withNotes(s, found, fields, opened);
   if (view !== "") {
     if (view !== "preview") return { fields, opened };
     const repo = { repoId: found.repoId, full: found.detail.name };

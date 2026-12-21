@@ -92,8 +92,8 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/deployments/index.astro": 9, // the repository (2), the environments with their newest deployments (1), the people (1); plus the shell's fixed calls
   "[owner]/[repo]/deployments/activity_log.astro": 9, // the repository (2), a page of deployments (1), the people (1); plus the shell's fixed calls
   "[owner]/[repo]/releases/index.astro": 10, // GET …/releases as html+json (notes rendered in the same call), plus the shell's and page's fixed calls
-  "[owner]/[repo]/releases/new.astro": 13, // the repository (2), a preview (3) or a save (1), then the branches and tags (2); plus the shell's fixed calls
-  "[owner]/[repo]/releases/edit/[...tag].astro": 13, // the repository (2), then the release, the latest, and the branches and tags (4), or a preview (3), or a save (1, 2 when someone changed it) and the branches and tags, and its files (3); plus the shell's fixed calls
+  "[owner]/[repo]/releases/new.astro": 15, // the repository (2), notes written (5), a preview (3) or a save (1), then the branches and tags (2); plus the shell's fixed calls
+  "[owner]/[repo]/releases/edit/[...tag].astro": 16, // the repository (2), then the release, the latest, and the branches and tags (4), or notes written (5), a preview (3), or a save (1, 2 when someone changed it) and the branches and tags, and its files (3); plus the shell's fixed calls
   "[owner]/[repo]/releases/tag/[...tag].astro": 11, // the release by tag (html+json), the tag's commit (one commits call), plus the shell's and page's fixed calls
   "[owner]/[repo]/releases/assets.ts": 5, // a file the release form begins: the repository (2), then Repo's begin (1), plus the shell's 2
   "[owner]/[repo]/releases/assets/[id].ts": 5, // one of its parts, its end or its delete: the repository (2), then RepoService streaming it to storage, or Repo (1), plus the shell's 2

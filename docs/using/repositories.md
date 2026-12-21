@@ -168,6 +168,8 @@ new release**: choose a tag, or name a new one and where it starts, then write a
 **Save draft** keeps it to people who can write to the repository; **Publish release** shows it to
 everyone who can read it, and makes the tag if it doesn't exist yet.
 
+- **Generate release notes** adds the pull requests merged since the last release, each with its author, and a
+  link to the full comparison. What you'd typed stays above them. `gh release create --generate-notes` writes the same.
 - **Edit** and **Delete** are on the release's own page. Deleting asks first, and leaves the tag.
 - If someone else changed the same part of the release since you opened it, yours isn't saved over
   theirs: the page shows what they wrote beside what you typed.

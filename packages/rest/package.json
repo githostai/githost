@@ -5,6 +5,7 @@
   "exports": {
     "./deployments": "./src/deployments.ts",
     "./releases": "./src/releases.ts",
+    "./release-notes": "./src/release-notes.ts",
     "./forks": "./src/forks.ts",
     "./deps": "./src/deps.ts",
     "./search": "./src/search.ts",

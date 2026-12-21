@@ -88,6 +88,10 @@ const differs = theirs === undefined ? [] : ([["Tag", theirs.tag, fields.tag], [
     <label for="rel-name">Release title</label>
     <input id="rel-name" name="name" type="text" value={fields.name} maxlength="1000" autocomplete="off" />
   </div>
+  <div class="rel-write">
+    <button class="btn btn-sm" type="submit" name="view" value="notes" formnovalidate aria-describedby="rel-write-hint">Generate release notes</button>
+    <span class="hint" id="rel-write-hint">Adds the pull requests merged since the last release.</span>
+  </div>
   <PreviewedText id="rel-body" name="body" label="Release notes" content={fields.body} tabs preview={preview} placeholder="Say what's in this release" />
   <section class="rel-files" aria-labelledby="rel-files-h">
     <h2 id="rel-files-h">Assets</h2>
@@ -135,6 +139,7 @@ const differs = theirs === undefined ? [] : ([["Tag", theirs.tag, fields.tag], [
   .rel-kind { display: flex; flex-direction: column; gap: var(--space-parts); }
   .rel-kind .choice > span { display: flex; flex-direction: column; gap: var(--space-pair); }
   .rel-acts { flex-wrap: wrap; }
+  .rel-write { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-inline) var(--space-parts); }
   .rel-state { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .rel-state:not(:has(> :not(input))) { display: none; }
   .rel-files { display: flex; flex-direction: column; gap: var(--space-inline); }

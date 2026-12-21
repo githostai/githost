@@ -370,6 +370,19 @@ try {
     "/mara/harbor/releases/new",
     async (p) => {
       await draftForm(p, "v1.1.0", "Harbor 1.1");
+      await p.getByRole("button", { name: "Generate release notes" }).click();
+      await p.waitForFunction(() =>
+        document
+          .querySelector<HTMLTextAreaElement>("#rel-body")
+          ?.value.includes("Full Changelog"),
+      );
+      const written = await p.inputValue("#rel-body");
+      check(
+        "generated notes go under what she typed, and compare with the last release",
+        written.startsWith("Berths A1 and A2") &&
+          written.includes("/mara/harbor/compare/v1.0.0...v1.1.0"),
+        written,
+      );
       await submit(p, p.getByRole("button", { name: "Save draft" }));
       check("saving a draft says Done", p.url().includes("done="), p.url());
     },

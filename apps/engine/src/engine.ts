@@ -820,9 +820,13 @@ export interface CodeActions {
   };
   /** Newest first; resumes after `after` (an oid). 422 CodeTimeout. */
   log: {
-    /** `noMerges`: merge commits are walked through, not listed. */
+    /**
+     * `not`: a ref whose commits are left out, everything it reaches (git's `not..ref`). `noMerges`:
+     * merge commits are walked through, not listed.
+     */
     params: {
       ref?: string;
+      not?: string;
       limit?: number;
       after?: string;
       noMerges?: boolean;
