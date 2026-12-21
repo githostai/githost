@@ -55,7 +55,8 @@ interface AgentRoleMessage {
   readonly through?: Through | undefined;
   /**
    * The agent above this one whose role here was taken or lowered (by `by`), which this one's came through:
-   * the cascade below a withdrawal (githost#686). Only this agent hears it, and nothing wakes.
+   * the cascade below a withdrawal (githost#686), told from a `told/below`. Only this agent hears it, and
+   * nothing wakes.
    */
   readonly came?: number | undefined;
 }
@@ -73,6 +74,31 @@ interface BroughtLimitsMessage {
   readonly by: number | null;
   readonly at: number;
 }
+
+/** One agent below, in a `told/below`: its role on `repoId` (null: all of this owner's repositories) was `from`. */
+interface BelowAgent {
+  readonly accountId: number;
+  readonly repoId: number | null;
+  readonly from: Reach.Role;
+}
+
+/**
+ * `told/below`: one page of a withdrawal's cascade took or lowered, to `to`, the roles of `agents`, which came
+ * through agent `came` (githost#686). One message a page, queued in the page's own act, so the page writes one
+ * row for its telling however many agents it reached; the drain tells BELOW_EACH of them a message and queues
+ * the rest.
+ */
+interface BelowMessage {
+  readonly type: "told/below";
+  readonly came: number;
+  readonly to: Reach.Role | null;
+  readonly by: number | null;
+  readonly at: number;
+  readonly agents: readonly BelowAgent[];
+}
+
+/** Agents below told by one `told/below`: one Inbox call each, within the Tenant's alarm's budget. */
+const BELOW_EACH = 4;
 
 /** A person's changed limits, as told to an agent they brought. */
 interface Through {
@@ -106,6 +132,20 @@ function queue(
   QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_IDLE,
     scheduled: change.at,
+  });
+}
+
+/** Queue a page's telling, in its act: one message, none when it took nothing from an agent. */
+function queueBelow(
+  context: Tenant.Kept,
+  below: Omit<BelowMessage, "type">,
+): void {
+  const agents = below.agents.filter((a) => isAgentId(a.accountId));
+  if (agents.length === 0) return;
+  const message: BelowMessage = { type: "told/below", ...below, agents };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_IDLE,
+    scheduled: below.at,
   });
 }
 
@@ -437,5 +477,51 @@ async function tell(
     }
 }
 
-export type { AgentRoleMessage, BroughtLimitsMessage, Through };
-export { deliveriesOf, narrowed, queue, queueNarrowed, tell };
+/**
+ * `told/below`: the first BELOW_EACH agents told, each as its own line, then the rest queued as the next
+ * message. Told before the rest is queued, so a call that fails throws with nothing queued, and the drain
+ * tries this one again; the Inbox keeps one line per event.
+ */
+async function tellBelow(
+  context: Tenant.Context,
+  message: BelowMessage,
+): Promise<void> {
+  const now = message.agents.slice(0, BELOW_EACH);
+  const rest = message.agents.slice(BELOW_EACH);
+  for (const agent of now)
+    await tell(context, {
+      type: "told/agent-role",
+      repoId: agent.repoId,
+      accountId: agent.accountId,
+      from: agent.from,
+      to: message.to,
+      by: message.by,
+      at: message.at,
+      came: message.came,
+    });
+  if (rest.length > 0) {
+    const next: BelowMessage = { ...message, agents: rest };
+    QueueSql.enqueue(context.sql, next, {
+      priority: Queue.PRIORITY_IDLE,
+      scheduled: message.at,
+    });
+  }
+}
+
+export type {
+  AgentRoleMessage,
+  BelowAgent,
+  BelowMessage,
+  BroughtLimitsMessage,
+  Through,
+};
+export {
+  BELOW_EACH,
+  deliveriesOf,
+  narrowed,
+  queue,
+  queueBelow,
+  queueNarrowed,
+  tell,
+  tellBelow,
+};
