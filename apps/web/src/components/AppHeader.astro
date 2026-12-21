@@ -19,6 +19,7 @@
  * adds Get started where joining is open. The signed-out group keeps its width either way, so
  * nothing shifts when the island swaps in.
  */
+import { codespacesAvailable } from "../lib/account/codespaces";
 import { avatarMenu, createMenu, HOME, SECTIONS, type SectionKey } from "../lib/nav";
 import { dashboardPath, notificationsPath, repoSearchPath, searchPath } from "../lib/format";
 import Button from "./Button.astro";
@@ -70,8 +71,10 @@ const canJoin =
         () => false,
       )
     : false;
-const create = me ? createMenu(me) : [];
-const mine = me ? avatarMenu(me) : [];
+// Codespaces of one's own are offered only where this githost makes them (the same sign-in info).
+const codespaces = me !== null && me !== undefined && !fallback && !limited ? await codespacesAvailable(Astro.locals.services) : false;
+const create = me ? createMenu(me, codespaces) : [];
+const mine = me ? avatarMenu(me, codespaces) : [];
 /** Narrow screens show the current section (or the page, `label`) beside the brand (the inline sections are in the drawer). The drawer marks it with aria-current. */
 const current = section === HOME.key ? HOME : (SECTIONS.find((s) => s.key === section) ?? null);
 // A page outside the sections (Notifications, Settings, an organization) or under Home but not it

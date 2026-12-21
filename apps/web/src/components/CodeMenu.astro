@@ -13,6 +13,7 @@
  *
  * @example <CodeMenu repo={name} branch="main" url={cloneUrl(repo.url, Astro.url.origin)} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
  */
+import { codespacesAvailable } from "../lib/account/codespaces";
 import { codespacesMenuPath, newCodespacePath, repoPath } from "../lib/format";
 import CloneUrl from "./CloneUrl.astro";
 import Icon from "./Icon.astro";
@@ -31,7 +32,8 @@ interface Props {
 const { repo, branch, url, tarGz, zip, open = false, class: cls } = Astro.props;
 const { me } = Astro.locals;
 // Only a person has codespaces; somebody signed out is asked to sign in on the way.
-const offered = me === null || me.kind === "user";
+// Only where this githost makes codespaces of people's own; a closed one leaves them out, not switched off.
+const offered = (me === null || me.kind === "user") && (await codespacesAvailable(Astro.locals.services));
 ---
 {/* The page's main action, as GitHub's Code button is: primary, with its icon, beside the picker. */}
 <Menu label="Code" caret align="end" summaryClass="btn btn-sm btn-primary" class:list={["code-menu", cls]} open={open}>

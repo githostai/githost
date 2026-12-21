@@ -72,7 +72,7 @@ export interface MenuLink {
 }
 
 /** The "+" menu. Empty until a create page exists; the header hides the button while it is. */
-export function createMenu(me: Me): MenuLink[] {
+export function createMenu(me: Me, codespaces: boolean): MenuLink[] {
   const all: MenuLink[] = [
     {
       label: "Start a program",
@@ -96,7 +96,7 @@ export function createMenu(me: Me): MenuLink[] {
       label: "New codespace",
       href: newCodespacePath(),
       icon: "terminal",
-      enabled: true,
+      enabled: codespaces,
     },
     {
       label: "New organization",
@@ -118,7 +118,7 @@ export function createMenu(me: Me): MenuLink[] {
 }
 
 /** The avatar menu, after the "signed in as" header. Sign out is a form, rendered separately. */
-export function avatarMenu(me: Me): MenuLink[] {
+export function avatarMenu(me: Me, codespaces: boolean): MenuLink[] {
   const all: MenuLink[] = [
     {
       label: "Your profile",
@@ -136,7 +136,7 @@ export function avatarMenu(me: Me): MenuLink[] {
       label: "Your codespaces",
       href: codespacesPath(),
       icon: "terminal",
-      enabled: me.kind === "user",
+      enabled: me.kind === "user" && codespaces,
     },
     {
       label: "Your organizations",

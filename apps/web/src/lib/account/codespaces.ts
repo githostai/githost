@@ -336,3 +336,13 @@ export function changeOwn(
     );
   });
 }
+
+/**
+ * Whether this githost makes codespaces of people's own (auth's sign-in info, which the page's shell has
+ * already asked for, so no call of its own). Closed, no page offers one.
+ */
+export const codespacesAvailable = (s: Services): Promise<boolean> =>
+  s.signInInfo().then(
+    (i) => i.codespaces,
+    () => false,
+  );
