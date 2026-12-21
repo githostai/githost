@@ -57,6 +57,7 @@ interface Fakes {
   readonly disks: Inbound.RunnerDiskMessage[];
   readonly links: Inbound.RunnerLinkMessage[];
   readonly removed: Inbound.RunnerRemovedMessage[];
+  readonly backs: Inbound.RunnerBackMessage[];
   readonly machines: Inbound.RunnerMachineMessage[];
   readonly reads: string[];
   readonly boots: Ctx.Boot[];
@@ -91,6 +92,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     disks: [],
     links: [],
     removed: [],
+    backs: [],
     machines: [],
     reads: [],
     boots: [],
@@ -191,6 +193,10 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async sendRemoved(message) {
         if (f.failSends) throw new Error("queue unavailable");
         f.removed.push(message);
+      },
+      async sendBacks(messages) {
+        if (f.failSends) throw new Error("queue unavailable");
+        f.backs.push(...messages);
       },
       async orgOwners(orgId, ids) {
         f.reads.push("owners " + String(orgId));
@@ -2580,6 +2586,15 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
         (s) => Reflect.get(Object(s), "why") === LinkActor.lostWhy("studio"),
       ),
     ).toBe(false);
+    // Nobody was told it went offline, so nobody is told it's back.
+    expect(
+      await inside(
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ n: number }>("SELECT count(*) AS n FROM link_lost")
+            .one().n,
+      ),
+    ).toBe(0);
   });
 
   it("a job taken over HTTP before the socket came up is held, not failed when its lease lapses", async () => {
@@ -3183,6 +3198,59 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     ]);
     expect(f.links[2]?.at).toBeGreaterThan(leftAt);
     second.ws.close(1000, "shutdown");
+    await settle();
+  });
+
+  it("lost with a session running, then back: each agent it stopped is told, once, so its maker's line says so (githost#229)", async () => {
+    const f = await buildWorld();
+    const first = await connect();
+    await ok(RN1, "POST", "/jobs/j-1/ack", runnerSeal, { ok: true });
+    await pass(ToldActor.TELL_MS);
+    first.ws.close(4003, "dropped");
+    await settle();
+    await leftLongAgo();
+    await pass(0);
+    const leftAt = await inside(
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ at: number }>("SELECT left_at AS at FROM runner")
+          .one().at,
+    );
+    const asleep = f.sent.find((m) => m.state === "asleep");
+    expect(asleep?.why).toBe(LinkActor.lostWhy("studio"));
+    await pass(ToldActor.TELL_MS);
+    expect(f.backs).toEqual([]);
+    const second = await connect();
+    await pass(ToldActor.TELL_MS);
+    await pass(0);
+    expect(f.backs).toEqual([
+      {
+        kind: "runner/back",
+        agentId: asleep?.agentId,
+        runner: "rn1",
+        ownerId: expect.any(Number) as unknown,
+        name: "studio",
+        leftAt,
+        at: expect.any(Number) as unknown,
+      },
+    ]);
+    expect(
+      await inside(
+        (_instance, state) =>
+          state.storage.sql
+            .exec<{ n: number }>("SELECT count(*) AS n FROM link_lost")
+            .one().n,
+      ),
+    ).toBe(0);
+    // Gone and back again with nothing running: nobody to tell.
+    second.ws.close(1000, "shutdown");
+    await settle();
+    await pass(ToldActor.TELL_MS);
+    const third = await connect();
+    await pass(ToldActor.TELL_MS);
+    await pass(0);
+    expect(f.backs).toHaveLength(1);
+    third.ws.close(1000, "shutdown");
     await settle();
   });
 

@@ -9749,8 +9749,9 @@ jobs:
         list.html.includes("e2e-reader") && !list.html.includes(tok),
         "the token isn't listed, or its secret is shown again",
       );
+      // Its row's first Revoke after its name: the row names it again (its Change… and Renew…).
       const id = /confirm=revoke&amp;id=([^"&]+)/.exec(
-        list.html.split("e2e-reader")[1] ?? "",
+        list.html.slice(list.html.indexOf("e2e-reader")),
       )?.[1];
       expect(id !== undefined, "no Revoke for the token");
       const c = await b.get(`/settings/tokens?confirm=revoke&id=${id}`);
