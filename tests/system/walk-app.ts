@@ -2,8 +2,8 @@
 // address (program#474, docs/contributing/ports.md). Chrome and WebKit, each: a Vite app with its live
 // updates, a form, a second app beside it trying what a page isn't allowed, an app that isn't up yet, and
 // a machine that's asleep, and signing out. Prints what a page costs in requests, bytes and time.
-// WALK_PICTURES=1 prints each of githost's own pages on the way as a picture too, in base64, since a run elsewhere
-// brings back nothing but its log: `picture <name> <part>/<parts> <base64>`.
+// WALK_PICTURES=1 prints each of githost's own pages on the way as pictures too, in Chromium, 390 and 1440 wide, light
+// and dark, in base64, since a run elsewhere brings back nothing but its log: `picture <name> <part>/<parts> <base64>`.
 //
 //   npx playwright-core install --with-deps chromium webkit &&
 //     docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
@@ -26,14 +26,26 @@ await machineWalk(async (w) => {
 
   const picture = async (page: Page, name: string): Promise<void> => {
     if (process.env.WALK_PICTURES !== "1") return;
-    const image = (
-      await page.screenshot({ type: "jpeg", quality: 70 })
-    ).toString("base64");
-    const parts = image.match(/.{1,8000}/g) ?? [];
-    for (const [i, part] of parts.entries())
-      console.log(
-        `picture ${name} ${String(i + 1)}/${String(parts.length)} ${part}`,
-      );
+    if (page.context().browser()?.browserType().name() !== "chromium") return;
+    for (const width of [390, 1440])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({
+          width,
+          height: width === 390 ? 844 : 900,
+        });
+        await page.emulateMedia({ colorScheme });
+        const image = (
+          await page.screenshot({ type: "jpeg", quality: 70, fullPage: true })
+        ).toString("base64");
+        const parts = image.match(/.{1,8000}/g) ?? [];
+        const shot = `${name}-${String(width)}-${colorScheme}`;
+        for (const [i, part] of parts.entries())
+          console.log(
+            `picture ${shot} ${String(i + 1)}/${String(parts.length)} ${part}`,
+          );
+      }
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.emulateMedia({ colorScheme: null });
   };
 
   const vite =
@@ -211,6 +223,7 @@ APP`,
       })()`);
       await page.waitForURL(at(5173));
       const posted = await page.textContent("body");
+      await picture(page, "another-apps-page");
       says(
         `${name}: a form in one app posting to the other`,
         posted ?? "",
@@ -221,7 +234,7 @@ APP`,
       const late = edit === 1 ? 4100 : 4200;
       await page.goto(at(late));
       const waiting = await page.locator("h1").textContent();
-      await picture(page, `${name}-not-up-yet`);
+      await picture(page, "nothing-listening");
       await inside(
         `(setsid nohup node -e 'require("http").createServer((q,r)=>r.end("here now")).listen(${String(late)})' > /dev/null 2>&1 &)`,
       );
@@ -247,7 +260,7 @@ APP`,
         ),
       );
       const none = (await page.locator("h1").textContent()) ?? "";
-      await picture(page, `${name}-nothing-you-can-open`);
+      await picture(page, "not-yours");
       says(
         `${name}: a machine they can't open`,
         { at: page.url().split("?")[0], none },
@@ -265,6 +278,9 @@ APP`,
             .url()
             .includes(encodeURIComponent(encodeURIComponent("/deep?x=1"))),
       );
+      // Back from githost in a browser that kept no cookie here.
+      await stranger.goto(at(5173, "/.githost/open?code=x"));
+      await picture(stranger, "cookies-blocked");
       await page.goto(at(7703));
       says(
         `${name}: githost's own door in the machine isn't an app`,
@@ -305,6 +321,15 @@ APP`,
     await page.getByRole("button", { name: "Wake it" }).click();
     const waking = (await page.locator("h1").textContent()) ?? "";
     await picture(page, "waking");
+    // What it says once it has stopped asking, three minutes on: the same page with an older start.
+    const wakingAt = new URL(page.url());
+    const gaveUp = new URL(wakingAt);
+    gaveUp.searchParams.set("since", "1");
+    await page.goto(gaveUp.href);
+    const gaveUpSays = (await page.locator("h1").textContent()) ?? "";
+    await picture(page, "waking-gave-up");
+    wakingAt.searchParams.set("since", String(Date.now()));
+    await page.goto(wakingAt.href);
     const back = await page
       .waitForURL(at(5173, "/deep?x=1"), { timeout: 120_000 })
       .then(
@@ -318,9 +343,10 @@ APP`,
         waking,
         back,
         seconds: Math.round((Date.now() - woken) / 1000),
+        gaveUpSays,
         then: await page.locator("h1").textContent(),
       },
-      asleep.endsWith("is asleep") && back,
+      asleep.endsWith("is asleep") && !asleep.startsWith("'s") && back,
     );
     const restarted = await inside(
       "cd ~/app && ([ -d node_modules ] || npm install --no-audit --no-fund 2>&1 | tail -1); " +

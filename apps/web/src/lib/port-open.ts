@@ -8,7 +8,7 @@
 // code), 1 for a wake.
 import * as PortClient from "@githost/auth/port-client";
 import * as SessionClient from "@githost/auth/session-client";
-import { accountsByIds } from "@githost/directory/read";
+import { namedByIds } from "@githost/directory/read";
 import {
   type AppAddress,
   appOrigin,
@@ -76,9 +76,10 @@ export async function standingOf(
         accountId: agentId,
       });
       if (machine.state !== "Available" || sent) {
-        s.budget.spend("directory agent by id");
+        // An agent's id is never an account's: it's named among agents (directory's namedByIds).
+        s.budget.spend("directory names by id");
         const agent =
-          (await accountsByIds(await s.directory(), [agentId])).get(agentId)
+          (await namedByIds(await s.directory(), [agentId])).agents.get(agentId)
             ?.login ?? "";
         return machine.state === "Starting" || machine.state === "Queued"
           ? { kind: "waking", agent }
