@@ -3710,7 +3710,9 @@ describe("its items follow their issues", () => {
       return { labels: labels.map((l) => l.name), milestone: m?.title ?? null };
     };
     expect(await card()).toEqual({ labels: ["urgnt"], milestone: "Beta" });
-    await ok(call(R, owner, "PUT", "/labels/urgnt", { name: "urgent" }));
+    // Each change by itself: telling the card of one tells it the other's too.
+    await ok(call(R, owner, "PUT", "/labels/urgnt", { newName: "urgent" }));
+    expect(await card()).toEqual({ labels: ["urgent"], milestone: "Beta" });
     await ok(
       call(R, owner, "PATCH", "/milestones/" + String(milestone.number), {
         title: "1.0",
@@ -3718,6 +3720,7 @@ describe("its items follow their issues", () => {
     );
     expect(await card()).toEqual({ labels: ["urgent"], milestone: "1.0" });
     await ok(call(R, owner, "DELETE", "/labels/urgent"));
+    expect(await card()).toEqual({ labels: [], milestone: "1.0" });
     await ok(
       call(R, owner, "DELETE", "/milestones/" + String(milestone.number)),
     );
