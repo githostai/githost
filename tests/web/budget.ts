@@ -342,6 +342,7 @@ export const CEILINGS: Record<string, number> = {
   "-/docs-missing.astro": 0,
   // The changelog: prerendered like the docs, with the same header island.
   "changelog.astro": 0,
+  "changelog/feed.atom.ts": 0,
   // The web app manifest: prerendered, a static file.
   "manifest.webmanifest.ts": 0,
   // The docs' header, a server island the prerendered pages ask for: signed in, the shell's two
@@ -373,6 +374,7 @@ export const CEILINGS: Record<string, number> = {
 export const PRERENDERED = new Set([
   "docs/[...slug].astro",
   "changelog.astro",
+  "changelog/feed.atom.ts",
   "manifest.webmanifest.ts",
 ]);
 /** A /docs address that isn't a page reaches the Worker only to be rewritten to the docs 404. */
