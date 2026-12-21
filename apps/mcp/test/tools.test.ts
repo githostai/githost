@@ -6357,12 +6357,15 @@ describe("whoami", () => {
     expect(at(r.body, "result", "structuredContent", "githost")).toEqual({
       commit: "997da5bd4",
       deployed_at: "2026-12-16T09:40:00.123Z",
+      // A tool loaded before a deploy keeps its old parameters in Claude Code (githost#710).
+      loaded_tools: expect.stringContaining("Pass a newer one"),
     });
     const local = fakeWorld({ account: accountAnswer, repo: repoAnswer });
     const l = await callTool(local, local.accounts.agent.token, "whoami", {});
     expect(at(l.body, "result", "structuredContent", "githost")).toEqual({
       commit: null,
       deployed_at: null,
+      loaded_tools: expect.stringContaining("Pass a newer one"),
     });
   });
 
