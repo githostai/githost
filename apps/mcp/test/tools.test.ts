@@ -1092,6 +1092,23 @@ function repoAnswer(s: Sent): Answer {
             status: 200,
             body: { statuses: [], next: null } satisfies Said.List,
           };
+  // A comment's history (the history tool): one version, by the caller.
+  if (s.path.startsWith("/issues/versions") && s.method === "GET")
+    return {
+      status: 200,
+      body: {
+        items: [
+          {
+            version: 1,
+            actor: 101,
+            reason: "edit",
+            at: 1_700_000_000_000,
+            bytes: 9,
+            prior: JSON.stringify("first try"),
+          },
+        ],
+      },
+    };
   if (s.path === "/issues/7/promote")
     return {
       status: 201,
