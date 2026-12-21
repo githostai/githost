@@ -155,7 +155,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/security/secret-scanning/unblock-secret/[placeholder].astro": 7, // the shell's and the repository's, the placeholder, and taking its bypass
   "[owner]/[repo]/settings/mirror.astro": 10, // the mirror, then the keys and the names (or, with none, the keys to choose from), plus the shell's; a change one more
   "[owner]/[repo]/settings/keys/new.astro": 7, // a save, and the list once more when its name is taken
-  "[owner]/[repo]/settings/keys/[number].astro": 11, // the key and its names; giving it, the agent by login and the write; and once that's refused, the agents to choose from and their names
+  "[owner]/[repo]/settings/keys/[number].astro": 17, // who can have an agent use it, on press (7 at most: the agent, its chain, the tokens of 4 above it, their names); the key and its names; giving it, the agent by login and the write; and once that's refused, the agents to choose from and their names
   "[owner]/[repo]/fork.astro": 14, // the repository (2), the owners you may fork into (2), and making it: rest's createFork (7), plus the shell's
   "[owner]/[repo]/forks.astro": 9, // the repository (2) and a page of its forks (4: its name, the list, which the viewer reads, their names), plus the shell's
   "[owner]/[repo]/rules/[...id].astro": 6, // the repository (2) and its rules (1), plus the shell's
