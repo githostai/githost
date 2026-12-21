@@ -51,6 +51,7 @@ import MultiSelectCell from "./MultiSelectCell.astro";
 import OptionDot from "./OptionDot.astro";
 import PickBar from "./PickBar.astro";
 import GroupFold from "./GroupFold.astro";
+import MoveGroup from "./MoveGroup.astro";
 import TableKeys from "./TableKeys.astro";
 
 type Props = LayoutProps<Grid>;
@@ -107,6 +108,15 @@ const optionKey = (r: GridRow, f: FieldVal): string => {
 };
 const only = grid.groups[0];
 const grouped = !(grid.groups.length === 1 && only !== undefined && only.key === "all");
+// Grouped by an iteration, a writer can move a group's items to another one (GitHub's "Move items to…").
+const byIteration = moves === undefined ? undefined : grid.fields.find((f) => f.fieldId === grid.applied.groupBy[0] && f.dataType === "ITERATION");
+const moving = Astro.url.searchParams.get("move");
+const moveHref = (key: string | undefined): string => {
+  const u = new URL(href.with({}), Astro.url);
+  if (key === undefined) u.searchParams.delete("move");
+  else u.searchParams.set("move", key);
+  return `${u.pathname}${u.search}#g-${key ?? ""}`;
+};
 const columnName = (key: string): string => grid.columns.find((c) => c.key === key)?.name ?? key;
 /** A filter that matches nothing, where the table is still drawn: a slice keeps the view (ProjectView). */
 const unmatched = grid.total === 0 && (grid.applied.filter ?? "") !== "";
@@ -156,7 +166,7 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
       <tbody class="pj-g" data-fold-box={grouped ? "" : undefined} {...(drags ? { "data-pj-list": "", "data-col": "all", "data-lane": g.key, "data-name": grouped ? g.name : view.name } : {})}>
         {grouped && (
           <tr class="pj-ghead">
-            <th scope="rowgroup" colspan={span}><GroupFold name={g.name} group={g.key} /><HeadingName heading={g} count={grid.applied.fieldSums.count ? g.count : 0} /><SumWords sums={g.sums} fields={grid.fields} /></th>
+            <th scope="rowgroup" colspan={span} id={`g-${g.key}`}><GroupFold name={g.name} group={g.key} /><HeadingName heading={g} count={grid.applied.fieldSums.count ? g.count : 0} /><SumWords sums={g.sums} fields={grid.fields} />{byIteration !== undefined && moves !== undefined && <MoveGroup group={g} field={byIteration} action={moves.action} open={moving === g.key} openHref={moveHref(g.key)} closeHref={moveHref(undefined).replace(/#g-$/, `#g-${g.key}`)} />}</th>
           </tr>
         )}
         {/* With nothing in it, Add item is enough for who can add. Who can't is told, and so is anyone whose filter left nothing. */}

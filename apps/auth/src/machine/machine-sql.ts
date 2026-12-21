@@ -6,6 +6,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0003 from "../../migrations/session-machines/0003-tables.sql";
 import migration0004 from "../../migrations/session-machines/0004-asked-always.sql";
 import migration0005 from "../../migrations/session-machines/0005-earlier.sql";
+import migration0006 from "../../migrations/session-machines/0006-live.sql";
 import * as Machine from "./machine.ts";
 
 /** The machine aspect's migrations, spread into the Domain's list. Append only. */
@@ -27,6 +28,12 @@ const machineMigrations: readonly Migration[] = [
     version: 5,
     name: "earlier",
     sql: migration0005,
+  },
+  {
+    aspect: "session-machines",
+    version: 6,
+    name: "live",
+    sql: migration0006,
   },
 ];
 
@@ -194,6 +201,45 @@ function upsertSessionMachine(
   );
 }
 
+/** The generation at which the session last became the agent's live one; 0 for none (githost#315). */
+function selectLive(
+  sql: SqlStorage,
+  accountId: number,
+  session: string,
+): number {
+  return (
+    sql
+      .exec<{ live: number }>(
+        "SELECT live FROM SessionMachine WHERE accountId = ? AND session = ?",
+        accountId,
+        session,
+      )
+      .toArray()[0]?.live ?? 0
+  );
+}
+
+/**
+ * The session is the agent's live one from now: a generation newer than any of its sessions has, and
+ * never behind the clock, so it still grows after the newest ones are pruned (1 W). Returns it.
+ */
+function makeLive(
+  sql: SqlStorage,
+  accountId: number,
+  session: string,
+  now: number,
+): number {
+  return sql
+    .exec<{ live: number }>(
+      "UPDATE SessionMachine SET live = max(?, (SELECT coalesce(max(live), 0) + 1 FROM SessionMachine " +
+        "WHERE accountId = ?)) WHERE accountId = ? AND session = ? RETURNING live",
+      now,
+      accountId,
+      accountId,
+      session,
+    )
+    .one().live;
+}
+
 /**
  * One person's answer for the machine, for every session of the agent's there they were asked about
  * (a write for each whose answer changes: at most the sessions the agent keeps, once per answer).
@@ -318,6 +364,8 @@ function deleteSessionMachines(
 
 export {
   deleteSessionMachines,
+  makeLive,
+  selectLive,
   selectChoice,
   selectChoices,
   setChoice,

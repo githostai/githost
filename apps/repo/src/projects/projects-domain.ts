@@ -930,6 +930,21 @@ class ProjectDomain extends DurableObject<Env> {
             ProjectsParse.parseWorkflowPatch(await readObject(request)),
           ),
         );
+      case "POST /workflows/:workflowNumber(\\d+)/duplicate":
+        return json(
+          await ProjectsOps.duplicateWorkflow(
+            ctx,
+            Number(params["workflowNumber"]),
+          ),
+          201,
+        );
+      case "DELETE /workflows/:workflowNumber(\\d+)":
+        return json(
+          await ProjectsOps.deleteWorkflow(
+            ctx,
+            Number(params["workflowNumber"]),
+          ),
+        );
       case "GET /insights":
         return json(
           await ProjectsOps.insights(

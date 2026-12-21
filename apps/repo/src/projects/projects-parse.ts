@@ -125,10 +125,12 @@ function template(v: unknown): Projects.ProjectTemplate {
       const kind = w["kind"];
       if (typeof kind !== "string" || !KINDS.has(kind))
         return contract("a template workflow's kind isn't a workflow");
+      const builtIn = Projects.WORKFLOWS.find((x) => x.kind === kind);
       return {
-        kind:
-          Projects.WORKFLOWS.find((x) => x.kind === kind)?.kind ??
-          "item_closed",
+        number: id(w["number"], "template workflow number"),
+        kind: builtIn?.kind ?? "item_closed",
+        name: str(w["name"], "template workflow name"),
+        filter: strOrNull(w["filter"], "filter"),
         enabled: boolOrNull(w["enabled"], "enabled") ?? false,
         optionId: strOrNull(w["optionId"], "optionId"),
       };
@@ -495,6 +497,8 @@ function parseWorkflowPatch(b: Json): Projects.WorkflowPatch {
   return {
     enabled: boolOrNull(b["enabled"], "enabled"),
     optionId: strOrNull(b["optionId"], "optionId"),
+    filter: strOrNull(b["filter"], "filter"),
+    name: strOrNull(b["name"], "name"),
   };
 }
 
