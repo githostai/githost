@@ -18,6 +18,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { RowCeiling } from "../../packages/lib/src/route-table.ts";
 import { UNTHROTTLED } from "../api/unthrottle.ts";
@@ -59,7 +60,16 @@ export interface Action {
   readonly design?: RowCeiling;
   /** Uses and queued messages priced apart, by key: left out of what the action costs whole. */
   readonly apart?: (key: string) => boolean;
+  /**
+   * Priced on sleeping objects: each run waits IDLE_MS first. For what an agent does after minutes of
+   * its own work, when every object it reaches has slept and reads itself in again. Without it, a run
+   * on a slow machine meets some of them asleep, and one on a fast machine none.
+   */
+  readonly idle?: true;
 }
+
+/** Long enough here that a Durable Object with nothing to do is put out of memory (workerd: 10 s). */
+export const IDLE_MS = 30_000;
 
 export interface World {
   readonly base: string;
@@ -482,7 +492,7 @@ export async function startWorld(): Promise<World> {
     const box = await joinComputer(base, {
       session: signedIn.session,
       name: "box",
-      capacity: 5,
+      capacity: 6,
     });
     const runner = box.token;
     const shop = PERSON + "/shop";
@@ -515,28 +525,37 @@ export async function startWorld(): Promise<World> {
           "token",
         ),
       );
-    const started = async (name: string): Promise<Running> => {
+    const started = async (
+      name: string,
+      repositories: readonly string[] = [shop],
+      permissions: Readonly<Record<string, string>> = {},
+    ): Promise<Running> => {
       const login = String(
         field(
           await rest("POST", "/api/v3/user/agents", person, {
             name,
             grant: {
-              permissions: { contents: "write", issues: "write" },
-              repositories: [shop],
+              permissions: {
+                contents: "write",
+                issues: "write",
+                ...permissions,
+              },
+              repositories,
               budget_usd: 10,
             },
           }),
           "login",
         ),
       );
-      await rest(
-        "PUT",
-        `/api/v3/repos/${shop}/collaborators/${encodeURIComponent(login)}`,
-        person,
-        {
-          permission: "push",
-        },
-      );
+      for (const of of repositories)
+        await rest(
+          "PUT",
+          `/api/v3/repos/${of}/collaborators/${encodeURIComponent(login)}`,
+          person,
+          {
+            permission: "push",
+          },
+        );
       await tool({ name: PERSON, token: person }, "start_agent", {
         agent: login,
         message: "work",
@@ -551,14 +570,67 @@ export async function startWorld(): Promise<World> {
       agent: lead.name,
       goal: { text: "Open the shop" },
     });
+    // An agent with a goal and as many asks waiting on it as a turn's end names (goal-check-tools.ts's
+    // MAX_OWED), each in a repository of its own: every kind is looked for whatever waits, so it's the
+    // repositories they're in that add rows.
+    const asking = [1, 2, 3, 4, 5].map((i) => `${PERSON}/asks-${String(i)}`);
+    for (const of of asking)
+      await rest("POST", "/api/v3/user/repos", person, {
+        name: of.slice(PERSON.length + 1),
+        private: true,
+        auto_init: true,
+      });
+    // Its Inbox shows it a private repository's pull request only with the permission to read one.
+    const reviewer = await started("asked", asking, { pull_requests: "write" });
+    const me: Agent = { name: PERSON, token: person };
+    await tool(me, "set_goal", {
+      agent: reviewer.name,
+      goal: { text: "Keep the shop open" },
+    });
+    for (const of of asking) {
+      await tool(me, "commit_files", {
+        repo: of,
+        message: "change",
+        edits: [{ path: "change.txt", content: "x", base: null }],
+        branch: "change",
+        from: "main",
+      });
+      const opened = await tool(me, "open_pull_request", {
+        repo: of,
+        title: "a change to look at",
+        body: "x",
+        head: "change",
+        base: "main",
+      });
+      await rest(
+        "POST",
+        `/api/v3/repos/${of}/pulls/${String(field(opened, "number"))}/requested_reviewers`,
+        person,
+        { reviewers: [reviewer.name] },
+      );
+    }
+    /** What waits on `reviewer`, as its turn's end says it: an ask is there once its Inbox has settled it. */
+    const askedEnd = async (): Promise<unknown> => {
+      const deadline = Date.now() + 30_000;
+      for (;;) {
+        const end = await tool(reviewer, "turn_end", {});
+        const ready = field(end, "ready");
+        if (Array.isArray(ready) && ready.length === asking.length) return end;
+        if (Date.now() > deadline)
+          throw new Error("turn_end: " + JSON.stringify(end).slice(0, 2_000));
+        // Within the 80 calls a minute its account has.
+        await sleep(1_000);
+      }
+    };
+    await askedEnd();
     let rested = 0;
+    let askedRested = 0;
     let turn = 0;
     let filesBranch = false;
     let transcriptAt = 0;
     const line =
       JSON.stringify({ type: "assistant", message: "x".repeat(900) }) + "\n";
 
-    const me: Agent = { name: PERSON, token: person };
     const projects = await projectActions({
       base,
       session: signedIn.session,
@@ -858,14 +930,33 @@ export async function startWorld(): Promise<World> {
       {
         // docs/contributing/agents.md#the-goal: the plugin's check, resting on something new each time. The design's sum
         // of its parts: the goal 4, what waits 33, the watches 12, the rest 10.
+        // A turn ends minutes after the agent last asked githost anything, so its objects have slept: 72
+        // read then, 79 with a few more messages to look at (at most 8), and 42 awake. The 30 between are single rows each object reads once as it wakes, the
+        // credential checked again, and the lease on its owner's rate, which sleep loses: none grows.
         name: "a turn's end, the agent resting with its goal unmet",
-        rows: { read: 60, written: 1 },
+        idle: true,
+        rows: { read: 90, written: 1 },
         act: async () => {
           const end = await tool(lead, "turn_end", {});
           await tool(lead, "turn_rest", {
             version: field(end, "goal", "version"),
             as: "waiting",
             on: [rested++ % 2 === 0 ? "review" : "check"],
+          });
+        },
+      },
+      {
+        // Past a turn's end with nothing waiting, what each repository costs: its asks, and the check
+        // that the agent may still read it. 152 read asleep, 126 with some awake.
+        name: "a turn's end, five asks waiting on the agent in five repositories",
+        idle: true,
+        rows: { read: 165, written: 1 },
+        act: async () => {
+          const end = await askedEnd();
+          await tool(reviewer, "turn_rest", {
+            version: field(end, "goal", "version"),
+            as: "waiting",
+            on: [askedRested++ % 2 === 0 ? "review" : "check"],
           });
         },
       },

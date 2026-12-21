@@ -28,6 +28,16 @@ const PACKS_OBJECT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "packs",
+    method: "POST",
+    path: "/packs/reach-changed",
+    accepts: [service(PACK_JOBS.iss, PACK_JOBS.purpose)],
+    subrequests: 0,
+    summary:
+      "The engine found the reachable set it was given changed since its scan stored it (ReachChanged → {scans}), from repo's githost-pack-jobs consumer: a scan is due, once for a set in force, and a repeat or an older set changes nothing.",
+    rows: { read: 8, written: 4 },
+  },
+  {
+    aspect: "packs",
     method: "GET",
     path: "/packs/reclaim",
     accepts: [service(RECLAIM_STATE.iss, RECLAIM_STATE.purpose)],
@@ -82,7 +92,7 @@ const PACKS_CONSUMERS: readonly Consumer[] = [
     maxBatchSize: 10,
     subrequestsPerMessage: 3,
     summary:
-      "The engine's pack-job reports: each to its repository's RepoDomain, POST /packs/jobs/:job_id; one too large for a message read back from R2 first and deleted once delivered.",
+      "The engine's pack-job reports: each to its repository's RepoDomain, POST /packs/jobs/:job_id; one too large for a message read back from R2 first and deleted once delivered. And a reachable set found changed (ReachChanged): POST /packs/reach-changed, one call.",
   },
 ];
 

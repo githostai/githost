@@ -5,7 +5,7 @@
 // decides as for the caller; for the uploader's id for the complete and the abort.
 //
 // An upload's type is read from its first bytes before anything is reserved or stored, so a file
-// that isn't an image never reaches R2 or the owner's storage, whatever the client called it.
+// that isn't an image never reaches R2 or anyone's storage, whatever the client called it.
 //
 // Bounds: the upload, 3 subrequests (the object's reserve, R2's put, the object's complete, or its
 // abort in the complete's place); the download, 2 (the object's check, R2's get). A refusal makes

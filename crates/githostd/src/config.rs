@@ -15,11 +15,6 @@ pub struct Config {
     /// Whether that account is an organization, whose computers are in its own settings.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub organization: bool,
-    /// Whether the person said yes, as the computer joined, to agents running without Claude Code's
-    /// sandbox while it can't run here (`join`). Agents use the sandbox whenever it runs. Only `join` sets
-    /// it, after telling them what it means.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub without_sandbox: bool,
     /// Sessions running at once, at most. githost never sends more; the runner refuses past it too.
     pub capacity: usize,
     /// Where agents' folders live (one per agent, kept across its sessions). Default `<home>/agents`.
@@ -83,9 +78,10 @@ pub struct Config {
     /// this long, is stopped and becomes asleep (its conversation kept; a wake resumes it). 0
     /// leaves it to the harness, which ends a finished background session after an hour.
     pub idle_sleep_secs: u64,
-    /// Running in a container githost started for one agent (`githostd container`). The container
-    /// is the boundary, so sessions have no sandbox of their own and aren't asked for permissions;
-    /// the agent's memory is saved outside; and githostd exits when there's nothing to do.
+    /// Running in a container githost started (`githostd container`): one agent's own machine, or a
+    /// person's codespace (`Config::agents_machine`, `Config::codespace`). Either way the container is the
+    /// boundary, so sessions have no sandbox of their own and aren't asked for permissions, and jobs are
+    /// asked for over HTTP.
     pub container: Option<Container>,
 }
 
@@ -106,6 +102,10 @@ pub struct Container {
     /// doesn't let its commands reach, or else the gateway, which it doesn't let them reach either.
     #[serde(default)]
     pub login_door: String,
+    /// A person's codespace (program#474), which is their computer: many agents, on the Claude sign-in the
+    /// person made here, its whole disk kept by githost. Otherwise one agent's machine.
+    #[serde(default)]
+    pub codespace: bool,
 }
 
 impl Container {
@@ -125,7 +125,6 @@ impl Default for Config {
             host: String::new(),
             account: None,
             organization: false,
-            without_sandbox: false,
             capacity: 4,
             root: None,
             helper: None,
@@ -222,17 +221,25 @@ impl Config {
                 .map_err(|_| format!("{k} takes a number of seconds")),
             None => Ok(d),
         };
+        let codespace = match env("GITHOST_MACHINE").as_deref() {
+            None | Some("" | "agent") => false,
+            Some("codespace") => true,
+            Some(_) => return Err("GITHOST_MACHINE is `agent` or `codespace`".into()),
+        };
+        let everyone = Config::default();
         Ok(Config {
             host: need("GITHOST_URL")?,
-            capacity: 1,
+            capacity: if codespace { everyone.capacity } else { 1 },
             plugin_dir: Some(need("GITHOSTD_PLUGIN_DIR")?.into()),
             // Nobody is there to ask. What the agent may use is listed in its settings (runner.rs
             // `files`); anything else is refused, not asked for.
             permission_mode: Some("dontAsk".into()),
             // Named, so that what pays for Claude never decides what runs: Claude Code 2.1.348 starts
             // on Opus with a key and on Sonnet with a sign-in token.
-            model: Some("claude-opus-5-5".into()),
-            effort: Some("medium".into()),
+            // In a codespace the person's own sign-in pays, so it's as on their computer: Claude Code's
+            // default for that sign-in.
+            model: (!codespace).then(|| "claude-opus-5-5".into()),
+            effort: (!codespace).then(|| "medium".into()),
             // Every container is a new githostd, which takes the session it wakes back from githost
             // and can't know what it was launched with. It launches each one with the plugin, so
             // it gives the flags again: otherwise an agent with a budget could never be woken.
@@ -258,16 +265,31 @@ impl Config {
                     .unwrap_or_default()
                     .trim_end_matches('/')
                     .into(),
+                codespace,
             }),
             // The stand-ins for the agent's saved keys, and what makes programs trust githost's key
             // door: set by the engine only when the agent has a key (apps/engine/src/agent-keys.ts).
             pass_env: env("GITHOST_PASS_ENV")
                 .unwrap_or_default()
                 .split_whitespace()
+                // Claude Code would use one of these in place of the person's sign-in, unasked.
+                .filter(|k| !codespace || !crate::runner::CLAUDE_SIGN_IN.contains(k))
                 .map(String::from)
                 .collect(),
-            ..Config::default()
+            ..everyone
         })
+    }
+
+    /// The container, where it's one agent's own machine: Claude is reached through githost, the agent's home
+    /// is saved outside, and githostd exits when there's nothing to do. None on a person's computer and in
+    /// their codespace, where the Claude sign-in is the person's: nothing that asks this may touch it.
+    pub fn agents_machine(&self) -> Option<&Container> {
+        self.container.as_ref().filter(|c| !c.codespace)
+    }
+
+    /// Whether this is a person's codespace.
+    pub fn codespace(&self) -> bool {
+        self.container.as_ref().is_some_and(|c| c.codespace)
     }
 
     /// Where the runner protocol is spoken.
@@ -360,6 +382,35 @@ mod tests {
         // The web sign-in door (web_door.rs) signs in the one session a container runs. A container
         // that runs more needs a door per session first; the runner opens none until then.
         assert_eq!(container(&[]).capacity, 1);
+    }
+
+    #[test]
+    fn a_codespace_is_its_persons_computer_and_no_agents_machine() {
+        let c = container(&[
+            ("GITHOST_MACHINE", "codespace"),
+            (
+                "GITHOST_PASS_ENV",
+                "NPM_TOKEN ANTHROPIC_API_KEY CLAUDE_CODE_OAUTH_TOKEN",
+            ),
+        ]);
+        assert!(c.codespace() && c.agents_machine().is_none());
+        assert_eq!(c.capacity, Config::default().capacity);
+        assert_eq!((c.model, c.effort), (None, None));
+        // Nothing that Claude Code would use in place of the person's sign-in.
+        assert_eq!(c.pass_env, vec!["NPM_TOKEN".to_string()]);
+        assert!(container(&[]).agents_machine().is_some() && !container(&[]).codespace());
+        // A name this one doesn't know is no reason to treat the machine as an agent's.
+        let unknown = Config::in_container(|k| {
+            Some(
+                if k == "GITHOST_MACHINE" {
+                    "shared"
+                } else {
+                    "1"
+                }
+                .to_string(),
+            )
+        });
+        assert!(unknown.is_err());
     }
 
     #[test]

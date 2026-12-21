@@ -12,6 +12,7 @@ import * as WebhooksOps from "../webhooks/webhooks-ops.ts";
 import { nameOf } from "./pushhooks-about.ts";
 import type * as PushHooksEvents from "./pushhooks-events.ts";
 import * as PushHooksJudge from "./pushhooks-judge.ts";
+import type * as PushHooksLanded from "./pushhooks-landed.ts";
 import * as PushHooksSchedule from "./pushhooks-schedule.ts";
 import {
   SKIP_OPTION,
@@ -81,19 +82,41 @@ function registerIfApplied(
   v: Verdict,
   landing: Landing,
   now: number,
+  /** The caller tells whoever landed it which starts would be refused (register). */
+  tells = false,
 ): void {
   if (v.registration?.ref === landing.ref)
-    register(sql, v.registration, landing, now);
+    register(sql, v.registration, landing, now, tells);
 }
 
-/** Write a registration with how it landed, and plan its schedule hooks. */
+/**
+ * Write a registration with how it landed, and plan its schedule hooks. A new register.ts that names an
+ * agent to start queues the check of whether it could now, told to whoever landed it
+ * (pushhooks-landed.ts), unless the caller `tells` them itself, as a push's `remote:` lines do.
+ */
 function register(
   sql: SqlStorage,
   write: RegistrationWrite,
   landing: Landing,
   now: number,
+  tells = false,
 ): void {
+  const before = PushHooksSql.selectRegistration(sql)?.bundle;
   PushHooksSql.writeRegistration(sql, write, landing, now);
+  const made = write.registration;
+  if (
+    !tells &&
+    made !== null &&
+    made.bundle !== null &&
+    made.bundle !== before &&
+    (landing.act.accountId ?? 0) > 0 &&
+    made.hooks.some((h) => typeof h.start === "string")
+  )
+    QueueSql.enqueue<PushHooksLanded.LandedMessage>(
+      sql,
+      { type: "pushhooks/landed", bundle: made.bundle, attempt: 1 },
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+    );
   PushHooksSql.dropStale(sql, now);
   // Its schedule hooks planned again: local SQL only, whatever register.ts says.
   PushHooksSchedule.plan(sql, write.registration, now);

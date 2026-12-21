@@ -75,13 +75,15 @@ function listened(
  * which a listen clears) is kept with its tries: a session that wakes and sleeps again without ever
  * taking what waits is woken on the backoff (REWAKE_MS, at most WAKE_TRIES), never again at once.
  * A session put to sleep before it ever listened (its first take failed, say) took nothing: its row
- * is made, so what already waits wakes it, on the same backoff.
+ * is made, so what already waits wakes it, on the same backoff. `again`: those tries are let go.
  */
-function slept(sql: SqlStorage): void {
+function slept(sql: SqlStorage, again = false): void {
   sql
     .exec(
       "INSERT INTO wake (id, took_at, sent_at, tries, said, took_pending, gone_at) VALUES (1, 0, NULL, 0, NULL, 0, 0) " +
-        "ON CONFLICT (id) DO UPDATE SET gone_at = 0 RETURNING id",
+        "ON CONFLICT (id) DO UPDATE SET gone_at = 0" +
+        (again ? ", sent_at = NULL, tries = 0" : "") +
+        " RETURNING id",
     )
     .toArray();
 }

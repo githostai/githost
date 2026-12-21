@@ -227,7 +227,7 @@ ready for review, or a draft. Closed and merged work is never late, nor a draft 
 ### Insights
 
 **Insights**, in the Project's **⋯** menu, charts its items. It opens on **Burn up**: how many were open and
-how many were finished on each day, over two weeks, a month, three months, the whole time or the days you choose. Give it a filter to
+how many were finished at the end of each day, and today so far, over two weeks, a month, three months, the whole time or the days you choose. Give it a filter to
 follow part of the work. It counts only items you can read, and leaves out archived and deleted ones.
 Counting all of a Project's items, it shows every day exactly. With a filter, a sum, or items you can't read, a
 busy Project's chart may start later than you asked; it says so, and whether it shows every day without them.

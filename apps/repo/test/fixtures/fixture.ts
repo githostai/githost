@@ -52,6 +52,8 @@ type FixtureCaller =
       readonly for: FixtureAccount | null;
       /** A front acting on this account's own seal (then `for` is null). */
       readonly on?: FixtureAccount | undefined;
+      /** Who `on`, an agent, answers to, its maker first; the fixtures' own chain when absent. */
+      readonly chain?: readonly FixtureAccount[] | undefined;
     };
 
 /** An error answer: lib's HttpError body. */

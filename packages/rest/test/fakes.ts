@@ -340,7 +340,17 @@ function authHandler(viewer: Viewer | undefined, near: Tree | undefined) {
     if (method === "POST" && url.pathname === "/codespace/tunnel") {
       const token: unknown = Reflect.get(Object(body), "token");
       if (id !== AGENT || token !== TUNNEL_PORTS) throw notFound();
-      return { agentId: AGENT, by: MONA };
+      return {
+        agentId: AGENT,
+        by: MONA,
+        ports:
+          Reflect.get(Object(body), "ports") === true
+            ? [
+                { port: 3000, program: null, since: null },
+                { port: 5173, program: "node", since: CODESPACE_NOW },
+              ]
+            : null,
+      };
     }
     if (url.pathname.startsWith("/codespace") && id === AGENT) {
       if (viewer?.accountId !== MONA) throw notFound();
@@ -885,6 +895,8 @@ const review = (
   state: kind === "pull" ? "merged" : "open",
   title,
   authorId,
+  // Mona owns what she wrote; her agent's standing is one its repository hasn't said.
+  authorRelation: authorId === MONA ? "owner" : null,
   involved: [],
   labels: [{ name: "bug", color: "d73a4a" }],
   createdAt: Date.UTC(2026, 0, day),
@@ -2130,6 +2142,7 @@ export function world(viewer?: Viewer, options?: WorldOptions): World {
   seedDirectory(d1);
   const deps: Deps = {
     origin: ORIGIN,
+    wholeImages: (html) => Promise.resolve(html),
     directory: reads(
       countedD1(d1, () => {
         counts.d1++;
