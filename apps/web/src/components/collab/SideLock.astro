@@ -3,7 +3,8 @@
  * The sidebar's Lock conversation, for whoever may triage it, as on GitHub: locked, only people with
  * write access can comment. Unlocked, a disclosure asks for GitHub's reason (or none) and says what
  * locking does; locked, one button unlocks it. Posts the page's own `lock`/`unlock` action
- * (lib/collab-forms.ts), which repo's PUT and DELETE …/lock judge again. Costs no read: the page's
+ * (lib/collab-forms.ts), which repo's PUT and DELETE …/lock judge again. A plain block, not a region: the
+ * conversation itself is the page's region named "Conversation". Costs no read: the page's
  * issue or pull request says whether it's locked.
  *
  * @example <SideLock slot="end" locked={issue.locked} noun="issue" action={here} />
@@ -26,7 +27,7 @@ const WORDS: Readonly<Record<(typeof LOCK_REASONS)[number], string>> = {
   spam: "Spam",
 };
 ---
-<section class="side-sec" id="side-lock" aria-labelledby="side-lock-h">
+<div class="side-sec" id="side-lock">
   <h2 id="side-lock-h" class="side-h">Conversation</h2>
   {locked ? (
     <form method="post" action={action}>
@@ -49,7 +50,7 @@ const WORDS: Readonly<Record<(typeof LOCK_REASONS)[number], string>> = {
       </form>
     </details>
   )}
-</section>
+</div>
 <style>
   .lock-s { display: inline-flex; align-items: center; gap: var(--space-pair); min-height: 24px; cursor: pointer; color: var(--fg-muted); font-size: var(--text-sm); }
   .lock-s:hover { color: var(--fg-accent); }
