@@ -521,11 +521,13 @@ type SessionLine =
       readonly at: number;
     }
   | {
-      /** Nobody answered what it rested on: look at the goal again (goal/look). `by`: who set it. */
+      /**
+       * Nobody answered what it rested on: look at the goal again (goal/look). githost's own nudge, so
+       * no one's act: a wake for it names no one, not whoever set the goal.
+       */
       readonly kind: "look";
       readonly session: string;
       readonly goal: string;
-      readonly by: number;
       readonly at: number;
     };
 

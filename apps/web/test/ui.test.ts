@@ -656,12 +656,12 @@ void describe("server rendering", () => {
     // that earlier status under them, in gray; the note box is on the card too.
     assert.match(
       on,
-      /You<\/strong>, <time[^>]*>[^<]*<\/time>: Leave the reload retries for tomorrow\.[\s\S]*?Not heard yet\. It reads this after the step it(?:'|&#39;)s on\./,
+      /You<\/strong>, <time[^>]*>[^<]*<\/time>: Leave the reload retries for tomorrow\.[\s\S]*?Not read yet\. It reads this after the step it(?:'|&#39;)s on\./,
     );
     // One sent through a program of theirs says so, quietly after them (githost#112).
     assert.match(
       on,
-      /You<\/strong> <span class="on-via"[^>]*>via agent-programs<\/span>, <time[^>]*>[^<]*<\/time>: Is the index still slow to load\?[\s\S]*?Heard(?:<\/a>)? <time/,
+      /You<\/strong> <span class="on-via"[^>]*>via agent-programs<\/span>, <time[^>]*>[^<]*<\/time>: Is the index still slow to load\?[\s\S]*?Read(?:<\/a>)? <time/,
     );
     assert.match(
       on,
@@ -843,7 +843,7 @@ void describe("server rendering", () => {
       page.indexOf('id="started-h"'),
     );
     // What it hasn't heard is on the card, beside each note: the stream doesn't count it again.
-    assert.doesNotMatch(stream, /not heard yet/);
+    assert.doesNotMatch(stream, /not read yet/);
     // It agrees with its card: s2 runs, after s1 was renewed into it.
     assert.match(stream, /Renewed: a fresh session took over/);
     assert.doesNotMatch(stream, /Stopped/);
@@ -5801,7 +5801,7 @@ void describe("server rendering", () => {
       at,
       at.toSorted((x, y) => x - y),
     );
-    assert.match(page, /Not heard yet/);
+    assert.match(page, /Not read yet/);
     assert.doesNotMatch(page, /Older messages/);
     assert.match(page, /id="write-text"/);
   });

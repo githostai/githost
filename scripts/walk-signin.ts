@@ -67,7 +67,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await says(
     "unlinked",
-    /Unlinked\. That sign-in method no longer reaches your account/,
+    /Unlinked mara-work@claim\.test\. It no longer reaches your account/,
   );
   await four("signin-unlinked");
 
