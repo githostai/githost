@@ -211,7 +211,7 @@ const open = issue.state === "open";
       </Fragment>
       {/* On a phone or a tablet the sidebar comes after the whole conversation: whose it is in one
           line here, with the rest (labels, what it cost, who's here) a tap away. */}
-      <p slot="facts" class="facts-line issue-facts small"><span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map((u) => sentenceName(u, naming)))}</> : "No one assigned"}</span>{open && issue.blocked && <a href="#side-parent"><Blocked /></a>}<a href="#side-assignees">Details</a></p>
+      <p slot="facts" class="facts-line issue-facts small">{!(open && isMine) && <span>{issue.assignees.length > 0 ? <>Assigned to {names(issue.assignees.map((u) => u.login === meName ? "you" : sentenceName(u, naming)))}</> : "No one assigned"}</span>}{open && issue.blocked && <a href="#side-parent"><Blocked /></a>}<a href="#side-assignees">Details</a></p>
       <Fragment slot="next">
         {open && (isMine ? (
           <NextBand tone="author" icon="person" mine>
@@ -257,7 +257,7 @@ const open = issue.state === "open";
         <SideLinked slot="end" repo={name} pulls={pulls} />
         {s.viewerId !== null && <IssueSpent slot="end" server:defer repoId={found.repoId} issue={{ number: issue.number }} />}
         <SideSubscribe slot="end" subscription={data.page.viewer.subscription} noun="issue" action={here} />
-        <SideParticipants slot="end" people={[issue.user, ...comments.map((c) => c.user)]} author={issue.user.login} owners={owners} />
+        <SideParticipants slot="end" people={[issue.user, ...comments.map((c) => c.user), ...events.flatMap((e) => (e.actor === null ? [] : [e.actor]))]} author={issue.user.login} owners={owners} />
       </Sidebar>
     </div>
   </div>

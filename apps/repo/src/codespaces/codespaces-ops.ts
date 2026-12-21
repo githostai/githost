@@ -27,11 +27,12 @@ import { b64, sealOpen, unb64 } from "../ci/secret-seal.ts";
 import type { Env } from "../cloudflare.ts";
 import { openSecret, sealSecret } from "../webhooks/webhooks-seal.ts";
 import * as Codespaces from "./codespaces.ts";
+import * as CodespacesClaudeKey from "./codespaces-claude-key.ts";
 import * as CodespacesClaudeOps from "./codespaces-claude-ops.ts";
 import * as CodespacesSql from "./codespaces-sql.ts";
 
 interface Context {
-  readonly env: Pick<Env, "DATA_KEYS" | "KEYS_PUBLIC_KEYS">;
+  readonly env: Pick<Env, "CLAUDE_API" | "DATA_KEYS" | "KEYS_PUBLIC_KEYS">;
   readonly storage: Pick<DurableObjectStorage, "transactionSync">;
   readonly sql: SqlStorage;
   readonly scope: Codespaces.Scope;
@@ -252,6 +253,8 @@ async function putSecret(
     ? undefined
     : newSecretDefaults(name, personal);
   let value: { box: string; shape: Codespaces.StandInShape } | undefined;
+  // Whether nobody else set or deleted it while this save waited for Anthropic: the later save is the one to keep.
+  let settled = (): boolean => true;
   if (body.value !== undefined) {
     settableName(name, scope);
     const clear = await clearOf(context, body.value);
@@ -282,6 +285,23 @@ async function putSecret(
         unavailable(
           "this instance has no KEYS_PUBLIC_KEYS, so it can't keep codespace secrets",
         );
+      const had = CodespacesSql.selectSecret(sql, name);
+      settled = () => {
+        const now = CodespacesSql.selectSecret(sql, name);
+        return (
+          now?.createdAt === had?.createdAt && now?.version === had?.version
+        );
+      };
+      await CodespacesClaudeKey.requireTaken(
+        env,
+        name,
+        clear,
+        body.place !== undefined
+          ? body.place
+          : had !== undefined
+            ? had.place
+            : (starts?.place ?? null),
+      );
       value = {
         shape,
         box: await sealBox(
@@ -304,6 +324,13 @@ async function putSecret(
   // The repositories and agents it's selected for, a batch priced per item (the route's `each`).
   countItems((body.selected?.length ?? 0) + (body.selectedAgents?.length ?? 0));
   return context.storage.transactionSync(() => {
+    if (!settled())
+      throw new HttpError({
+        status: 409,
+        type: "changed",
+        message:
+          "Someone else changed this secret while yours was being checked, so yours wasn't saved. Save it again to replace theirs",
+      });
     const had = CodespacesSql.selectSecret(sql, name);
     if (had === undefined && value === undefined) notFound("secret");
     if (value === undefined && had !== undefined && body.place !== undefined)

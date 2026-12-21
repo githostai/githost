@@ -366,6 +366,7 @@ async function routes(n: number): Promise<void> {
       "/reach/agent-keys/:accountId/uses",
       get(`/reach/agent-keys/${A}/uses`),
     ),
+    use("GET", "/reach/keys-by/:accountId", get(`/reach/keys-by/${P}`)),
     use("GET", "/reach/assignable", get(`/reach/assignable?repoId=${R}`)),
     use("GET", "/reach/invitations", get("/reach/invitations")),
     use(

@@ -33,8 +33,6 @@ interface SessionStopMessage {
   readonly session: string;
   readonly by?: string | undefined;
   readonly attempt?: number | undefined;
-  /** When it ends here if its runner hasn't said it stopped; absent: its runner's hour from when it began stopping. */
-  readonly endsAt?: number | undefined;
 }
 
 /** Wake a session that slept on its owner's Claude limit, now that it's reset; `attempt`: failures before it. */

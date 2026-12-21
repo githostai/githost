@@ -621,7 +621,10 @@ describe("a fine-grained token", () => {
     ).toBe(201);
     const log = () =>
       runInDurableObject(stubOf("person"), (_instance, state) =>
-        AuditSql.selectAfter(state.storage.sql, 0, 50).map((r) => r.entry),
+        // Its first entry is the account's own making.
+        AuditSql.selectAfter(state.storage.sql, 0, 50)
+          .map((r) => r.entry)
+          .filter((e) => e.what === "token"),
       );
     const [made] = await log();
     const tokenId = String(made?.after?.["token"]);

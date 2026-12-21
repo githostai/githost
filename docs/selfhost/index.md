@@ -22,6 +22,10 @@ One command, `pnpm selfhost`, creates what an instance needs and deploys it.
   signed in to it in the auth profile `githost` (`pnpm exec cf auth create githost`);
 - an app registered with at least one sign-in provider ([Sign-in](signin.md)).
 
+**Your data is kept by Cloudflare, in that account, and githost makes no other copy of it.** So keep a clone or an
+[export](data.md#export-one-repository) somewhere else of anything you couldn't do without. [Your data](data.md) says what
+Cloudflare protects you from, and what it doesn't.
+
 ## Run it on your own machine
 
 You can try githost locally, with no Cloudflare account. [Try it](../../README.md#try-it) in the
@@ -35,8 +39,8 @@ Cloudflare they can reach only the public internet.
 
 - [Deploying](deploy.md): the steps, then what an instance runs, what limits it, what it costs, and plans and billing.
 - [Sign-in](signin.md): GitHub, Google or your organization's provider.
-- [Upgrading](upgrading.md): deploying a newer githost over yours, the backup to take first, and the way back.
-- [Backups](backup.md): what an instance backs up by itself, restoring it, exporting one repository, and what to do on a bad day.
+- [Upgrading](upgrading.md): deploying a newer githost over yours, what to check first, and the way back.
+- [Your data](data.md): what keeps it safe, exporting a repository, and what to do on a bad day.
 - [Watching an instance](watch.md): knowing within minutes when it stops serving, from outside it.
 - [Data retention](retention.md): what's kept forever, and what expires.
 - [Push notifications](push.md): the key they need, and what the push services see.
