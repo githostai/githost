@@ -66,4 +66,18 @@ function set(
   );
 }
 
-export { migrations, select, selectUp, set };
+/**
+ * Computer `runnerId` was removed: a person's choice of it ends with it (githost#237, product-head). Chosen as
+ * the only place, the choice was of that computer, so it goes, and the agent starts where nobody choosing
+ * would send it; chosen as a computer or else githost, the place stands and any of the owner's computers
+ * does. One statement each, however many agents chose it.
+ */
+function endRunner(sql: SqlStorage, runnerId: string): void {
+  sql.exec(
+    "DELETE FROM Place WHERE runner = ? AND place = 'computer'",
+    runnerId,
+  );
+  sql.exec("UPDATE Place SET runner = NULL WHERE runner = ?", runnerId);
+}
+
+export { endRunner, migrations, select, selectUp, set };

@@ -370,6 +370,52 @@ describe("with nobody having chosen, the page and the start agree", () => {
     });
   });
 
+  it("that a person chose a computer for, and it was removed, starts where nobody choosing would send it (githost#237)", async () => {
+    await world();
+    await keep(true);
+    await ranOn("r1", "computer");
+    await choose(on("computer", "r1"));
+    await takeOff();
+    expect(await view()).toMatchObject({ chosen: null, next: on("githost") });
+    expect((await start()).body).toMatchObject({
+      place: "codespace",
+      overflowed: "removed",
+    });
+  });
+
+  it("that a person chose a computer for keeps the place when it's removed, on another computer or on githost (githost#237)", async () => {
+    await world();
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      RunnerSql.insert(state.storage.sql, {
+        accountId: ACCOUNTS.person,
+        id: "r2",
+        name: "desktop",
+        kind: "local",
+        capacity: 4,
+        hash: "h2",
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+        createdAt: Date.now(),
+        revokedAt: null,
+        revokedBy: null,
+      });
+    });
+    await choose(on("computer", "r1"), CHILD);
+    await choose(on("computer-or-githost", "r1"));
+    await takeOff();
+    expect(await view()).toMatchObject({
+      chosen: on("computer-or-githost"),
+      next: on("computer-or-githost"),
+    });
+    const child = await call(
+      "person",
+      await principalSeal("person", "session"),
+      "GET",
+      "/places/" + String(CHILD),
+    );
+    expect(child.body).toMatchObject({ chosen: null });
+  });
+
   it("that a session in somebody's own Claude Code doesn't count as having run", async () => {
     await world();
     await keep(true);

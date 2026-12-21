@@ -554,6 +554,7 @@ function revokeRow(
     const runner = RunnerSql.revoke(context.sql, ref, now, by);
     if (runner !== undefined) {
       RunnerSql.dropKeyFound(context.sql, ref);
+      PlaceSql.endRunner(context.sql, runner.id);
       queueRemoved(context, { runnerId: runner.id });
       // In its owner's audit log, as its adding is (join-ops.ts collect): the caller's act says who. With
       // none in force this throws, so no path removes a computer unrecorded.
@@ -1257,7 +1258,7 @@ async function pickRunner(
   const { every, loads } = startLoads(context);
   const loadOf = (id: string | null): Runner.Load | undefined =>
     every.find((load) => load.runner.id === id);
-  // The computer a person chose, while they have it: taken off since, it's any of theirs.
+  // The computer a person chose; removing it ends the choice of it (revokeRow, PlaceSql.endRunner).
   const chosen = loadOf(holds?.runner ?? null);
   // Named by its id, or by its name.
   const matches = runner === null ? [] : namedIn(every, runner);
