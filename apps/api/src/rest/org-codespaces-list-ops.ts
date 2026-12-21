@@ -24,14 +24,8 @@ import { HttpError } from "@githost/lib/http-error";
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as TenantClient from "@githost/repo/tenant";
 import type { Deps } from "@githost/rest/deps";
-import { cloneUrl, notFound } from "@githost/rest/names";
-import {
-  READ_METER,
-  WRITE_METER,
-  credentialed,
-  depsOf,
-  type RestCall,
-} from "./rest-ops.ts";
+import { cloneUrl, credentialed, notFound } from "@githost/rest/names";
+import { READ_METER, WRITE_METER, depsOf, type RestCall } from "./rest-ops.ts";
 import { linkedResponse, pageQueryOf } from "./rest-http.ts";
 
 /** Each route's subrequests beyond the caller's. */

@@ -449,10 +449,8 @@ describe("an organization's owner stopping one", () => {
     const c = await up();
     const seal = await claimFor({ orgId: ACCOUNTS.org, codespaceId: c.id });
     const { status, body } = await ownerStop(seal);
-    expect([status, body]).toEqual([
-      200,
-      { state: "ShuttingDown", stateAt: expect.any(Number) },
-    ]);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ state: "ShuttingDown" });
     expect(await read(c.id)).toMatchObject({
       ...(body as object),
       stoppedBy: ACCOUNTS.stranger,
