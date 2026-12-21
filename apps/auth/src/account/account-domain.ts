@@ -140,23 +140,13 @@ const MIGRATIONS: readonly Migration[] = [
 ];
 
 /**
- * What a person does that takes them, not a browser a token opened (AccountOps.refuseTokenOpened),
- * each said as the refusal's first sentence, with where to do it signed in.
+ * What a person does to their computers and agents that takes them themselves
+ * (AccountOps.refuseNarrowPerson), each said as the refusal's first sentence.
  */
 const OWN_PRESS = {
-  access:
-    "Changing what an agent may reach takes you, signed in to githost: do it on the agent's page.",
-  budget:
-    "Funding an agent or changing its budget takes you, signed in to githost: do it on the agent's page.",
-  goal: "Setting an agent's goal takes you, signed in to githost: do it on the agent's page.",
-  role: "Setting an agent's role takes you, signed in to githost: do it on the agent's page.",
-  make: "Making an agent takes you, signed in to githost: do it on the Agents page.",
-  computer:
-    "Adding a computer takes you, signed in to githost at Settings → Runners, or your own full-access token through the API, not a browser a token opened.",
   allow:
-    "Letting someone else start agents on your computer takes you, signed in to githost: do it at Settings → Runners.",
-  place:
-    "Choosing where an agent runs takes you, signed in to githost: do it on the agent's page.",
+    "Letting someone else start agents on your computer takes you: do it at Settings → Runners.",
+  place: "Choosing where an agent runs takes you: do it on the agent's page.",
 } as const;
 
 const notFound = (): HttpError =>
@@ -517,7 +507,6 @@ class AccountDomain extends DurableObject<Env> {
       case "DELETE /org-deleted":
         return await DeletionDomain.deleteOrgDeleted(access);
       case "POST /agents":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.make);
         return await AgentsDomain.postAgents(access, request);
       case "POST /agents/by-admin":
         return await AgentsDomain.postAgentByAdmin(access, request);
@@ -564,28 +553,20 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /grant":
         return await AgentsDomain.getGrant(access);
       case "PUT /grant":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putGrant(access, request);
       case "POST /grant/repositories":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.postGrantRepository(access, request);
       case "POST /grant/named":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.postGrantNamed(access, request);
       case "PUT /may-start":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putMayStart(access, request);
       case "POST /joins":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await JoinDomain.postJoins(access);
       case "GET /joins/:id":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await JoinDomain.getJoin(access, params["id"] ?? "");
       case "POST /joins/:id/add":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await JoinDomain.postAdd(access, params["id"] ?? "", request);
       case "POST /joins/:id/refuse":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await JoinDomain.postRefuse(access, params["id"] ?? "");
       case "POST /joins/answer":
         return await JoinDomain.postAnswer(access, request);
@@ -608,7 +589,7 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /runners/:id/allowed":
         return await RunnerDomain.getAllowed(access, params["id"] ?? "");
       case "PUT /runners/:id/allowed/:accountId":
-        AccountOps.requireSignedInPerson(access, OWN_PRESS.allow);
+        AccountOps.refuseNarrowPerson(access, OWN_PRESS.allow);
         return await RunnerDomain.changeAllowed(
           access,
           params["id"] ?? "",
@@ -687,7 +668,7 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /places/:agentId":
         return await PlaceDomain.get(access, params["agentId"] ?? "");
       case "PUT /places/:agentId":
-        AccountOps.requireSignedInPerson(access, OWN_PRESS.place);
+        AccountOps.refuseNarrowPerson(access, OWN_PRESS.place);
         return await PlaceDomain.put(access, params["agentId"] ?? "", request);
       case "POST /ports/code":
         return await PortDomain.postCode(access, request);
@@ -797,7 +778,6 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /goal":
         return await GoalDomain.getGoal(access);
       case "PUT /goal":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.goal);
         return await GoalDomain.putGoal(access, request);
       case "GET /goal/history":
         return await GoalDomain.getHistory(access, url);
@@ -810,7 +790,6 @@ class AccountDomain extends DurableObject<Env> {
       case "POST /goal/calls":
         return await GoalDomain.postCall(access, request);
       case "PUT /session/goal":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.goal);
         return await SessionDomain.putGoal(access, request);
       case "GET /session/model":
         return await SessionDomain.getModel(access);
@@ -821,7 +800,6 @@ class AccountDomain extends DurableObject<Env> {
       case "GET /session/ran":
         return SessionDomain.getRan(access);
       case "PUT /session/role":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.role);
         return await SessionDomain.putRole(access, request);
       case "GET /machine/:op":
       case "PUT /machine/:op":
@@ -978,12 +956,10 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /budget/children/:id":
         return await BudgetDomain.putChild(access, params["id"] ?? "", request);
       case "POST /budget/fund":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.budget);
         return await BudgetDomain.postFund(access, request);
       case "POST /budget/above":
         return await BudgetDomain.postAbove(access, request);
       case "PUT /budget":
-        AccountOps.refuseTokenOpened(access, OWN_PRESS.budget);
         return await BudgetDomain.putBudget(access, request);
       case "POST /connector/codes":
         return await ConnectorDomain.postCodes(access, request);

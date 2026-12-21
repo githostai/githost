@@ -426,7 +426,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{organizations?, agents?, tokens?, runners?, repositories?, reason?}, each a whole number up to its ceiling or null for the default: the caller, the site-admin check (1), the directory (1), the Account's PUT /caps on the caller's seal (1), which takes only a session the administrator signed in to (403 sign-in-required for a token) and keeps each change with who made it. Answers as GET. 404 for anyone not a site administrator; 422 a cap unknown or out of range, or an agent's.",
+      "{organizations?, agents?, tokens?, runners?, repositories?, reason?}, each a whole number up to its ceiling or null for the default: the caller, the site-admin check (1), the directory (1), the Account's PUT /caps on the caller's seal (1), which takes the administrator themselves, signed in or on their full-access token (403 sign-in-required for a fine-grained token or an agent's) and keeps each change with who made it. Answers as GET. 404 for anyone not a site administrator; 422 a cap unknown or out of range, or an agent's.",
   },
   {
     aspect: "admin",
@@ -1016,7 +1016,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Delete the organization (an owner in a session they signed in to; 403 sign-in-required for a token): org-v3 deleteOrg (≤2: the org from the directory, auth's PUT /deletion on the caller's seal). 202 `{}`, as GitHub's; its agents stop from auth's queue. Restorable for 90 days.",
+      "Delete the organization (an owner themselves, signed in or on their full-access token; 403 sign-in-required for a fine-grained token, an agent or a connected app): org-v3 deleteOrg (≤2: the org from the directory, auth's PUT /deletion on the caller's seal). 202 `{}`, as GitHub's; its agents stop from auth's queue. Restorable for 90 days.",
   },
   {
     aspect: "rest",
@@ -1830,7 +1830,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "GitHub Enterprise's promote: auth's PUT /site-admin on the caller's seal, which admits only a site administrator signed in (403 sign-in-required for a token): rest putSiteAdmin (≤2). 204.",
+      "GitHub Enterprise's promote: auth's PUT /site-admin on the caller's seal, which admits only a site administrator themselves, signed in or on their full-access token (403 sign-in-required for a fine-grained token): rest putSiteAdmin (≤2). 204.",
   },
   {
     aspect: "rest",
@@ -1901,7 +1901,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 1,
     summary:
-      "202: a deleted repository gone for good now, its storage and name freed soon after, by its owner or an owner of its organization, signed in (403 for an agent or any token): rest purgeDeletedRepo (the Repo's POST /purge 1). 409 for one that isn't deleted, 404 for someone with no reach.",
+      "202: a deleted repository gone for good now, its storage and name freed soon after, by its owner or an owner of its organization themselves, signed in or on their full-access token (403 for an agent, a connected app or a fine-grained token): rest purgeDeletedRepo (the Repo's POST /purge 1). 409 for one that isn't deleted, 404 for someone with no reach.",
   },
   {
     aspect: "rest",
@@ -5491,7 +5491,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{name, permissions, repositories, organization?, refs?, paths?, expires_at?}: mint one, its text answered once, from a session the person signed in to (403 for a token): the repositories as the caller reads them (repo's readable, 1), the organization by login (1), then auth's POST /tokens (1), which checks the rest. 201.",
+      "{name, permissions, repositories, organization?, refs?, paths?, expires_at?}: mint one, its text answered once, by the person themselves, signed in or on their full-access token (403 for a fine-grained token): the repositories as the caller reads them (repo's readable, 1), the organization by login (1), then auth's POST /tokens (1), which checks the rest. 201.",
   },
   {
     aspect: "principals",
@@ -5815,7 +5815,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "{scopes?, note?}: the caller's own full-access token, made at their Account object on their web session's own text (the bearer): the directory (1), Account POST /tokens/full (1). 201 with the token, once, and when it ends; 403 for any token as the bearer or for someone else, 404 for no such login, 422 for an organization or an agent.",
+      "{scopes?, note?}: the caller's own full-access token, made at their Account object on the text of their own web session or full-access token (the bearer): the directory (1), Account POST /tokens/full (1). 201 with the token, once, and when it ends; 403 for a fine-grained token as the bearer or for someone else, 404 for no such login, 422 for an organization or an agent.",
   },
   {
     aspect: "principals",

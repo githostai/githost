@@ -449,6 +449,25 @@ function viaAppOf(
     : principal.credential.viaApp;
 }
 
+/**
+ * Whether the principal is a person at their full strength: signed in, on a full-access token of
+ * theirs, or in a browser such a token opened (as strong as the token, and ending with it). What
+ * a person alone may do (make a token, give an agent access or money, delete an organization) takes
+ * this. Never a fine-grained token (`token` not null), which keeps to what it names, and never
+ * anything an agent holds: an agent's session, runner and browser tokens, and a browser its token
+ * opened, are the agent's, never its person's.
+ */
+function actsAsPerson(
+  principal: Pick<ClaimsPrincipal, "kind" | "token" | "credential">,
+): boolean {
+  return (
+    principal.kind === "user" &&
+    principal.token === null &&
+    (principal.credential.kind === "signed-in" ||
+      principal.credential.kind === "token")
+  );
+}
+
 /** A new personal token's app id (viaAppOf): a random positive safe integer, 53 bits. */
 function newTokenAppId(): number {
   const [high = 0, low = 0] = crypto.getRandomValues(new Uint32Array(2));
@@ -2270,6 +2289,7 @@ export type {
   PacksPurpose,
 };
 export {
+  actsAsPerson,
   isOwnAgentToken,
   longestLifetime,
   CLAIMS_KID,

@@ -153,7 +153,7 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "Purge a deleted repository before its window ends (its owner or its organization's, signed in: 403 `sign-in-required` for an agent or a token). `{name}`, when given, is what its caller confirmed: 409 when it names another. 202, recorded as repo.purged; its name is freed when the purge's parts finish.",
+      "Purge a deleted repository before its window ends (its owner or its organization's, themselves, signed in or on a full-access token: 403 `sign-in-required` for an agent, a connected app or a fine-grained token). `{name}`, when given, is what its caller confirmed: 409 when it names another. 202, recorded as repo.purged; its name is freed when the purge's parts finish.",
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
     rows: { read: 60, written: 30 },
   },
