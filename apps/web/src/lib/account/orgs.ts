@@ -346,35 +346,56 @@ export async function orgTeams(
  * The organizations the viewer belongs to, by login, with their role in each: the orgs their home
  * Tenant hears from. An agent has no home of its own, so it lists none.
  */
-export async function myOrgs(
-  s: Services,
-): Promise<{ id: number; org: string; role: "owner" | "member" }[]> {
+export async function myOrgs(s: Services): Promise<readonly MyOrg[]> {
+  return (await myOrgsAndDeleted(s)).orgs;
+}
+
+/** An organization the viewer belongs to, and their role in it. */
+export interface MyOrg {
+  readonly id: number;
+  readonly org: string;
+  readonly role: "owner" | "member";
+}
+
+/** myOrgs, and beside them the ones an owner deleted that can still be restored. The same calls. */
+export async function myOrgsAndDeleted(s: Services): Promise<{
+  readonly orgs: readonly MyOrg[];
+  readonly deleted: readonly (MyOrg & { readonly restorableUntil: number })[];
+}> {
   const viewer = s.viewerId;
-  if (viewer === null || isAgentId(viewer)) return [];
-  const { sources } = await s.withSeal(async (on) => {
+  if (viewer === null || isAgentId(viewer)) return { orgs: [], deleted: [] };
+  const { sources, deleted: gone } = await s.withSeal(async (on) => {
     s.budget.spend("tenant view sources");
     return Tenant.viewSources(await tenantAccess(s, on), { tenantId: viewer });
   });
   // Only those it's a member of: a repository's collaborator (no member role) isn't one, as on GitHub.
   // The directory names at most MAX_LOOKUP at once: past that many orgs, the first of them.
-  const listed = sources.filter((x) => x.role !== null).slice(0, MAX_LOOKUP);
-  if (listed.length === 0) return [];
+  const listed = [...sources, ...gone]
+    .filter((x) => x.role !== null)
+    .slice(0, MAX_LOOKUP);
+  if (listed.length === 0) return { orgs: [], deleted: [] };
   s.budget.spend("directory accounts by id");
   const names = await accountsByIds(
     await s.directory(),
     listed.map((x) => x.sourceId),
   );
-  const out: { id: number; org: string; role: "owner" | "member" }[] = [];
+  const orgs: MyOrg[] = [];
+  const deleted: (MyOrg & { restorableUntil: number })[] = [];
   for (const x of listed) {
     const a = names.get(x.sourceId);
-    if (a?.type === "Organization")
-      out.push({
-        id: x.sourceId,
-        org: a.login,
-        role: x.role === "owner" ? "owner" : "member",
-      });
+    if (a?.type !== "Organization") continue;
+    const org: MyOrg = {
+      id: x.sourceId,
+      org: a.login,
+      role: x.role === "owner" ? "owner" : "member",
+    };
+    // The directory's word: the home hears of a deletion, or a restore, a moment later.
+    if (a.deletion === undefined) orgs.push(org);
+    else deleted.push({ ...org, restorableUntil: a.deletion.restorableUntil });
   }
-  return out.sort((a, b) => (a.org < b.org ? -1 : a.org > b.org ? 1 : 0));
+  const byLogin = (a: MyOrg, b: MyOrg): number =>
+    a.org < b.org ? -1 : a.org > b.org ? 1 : 0;
+  return { orgs: orgs.sort(byLogin), deleted: deleted.sort(byLogin) };
 }
 
 /** How many repositories an org page lists. */

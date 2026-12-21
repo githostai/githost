@@ -25,7 +25,7 @@ export function sameReaders(
   return set(a) === set(b);
 }
 
-/** The words around the names: "Only you, " name ", " name " and " name " can read this." */
+/** The words around the names: "Only you, " name " and those it answers to can read this: " name " and " name "." */
 export function readersParts(o: {
   readonly short: string;
   /** Everyone above it but the viewer; null where the page doesn't know. */
@@ -33,6 +33,22 @@ export function readersParts(o: {
   /** The one writing is an agent, whose own chain reads what it sends too. */
   readonly writerAgent: boolean;
 }): readonly { readonly text: string; readonly name: boolean }[] {
+  // A person writing, with those above it known: why they can read it comes before who they are, since
+  // a name alone ("lead", "shard-mover") doesn't say what it is to the agent (githost#599).
+  const { above } = o;
+  if (!o.writerAgent && above !== null && above.length > 0)
+    return [
+      { text: "Only you, ", name: false },
+      { text: o.short, name: true },
+      { text: " and those it answers to can read this: ", name: false },
+      ...above.flatMap((text, i) => [
+        ...(i === 0
+          ? []
+          : [{ text: i < above.length - 1 ? ", " : " and ", name: false }]),
+        { text, name: true },
+      ]),
+      { text: ".", name: false },
+    ];
   const names = [o.short, ...(o.above ?? [])];
   // Said, not named: the page doesn't know them.
   const also = o.writerAgent
@@ -40,7 +56,7 @@ export function readersParts(o: {
       ? "those above each of you"
       : "those above you"
     : o.above === null
-      ? "those above it"
+      ? "those it answers to"
       : null;
   const said = [
     { text: "you", name: false },
