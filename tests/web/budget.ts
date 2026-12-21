@@ -92,6 +92,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/upload.astro": 13, // the repository (2), then the branch's tip and the folder (2); a post reads the folder as it was opened (1) and commits (1), and only when it's refused the tip and folder again (2) and who changed the file meanwhile (1); plus the shell's fixed calls
   "[owner]/[repo]/upload/file.ts": 5, // a file the upload page sends ahead of its commit: the repository (2), then RepoService streaming it to storage (1), plus the shell's 2
   "[owner]/[repo]/agents.astro": 9, // the repository (2), what agents said and their merged pull requests (2), the names and the agents the words mention (1), what the words point to (1), plus the shell's 2
+  "[owner]/[repo]/mods.astro": 9, // the repository (2), its registration (1), register.ts for its authors' words (1), what the agents it starts spent (1) and one ask per owner whether the viewer may see it (2), plus the shell's 2
   "[owner]/[repo]/branches.astro": 13, // 6 with the deleted branches (…/archived-refs?deleted=1); a restore's post +1, and +1 more only when it's refused for a taken name; a new branch's post +2 (the source's tip, the ref), with the lists again when it's refused
   "[owner]/[repo]/queue/[...branch].astro": 7, // repo, GET …/merge-queue?branch= (entries with titles and their merge groups' checks, from the Repo DO), plus the shell's fixed calls
   "[owner]/[repo]/deployments/index.astro": 9, // the repository (2), the environments with their newest deployments (1), the people (1); plus the shell's fixed calls

@@ -3671,13 +3671,14 @@ void describe("server rendering", () => {
       stopped,
       /Somebody gave it to the branch main after this began/,
     );
-    // Failed: why first, then that it may still be here, and asking again offered without a promise.
+    // Failed: which commit, as while it was removing; why, in words; then which part had happened.
     const failed = await (
       await fetch(`${at}/8`, { headers: { cookie } })
     ).text();
+    assert.doesNotMatch(failed, /Removal 8/);
     assert.match(
       failed,
-      /It didn(?:'|&#39;)t finish\.[\s\S]*storage couldn(?:'|&#39;)t be read\. The commit may still be here\./,
+      /It didn(?:'|&#39;)t finish: githost couldn(?:'|&#39;)t read the repository(?:'|&#39;)s storage\.[\s\S]*2 saved copies and pull requests had already lost it, and stay that way\. The commit may still be stored here\.[\s\S]*Ask again<\/a> to finish\./,
     );
     assert.equal(
       (await fetch(`${at}/99`, { headers: { cookie } })).status,
@@ -8137,7 +8138,7 @@ void describe("docs", () => {
     assert.equal(out.status, 200);
     // Any other island, signed out, draws nothing: sent to sign in, its fetch put the sign-in page,
     // h1 and all, inside a public repository's.
-    const other = await fetch(`${base}/_server-islands/RulesHere?e=x&p=y&s=z`, {
+    const other = await fetch(`${base}/_server-islands/ModsHere?e=x&p=y&s=z`, {
       redirect: "manual",
     });
     assert.equal(other.status, 200);
