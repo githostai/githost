@@ -1550,13 +1550,7 @@ fn bare(fake: &Fake, claude: &str, program: impl FnOnce(&Path) -> PathBuf) -> Ba
             .success()
     );
     let log = std::fs::File::create(base.join("githostd.log")).unwrap();
-    c.githostd = Some(
-        run("")
-            .stdout(Stdio::null())
-            .stderr(log)
-            .spawn()
-            .unwrap(),
-    );
+    c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
 
     Bare {
         c,

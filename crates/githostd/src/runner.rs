@@ -6691,11 +6691,13 @@ impl Runner {
                 }
             })
         });
-        println!(
-            "githost-runner ready: {} (capacity {})",
-            self.cfg.host(),
-            self.cfg.capacity
-        );
+        if self.cfg.container.is_some() {
+            println!(
+                "githost-runner ready: {} (capacity {})",
+                self.cfg.host(),
+                self.cfg.capacity
+            );
+        }
         let mut backoff = 1;
         let mut jobs: Vec<std::thread::JoinHandle<()>> = Vec::new();
         // The jobs this githostd has, by id: the socket hands again what's held when it connects anew.
@@ -6984,22 +6986,26 @@ fn said_of(job: &Job, v: &serde_json::Value) -> Option<String> {
     let by = job
         .by
         .as_deref()
-        .map(|b| format!(", by {}", plain(b, 40)))
+        .map(|b| format!(" by {}", plain(b, 40)))
         .unwrap_or_default();
     if v["ok"] != true {
+        // Whole, since it usually says what to do.
         let why = v["error"]
             .as_str()
             .or(v["message"].as_str())
-            .map(|e| format!(": {}", plain(e, 120)))
+            .map(|e| format!(": {}", plain(e, usize::MAX)))
             .unwrap_or_default();
         return matches!(job.kind.as_str(), "start" | "resume" | "fresh" | "wake")
             .then(|| format!("{agent} couldn't start here{why}"));
     }
     match job.kind.as_str() {
-        "start" | "resume" | "fresh" => Some(format!("{agent} started{}{by}", what_for(job))),
-        "wake" => Some(format!("{agent} is working{}", what_for(job))),
+        "start" | "resume" | "fresh" => Some(format!("{agent} started{by}{}", what_for(job))),
+        "wake" => Some(format!("{agent} woke{}", what_for(job))),
         "stop" => Some(format!("{agent} stopped{by}")),
-        "retire" => Some(format!("{agent} stopped, retired{by}")),
+        "retire" => Some(format!(
+            "{agent} stopped, retired{}",
+            by.replacen(" by", ",", 1)
+        )),
         _ => None,
     }
 }
@@ -7012,16 +7018,16 @@ fn what_for(job: &Job) -> String {
         let n = g["number"].as_u64()?;
         Some(format!("{}#{n}", g["repo"].as_str().unwrap_or("")))
     });
-    let words = goal
-        .and_then(|g| g["text"].as_str())
-        .or(job.message.as_deref())
-        .map(|t| plain(t, 60))
-        .filter(|t| !t.is_empty());
-    match (named, words) {
-        (Some(n), Some(w)) => format!(" for {}: {w}", plain(&n, 60)),
-        (Some(n), None) => format!(" for {}", plain(&n, 60)),
-        (None, Some(w)) => format!(": {w}"),
-        (None, None) => String::new(),
+    let text = |t: Option<&str>| t.map(|t| plain(t, 60)).filter(|t| !t.is_empty());
+    let goal_words = text(goal.and_then(|g| g["text"].as_str()));
+    // Without a goal, its words are what it was told, not what it's for (as its session's page says).
+    let told = text(job.message.as_deref());
+    match (named, goal_words, told) {
+        (Some(n), Some(w), _) => format!(", for {}: {w}", plain(&n, 60)),
+        (Some(n), None, _) => format!(", for {}", plain(&n, 60)),
+        (None, Some(w), _) => format!(", for: {w}"),
+        (None, None, Some(t)) => format!(", with no goal, told \u{201c}{t}\u{201d}"),
+        (None, None, None) => String::new(),
     }
 }
 
@@ -8449,7 +8455,7 @@ mod tests {
         let goal = json!({ "repo": "acme/atlas", "number": 3, "text": "Fix the flaky test\nand then more" });
         assert_eq!(
             said_of(&job("start", goal.clone(), None), &ok).unwrap(),
-            "harbor/scout started for acme/atlas#3: Fix the flaky test, by lead"
+            "harbor/scout started by lead, for acme/atlas#3: Fix the flaky test"
         );
         assert_eq!(
             said_of(
@@ -8457,11 +8463,11 @@ mod tests {
                 &ok
             )
             .unwrap(),
-            "harbor/scout started: Look at [2Kthis, by lead"
+            "harbor/scout started by lead, with no goal, told \u{201c}Look at [2Kthis\u{201d}"
         );
         assert_eq!(
             said_of(&job("stop", json!(null), None), &ok).unwrap(),
-            "harbor/scout stopped, by lead"
+            "harbor/scout stopped by lead"
         );
         let refused = json!({ "ok": false, "error": "Claude Code isn't signed in\nmore" });
         assert_eq!(

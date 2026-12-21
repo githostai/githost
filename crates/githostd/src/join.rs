@@ -79,12 +79,13 @@ pub fn join(
     eprintln!(
         "\nThis code is for the account {account} on {site}.\n\n\
          If you say yes, this computer joins {account}. Then, while githost-runner runs on this computer, \
-         agents from {account} that you allow can work here as your user, so they can read what you \
-         can, such as your files and keys. Stop githost-runner and they stop. What they do and read \
-         here is kept on {site}, in their conversations, for the people who run those agents to \
-         read.\n\n\
+         agents from {account} can work here as your user, started from {site} by whoever may start \
+         them on this computer there, so they can read what you can, such as your files and keys. \
+         Stop githost-runner and they stop. What they do and read here is kept on {site}, in their \
+         conversations, for the people who run those agents to read.\n\n\
          {}{}\n\n\
-         Say yes only if you made the code on {site} yourself.\n",
+         The page where you made the code shows this computer's three words:\n\n    {words}\n\n\
+         Say yes only if you made the code on {site} yourself, and the page shows the same words.\n",
         no_sandbox.map(unsandboxed).unwrap_or_default(),
         changes(home, trusts)
     );
@@ -93,21 +94,25 @@ pub fn join(
     ));
     let told = http.join_answer(&offer.join, &secret, said);
     if !said {
-        return Err("not joined, and nothing on this computer has changed".to_string());
+        return Err(format!(
+            "not joined, and nothing on this computer has changed. That code can't be used again: \
+             to join, make a new one on {site}"
+        ));
     }
     told.map_err(|e| format!("couldn't tell {site}: {e}. Nothing on this computer has changed"))?;
 
     eprintln!(
-        "\nNow add this computer on the page where you got the code. The page shows the same three words:\n\n    {words}\n\n\
-         If they're different, choose \"Not this computer\" there.\nWaiting for the page (Ctrl-C to give up)"
+        "\nNow add this computer on that page, where the same three words are: {words}. If they're \
+         different there, choose \"Not this computer\".\nWaiting for the page (Ctrl-C to give up)"
     );
     let token = loop {
         match http.join_collect(&offer.join, &secret) {
             Ok(Collected::Joined(token)) => break token,
             Ok(Collected::Refused) => {
-                return Err(
-                    "the page said no to this computer. Nothing here has changed".to_string(),
-                );
+                return Err(format!(
+                    "the page said no to this computer, so it didn't join, and nothing here has \
+                     changed. That code can't be used again: to join, make a new one on {site}"
+                ));
             }
             Ok(Collected::Waiting) | Err(_) if Instant::now() < until => std::thread::sleep(EVERY),
             Ok(Collected::Waiting) => {
@@ -183,8 +188,8 @@ fn changes(home: &Path, trusts: bool) -> String {
     format!(
         "Joining changes two things on this computer. It makes {folder}, for githost-runner's settings \
          and the agents' folders. And in {}, Claude Code's own settings, it marks the agents' folders as \
-         trusted, which Claude Code needs before an agent can start there. `githost-runner leave` undoes \
-         both, and leaves the agents' folders for you to delete.",
+         trusted, which Claude Code needs before an agent can start there. `githost-runner leave` takes \
+         both back, and leaves the agents' folders for you to delete.",
         trust::shown(&trust::state_file())
     )
 }

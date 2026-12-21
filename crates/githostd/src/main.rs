@@ -362,13 +362,17 @@ const HOW_TO_JOIN: &str = "Choose Add a computer at https://githost.ai/settings/
                            organization's settings. The page gives you the command to run here: \
                            `githost-runner join <code>`";
 
-/// Say it if nobody has signed in to Claude Code here: no agent can work until someone does.
-fn say_if_signed_out(cfg: &config::Config) {
-    if githostd::walls::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env)) {
-        println!(
-            "\nOne thing left: nobody is signed in to Claude Code on this computer, so no agent can work here \
-             yet. Run `claude` and sign in. A key set only in your shell doesn't count: agents don't get it."
-        );
+/// What's left before an agent can work here, said once, however many things it is.
+fn say_whats_left(left: &[String]) {
+    match left {
+        [] => {}
+        [one] => println!("\nOne thing left before an agent can work here: {one}."),
+        more => {
+            println!("\nBefore an agent can work here:");
+            for l in more {
+                println!("- {l}.");
+            }
+        }
     }
 }
 
@@ -536,18 +540,29 @@ fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trus
         .map(|n| n.why().to_string());
     let cfg = githostd::join::join(home, &host, &code, trust, no_sandbox.as_deref())
         .unwrap_or_else(|e| die(e));
+    let mut left = Vec::new();
     if !trust {
-        println!(
-            "not changing Claude Code's trust (--no-trust): run `githost-runner trust` before the first start, or `claude` once in {} and accept its trust prompt",
+        left.push(format!(
+            "run `githost-runner trust`, or `claude` once in {} and accept its trust prompt (you joined with --no-trust)",
             cfg.root(home).display()
-        );
+        ));
     } else if let Err(e) = githostd::trust::trust_root(&cfg.root(home)) {
-        eprintln!("githost-runner: trusting the agents' folder: {e}");
+        left.push(format!(
+            "Claude Code has to trust the agents' folder, which didn't work ({e}): run `githost-runner trust` once that's put right"
+        ));
     }
     match ready {
-        Err(why) => println!("\nOne thing left: {why}."),
-        Ok(()) => say_if_signed_out(&cfg),
+        Err(why) => left.push(why),
+        Ok(()) if githostd::walls::signed_out(&cfg.claude, &runner::env_kept(&cfg.pass_env)) => {
+            left.push(
+                "nobody is signed in to Claude Code on this computer: run `claude` and sign in. A key \
+                 set only in your shell doesn't count, since agents don't get it"
+                    .into(),
+            )
+        }
+        Ok(()) => {}
     }
+    say_whats_left(&left);
     if trust {
         println!();
         run(home.to_path_buf(), false);
@@ -618,6 +633,8 @@ fn main() {
         return internal(&cmd, args);
     }
     let typed = cli::read(&args).unwrap_or_else(|e| die(e));
+    // A person's terminal: what githost-runner does goes to records.jsonl, not among their lines.
+    githostd::util::echo_records(false);
     let home = whole(config::home(typed.home, false));
     match typed.asked {
         Asked::Help(text) => println!("{text}"),

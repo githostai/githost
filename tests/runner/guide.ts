@@ -999,7 +999,10 @@ async function joins(
       answered = true;
       setTimeout(() => c.stdin?.write("y\n"), 300);
     }
-    const words = /three words:\n\n\s+(\S+ \S+ \S+)\n/.exec(said)?.[1];
+    // The words come with the question; the page can add it once githost has the yes.
+    const words = said.includes("Waiting for the page")
+      ? /three words:\n\n\s+(\S+ \S+ \S+)\n/.exec(said)?.[1]
+      : undefined;
     if (words !== undefined && !added) {
       added = true;
       void page
