@@ -1,0 +1,81 @@
+// Adding a repository to an organization's own agent from its page (githost/githost#665), for
+// `node scripts/look.ts --walk scripts/walk-665-add-repo.ts /agents`, signed in as mara, who owns harbor on the
+// seeded team: an agent of harbor's made to work in harbor/host; under What it may do, Add a repository…; a name
+// harbor has no repository by, refused beside its box; then harbor/books, added, and its Repositories tab lists it.
+// Only made-up people and repositories.
+import type { Walk } from "./look.ts";
+
+export default async function walk(w: Walk): Promise<void> {
+  const { page, base, shot, check } = w;
+  page.setDefaultTimeout(45_000);
+  const main = async (): Promise<string> =>
+    (await page.locator("main").innerText()).replace(/\s+/g, " ");
+  const says = async (what: string, re: RegExp): Promise<void> => {
+    const text = await main();
+    check(what, re.test(text), text.slice(0, 1200));
+  };
+  const four = async (name: string): Promise<void> => {
+    for (const width of [1440, 390])
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ colorScheme });
+        await page.locator("#may-h").scrollIntoViewIfNeeded();
+        await shot(`${name}-${String(width)}-${colorScheme}`);
+        const over = await page.evaluate(
+          "document.documentElement.scrollWidth - innerWidth",
+        );
+        check(`${name} fits ${String(width)}`, Number(over) <= 0, over);
+      }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+
+  // 1. harbor's agent, made to work in harbor/host alone.
+  await page.goto(`${base}/orgs/harbor/settings/agents?new=1`);
+  await page.locator("#agent-login").fill("wren");
+  await page.locator("#agent-repo-1").fill("harbor/host");
+  await page.locator('button[value="create"]').click();
+  await page.waitForLoadState("load");
+  await page.goto(`${base}/agents/harbor/wren`);
+  await says(
+    "taking one away is still the API's",
+    /The most it can do, and taking a repository away, are changed through the API/,
+  );
+  const open = page.getByRole("link", {
+    name: "Add a repository to where wren works",
+  });
+  check("it offers to add a repository", (await open.count()) === 1);
+  await four("offered");
+
+  // 2. The form, and a name harbor has no repository by: said beside its box, nothing added.
+  await open.click();
+  await page.waitForLoadState("load");
+  const box = page.locator("#add-repo-1");
+  check(
+    "the box has the focus",
+    await box.evaluate((e) => e === document.activeElement),
+  );
+  await four("form");
+  await box.fill("harbor/nowhere");
+  await page.locator('button[value="add-repos"]').click();
+  await page.waitForLoadState("load");
+  await says(
+    "the refusal says why",
+    /harbor has no repository by that name that you can see/,
+  );
+  check(
+    "the box keeps what was typed",
+    (await page.locator("#add-repo-1").inputValue()) === "harbor/nowhere",
+  );
+  await four("refused");
+
+  // 3. One it can have: added, and its Repositories tab lists it.
+  await page.locator("#add-repo-1").fill("harbor/books");
+  await page.locator('button[value="add-repos"]').click();
+  await page.waitForLoadState("load");
+  await says("it says what was added", /Added harbor\/books\./);
+  check("the form is closed", (await page.locator("#add-repo").count()) === 0);
+  await four("added");
+  await page.goto(`${base}/agents/harbor/wren?tab=repositories`);
+  await says("its Repositories tab lists harbor/books", /harbor\/books/);
+}
