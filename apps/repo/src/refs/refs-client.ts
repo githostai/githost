@@ -13,12 +13,12 @@ import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Refs from "./refs.ts";
 
-/** `GET /refs?prefix=&after=&limit=`: refs under `prefix`, by name, from after `after`. */
+/** `GET /refs?prefix=&after=&limit=&contains=&count=`: refs under `prefix`, by name, from after `after`. */
 async function listRefs(
   access: CollabAccess,
   repoId: number,
   q: Refs.ListQuery,
-): Promise<Repo.Page<Refs.Val>> {
+): Promise<Refs.ListPage> {
   return (
     await callRepo(
       access,
@@ -31,9 +31,11 @@ async function listRefs(
           order: q.descending === true ? "desc" : null,
           limit: q.limit,
           skip: skipOf(q),
+          contains: q.contains ?? null,
+          count: q.count === true ? 1 : null,
         }),
     )
-  ).json<Repo.Page<Refs.Val>>();
+  ).json<Refs.ListPage>();
 }
 
 /**

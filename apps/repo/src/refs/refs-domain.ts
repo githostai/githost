@@ -521,17 +521,26 @@ async function routeRefs(
     };
     return Response.json(page);
   }
-  const items = RefsSql.selectMany(access.context.sql, {
+  const { sql } = access.context;
+  const q: Refs.ListQuery = {
     prefix: url.searchParams.get("prefix") ?? "",
     after: url.searchParams.get("after") ?? "",
     descending: url.searchParams.get("order") === "desc",
     limit,
     skip: skipParam(url),
-  });
+  };
+  const contains = url.searchParams.get("contains") ?? "";
+  const items =
+    contains === ""
+      ? RefsSql.selectMany(sql, q)
+      : RefsSql.selectNamedLike(sql, { ...q, contains });
   const last = items.at(-1);
-  const page: Repo.Page<Refs.Val> = {
+  const page: Refs.ListPage = {
     items,
     next: items.length === limit && last !== undefined ? last.name : null,
+    ...(url.searchParams.get("count") === "1"
+      ? { total: RefsSql.countUnder(sql, q.prefix, contains) }
+      : {}),
   };
   return Response.json(page);
 }

@@ -297,6 +297,47 @@ function selectContaining(
     .toArray();
 }
 
+/** selectContaining's page: the refs a list's `contains` keeps, from past `after`, in either order. */
+function selectNamedLike(
+  sql: SqlStorage,
+  q: Refs.ListQuery & { readonly contains: string },
+): Refs.Val[] {
+  const down = q.descending === true;
+  const end = q.prefix + TOP;
+  return sql
+    .exec<RefRow>(
+      "SELECT name, oid, peeled FROM refs WHERE name >= ?1 AND name < ?2 AND name <> ?3 " +
+        "AND instr(lower(substr(name, ?4)), lower(?5)) > 0 " +
+        `ORDER BY name ${down ? "DESC" : "ASC"} LIMIT ?6 OFFSET ?7`,
+      !down && q.after > q.prefix ? q.after : q.prefix,
+      down && q.after !== "" && q.after < end ? q.after : end,
+      q.after,
+      q.prefix.length + 1,
+      q.contains,
+      q.limit,
+      q.skip ?? 0,
+    )
+    .toArray();
+}
+
+/** How many refs are under `prefix`, or of them those whose name past it contains `needle`. */
+function countUnder(
+  sql: SqlStorage,
+  prefix: string,
+  needle: string | undefined,
+): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM refs WHERE name >= ?1 AND name < ?2 " +
+        "AND (?4 = '' OR instr(lower(substr(name, ?3)), lower(?4)) > 0)",
+      prefix,
+      prefix + TOP,
+      prefix.length + 1,
+      needle ?? "",
+    )
+    .one().n;
+}
+
 /** Which of `names` the repository has, by name: a seek each, however many refs there are. */
 function selectNamed(sql: SqlStorage, names: readonly string[]): Refs.Val[] {
   return sql
@@ -1345,6 +1386,8 @@ export {
   hasBranches,
   selectRefs as selectMany,
   selectContaining,
+  selectNamedLike,
+  countUnder,
   selectRecent,
   selectNamed,
   branchesAt,

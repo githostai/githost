@@ -82,6 +82,15 @@ interface RefListQuery {
   readonly descending?: boolean | undefined;
   readonly limit: number;
   readonly skip?: number | undefined;
+  /** Only those whose name past `prefix` contains it, ignoring ASCII case. */
+  readonly contains?: string | undefined;
+  /** Whether the page says how many there are in all. */
+  readonly count?: boolean | undefined;
+}
+
+/** `GET /refs`: a page of refs, with how many there are in all where asked. */
+interface RefListPage extends Repo.Page<RefVal> {
+  readonly total?: number | undefined;
 }
 
 /** `GET /refs/branches`: a branch, and whether a protection rule covers it. */
@@ -328,6 +337,7 @@ export type {
   RefLogQuery as LogQuery,
   RefWrite as Write,
   RefListQuery as ListQuery,
+  RefListPage as ListPage,
   RefCounts as Counts,
   Branch,
   BranchQuery,

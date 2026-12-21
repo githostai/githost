@@ -253,7 +253,7 @@ const REPO_ROUTES: readonly Route[] = [
     accepts: [anonymous, principal, job, COLLAB],
     subrequests: 1,
     summary:
-      "Refs under `prefix`, by name, paged by `after` (contents:read); or, with `leads=<path>`, the branches and tags whose name the path starts with.",
+      "Refs under `prefix`, by name, paged by `after` (contents:read), `contains=` only those whose name has it, `count=1` with how many in all; or, with `leads=<path>`, the branches and tags whose name the path starts with.",
     rows: { read: 50, written: 0 },
   },
   {
