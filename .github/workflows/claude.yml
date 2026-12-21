@@ -1,0 +1,108 @@
+# githost-runner with a real Claude Code on a person's computer, on Linux, a Mac and Windows: an agent
+# working with nobody there, a person's own Claude Code left as theirs, an upgrade while an agent works,
+# and two githost-runners at once. No other suite can: Claude Code's sandbox doesn't start inside the
+# ones our tests run in, and it differs between the systems.
+#
+# Started by hand only, because each run takes three of the few machines everyone's tests share. Before you
+# merge a change to how githostd starts a session, or to the plugin's hooks, start it on your branch:
+#   gh workflow run claude.yml --ref <branch on GitHub>
+#
+# It uses no secret. The credentials, githost and the model are all made up (tests/claude.rs).
+name: claude
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: claude-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  claude:
+    name: claude (${{ matrix.os }})
+    # GitHub's machines only: githost has no Mac, and its own are containers.
+    if: github.server_url == 'https://github.com'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        # Git Bash on Windows.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Rust
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --component clippy,rustfmt
+          rustup default 1.98.1
+      # The version the agents' image has (crates/githostd/Dockerfile).
+      - name: Claude Code
+        if: runner.os != 'Windows'
+        run: |
+          v=$(sed -n 's/^ARG CLAUDE_CODE=\([0-9][0-9.]*\)$/\1/p' crates/githostd/Dockerfile)
+          test -n "$v" || { echo "no ARG CLAUDE_CODE=<version> in crates/githostd/Dockerfile" >&2; exit 1; }
+          npm install -g "@anthropic-ai/claude-code@$v"
+          claude --version
+      # On Windows by its own installer, as the guide says: npm's is a .cmd, which githost-runner finds too.
+      - name: Claude Code (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path crates/githostd/Dockerfile -Pattern '^ARG CLAUDE_CODE=([0-9.]+)$').Matches[0].Groups[1].Value
+          & ([scriptblock]::Create((irm https://claude.ai/install.ps1))) $v
+          $bin = Join-Path $env:USERPROFILE ".local\bin"
+          Add-Content $env:GITHUB_PATH $bin
+          & (Join-Path $bin claude.exe) --version
+      - name: Sandbox
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bubblewrap socat
+          # Ubuntu's own profile lets bubblewrap start, but not the step Claude Code takes inside it. This
+          # is the one Claude Code's documentation gives, in its place. Only because this machine is thrown away
+          # with the job: on a computer that lasts, it weakens Ubuntu's protection for every program (#332).
+          ls /etc/apparmor.d | grep -i -e bwrap -e userns || true
+          for p in /etc/apparmor.d/*bwrap*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap
+          sudo systemctl reload apparmor
+          # Claude Code's proxy refuses a name that leads to this machine, so the made-up githost is
+          # reached through a container that relays to it.
+          docker run -d --name relay --add-host host.docker.internal:host-gateway node:24-trixie-slim node -e '
+            const net = require("node:net");
+            net.createServer((c) => {
+              const d = net.connect(7979, "host.docker.internal");
+              for (const [a, b] of [[c, d], [d, c]]) a.on("error", () => b.destroy()).pipe(b);
+            }).listen(7979);'
+          echo "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' relay) githost.test" | sudo tee -a /etc/hosts
+          echo "WALK_GITHOST=http://githost.test:7979" >> "$GITHUB_ENV"
+      # Another version, for the upgrade walked on Windows (WALK_NEXT): a release's build of the same code
+      # says a plain version, where the one the tests build says -dev after it.
+      - name: A next version (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/githostd/Cargo.toml | head -1 | tr -d '\r')
+          GITHOSTD_RELEASE="$v" cargo build --locked -p githostd
+          cp target/debug/githost-runner.exe "$RUNNER_TEMP/next.exe"
+          "$RUNNER_TEMP/next.exe" --version
+          echo "WALK_NEXT=$(cygpath -m "$RUNNER_TEMP/next.exe")" >> "$GITHUB_ENV"
+      - name: Claude Code on a person's computer
+        if: "!cancelled()"
+        run: cargo test --locked -p githostd --test claude -- --ignored --nocapture --test-threads=1
+      - name: Tests
+        if: "!cancelled()"
+        run: cargo test --locked -p githostd
+      - name: Clippy
+        if: "!cancelled()"
+        run: cargo clippy --locked -p githostd --all-targets -- -D warnings

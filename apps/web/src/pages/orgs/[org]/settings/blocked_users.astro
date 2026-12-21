@@ -1,0 +1,33 @@
+---
+// An organization's Blocked users (GitHub's /organizations/<org>/settings/blocked_users), for its owners:
+// the people and agents it blocks, kept at its Tenant (lib/account/blocks.ts), with a form to block someone
+// by login. Someone blocked still reads what they could, and changes nothing in its repositories
+// (githost/githost#363). Subrequests: the org, the list and its names (3); a block or unblock, the login and
+// the Tenant (2, after the org).
+import BlockedPeople from "../../../../components/BlockedPeople.astro";
+import Flash from "../../../../components/Flash.astro";
+import PageHeader from "../../../../components/PageHeader.astro";
+import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
+import { blockPost, blockedOf } from "../../../../lib/account/blocks";
+import { readOrg } from "../../../../lib/account/orgs";
+import { orgSettingsPath } from "../../../../lib/format";
+import { flash } from "../../../../lib/page";
+
+const { services } = Astro.locals;
+const o = await readOrg(services, Astro.params.org!);
+if (o === null || o.viewerRole !== "owner") return Astro.rewrite("/404");
+const here = `${orgSettingsPath(o.login)}/blocked_users`;
+if (Astro.request.method === "POST") return Astro.redirect(await blockPost(services, o.id, here, await Astro.request.formData()), 303);
+const rows = await blockedOf(services, o.id);
+const note = flash(Astro.url);
+const typed = note?.kind === "bad" ? (Astro.url.searchParams.get("login") ?? "") : "";
+---
+<SettingsLayout org={{ login: o.login, name: o.name }} title="Blocked users" current="blocked_users">
+  <PageHeader title="Blocked users">
+    <Fragment slot="description">Someone {o.login} blocks can still read what they could, but can't change anything in its repositories.</Fragment>
+  </PageHeader>
+  <div class="stack-lg">
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    <BlockedPeople rows={rows} here={here} whose={o.login} typed={typed} />
+  </div>
+</SettingsLayout>

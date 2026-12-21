@@ -127,6 +127,8 @@ pub struct Triggers {
     pub merge_group: Option<PrFilter>,
     /// `release`: its `types`, or None for every type (GitHub's default).
     pub release: Option<Option<Vec<String>>>,
+    /// `workflow_call`: the file is a reusable workflow, which another's job calls (`uses:`). It starts nothing itself.
+    pub workflow_call: Option<WorkflowCall>,
     /// Events the runner doesn't judge: githost starts the ones for the default branch itself
     /// (schedule, issues, issue_comment), and the rest (workflow_run, ...) are accepted and start nothing.
     pub ignored: Vec<String>,
@@ -164,6 +166,39 @@ pub struct Input {
     pub options: Vec<String>,
 }
 
+/// `on.workflow_call`: what a reusable workflow takes from the job that calls it, and gives back.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WorkflowCall {
+    /// Its inputs: string, boolean or number, each with `required` and `default`.
+    pub inputs: Vec<Input>,
+    /// The secrets it reads, and whether each is required.
+    pub secrets: Vec<(String, bool)>,
+    /// Its outputs, each a template over the `jobs` context.
+    pub outputs: Vec<(String, String)>,
+}
+
+/// A job's call of a reusable workflow: `uses`, `with` and `secrets`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Call {
+    /// `./.github/workflows/x.yml`, or `owner/repo/.github/workflows/x.yml@ref`.
+    pub uses: String,
+    /// The inputs it passes, as written (templates worked out when the call is made).
+    pub with: Map<String, Value>,
+    pub secrets: CallSecrets,
+}
+
+/// The secrets a call passes on.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum CallSecrets {
+    /// None.
+    #[default]
+    None,
+    /// `secrets: inherit`: every one the caller may have, by its own name.
+    Inherit,
+    /// `secrets: {NAME: <template>}`, as written.
+    Map(Vec<(String, String)>),
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RunDefaults {
     pub shell: Option<String>,
@@ -191,8 +226,9 @@ pub struct Job {
     pub container: Option<Value>,
     /// `services:`, each by its id, as written.
     pub services: Vec<(String, Value)>,
-    /// Keys githost doesn't run (a reusable workflow): the job fails with
-    /// this message instead of running without them.
+    /// It calls a reusable workflow (`uses`, `with`, `secrets`) and has no steps of its own.
+    pub call: Option<Call>,
+    /// Keys githost doesn't run: the job fails with this message instead of running without them.
     pub unsupported: Option<String>,
     /// Keys accepted and ignored (environment): noted in the log.
     pub ignored: Vec<String>,
@@ -274,7 +310,7 @@ const GITHUB_EVENTS: &[&str] = &[
     "discussion", "discussion_comment", "fork", "gollum", "image_version", "issue_comment", "issues", "label",
     "milestone", "page_build", "public", "pull_request_review", "pull_request_review_comment",
     "registry_package", "repository_dispatch", "schedule", "status", "watch",
-    "workflow_call", "workflow_run",
+    "workflow_run",
 ];
 
 struct P {
@@ -630,9 +666,62 @@ impl P {
                 }
                 t.workflow_dispatch = Some(d);
             }
+            "workflow_call" => t.workflow_call = Some(self.workflow_call(cfg)),
             other if GITHUB_EVENTS.contains(&other) => t.ignored.push(other.to_string()),
             other => self.err(line, format!("unknown event {other:?} in on: (githost runs push, pull_request, pull_request_target, merge_group, release and workflow_dispatch)")),
         }
+    }
+
+    fn workflow_call(&mut self, cfg: Option<&Node>) -> WorkflowCall {
+        let mut c = WorkflowCall::default();
+        let Some(cfg) = cfg else { return c };
+        for (k, v) in self.map(cfg, "on.workflow_call") {
+            match k.key().as_str() {
+                "inputs" => {
+                    for (ik, iv) in self.map(v, "on.workflow_call.inputs") {
+                        if let Some(i) = self.input(ik, iv) {
+                            if !matches!(i.kind.as_str(), "string" | "boolean" | "number") {
+                                self.err(iv.line, format!("on.workflow_call.inputs.{}.type must be string, boolean or number", i.name));
+                            }
+                            c.inputs.push(i);
+                        }
+                    }
+                }
+                "secrets" => {
+                    for (sk, sv) in self.map(v, "on.workflow_call.secrets") {
+                        let mut required = false;
+                        for (ak, av) in self.map(sv, &format!("on.workflow_call.secrets.{}", sk.key())) {
+                            match (ak.key().as_str(), &av.v) {
+                                ("required", N::Bool(b)) => required = *b,
+                                ("required", _) => self.err(av.line, "secrets.*.required must be true or false"),
+                                ("description", _) => {}
+                                (other, _) => self.err(ak.line, format!("unknown key on.workflow_call.secrets.{}.{other} (allowed: description, required)", sk.key())),
+                            }
+                        }
+                        c.secrets.push((sk.key().to_ascii_uppercase(), required));
+                    }
+                }
+                "outputs" => {
+                    for (ok, ov) in self.map(v, "on.workflow_call.outputs") {
+                        let what = format!("on.workflow_call.outputs.{}", ok.key());
+                        let mut value = None;
+                        for (ak, av) in self.map(ov, &what) {
+                            match ak.key().as_str() {
+                                "value" => value = self.string(av, &format!("{what}.value")),
+                                "description" => {}
+                                other => self.err(ak.line, format!("unknown key {what}.{other} (allowed: description, value)")),
+                            }
+                        }
+                        match value {
+                            Some(v) => c.outputs.push((ok.key(), v)),
+                            None => self.err(ov.line, format!("{what} needs a value")),
+                        }
+                    }
+                }
+                other => self.err(k.line, format!("unknown key on.workflow_call.{other} (allowed: inputs, secrets, outputs)")),
+            }
+        }
+        c
     }
 
     fn input(&mut self, k: &Node, v: &Node) -> Option<Input> {
@@ -770,6 +859,9 @@ impl P {
         };
         let mut have_runs_on = false;
         let mut steps_line = None;
+        let mut call = Call::default();
+        // Where `with` or `secrets` was, which only a calling job has.
+        let mut calls: Vec<usize> = Vec::new();
         for (k, v) in m {
             let key = k.key();
             match key.as_str() {
@@ -857,14 +949,46 @@ impl P {
                         j.services.extend(spec.map(|s| (name, s)));
                     }
                 }
-                "uses" | "with" | "secrets" => j.unsupported = Some(format!("jobs.{id}.{key}: githost runs a job's own steps, and this job calls a reusable workflow; inline the called workflow's jobs")),
+                "uses" => call.uses = self.string(v, &format!("jobs.{id}.uses")).unwrap_or_default(),
+                "with" => {
+                    calls.push(k.line);
+                    for (wk, wv) in self.map(v, &format!("jobs.{id}.with")) {
+                        if let Some(t) = wv.text() {
+                            self.check_template(wv.line, &t, &format!("jobs.{id}.with.{}", wk.key()));
+                        }
+                        call.with.insert(wk.key(), wv.to_json());
+                    }
+                }
+                "secrets" => {
+                    calls.push(k.line);
+                    call.secrets = match &v.v {
+                        N::Str(s) if s == "inherit" => CallSecrets::Inherit,
+                        N::Map(_) => CallSecrets::Map(self.map(v, &format!("jobs.{id}.secrets")).iter().filter_map(|(sk, sv)| self.string(sv, &format!("jobs.{id}.secrets.{}", sk.key())).map(|t| (sk.key().to_ascii_uppercase(), t))).collect()),
+                        _ => {
+                            self.err(v.line, format!("jobs.{id}.secrets must be inherit, or a mapping of the called workflow's secrets"));
+                            CallSecrets::None
+                        }
+                    };
+                }
                 "concurrency" => j.concurrency = self.concurrency(v, &format!("jobs.{id}.concurrency")),
                 "permissions" => j.permissions = self.permissions(v, &format!("jobs.{id}.permissions")),
                 "environment" => j.ignored.push(key),
-                other => self.err(k.line, format!("unknown key jobs.{id}.{other} (allowed: name, runs-on, needs, if, strategy, timeout-minutes, continue-on-error, outputs, env, defaults, concurrency, permissions, container, services, steps)")),
+                other => self.err(k.line, format!("unknown key jobs.{id}.{other} (allowed: name, runs-on, needs, if, strategy, timeout-minutes, continue-on-error, outputs, env, defaults, concurrency, permissions, container, services, steps, uses, with, secrets)")),
             }
         }
-        let reusable = j.unsupported.as_deref().is_some_and(|u| u.contains("reusable"));
+        let reusable = !call.uses.is_empty();
+        if reusable {
+            // A calling job runs nothing of its own: the called workflow's jobs say where and how.
+            let own = [("runs-on", have_runs_on), ("steps", steps_line.is_some()), ("container", j.container.is_some()), ("services", !j.services.is_empty()), ("env", !j.env.is_empty()), ("outputs", !j.outputs.is_empty()), ("timeout-minutes", j.timeout_minutes.is_some()), ("continue-on-error", j.continue_on_error.is_some()), ("defaults", j.defaults != RunDefaults::default())];
+            for (key, has) in own {
+                if has {
+                    self.err(k.line, format!("jobs.{id} calls a reusable workflow, so it has no {key} of its own (the called workflow's jobs have theirs)"));
+                }
+            }
+            j.call = Some(call);
+        } else if let Some(line) = calls.first() {
+            self.err(*line, format!("jobs.{id}: with and secrets go with uses, which calls a reusable workflow"));
+        }
         if !have_runs_on && !reusable {
             self.err(k.line, format!("jobs.{id} needs runs-on (ubuntu-latest, for githost's runner)"));
         }

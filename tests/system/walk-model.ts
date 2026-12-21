@@ -277,12 +277,12 @@ try {
   );
   let s = await settled(token, plain);
   expect("REST says", ranOn(s), [
-    "claude-opus-5-5",
+    "claude-opus-5-6",
     "medium",
     "default",
     "default",
   ]);
-  expect("the harness was given", launched(s), ["claude-opus-5-5", "medium"]);
+  expect("the harness was given", launched(s), ["claude-opus-5-6", "medium"]);
 
   console.log(
     "\n## A person starts a lead at high, and it starts three of its own (its session's start_agent)",
@@ -325,12 +325,12 @@ try {
   });
   s = await settled(token, lead);
   expect("the lead, by REST", ranOn(s), [
-    "claude-opus-5-5",
+    "claude-opus-5-6",
     "high",
     "default",
     "chosen",
   ]);
-  expect("the harness was given", launched(s), ["claude-opus-5-5", "high"]);
+  expect("the harness was given", launched(s), ["claude-opus-5-6", "high"]);
   const said = join(home, "agents", lead, ".githost-calls.jsonl");
   const calls = await until("the lead's calls", () => {
     const lines = existsSync(said)
@@ -345,7 +345,7 @@ try {
     0,
   );
   for (const [name, want] of [
-    ["follows", ["claude-opus-5-5", "high", "creator", "creator"]],
+    ["follows", ["claude-opus-5-6", "high", "creator", "creator"]],
     ["cheaper", ["claude-sonnet-5-5", "medium", "chosen", "chosen"]],
     ["scout", ["claude-haiku-5-5", "low", "role", "role"]],
   ] as const) {
@@ -424,7 +424,7 @@ try {
   expect(
     "asked for, and ran",
     [field(ran, "effort"), field(ran, "ran")],
-    ["hihg", { model: "claude-opus-5-5", effort: "medium" }],
+    ["hihg", { model: "claude-opus-5-6", effort: "medium" }],
   );
   // As its person reads it: in sight where the two differ, and nothing of it on the session before.
   const page = async (path: string): Promise<string> =>
@@ -438,7 +438,7 @@ try {
   expect("its page says so", its.includes(differs), true);
   expect(
     "and what it was set to",
-    its.includes("Opus 5.5, medium effort (set to Opus 5.5, hihg effort)"),
+    its.includes("Opus 5.6, medium effort (set to Opus 5.6, hihg effort)"),
     true,
   );
   expect(
@@ -454,7 +454,7 @@ try {
   await tool(token, "renew_agent", { agent: plain, effort: null });
   s = await settled(token, plain, String(field(ran, "id")));
   expect("null chooses none again", ranOn(s), [
-    "claude-opus-5-5",
+    "claude-opus-5-6",
     "medium",
     "default",
     "default",

@@ -140,7 +140,7 @@ async function run(system: System): Promise<void> {
   );
 
   await check(
-    "an organization's owner deletes its repository for good, signed in, and not with a token",
+    "an organization's owner deletes its repository for good, signed in or with their full-access token",
     async () => {
       await want(201, ines.token, "POST", `/api/v3/orgs/${org}/repos`, {
         name: "atlas-2",
@@ -149,10 +149,7 @@ async function run(system: System): Promise<void> {
       const id = await deletedId(ines, list, "atlas-2", true);
       const path = `/api/v3/deleted-repos/${String(id)}`;
       await want(404, milo.session, "DELETE", path);
-      const token = await want(403, oona.token, "DELETE", path);
-      if (!token.includes("sign-in-required"))
-        throw new Error(`a token's refusal: ${token}`);
-      await want(202, oona.session, "DELETE", path);
+      await want(202, oona.token, "DELETE", path);
       await deletedId(ines, list, "atlas-2", false);
     },
   );

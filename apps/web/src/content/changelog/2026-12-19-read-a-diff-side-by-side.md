@@ -2,6 +2,7 @@
 title: "Read a diff side by side"
 date: "2026-12-19"
 order: 1
+added: "2026-12-19T19:53:23Z"
 docs:
   label: "Read a pull request"
   href: "/docs/using/pull-requests#read-it"

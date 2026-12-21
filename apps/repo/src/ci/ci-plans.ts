@@ -34,11 +34,13 @@ interface PlansRun {
 interface PlansJobDef {
   readonly jobId: number;
   readonly runId: number;
-  /** Its id in the file: a matrix's jobs share one. */
+  /** Its id in its file: a matrix's jobs share one. */
   readonly fileId: string;
+  /** The call of a reusable workflow it's part of, whose file it's in; undefined for the run's own file's. */
+  readonly call: Plan.Call | undefined;
   readonly matrix: Plan.JsonObject;
   readonly strategy: Plan.JsonObject;
-  /** It stands for a matrix that waits for an earlier job's outputs. */
+  /** It stands for a matrix that waits for an earlier job's outputs, or for a call. */
   readonly late: boolean;
   readonly phase: PlansPhase;
   readonly continues: boolean;

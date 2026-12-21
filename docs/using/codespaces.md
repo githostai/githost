@@ -41,6 +41,22 @@ If you may not use a codespace on the repository, the form and the Code menu say
 in. They say who decided, and how to change it if that's you or whom to ask if it isn't (see
 [An organization's code](#an-organizations-code)).
 
+### Images githost has
+
+A codespace runs the image its repository's `devcontainer.json` names, when it's one of these, at any tag:
+
+- `mcr.microsoft.com/devcontainers/base`
+- `mcr.microsoft.com/devcontainers/typescript-node`
+- `mcr.microsoft.com/devcontainers/python`
+- `mcr.microsoft.com/devcontainers/rust`
+- `mcr.microsoft.com/devcontainers/go`
+- `mcr.microsoft.com/devcontainers/universal`, which githost's standard image stands for
+
+Each has Claude Code, `git` and `gh` added. A repository that names none gets the standard image, with Node, Python,
+Rust, pnpm and a headless Chrome. So does one that names another image, a Dockerfile (`build`) or a
+`dockerComposeFile`, with the rest of its file applied, and the codespace's page says which image it asked for. A
+codespace keeps the image it was made on.
+
 ## Your codespaces
 
 **Your codespaces** lists them, the most recently used first. Each row shows its repository and branch, its
@@ -67,8 +83,8 @@ you can open it, and githost signs you in on the way. Each app is a site of its 
 there can't act as you. Without a domain for apps, `gh codespace ports forward 3000:3000` brings it to `localhost:3000`
 on your computer ([Connecting](../api/codespaces.md#connecting-gh-codespace-ssh-cp-and-ports)).
 
-An app one of your agents starts inside Claude Code's sandbox listens on the sandbox's own network rather than the
-codespace's, so it isn't at that address.
+If you've turned on Claude Code's sandbox, an app one of your agents starts inside it listens on the sandbox's own
+network rather than the codespace's, so it isn't at that address.
 
 ## Deleting
 
