@@ -147,6 +147,8 @@ interface AgentStop {
   readonly by: string;
   /** Why, in the words of who stopped it ('' when none; absent from an Account before it said). */
   readonly why?: string;
+  /** The agent, or person, it was stopped with, by login; null or absent for a stop of its own. */
+  readonly top?: string | null;
 }
 
 /** A grant as /reach/role answers it: with its version. */
