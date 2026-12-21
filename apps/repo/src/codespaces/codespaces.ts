@@ -93,6 +93,8 @@ interface SecretVal {
   readonly place: KeyPlace.Place | null;
   /** Which of its person's agents use it; "all" but at a person's own account. */
   readonly agents: Agents;
+  /** How many agents it's selected for, which `agents` "selected" gives it to. */
+  readonly selectedAgents: number;
 }
 
 interface Secrets {

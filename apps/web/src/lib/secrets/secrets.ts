@@ -72,6 +72,8 @@ export interface Secret {
   readonly heldBack: HeldBack | null;
   /** A person's own: all their agents, or those selected. */
   readonly agents: "all" | "selected" | undefined;
+  /** How many agents it's selected for: those `agents` "selected" gives it to, named on its own page. */
+  readonly selectedAgents: number;
 }
 
 /** The most a level keeps (GitHub's 100), so one page lists them all. */
@@ -165,6 +167,7 @@ const secretOf = (l: Level, v: Codespaces.SecretVal): Secret => ({
   visibility: l.kind === "repository" ? undefined : v.visibility,
   heldBack: v.place,
   agents: l.kind === "user" ? v.agents : undefined,
+  selectedAgents: v.selectedAgents,
 });
 
 /** A repository's own Actions secret: a name and a date. */
@@ -174,6 +177,7 @@ const ciSecretOf = (v: { name: string; updatedAt: number }): Secret => ({
   visibility: undefined,
   heldBack: null,
   agents: undefined,
+  selectedAgents: 0,
 });
 
 /** The place's secrets, all of them. */
