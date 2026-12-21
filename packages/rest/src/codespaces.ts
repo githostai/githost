@@ -41,7 +41,7 @@ import type { MachineState } from "@githost/lib/machine-state";
 import { iso } from "@githost/github-shapes/time";
 import { HttpError } from "@githost/lib/http-error";
 import type { Deps } from "./deps.ts";
-import { MAX_OWNERS } from "./home.ts";
+import { MAX_OWNERS } from "./owners.ts";
 import {
   cloneUrl,
   namesOf,
