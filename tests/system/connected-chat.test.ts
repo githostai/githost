@@ -480,6 +480,30 @@ void describe("a connected chat on serve:system", () => {
     match(JSON.stringify(field(stands.data, "suspended")), /Enough for today/);
   });
 
+  void it("proposes it in a repository they have, and the page opens on it", async () => {
+    const said = await tool(chat, "propose_program", {
+      repo: undefined,
+      words: "Add a page of our teapots to the shop.",
+      repository: "ines/shop",
+    });
+    deepStrictEqual(
+      ["state", "repository", "exists"].map((k) => field(said, k)),
+      ["open", "ines/shop", true],
+    );
+    const link = new URL(String(field(said, "page")));
+    const html = await (
+      await asBrowser("GET", link.pathname + link.search)
+    ).text();
+    match(html, /<input[^>]*value="have"[^>]*checked/);
+    match(html, /<input[^>]*name="have"[^>]*value="ines\/shop"/);
+    // One they can't read is refused, and nothing is written.
+    const r = await rpc(chat, "tools/call", {
+      name: "propose_program",
+      arguments: { words: "Anything.", repository: "someone/else" },
+    });
+    strictEqual(field(r, "isError"), true);
+  });
+
   void it("proposes a program, which its person starts on githost, and hears that it started", async () => {
     // Said in the chat (githost/program#314): what it answers is what the page shows, and what Start makes.
     const words =

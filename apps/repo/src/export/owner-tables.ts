@@ -91,6 +91,8 @@ const TENANT_TABLES: OwnerTables = {
       "which agents work on all of the owner's repositories, and at what role: each has to be given again",
     withdrawals:
       "which repositories were taken from which agents, and when, until the rows of the agents below them are deleted: a backup taken meanwhile carries those rows",
+    writers_bring:
+      "whether people who can write to the organization's private repositories may bring their own agents there (githost#648): an owner who said no says it again",
   },
   leftOut: {
     ...INTERNAL,

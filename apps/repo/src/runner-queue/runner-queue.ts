@@ -6,6 +6,7 @@
 // ReportAnswer, KeptWork) is snake_case, because githostd speaks it.
 // githost's own side (the row, enqueue, the session view, the moves) is keyed by account ids.
 
+import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
@@ -54,8 +55,11 @@ interface StandingBy {
   readonly choice: number;
 }
 
-/** Why a start waits in its codespace: its person hasn't had it stand by, or isn't signed in to Claude there. */
-type Wait = "not-standing-by" | "sign-in";
+/**
+ * Why a start waits in its codespace: Claude Code's sandbox can't start there, its person isn't signed in
+ * to Claude there, or hasn't had it stand by. In that order, the most pressing first.
+ */
+type Wait = "sandbox" | "sign-in" | "not-standing-by";
 
 /** Most sessions a runner runs at once. */
 const MAX_CAPACITY = 64;
@@ -450,6 +454,10 @@ interface Report {
     | undefined;
   /** Whether Claude Code is signed in there. Absent: githostd can't say. */
   readonly claude_signed_in?: boolean | undefined;
+  /** A codespace's: how its setup stands. Absent: there's been no word of one. */
+  readonly setup?: MachineSetup | undefined;
+  /** A codespace's: why Claude Code's sandbox can't start there, in its own words. Absent: it runs. */
+  readonly sandbox_refused?: string | undefined;
   /**
    * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
    * number of the choice before it as githostd knew it.

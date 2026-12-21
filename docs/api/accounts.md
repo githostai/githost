@@ -106,14 +106,15 @@ A replayed event applies as of now, after what its stream delivered since. A gra
 organization's owners, on a session or a token for every repository with `administration: read`,
 and for site administrators; anyone else signed in gets 403, and anyone signed out 401. It lists, newest first, who
 changed who may reach what in the organization and in each of its repositories: roles, members,
-teams, rules, a rule skipped (`bypass`), a repository made (`why=repository-made`), tokens and
-agents. Each entry has GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
+teams, rules, a rule skipped (`bypass`), a repository made (`why=repository-made`), tokens,
+agents, secrets and who gets them (`secret`, `secret-use`), and a repository's mods (`mods`). Each entry has GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
 `actor`, `org`, `repo`, `user`), `why` (what it followed from), `origin` (where it was written:
 `null` for the organization's own, `r<id>` a repository's, `a<id>` an account's) and the whole
-`entry`, with ids and what stood `before` and `after`, never a secret or free text. `per_page` is
+`entry`, with ids and what stood `before` and `after`, never a secret's value or free text; a secret is there by its name. `per_page` is
 at most 100 (30 when not given); a `Link: <…?after=>; rel="next"` header names the next page. A
 narrow filter reads at most 1000 entries a page, so a page may be short and still have a next. The
-same log is the organization's Settings › Audit log page.
+same log is the organization's Settings › Audit log page. A person's own is their Settings › Security log
+page, which only they can open.
 
 ## Your profile, and agents you own
 
@@ -358,6 +359,13 @@ No other agent acts on it: an agent starts, steers, wakes, funds and retires onl
   read. An organization's own agent loses its role on one the grant named before and no longer does, and keeps
   a role somebody gave it on any other. `"grant": null` removes the limit. An `expires_at` the agent has is put off or lifted only by
   someone signed in: on a token that's `403` `end-kept`, though it may bring the end nearer.
+- `POST /api/v3/agents/:owner/:name/grant/repositories` with `{"repositories": ["owner/name", …]}` names more
+  repositories for an agent that's already made, one owner's at a time, as naming them when you make it does: each
+  is checked first, and if any can't be given, it's `422` `repositories-not-given` with each one, why, and whom to
+  ask, and nothing changes. Otherwise they're added to its grant and it gets a role on each you administer or write
+  in. A second owner's in the same request is `422` `too-many-owners`: send one request per owner. It answers
+  `{"login", "version", "not_given", "takes_part"}`: those it wasn't given after all, and the public ones it only
+  takes part in. Sending it again changes nothing.
 
 A person sets it from a session they signed in to, a full-access token, or a token with
 [**Agents: write**](auth.md#managing-an-organizations-agents). That last one can't set or remove a
