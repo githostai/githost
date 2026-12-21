@@ -634,6 +634,7 @@ function camel(column: string): string {
 /**
  * Its run, as its compact state (account/run), what it's on, and what stopped it that nobody chose.
  * Going between turns and back writes the row and moves no index: a list doesn't reorder on every turn.
+ * Whether its run changed: its state, since, session, cause or the run that ended.
  */
 function setRun(
   sql: SqlStorage,
@@ -651,43 +652,53 @@ function setRun(
   },
   stopped: Ingest.AgentStopped | null,
   at: number,
-): void {
+): boolean {
+  let changed = false;
   patch(
     sql,
     accountId,
-    (held) => ({
-      run_state: run.state,
-      run_since: run.since,
-      run_session: run.session,
-      run_resting: run.resting,
-      run_cause: run.cause,
-      run_last: run.last,
-      run_asks: asks.account,
-      run_asks_at: asks.account === null ? null : asks.at,
-      run_asks_on: asks.account === null ? null : asks.on,
-      run_asks_repo: asks.account === null ? null : asks.repoId,
-      run_asks_thing: asks.account === null ? null : asks.thing,
-      run_asks_machine: asks.account === null ? null : asks.machine,
-      run_asks_machine_name: asks.account === null ? null : asks.machineName,
-      goal,
-      incident_cause: stopped?.cause ?? null,
-      incident_about:
-        stopped === null ? null : stopped.about.kind + ":" + stopped.about.id,
-      incident_since: stopped?.since ?? null,
-      incident_until: stopped?.until ?? null,
-      // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last
-      // has it there: one that asks with no status since it was made isn't left at the back (githost#681).
-      // Only when it moves: setting an indexed column, even to itself, writes its index.
-      ...(asks.account !== null && asks.at !== null && asks.at > held.saidAt
-        ? { said_at: asks.at }
-        : {}),
-    }),
+    (held) => {
+      changed =
+        held.runState !== run.state ||
+        held.runSince !== run.since ||
+        held.runSession !== run.session ||
+        held.runCause !== run.cause ||
+        held.runLast !== run.last;
+      return {
+        run_state: run.state,
+        run_since: run.since,
+        run_session: run.session,
+        run_resting: run.resting,
+        run_cause: run.cause,
+        run_last: run.last,
+        run_asks: asks.account,
+        run_asks_at: asks.account === null ? null : asks.at,
+        run_asks_on: asks.account === null ? null : asks.on,
+        run_asks_repo: asks.account === null ? null : asks.repoId,
+        run_asks_thing: asks.account === null ? null : asks.thing,
+        run_asks_machine: asks.account === null ? null : asks.machine,
+        run_asks_machine_name: asks.account === null ? null : asks.machineName,
+        goal,
+        incident_cause: stopped?.cause ?? null,
+        incident_about:
+          stopped === null ? null : stopped.about.kind + ":" + stopped.about.id,
+        incident_since: stopped?.since ?? null,
+        incident_until: stopped?.until ?? null,
+        // Asking is saying something (a message or a comment it marked), so a list ordered by who spoke last
+        // has it there: one that asks with no status since it was made isn't left at the back (githost#681).
+        // Only when it moves: setting an indexed column, even to itself, writes its index.
+        ...(asks.account !== null && asks.at !== null && asks.at > held.saidAt
+          ? { said_at: asks.at }
+          : {}),
+      };
+    },
     (held) =>
       held.runState !== run.state ||
       held.runSince !== run.since ||
       held.runSession !== run.session,
     at,
   );
+  return changed;
 }
 
 /** Its stop, as account/grant carries it (null: none stands). */
