@@ -1151,6 +1151,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 20, written: 0 },
     summary:
       "{pass, port}, at the agent: {grant, exp}, a minute's signed word that the pass's person may see that port (lib's port-grant.ts). The pass checked at their Account (1), then the machine rule asked now for them (their organization standing 1; whose login, only on a refusal, 1). 404 for a pass that doesn't stand or a person who may not open it; 409 `not-running` while the machine isn't up.",
+  },
+  {
     aspect: "proposal",
     method: "GET",
     path: "/proposals",

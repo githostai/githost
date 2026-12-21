@@ -12,6 +12,8 @@ import {
  * every five minutes, for the 12 hours its pass can last. A constant, however much passes on it.
  */
 const MAX_CHECKS = 144;
+/** How often one asks again. */
+const CHECK_MS = 5 * 60_000;
 
 const app = (method: Route["method"]): Route => ({
   aspect: "app",
@@ -42,4 +44,4 @@ const ROUTES: readonly Route[] = [
 
 const portsMaxSubrequests = (): number => maxSubrequests(ROUTES, []);
 
-export { MAX_CHECKS, portsMaxSubrequests, ROUTES };
+export { CHECK_MS, MAX_CHECKS, portsMaxSubrequests, ROUTES };

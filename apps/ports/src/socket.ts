@@ -7,11 +7,9 @@ import type {
   MessageEvent,
   WebSocket as WorkersWebSocket,
 } from "@cloudflare/workers-types";
-import { MAX_CHECKS } from "./routes.ts";
+import { CHECK_MS, MAX_CHECKS } from "./routes.ts";
 import type { Standing } from "./serve.ts";
 
-/** How often a connection in use asks again. */
-const CHECK_MS = 5 * 60_000;
 /** The close a browser is given when its person may no longer look. */
 const CLOSE_REFUSED = 4403;
 
@@ -89,4 +87,4 @@ function relay(
   return new Response(null, { status: 101, headers, webSocket: client });
 }
 
-export { CHECK_MS, relay };
+export { relay };

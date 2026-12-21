@@ -2,14 +2,13 @@
 // longer open the machine (program#474, 1232). The body goes through a native pipe, so no code runs for each
 // chunk; beside it, a timer asks again every few minutes for as long as it's open, as a live connection does
 // (socket.ts). An answer that ends sooner never asks.
-import { MAX_CHECKS } from "./routes.ts";
+import { CHECK_MS, MAX_CHECKS } from "./routes.ts";
 import type { Standing } from "./serve.ts";
-import { CHECK_MS } from "./socket.ts";
 
 /** The two ends of a pipe that passes bytes on unchanged: workerd's `IdentityTransformStream`, in a test any. */
 interface Pipe {
   readonly readable: ReadableStream<Uint8Array>;
-  readonly writable: WritableStream<Uint8Array>;
+  readonly writable: WritableStream;
 }
 
 /** `body`, read through `pipe`, ended once `standing` says they may not, or after the most checks one may make. */
@@ -22,7 +21,7 @@ function watched(
   const stop = new AbortController();
   let done = false;
   let checks = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   const next = (): void => {
     timer = setTimeout(() => {
       if (done) return;
@@ -43,7 +42,7 @@ function watched(
     .catch(() => undefined)
     .finally(() => {
       done = true;
-      clearTimeout(timer);
+      if (timer !== null) clearTimeout(timer);
     });
   return pipe.readable;
 }
