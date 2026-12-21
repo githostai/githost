@@ -106,6 +106,7 @@ function tenantPort(env: Env): Tenant.Port {
         return {
           ok: true,
           reservationId: held.reservationId,
+          bytes: held.bytes,
           notice: held.notice,
         };
       } catch (error) {

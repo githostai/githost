@@ -141,12 +141,16 @@ async function deleteCodespace(
 
 /** @route GET /api/v3/user/codespaces/:name */
 async function getCodespace(call: RestCall, name: string): Promise<Response> {
-  if (OwnCodespaces.isOwnName(name)) {
-    const { deps, narrowed } = await narrowedDeps(call, READ_METER);
-    return json(await OwnCodespaces.getOwnCodespaceOf(deps, name, narrowed));
-  }
   // gh's `?internal=true`: with `connection`, the tunnel tokens minted for this reader.
   const internal = call.url.searchParams.get("internal") === "true";
+  if (OwnCodespaces.isOwnName(name)) {
+    const { deps, narrowed } = await narrowedDeps(call, READ_METER);
+    const res = json(
+      await OwnCodespaces.getOwnCodespaceOf(deps, name, narrowed, internal),
+    );
+    if (internal) res.headers.set("cache-control", "no-store");
+    return res;
+  }
   const res = json(
     await Codespaces.getOwnCodespace(
       await depsOf(call, READ_METER),

@@ -153,7 +153,8 @@ const MAX_PUSH_BYTES = 100 * 1024 * 1024;
  * Reserved for a push whose client sent its body chunked (git does past http.postBuffer, 1 MiB):
  * its size is unknown until stored, and the settle charges what it stored. The reservation is a
  * guard on the quota, not the charge, so it needn't be the cap: reserving the cap refused small
- * pushes near the quota and let few pushes run at once.
+ * pushes near the quota and let few pushes run at once. Past what's left, it holds only that
+ * (Usage.ReserveBody.guess), so a small push isn't refused for the guess, nor told it's this size.
  */
 const UNDECLARED_PUSH_BYTES = 16 * 1024 * 1024;
 /**
@@ -477,15 +478,18 @@ async function openReceive(
   const repo = context.entity;
   // Deleting refs sends no pack, and an account past its limit may still do it, to free space.
   const deletes = req.commands.every((c) => c.new === ZERO_OID);
-  const reserved = deletes ? 0 : pushReservation(req.declared);
+  const asked = deletes ? 0 : pushReservation(req.declared);
   const held = await context.ports.tenant.reserve(repo.tenantId, {
     repoId: repo.repoId,
-    bytes: reserved,
+    bytes: asked,
     use: "push",
     deletes,
+    // A chunked push's size isn't known: past what's left, the commit refuses it by what it stored.
+    guess: req.declared === null || req.declared === 0,
     counted: ReplicationOps.streams(repo),
   });
   if (!held.ok) return { overLimit: held, refs: refused };
+  const reserved = held.bytes ?? asked;
 
   const now = Date.now();
   const prefix = storageKey(repo.repoId);
@@ -725,6 +729,7 @@ async function commitChecked(
     repoId: repo.repoId,
     bytes: o.bytes - reserved,
     use: "push",
+    along: reserved,
     counted: ReplicationOps.streams(repo),
   });
   if (!more.ok)

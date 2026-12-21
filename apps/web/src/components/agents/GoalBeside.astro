@@ -69,7 +69,7 @@ const Who = (login: string) => (me(login) ? "You" : nameOf(login));
     <Icon name="target" />
     <span class="gl-cut">{g.state === "says_done" ? "Says it's done: " : g.state === "done" ? "Done: " : ""}{sentence}</span>
     <span class="gl-title">{heading}</span>
-    <span class="sr-only">: {shown}'s goal</span>
+    <span class="sr-only"> ({shown}'s goal)</span>
   </summary>
   <div class="gl-open">
     <p class="gl-sentence">{sentence}</p>

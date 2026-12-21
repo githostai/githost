@@ -436,6 +436,7 @@ try {
         await ask.waitFor({ timeout: 20_000 });
         await shot("choose");
         await ask.getByRole("button", { name: "Keep both" }).click();
+        await shot("kept");
         await p.keyboard.press("Control+s");
         const until = Date.now() + 20_000;
         for (;;) {
@@ -447,6 +448,24 @@ try {
           await sleep(200);
         }
         return "asked, and both are in the file";
+      },
+    );
+
+    await step(
+      `${name}: an app a command starts shows beside the terminals, to open`,
+      async () => {
+        const port = 8100 + i;
+        if (phone) await side(/^Terminal/).click();
+        shell.type(
+          `python3 -m http.server ${String(port)} >/dev/null 2>&1 &\r`,
+        );
+        const link = p.locator(".ws-app", { hasText: String(port) });
+        await link.waitFor({ timeout: 30_000 });
+        const href = (await link.getAttribute("href")) ?? "";
+        must(href.includes(`-${String(port)}.`), `its address: ${href}`);
+        await shot("running");
+        shell.type(`kill %1\r`);
+        return href;
       },
     );
 

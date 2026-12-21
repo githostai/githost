@@ -228,6 +228,30 @@ were taken off goes on, and can be woken: [stop](#start-an-agent-on-a-runner) it
 every change, who made it and when. The list is also on the computer's page, in Settings ›
 Runners; an organization's is in the organization's settings, for its owners.
 
+### Workflows it runs
+
+A computer runs a repository's `runs-on: self-hosted` workflow jobs only once its person offers it for
+that repository ([On your own computer](../using/ci.md#on-your-own-computer)). The computer's page
+does that under **Workflows**, and so do these, on the person's own full-access token. A fine-grained
+token or an agent's is refused, as on the page.
+
+```sh
+curl -s -X PUT -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/user/runners/<id>/workflows/maya/app
+```
+
+```json
+{"id": 4182, "full_name": "maya/app", "offered_by": "maya", "offered_at": "2026-12-21T14:00:00Z"}
+```
+
+| Request                                          | What it does                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET …/runners/<id>/workflows`                   | `{name, os, arch, refused, repositories}`: the system it last said it runs (null until it has), why it takes no workflow jobs (null when it takes them), and each repository it's offered for, with who offered it and when.                                                                                                                     |
+| `PUT …/runners/<id>/workflows/<owner>/<repo>`    | Offer it for that repository. Only whoever added the computer may, and only for a repository they administer. 403 otherwise; 404 for a repository they can't see; 422 `workflows-refused` for a computer that takes no workflow jobs, saying why; 409 `system-unsaid` until githost-runner has reported from it. Offering again changes nothing. |
+| `DELETE …/runners/<id>/workflows/<owner>/<repo>` | Take it off, by the name it was offered under or the repository's name now. It takes no more jobs from there at once, and stops those running. → 204.                                                                                                                                                                                            |
+
+The same paths under `/api/v3/orgs/<org>/runners` do this for an organization's computer, for whoever added it, while
+they're an owner of the organization.
+
 ## Start an agent on a runner
 
 Starting an agent is an act of its own, recorded on the session: who started it, with what goal
@@ -330,7 +354,9 @@ owner has neither a computer nor a Claude credential, with both ways to fix it.
 The answer says where it went: `place` is `computer`, or `codespace` in githost's own container, and `waits` is `offline` or `full`
 when its computer can't run it yet, else null. A session on githost because its computer couldn't take
 it has `overflowed`, `offline` or `full`. So does one on another computer than its conversation's, which was
-offline: `overflowed` is `offline`, and it begins a new conversation.
+offline: `overflowed` is `offline`, and it begins a new conversation. One back on githost because the computer it
+ran on was removed, with none left and nobody having chosen where it runs (or only that computer), has `overflowed` `removed`, and whoever
+answers for it is told.
 
 `repos` (up to 10, each `"owner/name"`) names the repositories the runner clones into the agent's
 folder, on a start or a renew; left out, it's the goal's repository. Each goes in a folder of the
@@ -379,8 +405,9 @@ of your agents runs, from its next start. An organization's owners use
 
 - `place` is `computer`, `githost`, or `computer-or-githost`: a computer, and githost when that's
   offline or full, decided at each start.
-- `runner` is one computer's id. Left out, it's any of the owner's. Once that computer is removed, it's
-  any of them again.
+- `runner` is one computer's id. Left out, it's any of the owner's. Removing that computer ends the choice
+  of it: chosen with `computer`, the choice goes, and the agent goes by what's chosen for the agent above it, else starts as though nobody had chosen; with
+  `computer-or-githost`, the place stands and `runner` is left out.
 - `"runs_on": null` takes the choice back.
 
 The answer is `{"login", "runs_on", "runs_on_now"}`: what's chosen for the agent, and where its next start

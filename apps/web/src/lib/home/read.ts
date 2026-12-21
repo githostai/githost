@@ -72,6 +72,8 @@ export interface Home {
     readonly more: boolean;
     /** Stopped or done and still a day or more: counted, not shown. */
     readonly quiet: number;
+    /** The repositories their asks name that the viewer reads, by id: where each asked them. */
+    readonly askedIn: ReadonlyMap<number, string>;
   };
   /** A read of the viewer's agents they're entitled to failed: Home says so, never that they're silent. */
   readonly agentsUnread: boolean;
@@ -196,6 +198,8 @@ export async function readHome(
       readableRepos(s, [
         ...new Set([
           ...told.flatMap((a) => a.said?.issue?.repoId ?? []),
+          // Where an agent the viewer leads asked them in a comment: its row says where (asked-in).
+          ...saying.led.agents.flatMap((a) => a.ask?.repoId ?? []),
           ...lines.flatMap((l) => l.repoId ?? []),
           ...(totals === null || totals === UNREAD
             ? []
@@ -219,7 +223,11 @@ export async function readHome(
     readyUnread: ready === UNREAD || ready.partial,
     seen,
     agents: issuesReadable(told, names),
-    led: { ...saying.led, agents: issuesReadable(saying.led.agents, names) },
+    led: {
+      ...saying.led,
+      agents: issuesReadable(saying.led.agents, names),
+      askedIn: names,
+    },
     agentsUnread: saying.unread,
     readBackTo: saying.readBackTo,
     orders,
