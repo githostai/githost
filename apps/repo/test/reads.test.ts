@@ -1773,7 +1773,7 @@ describe("the merged reads", () => {
       key: TEST_KEYS.authPrivate,
       sub: {
         ...user("member"),
-        kind: "connector",
+        kind: "user",
         credential: { kind: "connector", app: "app" },
       },
     });

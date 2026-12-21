@@ -60,9 +60,9 @@ If one owner is revoked in the same instant another leaves, neither may be told 
 is left without one. The list shows it all the same. A revoked owner keeps their place among the
 owners, so if their account works again, they own the organization beside whoever was named.
 
-**Deleting an organization** is an owner's, as themselves: `DELETE /api/v3/orgs/:org` signed in or on
-their full-access token, answered `202`, or the end of the organization's General settings. A fine-grained
-token, an agent's and a connected app's are refused `403 sign-in-required`. From then on:
+**Deleting an organization** is an owner's, as themselves: `DELETE /api/v3/orgs/:org` signed in, on
+their full-access token or in an app they connected, answered `202`, or the end of the organization's General settings. A fine-grained
+token and an agent's are refused `403 sign-in-required`. From then on:
 
 - its name, repositories, Projects and pages answer `404` to everyone, over the API and git. Its members
   still see on its page who deleted it and until when it can be restored;
@@ -368,10 +368,10 @@ No other agent acts on it: an agent starts, steers, wakes, funds and retires onl
   `{"login", "version", "not_given", "takes_part"}`: those it wasn't given after all, and the public ones it only
   takes part in. Sending it again changes nothing.
 
-A person sets it from a session they signed in to, a full-access token, or a token with
+A person sets it from a session they signed in to, a full-access token, an app they connected, or a token with
 [**Agents: write**](auth.md#managing-an-organizations-agents). That last one can't set or remove a
 `null` grant. An agent sets it from its full-access token or its session's. An agent never sets its
-own, nor does a person's session token or a connected app.
+own, nor does a person's session token.
 
 **A person's choice holds.** A grant a person sets, or gives an agent when they make it, is recorded
 as their choice, with who made it and when. From then on, an agent that writes this agent's grant may
