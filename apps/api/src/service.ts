@@ -66,6 +66,8 @@ import * as UserAgents from "./rest/user-agents-ops.ts";
 import * as CodespacesOps from "./rest/codespaces-ops.ts";
 import * as ReachOps from "./rest/reach-ops.ts";
 import * as OrgPeopleOps from "./rest/org-people-ops.ts";
+import * as OrgCodespacesList from "./rest/org-codespaces-list-ops.ts";
+import * as OrgCodespaces from "./rest/org-codespaces-ops.ts";
 import * as OrgV3Ops from "./rest/org-v3-ops.ts";
 import * as ProjectsOps from "./rest/projects-ops.ts";
 import * as CollaboratorOps from "./rest/collaborator-ops.ts";
@@ -1155,6 +1157,28 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         ? await OrgV3Ops.putIssueType(call, b, id)
         : method === "DELETE"
           ? await OrgV3Ops.deleteIssueType(call, b, id)
+          : notAllowed();
+    }
+    if (s.length === 3 && c === "codespaces")
+      return await get(() => OrgCodespacesList.getOrgCodespaces(call, b, null));
+    if (s.length === 5 && c === "members" && s[4] === "codespaces") {
+      const username = s[3] ?? "";
+      return await get(() =>
+        OrgCodespacesList.getOrgCodespaces(call, b, username),
+      );
+    }
+    if (c === "codespaces" && s[3] === "access") {
+      if (s.length === 4)
+        return method === "PUT"
+          ? await OrgCodespaces.putAccess(call, b)
+          : await get(() => OrgCodespaces.getAccess(call, b));
+      if (s.length === 5 && s[4] === "selected_users")
+        return method === "POST" || method === "DELETE"
+          ? await OrgCodespaces.changeUsers(
+              call,
+              b,
+              method === "POST" ? "add" : "remove",
+            )
           : notAllowed();
     }
     if (s.length === 3 && c === "repos")

@@ -9,6 +9,7 @@
 //
 // The same body sent again changes nothing.
 import { HttpError } from "@githost/lib/http-error";
+import * as AuditActs from "../audit-acts.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as IssueTypes from "../issue-types/issue-types.ts";
 import * as IssueTypesSql from "../issue-types/issue-types-sql.ts";
@@ -16,9 +17,11 @@ import * as MachineTimeOps from "../machine-time/machine-time-ops.ts";
 import * as MachineTimeSql from "../machine-time/machine-time-sql.ts";
 import * as PlacesOps from "../places/places-ops.ts";
 import * as PlacesSql from "../places/places-sql.ts";
+import * as OrgCodespaces from "../org-codespaces/org-codespaces.ts";
+import * as OrgCodespacesOps from "../org-codespaces/org-codespaces-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import type * as Tenant from "../tenant.ts";
-import { isInt, isObject, type Json } from "../tenant-parse.ts";
+import { isIds, isInt, isObject, type Json } from "../tenant-parse.ts";
 import type * as SettingsBackup from "./settings-backup.ts";
 
 const invalid = (message: string): never => {
@@ -26,8 +29,10 @@ const invalid = (message: string): never => {
 };
 
 /** `GET /settings/backup`. */
-function read({ sql, entity }: Tenant.Context): SettingsBackup.Read {
+function read(context: Tenant.Context): SettingsBackup.Read {
+  const { sql, entity } = context;
   return {
+    codespaces: OrgCodespacesOps.kept(context),
     base: entity.kind === "Organization" ? ReachSql.selectBase(sql) : null,
     issueTypes:
       entity.kind === "Organization"
@@ -103,13 +108,31 @@ function limitOf(v: unknown, name: string, most: number): number | null {
     : invalid(`limits.${name} must be 0 to ${String(most)}, or null`);
 }
 
+/** Who may use codespaces, by account id; null for a person, and in a backup from before it was carried. */
+function codespacesOf(v: unknown): OrgCodespaces.Kept | null {
+  if (v === null || v === undefined) return null;
+  if (
+    !isObject(v) ||
+    !OrgCodespaces.isVisibility(v.visibility) ||
+    !isIds(v.chosen) ||
+    v.chosen.length > OrgCodespaces.MAX_CHOSEN
+  )
+    return invalid(
+      "codespaces: {visibility, chosen}, at most " +
+        String(OrgCodespaces.MAX_CHOSEN) +
+        " account ids, or null",
+    );
+  return { visibility: v.visibility, chosen: v.chosen };
+}
+
 /** `POST /settings/backup`'s body, as `read` answered it. */
 function parse(body: Json): SettingsBackup.Settings {
-  const { issueTypes, limits } = body;
+  const { issueTypes, limits, codespaces } = body;
   if (!isObject(limits))
     return invalid("limits: {jobs, sessions, machineMicros, ownMachineMicros}");
   return {
     issueTypes: typesOf(issueTypes),
+    codespaces: codespacesOf(codespaces),
     limits: {
       jobs: limitOf(limits.jobs, "jobs", PlacesOps.MAX_PLACES),
       sessions: limitOf(limits.sessions, "sessions", PlacesOps.MAX_PLACES),
@@ -153,11 +176,17 @@ function sameTypes(
 
 /** `POST /settings/backup`: all of it, or none. 409 for other issue types than the ones here, once the organization has a repository. */
 function restore(
-  { context }: Tenant.ContextAccess,
-  { issueTypes, limits }: SettingsBackup.Settings,
+  access: Tenant.ContextAccess,
+  { issueTypes, limits, codespaces }: SettingsBackup.Settings,
 ): SettingsBackup.Settings {
-  const { sql, storage, entity } = context;
-  return storage.transactionSync(() => {
+  const { context } = access;
+  const { sql, entity } = context;
+  return AuditActs.byCaller(access, Date.now(), () => {
+    if (codespaces !== null) {
+      if (entity.kind !== "Organization")
+        invalid("Only an organization decides who may use codespaces");
+      OrgCodespacesOps.restore(context, codespaces);
+    }
     if (issueTypes !== null) {
       if (entity.kind !== "Organization")
         invalid("Only an organization has issue types");

@@ -57,4 +57,24 @@ async function verifyMachine(
   return response.json<Runner.Verified>();
 }
 
-export { getCodespace as get, listCodespaces as list, verifyMachine };
+/** `POST /codespaces/:id/look` (S(auth, codespace-look), for the person): ask again whether they may use it. */
+async function lookAgain(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  id: string,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/" + encodeURIComponent(id) + "/look",
+    null,
+  );
+}
+
+export {
+  getCodespace as get,
+  listCodespaces as list,
+  lookAgain as look,
+  verifyMachine,
+};

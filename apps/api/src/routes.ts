@@ -326,9 +326,9 @@ const ADMIN_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/api/admin/accounts/:login/settings",
     accepts: [raw],
-    subrequests: CALLER_CALLS + 3,
+    subrequests: CALLER_CALLS + 4,
     summary:
-      "{limits: {caps, jobs, sessions, machineMicros, ownMachineMicros}, issueTypes}: what GET /api/admin/accounts/:name says someone set for a person or an organization, put back by the instance's restore alone (403 for anyone else, a site administrator's token included). The account on the directory's primary (1), its Account's PUT /caps on the restore's seal when a cap was set (≤1), its Tenant's POST /settings/backup on S(api, instance-restore) (1). 204; the same again changes nothing; 404 no such account; 409 other issue types than its own for an organization with a repository; 422 malformed, or an agent.",
+      "{limits: {caps, jobs, sessions, machineMicros, ownMachineMicros}, issueTypes, codespaces}: what GET /api/admin/accounts/:name says someone set for a person or an organization, put back by the instance's restore alone (403 for anyone else, a site administrator's token included). The account on the directory's primary (1), the people an organization chose for codespaces there too (≤1), its Account's PUT /caps on the restore's seal when a cap was set (≤1), its Tenant's POST /settings/backup on S(api, instance-restore) (1). {notChosen}: those of them nobody here goes by; the same again changes nothing; 404 no such account; 409 other issue types than its own for an organization with a repository; 422 malformed, or an agent.",
   },
   {
     aspect: "admin",
@@ -663,9 +663,9 @@ const ADMIN_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/admin/accounts/:name",
     accepts: [raw, INSTANCE_EXPORT],
-    subrequests: CALLER_CALLS + 8,
+    subrequests: CALLER_CALLS + 9,
     summary:
-      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1), and theirs or an organization's `limits` and `issueTypes`, what someone set for it, with an organization's `baseRole` (its Account's GET /caps, 1; its Tenant's GET /settings/backup, 1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3), one directory batch for its owner's, creator's and repositories' names (1), and when its access last ended, `endedAt`, from its home's GET /reach/grants/:accountId/backup (1; left out where the home holds no grant). 403 for anyone not a site administrator; 404 no such account.",
+      "An account as a backup carries it (`owner%2Fname` for an agent): the caller, auth's site-admin check (1), the directory (1), the Account object on the caller's seal (1); a person's rate caps (1) and sign-in identities (auth, 1), and theirs or an organization's `limits` and `issueTypes`, what someone set for it, with an organization's `baseRole` (its Account's GET /caps, 1; its Tenant's GET /settings/backup, 1) and `codespaces`, who may use them on its private repositories, by login (the directory, ≤1); an agent's tree (with any stop that stands on it: who, when, as what, why), grant and caps (3), one directory batch for its owner's, creator's and repositories' names (1), and when its access last ended, `endedAt`, from its home's GET /reach/grants/:accountId/backup (1; left out where the home holds no grant). 403 for anyone not a site administrator; 404 no such account.",
   },
   {
     aspect: "admin",
@@ -1621,6 +1621,60 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "204 (owners); its issues are left with no type: org-v3 deleteIssueType (≤2: the org from the directory, the Tenant's DELETE /issue-types/:id).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/codespaces",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "The codespaces on the organization's private and internal repositories, and those given its secrets (owners): {total_count, codespaces}, last used first, by per_page with Link: org-codespaces-list getOrgCodespaces (≤4: the org from the directory, the Tenant's GET /codespaces/list, the page's people and repositories from the directory).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/members/:username/codespaces",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "GET /orgs/:org/codespaces, one person's: a member's, or an outside collaborator's (≤4, the org and the person in one batch).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/codespaces/access",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Who may use codespaces on the organization's private and internal repositories (owners): {visibility, total_count, selected_users, next}, the people chosen 100 a page (`?cursor=` the page before's `next`): org-codespaces getAccess (≤3: the org from the directory, the Tenant's GET /codespaces/access, the page's people from the directory).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/codespaces/access",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{visibility, selected_usernames?} (owners): 204; `selected_usernames` (≤100) is exactly who may, and required, with selected_members, and left alone with any other. 400 for anyone neither a member nor a collaborator: org-codespaces putAccess (≤2: the org and the people in one directory batch, the Tenant's PUT /codespaces/access).",
+  },
+  {
+    aspect: "rest",
+    method: "POST",
+    path: "/api/v3/orgs/:org/codespaces/access/selected_users",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{selected_usernames} (≤100; owners): they may too, 204, while the setting is selected_members (422 otherwise, and past 1,000 chosen): org-codespaces changeUsers (≤2: one directory batch, the Tenant's POST /codespaces/access/users).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/codespaces/access/selected_users",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{selected_usernames} (≤100; owners): they no longer may, 204, while the setting is selected_members (422 otherwise): org-codespaces changeUsers (≤2: one directory batch, the Tenant's DELETE /codespaces/access/users).",
   },
   {
     aspect: "rest",

@@ -44,6 +44,52 @@ left out of everyone else's list, and reading it answers 403 `machine-login-pers
 | `GET /api/v3/user/codespaces/{codespace_name}/machines` | The machine types, `{total_count, machines}`.                                                                                                                                                                                                                                                                                             |
 | `GET /api/v3/repos/{owner}/{repo}/codespaces/machines`  | The same, for a repository you read.                                                                                                                                                                                                                                                                                                      |
 
+## An organization's say
+
+An organization's owners decide which people may have a codespace of their own on its private and internal
+repositories. Anyone may have one on a public repository, and the setting isn't about agents' machines.
+
+| `visibility`                            | Who may, of those with access to the repository                       |
+| --------------------------------------- | --------------------------------------------------------------------- |
+| `all_members_and_outside_collaborators` | Everyone. It's what an organization has until an owner says otherwise |
+| `all_members`                           | Members                                                               |
+| `selected_members`                      | The people chosen by name, at most 1,000                              |
+| `disabled`                              | Nobody, its owners included                                           |
+
+A private fork holds the code of the repository it was forked from, so that one's owners decide for the fork
+too, whoever the fork belongs to. For a fork of a fork, so do the owners of the first original.
+
+| Method and path                                              | What it does                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/v3/orgs/{org}/codespaces/access`                   | githost's own, since GitHub has no route that reads it: `{visibility, total_count, selected_users, next}`, the people chosen 100 a page (`?cursor=` the last page's `next`), whether or not the setting counts them now.                               |
+| `PUT /api/v3/orgs/{org}/codespaces/access`                   | `{visibility, selected_usernames}`, 204. With `selected_members`, `selected_usernames` is required and is exactly who may, at most 100 of them. With any other value it's ignored, and the people chosen stay on the list for when an owner goes back. |
+| `POST /api/v3/orgs/{org}/codespaces/access/selected_users`   | `{selected_usernames}`, at most 100: chosen too, 204. 422 while the setting isn't `selected_members`.                                                                                                                                                  |
+| `DELETE /api/v3/orgs/{org}/codespaces/access/selected_users` | `{selected_usernames}`, at most 100: chosen no more, 204. 422 while the setting isn't `selected_members`.                                                                                                                                              |
+
+They're for the organization's owners. Everyone chosen has to be a member, or a collaborator on one of its
+repositories (400 otherwise), and someone who leaves, or loses their last repository there, isn't chosen any
+more. Each change is in the organization's audit log, as `codespaces`.
+
+```sh
+gh api -X PUT orgs/harbor/codespaces/access -f visibility=selected_members -f 'selected_usernames[]=mara'
+```
+
+## What an organization's owners see
+
+| Method and path                                        | What it does                                                                                                                                                                                        |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/v3/orgs/{org}/codespaces`                    | `{total_count, codespaces}`: people's own codespaces on the organization's private and internal repositories, and any that was given one of its secrets. Last used first, by `per_page` and `Link`. |
+| `GET /api/v3/orgs/{org}/members/{username}/codespaces` | The same, for one person, a member or not.                                                                                                                                                          |
+
+For the organization's owners. Each is GitHub's codespace object, with whose it is, its repository, machine,
+state and last use, which as on GitHub is when it was last started. `git_status` says whether there's work that was never pushed, and is empty when nobody has
+looked yet. githost adds `state_at`, since when it's been in its state, so when one that's asleep went to sleep;
+`secrets`, the names of the organization's secrets it was given; and `access`,
+whether its person may use codespaces on that repository now.
+
+An owner can't open one. Its name here, `codespace-12`, is only for this list: what its person calls it, its
+branch and its address are theirs, so those fields are null.
+
 ## Connecting: `gh codespace ssh`, `cp` and `ports`
 
 ```sh

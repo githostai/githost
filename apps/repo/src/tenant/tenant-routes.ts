@@ -1316,6 +1316,117 @@ const TENANT_ROUTES: readonly Route[] = [
     // The row and its index: no issue is touched (each repository reads the types again, issues-types.ts).
     rows: { read: 10, written: 6 },
   },
+  // org-codespaces: who may use codespaces on a repository here
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/use",
+    accepts: [service(["auth"], "codespace-use")],
+    subrequests: 4,
+    summary:
+      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true}, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read any more). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
+    rows: { read: 30, written: 0 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/use/here",
+    accepts: [service(["repo"], "codespace-use")],
+    subrequests: 0,
+    summary:
+      "GET /codespaces/use's answer from this owner alone, for another Tenant whose repository is a private fork of ?repoId=.",
+    rows: { read: 30, written: 0 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/access",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Who may use codespaces on the organization's private and internal repositories: {visibility, chosen, total, next}, the people chosen by account id (?after=&limit=). An owner's.",
+    // A page (≤ 100), and a count of those chosen, a row each.
+    rows: { read: 130, written: 0, each: { read: 1, written: 0, most: 1_000 } },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "PUT",
+    path: "/codespaces/access",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{visibility, chosen?} (an owner): the setting, and exactly the people chosen where `chosen` is given (≤ 100, each a member or a collaborator here, 400 otherwise). 204.",
+    rows: {
+      read: 60,
+      written: 20,
+      each: { read: 10, written: 6, most: 1_100 },
+    },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "POST",
+    path: "/codespaces/access/users",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{ids} (an owner; ≤ 100): chosen too, while the setting is `selected_members` (422 otherwise, and past 1,000 chosen). 204.",
+    rows: {
+      read: 130,
+      written: 10,
+      each: { read: 10, written: 6, most: 1_100 },
+    },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "DELETE",
+    path: "/codespaces/access/users",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{ids} (an owner; ≤ 100): chosen no more, while the setting is `selected_members` (422 otherwise). 204.",
+    rows: { read: 60, written: 10, each: { read: 10, written: 6, most: 100 } },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/list",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "The codespaces on the organization's private and internal repositories, and those given its secrets, last used first (an owner): {codespaces, total, next}, everyone's or ?accountId='s (?cursor=&limit=). Each: id, accountId, repoId, size, state, stateAt (since when), madeAt, usedAt (when it last came up), git (null: nobody has looked), secrets (names), and `access`, whether its person may use codespaces there now.",
+    // Each on the page is judged by the rule; one person's are counted, a row each.
+    rows: { read: 60, written: 0, each: { read: 30, written: 0, most: 100 } },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "PUT",
+    path: "/codespaces/list/:accountId/:codespaceId",
+    accepts: [service(["auth"], "codespace-told")],
+    subrequests: 0,
+    summary:
+      "What a person's codespace is now, told by their Account: {seq, repoId, size, state, stateAt, madeAt, usedAt, git, secrets}. 204; an older seq changes nothing, and one on a public repository with none of the organization's secrets is kept off the owners' list.",
+    rows: { read: 15, written: 10 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "DELETE",
+    path: "/codespaces/list/:accountId/:codespaceId",
+    accepts: [service(["auth"], "codespace-told")],
+    subrequests: 0,
+    summary:
+      "It's deleted, or on the organization's repository no more, told by its person's Account. 204, again too.",
+    rows: { read: 15, written: 10 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "POST",
+    path: "/codespaces/list/:id/stop",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{accountId} (an owner): {accountId, codespaceId, claim, codespace}, the claim being S(repo, codespace-stop/<organization>/<codespace>) at auth, for the owner: it stops that one and does nothing else. In the audit log. 404 for one that isn't that person's, or isn't on a repository here.",
+    rows: { read: 60, written: 12 },
+  },
   // settings: what someone set here, for the instance's backup
   {
     aspect: "settings",
@@ -1324,8 +1435,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 0,
     summary:
-      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros, ownMachineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
-    rows: { read: 40, written: 0 },
+      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros, ownMachineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default; and codespaces: {visibility, chosen}, who may use them on an organization's private repositories, null for a person.",
+    // And each person chosen for codespaces.
+    rows: { read: 40, written: 0, each: { read: 1, written: 0, most: 1_000 } },
   },
   {
     aspect: "settings",
@@ -1334,8 +1446,13 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "instance-restore")],
     subrequests: 0,
     summary:
-      "The same put back, by the instance's restore alone: the issue types in place of the ones here, under their own numbers, and each limit. Answers as GET; the same again changes nothing. 409 for other issue types than the ones here once the organization has a repository; 422 malformed.",
-    rows: { read: 150, written: 150 },
+      "The same put back, by the instance's restore alone: the issue types in place of the ones here, under their own numbers, each limit, and who may use codespaces. Answers as GET; the same again changes nothing. 409 for other issue types than the ones here once the organization has a repository; 422 malformed.",
+    // And each person chosen for codespaces, before and after.
+    rows: {
+      read: 150,
+      written: 150,
+      each: { read: 10, written: 6, most: 2_000 },
+    },
   },
   // places
   {

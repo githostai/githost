@@ -7,6 +7,8 @@ export * as Directory from "./directory/directory.ts";
 export * as Feed from "./feed/feed.ts";
 export * as Listing from "./listing/listing.ts";
 export * as IssueTypes from "./issue-types/issue-types.ts";
+export * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
+export * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
 export * as Ingest from "./ingest/ingest.ts";
 export * as MachineTime from "./machine-time/machine-time.ts";
 export * as Places from "./places/places.ts";

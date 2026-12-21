@@ -1792,6 +1792,7 @@ describe("an account as a backup carries it", () => {
         ownMachineMicros: null,
       },
       issueTypes: null,
+      codespaces: null,
     });
   });
 

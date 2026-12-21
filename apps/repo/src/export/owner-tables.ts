@@ -65,6 +65,10 @@ const TENANT_TABLES: OwnerTables = {
       "_audit/tables/<owner>.names.jsonl: every name the log kept, with when",
     issue_types:
       "accounts.jsonl: the organization's issue types, under the numbers its issues carry them by",
+    codespaces_access:
+      "accounts.jsonl: who the organization lets use codespaces on its private repositories, put back before anyone has a role there",
+    codespaces_users:
+      "accounts.jsonl: the people it chose for that, by login. One who isn't back isn't chosen, and the restore says so",
     usage_caps:
       "accounts.jsonl: how many repositories a site administrator let the account own, with its other caps, from its Account",
     place_limits:
@@ -113,6 +117,11 @@ const TENANT_TABLES: OwnerTables = {
     accounts: "a copy of the directory's: made again with the accounts",
     account_chain_since:
       "since when each account above an agent reads its messages: none of those messages is restored, and whoever the agent is made under again reads what's said from then",
+    org_codespaces:
+      "a copy of what each person's Account says of the codespaces they have on the organization's repositories",
+    org_codespaces_count: "derived: how many of those there are",
+    org_codespaces_due:
+      "work in flight: which of those are to be asked about again",
     logins: "a copy of the directory's logins for its members",
     member_logins_state: "when those are next read again",
     reviews:
