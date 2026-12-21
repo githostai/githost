@@ -1,0 +1,23 @@
+---
+/**
+ * A name githost didn't choose, such as a file an agent changed, with nothing hidden in it: a control or
+ * right-to-left character is written as its code ("\u202E") and marked, so a name can't pass as another
+ * (lib/visible-name.ts).
+ *
+ * @example <FileName name="src/app.ts" />
+ */
+import { visibleName, visibleParts } from "../lib/visible-name";
+
+interface Props {
+  name: string;
+}
+const { name } = Astro.props;
+const parts = visibleParts(name);
+const hidden = parts.some((p) => "code" in p);
+---
+<code class="file-name" dir="ltr" title={hidden ? `${visibleName(name)}: it has characters that don't show, written as their codes` : undefined}>{parts.map((p) => ("text" in p ? p.text : <span class="file-name-hidden">{p.code}</span>))}</code>
+<style>
+  /* Isolated, so its letters can't reorder what's around it, and laid out left to right as paths are. */
+  .file-name { font-family: var(--font-mono); font-size: 0.9em; unicode-bidi: isolate; overflow-wrap: anywhere; }
+  .file-name-hidden { padding-inline: 0.15em; border-radius: var(--radius-control); background: var(--bg-attention-subtle); color: var(--fg-default); }
+</style>
