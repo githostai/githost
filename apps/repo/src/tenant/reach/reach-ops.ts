@@ -20,6 +20,7 @@ import {
 } from "@githost/directory/read";
 import { ownersWhoAct } from "@githost/directory/org-owners";
 import { mintRepoSeal } from "../../repo/mint.ts";
+import type * as Directory from "../directory/directory.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as OrgCodespacesSql from "../org-codespaces/org-codespaces-sql.ts";
 import * as TenantClient from "../tenant-client.ts";
@@ -57,6 +58,7 @@ import {
   MAX_BULK_GRANTS,
   type NamedAnswer,
   type NamedBody,
+  type WritersBringAnswer,
   MAX_CHAIN,
   MAX_ROLES_ACCOUNTS,
   MAX_ROLES_REPOS,
@@ -1738,6 +1740,130 @@ function teamGone(context: Tenant.Context, now: number): void {
     );
 }
 
+// ---- writers bringing their own agents (githost#648) ----
+
+/** The queued step that removes what an organization's no ended: one page of brought rows a message. */
+interface BroughtEndedMessage {
+  readonly type: "reach/brought-ended";
+}
+
+/** Brought rows one step removes, each with its told messages and the mark that cascades to the agents below. */
+const BROUGHT_ENDED_PAGE = 20;
+
+/** Most brought rows the setting's page counts before it says "more than". */
+const MAX_BROUGHT_COUNTED = 1000;
+
+/** `GET /reach/writers-bring`: the organization's choice, and how many agents people brought and whose (its owners). */
+function writersBring(access: Tenant.ContextAccess): WritersBringAnswer {
+  const { context } = access;
+  requireOrg(context);
+  TenantAuth.requireOwner(access, "read");
+  return {
+    allowed: ReachSql.selectWritersBring(context.sql).allowed,
+    brought: ReachSql.countBrought(context.sql, MAX_BROUGHT_COUNTED),
+  };
+}
+
+/**
+ * `PUT /reach/writers-bring`: an owner's yes or no. A no takes the Tenant's clock's next time (stampClock), so every
+ * brought row on a repository that isn't public, given until now, stands no more at once (ReachSql.stands), and
+ * every repository asking hears it; the queue then removes them, a page at a time. A yes lets people bring
+ * theirs again, and what's brought after it stands, even while the no's pages are still going.
+ */
+function putWritersBring(
+  access: Tenant.ContextAccess,
+  allowed: boolean,
+): WritersBringAnswer {
+  const { context } = access;
+  const { sql } = context;
+  requireOrg(context);
+  TenantAuth.requireOwner(access, "write");
+  const now = Date.now();
+  AuditActs.byCaller(access, now, () => {
+    if (allowed) {
+      ReachSql.putWritersBring(sql, true, null, null);
+    } else {
+      ReachSql.putWritersBring(
+        sql,
+        false,
+        AccessSetSql.stampClock(sql, now),
+        AuditSql.currentCause(sql),
+      );
+      QueueSql.enqueue(
+        sql,
+        { type: "reach/brought-ended" } satisfies BroughtEndedMessage,
+        { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+      );
+    }
+    ReachAskersOps.changed(context);
+  });
+  return writersBring(access);
+}
+
+/**
+ * A repository here made private or internal while the organization's no stands: what writers brought to it
+ * while it was public stands no more from now (ReachSql.stands), and the queue removes it as the no's own.
+ */
+function broughtVisibility(
+  context: Tenant.Context,
+  visibility: Directory.Visibility,
+  now: number,
+): void {
+  if (visibility === "public") return;
+  if (ReachSql.selectWritersBring(context.sql).allowed) return;
+  QueueSql.enqueue(
+    context.sql,
+    { type: "reach/brought-ended" } satisfies BroughtEndedMessage,
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
+}
+
+/**
+ * `reach/brought-ended`: up to BROUGHT_ENDED_PAGE brought rows a no ended, each removed as an administrator's
+ * removal would be, without keeping the agent out: its row, the told messages, and one mark at its path that
+ * the queue cascades to the agents below in pages of its own. Audited as following from the no. Queued again
+ * while a full page came back. Each row already stands no more, so nothing waits on this.
+ */
+function broughtEnded(context: Tenant.Context, now: number): void {
+  const { sql } = context;
+  const setting = ReachSql.selectWritersBring(sql);
+  if (setting.noAt === null) return;
+  const page = ReachSql.selectBroughtEnded(sql, BROUGHT_ENDED_PAGE);
+  AuditActs.following(
+    context,
+    now,
+    "writers-said-no",
+    () => {
+      for (const row of page) {
+        const path =
+          AccessSetSql.selectAccessPath(sql, row.repoId, row.accountId)
+            ?.creatorPath ?? null;
+        ReachSql.removeAccess(sql, row.repoId, row.accountId);
+        ReachToldOps.queueBy(
+          context,
+          row.repoId,
+          { accountId: row.accountId, from: row.role, to: null },
+          null,
+          now,
+        );
+        AccessSetOps.cascadeFrom(context, row.repoId, path, null, now);
+        ViewsOps.grantChanged(context, row.repoId, row.accountId, null, now);
+        ViewsOps.standingChanged(context, row.accountId, now);
+      }
+      if (page.length < BROUGHT_ENDED_PAGE)
+        ReachSql.clearWritersBringCause(sql);
+    },
+    setting.cause,
+  );
+  if (page.length > 0) ReachAskersOps.changed(context);
+  if (page.length === BROUGHT_ENDED_PAGE)
+    QueueSql.enqueue(
+      sql,
+      { type: "reach/brought-ended" } satisfies BroughtEndedMessage,
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+    );
+}
+
 /**
  * `PUT /reach/teams/:teamId/members/:accountId`: an account onto a team as `role` (none: a member, or
  * the role it has), or a member's role changed. An owner's, a site administrator's through api, or
@@ -1897,6 +2023,7 @@ function removeTeamGrant(
 type NotBrought =
   | "not-writer"
   | "admin-role"
+  | "org-no"
   | "removed"
   | "admin-set"
   | "too-many";
@@ -1926,6 +2053,12 @@ function cannotBring(
   if (rank < ReachSql.rankOf("write")) return "not-writer";
   if (role === "admin") return "admin-role";
   if (rank < ReachSql.rankOf(role)) return "not-writer";
+  // The organization's no, for a repository that isn't public (writers_bring).
+  if (
+    !ReachSql.selectWritersBring(sql).allowed &&
+    DirectorySql.selectRepo(sql, repoId)?.visibility !== "public"
+  )
+    return "org-no";
   if (ReachSql.isShutOut(sql, repoId, agentId)) return "removed";
   // A role an administrator set (or lowered) is theirs to change: only a row its person brought is the person's.
   if (
@@ -1952,6 +2085,12 @@ function refuseBringing(why: NotBrought): never {
         403,
         "forbidden",
         "Only a repository admin gives an agent admin",
+      );
+    case "org-no":
+      return refuse(
+        403,
+        "writers-cannot-bring",
+        "This organization doesn't let people bring their own agents to its private repositories: ask an administrator to give this one a role",
       );
     case "removed":
       return refuse(
@@ -2182,7 +2321,10 @@ async function giveNamed(
       return [
         {
           repoId,
-          why: not === "removed" || not === "too-many" ? not : "not-admin",
+          why:
+            not === "removed" || not === "too-many" || not === "org-no"
+              ? not
+              : "not-admin",
         },
       ];
     });
@@ -3157,16 +3299,21 @@ async function actingAsHere(
     const root = topOf(sql, accountId);
     if (root !== undefined) roots.set(accountId, root);
   }
-  const agentOwners = await ownersOf(
+  const agentOwners = await ownersHere(
     context,
     people
       .map((p) => p.accountId)
       .filter((id) => isAgentId(id) && !roots.has(id)),
   );
   return people.map((p): Person => {
-    const person = roots.get(p.accountId) ?? agentOwners.get(p.accountId);
+    const owner = agentOwners.get(p.accountId);
+    const person = roots.get(p.accountId) ?? owner?.ownerId;
     if (person === undefined) return p;
-    if (person === context.entity.tenantId) return { ...p, person };
+    // An organization holds no role of its own on a repository, and caps nothing: GET /reach/role holds an
+    // agent only by a person in its chain (ReachSql.judgedOn), and an organization's own agent has none
+    // (githost#694). Nor does its own organization, here.
+    if (person === context.entity.tenantId || owner?.org === true)
+      return { ...p, person };
     const rank = ReachSql.rankOn(sql, repoId, person, {
       public: true,
       direct: true,
@@ -3365,6 +3512,38 @@ async function ownersOf(
   if (asked.length === 0) return owners;
   const found = await ownersOfAgents(context.directory, asked);
   for (const [id, owner] of found) owners.set(id, owner);
+  return owners;
+}
+
+/**
+ * The owners of agents this Tenant knows no chain for, each with whether it's an organization: from this
+ * Tenant's rows where it holds the agent and its owner, else one directory read for the rest.
+ */
+async function ownersHere(
+  context: Tenant.Context,
+  agents: readonly number[],
+): Promise<Map<number, AgentOwner>> {
+  const owners = new Map<number, AgentOwner>();
+  const asked: number[] = [];
+  for (const id of agents) {
+    const ownerId =
+      DirectorySql.selectAccount(context.sql, id)?.ownerId ?? null;
+    const kind =
+      ownerId === null
+        ? undefined
+        : ownerId === context.entity.tenantId
+          ? context.entity.kind
+          : DirectorySql.selectAccount(context.sql, ownerId)?.kind;
+    if (ownerId !== null && kind !== undefined)
+      owners.set(id, { ownerId, org: kind === "Organization" });
+    else asked.push(id);
+  }
+  if (asked.length === 0) return owners;
+  for (const [id, agent] of await agentsByIdsNow(context.directory, asked))
+    owners.set(id, {
+      ownerId: agent.ownerId,
+      org: agent.ownerType === "Organization",
+    });
   return owners;
 }
 
@@ -4173,6 +4352,10 @@ async function accept(
 export { agentAll, agentsAll, putAgentAll, removeAgentAll, restoreAgentAll };
 export type { MembersPage };
 export {
+  broughtEnded,
+  broughtVisibility,
+  putWritersBring,
+  writersBring,
   endOf,
   restoreHome,
   judgedRank,
@@ -4233,4 +4416,4 @@ export {
   teamGone,
   which,
 };
-export type { TeamGoneMessage };
+export type { BroughtEndedMessage, TeamGoneMessage };

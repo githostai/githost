@@ -291,8 +291,12 @@ interface InboundRunnerCodespaceMessage {
   readonly state: MachineState;
   /** Why it failed, in words its person reads; null otherwise, or when nobody knows. */
   readonly why: string | null;
+  /** Whether it went down at its account's limit for the month. */
+  readonly limited: boolean;
   /** Null: its machine hasn't said. */
   readonly signedIn: boolean | null;
+  /** Why Claude Code's sandbox can't start there, in the sandbox's own words; null: it started, or nothing said. */
+  readonly sandbox: string | null;
   /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
   readonly standing: { readonly on: boolean; readonly choice: number };
   readonly at: number;
@@ -758,7 +762,9 @@ function isRunnerCodespaceMessage(
     typeof v["runner"] === "string" &&
     isMachineState(v["state"]) &&
     (v["why"] === null || typeof v["why"] === "string") &&
+    typeof v["limited"] === "boolean" &&
     (v["signedIn"] === null || typeof v["signedIn"] === "boolean") &&
+    (v["sandbox"] === null || typeof v["sandbox"] === "string") &&
     isRecord(v["standing"]) &&
     typeof v["standing"]["on"] === "boolean" &&
     isBytes(v["standing"]["choice"]) &&

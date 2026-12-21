@@ -155,6 +155,29 @@ export function transform(html: string, ctx: TransformContext): Transformed {
         : cell,
   );
 
+  // A table of three or more columns with prose in it is a card a row on a phone (docs.css): each
+  // cell carries its column's heading, which the card says before it.
+  html = html.replace(
+    /<table([^>]*)>([\s\S]*?)<\/table>/g,
+    (table, attrs: string, body: string) => {
+      const heads = [
+        ...(/<thead>([\s\S]*?)<\/thead>/.exec(body)?.[1] ?? "").matchAll(
+          /<th[^>]*>([\s\S]*?)<\/th>/g,
+        ),
+      ].map((m) => text(m[1] ?? ""));
+      if (heads.length < 3 || !body.includes('class="prose"')) return table;
+      const rows = body.replace(
+        /<tr>([\s\S]*?)<\/tr>/g,
+        (row, cells: string) => {
+          if (!cells.includes("<td")) return row;
+          let i = 0;
+          return `<tr>${cells.replace(/<td/g, () => `<td data-label="${esc(heads[i++] ?? "")}"`)}</tr>`;
+        },
+      );
+      return `<table${attrs} class="docs-cards">${rows}</table>`;
+    },
+  );
+
   // Code blocks: a frame with the language and a copy button (the button is shown by script).
   html = html.replace(
     /<pre([^>]*)>\s*<code([^>]*)>([\s\S]*?)<\/code>\s*<\/pre>/g,

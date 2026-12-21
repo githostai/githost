@@ -92,11 +92,17 @@ const notServed = (): HttpError =>
       "gateway.internal answers /api/runner, /claude and /disk; call githost by its public address",
   });
 
+/** What a codespace's container reaches here: the runner protocol, and nothing of an agent's. */
+interface CodespaceEgress {
+  readonly of: AgentGithost.CodespaceOf;
+  readonly githost: AgentGithost.Githost;
+}
+
 /** The runner protocol: githostd's calls, as this container's runner. */
 async function runner(
   request: Request,
   url: URL,
-  egress: AgentEgress,
+  egress: AgentEgress | CodespaceEgress,
 ): Promise<Response> {
   const place: Door.Place = {
     origin: egress.githost.origin,
@@ -108,7 +114,10 @@ async function runner(
     place,
     request,
     {
-      who: "agent " + String(egress.of.agentId),
+      who:
+        "agentId" in egress.of
+          ? "agent " + String(egress.of.agentId)
+          : "codespace " + egress.of.runnerId,
       path: url.pathname,
       search: url.search,
       add: await AgentGithost.claimOf(egress.githost, egress.of),
@@ -545,5 +554,23 @@ async function agentEgress(
   }
 }
 
-export type { AgentEgress as Egress };
-export { agentEgress, prefixOf };
+/**
+ * A person's codespace's call to gateway.internal: the runner protocol alone. Claude there is signed in by its
+ * person and called by Claude Code itself, its disk is saved whole, and no key of anyone's is given to it.
+ */
+async function codespaceEgress(
+  request: Request,
+  egress: CodespaceEgress,
+): Promise<Response> {
+  const url = new URL(request.url);
+  try {
+    if (url.hostname !== GATEWAY_HOST) throw notServed();
+    return await runner(request, url, egress);
+  } catch (error) {
+    if (!request.bodyUsed) await request.body?.cancel();
+    throw error;
+  }
+}
+
+export type { AgentEgress as Egress, CodespaceEgress };
+export { agentEgress, codespaceEgress, prefixOf };
