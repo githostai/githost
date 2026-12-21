@@ -34,7 +34,8 @@ const stateNow = (
 function each(
   access: Account.ContextAccess,
   names: readonly string[],
-  act: (c: Codespace.Val) => void,
+  // Why it wasn't done to this one, if it wasn't.
+  act: (c: Codespace.Val) => "access-ended" | undefined,
 ): readonly Codespace.Acted[] {
   const { sql } = access.context;
   return [...new Set(names)].map((name): Codespace.Acted => {
@@ -42,8 +43,10 @@ function each(
       ? CodespaceSql.select(sql, name)
       : undefined;
     if (c === undefined) return { name, done: false, why: "not-found" };
-    act(c);
-    return { name, done: true };
+    const why = act(c);
+    return why === undefined
+      ? { name, done: true }
+      : { name, done: false, why };
   });
 }
 
@@ -62,7 +65,10 @@ function askUp(
   CodespaceActor.ask(sql, c.id, { ...of, up: true }, now);
 }
 
-/** POST /codespaces/start: up, each that isn't. 403 `machine-limit` for all of them (1 call). */
+/**
+ * POST /codespaces/start: up, each that isn't, but one whose person's access to its repository ended, which
+ * can't be opened. 403 `machine-limit` for all of them (1 call).
+ */
 async function start(
   access: Account.ContextAccess,
   names: readonly string[],
@@ -73,6 +79,7 @@ async function start(
   const now = Date.now();
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
+      if (c.accessEndedAt !== null) return "access-ended";
       askUp(context.sql, c, {}, now);
     }),
   );
