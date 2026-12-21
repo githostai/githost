@@ -17,7 +17,11 @@ const ROWS: readonly (readonly [string, string, RegExp])[] = [
   ],
   ["asked", "ledger-check", /Waiting for you/],
   ["working", "tide-tables", /It needs nothing from you/],
-  ["finished", "harbor-notes", /Asked for .* It's done\./],
+  [
+    "finished",
+    "harbor-notes",
+    /harbor-notes isn't running\. Write to it and it starts again, going on with its conversation\..*Asked for .* It's done\./,
+  ],
   ["stopped", "keys-door", /Suspended|Stopped/],
 ];
 /** repo's deadline on a start no computer takes (untaken-actor.ts DEADLINE_MS). */

@@ -132,6 +132,10 @@ all.
   heldWords); on anyone else's, or one that's full, a plain **Waiting** with its line. A start no computer took within
   repo's 15 minutes reads **Didn't start**, with what to do. A codespace's held start is its person's ask, said
   where asks are.
+- **A session that ended, with nothing else holding the agent,** says under its state, to whoever may write to it:
+  "_name_ isn't running. Write to it and it starts again, going on with its conversation." A message from its person
+  or its chain does that (githost#279), and Start it again beside it does the same. Stopped, out of budget or failed
+  say their own.
 - **Buttons stay one line at every width,** the same height as the header's: none takes a phone's 44px minimum on
   its own, which made them taller than everything beside them.
 - **Where its work is** comes right under its goal, as "Its work" (`WorkWhere.astro`, from `lib/account/work-where.ts`). The
