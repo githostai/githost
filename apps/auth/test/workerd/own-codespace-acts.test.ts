@@ -13,7 +13,7 @@ import {
 } from "@githost/lib/codespace-stop";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
-import { ACCOUNT_ROUTES } from "../../src/routes.ts";
+import { ACCOUNT_ROUTES, SERVICE_ROUTES } from "../../src/routes.ts";
 import { moveOne } from "../../src/session/session-queue.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
@@ -494,6 +494,36 @@ describe("an organization's owner stopping one", () => {
     const entries = (await logged(c.id)).length;
     expect((await ownerStop(seal)).body).toMatchObject({ state: "Shutdown" });
     expect((await logged(c.id)).length).toBe(entries);
+  });
+
+  it("leaves one its person is stopping as theirs, and stops one they've asked for again since", async () => {
+    await world();
+    const c = await up();
+    const seal = await claimFor({ orgId: ACCOUNTS.org, codespaceId: c.id });
+    await send("POST", "/codespaces/stop", { names: [c.name] });
+    const stopping = await read(c.id);
+    const entries = (await logged(c.id)).length;
+    expect((await ownerStop(seal)).body).toMatchObject({
+      state: "ShuttingDown",
+    });
+    expect(await read(c.id)).toEqual(stopping);
+    expect((await logged(c.id)).length).toBe(entries);
+    await send("POST", "/codespaces/start", { names: [c.name] });
+    await ownerStop(seal);
+    expect((await read(c.id))?.stoppedBy).toBe(ACCOUNTS.stranger);
+    expect(await sql((s) => CodespaceSql.selectAsk(s, c.id)?.up)).toBe(false);
+  });
+
+  it("is the one route that takes a purpose by how it starts", () => {
+    expect(
+      [...ACCOUNT_ROUTES, ...SERVICE_ROUTES]
+        .filter((r) =>
+          r.accepts.some(
+            (a) => a.kind === "service" && a.purpose.endsWith("/"),
+          ),
+        )
+        .map((r) => r.path),
+    ).toEqual(["/codespaces/owner-stop"]);
   });
 
   it("is one answer for another organization's, another codespace and one on no repository of theirs", async () => {
