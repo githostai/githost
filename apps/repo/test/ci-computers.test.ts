@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import type * as Repo from "../src/repo/repo.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Ci from "../src/ci/ci.ts";
+import * as CiComputersOps from "../src/ci/ci-computers-ops.ts";
 import * as CiComputersSql from "../src/ci/ci-computers-sql.ts";
 import * as CiSql from "../src/ci/ci-sql.ts";
 import * as CiPlansSql from "../src/ci/ci-plans-sql.ts";
@@ -233,6 +234,12 @@ describe("a self-hosted job", () => {
     expect(job.computer).toBe("studio");
     expect(job.reportToken).not.toBe("");
     expect(job.keys).toBeUndefined();
+    // The job names the computer it went to, and runs under self-hosted's labels.
+    const check = await inRepo(w, (ctx) =>
+      CiSql.selectCheck(ctx.sql, ctx.entity.repoId, jobId),
+    );
+    expect(check?.ranOn?.name).toBe("studio");
+    expect(check?.ranOn?.labels[0]).toBe("self-hosted");
 
     // The engine's claims are refused for a computer's job, and repo's taken.
     const report = { status: "in_progress" };
@@ -381,7 +388,63 @@ describe("a self-hosted job", () => {
       await runnerSeal("rstudio"),
     );
     expect(taken.status).toBe(200);
+    const { reportToken } = await taken.json<{ reportToken: string }>();
+    const running = "/ci/running/" + String(jobId);
+    expect(
+      (await call(w, "POST", running, reportToken, { status: "in_progress" }))
+        .status,
+    ).toBe(200);
     await call(w, "DELETE", "/ci/computers/rstudio", await personSeal());
+    // Told to stop, as a person's cancel tells it, with the reason on it now: its runner ends it,
+    // so its log is still taken whole.
+    const told = await inRepo(w, (ctx) => ({
+      plan: CiPlansSql.selectJob(ctx.sql, jobId),
+      check: CiSql.selectCheck(ctx.sql, ctx.entity.repoId, jobId),
+    }));
+    expect(told.plan?.cancelAt).not.toBeNull();
+    expect(told.check?.status).toBe("in_progress");
+    expect(told.check?.output.annotations).toBe(1);
+    const answer = await call(w, "POST", running, reportToken, {
+      status: "in_progress",
+    });
+    expect(await answer.json()).toMatchObject({ cancel: true });
+    expect((await call(w, "POST", running + "/log", reportToken)).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await call(w, "POST", running, reportToken, {
+          status: "completed",
+          conclusion: "success",
+          outputs: { built: "yes" },
+        })
+      ).status,
+    ).toBe(200);
+    // A success said after it was told to stop lands as cancelled, and passes no outputs on.
+    const job = (await jobsNow(w))["build"];
+    expect([job?.status, job?.conclusion]).toEqual(["completed", "cancelled"]);
+    const plan = await inRepo(w, (ctx) => CiPlansSql.selectJob(ctx.sql, jobId));
+    expect(plan?.outputs).toEqual({});
+  });
+
+  it("ends at once when its computer is gone", async () => {
+    const w = await world();
+    await offered(w);
+    const jobId = await selfHosted(w);
+    const taken = await call(
+      w,
+      "POST",
+      "/ci/computer-jobs/" + String(jobId) + "/take",
+      await runnerSeal("rstudio"),
+    );
+    expect(taken.status).toBe(200);
+    await inRepo(w, (ctx) =>
+      CiComputersOps.computerGone(
+        { context: ctx, claims: undefined, iss: undefined },
+        "rstudio",
+        Date.now(),
+      ),
+    );
     const job = (await jobsNow(w))["build"];
     expect([job?.status, job?.conclusion]).toEqual(["completed", "cancelled"]);
   });

@@ -747,7 +747,7 @@ function failRun(
 function reportJob(
   access: Repo.ContextAccess,
   jobId: number,
-  report: Ci.JobReport,
+  reported: Ci.JobReport,
   now: number,
 ): Ci.JobAnswer {
   const { context } = access;
@@ -763,10 +763,16 @@ function reportJob(
       run.cancelRequested ||
       (CiPlansSql.selectJob(sql, jobId)?.cancelAt ?? null) !== null;
     // Its machine going while it was being stopped is the stop, not a machine lost.
-    if (asked && report.cause === "machine-lost") {
+    if (asked && reported.cause === "machine-lost") {
       failJob(access, before, run, CANCELLED_GONE, now);
       return { cancel: true };
     }
+    // Told to stop, it ends cancelled whatever it says, and passes nothing on: a computer taken off, or
+    // a cancel, never turns a check green or hands later jobs its outputs.
+    const report: Ci.JobReport =
+      asked && reported.status === "completed"
+        ? { ...reported, conclusion: "cancelled", outputs: undefined }
+        : reported;
     const outputs = report.status === "completed" ? report.outputs : undefined;
     // The run's other outputs are summed only when this job has some: most jobs have none.
     if (
