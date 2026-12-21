@@ -304,12 +304,22 @@ describe("adding a computer with a code", () => {
     ).toBe(403);
     for (const seal of [
       await principalSeal("person", "fine-grained"),
-      await principalSeal("person", "session", true),
       await principalSeal("stranger", "full"),
     ])
       expect((await atObject("person", seal, "POST", "/joins")).status).toBe(
         403,
       );
+    // An app they connected is them (githost#583).
+    expect(
+      (
+        await atObject(
+          "person",
+          await principalSeal("person", "session", true),
+          "POST",
+          "/joins",
+        )
+      ).status,
+    ).toBe(201);
     expect(
       (await atObject("person", await page("agent"), "POST", "/joins")).status,
     ).toBe(403);

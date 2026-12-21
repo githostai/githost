@@ -72,9 +72,7 @@ async function postCharge(
       : undefined;
   const principal =
     acting?.kind === "on" &&
-    (acting.claims.kind === "user" ||
-      acting.claims.kind === "agent" ||
-      acting.claims.kind === "connector")
+    (acting.claims.kind === "user" || acting.claims.kind === "agent")
       ? acting.claims
       : undefined;
   if (principal?.id !== context.entity.accountId)

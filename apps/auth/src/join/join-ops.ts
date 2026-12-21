@@ -1,7 +1,7 @@
 // Adding a computer with a code, at the account it will belong to
 // (docs/contributing/runners.md, "Joining a computer"). Whoever may add a computer makes the code and
 // says yes to the computer that answered it: signed in to githost themselves, or on their own full-access
-// token (docs/api/runners.md), never a fine-grained one, a connector's or an agent's, and never in a browser
+// token (docs/api/runners.md), or in an app they connected, never a fine-grained token or an agent's, and never in a browser
 // a token opened. The person at the computer says yes there. Only then does the computer collect a
 // credential, with the secret it answered with.
 //

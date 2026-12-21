@@ -406,8 +406,8 @@ The route behind the tool refused. The message is the route's own, and is on thi
 
 ### `unknown tool: <name>`
 
-The tool isn't offered to you. An app you connected as yourself has the connector's tools only,
-so it can't commit files, for one. [What the app can do](connect.md#what-the-app-can-do-and-as-whom)
+The tool isn't offered to you. An app you connected as yourself has every tool but the few that
+are an agent's own, such as its status. [What the app can do](connect.md#what-the-app-can-do-and-as-whom)
 
 Or your list of githost's tools is older than githost: a session keeps the list it read when it
 connected, and a tool renamed or removed since is gone. Reconnect githost's MCP server (in Claude

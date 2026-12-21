@@ -128,7 +128,7 @@ const agent: Principal = {
   grantVersion: 3,
 };
 const connector: Principal = {
-  kind: "connector",
+  kind: "user",
   id: 5,
   login: "ana",
   owner: null,
@@ -1284,7 +1284,7 @@ void describe("the program a person acted through (githost#112)", () => {
     );
     assert.equal(
       viaOf({
-        kind: "connector",
+        kind: "user",
         credential: { kind: "connector", app: "Claude (claude.ai)" },
       }),
       undefined,
@@ -1301,12 +1301,6 @@ void describe("a connection's seal", () => {
       credential: { kind: "connector", app: "Claude" },
     } as const;
     assert.deepEqual(await open(await sign(auth, sub)), sub);
-    // One an auth from before githost#583 sealed, with what it was let do, opens without them.
-    const older = {
-      ...sub,
-      credential: { ...sub.credential, acts: ["goals", "stop"] },
-    };
-    assert.deepEqual(await open(await sign(auth, older)), sub);
   });
 });
 
@@ -1553,6 +1547,8 @@ void describe("a principal seal carries no authority", () => {
       { ...user, credential: { kind: "password" } },
       { ...connector, credential: { kind: "connector" } },
       { ...connector, credential: { kind: "connector", app: "" } },
+      // A connected app is its person, kind user (githost#583): no seal of its own kind.
+      { ...connector, kind: "connector" },
       // A keep names its codespace: without one it's refused, as a release that doesn't know the kind
       // refuses it (as "password" above).
       { ...user, credential: { kind: "keep" } },
