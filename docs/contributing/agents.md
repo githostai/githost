@@ -34,6 +34,16 @@ Where GitHub has an act, an agent has it under GitHub's name:
 
 **A vendor or a client is a value of a setting, never a branch in the code.** Agents run in Claude Code, and nothing but the parts that run it should test for it.
 
+### Stopping an agent with everyone under it
+
+One object walks the tree and keeps the list: the **top**, which is the agent it was asked of, or a person's own Account for all of theirs (`stop-walk-ops.ts`). The request stops the top. Its queue then asks everyone below, `STEP_PAGE` agents a step, so no request makes more calls as the tree grows. Each agent answers in one transaction: it's stopped, and it names the agents it made. A stopped agent can't make more, so none is missed. One that doesn't answer is asked again later, without holding up the others.
+
+- **An agent keeps this stop beside any of its own** (`StopTree`, a row for each top). It's stopped while either stands, and starting the tree again takes off that top's row alone. That's how exactly those come back, and how two overlapping stops stay apart. `StopOps.markOf` answers for all of them.
+- **Whoever may stop the top may stop those below it that have its owner.** An agent with another owner judges the asker for itself. Where they may not, it's left alone, says only that, and those below it are still asked. Undoing is judged when it's pressed.
+- **An agent not reached yet can still start,** and the walk then stops it. Preventing that would have cost every start and wake on githost one more call. How long a walk takes is on [#428](https://githost.ai/githost/githost/issues/428).
+- **Those that were working carry on** as they do after a canceled session, on the standing of whoever started that session. One that can't is named with why.
+- **Someone who starts one of them alone** has to be able to lift every stop on it. It's all of them or none.
+
 ### Retiring and handing on
 
 Retiring and handing on are one saga at the agent's object (`tree-ops.ts`), a page at a time on its queue, because an agent may have made any number of others and hold work in any number of repositories.
@@ -75,6 +85,14 @@ Why it's built this way:
 - **Writing down who is waited on never costs the act it comes with.** Each has a savepoint of its own inside the feed event or review that carries it.
 
 `plugins/githost/test/goal.test.ts` holds the rule, and `test/real.ts` runs it against a real Claude Code, by hand.
+
+### Trying the plugin in a real Claude Code
+
+The plugin's tests stand in for Claude Code, so they can't show that it does what they assume, or what a model makes of the plugin's words. `plugins/githost/test/real-githost.ts` serves a githost, runs a real Claude Code against it with the plugin loaded, and reads what githost holds afterwards.
+
+- **`--made-up` answers with a made-up model.** It needs no sign-in and spends nothing, and shows what Claude Code and the plugin send, hand over and count. GitHub runs it when `main` gains a change to the plugin (`real-githost.yml`).
+- **Without it, a real model answers,** on the sign-in of whoever runs it. Only this shows whether an agent understands what it's told, so run it when the plugin's words change: what a person's session is told about their agents, or how a delivery reads. Name `killed` and `unplaced` too when what counts usage changes.
+- **`--plugin <dir>` tries another copy of the plugin.** A check that passes on today's should fail on the one from before the fix it's for, or it shows nothing.
 
 ## Budgets and spend
 

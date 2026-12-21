@@ -28,6 +28,7 @@ interface StateIds {
 const NONE: StateIds = {};
 const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   repository: { one: { ownerId: "account" } },
+  computer: NONE,
   account: NONE,
   role: NONE,
   "shut-out": NONE,
@@ -45,6 +46,7 @@ const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   key: { one: { saverHome: "account" } },
   "key-use": { one: { from: "account" } },
   "computer-use": NONE,
+  codespaces: NONE,
   rule: {
     within: { rule: { list: { bypass: "account", bypassTeams: "team" } } },
   },

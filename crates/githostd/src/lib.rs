@@ -41,6 +41,7 @@ pub mod tunnel;
 pub mod tunnel_grpc;
 #[cfg(unix)]
 pub mod tunnel_sshd;
+pub mod unpushed;
 pub mod unsaved;
 pub mod util;
 pub mod walls;

@@ -101,6 +101,7 @@ const PASSED = [
   "length",
   "within",
   "terminal",
+  "as",
   "cols",
   "rows",
   "auto",
