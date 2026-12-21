@@ -2,7 +2,7 @@
 /**
  * Asks before codespaces are deleted, saying what goes with them: work that was never pushed first, since
  * that's what nobody can bring back. When one may have some, opening it comes first; of several, each that may is
- * named, with a way to open it.
+ * named, with a way to open it. One whose person's access to its repository ended doesn't open, so it offers none.
  *
  * @example <DeleteCodespaces of={[codespace]} action={here} cancel={here} />
  */
@@ -39,8 +39,8 @@ const lost = ({ unpushed: u }: OwnCodespace): string | null => {
 const [it, its, it2] = one === undefined ? ["They", "their", "them"] : ["It", "its", "it"];
 ---
 <Confirm id="delete-codespace" title={`Delete ${title}?`} action={action} value="delete" confirm={one === undefined ? `Delete ${plural(of.length, "codespace")}` : `Delete ${title}`} cancel={cancel}>
-  {one !== undefined && kept.length > 0 && (
-    <form slot="first" method="get" action={ownCodespacePath(one.name)}><button class="btn btn-primary">{one.repo === "lost" ? "Open it to save something first" : "Open it to push first"}</button></form>
+  {one !== undefined && one.accessEnded === null && kept.length > 0 && (
+    <form slot="first" method="get" action={ownCodespacePath(one.name)}><button class="btn btn-primary">Open it to push first</button></form>
   )}
   {names.length > 4 && <>{names.join(", ")}.{" "}</>}{it} can't be brought back. Nobody can open {it2} from then on, you included, and githost then erases {its} saved disk{one === undefined && "s"}.
   <Fragment slot="fields">
@@ -50,7 +50,7 @@ const [it, its, it2] = one === undefined ? ["They", "their", "them"] : ["It", "i
   <Fragment slot="facts">
     {kept.map((c) => (
       <li>
-        <strong>{one === undefined ? <>Never pushed from <a href={ownCodespacePath(c.name)}>{c.displayName}</a>:</> : "Never pushed:"}</strong>{" "}
+        <strong>{one === undefined ? <>Never pushed from {c.accessEnded === null ? <a href={ownCodespacePath(c.name)}>{c.displayName}</a> : c.displayName}:</> : "Never pushed:"}</strong>{" "}
         {lost(c) === null ? "githost hasn't been able to look, so there may be work here that's nowhere else." : <>{lost(c)}, when githost looked <Time at={c.unpushed?.at ?? 0} />.</>}
       </li>
     ))}

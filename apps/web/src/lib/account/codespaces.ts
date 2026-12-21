@@ -51,7 +51,16 @@ export interface OwnCodespace {
   /** How many agents have a place there now. */
   readonly agents: number;
   readonly unpushed: Unpushed | null;
+  /**
+   * Since when its person's access to its repository has been over: then it doesn't open for them and its
+   * agents stop; access given back within 7 days finds it as it was, and after that it's deleted once its
+   * unpushed work is saved (#474). Null while it lasts.
+   */
+  readonly accessEnded: number | null;
 }
+
+/** How long one stays after its person's access to its repository ended, waiting for that to come back. */
+export const ACCESS_GRACE_MS = 7 * 24 * 3_600_000;
 
 /** A page of them, last used first, with counts of all of them. */
 export interface OwnCodespaces {
@@ -117,6 +126,10 @@ async function shown(
               branch: c.git.ref,
               at: c.git.at,
             },
+      // A repository they can't read any more is an end the codespace itself may not have heard of yet.
+      accessEnded:
+        c.accessEndedAt ??
+        (c.on !== null && repo === undefined ? Date.now() : null),
     };
   });
 }
@@ -235,12 +248,16 @@ export async function mayUseOn(
   const org = (await accountsByIds(await s.directory(), [use.by])).get(use.by);
   const who = org?.login ?? "Its organization";
   // A private fork answers to its original's organization: said, or the no reads as about another repository.
-  const fork = org !== undefined && repo.name.split("/")[0]?.toLowerCase() !== org.login.toLowerCase();
+  const fork =
+    org !== undefined &&
+    repo.name.split("/")[0]?.toLowerCase() !== org.login.toLowerCase();
   const rule =
     use.why === "off"
       ? `${who} has turned off codespaces on ${fork ? "those" : "its private repositories"}.`
       : `${who} chooses who may use codespaces on ${fork ? "those" : "its private repositories"}, and you aren't on the list.`;
-  const said = fork ? `${repo.name} is a fork of ${who}'s private repository, and ${rule}` : rule;
+  const said = fork
+    ? `${repo.name} is a fork of ${who}'s private repository, and ${rule}`
+    : rule;
   return {
     may: false,
     said,

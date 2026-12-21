@@ -137,28 +137,28 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
               {page.rows.map((c) => (
                   <li class="set-row cs-row">
                     <div class="set-row-main cs-main">
-                      <p class="cs-title">{selecting && <input type="checkbox" name="name" value={c.name} form="cs-many" class="cs-pick" aria-label={c.displayName} />}<a href={ownCodespacePath(c.name)} class="cs-name">{c.displayName}</a> <StateLabel kind="codespace" state={c.standing} size="sm" /></p>
+                      <p class="cs-title">{selecting && <input type="checkbox" name="name" value={c.name} form="cs-many" class="cs-pick" aria-label={c.displayName} />}{c.accessEnded === null ? <a href={ownCodespacePath(c.name)} class="cs-name">{c.displayName}</a> : <span class="cs-name">{c.displayName}</span>} <StateLabel kind="codespace" state={c.standing} size="sm" /></p>
                       <CodespaceFactsLine c={c} />
                     </div>
                     {!selecting && <div class="cs-acts">
-                      {c.state === "Failed" && (
+                      {c.accessEnded === null && c.state === "Failed" && (
                         <form method="post" action={here}>
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
                           <Button type="submit" size="sm" name="action" value="start" aria-label={`Start ${c.displayName} again`}>Start again</Button>
                         </form>
                       )}
-                      {!c.standingBy && c.state !== "Failed" && (
+                      {c.accessEnded === null && !c.standingBy && c.state !== "Failed" && (
                         <form method="post" action={here}>
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
                           <Button type="submit" size="sm" name="action" value="stand-by" aria-label={`Let agents work in ${c.displayName}`}>Let agents work here</Button>
                         </form>
                       )}
-                      {c.state !== "Failed" && <Button href={ownCodespacePath(c.name)} size="sm" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}
+                      {c.accessEnded === null && c.state !== "Failed" && <Button href={ownCodespacePath(c.name)} size="sm" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}
                       <Menu label={`More for ${c.displayName}`} icon="kebab-horizontal" align="end" summaryClass="icon-btn">
                         <ul class="menu-list">
-                          {c.state === "Shutdown" && (
+                          {c.accessEnded === null && c.state === "Shutdown" && (
                             <li><form method="post" action={here}><input type="hidden" name="name" value={c.name} /><input type="hidden" name="said" value={c.displayName} /><button name="action" value="start"><Icon name="play" />Start</button></form></li>
                           )}
                           {([["stop-agents", c.standingBy, "skip", "Stop agents here"], ["stop", c.state === "Available", "moon", "Put to sleep"]] as const).map(([act, there, icon, words]) => there && (

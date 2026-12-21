@@ -1,14 +1,15 @@
 ---
 /**
  * What a codespace holds and when it was last used, on one line: its repository and branch, its size, and
- * what matters about it now (why it couldn't start, or when it goes for age, once that's near).
+ * what matters about it now (why it couldn't start, that it won't open since its person's access to its
+ * repository ended, or when it goes for age, once that's near).
  *
  * @example <CodespaceFactsLine c={codespace} />
  */
 import { machineOf } from "@githost/lib/codespace-machines";
 import Icon from "../Icon.astro";
 import Time from "../Time.astro";
-import type { OwnCodespace } from "../../lib/account/codespaces";
+import { ACCESS_GRACE_MS, type OwnCodespace } from "../../lib/account/codespaces";
 import { plural, repoPath } from "../../lib/format";
 
 interface Props {
@@ -17,7 +18,8 @@ interface Props {
 const { c } = Astro.props;
 const DAY = 24 * 3_600_000;
 /** Deleted for age within the week: from here on the row says so. */
-const soon = c.expiresAt !== null && c.expiresAt - Date.now() < 7 * DAY ? c.expiresAt : null;
+const ended = c.accessEnded === null ? null : c.accessEnded + ACCESS_GRACE_MS;
+const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.now() < 7 * DAY ? c.expiresAt : null;
 ---
 <p class="cs-facts">
   <span>
@@ -28,7 +30,7 @@ const soon = c.expiresAt !== null && c.expiresAt - Date.now() < 7 * DAY ? c.expi
   {c.agents > 0 && <span>{plural(c.agents, "agent")} there</span>}
   {c.standing === "standing_by" && c.state === "Shutdown" ? <span>Asleep until an agent starts</span> : <span>Last used <Time at={c.lastUsedAt} /></span>}
 </p>
-{c.repo === "lost" && <p class="cs-note">It still opens as yours, and it can't fetch from or push to that repository any more.</p>}
+{ended !== null && <p class="cs-note">It won't open, because your access to {c.repo === null || c.repo === "lost" ? "its repository" : c.repo.name} ended. Given access again before <Time at={ended} format="moment" />, you'll find it as you left it.</p>}
 {c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
 {soon !== null && <p class="cs-note">It's deleted <Time at={soon} format="moment" /> unless you use it before then.</p>}
 <style>

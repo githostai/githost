@@ -91,6 +91,7 @@ function ownCodespaces(url: URL, none: boolean): Response | undefined {
       agents: 0,
       standingBy: false,
       seq: 1,
+      accessEndedAt: null,
       git: null,
       ...rest,
     };
@@ -132,7 +133,12 @@ function ownCodespaces(url: URL, none: boolean): Response | undefined {
           on: on(10, "main"),
           stateWhy: "No machine was free. Start it again to try once more.",
         }),
-        one(5, "ledger", { state: "Shutdown", used: 600, on: on(999, "main") }),
+        one(5, "ledger", {
+          state: "Shutdown",
+          used: 600,
+          on: on(999, "main"),
+          accessEndedAt: now - 48 * HOUR,
+        }),
         one(6, "scratch", {
           state: "Shutdown",
           used: 300,

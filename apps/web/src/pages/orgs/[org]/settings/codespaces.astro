@@ -191,7 +191,7 @@ function unpushed({ git }: OrgCodespace): string | null {
                 <li class="set-row">
                   <div class="set-row-main oc-space">
                     <p class="oc-line">{c.login !== null ? <Who name={c.login} kind="user" link /> : nameOf(c)}<span>in {c.repo === null ? "a repository that's gone" : <a href={repoPath(c.repo)}>{c.repo}</a>}</span></p>
-                    {!c.access && <p class="oc-lost">No longer has access to it.</p>}
+                    {!c.access && <p class="oc-lost"><strong>No longer has access to it.</strong> It doesn't open for {c.login ?? "them"} and its agents stop. Given access again within 7 days of losing it, they'll find it as they left it.</p>}
                     <p class="oc-facts">
                       <span><StateLabel kind="codespace" state={codespaceStanding({ state: c.state, signedIn: null, standingBy: false, agents: 0 })} size="sm" pill={false} />{" "}<Time at={c.stateAt} format="lasting" /></span>
                       {unpushed(c) !== null && <span>{unpushed(c)}</span>}
@@ -215,6 +215,7 @@ function unpushed({ git }: OrgCodespace): string | null {
   .oc-me p { margin: 0; }
   .oc-space { gap: var(--space-pair); }
   .oc-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-line) var(--space-inline); margin: 0; overflow-wrap: anywhere; }
-  .oc-lost { margin: 0; font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .oc-lost { margin: 0; font-size: var(--text-sm); }
+  .oc-lost strong { font-weight: var(--fw-medium); }
   .oc-facts { display: flex; flex-wrap: wrap; gap: var(--space-line) var(--gap-rows); margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
 </style>

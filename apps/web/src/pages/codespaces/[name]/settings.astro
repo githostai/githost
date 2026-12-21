@@ -70,7 +70,7 @@ const note = flash(Astro.url);
 <Layout title={`Settings · ${c.displayName}`} crumbs={[{ label: "Your codespaces", href: codespacesPath() }]}>
   <PageHeader title={c.displayName}>
     <StateLabel slot="status" kind="codespace" state={c.standing} size="sm" />
-    <Button slot="actions" href={ownCodespacePath(c.name)}>Open</Button>
+    {c.accessEnded === null && <Button slot="actions" href={ownCodespacePath(c.name)}>Open</Button>}
   </PageHeader>
   <div class="stack cst">
     <CodespaceFactsLine c={c} />

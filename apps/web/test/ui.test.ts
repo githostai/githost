@@ -5204,7 +5204,10 @@ void describe("server rendering", () => {
       /Only the people chosen/,
     );
     // The codespaces on them: whose, where, and what an owner would look for. Stop asks first, and only what's up has it.
-    assert.match(kept, /No longer has access to it/);
+    assert.match(
+      kept,
+      /No longer has access to it\.<\/strong> It doesn(?:'|&#39;)t open for grace and its agents stop\. Given access again within 7 days of losing it, they(?:'|&#39;)ll find it as they left it/,
+    );
     assert.match(
       kept,
       /Never pushed: 2 commits, and changes that aren(?:'|&#39;)t committed/,
@@ -7611,6 +7614,20 @@ void describe("server rendering", () => {
     const HARBOR = "harbor-2222222222222222";
     const WEEKS = "week-numbers-3333333333333333";
     const list = await text(send(C));
+    // Its person's access to ledger's repository ended: it doesn't open, and says until when it's kept.
+    const ledger = list.slice(
+      list.indexOf(">ledger<"),
+      list.indexOf(">scratch<"),
+    );
+    assert.match(
+      ledger,
+      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*, you(?:'|&#39;)ll find it as you left it\./,
+    );
+    assert.doesNotMatch(
+      ledger,
+      /href="\/codespaces\/ledger-5{16}"|Let agents work|value="start"/,
+    );
+    assert.doesNotMatch(list, /still opens as yours/);
     // Agents are at work in harbor, so stopping it asks; nobody is in docs, so it doesn't.
     assert.match(list, new RegExp(`ask=stop&(?:amp;|#38;)?name=${HARBOR}`));
     assert.doesNotMatch(list, /ask=stop&(?:amp;|#38;)?name=docs/);
@@ -7648,7 +7665,7 @@ void describe("server rendering", () => {
     const both = await text(
       send(`${C}?ask=delete&name=${WEEKS}&name=${HARBOR}`),
     );
-    assert.match(both, /Delete week-numbers and harbor\?/);
+    assert.match(both, /Delete harbor and week-numbers\?/);
     assert.match(both, />Delete 2 codespaces</);
     assert.match(
       both,
