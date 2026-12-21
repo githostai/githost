@@ -48,7 +48,7 @@ function putComputer(sql: SqlStorage, c: Ci.Computer): Ci.Computer | undefined {
   const before = selectComputer(sql, c.runnerId);
   sql.exec(
     "INSERT INTO ci_computers (runner_id, owner_id, name, os, arch, offered_by, offered_at) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (runner_id) DO UPDATE SET owner_id = excluded.owner_id, " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (runner_id) DO UPDATE SET owner_id = excluded.owner_id, " +
       "name = excluded.name, os = excluded.os, arch = excluded.arch, " +
       "offered_by = excluded.offered_by, offered_at = excluded.offered_at",
     c.runnerId,
