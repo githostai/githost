@@ -1090,6 +1090,9 @@ pub fn exports(vars: &[(String, String)]) -> String {
 const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's clones were back from its saved \
                        folder, so the job is left to the next one";
 
+/// Marks a person's own terminal in their own codespace (gh.sh).
+const OWN_TERMINAL: &str = "GITHOST_OWN_TERMINAL";
+
 /// The runner's machine, as its door opens it.
 struct OnDoor(Arc<Runner>);
 
@@ -2336,6 +2339,12 @@ impl Runner {
                 env.retain(|(n, _)| *n != k);
                 env.push((k, v));
             }
+        }
+        // A person's own terminal in their codespace, where gh.sh may use a sign-in they saved. A mark that
+        // has to be there, so any shell this misses is refused one.
+        env.retain(|(n, _)| n != OWN_TERMINAL);
+        if codespace && asked.is_none() {
+            env.push((OWN_TERMINAL.into(), "1".into()));
         }
         // Its person's, not the session's: marked as that (sweep.rs), it'd be ended when the agent sleeps.
         env.retain(|(n, _)| n != "CLAUDE_ENV_FILE" && n != "GITHOST_SESSION");
@@ -8147,6 +8156,18 @@ mod tests {
         for env in [&mine, &agents] {
             assert_eq!(value(env, "DB_URL").as_deref(), Some("postgres://s3cret"));
             assert_eq!(value(env, "ANTHROPIC_API_KEY"), None);
+        }
+        // Only the person's own terminal in their codespace is marked as theirs, and what they save there
+        // goes in their home, never an agent's folder.
+        let of_agents_machine = r.door_env(None, false).unwrap();
+        assert_eq!(value(&mine, OWN_TERMINAL).as_deref(), Some("1"));
+        for env in [&agents, &of_agents_machine, &launch] {
+            assert_eq!(value(env, OWN_TERMINAL), None);
+        }
+        assert!(!of_agent.contains_key(OWN_TERMINAL));
+        for k in ["XDG_CONFIG_HOME", "GH_CONFIG_DIR"] {
+            assert!(of_agent.contains_key(k), "{k}");
+            assert_eq!(value(&mine, k), None, "{k}");
         }
         assert_ne!(r.door_folder(None, true).unwrap(), s.workdir);
         assert_eq!(r.door_folder(Some("s1"), true).unwrap(), s.workdir);
