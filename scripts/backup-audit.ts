@@ -29,6 +29,8 @@ import { join } from "node:path";
 import {
   log,
   pages,
+  requireGone,
+  unlessGone,
   verifyExport,
   type Client,
   type Contents,
@@ -129,6 +131,7 @@ export async function backupAudit(
   mkdirSync(join(tmp, "tables"), { recursive: true });
   const contents: Contents = { tables: {}, objects: [] };
   let entries = 0;
+  const gone: string[] = [];
   const write = (table: string, lines: readonly unknown[]): void => {
     if (lines.length === 0) return;
     const text = lines.map((l) => JSON.stringify(l)).join("\n") + "\n";
@@ -147,25 +150,31 @@ export async function backupAudit(
         if (type !== "User" && type !== "Organization") continue;
         // The first page says where the walk ends, so what's written meanwhile is the next backup's.
         let through: string | null = null;
-        const logged = await readAll<SavedEntry>(
-          c,
-          api(name),
-          (p) => {
-            through ??= String(p.through);
-            return p.entries as SavedEntry[];
-          },
-          (_, next) => `${api(name)}?after=${next}&through=${through ?? ""}`,
-        );
-        const names = await readAll<SavedName>(
-          c,
-          `${api(name)}/names`,
-          (p) => p.names as SavedName[],
-          (_, next) => `${api(name)}/names?after=${next}`,
-        );
+        const saved = await unlessGone(gone, name, async () => {
+          const logged = await readAll<SavedEntry>(
+            c,
+            api(name),
+            (p) => {
+              through ??= String(p.through);
+              return p.entries as SavedEntry[];
+            },
+            (_, next) => `${api(name)}?after=${next}&through=${through ?? ""}`,
+          );
+          const names = await readAll<SavedName>(
+            c,
+            `${api(name)}/names`,
+            (p) => p.names as SavedName[],
+            (_, next) => `${api(name)}/names?after=${next}`,
+          );
+          return { logged, names };
+        });
+        if (saved === undefined) continue;
+        const { logged, names } = saved;
         write(name, logged);
         write(`${name}.names`, names);
         entries += logged.length;
       }
+    await requireGone(c, gone);
     contents.complete = true;
     writeFileSync(
       join(tmp, "contents.json"),

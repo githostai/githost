@@ -22,6 +22,8 @@ import {
   log,
   pages,
   tablePages,
+  requireGone,
+  unlessGone,
   verifyExport,
   type Client,
   type Contents,
@@ -74,6 +76,7 @@ export async function backupStatuses(
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(join(tmp, "tables"), { recursive: true });
   const contents: Contents = { tables: {}, objects: [] };
+  const gone: string[] = [];
   let statuses = 0;
   try {
     for await (const accounts of pages<{ name: string; type: string }>(
@@ -82,16 +85,19 @@ export async function backupStatuses(
     ))
       for (const { name, type } of accounts) {
         if (type !== "User" && type !== "Organization") continue;
-        const lines: string[] = [];
-        for (let after: number | null = 0; after !== null;) {
-          const page: {
-            statuses: readonly SavedStatus[];
-            next: number | null;
-          } = await c.json("GET", `${api(name)}?after=${String(after)}`);
-          for (const s of page.statuses) lines.push(JSON.stringify(s));
-          after = page.next;
-        }
-        if (lines.length === 0) continue;
+        const lines = await unlessGone(gone, name, async () => {
+          const lines: string[] = [];
+          for (let after: number | null = 0; after !== null;) {
+            const page: {
+              statuses: readonly SavedStatus[];
+              next: number | null;
+            } = await c.json("GET", `${api(name)}?after=${String(after)}`);
+            for (const s of page.statuses) lines.push(JSON.stringify(s));
+            after = page.next;
+          }
+          return lines;
+        });
+        if (lines === undefined || lines.length === 0) continue;
         const text = lines.join("\n") + "\n";
         writeFileSync(join(tmp, "tables", `${name}.jsonl`), text);
         contents.tables[name] = {
@@ -100,6 +106,7 @@ export async function backupStatuses(
         };
         statuses += lines.length;
       }
+    await requireGone(c, gone);
     contents.complete = true;
     writeFileSync(
       join(tmp, "contents.json"),
