@@ -334,6 +334,10 @@ see:
   file doesn't already reach it. The padding widens where it can be clicked, not how the row looks. Links inside a
   sentence are left as they are.
 - **A link and the control that folds it stay two controls,** side by side, never one inside the other.
+- **A long run of like links is one Tab stop,** with the arrow keys moving inside it, as a diff's line numbers do
+  (`collab/FileDiff.astro`). Otherwise what follows it is a hundred presses away.
+- **After a post, focus lands where the reader is looking:** on the outcome (`Flash` with `focus`), or on what was made
+  when the address names it and the outcome is out of view. Layout's script does it.
 - **A control's name starts with the words it shows,** so someone speaking it can say what they see.
 - **One `<main>`,** and each `<nav>` and search has its own `aria-label`. An icon on its own needs a name.
 

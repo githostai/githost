@@ -186,6 +186,27 @@ const blocks = (() => { const t = f.additions + f.deletions; if (!t) return Arra
     )}
   </div>
 </section>
+<script>
+  // A file's line numbers are one Tab stop, not one for every line: the line focus reaches becomes
+  // the file's stop, and Up, Down, Home and End move between lines. Without this script each is a
+  // link of its own, as the page is drawn.
+  const LINE = "td.ln > a[href]";
+  const lines = (a: Element): HTMLElement[] => [...(a.closest("table")?.querySelectorAll<HTMLElement>(LINE) ?? [])];
+  document.addEventListener("focusin", (e) => {
+    if (!(e.target instanceof HTMLElement) || !e.target.matches(LINE)) return;
+    for (const a of lines(e.target)) a.tabIndex = a === e.target ? 0 : -1;
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (!(e.target instanceof HTMLElement) || !e.target.matches(LINE)) return;
+    const all = lines(e.target);
+    const i = all.indexOf(e.target);
+    const to = e.key === "ArrowDown" ? all[i + 1] : e.key === "ArrowUp" ? all[i - 1] : e.key === "Home" ? all[0] : e.key === "End" ? all.at(-1) : undefined;
+    if (to === undefined) return;
+    e.preventDefault();
+    to.focus();
+  });
+</script>
 <style>
   /* The path: the directory quiet, the file's own name in ink, so a long path still reads at a glance.
      The header stays in view while its diff scrolls past. */

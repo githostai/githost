@@ -502,7 +502,7 @@ const tabs = [
 const revoked = a?.revoked === true;
 // Revoked or retired, nothing it holds works: no credentials to manage, nothing to revoke.
 const gone = revoked || retired !== null;
-const labels = everywhere ? [{ text: "administrator" }] : [];
+const labels = everywhere ? [{ text: "Administrator" }] : [];
 const ROLE: Record<string, string> = { read: "Reads", triage: "Triages", write: "Writes", maintain: "Maintains", admin: "Administers" };
 const creds = `${tabPath()}#credentials`;
 // An agent goes by its short name where its owner is said beside it ("Revoke builder-1…").
@@ -616,7 +616,7 @@ const haltRunner = live === undefined ? null : (() => {
 ---
 <ProfileLayout login={login} kind={imported ? "unknown" : a !== null ? "Bot" : "User"} name={a?.name ?? person?.name ?? null} owner={owner !== null && owner !== "acceptance" ? owner : null} person={agentPerson} title={tab === "overview" ? name : `${name} · ${tab}`} labels={labels} tabs={tabs} solo={a !== null && !imported}>
   <Fragment slot="facts">
-    <dt>Since</dt><dd><Time at={a?.createdAt ?? person?.createdAt ?? 0} format="long" /></dd>
+    <dt>{a !== null ? "Created" : "Joined"}</dt><dd><Time at={a?.createdAt ?? person?.createdAt ?? 0} format="long" /></dd>
     {(everywhere || (repoTally !== null && repoTally.n > 0)) && <><dt>Repositories</dt><dd>{everywhere ? "all" : repoCount}</dd></>}
     {a?.creator && a.creator !== agentPerson && <><dt>Made by</dt><dd><a href={profilePath(a.creator)}>{a.creator}</a></dd></>}
     {a && a.chain.some((l) => l !== agentPerson) && <><dt>Limited to</dt><dd>what {a.chain.map((l, i) => <>{i > 0 && ", "}<a href={profilePath(l)}>{l}</a></>)} can do</dd></>}

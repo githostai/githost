@@ -166,7 +166,7 @@ export function headerOf(
     uses: a.uses,
     nextOnYourLogin: sessions?.yourLogin,
     owner: a.agent.owner,
-    labels: a.siteAdmin ? [{ text: "administrator" }] : [],
+    labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
     canAct: acts && (may.goal || may.start || may.wake || may.stop),
     canFund: acts && (may.fund || may.give),
