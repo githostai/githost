@@ -128,6 +128,8 @@ function parseCodespace(body: Json): CodespaceBody {
   )
     return contract("displayName must be 1 to 100 characters");
   if (!isAgentSize(body.size)) return contract("size must be an agent size");
+  if (body.image !== undefined && !isAgentImage(body.image))
+    return contract("image must be an agent image, or left out");
   if (!isIdleMinutes(body.idleMinutes) || body.idleMinutes === 0)
     return contract("idleMinutes must be whole minutes, 1 or more");
   if (typeof body.start !== "boolean") return contract("start must be said");
@@ -138,6 +140,7 @@ function parseCodespace(body: Json): CodespaceBody {
     displayName: body.displayName,
     capacity: capacityOf(body.capacity),
     size: body.size,
+    ...(body.image === undefined ? {} : { image: body.image }),
     idleMinutes: body.idleMinutes,
     start: body.start,
     standing: standingOf(body.standing),
