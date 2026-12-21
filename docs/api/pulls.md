@@ -297,13 +297,14 @@ SHA: …`), and a commit no pull request merged as or opened from is `[]`. One R
 #### `POST /api/v3/repos/:owner/:repo/pulls`
 
 `{"title", "head": branch|"owner:branch", "base": branch, "body"?, "draft"?, "head_repo"?:
-"owner/name"}` → `201 pull`. Both branches must exist and differ; one open pull request per
+"name"|"owner/name"}` → `201 pull`. Both branches must exist and differ; one open pull request per
 (head, base) (422 otherwise). At most 100 open pull requests from one branch of the repository,
 so a push to it moves every one's head: opening or reopening one more is `422`.
 
 **From a fork.** `"head": "<owner>:<branch>"`, where `<owner>` isn't this repository's owner,
-names that owner's fork of the same name. `"head_repo": "<owner>/<name>"` names any fork in
-this repository's fork network. You need read access to the fork (`422` if it doesn't exist,
+names that owner's fork of the same name. `"head_repo"` names a fork with another name, or one of
+this repository's own owner's: `"<name>"`, as GitHub has it, or `"<owner>/<name>"`. It may be any
+fork in this repository's fork network. You need read access to the fork (`422` if it doesn't exist,
 you can't read it, it isn't in the network, or it lacks the branch). The fork's commits are
 copied into this repository soon after the pull request opens (or, for one opened before githost made these copies, after it's next read), and after each push it follows, so
 `refs/pull/<n>/head`, diffs, reviews and the merge go on working here if the fork is deleted, its
