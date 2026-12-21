@@ -660,6 +660,8 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "POST /codespaces/machine":
         return await CodespaceDomain.postMachine(access, request);
+      case "GET /codespaces/held/:id":
+        return CodespaceDomain.held(access, params["id"] ?? "");
       case "POST /codespaces/owner-stop":
         return CodespaceDomain.ownerStop(access);
       case "POST /codespaces/opened":

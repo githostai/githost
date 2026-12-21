@@ -1315,6 +1315,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/held/:id",
+    accepts: [service(["auth"], "codespace-held")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{name, displayName, held, why}: which of this person's codespaces an agent's start waits in, and why (sandbox, sign-in, not-standing-by, or null when nothing holds it), for that agent's page. Asked only by the agent's own object, for its own live session's runner (carryMachine). 404 for any id that isn't one of theirs.",
+  },
+  {
+    aspect: "codespace",
     method: "POST",
     path: "/codespaces/opened",
     accepts: [runner],

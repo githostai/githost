@@ -244,6 +244,11 @@ async function postMachine(
   );
 }
 
+/** GET /codespaces/held/:id. */
+function getHeld(access: Account.ContextAccess, id: string): Response {
+  return AccountOps.json(CodespaceOps.held(access, id));
+}
+
 /** POST /codespaces/owner-stop. */
 function postOwnerStop(access: Account.ContextAccess): Response {
   return AccountOps.json(CodespaceActOps.ownerStop(access));
@@ -276,6 +281,7 @@ async function machineOp(
 export {
   getCodespace as get,
   getCodespaces as list,
+  getHeld as held,
   patchCodespace as patch,
   postAct as act,
   postCodespaces as make,
