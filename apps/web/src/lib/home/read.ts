@@ -7,7 +7,7 @@
 // Each section's read stands alone: one that fails leaves its section saying so (githost#135), and
 // the rest of Home still shows. Only a spent subrequest budget fails the page, since that's a bug.
 //
-// Bounds, in subrequests, 18 and the shell's 2: 5 first (what's ready, 3, the visit, and whose agents
+// Bounds, in subrequests, 18 (and 1 for a site administrator: whether a security fix is waiting) and the shell's 2: 5 first (what's ready, 3, the visit, and whose agents
 // they answer for); then for the same owners, at most HOME_OWNERS, their
 // agents' newest words and their totals (3 and 3), beside the owners' names (1); then which Projects
 // the named issues are on (at most ORDER_REPOS) and the orders shown (at most ORDERS_SHOWN), 4
@@ -26,6 +26,7 @@ import { readReady, type ReadyLine } from "./ready";
 import { visitSince } from "../inbox/read";
 import { people, type People } from "../repo/collab";
 import { currentZone } from "../format";
+import { readVersion } from "../instance-version";
 import * as HomeRest from "@githost/rest/home";
 import type { Services } from "../services/request";
 
@@ -77,6 +78,8 @@ export interface Home {
   readonly orders: Orders | Unread;
   /** The repositories the work is in whose default branch is failing (./failing.ts); UNREAD where it failed. */
   readonly failing: readonly Failing[] | Unread;
+  /** The newest release fixing a security fault this githost has, for a site administrator; null for anyone else, or none, or unread. */
+  readonly fix: string | null;
   /** Names the agents' ids (and the rest Home read). */
   readonly who: People;
 }
@@ -97,9 +100,10 @@ function totalsOf(
 export async function readHome(
   s: Services,
   viewer: string | null,
+  admin: boolean,
 ): Promise<Home> {
   const teams = readsOf(s);
-  const [ready, seen, saying, totals] = await Promise.all([
+  const [ready, seen, saying, totals, version] = await Promise.all([
     orUnread(readReady(s)),
     orUnread(visitSince(s)),
     // Whose agents (1), then their words, HOME_OWNERS at most; its own failures are its `unread`.
@@ -112,6 +116,8 @@ export async function readHome(
           : null
         : orUnread(totalsOf(s, t.owners)),
     ),
+    // An administrator's alone (1): whether a security fix is waiting.
+    admin ? orUnread(readVersion(s)) : null,
   ]);
   const told = saying.agents;
   const named = orderRepos(told);
@@ -150,6 +156,10 @@ export async function readHome(
     readBackTo: saying.readBackTo,
     orders,
     failing: readable === UNREAD ? UNREAD : readable.failing,
+    fix:
+      version === null || version === UNREAD
+        ? null
+        : (version.newer.find((r) => r.urgent)?.version ?? null),
     who,
   };
 }

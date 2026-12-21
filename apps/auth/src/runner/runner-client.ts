@@ -39,23 +39,6 @@ async function getRunner(
   return response.json<Runner.Detail>();
 }
 
-/** `PUT /runners/:id/capacity`: size a runner. */
-async function setRunnerCapacity(
-  access: Client.AccountAccess,
-  ref: Account.Ref,
-  id: string,
-  body: Runner.Capacity,
-): Promise<Runner.View> {
-  const response = await Client.callAccount(
-    access,
-    ref,
-    "PUT",
-    "/runners/" + segment(id) + "/capacity",
-    { json: body },
-  );
-  return response.json<Runner.View>();
-}
-
 /**
  * `POST /runners/ended`: the token a person added computer `runnerId` with ends at `endsAt` (their own
  * object's runners-end, `S(auth, runners-end)` acting for them).
@@ -227,7 +210,6 @@ export {
   listAllowed,
   listRunners,
   getRunner,
-  setRunnerCapacity,
   removeRunner,
   linkRunner,
   runnerSaid,

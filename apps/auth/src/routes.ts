@@ -994,16 +994,6 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner",
-    method: "PUT",
-    path: "/runners/:id/capacity",
-    accepts: [principal],
-    subrequests: 1,
-    summary: "Size a runner (1 to 64 sessions).",
-    // The runner and its new capacity: 5 R, 1 W beside one or 100 (runner-rows.test.ts).
-    rows: { read: 10, written: 3 },
-  },
-  {
-    aspect: "runner",
     method: "DELETE",
     path: "/runners/:id",
     accepts: [principal],
@@ -1590,11 +1580,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "PUT",
-    path: "/machine/file",
+    path: "/machine/:op",
     accepts: [principal, service(FRONTS, "machine")],
     subrequests: 4,
     summary:
-      "A file put into the agent's machine, by the same rule: its body streamed through its runner's queue (1).",
+      "A file put into the agent's machine, or words a person hasn't put in one yet, by the same rule: its body streamed through its runner's queue (1).",
     // mayRun's check and the session it reaches, fixed; measured over auth's tests (rows-from-units).
     rows: { read: 20, written: 16 },
   },
@@ -2883,6 +2873,24 @@ const SERVICE_ROUTES: readonly Route[] = [
       "Whether the account the claim acts for is a site administrator: 204, or 403 (1). A front asks it before an administrator's route that another Worker serves.",
   },
   {
+    aspect: "release",
+    method: "GET",
+    path: "/service/version",
+    accepts: [service(["web", "api"], "admin")],
+    subrequests: 2,
+    summary:
+      "Which version this githost runs, since when, and any newer release it has heard of: administrators (1), the settings (1).",
+  },
+  {
+    aspect: "release",
+    method: "PUT",
+    path: "/service/version",
+    accepts: [service(["web", "api"], "admin")],
+    subrequests: 3,
+    summary:
+      "{reading}: whether it reads the public list of releases from GitHub about once a day: administrators (1), the settings read and written (2).",
+  },
+  {
     aspect: "signin",
     method: "POST",
     path: "/service/restore-seal",
@@ -3059,3 +3067,11 @@ export {
   SERVICE_ROUTES,
   maxSubrequests,
 };
+
+/** The site administrators one run of the cron tells of a security fix (src/release/release-ops.ts). */
+export const RELEASES_TOLD_PAGE = 8;
+/**
+ * A run's subrequests at most for releases: the settings, then either the list with a write either side of it, or a
+ * page of administrators, a delivery to each and how far it got.
+ */
+export const RELEASES_COST = 1 + Math.max(3, 2 + RELEASES_TOLD_PAGE);

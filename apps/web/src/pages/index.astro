@@ -8,11 +8,11 @@
 // Each part says why it's empty, and says so when it couldn't read (githost#135): the opening line too.
 // "Since" counts from the start of their visit before this one (lib/inbox/read.ts visitSince), with nothing to press.
 import Button from "../components/Button.astro";
-import CloneUrl from "../components/CloneUrl.astro";
 import CouldntRead from "../components/CouldntRead.astro";
+import Flash from "../components/Flash.astro";
 import Steps from "../components/Steps.astro";
 import Step from "../components/Step.astro";
-import { AGENT_WORDS, CLONE_AS_AGENT } from "../lib/start";
+import { AGENT_IS } from "../lib/start";
 import Time from "../components/Time.astro";
 import { statusWords } from "../lib/status-html";
 import Layout from "../layouts/Layout.astro";
@@ -34,7 +34,7 @@ const note = flash(Astro.url);
 // lib/home/read.ts: the open pull requests across every repository the viewer reads, held to
 // lib/ready-list.ts's rule; what the agents they answer for said last, what stopped them and what they
 // spent; the top of the order; and the people and repositories these name.
-const home = await readHome(services, Astro.locals.me?.name ?? null);
+const home = await readHome(services, Astro.locals.me?.name ?? null, Astro.locals.me?.admin === true);
 
 // Ready for you: what someone asked of them by name, from their Inbox (lib/home/ready.ts, githost#386).
 // A few; the rest are on Notifications, one press away, never counted. With nothing waiting the section
@@ -111,7 +111,6 @@ const latest = newsExact ? undefined : news[0];
 // get started, in order. Asked only then (tests/web/budget.ts).
 const quiet = me !== null && !home.readyUnread && ready.length === 0 && !anyAgents && !home.agentsUnread;
 const firstRun = quiet && (await firstRunOf(services)) === true;
-const cloneCommand = `git clone ${Astro.url.protocol}//${Astro.url.host}/${me?.name ?? "<you>"}/<repository>.git`;
 
 // The answer, from what stopped the agents they answer for and what those spent. An agent's own Home,
 // or a stranger's, has neither: then it's the page's name.
@@ -145,6 +144,8 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
     {past.length > 0 && <p class="hint ink-links">Not counted here: {past.map((o, i) => <>{i > 0 && ", "}<a href={`/agents/tree?org=${encodeURIComponent(o)}`}>{o}'s agents</a></>)}.</p>}
   </header>
   {note && <div class:list={["notice", note.kind, "flash"]} role={note.kind === "bad" ? "alert" : "status"} tabindex="-1" data-focus-on-load><strong>{note.kind === "ok" ? "Done." : "Not done."}</strong> {note.text}</div>}
+  {/* No way to put it away: updating is what ends it (githost#664). */}
+  {home.fix !== null && <Flash variant="danger" title={`githost ${home.fix} fixes a security fault in the version you run.`} live={false}><a href="/settings/instance/version">See how to update</a></Flash>}
   {firstRun ? (
     <section aria-labelledby="start-h" class="sheet hm-start">
       <h2 id="start-h">Get started</h2>
@@ -158,16 +159,16 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
           <p>Where the work goes: its code, its issues and its pull requests.</p>
           <Button slot="action" href="/new" icon="repo">New repository</Button>
         </Step>
-        <Step n={2} title="Make an agent and give it a token">
-          <p>{AGENT_WORDS}</p>
-          <Button slot="action" href="/settings/agents#new" icon="cpu">New agent</Button>
+        <Step n={2} title="Make an agent, and say where it works">
+          <p>{AGENT_IS} It works only in the repositories you name for it.</p>
+          <Button slot="action" href="/settings/agents?new=1" icon="cpu">New agent</Button>
         </Step>
-        <Step n={3} title="Clone it as the agent">
-          <p>{CLONE_AS_AGENT} The agent then pushes and opens pull requests with git, as on GitHub. <a href="/docs/start/agent">Quickstart for agents</a></p>
-          <CloneUrl id="start-clone" url={cloneCommand} label="Clone command" labelHidden copyLabel="Copy the clone command" size="md" />
+        <Step n={3} title="Tell it what to do">
+          <p>The page after you make it asks. When there's something to look at, it opens a pull request.</p>
         </Step>
       </Steps>
       <p class="hm-start-after">Either way, what your agents say they're on shows here once they start.</p>
+      <p class="hm-start-self">Running an agent yourself? <a href="/docs/start/agent">Quickstart for agents</a></p>
     </section>
   ) : (
     <>
@@ -270,7 +271,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
           ) : home.agentsUnread ? null : anyAgents ? (
             <p class="empty ink-links">You don't lead any of these agents directly. <a href="/agents">Agents</a> has what each one says.</p>
           ) : (
-            <p class="empty ink-links">When an agent says what it's on, it shows here. <a href="/settings/agents">Make an agent</a> and give it a token.</p>
+            <p class="empty ink-links">When an agent says what it's on, it shows here. <a href="/settings/agents?new=1">Make an agent</a>, and say where it works and what to do.</p>
           )}
           {home.led.more && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
         </section>
@@ -302,6 +303,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-sec { display: flex; flex-direction: column; gap: var(--space-parts); }
   .hm-start { padding: var(--pad-sheet); display: flex; flex-direction: column; gap: var(--space-inline); }
   .hm-start h2 { margin: 0; font-size: var(--text-lg); }
+  .hm-start-self { margin: var(--space-inline) 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
   /* The one main way in: a sentence, then its button, a step apart from the parts below. */
   .hm-begin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--space-parts); padding-block-end: var(--space-parts); border-block-end: 1px solid var(--border-muted); }
   .hm-begin p { margin: 0; max-inline-size: var(--measure); }
