@@ -314,6 +314,42 @@ describe("REST v3 agent sessions", () => {
     expect(later.body).toMatchObject({ done: 5242880, of: 12582912 });
   });
 
+  it("says what its agent changed and hasn't pushed, and when its computer last looked (program#474)", async () => {
+    const clones = [
+      {
+        path: "shop",
+        branch: "agents/prices",
+        commits: 1,
+        total: 1,
+        files: [
+          {
+            path: "a.ts",
+            was: null,
+            added: 3,
+            deleted: 1,
+            gone: false,
+            new: false,
+          },
+        ],
+      },
+    ];
+    const says = (at: number | null) =>
+      fakeWorld({
+        account: (s) =>
+          s.path === `/transcripts/${SESSION}/changes`
+            ? { status: 200, body: { at, clones: at === null ? [] : clones } }
+            : sessionAccount(s),
+      });
+    const ask = async (w: ReturnType<typeof world>) =>
+      await call(w, "GET", `${AGENT}/${SESSION}/changes`, {
+        auth: "Bearer " + w.accounts.person.token,
+      });
+    const seen = await ask(says(Date.UTC(2026, 11, 20)));
+    expect(seen.status).toBe(200);
+    expect(seen.body).toEqual({ seen_at: "2026-12-20T00:00:00Z", clones });
+    expect((await ask(says(null))).body).toEqual({ seen_at: null, clones: [] });
+  });
+
   it("opens the download to no one without a credential, whatever key the URL carries", async () => {
     const w = world();
     const r = await call(
