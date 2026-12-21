@@ -2027,9 +2027,8 @@ function settleRootsPage(sql: SqlStorage, limit: number): number {
 /**
  * Whether a root moved since the last sync: an id logged since that is a root of `queries` now and
  * isn't live in pack_roots (what the running job was given). Reads the changes, a probe per query each.
- * With no base, the job was started before the log was there (a deploy between its start and its
- * swap), and what moved before that was never logged: it counts as moved. So does a list seeded with
- * other queries than `text` has now: a deploy may have made roots of rows no trigger logged.
+ * With no base, or one seeded with other queries than `text` has now, it counts as moved: a deploy
+ * may have made roots of rows no trigger logged.
  */
 function selectRootsChanged(
   sql: SqlStorage,
