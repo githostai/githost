@@ -1625,6 +1625,40 @@ describe("a computer someone added to an organization", () => {
     expect(await queued(ACCOUNTS.person, "runner/adder-gone")).toEqual([]);
   });
 
+  it("ends at each organization the person owns, past one that can't be told now, which is told again by itself", async () => {
+    const { theirs } = await twoComputers();
+    // The directory lists another account first, which refuses to be told: a person's isn't an organization's.
+    for (const orgId of [ACCOUNTS.stranger, ACCOUNTS.org])
+      await env.directory
+        .prepare(
+          "INSERT OR IGNORE INTO org_owners (account_id, org_id) VALUES (?, ?)",
+        )
+        .bind(ACCOUNTS.person, orgId)
+        .run();
+    await revokePerson([]);
+    await settle(ACCOUNTS.org);
+    expect(await works(theirs.token)).toBe(false);
+    const retried = await queued(ACCOUNTS.person, "runner/adder-gone-org");
+    expect(retried).toHaveLength(1);
+    expect(retried[0]?.payload).toMatchObject({
+      orgId: ACCOUNTS.stranger,
+      attempt: 0,
+    });
+    expect(retried[0]?.scheduled ?? 0).toBeGreaterThan(Date.now() + 20_000);
+    // Tried again and refused again, it backs off, and only that one is tried.
+    await runInDurableObject(stubAt(ACCOUNTS.person), (_i, state) => {
+      state.storage.sql.exec(
+        "UPDATE actor_queue SET scheduled = 0 WHERE type = 'runner/adder-gone-org'",
+      );
+    });
+    await settle(ACCOUNTS.person);
+    expect(
+      (await queued(ACCOUNTS.person, "runner/adder-gone-org")).map(
+        (q) => q.payload,
+      ),
+    ).toMatchObject([{ orgId: ACCOUNTS.stranger, attempt: 1 }]);
+  });
+
   it("leaves githost's own container for an organization's agent the person first started", async () => {
     await world();
     await setMembers("org", ["person", "stranger"], []);

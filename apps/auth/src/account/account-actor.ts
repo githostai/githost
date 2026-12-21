@@ -90,6 +90,7 @@ async function receiveAccountMessage(
     case "runner/ends":
     case "runner/added-by":
     case "runner/adder-gone":
+    case "runner/adder-gone-org":
       return await RunnerActor.receive(access, message);
     case "credential/runners-end":
     case "credential/retention":
