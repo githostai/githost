@@ -909,7 +909,10 @@ async function state(
         until: to === "asleep" ? untilOf(b["until"]) : undefined,
         cut:
           to === "asleep" &&
-          (b["cause"] === "machine-stopped" || b["cause"] === "harness-failed")
+          (b["cause"] === "machine-stopped" ||
+            b["cause"] === "harness-failed" ||
+            // A codespace's wakes again once its person has signed in; anywhere else its queue goes by `why`.
+            b["cause"] === "credential")
             ? b["cause"]
             : undefined,
       },

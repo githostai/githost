@@ -465,7 +465,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
         const body = Parse.parseState(await readObject(request));
         const sessionId = params.sessionId ?? "";
         const out = storage.transactionSync(() =>
-          body.cut !== undefined
+          body.cut !== undefined &&
+          (body.cut !== "credential" || context.entity.kind === "codespace")
             ? CutOps.stopped(context, sessionId, body.cut, now)
             : SessionsOps.sessionState(context, sessionId, body, now),
         );

@@ -4040,6 +4040,43 @@ describe("a person's own codespace", () => {
     });
   });
 
+  it("an agent stopped by an expired sign-in is woken once somebody signs in again, and not before", async () => {
+    const f = await fresh(CS);
+    await ready();
+    await putOk({ start: true });
+    await enqueue("a-1", 901);
+    await later(0);
+    const id: unknown = Reflect.get(Object(await takeOne()), "id");
+    await ok(CS, "POST", `/jobs/${String(id)}/ack`, seal, {
+      ok: true,
+      native_id: "n",
+    });
+    // As githostd says it: nobody is signed in, then the session's asleep, and why.
+    const running = { session: "a-1", agent: "a901", state: "running" };
+    await report({ claude_signed_in: false, sessions: [running] });
+    await ok(CS, "PUT", "/sessions/a-1/state", seal, {
+      state: "asleep",
+      why: "its last turn failed: It has no working sign-in for the model.",
+      cut: "credential",
+    });
+    await later(0);
+    expect(f.sent.at(-1)).toMatchObject({
+      session: "a-1",
+      state: "asleep",
+      why: null,
+      cut: "nobody was signed in to Claude there any more",
+    });
+    // Its Account wakes it, as for any other cut.
+    await ok(CS, "POST", "/jobs", session("wake"), {
+      ...job("a-1", 901),
+      spec: { ...job("a-1", 901).spec, kind: "wake", native_id: "n" },
+    });
+    expect(await takeOne()).toBeNull();
+    const asleep = { ...running, state: "asleep" };
+    await report({ claude_signed_in: true, sessions: [asleep] });
+    expect(await takeOne()).toMatchObject({ kind: "wake", session: "a-1" });
+  });
+
   it("a githostd waiting for work hears a press at once", async () => {
     await fresh(CS);
     await putOk();

@@ -2065,6 +2065,10 @@ impl Runner {
                 (None, None) => None,
             }
         });
+        // Before githost hears it's asleep: a codespace's queue then holds its wake until somebody signs in.
+        if self.cfg.codespace() && report.cause == Some(Cause::Credential) {
+            let _ = self.report();
+        }
         match self
             .api
             .report_state(session, "asleep", why.as_deref(), &report)

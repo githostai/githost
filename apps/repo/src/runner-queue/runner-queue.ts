@@ -371,7 +371,11 @@ interface AckAnswer {
 }
 
 /** What cut a session's turn off, as its runner says: githost wakes it to carry on (cut-ops.ts). */
-type CutCause = "machine-stopped" | "harness-failed";
+type CutCause =
+  | "machine-stopped"
+  | "harness-failed"
+  /** Claude refused its turn for want of a sign-in. Only in a codespace, whose person signs in there again. */
+  | "credential";
 
 /** `PUT /sessions/:id/state`. */
 interface StateBody {
