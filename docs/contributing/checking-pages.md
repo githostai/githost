@@ -10,14 +10,14 @@ Tests tell you that a page works. They don't tell you that it's any good. Open i
 light and dark, and look. One walk passed every step while its pictures showed an agent's page listing agents that had never
 run and leaving out the ones at work.
 
-| To | Run |
-| --- | --- |
-| Take pictures of pages, with a team in place | `node scripts/look.ts /agents /harbor/host` |
-| Click through one with your own steps | `node scripts/look.ts --walk <file.ts>` |
-| Use it yourself | `pnpm demo:team <folder>`, then sign in as mara |
-| Check its layout | `pnpm ui:rule --paths /agents` |
-| Check its accessibility and its subrequests | `pnpm test:web` |
-| Prove a refactor moved no pixel | `pnpm ui:same <base>` |
+| To                                           | Run                                             |
+| -------------------------------------------- | ----------------------------------------------- |
+| Take pictures of pages, with a team in place | `node scripts/look.ts /agents /harbor/host`     |
+| Click through one with your own steps        | `node scripts/look.ts --walk <file.ts>`         |
+| Use it yourself                              | `pnpm demo:team <folder>`, then sign in as mara |
+| Check its layout                             | `pnpm ui:rule --paths /agents`                  |
+| Check its accessibility and its subrequests  | `pnpm test:web`                                 |
+| Prove a refactor moved no pixel              | `pnpm ui:same <base>`                           |
 
 Each script's header has its options. A new page is added to `scripts/ui-pages.ts`, which the gate reads, and to the page
 list and ceilings in `tests/web`.
@@ -56,18 +56,18 @@ name that has dropped off its line. A check that holds a preference about shape,
 where `$PROGRAM_WEBKIT` is set, in WebKit. At 390 the browser is a touch screen, as a phone is. It compares no pixels, so a change you meant costs nothing to retake. It runs on `main`.
 On your branch, `pnpm ui:rule` takes `--paths` or `--only`, `--rule` for one rule, and `--debug` to list every measurement.
 
-| Rule (`tests/ui/rule.ts`) | Fails when |
-| --- | --- |
-| `overflowRule` | a page is wider than its window |
-| `baselineRule` | a name, label or ref sits off the text's baseline, or an icon off the text's middle |
-| `insetRule`, `squareRule` | a sheet's words don't line up with its head's, or its corners don't match the rest |
-| `centerRule`, `seatRule` | a button's words aren't in its middle, or a label beside a heading hangs out of its line |
-| `rowRule`, `widthRule` | a table's row breaks up, or a box stops short of its column with nothing beside it |
-| `trailRule` | what ends a head's row stops short of the edge of the content under it |
-| `overlapRule` | words are drawn over other words. Ones layered on purpose say so with `data-ui-layered` and a comment with the reason |
-| `h1Rule` | a page doesn't have exactly one h1 |
-| `touchRule` | at 390, a control holds its place but is drawn only on hover, so a finger never finds it |
-| `loudRule` | a page shows more than one loud button (primary, Merge's green, a confirmation's red), so nothing says what the page is for |
+| Rule (`tests/ui/rule.ts`) | Fails when                                                                                                                  |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `overflowRule`            | a page is wider than its window                                                                                             |
+| `baselineRule`            | a name, label or ref sits off the text's baseline, or an icon off the text's middle                                         |
+| `insetRule`, `squareRule` | a sheet's words don't line up with its head's, or its corners don't match the rest                                          |
+| `centerRule`, `seatRule`  | a button's words aren't in its middle, or a label beside a heading hangs out of its line                                    |
+| `rowRule`, `widthRule`    | a table's row breaks up, or a box stops short of its column with nothing beside it                                          |
+| `trailRule`               | what ends a head's row stops short of the edge of the content under it                                                      |
+| `overlapRule`             | words are drawn over other words. Ones layered on purpose say so with `data-ui-layered` and a comment with the reason       |
+| `h1Rule`                  | a page doesn't have exactly one h1                                                                                          |
+| `touchRule`               | at 390, a control holds its place but is drawn only on hover, so a finger never finds it                                    |
+| `loudRule`                | a page shows more than one loud button (primary, Merge's green, a confirmation's red), so nothing says what the page is for |
 
 `--plant` with `baseline`, `overflow` or `overlap` puts a fault in
 every page, to see the gate fail.
