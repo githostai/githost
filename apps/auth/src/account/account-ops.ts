@@ -428,6 +428,33 @@ async function requireSelfOwnerOrAdmin(
   throw FORBIDDEN();
 }
 
+/**
+ * Whether the caller may act on another account's agent's tokens as a site administrator: one signed in
+ * to githost themselves. 403 sign-in-required for an administrator on a token, whose revoke wouldn't end
+ * what it was given; false for anyone else (1). Ask it last, after whoever is nearer the agent.
+ */
+async function isSiteAdminInPerson(
+  access: Account.ContextAccess,
+): Promise<boolean> {
+  if (!(await isSiteAdmin(access))) return false;
+  if (principalOf(access)?.credential.kind !== "signed-in")
+    throw signInRequired(
+      "Making or restoring an agent's token as a site administrator takes signing in to githost yourself.",
+    );
+  return true;
+}
+
+/**
+ * Who makes, widens or rotates this account's tokens: as requireSelfOwnerOrAdmin, with a site
+ * administrator signed in (isSiteAdminInPerson): 403 otherwise.
+ */
+async function requireTokenMaker(access: Account.ContextAccess): Promise<void> {
+  if (isSelf(access) || isPersonOwner(access)) return;
+  if (await isOrgOwner(access)) return;
+  if (await isSiteAdminInPerson(access)) return;
+  throw FORBIDDEN();
+}
+
 /** Whether the caller reads the whole profile: itself, its person owner or an administrator (1). */
 async function readsWhole(access: Account.ContextAccess): Promise<boolean> {
   return isSelf(access) || isPersonOwner(access) || (await isSiteAdmin(access));
@@ -962,7 +989,9 @@ export {
   refuseOpenedMaking,
   requireSignedInPerson,
   agentsTokenOf,
+  isSiteAdminInPerson,
   requireSelfOwnerOrAdmin,
+  requireTokenMaker,
   setProfile,
   parseSiteAdminBody,
   putSiteAdmin,

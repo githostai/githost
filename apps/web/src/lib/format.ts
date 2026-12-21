@@ -416,6 +416,21 @@ export const reposPath = () => "/repos";
 /** Pull requests across the repositories you can read. */
 export const pullsPath = (state?: string) =>
   `/pulls${state !== undefined && state !== "" ? `?state=${seg(state)}` : ""}`;
+/** Whose issues /issues lists: assigned to you (its default), opened by you, or mentioning you. */
+export type IssuesFilter = "assigned" | "created" | "mentioned";
+/** Issues across the repositories you can read (GitHub's `/issues`), and a page of them by cursor. */
+export const issuesPath = (
+  filter: IssuesFilter = "assigned",
+  state = "open",
+  after?: string,
+) => {
+  const p = new URLSearchParams();
+  if (filter !== "assigned") p.set("filter", filter);
+  if (state !== "open") p.set("state", state);
+  if (after !== undefined) p.set("after", after);
+  const q = p.toString();
+  return `/issues${q !== "" ? `?${q}` : ""}`;
+};
 /** Agents and people who share a repository with you. */
 export const agentsPath = () => "/agents";
 /** The live activity feed. */

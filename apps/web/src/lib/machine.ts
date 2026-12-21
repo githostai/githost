@@ -57,7 +57,10 @@
 //
 // Bounds, in subrequests: 2 (the directory's login, then the agent's Account), plus the middleware's.
 import * as CodespaceClient from "@githost/auth/codespace-client";
+import { HttpError } from "@githost/lib/http-error";
 import * as SessionClient from "@githost/auth/session-client";
+import { tunnelAccountOf } from "@githost/auth/tunnel-token";
+import { isOwnName } from "@githost/rest/own-codespaces";
 import type { Services } from "./services/request";
 import { agentNamed } from "./account/sessions";
 import type { MachinePort, MachinePorts } from "./machine-view";
@@ -115,6 +118,23 @@ export async function wakeMachine(s: Services, login: string): Promise<void> {
   });
 }
 
+/** Start the viewer's own codespace `name`, opened while it's stopped or failed: auth's `POST /codespaces/start`. */
+export async function startCodespace(s: Services, name: string): Promise<void> {
+  const person = s.viewerId;
+  if (person === null)
+    throw new HttpError({ status: 401, message: "Sign in first" });
+  await s.withSeal(async (on) => {
+    s.budget.spend("auth codespaces act");
+    const env = await s.env();
+    await CodespaceClient.act(
+      { AccountDomain: env.AccountDomain, token: on ?? undefined },
+      { accountId: person },
+      "start",
+      [name],
+    );
+  });
+}
+
 /** Carry one call to the agent `login`'s Account, its answer as it comes. */
 export async function machineCall(
   s: Services,
@@ -142,19 +162,18 @@ export async function portsCall(
   );
 }
 
-/**
- * The viewer's own codespace's `ports`, in the same shape. No address yet: a person's own codespace's ports
- * open in the browser later (program#474), and until then `gh` forwards them.
- */
+/** The viewer's own codespace's `ports`, in the same shape: each at the codespace's own name (lib's app-address.ts). */
 export async function codespacePortsCall(
   s: Services,
   name: string,
   request: Request,
 ): Promise<Response> {
+  const env = await s.env();
+  const apps = appsApart(env.APPS_DOMAIN, env.PUBLIC_ORIGIN);
   return await withAddresses(
     await codespaceCall(s, name, "ports", request),
     name,
-    () => null,
+    (port) => (apps === "" ? null : appOrigin({ codespace: name, port }, apps)),
   );
 }
 
@@ -233,7 +252,8 @@ export async function codespaceCall(
 }
 
 /**
- * `gh codespace ssh`'s tunnel into the agent `login`'s codespace (program#394): the Dev Tunnels relay
+ * `gh codespace ssh`'s tunnel into the agent `login`'s codespace (program#394), or a person's own codespace
+ * when `login` is its name (ownTunnelCall): the Dev Tunnels relay
  * WebSocket gh dials, carried to the agent's Account on web's claim for no one, with the `connect` tunnel
  * token gh presented (`Authorization: Tunnel …`) as its only credential; the Account checks it, and the
  * person it names. No session and no cookie count here: whoever holds the token is whom it was minted for.
@@ -243,6 +263,7 @@ export async function tunnelCall(
   login: string,
   tunnel: string,
 ): Promise<Response> {
+  if (isOwnName(login)) return await ownTunnelCall(s, login, tunnel);
   const agent = await agentNamed(s, login);
   s.budget.spend("auth codespace relay");
   const env = await s.env();
@@ -252,6 +273,31 @@ export async function tunnelCall(
       token: await s.claimOn("auth", "tunnel", null),
     },
     { accountId: agent.id },
+    tunnel,
+  );
+}
+
+/**
+ * The same into a person's own codespace `name` (program#474). Its name doesn't say whose it is, so it's
+ * carried to the Account the token names, which verifies it, that it's for this codespace, and that its
+ * person may still be in it, before anything opens; a token naming anyone else reaches only the wrong Account.
+ */
+async function ownTunnelCall(
+  s: Services,
+  name: string,
+  tunnel: string,
+): Promise<Response> {
+  const person = tunnelAccountOf(tunnel);
+  if (person === undefined) return new Response(null, { status: 404 });
+  s.budget.spend("auth codespace relay");
+  const env = await s.env();
+  return await CodespaceClient.relay(
+    {
+      AccountDomain: env.AccountDomain,
+      token: await s.claimOn("auth", "tunnel", null),
+    },
+    { accountId: person },
+    name,
     tunnel,
   );
 }

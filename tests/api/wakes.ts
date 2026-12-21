@@ -234,9 +234,9 @@ export async function run(t: Helpers): Promise<void> {
         holds: await holds(none),
       });
       assert.equal(j, null);
-      // Its role line, taken in, is still unread there beside it.
+      // Its role line, taken in, is still unread there beside it: reason `role`, its own role (githost#686).
       assert.deepEqual(
-        (await holds(none)).filter((r) => r !== "account"),
+        (await holds(none)).filter((r) => r !== "role"),
         ["mention"],
       );
 
