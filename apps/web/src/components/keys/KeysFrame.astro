@@ -20,7 +20,7 @@ const me = Astro.locals.me;
 const who = !viewerCan(found.detail, "secrets:write")
   ? `Only people who can manage ${name} can see its keys.`
   : me?.kind === "agent"
-    ? `You can write to ${name}, but you weren't given its secrets. Whoever made you can start you with a grant that includes them.`
+    ? `You can write to ${name}, but the token you're using can't manage its secrets. Use one that includes them.`
     : `This sign-in can't manage ${name}'s secrets. A token made in Settings › Tokens with secrets can, or sign in yourself.`;
 ---
 {shut ? (

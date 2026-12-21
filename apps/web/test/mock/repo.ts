@@ -4808,10 +4808,7 @@ const TENANTS: Record<
           {
             accountId: TRIAGE,
             role: "read",
-            sources: [
-              { kind: "grant", role: "read" },
-              { kind: "direct", role: "write" },
-            ],
+            sources: [{ kind: "direct", role: "read" }],
             teamAbove: { team: "core", role: "maintain" },
             refs: null,
             paths: null,

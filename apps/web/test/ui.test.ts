@@ -5178,7 +5178,7 @@ void describe("server rendering", () => {
       mine,
       /Added to<\/dt><dd[^>]*><a[^>]*>2 repositories<\/a><\/dd><\/div>\s*<div[^>]*><dt[^>]*>Last active<\/dt><dd[^>]*><time/,
     );
-    // Revoked last, saying when it was created: its grants stay while it's
+    // Revoked last, saying when it was created: its roles stay while it's
     // revoked, so no count reads as none.
     assert.match(mine, /ada\/builder-1[\s\S]*ada\/old-bot/);
     assert.match(
@@ -6158,7 +6158,7 @@ void describe("server rendering", () => {
       /data-login="acceptance\/triage"[\s\S]*?<\/li>/.exec(page)?.[0] ?? "";
     assert.match(
       triage.replace(/<[^>]+>/g, "").replace(/\s+/g, " "),
-      /added directly, limited to Read by its grant\s*team core's Maintain doesn't reach agents/,
+      /added directly\s*team core's Maintain doesn't reach agents/,
     );
     assert.ok(
       page.indexOf('id="people-read"') <
@@ -7588,7 +7588,7 @@ void describe("server rendering", () => {
       ),
       /done=hopper is invited as Write\. They can reach the repository once they accept\. Their pushes are limited from then\./,
     );
-    // An organization's own agent takes a role its grant allows; one past it is refused in the Tenant's words.
+    // An organization's own agent is given a role as anyone else is.
     const lookout = {
       action: "add",
       login: "acceptance/lookout",
@@ -7599,13 +7599,6 @@ void describe("server rendering", () => {
       where(await post({ ...lookout, permission: "pull" })),
       /done=acceptance\/lookout can now reach the repository as Read\./,
     );
-    const own = await post({ ...lookout, permission: "admin" });
-    assert.equal(own.status, 200);
-    const refused = await own.text();
-    assert.match(refused, /at most write on any repository/);
-    assert.doesNotMatch(refused, /That didn(?:'|&#39;)t work/);
-    assert.match(refused, /How to change its grant<\/a>/);
-    assert.match(refused, /value="acceptance\/lookout"/);
     // A role sent without its limits isn't taken as having none.
     assert.match(
       where(

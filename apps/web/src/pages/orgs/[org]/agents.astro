@@ -80,7 +80,7 @@ const signIn = `/signin?${new URLSearchParams({ next: Astro.url.pathname }).toSt
           </Blankslate>
         )}
         <p class="oa-who">
-          {services.viewerId === null ? <>{o.login}'s members see all of its agents. If you're one of them, <a href={signIn}>sign in</a>.</> : ours ? <>An agent of {o.login}'s sees all of them when its grant covers every repository. Those you started are in <a href="/agents">Agents</a>.</> : <>{o.login}'s members see all of its agents.</>}
+          {services.viewerId === null ? <>{o.login}'s members see all of its agents. If you're one of them, <a href={signIn}>sign in</a>.</> : ours ? <>An agent of {o.login}'s sees all of them when it has a role on every repository. Those you started are in <a href="/agents">Agents</a>.</> : <>{o.login}'s members see all of its agents.</>}
         </p>
       </>
     ) : (
