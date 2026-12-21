@@ -12,6 +12,7 @@ import {
   type MachineListing,
 } from "../../lib/machine-view";
 import { Ico } from "./Ico.tsx";
+import type { Beside } from "./Workspace.tsx";
 import { takeHref } from "./machine-calls.ts";
 
 /**
@@ -54,6 +55,8 @@ interface TreeProps {
   open: ReadonlySet<string>;
   fresh: ReadonlySet<string>;
   current: string;
+  /** Somebody else at work here: their face goes on the file they're in, or on the closed folder that holds it. */
+  beside: Beside | undefined;
   drop: string | null;
   onToggle: (path: string) => void;
   onOpen: (path: string) => void;
@@ -119,6 +122,14 @@ function TreeItem(p: TreeProps & { entry: MachineEntry }): ReactNode {
           </span>
           <Ico name={icon} />
           <span className="mc-tn">{entry.name}</span>
+          {p.beside !== undefined &&
+            (p.beside.path === path ||
+              (dir && !isOpen && p.beside.path.startsWith(`${path}/`))) && (
+              <span className="ws-face" title={p.beside.words}>
+                {p.beside.face}
+                <span className="sr-only">, {p.beside.words}</span>
+              </span>
+            )}
           {entry.branch !== undefined && (
             <span className="mc-tbranch mono">
               <span className="sr-only">, on branch </span>
@@ -148,6 +159,7 @@ function TreeItem(p: TreeProps & { entry: MachineEntry }): ReactNode {
           open={p.open}
           fresh={p.fresh}
           current={p.current}
+          beside={p.beside}
           drop={p.drop}
           onToggle={p.onToggle}
           onOpen={p.onOpen}
@@ -158,4 +170,3 @@ function TreeItem(p: TreeProps & { entry: MachineEntry }): ReactNode {
     </li>
   );
 }
-

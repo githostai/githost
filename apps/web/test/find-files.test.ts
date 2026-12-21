@@ -28,7 +28,9 @@ void test("a folder's name narrows it", () => {
 
 void test("nothing typed: what was open lately, then the rest", () => {
   assert.deepEqual(
-    findFiles(files, "", ["apps/web/src/lib/machine.ts", "gone.ts"], 2).map((f) => f.path),
+    findFiles(files, "", ["apps/web/src/lib/machine.ts", "gone.ts"], 2).map(
+      (f) => f.path,
+    ),
     ["apps/web/src/lib/machine.ts", "README.md"],
   );
 });

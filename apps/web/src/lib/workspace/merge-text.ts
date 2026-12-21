@@ -44,7 +44,10 @@ interface Hunk {
 const DIFF = { scanLimit: 2000, timeout: 200 };
 
 /** A text's lines, each with its newline, and where each starts (and the end, last). */
-function linesOf(text: string): { lines: readonly string[]; at: readonly number[] } {
+function linesOf(text: string): {
+  lines: readonly string[];
+  at: readonly number[];
+} {
   const lines = text.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const at = [0];
   for (const l of lines) at.push((at.at(-1) ?? 0) + l.length);
@@ -85,8 +88,10 @@ function hunks(a: string, b: string): readonly Hunk[] {
 
 /** Whether two changes meet. Lines side by side don't; two insertions at one place do, since either could go first. */
 function meet(x: Hunk, y: Hunk): boolean {
-  if (x.fromA === x.toA && y.fromA === y.toA && x.fromA === y.fromA) return true;
-  if ((x.open && x.toA === y.fromA) || (y.open && y.toA === x.fromA)) return true;
+  if (x.fromA === x.toA && y.fromA === y.toA && x.fromA === y.fromA)
+    return true;
+  if ((x.open && x.toA === y.fromA) || (y.open && y.toA === x.fromA))
+    return true;
   // Lines put in the middle of the other's change meet it, though they take none of its lines themselves.
   return x.fromA < y.toA && y.fromA < x.toA;
 }
@@ -126,7 +131,11 @@ export function mergeText(base: string, mine: string, theirs: string): Merged {
     if (met.length === 0) {
       const at = inMine(first.fromA);
       const put = theirs.slice(first.from, first.to);
-      for (const c of presentableDiff(base.slice(first.fromA, first.toA), put, DIFF))
+      for (const c of presentableDiff(
+        base.slice(first.fromA, first.toA),
+        put,
+        DIFF,
+      ))
         changes.push({
           from: at + c.fromA,
           to: at + c.toA,

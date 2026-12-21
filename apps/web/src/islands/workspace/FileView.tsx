@@ -68,6 +68,8 @@ interface Props {
   login: string;
   shown: boolean;
   at: At | undefined;
+  /** Counts up each time the keyboard is to go in it. */
+  focus: number;
   onState: (path: string, state: FileState) => void;
   ref: Ref<OpenFile>;
 }
@@ -76,7 +78,9 @@ interface Props {
 const typedIn = (path: string): boolean => {
   const look = lookOf(path);
   return (
-    look === "text" || look === "markdown" || path.toLowerCase().endsWith(".svg")
+    look === "text" ||
+    look === "markdown" ||
+    path.toLowerCase().endsWith(".svg")
   );
 };
 
@@ -94,6 +98,7 @@ function TextFile({
   login,
   shown,
   at,
+  focus,
   onState,
   ref,
 }: Props): ReactNode {
@@ -119,6 +124,9 @@ function TextFile({
     setReading(false);
     editor.current?.goTo(at.line, at.end);
   }, [at]);
+  useEffect(() => {
+    if (focus > 0) editor.current?.focus();
+  }, [focus]);
   useImperativeHandle(
     ref,
     () => ({
@@ -222,6 +230,7 @@ function TextFile({
               login={login}
               shown={!reading}
               at={at}
+              focus={focus > 0}
               first={read}
               onState={(where, s) => {
                 setState(s);
@@ -422,61 +431,63 @@ export function Viewed({
         <TakeOut agent={agent} path={path} />
       </div>
       <div className="ws-viewed-in">
-      {state.kind === "loading" && (
-        <p className="mc-loading">Reading {name}…</p>
-      )}
-      {state.kind === "failed" && (
-        <p className="mc-failed">
-          Couldn't read {name}. {state.why}
-        </p>
-      )}
-      {state.kind === "image" && (
-        <img className="mc-img" src={state.url} alt={name} />
-      )}
-      {state.kind === "text" && look === "log" && (
-        <>
-          {state.from > 0 && (
-            <p className="mc-skip">
-              Showing the last {bytes(state.size - state.from)}.{" "}
-              <a href={takeHref(agent, path, false)} download>
-                Take out the whole log
-              </a>
-            </p>
-          )}
-          <pre
-            ref={logRef}
-            className="mc-log"
-            tabIndex={0}
-            aria-label={`${name}, newest at the foot`}
-            onScroll={(e) => {
-              const el = e.currentTarget;
-              const atFoot =
-                el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-              if (!atFoot && following) setFollowing(false);
-            }}
-          >
-            {lines.map((l, i) => (
-              <span
-                key={i}
-                className={i >= lines.length - fresh ? "mc-ll fresh" : "mc-ll"}
-              >
-                {l}
-                {"\n"}
-              </span>
-            ))}
-          </pre>
-          <p className="mc-tail">
-            {following
-              ? "Following new lines as they're written"
-              : "Paused. Press Following to catch up."}
+        {state.kind === "loading" && (
+          <p className="mc-loading">Reading {name}…</p>
+        )}
+        {state.kind === "failed" && (
+          <p className="mc-failed">
+            Couldn't read {name}. {state.why}
           </p>
-        </>
-      )}
-      {state.kind === "text" && look === "binary" && (
-        <p className="mc-binary">
-          {name} isn't text. Take it out to open it on your computer.
-        </p>
-      )}
+        )}
+        {state.kind === "image" && (
+          <img className="mc-img" src={state.url} alt={name} />
+        )}
+        {state.kind === "text" && look === "log" && (
+          <>
+            {state.from > 0 && (
+              <p className="mc-skip">
+                Showing the last {bytes(state.size - state.from)}.{" "}
+                <a href={takeHref(agent, path, false)} download>
+                  Take out the whole log
+                </a>
+              </p>
+            )}
+            <pre
+              ref={logRef}
+              className="mc-log"
+              tabIndex={0}
+              aria-label={`${name}, newest at the foot`}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                const atFoot =
+                  el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+                if (!atFoot && following) setFollowing(false);
+              }}
+            >
+              {lines.map((l, i) => (
+                <span
+                  key={i}
+                  className={
+                    i >= lines.length - fresh ? "mc-ll fresh" : "mc-ll"
+                  }
+                >
+                  {l}
+                  {"\n"}
+                </span>
+              ))}
+            </pre>
+            <p className="mc-tail">
+              {following
+                ? "Following new lines as they're written"
+                : "Paused. Press Following to catch up."}
+            </p>
+          </>
+        )}
+        {state.kind === "text" && look === "binary" && (
+          <p className="mc-binary">
+            {name} isn't text. Take it out to open it on your computer.
+          </p>
+        )}
       </div>
     </section>
   );

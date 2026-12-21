@@ -68,7 +68,15 @@ const colors = HighlightStyle.define([
     color: "var(--syntax-string)",
   },
   {
-    tag: [t.number, t.bool, t.atom, t.unit, t.color, t.attributeName, t.labelName],
+    tag: [
+      t.number,
+      t.bool,
+      t.atom,
+      t.unit,
+      t.color,
+      t.attributeName,
+      t.labelName,
+    ],
     color: "var(--syntax-constant)",
   },
   {
@@ -98,11 +106,13 @@ const look = EditorView.theme({
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6" },
   ".cm-content": { caretColor: "var(--fg-default)", paddingBlock: "0.5rem" },
-  ".cm-cursor": { borderLeftColor: "var(--fg-default)", borderLeftWidth: "2px" },
+  ".cm-cursor": {
+    borderLeftColor: "var(--fg-default)",
+    borderLeftWidth: "2px",
+  },
   "&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection":
     {
-      backgroundColor:
-        "color-mix(in oklab, var(--fg-accent) 24%, transparent)",
+      backgroundColor: "color-mix(in oklab, var(--fg-accent) 24%, transparent)",
     },
   ".cm-gutters": {
     backgroundColor: "var(--bg-canvas)",
@@ -271,7 +281,10 @@ class ClashWidget extends WidgetType {
       acts.append(b);
     };
     offer(cut ? "Leave them out" : "Keep yours", "mine");
-    offer(gone ? "Take them out" : cut ? "Put theirs in" : "Use theirs", "theirs");
+    offer(
+      gone ? "Take them out" : cut ? "Put theirs in" : "Use theirs",
+      "theirs",
+    );
     if (!gone && !cut) offer("Keep both", "both");
     box.append(acts);
     return box;
@@ -336,13 +349,15 @@ function clashOf(
 /** How many choices are still open: the file isn't saved while there are any. */
 export function openClashes(state: EditorState): number {
   let n = 0;
-  state
-    .field(clashes)
-    .between(0, state.doc.length, (_f, _t, d) => {
-      const spec: unknown = d.spec;
-      if (typeof spec === "object" && spec !== null && Reflect.get(spec, "block") === true)
-        n += 1;
-    });
+  state.field(clashes).between(0, state.doc.length, (_f, _t, d) => {
+    const spec: unknown = d.spec;
+    if (
+      typeof spec === "object" &&
+      spec !== null &&
+      Reflect.get(spec, "block") === true
+    )
+      n += 1;
+  });
   return n;
 }
 
@@ -357,13 +372,11 @@ export function firstClash(state: EditorState): number | undefined {
 
 function settle(view: EditorView, id: number, choice: Choice): void {
   const found: { from: number; to: number; clash: Clash }[] = [];
-  view.state
-    .field(clashes)
-    .between(0, view.state.doc.length, (f, end, d) => {
-      const c = clashOf(d);
-      if (c?.id !== id) return;
-      found.push({ from: f, to: end, clash: c.clash });
-    });
+  view.state.field(clashes).between(0, view.state.doc.length, (f, end, d) => {
+    const c = clashOf(d);
+    if (c?.id !== id) return;
+    found.push({ from: f, to: end, clash: c.clash });
+  });
   const [first] = found;
   if (first === undefined) return;
   const from = Math.min(...found.map((x) => x.from));
@@ -373,12 +386,16 @@ function settle(view: EditorView, id: number, choice: Choice): void {
   const doc = view.state.doc;
   const line = theirs_.replace(/\n$/, "");
   let changes: ChangeSpec | undefined;
-  if (cut) changes = choice === "mine" ? undefined : { from, insert: `${line}\n` };
+  if (cut)
+    changes = choice === "mine" ? undefined : { from, insert: `${line}\n` };
   else if (choice === "both") changes = { from: to, insert: `\n${line}` };
   else if (choice === "theirs")
     changes =
       theirs_ === ""
-        ? { from: doc.lineAt(from).from, to: Math.min(doc.lineAt(to).to + 1, doc.length) }
+        ? {
+            from: doc.lineAt(from).from,
+            to: Math.min(doc.lineAt(to).to + 1, doc.length),
+          }
         : { from: doc.lineAt(from).from, to, insert: line };
   view.dispatch({
     ...(changes === undefined ? {} : { changes }),

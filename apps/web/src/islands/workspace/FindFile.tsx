@@ -53,7 +53,9 @@ export function FindFile({ names, recent, onOpen, onClose }: Props): ReactNode {
     list.current?.children[on]?.scrollIntoView({ block: "nearest" });
   }, [on]);
   const move = (by: number): void =>
-    setOn((n) => (found.length === 0 ? 0 : (n + by + found.length) % found.length));
+    setOn((n) =>
+      found.length === 0 ? 0 : (n + by + found.length) % found.length,
+    );
   return (
     <dialog
       ref={dialog}
@@ -69,7 +71,9 @@ export function FindFile({ names, recent, onOpen, onClose }: Props): ReactNode {
         role="combobox"
         aria-expanded="true"
         aria-controls={`${id}-l`}
-        aria-activedescendant={found.length > 0 ? `${id}-${String(on)}` : undefined}
+        aria-activedescendant={
+          found.length > 0 ? `${id}-${String(on)}` : undefined
+        }
         aria-label="Part of a file's name"
         placeholder="Part of a file's name"
         autoComplete="off"

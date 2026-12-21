@@ -61,6 +61,8 @@ interface Props {
   shown: boolean;
   /** Where to open it, from 1. */
   at?: { readonly line: number; readonly end?: number | undefined } | undefined;
+  /** Whether the keyboard goes in it as it opens. */
+  focus: boolean;
   /** Read already, so that it isn't read twice. */
   first: Extract<Read, { kind: "text" }>;
   onState: (path: string, state: FileState) => void;
@@ -77,7 +79,8 @@ type Trouble =
   /** The browser wouldn't keep it either. */
   | { readonly kind: "not-kept" };
 
-const lineCount = (n: number): string => (n === 1 ? "1 place" : `${String(n)} places`);
+const lineCount = (n: number): string =>
+  n === 1 ? "1 place" : `${String(n)} places`;
 
 export default function CodeEditor({
   agent,
@@ -85,6 +88,7 @@ export default function CodeEditor({
   login,
   shown,
   at,
+  focus,
   first,
   onState,
   onText,
@@ -114,7 +118,13 @@ export default function CodeEditor({
     if (view.current === undefined) return;
     const now = view.current.state.doc.toString();
     if (now === file.current.inFile) drop(sessionStorage, agent, path);
-    else if (!keep(sessionStorage, agent, path, { login, file: file.current, text: now }))
+    else if (
+      !keep(sessionStorage, agent, path, {
+        login,
+        file: file.current,
+        text: now,
+      })
+    )
       setTrouble({ kind: "not-kept" });
   }, [agent, path, login]);
 
@@ -153,7 +163,13 @@ export default function CodeEditor({
         if (v === undefined) return;
         const now = v.state.doc.toString();
         if (now === file.current.inFile || openClashes(v.state) > 0) return;
-        const r = await saveFile(agent, path, now, ends.current, file.current.etag);
+        const r = await saveFile(
+          agent,
+          path,
+          now,
+          ends.current,
+          file.current.etag,
+        );
         if (r.kind === "changed") {
           bringIn(r.text, r.etag);
           continue;
@@ -227,6 +243,7 @@ export default function CodeEditor({
         bringIn(first.text, first.etag);
       look();
       if (at !== undefined) goTo(v, at.line, at.end);
+      if (focus) v.focus();
     })();
     return () => {
       run.gone = true;
@@ -396,9 +413,7 @@ export default function CodeEditor({
         </span>
         {came > 0 && (
           <span className="ws-came">
-            <span role="status">
-              Somebody else changed {lineCount(came)}.
-            </span>{" "}
+            <span role="status">Somebody else changed {lineCount(came)}.</span>{" "}
             <button
               type="button"
               className="btn-link"

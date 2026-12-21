@@ -10,7 +10,10 @@ export function takeHref(agent: string, path: string, dir: boolean): string {
 }
 
 /** A folder's listing, from the machine. */
-export async function list(agent: string, path: string): Promise<MachineListing> {
+export async function list(
+  agent: string,
+  path: string,
+): Promise<MachineListing> {
   const res = await fetch(machineUrl(agent, "ls", { path }), {
     credentials: "same-origin",
   });
@@ -34,4 +37,3 @@ export async function reason(res: Response): Promise<string> {
     ? "Its machine didn't answer. Try again in a minute."
     : `It answered ${String(res.status)}.`;
 }
-

@@ -251,6 +251,13 @@
   font-size: var(--text-xs);
   color: var(--fg-muted);
 }
+/* Whose hands are on it. */
+.ws-face {
+  flex: none;
+  display: inline-grid;
+  width: 1.125rem;
+  height: 1.125rem;
+}
 .ws-dot {
   width: 0.5rem;
   height: 0.5rem;

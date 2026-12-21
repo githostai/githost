@@ -27,7 +27,14 @@ import {
   type MachineListing,
 } from "../../lib/machine-view";
 import { fileNames, Watch } from "../../lib/workspace/files";
-import { unsavedIn } from "../../lib/workspace/unsaved";
+import { onSignedOut } from "../../lib/edit-draft";
+import {
+  clear,
+  keepOpen,
+  keptOpen,
+  sweep,
+  unsavedIn,
+} from "../../lib/workspace/unsaved";
 import type { FileState, OpenFile } from "./CodeEditor.tsx";
 import { FileView, type At } from "./FileView.tsx";
 import { FindFile } from "./FindFile.tsx";
@@ -45,8 +52,18 @@ export interface Opening {
   /** Lines from 1, marked when it opens. */
   readonly line?: number | undefined;
   readonly end?: number | undefined;
-  /** Following somebody: it takes the one tab kept for that, and leaves the keyboard where it is. */
+  /** Following somebody: it takes the one tab kept for that, unless the file is open already. */
   readonly follow?: boolean | undefined;
+  /** Put the keyboard in it. Otherwise it stays where it was, in the tree or a terminal. */
+  readonly focus?: boolean | undefined;
+}
+
+/** Somebody else at work here: their face goes on the file they're in, in the tree and on its tab. */
+export interface Beside {
+  readonly path: string;
+  readonly face: ReactNode;
+  /** What that says to somebody who can't see it: "tide is here". */
+  readonly words: string;
 }
 
 /** What the page around it can ask for. */
@@ -70,6 +87,7 @@ interface Props {
   /** The terminals fill the page, with the files behind them. */
   onlyTerminal: boolean;
   onOnlyTerminal: (only: boolean) => void;
+  beside?: Beside | undefined;
   /** The person opened or typed in something themselves. */
   onTheirOwn?: (() => void) | undefined;
   ref?: Ref<WorkspaceHandle>;
@@ -79,7 +97,11 @@ interface Tab {
   readonly path: string;
   /** Opened by one press and not touched since: the next one takes its place, as in other editors. */
   readonly passing: boolean;
+  /** The one tab that following somebody opens files in. */
+  readonly follow: boolean;
   readonly at: At | undefined;
+  /** Counts up each time the keyboard is to go in it. */
+  readonly focus: number;
 }
 
 /** A note at the foot, after a file went in. */
@@ -89,7 +111,10 @@ interface Note {
 }
 
 /** What to show first: the README people wrote to be read first, in the folder itself or its one clone. */
-function readmeIn(dir: string, folder: MachineListing | undefined): string | undefined {
+function readmeIn(
+  dir: string,
+  folder: MachineListing | undefined,
+): string | undefined {
   const found = folder?.entries.find(
     (e) => e.type === "file" && /^readme(\.(md|markdown|txt))?$/i.test(e.name),
   );
@@ -113,6 +138,7 @@ export default function Workspace({
   shown,
   onlyTerminal,
   onOnlyTerminal,
+  beside,
   onTheirOwn,
   ref,
 }: Props): ReactNode {
@@ -147,6 +173,7 @@ export default function Workspace({
   const files = useRef(new Map<string, OpenFile>());
   const watch = useRef<Watch | undefined>(undefined);
   const count = useRef(0);
+  const arrived = useRef(false);
   const root = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(
@@ -168,15 +195,28 @@ export default function Workspace({
         : { line: what.line, end: what.end, n: ++count.current };
     setTabs((had) => {
       const i = had.findIndex((t) => t.path === what.path);
-      if (i >= 0) return had.map((t, k) => (k === i ? { ...t, at: at ?? t.at } : t));
-      const tab: Tab = { path: what.path, passing: true, at };
-      const spare = had.findIndex((t) => t.passing);
+      const follow = what.follow === true;
+      const focus = what.focus === true ? ++count.current : undefined;
+      if (i >= 0)
+        return had.map((t, k) =>
+          k === i ? { ...t, at: at ?? t.at, focus: focus ?? t.focus } : t,
+        );
+      const tab: Tab = {
+        path: what.path,
+        passing: true,
+        follow,
+        at,
+        focus: focus ?? 0,
+      };
+      const spare = had.findIndex((t) => t.passing && t.follow === follow);
       return spare < 0
         ? [...had, tab]
         : had.map((t, k) => (k === spare ? tab : t));
     });
     setOn(what.path);
-    setRecent((had) => [what.path, ...had.filter((p) => p !== what.path)].slice(0, 20));
+    setRecent((had) =>
+      [what.path, ...had.filter((p) => p !== what.path)].slice(0, 20),
+    );
     // Its folders open in the tree, so that it's seen where it lives.
     const dirs = splitPath(what.path).dir.split("/").filter(Boolean);
     if (dirs.length > 0)
@@ -228,19 +268,30 @@ export default function Workspace({
   // A folder that's open and hasn't been read yet is read, however it came to be open.
   useEffect(() => {
     for (const dir of open)
-      if (!listings.has(dir) && (dir === "" || listings.has(splitPath(dir).dir)))
+      if (
+        !listings.has(dir) &&
+        (dir === "" || listings.has(splitPath(dir).dir))
+      )
         void refresh(dir);
   }, [open, listings, refresh]);
 
   // Arriving: whatever was left unsaved here comes back in its tab, and otherwise the README.
   useEffect(() => {
     void (async () => {
-      const left = unsavedIn(sessionStorage, agent, login);
-      if (left.length > 0) {
+      // Somebody else's, on a computer that people share, goes before anything is read.
+      sweep(sessionStorage, login);
+      const were = keptOpen(sessionStorage, agent, login);
+      const left = new Set([
+        ...(were?.paths ?? []),
+        ...unsavedIn(sessionStorage, agent, login),
+      ]);
+      arrived.current = true;
+      if (left.size > 0) {
         for (const path of left) {
           openFile({ path });
           keepTab(path);
         }
+        if (were !== undefined) setOn(were.on);
         return;
       }
       // On a phone the files come first: opening one would hide them.
@@ -261,6 +312,23 @@ export default function Workspace({
       if (readme !== undefined) openFile({ path: readme });
     })();
     // Once, on arriving.
+  }, []);
+
+  // The same files are open after a reload.
+  useEffect(() => {
+    if (arrived.current)
+      keepOpen(sessionStorage, agent, login, {
+        paths: tabs.map((t) => t.path),
+        on,
+      });
+  }, [agent, login, tabs, on]);
+
+  // Signed out in another tab: nothing of theirs stays here to be read, on the page or kept.
+  useEffect(() => {
+    onSignedOut(() => {
+      clear(sessionStorage);
+      window.location.reload();
+    });
   }, []);
 
   // Hearing what changes: the files open here and the folders open in the tree.
@@ -448,7 +516,7 @@ export default function Workspace({
     }
     setNaming(undefined);
     await refresh(splitPath(path).dir);
-    opensTheirs({ path });
+    opensTheirs({ path, focus: true });
     keepTab(path);
   };
 
@@ -595,6 +663,7 @@ export default function Workspace({
             open={open}
             fresh={fresh}
             current={on ?? ""}
+            beside={beside}
             drop={drag?.over ?? null}
             onToggle={toggle}
             onOpen={(path) => opensTheirs({ path })}
@@ -649,6 +718,12 @@ export default function Workspace({
                       if (e.button === 1) void closeTab(t.path);
                     }}
                   >
+                    {beside?.path === t.path && (
+                      <span className="ws-face" title={beside.words}>
+                        {beside.face}
+                        <span className="sr-only">{beside.words}: </span>
+                      </span>
+                    )}
                     {name}
                     {same && (
                       <span className="ws-tab-d">
@@ -712,6 +787,7 @@ export default function Workspace({
               login={login}
               shown={on === t.path}
               at={t.at}
+              focus={t.focus}
               onState={(path, s) => {
                 setStates((had) => new Map(had).set(path, s));
                 if (s.unsaved) {
@@ -771,9 +847,7 @@ export default function Workspace({
             hidden={!terminalShows}
             style={onlyTerminal ? undefined : { height: dockTall }}
           >
-            <Suspense
-              fallback={<p className="ws-note">Opening a terminal…</p>}
-            >
+            <Suspense fallback={<p className="ws-note">Opening a terminal…</p>}>
               <MachineShell
                 agent={agent}
                 short={short}
@@ -806,7 +880,7 @@ export default function Workspace({
         <FindFile
           names={names?.files}
           recent={recent}
-          onOpen={(path) => opensTheirs({ path })}
+          onOpen={(path) => opensTheirs({ path, focus: true })}
           onClose={() => setFinding(false)}
         />
       )}

@@ -4,7 +4,9 @@
 // be: signing out removes it in every open tab, and a page another account opens removes what the last one left.
 import type { SharedFile } from "./shared-file.ts";
 
-const PREFIX = "githost:unsaved:";
+const PREFIX = "githost:workspace:";
+const TEXT = `${PREFIX}text:`;
+const OPEN = `${PREFIX}open:`;
 
 export interface Unsaved {
   /** Who typed it. */
@@ -24,8 +26,19 @@ const keys = (store: Store): string[] =>
     (k): k is string => k?.startsWith(PREFIX) === true,
   );
 
-const at = (agent: string, path: string): string =>
-  `${PREFIX}${agent}:${path}`;
+const at = (agent: string, path: string): string => `${TEXT}${agent}:${path}`;
+
+function loginOf(s: string | null): string | undefined {
+  if (s === null) return undefined;
+  try {
+    const d: unknown = JSON.parse(s);
+    const login: unknown =
+      typeof d === "object" && d !== null ? Reflect.get(d, "login") : undefined;
+    return typeof login === "string" ? login : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function parse(s: string | null): Unsaved | undefined {
   if (s === null) return undefined;
@@ -50,6 +63,7 @@ export function keep(
   path: string,
   what: Unsaved,
 ): boolean {
+  if (over) return true;
   try {
     store.setItem(at(agent, path), JSON.stringify(what));
     return true;
@@ -88,13 +102,50 @@ export const unsavedIn = (
 
 export const holds = (store: Store): boolean => keys(store).length > 0;
 
-/** All of it, gone. */
+// Set once somebody signed out: a page still open keeps what's typed as it goes away, and mustn't put it back.
+let over = false;
+
+/** All of it, gone, and nothing more kept by this page. */
 export function clear(store: Store): void {
+  over = true;
   for (const k of keys(store)) store.removeItem(k);
 }
 
 /** On a page `login` opened: what anyone else left goes. */
 export function sweep(store: Store, login: string): void {
   for (const k of keys(store))
-    if (parse(store.getItem(k))?.login !== login) store.removeItem(k);
+    if (loginOf(store.getItem(k)) !== login) store.removeItem(k);
+}
+
+/** The files open on a machine, in their order, and the one that shows, so a reload comes back to the same place. */
+export interface OpenTabs {
+  readonly paths: readonly string[];
+  readonly on: string | undefined;
+}
+
+export function keepOpen(
+  store: Store,
+  agent: string,
+  login: string,
+  open: OpenTabs,
+): void {
+  if (over) return;
+  try {
+    store.setItem(OPEN + agent, JSON.stringify({ login, ...open }));
+  } catch {
+    // No room: a reload opens the README again, and nothing typed is lost by it.
+  }
+}
+
+export function keptOpen(
+  store: Store,
+  agent: string,
+  login: string,
+): OpenTabs | undefined {
+  const s = store.getItem(OPEN + agent);
+  if (s === null || loginOf(s) !== login) return undefined;
+  const d = JSON.parse(s) as Partial<OpenTabs>;
+  return Array.isArray(d.paths)
+    ? { paths: d.paths.filter((p) => typeof p === "string"), on: d.on }
+    : undefined;
 }

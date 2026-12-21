@@ -12,13 +12,16 @@ const starts = (path: string, i: number): boolean => {
   const before = path.charAt(i - 1);
   const here = path.charAt(i);
   return (
-    /[/_\-. ]/.test(before) ||
-    (/[A-Z]/.test(here) && /[a-z0-9]/.test(before))
+    /[/_\-. ]/.test(before) || (/[A-Z]/.test(here) && /[a-z0-9]/.test(before))
   );
 };
 
 /** Where the letters fall from `from` on, taking each one's first place, then drawn together from the end. */
-function place(low: string, letters: string, from: number): number[] | undefined {
+function place(
+  low: string,
+  letters: string,
+  from: number,
+): number[] | undefined {
   let end = from;
   for (const c of letters) {
     const i = low.indexOf(c, end);
@@ -71,7 +74,10 @@ export function findFiles(
   recent: readonly string[] = [],
   most = 50,
 ): readonly Found[] {
-  const words = asked.toLowerCase().split(/\s+/).filter((w) => w !== "");
+  const words = asked
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w !== "");
   if (words.length === 0) {
     const there = new Set(files);
     const first = recent.filter((r) => there.has(r));
@@ -95,7 +101,7 @@ export function findFiles(
     });
   }
   return found
-    .sort((a, b) => b.n === a.n ? a.path.localeCompare(b.path) : b.n - a.n)
+    .sort((a, b) => (b.n === a.n ? a.path.localeCompare(b.path) : b.n - a.n))
     .slice(0, most)
     .map(({ path, at }) => ({ path, at }));
 }

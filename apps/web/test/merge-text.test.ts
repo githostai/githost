@@ -17,12 +17,16 @@ void test("a file you haven't touched becomes what's there now", () => {
 });
 
 void test("different lines: both changes stay, each where it was made", () => {
+  assert.deepEqual(merged(base, `// mine\n${base}`, `${base}// scout\n`), {
+    text: `// mine\n${base}// scout\n`,
+    clashes: [],
+  });
   assert.deepEqual(
-    merged(base, `// mine\n${base}`, `${base}// scout\n`),
-    { text: `// mine\n${base}// scout\n`, clashes: [] },
-  );
-  assert.deepEqual(
-    merged(base, "ONE\ntwo\nthree\nfour\nfive\n", "one\nTWO\nthree\nfour\nfive\n"),
+    merged(
+      base,
+      "ONE\ntwo\nthree\nfour\nfive\n",
+      "one\nTWO\nthree\nfour\nfive\n",
+    ),
     { text: "ONE\nTWO\nthree\nfour\nfive\n", clashes: [] },
   );
 });
@@ -51,7 +55,11 @@ void test("the same line changed differently: yours stays, theirs comes back bes
 });
 
 void test("a line you changed and they took out isn't lost, and is asked about", () => {
-  const r = merged(base, base.replace("three", "THREE"), base.replace("three\n", ""));
+  const r = merged(
+    base,
+    base.replace("three", "THREE"),
+    base.replace("three\n", ""),
+  );
   assert.equal(r.text, base.replace("three", "THREE"));
   assert.deepEqual(
     r.clashes.map((c) => [c.mine, c.theirs]),
@@ -79,7 +87,10 @@ function rolls(seed: number): (n: number) => number {
 void test("any two sets of edits: no line of either is lost, and who went first doesn't matter", () => {
   for (let seed = 1; seed <= 6000; seed++) {
     const roll = rolls(seed);
-    const from = Array.from({ length: roll(9) }, (_, i) => `l${String(roll(3) === 0 ? 0 : i)}`);
+    const from = Array.from(
+      { length: roll(9) },
+      (_, i) => `l${String(roll(3) === 0 ? 0 : i)}`,
+    );
     const edit = (who: string): string => {
       const lines = [...from];
       for (let n = 1 + roll(3); n > 0; n--) {
@@ -87,7 +98,8 @@ void test("any two sets of edits: no line of either is lost, and who went first 
         const what = roll(3);
         if (what === 0) lines.splice(at, 0, `${who}${String(n)}`);
         else if (what === 1) lines.splice(at, 1);
-        else if (at < lines.length) lines[at] = `${lines[at] ?? ""} ${who}${String(n)}`;
+        else if (at < lines.length)
+          lines[at] = `${lines[at] ?? ""} ${who}${String(n)}`;
       }
       return lines.join("\n") + (roll(3) === 0 ? "" : "\n");
     };
@@ -97,9 +109,11 @@ void test("any two sets of edits: no line of either is lost, and who went first 
     const why = `seed ${String(seed)}: ${JSON.stringify({ b, mine, theirs })}`;
     const r = merged(b, mine, theirs);
     assert.equal(merged(b, b, theirs).text, theirs, why);
-    for (const c of r.clashes) assert.equal(r.text.slice(c.from, c.to), c.mine, why);
+    for (const c of r.clashes)
+      assert.equal(r.text.slice(c.from, c.to), c.mine, why);
     // Every line that one of them wrote is in the text, or in a clash as theirs.
-    const kept = `${r.text}\n${r.clashes.map((c) => c.theirs).join("\n")}`.split("\n");
+    const kept =
+      `${r.text}\n${r.clashes.map((c) => c.theirs).join("\n")}`.split("\n");
     for (const l of [...mine.split("\n"), ...theirs.split("\n")])
       if (/[mt]\d/.test(l)) assert.ok(kept.includes(l), `${l} lost; ${why}`);
     const back = merged(b, theirs, mine);

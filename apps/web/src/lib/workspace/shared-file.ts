@@ -94,7 +94,9 @@ export function arrived(
     },
     changes,
     clashes,
-    takenOut: out ? { before: file.withoutMine, mine: file.inFile, lost } : undefined,
+    takenOut: out
+      ? { before: file.withoutMine, mine: file.inFile, lost }
+      : undefined,
   };
 }
 
@@ -102,7 +104,10 @@ export function arrived(
 export function puttingBack(
   out: TakenOut,
   text: string,
-): { readonly changes: readonly TextChange[]; readonly clashes: readonly Clash[] } {
+): {
+  readonly changes: readonly TextChange[];
+  readonly clashes: readonly Clash[];
+} {
   return mergeText(out.before, text, out.mine);
 }
 
@@ -120,7 +125,9 @@ export function readText(
 ): { readonly text: string; readonly ends: Ends } | undefined {
   let raw: string;
   try {
-    raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    raw = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      bytes,
+    );
   } catch {
     return undefined;
   }

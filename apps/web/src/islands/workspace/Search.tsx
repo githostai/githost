@@ -27,7 +27,10 @@ function Hit({ text, hits }: FoundLine): ReactNode {
   const cut = /^\s*/.exec(text)?.[0].length ?? 0;
   at = Math.min(cut, hits[0]?.[0] ?? cut);
   for (const [from, to] of hits) {
-    parts.push(text.slice(at, from), <mark key={from}>{text.slice(from, to)}</mark>);
+    parts.push(
+      text.slice(at, from),
+      <mark key={from}>{text.slice(from, to)}</mark>,
+    );
     at = to;
   }
   return (
@@ -49,7 +52,9 @@ export function Search({ agent, focus, shown, onOpen }: Props): ReactNode {
     include: "",
   });
   const [found, setFound] = useState<readonly FoundIn[]>([]);
-  const [end, setEnd] = useState<Done | string | { readonly looking: true } | undefined>();
+  const [end, setEnd] = useState<
+    Done | string | { readonly looking: true } | undefined
+  >();
   useEffect(() => {
     if (focus > 0) {
       input.current?.focus();
@@ -91,7 +96,11 @@ export function Search({ agent, focus, shown, onOpen }: Props): ReactNode {
       stop.abort();
     };
   }, [agent, asked, page]);
-  const option = (k: "case" | "word" | "regex", sign: string, name: string): ReactNode => (
+  const option = (
+    k: "case" | "word" | "regex",
+    sign: string,
+    name: string,
+  ): ReactNode => (
     <button
       type="button"
       aria-pressed={asked[k]}
@@ -104,7 +113,11 @@ export function Search({ agent, focus, shown, onOpen }: Props): ReactNode {
   );
   const lines = found.reduce((n, f) => n + f.lines.length, 0);
   return (
-    <section className="ws-search" aria-label="Search the files" hidden={!shown}>
+    <section
+      className="ws-search"
+      aria-label="Search the files"
+      hidden={!shown}
+    >
       <div className="ws-search-box">
         <input
           ref={input}
@@ -155,7 +168,10 @@ export function Search({ agent, focus, shown, onOpen }: Props): ReactNode {
               <ol>
                 {f.lines.map((l) => (
                   <li key={l.line}>
-                    <button type="button" onClick={() => onOpen(f.path, l.line)}>
+                    <button
+                      type="button"
+                      onClick={() => onOpen(f.path, l.line)}
+                    >
                       <span className="ws-search-n">{l.line}</span>
                       <code>
                         <Hit {...l} />
