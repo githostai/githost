@@ -204,8 +204,16 @@ export default async function walk(w: Walk): Promise<void> {
         )
         .then((v) => v.map(evened)),
     );
+    // A field that takes a list (several repositories, say) comes back one box to an item: kept when each
+    // of its words is back, whole or one to a box.
+    const back = (v: string): boolean =>
+      there.has(evened(v)) ||
+      v
+        .split(/[\s,]+/)
+        .filter((word) => word !== "")
+        .every((word) => there.has(word));
     const lost = Object.entries(typed)
-      .filter(([, v]) => !there.has(evened(v)))
+      .filter(([, v]) => !back(v))
       .map(([name]) => name);
     const sent = signedIn
       ? `${how} refused, ${String(status)}`
