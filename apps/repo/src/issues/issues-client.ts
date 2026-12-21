@@ -376,6 +376,23 @@ async function getFamily(
   ).json<Issues.Family>();
 }
 
+/** `GET /issues/:n/closing`: what a pull request closes, or what closes an issue; `as` is this repository's `owner/name`. */
+async function getClosing(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+  as: string,
+): Promise<Issues.Closing> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      issuePath(number) + "/closing?as=" + encodeURIComponent(as),
+    )
+  ).json<Issues.Closing>();
+}
+
 /** `POST /issues/:n/sub_issues`: the parent after. */
 async function addSubIssue(
   access: CollabAccess,
@@ -1085,6 +1102,38 @@ async function listMilestones(
   ).json<Repo.Page<Issues.MilestoneVal>>();
 }
 
+/** `GET /issues/deleted/labels`: deleted labels still restorable, newest deleted first (triage). */
+async function listDeletedLabels(
+  access: CollabAccess,
+  repoId: number,
+  page: { readonly limit?: number } = {},
+): Promise<Issues.Restorable<Issues.LabelVal>> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/issues/deleted/labels" + query({ limit: page.limit ?? null }),
+    )
+  ).json<Issues.Restorable<Issues.LabelVal>>();
+}
+
+/** `GET /issues/deleted/milestones`: deleted milestones still restorable, newest deleted first (triage). */
+async function listDeletedMilestones(
+  access: CollabAccess,
+  repoId: number,
+  page: { readonly limit?: number } = {},
+): Promise<Issues.Restorable<Issues.MilestoneVal>> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      "/issues/deleted/milestones" + query({ limit: page.limit ?? null }),
+    )
+  ).json<Issues.Restorable<Issues.MilestoneVal>>();
+}
+
 /** `POST /milestones` (no number) or `PATCH /milestones/:n`. */
 async function saveMilestone(
   access: CollabAccess,
@@ -1187,6 +1236,8 @@ export {
   restoreIssue,
   purgeIssue,
   deleteRevision,
+  listDeletedLabels,
+  listDeletedMilestones,
   subscribeIssue,
   listSubscriptions,
   callRepo,
@@ -1207,6 +1258,7 @@ export {
   listSubIssues,
   getParent,
   getFamily,
+  getClosing,
   addSubIssue,
   removeSubIssue,
   moveSubIssue,

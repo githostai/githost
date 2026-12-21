@@ -1,8 +1,8 @@
-// What tells a client its list of tools is older than the one it would be served now (githost#710).
+// What tells a 2025 client its list of tools is older than the one it would be served now (githost#710).
 // The session id handed back at initialize begins with a short hash of that list. A later request
 // whose id names another list is answered 404, as a session githost no longer knows: the client
 // initializes again and reads the list again, then makes its call once more (Claude Code 2.1.353 does
-// all three, checked on #710). Nothing is stored for it, and only a change to what that caller can
+// all three, checked on #710). A 2026 client has no session, and hears by listen.ts. Nothing is stored for it, and only a change to what that caller can
 // call moves the hash, never a deploy by itself.
 
 import * as Session from "../session/session.ts";

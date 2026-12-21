@@ -184,6 +184,10 @@ describe("the transport", () => {
         "name",
       ),
     ]).toEqual(["complete", SUPPORTED, "githost"]);
+    // A client listens for changed tools only where this says githost tells it (githost#710).
+    expect(at(discover.body, "result", "capabilities", "tools")).toEqual({
+      listChanged: true,
+    });
     // A 2025 client that sends no header is 2025-03-26: no resultType.
     const old = await rpc(w, { token, method: "ping", modern: false });
     expect(at(old.body, "result")).toEqual({});

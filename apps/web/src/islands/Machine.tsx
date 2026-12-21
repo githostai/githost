@@ -22,6 +22,7 @@ import {
   type MachineChange,
   type MachineListing,
   type HeldIn,
+  type ImageMissing,
   type MachineRefusal,
   placeOf,
   type StandIn,
@@ -30,6 +31,7 @@ import {
 } from "../lib/machine-view";
 import { useFollowing } from "./Following.tsx";
 import StandingIn from "./workspace/Starting.tsx";
+import { ImageLine } from "./workspace/ImageLine.tsx";
 import Workspace, { type WorkspaceHandle } from "./workspace/Workspace.tsx";
 
 interface Props {
@@ -51,6 +53,8 @@ interface Props {
   standIn?: StandIn | undefined;
   /** One's own codespace whose person's access to its repository ended: it says so, and nothing is asked of it. */
   ended?: boolean | undefined;
+  /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
+  imageMissing?: ImageMissing | undefined;
 }
 
 /** The machine as read on arriving: its folder and what changed in the last hour. */
@@ -729,6 +733,7 @@ function Open({
   lately,
   now,
   pushes,
+  imageMissing,
   limitedAt: limitedAtFirst,
 }: Props & Opened): ReactNode {
   const limit = useLimit(whose, limitedAtFirst);
@@ -791,6 +796,9 @@ function Open({
           </p>
         )}
       </div>
+      {whose.agent === undefined && imageMissing !== undefined && (
+        <ImageLine codespace={whose.codespace} missing={imageMissing} />
+      )}
       <div className="mc-with">
         <Workspace
           ref={workspace}
