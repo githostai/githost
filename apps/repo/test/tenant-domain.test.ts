@@ -5583,6 +5583,7 @@ describe("lists", () => {
                 to: l.to,
                 title: l.delivery.subject.title,
                 reach: l.delivery.reach ?? null,
+                repo: l.delivery.repo?.repoId ?? null,
               })),
             }));
           },
@@ -5602,6 +5603,8 @@ describe("lists", () => {
       expect(given[0]?.lines.map((l) => [l.to, l.reach])).toEqual([
         [A.orgAgent, "now"],
       ]);
+      // It names the repository, so the Inbox shows it only to a reader who may read there (githost#674).
+      expect(given[0]?.lines[0]?.repo).toBe(REPOS.orgRepo);
       expect(given[0]?.lines[0]?.title).toMatch(
         / gave you Write in [^/]+\/[^/]+, so you can now push and merge pull requests there\.$/,
       );
@@ -5641,6 +5644,7 @@ describe("lists", () => {
         from: "admin",
         to: null,
       });
+      expect(all[0]?.lines[0]?.repo).toBeNull();
       expect(all[0]?.lines[0]?.title).toMatch(
         / took away your role in all of .+'s repositories, so you can't change anything there any more\.$/,
       );
