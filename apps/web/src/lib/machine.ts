@@ -52,6 +52,7 @@
 // login), 403 `over-limit` (the month's machine time is used up), 409 `not-running` (asleep: no machine to open yet), 404 (no such agent, or not yours to open).
 //
 // Bounds, in subrequests: 2 (the directory's login, then the agent's Account), plus the middleware's.
+import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as SessionClient from "@githost/auth/session-client";
 import type { Services } from "./services/request";
 import { agentNamed } from "./account/sessions";
@@ -124,6 +125,35 @@ export async function machineCall(
     return await SessionClient.machine(
       { AccountDomain: env.AccountDomain, token: on },
       { accountId: agent.id },
+      op,
+      withoutAuthor(request),
+    );
+  });
+}
+
+/**
+ * Carry one call to the viewer's own codespace `name`, its answer as it comes. auth answers 404 to anyone but its
+ * person, whoever else asks, admins and the organization's owners included (codespace-open-ops.ts).
+ */
+export async function codespaceCall(
+  s: Services,
+  name: string,
+  op: string,
+  request: Request,
+): Promise<Response> {
+  const person = s.viewerId;
+  return await s.withSeal(async (on) => {
+    if (on === null || person === null)
+      return new Response(JSON.stringify({ message: "Sign in first" }), {
+        status: 401,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      });
+    s.budget.spend("auth codespace machine");
+    const env = await s.env();
+    return await CodespaceClient.machine(
+      { AccountDomain: env.AccountDomain, token: on },
+      { accountId: person },
+      name,
       op,
       withoutAuthor(request),
     );

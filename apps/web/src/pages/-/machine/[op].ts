@@ -1,11 +1,13 @@
-// An agent's machine, from its page's island (lib/machine.ts says what each op answers): `GET|PUT
-// /-/machine/<op>?agent=<owner/name>&…`, same origin only. A shell is a WebSocket upgrade passed through to
+// A machine, from its page's island (lib/machine.ts says what each op answers): `GET|PUT
+// /-/machine/<op>?agent=<owner/name>&…` for an agent's, `?codespace=<name>&…` for the viewer's own codespace,
+// same origin only. A shell is a WebSocket upgrade passed through to
 // the container, so the answer is rebuilt only to make its headers the page's own.
 //
 // Bounds, in subrequests: 2 (lib/machine.ts), plus the middleware's.
 import { HttpError } from "@githost/lib/http-error";
 import type { APIRoute } from "astro";
 import {
+  codespaceCall,
   isMachineCall,
   machineCall,
   sameOrigin,
@@ -73,11 +75,17 @@ const handle: APIRoute = async ({ params, url, request, locals }) => {
   if (!sameOrigin(request, url.origin))
     return refuse(403, "Only githost's own pages open a machine");
   if (locals.me === null) return refuse(401, "Sign in first");
+  const codespace = url.searchParams.get("codespace");
   const agent = url.searchParams.get("agent") ?? "";
-  if (!/^[^/\s]+\/[^/\s]+$/.test(agent))
+  if (codespace === null && !/^[^/\s]+\/[^/\s]+$/.test(agent))
     return refuse(400, "agent is <owner>/<name>");
+  if (codespace !== null && !/^[^/\s]+$/.test(codespace))
+    return refuse(400, "codespace is its name");
   try {
-    const res = await machineCall(locals.services, agent, op, request);
+    const res =
+      codespace === null
+        ? await machineCall(locals.services, agent, op, request)
+        : await codespaceCall(locals.services, codespace, op, request);
     // workerd's Response carries the socket; lib.dom's type doesn't name it.
     const webSocket: unknown = Reflect.get(res, "webSocket");
     if (res.status === 101 && webSocket !== null && webSocket !== undefined)
