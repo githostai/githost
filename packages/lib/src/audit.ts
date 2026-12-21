@@ -76,6 +76,10 @@ type AuditWhy =
    */
   | "maker-left"
   | "maker-demoted"
+  /** A computer added with a person's token, ended as the token did (githost#549). */
+  | "token-ended"
+  /** A computer whose adder may no longer add one there: they left, aren't an owner, or ended (githost#549). */
+  | "adder-gone"
   /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
   | "adopted-above"
   /** An agent above it was stopped with everyone under it, or started again with them; `act` is that press's. */
@@ -226,6 +230,12 @@ type AuditWhat =
   /** Who may use a key. */
   | "key-use"
   | "computer-use"
+  /**
+   * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own
+   * full-access token it was added with, null when they were signed in), and removed (`before`, with
+   * `removedAs`: `owner`, `self`, or what ended it: `token` or `adder`). Never a token's value (githost#549).
+   */
+  | "computer"
   | "rule"
   /** A rule skipped: a push or merge the branch's rule would refuse, let through because whoever made it may bypass the rule. */
   | "bypass"

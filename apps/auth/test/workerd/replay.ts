@@ -237,6 +237,20 @@ async function runnerSeal(
   });
 }
 
+/** A CI job's claims, as repo mints them for its GITHUB_TOKEN, signed now. */
+async function jobSeal(): Promise<string> {
+  const key = await importSigningKey(inject("rings").repo, {
+    iss: "repo",
+    ring: "service",
+  });
+  return await signClaims(key, {
+    sub: { kind: "job", repoId: 7, run: 1, job: 1, attempt: 1, perms: {} },
+    aud: ["auth"],
+    exp: Date.now() + 60_000,
+    rid: "test",
+  });
+}
+
 /**
  * Put a stored token into an account's own rows, as its routes would make it, and give its text.
  * `tokenId` names it (a fixture's path may).
@@ -248,6 +262,8 @@ async function storeToken(
     readonly full: boolean;
     readonly revoked: boolean;
     readonly tokenId: string;
+    /** When it ends; left out, a personal token never does. */
+    readonly expiresAt?: number | undefined;
   },
 ): Promise<string> {
   const accountId = ACCOUNTS[account];
@@ -269,7 +285,9 @@ async function storeToken(
         refs: null,
         paths: null,
         agentsOrg: null,
-        expiresAt: kind === "s" ? now + Credential.SESSION_MS : null,
+        expiresAt:
+          shape.expiresAt ??
+          (kind === "s" ? now + Credential.SESSION_MS : null),
         openedBy: null,
         madeBy: null,
         madeWith: null,
@@ -792,19 +810,21 @@ async function atObject(
 /**
  * Add a computer to `account` with a code, as `as` does it on the page and a computer answers it: the code
  * made, the computer's answer and its person's yes, the page's yes to its words, and the credential
- * collected. The computer's id and credential.
+ * collected. The computer's id and credential. `on` "full": as `as` does it with their own full-access
+ * token (`t-full`) rather than signed in, bringing the words from the computer.
  */
 async function joinComputer(
   account: FixtureAccount,
   as: FixtureAccount,
   name = "laptop",
+  on: "session" | "full" = "session",
 ): Promise<{ id: string; token: string }> {
   const ok = (r: { status: number; body: unknown }, what: string): unknown => {
     if (r.status >= 300) throw new Error(what + ": " + JSON.stringify(r));
     return r.body;
   };
   const get = (v: unknown, k: string): unknown => Reflect.get(Object(v), k);
-  const page = await principalSeal(as, "session");
+  const page = await principalSeal(as, on);
   const made = ok(await atObject(account, page, "POST", "/joins"), "make");
   const join = String(get(made, "id"));
   const secret = "5e".repeat(32);
@@ -855,6 +875,8 @@ async function joinComputer(
 
 export {
   seedSignIn,
+  jobSeal,
+  storeToken,
   atObject,
   joinComputer,
   runnerSeal,

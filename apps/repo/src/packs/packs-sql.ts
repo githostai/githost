@@ -452,7 +452,7 @@ const COLLECT_GRACE_MS = 15 * 60_000;
 
 /**
  * A pack a rewrite replaced stays in R2 this long: a rewrite is the one step that drops objects, and
- * judged wrong, this copy is the only one of what it dropped (docs/selfhost/backup.md, On a bad day,
+ * judged wrong, this copy is the only one of what it dropped (docs/selfhost/data.md, On a bad day,
  * says how to list it again). A repack's inputs need no such keep: a merge drops no object.
  */
 const REWRITTEN_KEEP_MS = 7 * 24 * 3_600_000;
@@ -1199,26 +1199,36 @@ interface MergeSides {
  * by their own listing (selectReadable); and those listed since it that vouch for nothing (marked: a
  * refused push's). The rest, listed before and wholly reachable, are on none. Before any set, each is
  * fresh or marked. A merge vouches for what it holds only if its every input did, so it's of one side
- * (JobsOps unmixed). Bounded by `inputs`, a merge's.
+ * (JobsOps unmixed). Bounded by `inputs`, a merge's; before any set it's their marks alone, which the
+ * kept list has (selectPacks), so a repository never scanned reads nothing here on each insert.
  */
 function selectMergeSides(
   sql: SqlStorage,
   inputs: readonly string[],
 ): MergeSides {
   const reach = selectReach(sql);
+  if (reach === undefined) {
+    const merged = new Set(inputs);
+    const listed = selectPacks(sql).filter((p) => merged.has(p.key));
+    const vouches = (p: PackVal): boolean =>
+      p.stray === undefined || p.stray.every(isMoveMark);
+    return {
+      judged: [],
+      fresh: listed.filter(vouches).map((p) => p.key),
+      marked: listed.filter((p) => !vouches(p)).map((p) => p.key),
+    };
+  }
   const rows = sql
     .exec<{ key: string; side: keyof MergeSides | null }>(
       `SELECT p.key, CASE
-          WHEN ?3 AND (p.judged = 1 OR (p.seq <= ?2 AND (l.key IS NULL OR l.unreachable > 0))) THEN 'judged'
+          WHEN p.judged = 1 OR (p.seq <= ?2 AND (l.key IS NULL OR l.unreachable > 0)) THEN 'judged'
           WHEN p.seq <= ?2 THEN NULL
           WHEN ${UNMARKED} THEN 'fresh'
           ELSE 'marked' END AS side
       FROM packs p LEFT JOIN pack_live l ON l.key = p.key
-      WHERE p.key IN (SELECT value FROM json_each(?1))
-      ORDER BY p.seq`,
+      WHERE p.key IN (SELECT value FROM json_each(?1))`,
       JSON.stringify(inputs),
-      reach?.seq ?? 0,
-      reach === undefined ? 0 : 1,
+      reach.seq,
     )
     .toArray();
   const of = (side: keyof MergeSides): string[] =>
@@ -2027,9 +2037,8 @@ function settleRootsPage(sql: SqlStorage, limit: number): number {
 /**
  * Whether a root moved since the last sync: an id logged since that is a root of `queries` now and
  * isn't live in pack_roots (what the running job was given). Reads the changes, a probe per query each.
- * With no base, the job was started before the log was there (a deploy between its start and its
- * swap), and what moved before that was never logged: it counts as moved. So does a list seeded with
- * other queries than `text` has now: a deploy may have made roots of rows no trigger logged.
+ * With no base, or one seeded with other queries than `text` has now, it counts as moved: a deploy
+ * may have made roots of rows no trigger logged.
  */
 function selectRootsChanged(
   sql: SqlStorage,

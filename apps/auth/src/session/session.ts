@@ -14,7 +14,7 @@ import type * as Account from "../account/account.ts";
 import type * as Stop from "../stop/stop.ts";
 import type * as Budget from "../budget/budget.ts";
 import * as Inbound from "@githost/lib/inbound";
-import { causeOfText, type Place } from "./ending.ts";
+import { causeOfText, cutTo, MAX_DETAIL, type Place } from "./ending.ts";
 
 /** Sessions an agent keeps (newest); ended ones past it go as new ones start. */
 const KEEP_SESSIONS = 200;
@@ -34,7 +34,8 @@ const LISTED_RETRY_BASE_MS = 2_000;
 const LISTED_RETRY_CAP_MS = 5 * 60_000;
 /**
  * A stopping session still gets and verifies tokens this long after it began stopping (and a
- * retired agent's, after the retire); past it, a repeat stop ends it.
+ * retired agent's, after the retire), unless it has a time of its own (stopsBy); past it, a repeat
+ * stop ends it.
  */
 const LAST_HOUR_MS = 3_600_000;
 /** The harness a session runs. */
@@ -79,6 +80,8 @@ interface SessionRestOn {
   readonly repoId: number | null;
   /** `issue/12`, `pull/7`, `run/41` or `commit/<sha>`, in that repository. */
   readonly thing: string | null;
+  /** The agent said it can't go on without this answer (`send`'s asks). Absent: it didn't say. */
+  readonly asks?: true | undefined;
 }
 
 /**
@@ -284,16 +287,14 @@ type SessionFailedWhy = "turn" | "wake-refused" | "start";
 
 interface SessionFailed {
   readonly why: SessionFailedWhy;
-  /** The runner's own words, at most MAX_FAILED_DETAIL characters; null when none. */
+  /** The runner's own words, at most MAX_DETAIL characters; null when none. */
   readonly detail: string | null;
   readonly at: number;
 }
 
-const MAX_FAILED_DETAIL = 200;
-
-/** The runner's own words, cut to MAX_FAILED_DETAIL; null when there are none. */
+/** The runner's own words, cut to MAX_DETAIL; null when there are none. */
 const wordsOf = (text: string): string | null =>
-  text === "" ? null : text.slice(0, MAX_FAILED_DETAIL);
+  text === "" ? null : cutTo(text, MAX_DETAIL);
 
 /**
  * A refused wake's why (RunnerQueue's "failed: …") as its supervisors read it: its last turn, which
@@ -469,8 +470,8 @@ interface SessionReach {
   readonly chain: readonly number[];
   /** What its grant keeps its work to, whatever its role somewhere; null: no grant limits it. */
   readonly grant: {
-    /** Repository ids, or every one it reaches. */
-    readonly repos: readonly number[] | "all";
+    /** Repository ids, every one it reaches, or an organization's agent's: where it has a role, whatever its list. */
+    readonly repos: readonly number[] | "all" | "roles";
     readonly refs: readonly string[] | null;
     readonly paths: readonly string[] | null;
   } | null;
@@ -999,6 +1000,7 @@ type SessionRow = {
   readonly wokenAt: number | null;
   readonly wokenFrom: string | null;
   readonly wokenAlso: string | null;
+  readonly stopsBy: number | null;
   readonly overflowed: string | null;
   readonly kept: string | null;
   readonly lastMoveSeq: number;
@@ -1034,6 +1036,8 @@ interface SessionVal extends SessionView {
   /** Its Remote Control link as kept, whoever reads: the view's is only for the login's person. */
   readonly link: string | null;
   readonly lastMoveSeq: number;
+  /** Stopping: when it ends if its runner has not stopped it; null, an hour after it began. */
+  readonly stopsBy: number | null;
   /** What it's doing, as last heard; null: nothing heard yet. */
   readonly doing: SessionDoing | null;
   /** githost's own door counts its calls to Claude. */
@@ -1253,6 +1257,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     kept: row.kept === null ? null : decodeKept(row.kept),
     guide: guideOfRow(row),
     lastMoveSeq: row.lastMoveSeq,
+    stopsBy: row.stopsBy,
     doing:
       (row.activity === "working" || row.activity === "idle") &&
       row.activitySince !== null &&
@@ -1374,10 +1379,22 @@ type SessionStateRow = {
 };
 
 /**
+ * When a stopping session ends if its runner hasn't stopped it, and its token with it: LAST_HOUR_MS
+ * after it began stopping, or its own time, for one left on a computer that's gone (leaveLost).
+ */
+function endsBy(session: SessionVal): number {
+  return session.stopsBy ?? session.since + LAST_HOUR_MS;
+}
+
+/** Is it stopping, and past the time its runner had for that? Its tokens are done. */
+function isOverdue(session: SessionVal, now: number): boolean {
+  return session.state === "stopping" && now >= endsBy(session);
+}
+
+/**
  * May a token stand for `session` of `agent` at `now`? While the session isn't ended: stopping still
- * may, so its runner pushes the work home with it, but only for LAST_HOUR_MS after it began stopping
- * (its `since`), so a runner that never finishes a stop can't mint forever. A revoked agent's may
- * not, and a retired agent's stopping session may for LAST_HOUR_MS after the retire.
+ * may, so its runner pushes the work home with it, but only until endsBy, so a runner that never
+ * finishes a stop can't mint forever. A revoked agent's may not, and a retired agent's stopping session may for LAST_HOUR_MS after the retire.
  */
 function mayHoldToken(
   agent: Account.Val,
@@ -1386,8 +1403,7 @@ function mayHoldToken(
 ): boolean {
   if (agent.type !== "Bot" || session === undefined) return false;
   if (session.state === "ended") return false;
-  if (session.state === "stopping" && now - session.since >= LAST_HOUR_MS)
-    return false;
+  if (isOverdue(session, now)) return false;
   if (agent.retiredAt !== null)
     return session.state === "stopping" && now - agent.retiredAt < LAST_HOUR_MS;
   return agent.revokedAt === null;
@@ -1537,14 +1553,7 @@ export type {
   SessionFailed as Failed,
   SessionFailedWhy as FailedWhy,
 };
-export {
-  MAX_FAILED_DETAIL,
-  failedOf,
-  refusalOf,
-  waitsOnBudget,
-  waitsOnKey,
-  wordsOf,
-};
+export { failedOf, refusalOf, waitsOnBudget, waitsOnKey, wordsOf };
 export {
   MAX_REST_ON,
   NO_SESSION,
@@ -1556,6 +1565,8 @@ export {
   isRecord,
   parseRepos,
   mayBrowse,
+  endsBy,
+  isOverdue,
   mayHoldToken,
   isSessionState as isState,
   listedRetryMs,
