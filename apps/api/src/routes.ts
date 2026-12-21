@@ -14,15 +14,15 @@ import {
 import { FOUND_RETRIES } from "@githost/directory/read";
 
 /**
- * An authenticated caller's fixed calls before its route's own: the limiter (two when a cached seal
- * no longer opens: its credential's bucket, then its address's), then auth's verify on a cache miss,
- * which charges the account's rate, or auth's POST /rate/charge on a hit; and both, with the one
- * limiter, when an agent's grant changed since its seal was cached. A conditional
+ * An authenticated caller's fixed calls before its route's own: its address's limiter and auth's
+ * verify on a cache miss, which charges the account's rate, or auth's POST /rate/charge on a hit
+ * (no limiter: auth counts it exactly); and both of auth's, with no limiter, when an agent's grant
+ * changed since its seal was cached. A conditional
  * read (If-None-Match, If-Modified-Since) that doesn't answer 304 makes one more, past its route's
  * number: its late charge, auth's POST /rate/late (rate-http.ts settleRate). And found()'s one
  * primary retry for the directory, the one database a request reads through it (d1.ts FOUND_RETRIES).
  */
-const CALLER_CALLS = 2 + 1 + FOUND_RETRIES;
+const CALLER_CALLS = 1 + 1 + FOUND_RETRIES;
 
 /**
  * What a refusal under a repository's path costs past its route's number (rest/unseen.ts): the
@@ -1170,7 +1170,7 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/orgs/:org/agents/now",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 5,
+    subrequests: CALLER_CALLS + 6,
     summary:
       "What an organization's agents are doing, the same for anyone: the newest each said in the last day about its public repositories that show their statuses, newest first. ?page=, ?per_page= (30, at most 100), of at most 100 agents. Signed out, charged to the address's own limit for this (NowLimiter). The organization (1), the copy everyone shares, up to 5 seconds old (1), and on a miss its Tenant's GET /statuses/shown (1), the names (1) and keeping it (1).",
   },
@@ -6676,6 +6676,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "POST",
+    path: "/api/runner/devcontainer",
+    accepts: [raw],
+    subrequests: 1,
+    summary:
+      "{path, text}: a devcontainer.json as it is on the runner's machine, read as githost reads one at a start: verify (1). {devcontainer}, with recovery true and a note saying why when it can't be applied. Nothing is kept.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
     path: "/api/runner/report",
     accepts: [raw],
     subrequests: 2,
@@ -6699,6 +6708,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "An hour-long token for a session on this runner: verify (1), the session's agent from the queue (1), the agent's GET /session/token (1). 409 once it ended.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/credential",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "What `git` and `gh` use in a codespace's terminal, its person's for its one repository, an hour: verify (1), its person's POST /codespaces/credential (1), and the name of an organization that doesn't allow it (1). Or null and why. 404 for a runner that isn't a codespace; 503 when it can't be asked.",
   },
   {
     aspect: "runner",

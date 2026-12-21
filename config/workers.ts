@@ -39,7 +39,7 @@ export interface Edge {
    * ([10143]). So on a fresh instance this Worker goes up once without the edge, `to` after it, and
    * this one again with the edge after `to` (scripts/selfhost/order.ts). Removing the instance puts this
    * Worker up without the edge first, since Cloudflare refuses to delete either of two Workers bound to
-   * each other ([10142]). Only engine → api is one (config/check.ts holds it to that).
+   * each other ([10142]). Only engine → api and hooks → api are (config/check.ts holds it to those).
    */
   readonly against?: true | undefined;
 }
@@ -131,8 +131,8 @@ export function orderedEdges(spec: WorkerSpec, mode: Mode): readonly Edge[] {
  * The DAG: web → git; {web, api, mcp, git} → {auth, repo};
  * ports → {auth, engine} (apps in agents' machines);
  * api → engine (the scheduled backup, for a site administrator);
- * auth → repo; repo → {hooks, engine}; hooks → nothing in the platform; and engine → api, the one edge
- * against the order (Edge.against). web receives the
+ * auth → repo; repo → {hooks, engine}; and engine → api and hooks → api, the two edges against the
+ * order (Edge.against). web receives the
  * instance's host and hands git's infix paths to git unchanged; no Worker binds anything only
  * locally.
  */
@@ -146,8 +146,8 @@ export const WORKERS: readonly WorkerSpec[] = [
     // Strangers' pages of public repositories (apps/web/src/lib/stranger-pages.ts).
     cached: ["Pages"],
     binds: [
-      // AddressDomain: what a stranger's address has spent of its limits this minute.
-      edge("auth", ["AccountDomain", "AddressDomain"]),
+      // LimitDomain: each address's, credential's or account's limits (@githost/lib/limits).
+      edge("auth", ["AccountDomain", "LimitDomain"]),
       // KeysDomain: a person's and an organization's secrets, on their Settings pages.
       edge("repo", [...REPO_DOMAINS, "KeysDomain"]),
       edge("git"),
@@ -169,7 +169,7 @@ export const WORKERS: readonly WorkerSpec[] = [
     // engine: a site administrator's look at the scheduled backup, and its start (GET and POST
     // /api/admin/backup → EngineService /backup).
     binds: [
-      edge("auth", ["AccountDomain"]),
+      edge("auth", ["AccountDomain", "LimitDomain"]),
       edge("repo", [...REPO_DOMAINS, "KeysDomain"]),
       edge("engine"),
     ],
@@ -184,7 +184,10 @@ export const WORKERS: readonly WorkerSpec[] = [
     // resource's metadata beside it; and mcp.<host>, its own route, where enrolled agents connect.
     // Both answer, with no redirect between them: a client drops Authorization crossing hosts.
     apex: ["/mcp", "/.well-known/oauth-protected-resource/mcp"],
-    binds: [edge("auth", ["AccountDomain"]), edge("repo", REPO_DOMAINS)],
+    binds: [
+      edge("auth", ["AccountDomain", "LimitDomain"]),
+      edge("repo", REPO_DOMAINS),
+    ],
     // whoami says which commit the instance runs, and since when: agents guess it otherwise.
     version: true,
   },
@@ -194,13 +197,13 @@ export const WORKERS: readonly WorkerSpec[] = [
     defines: [],
     // Basic credentials become a seal at auth (`/credentials/verify`); RepoService resolves
     // owner/repo and does the fetch and the push, so git holds no Durable Object binding.
-    binds: [edge("auth"), edge("repo")],
+    binds: [edge("auth", ["LimitDomain"]), edge("repo")],
   },
   {
     role: "auth",
     dir: "apps/auth",
-    // AddressDomain: strangers' addresses, each counted on its own object (src/address/address-domain.ts).
-    defines: ["AccountDomain", "AddressDomain"],
+    // LimitDomain: each address's, credential's or account's limits (src/limit/limit-domain.ts).
+    defines: ["AccountDomain", "LimitDomain"],
     // Its credential endpoints (sign-in, the OAuth server, Stripe's webhook): auth's own list.
     apex: PUBLIC_PATTERNS,
     // KeysDomain: whether an agent's owner keeps a model credential for it, as its session starts.
@@ -228,12 +231,14 @@ export const WORKERS: readonly WorkerSpec[] = [
     ],
   },
   {
-    // A repository's push hooks, in the Worker Loader's sandbox: a leaf holding nothing, so hook
-    // code runs beside no key and no data. repo calls it for every ref update.
+    // A repository's push hooks, in the Worker Loader's sandbox: it holds no key and no data for hook
+    // code to run beside. repo calls it for every ref update.
     role: "hooks",
     dir: "apps/hooks",
     defines: [],
-    binds: [],
+    // api: what a hook that may call githost calls, through its run's door (src/door.ts), never through
+    // the instance's public origin. api reaches repo, and repo this, so it's against the graph's order.
+    binds: [{ to: "api", classes: [], against: true }],
   },
   {
     role: "engine",
@@ -251,7 +256,7 @@ export const WORKERS: readonly WorkerSpec[] = [
     version: true,
     // api: the Containers that act for the instance (a scheduled backup, a restore) call it through
     // the engine (src/api-egress.ts), never through the instance's public origin. Every path back to
-    // engine (api's, repo's) makes it a cycle, and the one edge against the graph's order.
+    // engine (api's, repo's) makes it a cycle, so it's against the graph's order.
     binds: [{ to: "api", classes: [], against: true }],
   },
   {
@@ -262,7 +267,7 @@ export const WORKERS: readonly WorkerSpec[] = [
     defines: [],
     apps: true,
     binds: [
-      edge("auth", ["AccountDomain"]),
+      edge("auth", ["AccountDomain", "LimitDomain"]),
       edge("engine", ["ContainerDomain"]),
     ],
   },
@@ -309,6 +314,7 @@ export const QUEUES: Readonly<
   >
 > = {
   "githost-hook-deliveries": { consumer: "repo", producers: ["repo"] },
+  "githost-mod-runs": { consumer: "repo", producers: ["repo"] },
   "githost-pack-jobs": { consumer: "repo", producers: ["engine"] },
   // A dead-letter queue: Cloudflare sends to it, no Worker does.
   "githost-dead": { consumer: "repo", producers: [] },

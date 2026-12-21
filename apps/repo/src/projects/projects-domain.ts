@@ -1132,6 +1132,8 @@ class ProjectDomain extends DurableObject<Env> {
         );
       case "GET /access":
         return json(await ProjectsOps.access(ctx));
+      case "GET /assignable":
+        return json(await ProjectsOps.assignable(ctx));
       case "PUT /base-role":
         return json(
           await ProjectsOps.setBaseRole(

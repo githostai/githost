@@ -41,6 +41,53 @@ async function world(): Promise<void> {
 
 const seal = (as: Named): Promise<string> => principalSeal(as, "session");
 
+/** A start on a text goal cloning `repos`, where mona/site has a devcontainer.json: the job it queued. */
+async function startCloning(repos: string[]): Promise<{
+  sent: unknown;
+  made: Awaited<ReturnType<typeof devcontainerStart>>;
+}> {
+  await world();
+  const SITE = 902;
+  await env.directory
+    .prepare(
+      "INSERT OR REPLACE INTO repos (id, owner_id, name, name_lc, created_at, state, at) " +
+        "VALUES (?, ?, 'site', 'site', 0, 'ready', 0)",
+    )
+    .bind(SITE, ACCOUNTS.person)
+    .run();
+  const made = await devcontainerStart(
+    ".devcontainer/devcontainer.json",
+    "c".repeat(40),
+    '{"image": "mcr.microsoft.com/devcontainers/typescript-node:22"}',
+  );
+  await runInDurableObject(
+    env.RepoDomain.getByName("r" + String(SITE)),
+    async (_instance, state) => state.storage.put("devcontainer", made),
+  );
+  await keeps(ACCOUNTS.person);
+  const started = await call(
+    "agent",
+    await seal("person"),
+    "POST",
+    "/session",
+    {
+      goal: { text: "Say who you are" },
+      message: null,
+      runner: null,
+      fresh: false,
+      resume: false,
+      repos,
+    },
+  );
+  expect(started.status).toBe(202);
+  await runDurableObjectAlarm(stubOf("agent"));
+  const runnerId = String(field(started.body, "runner"));
+  return {
+    sent: (await sentTo(env.RunnerQueueDomain, "r" + runnerId)).at(-1),
+    made,
+  };
+}
+
 /** The engine's claim for one agent's container. */
 const container = (agentId: number = ACCOUNTS.agent): Promise<string> =>
   serviceSeal("engine", "container", { for: agentId });
@@ -373,16 +420,28 @@ describe("a start's pick", () => {
         },
       },
     ]);
-    // Read as the starter may (a person, so no owner), for the agent that starts.
+    // Read as the agent that starts may, with its owner and its chain as auth's tree has them.
     await runInDurableObject(
       env.RepoDomain.getByName("r" + String(SITE)),
       async (_instance, state) =>
         expect(await state.storage.get("devcontainerFor")).toEqual({
-          owner: null,
-          agent: String(ACCOUNTS.agent),
-          agentOwner: String(ACCOUNTS.person),
+          owner: String(ACCOUNTS.person),
+          chain: expect.any(String) as string,
         }),
     );
+  });
+
+  it("reads the one repository a start clones when its goal names none", async () => {
+    const { sent, made } = await startCloning(["mona/site"]);
+    expect(sent).toMatchObject({
+      body: { spec: { devcontainer: made.devcontainer } },
+    });
+  });
+
+  it("reads none when a start clones several and its goal names none", async () => {
+    const { sent } = await startCloning(["mona/site", "mona/other"]);
+    expect(sent).toMatchObject({ body: { spec: { kind: "start" } } });
+    expect(sent).not.toMatchObject({ body: { spec: { devcontainer: {} } } });
   });
 
   it("passes an image on to the container's queue, and refuses one for a computer", async () => {

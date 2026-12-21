@@ -94,6 +94,8 @@ const CAUSE_TABLE = {
   "key-refused": failed,
   /** Its machine's disk is full. */
   "disk-full": failed,
+  /** The secrets chosen for it couldn't be read as its machine started, so it didn't start without them. */
+  "secrets-unread": failed,
   /** Its saved memory couldn't be restored or saved. */
   "memory-failed": failed,
   /** Its provider refused its last turn for good. */
@@ -143,7 +145,7 @@ function causeOfWire(v: unknown): Cause | null {
   if (isCause(v)) return v;
   console.warn(
     "causes: a cause this table doesn't have",
-    String(v).slice(0, 40),
+    (typeof v === "string" ? v : JSON.stringify(v)).slice(0, 40),
   );
   return null;
 }

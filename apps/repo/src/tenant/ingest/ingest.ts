@@ -5,6 +5,7 @@
 // sender's retention never prunes an event the Tenant hasn't acked.
 
 import type * as Audit from "@githost/lib/audit";
+import type { Cause } from "@githost/lib/causes";
 import type { Excerpt } from "../../events/excerpt.ts";
 import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import type * as Directory from "../directory/directory.ts";
@@ -253,6 +254,10 @@ interface AccountRunEvent extends StreamEventBase {
   readonly session: string | null;
   /** Since when its running session has been between turns, as Listing.Run's `resting`; null otherwise. */
   readonly resting: number | null;
+  /** Why its run isn't working, as Listing.Run's `cause`; null for nothing, or nothing named. */
+  readonly cause: Cause | null;
+  /** With `none`: its newest ended session, as Listing.Run's `last`; null otherwise. */
+  readonly last: string | null;
   /** Whom its live session's rest says it can't go on without (`send`'s asks), by account id; null for nobody. */
   readonly asks: number | null;
   /** Since when it has asked; null with `asks`. */
@@ -261,6 +266,12 @@ interface AccountRunEvent extends StreamEventBase {
   readonly asksOn: string | null;
   readonly asksRepo: number | null;
   readonly asksThing: string | null;
+  /**
+   * The machine a start held on its person waits on (asksOn "codespace" or "computer", asksThing its
+   * reason): its name, for the link, and the name it shows. Null otherwise.
+   */
+  readonly asksMachine: string | null;
+  readonly asksMachineName: string | null;
   /** What its live session is on (`owner/name#12`, or its words in quotes), or null. */
   readonly goal: string | null;
   /** What stopped it that nobody chose, or null. */

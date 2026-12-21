@@ -33,6 +33,27 @@ const KEPT_MS = 29.5 * 24 * 60 * 60_000;
  */
 const KEPT_LEAST_MS = 7 * 24 * 60 * 60_000;
 
+/** How long a credential for its terminal lasts, as an agent's session's does. */
+const TOKEN_MS = 60 * 60_000;
+/** How many of them one codespace keeps, live or not: githostd asks for another only as one ends. */
+const TOKENS_KEPT = 5;
+/**
+ * What it may do in the codespace's repository, as far as its person may: what a day's work there takes,
+ * workflow files included. Not what makes a credential that would outlast it or changes who may do what
+ * (administration, whose deploy keys do; secrets, variables, hooks), nor what isn't that repository's
+ * (Projects). GitHub's leaves those out too.
+ */
+const TOKEN_MAY: Readonly<Record<string, "read" | "write">> = {
+  metadata: "read",
+  contents: "write",
+  workflows: "write",
+  issues: "write",
+  pull_requests: "write",
+  checks: "write",
+  actions: "write",
+  deployments: "write",
+};
+
 /**
  * How long past its time one waits before it's deleted: a message to an agent there may have woken it, and
  * its machine's word of that takes a moment to arrive.
@@ -147,6 +168,46 @@ interface CodespaceChange extends Partial<CodespaceSettings> {
   readonly evenIfDue: boolean;
 }
 
+/**
+ * Why an agent's start waits in a person's codespace, most pressing first: its sandbox can't start, which
+ * nothing typed on a page fixes; nobody is signed in to Claude there; or its person hasn't let agents work
+ * there. Null: nothing holds it, so it's only starting.
+ */
+type CodespaceHeldWhy = "sandbox" | "sign-in" | "not-standing-by";
+
+/** GET /codespaces/held/:id: which codespace an agent's start waits in, and why, for its page. */
+interface CodespaceHeld {
+  /** Its address, for a link to its page. */
+  readonly name: string;
+  readonly displayName: string;
+  readonly held: CodespaceHeldWhy | null;
+  /** The sandbox's own reason, with `held: "sandbox"`; null otherwise. */
+  readonly why: string | null;
+}
+
+/** Why a start waits there, from what its record says now. */
+function heldOf(
+  c: Pick<
+    CodespaceVal,
+    "name" | "displayName" | "sandboxRefused" | "standingBy" | "signedIn"
+  >,
+): CodespaceHeld {
+  const held: CodespaceHeldWhy | null =
+    c.sandboxRefused !== null
+      ? "sandbox"
+      : !c.standingBy
+        ? "not-standing-by"
+        : c.signedIn === false
+          ? "sign-in"
+          : null;
+  return {
+    name: c.name,
+    displayName: c.displayName,
+    held,
+    why: held === "sandbox" ? c.sandboxRefused : null,
+  };
+}
+
 /** What an organization's owner is told of one they stopped. */
 interface CodespaceStopped {
   readonly state: MachineState;
@@ -158,6 +219,27 @@ type CodespaceActed = { readonly name: string } & (
   | { readonly done: true }
   | { readonly done: false; readonly why: "not-found" }
 );
+
+/**
+ * POST /codespaces/credential: its terminal's, with whose it is and when it ends; or why there's none: it was
+ * made with no repository; its person can't read that repository any more; or codespaces aren't allowed on
+ * it, `by` the organization that decided so where one did.
+ */
+type CodespaceCredential =
+  | {
+      readonly token: string;
+      readonly expiresAt: number;
+      readonly login: string;
+    }
+  | {
+      readonly token: null;
+      readonly why: "no-repository" | "no-access";
+    }
+  | {
+      readonly token: null;
+      readonly why: "not-allowed";
+      readonly by: number | null;
+    };
 
 /** Its machine's word of itself, or its queue's (Inbound.RunnerCodespaceMessage). */
 type CodespaceTold = Omit<RunnerCodespaceMessage, "kind" | "ownerId">;
@@ -384,7 +466,10 @@ export type {
   CodespaceMake as Make,
   CodespaceTold as Told,
   CodespaceCount as Count,
+  CodespaceCredential as Credential,
   CodespaceGit as Git,
+  CodespaceHeld as Held,
+  CodespaceHeldWhy as HeldWhy,
   CodespaceOn as On,
   CodespaceOpened as Opened,
   CodespacePage as Page,
@@ -404,9 +489,13 @@ export {
   MAX_AT_ONCE,
   MAX_DISPLAY_NAME,
   RETENTION_MINUTES,
+  TOKENS_KEPT,
+  TOKEN_MAY,
+  TOKEN_MS,
   cursorOf,
   displayNames,
   fromCodespaceRow as fromRow,
+  heldOf,
   isCodespaceName as isName,
   nameOf,
   newNumber,

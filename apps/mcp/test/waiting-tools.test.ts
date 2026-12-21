@@ -26,7 +26,14 @@ function agent(
     created: 0,
     revokedAt: null,
     retiredAt: null,
-    run: { state: "asleep", since: 1, session: "s", resting: null },
+    run: {
+      state: "asleep",
+      since: 1,
+      session: "s",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     goal: null,
     held: {
       state: "says_done",
@@ -124,7 +131,7 @@ describe("waiting_for_me", () => {
     const lines = text.split("\n").filter((l) => l.startsWith("- "));
     expect(
       lines.map((l) => /^- (.*?) (?:can't go on|says)/.exec(l)?.[1]),
-    ).toEqual(["mona/a, mona/b", "mona/spent", "mona/lead"]);
+    ).toEqual(["a, b", "spent", "lead"]);
     expect(text).toContain("start them again");
     expect(text).toContain("It needs more budget");
     expect(text).not.toContain("halted");
@@ -134,7 +141,15 @@ describe("waiting_for_me", () => {
   it("says who can't go on without the person's answer, the longest waiting first, and not who asks someone else", async () => {
     const none = { held: null };
     const asks = (account: number, at: number, on: string) => ({
-      asks: { account, at, on, repoId: null, thing: null },
+      asks: {
+        account,
+        at,
+        on,
+        repoId: null,
+        thing: null,
+        machine: null,
+        machineName: null,
+      },
     });
     const { text, data } = await ask([
       agent("lead"),
@@ -145,10 +160,10 @@ describe("waiting_for_me", () => {
     const lines = text.split("\n").filter((l) => l.startsWith("- "));
     expect(
       lines.map((l) => /^- (.*?) (?:can't go on|says)/.exec(l)?.[1]),
-    ).toEqual(["mona/older", "mona/newer", "mona/lead"]);
+    ).toEqual(["older", "newer", "lead"]);
     expect(text).toContain("answer with `comment`");
     expect(text).toContain("`timeline` with this agent");
-    expect(text).not.toContain("mona/other");
+    expect(text).not.toContain("other can");
     expect(at(data, "waiting_for_you", 0)).toMatchObject({
       agent: "mona/older",
       on: "mention",
@@ -158,7 +173,7 @@ describe("waiting_for_me", () => {
   it("says who says a goal is done, what shows it, and the question, in words alone", async () => {
     const { text, data } = await ask([agent("lead")]);
     expect(text).toContain(
-      "mona/lead says its goal is done: Every street has its old names",
+      "lead says its goal is done: Every street has its old names",
     );
     expect(text).toContain("mona/kiosk#8");
     expect(text).toContain("Is it done, or not yet, and why?");
@@ -175,9 +190,9 @@ describe("waiting_for_me", () => {
       agent("not-yours", { mayCall: false }),
       agent("none", { held: null }),
     ]);
-    expect(text).toContain("githost knows of nothing waiting for you.");
+    expect(text).toContain("Nothing is waiting for you.");
     // It doesn't claim more than it knows (githost#653).
-    expect(text).toContain("what your agents last said would show it");
+    expect(text).toContain("ask what your agents last said to see");
   });
 
   it("says what asks for them by name, where, with the words that do, and when it didn't look at everything", async () => {

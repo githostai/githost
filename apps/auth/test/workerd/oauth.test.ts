@@ -33,6 +33,12 @@ import { countRowsAt, expectWithinRoute, type Rows } from "./rows-at.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
 
 const ORIGIN = "http://127.0.0.1:8787";
+
+/** A client's address, each call its own, so the file's calls don't spend one address's sign-in limit. */
+let calls = 0;
+const from = (): Record<string, string> => ({
+  "CF-Connecting-IP": `198.51.100.${(calls++ % 250) + 1}`,
+});
 const RESOURCE = ORIGIN + "/mcp";
 const VERIFIER =
   "a-pkce-verifier-of-at-least-forty-three-characters-0123456789";
@@ -72,7 +78,10 @@ const field = (body: unknown, key: string): unknown =>
 async function get(
   path: string,
 ): Promise<{ status: number; location: string }> {
-  const response = await SELF.fetch(ORIGIN + path, { redirect: "manual" });
+  const response = await SELF.fetch(ORIGIN + path, {
+    redirect: "manual",
+    headers: from(),
+  });
   await response.body?.cancel();
   return {
     status: response.status,
@@ -123,7 +132,10 @@ async function tokenCall(
 ): Promise<{ status: number; body: unknown }> {
   const response = await SELF.fetch(ORIGIN + "/oauth/token", {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      ...from(),
+    },
     body: new URLSearchParams({ client_id: CLIENT_ID, ...fields }).toString(),
   });
   return { status: response.status, body: await response.json() };
@@ -135,7 +147,10 @@ async function revokeCall(
 ): Promise<{ status: number; body: unknown }> {
   const response = await SELF.fetch(ORIGIN + "/oauth/revoke", {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      ...from(),
+    },
     body: new URLSearchParams({ client_id: CLIENT_ID, ...fields }).toString(),
   });
   const text = await response.text();

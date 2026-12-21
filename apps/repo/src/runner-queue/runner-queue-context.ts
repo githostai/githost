@@ -5,6 +5,7 @@ import type * as Places from "../tenant/places/places.ts";
 import type * as Usage from "../tenant/usage/usage.ts";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
+import type { Cause } from "@githost/lib/causes";
 import type * as Inbound from "@githost/lib/inbound";
 import type {
   DurableObjectState,
@@ -14,6 +15,7 @@ import type {
 import type { Env } from "../cloudflare.ts";
 import type { OpenedClaims } from "@githost/lib/claims";
 import type * as RunnerQueue from "./runner-queue.ts";
+import type * as HeldSql from "./held/held-sql.ts";
 
 /** Whose a machine githost runs is: an agent's, or a person's own codespace, by its name. */
 type RunnerQueueMachineUser =
@@ -43,8 +45,12 @@ type RunnerQueueBoot = RunnerQueueMachineUser & {
 type RunnerQueueBooted =
   /** `error`: how the container before this one failed, when it did: it may again. */
   | { readonly kind: "up"; readonly error: string | null }
-  | { readonly kind: "retry"; readonly error: string }
-  | { readonly kind: "refused"; readonly error: string };
+  | {
+      readonly kind: "retry" | "refused";
+      readonly error: string;
+      /** Why, as a key of lib's causes table, where the engine named one. */
+      readonly cause?: Cause | undefined;
+    };
 
 /**
  * What the queue reaches outside itself, each one subrequest. The Worker wires them from env
@@ -79,6 +85,8 @@ interface RunnerQueuePorts {
   sendSaid(message: Inbound.RunnerSaidMessage): Promise<void>;
   /** One sendBatch to githost-session-moved of a lost computer's being back, to the agents it stopped (≤ 100). */
   sendBacks(messages: readonly Inbound.RunnerBackMessage[]): Promise<void>;
+  /** Held starts' asks, or their clears, to their agents' Accounts (held/): one sendBatch. */
+  sendHelds(messages: readonly Inbound.RunnerHeldMessage[]): Promise<void>;
   /** One send of a remove job's answer to githost-session-moved. */
   sendRemoved(message: Inbound.RunnerRemovedMessage): Promise<void>;
   /** Which of `ids` are owners of the organization `orgId` (its Tenant's members/which). */
@@ -154,6 +162,18 @@ interface RunnerQueueContext {
   /** The actor queue's running message's abort (lib/queue.ts). */
   activeStream: AbortController | undefined;
   readonly ports: RunnerQueuePorts;
+  /** Starts held on the runner's person, as this object knows them (held/). */
+  readonly held: RunnerQueueHeld;
+}
+
+/** What the held aspect keeps in memory between requests, so a runner whose hold didn't change reads nothing. */
+interface RunnerQueueHeld {
+  /** What holds its starts, as held_state has it; undefined until first read. Only held/ writes it. */
+  reason: HeldSql.Reason | null | undefined;
+  /** A start was held or released since the send was last queued. */
+  untold: boolean;
+  /** When the runner last called its queue itself, ms: it's in touch then, whatever its socket. */
+  runnerAt: number;
 }
 
 interface RunnerQueueContextAccess {
@@ -165,6 +185,7 @@ export type {
   RunnerQueueBoot as Boot,
   RunnerQueueBooted as Booted,
   RunnerQueueContext as Context,
+  RunnerQueueHeld as Held,
   RunnerQueueContextAccess as ContextAccess,
   RunnerQueueHeard as Heard,
   RunnerQueueReconciled as Reconciled,

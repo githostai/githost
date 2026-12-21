@@ -728,6 +728,8 @@ const CALLS = {
       after: null,
       limit: 30,
     }),
+  "GET /codespaces/use": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.mayUse(account(f, sent), refOf(f), 31),
   "GET /codespaces/:name": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.get(account(f, sent), refOf(f), arg(f, 0)),
   "POST /codespaces": (f: Fixture<Codespace.Make, unknown>, sent: Sent[]) =>
@@ -760,11 +762,15 @@ const CALLS = {
     f: Fixture<Inbound.RunnerCodespaceMessage, unknown>,
     sent: Sent[],
   ) => CodespaceClient.told(account(f, sent), refOf(f), f.body),
+  "POST /codespaces/credential": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.credential(account(f, sent), refOf(f)),
   "POST /codespaces/machine": (
     f: Fixture<{ readonly codespace: string }, unknown>,
     sent: Sent[],
   ) =>
     CodespaceClient.verifyMachine(account(f, sent), refOf(f), f.body.codespace),
+  "GET /codespaces/held/:id": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.heldIn(account(f, sent), refOf(f), arg(f, 0)),
   "POST /codespaces/owner-stop": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.ownerStop(account(f, sent), refOf(f)),
   "POST /codespaces/opened": (f: AnyFixture, sent: Sent[]) =>
@@ -878,6 +884,22 @@ const CALLS = {
     return SessionClient.setSessionRole(access, ref, f.body);
   },
   // A machine call passes its Request on as it came, and its answer back as it is (a WebSocket's too).
+  "GET /codespaces/:name/machine/:op": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.machine(
+      machineAccount(f, sent),
+      refOf(f),
+      arg(f, 0),
+      arg(f, 1),
+      new Request("https://web" + f.path),
+    ),
+  "PUT /codespaces/:name/machine/:op": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.machine(
+      machineAccount(f, sent),
+      refOf(f),
+      arg(f, 0),
+      arg(f, 1),
+      new Request("https://web" + f.path, { method: "PUT", body: "x" }),
+    ),
   "GET /machine/:op": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.machine(
       machineAccount(f, sent),
@@ -1104,6 +1126,10 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.sessionHeard(access, ref, f.body);
   },
+  "PUT /session/machine-ask": (
+    f: Fixture<Session.MachineAskBody, unknown>,
+    sent: Sent[],
+  ) => SessionClient.setMachineAsk(account(f, sent), refOf(f), f.body.ask),
   "PUT /session/listed": (
     f: Fixture<Session.ListedBody, unknown>,
     sent: Sent[],

@@ -10,6 +10,7 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as CodespaceActOps from "./codespace-act-ops.ts";
 import * as CodespaceMakeOps from "./codespace-make-ops.ts";
+import * as CodespaceOpenOps from "./codespace-open-ops.ts";
 import * as CodespaceOpenedOps from "./codespace-opened-ops.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceToldOps from "./codespace-told-ops.ts";
@@ -47,6 +48,16 @@ function parseQuery(url: URL): Codespace.Query {
 /** GET /codespaces. */
 function getCodespaces(access: Account.ContextAccess, url: URL): Response {
   return AccountOps.json(CodespaceOps.list(access, parseQuery(url)));
+}
+
+/** GET /codespaces/use?repo=. */
+async function getUse(
+  access: Account.ContextAccess,
+  url: URL,
+): Promise<Response> {
+  const repoId = Number(url.searchParams.get("repo") ?? "");
+  if (!AccountOps.isId(repoId)) throw invalid("repo: a repository's id");
+  return AccountOps.json(await CodespaceMakeOps.mayUse(access, repoId));
 }
 
 /** GET /codespaces/:name. */
@@ -243,6 +254,11 @@ async function postMachine(
   );
 }
 
+/** GET /codespaces/held/:id. */
+function getHeld(access: Account.ContextAccess, id: string): Response {
+  return AccountOps.json(CodespaceOps.held(access, id));
+}
+
 /** POST /codespaces/owner-stop. */
 function postOwnerStop(access: Account.ContextAccess): Response {
   return AccountOps.json(CodespaceActOps.ownerStop(access));
@@ -262,13 +278,26 @@ async function postLook(
   return new Response(null, { status: 204 });
 }
 
+/** GET and PUT /codespaces/:name/machine/:op: its person in its machine. */
+async function machineOp(
+  access: Account.ContextAccess,
+  name: string,
+  op: string,
+  request: Request,
+): Promise<Response> {
+  return await CodespaceOpenOps.open(access, name, op, request);
+}
+
 export {
   getCodespace as get,
   getCodespaces as list,
+  getHeld as held,
+  getUse as use,
   patchCodespace as patch,
   postAct as act,
   postCodespaces as make,
   postLook as look,
+  machineOp as machine,
   postMachine,
   postOwnerStop as ownerStop,
   postOpened,

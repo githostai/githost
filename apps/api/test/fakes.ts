@@ -20,6 +20,7 @@ import { CREDENTIAL_FIXTURES } from "@githost/auth/fixtures/credential";
 import { SESSION_FIXTURES } from "@githost/auth/fixtures/session";
 import type * as Credential from "@githost/auth/credential";
 import type { PitrAnswer } from "@githost/lib/pitr";
+import { limitsOf, type Limiter } from "@githost/lib/limits";
 import type * as Pitr from "@githost/repo/pitr";
 import type * as Rate from "@githost/lib/ratelimit";
 import type { State as RateState } from "@githost/lib/ratelimit";
@@ -98,7 +99,7 @@ import {
   TEST_SERVICE_PUBLIC_KEYS,
   testServiceKeys,
 } from "../../../packages/lib/test/fixtures/keys.ts";
-import type { Bindings, Limiter } from "../src/cloudflare.ts";
+import type { Bindings } from "../src/cloudflare.ts";
 
 /** One call a fake received. */
 interface Sent {
@@ -2655,7 +2656,14 @@ async function fakeTenant(
             created: 0,
             revokedAt: null,
             retiredAt: null,
-            run: { state: "none", since: null, session: null, resting: null },
+            run: {
+              state: "none",
+              since: null,
+              session: null,
+              resting: null,
+              cause: null,
+              last: null,
+            },
             goal: null,
             held: null,
             stop: null,
@@ -5950,10 +5958,15 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
           ),
       },
       directory: fakeDirectory(sent, options.repos ?? [], options.siteAdmins),
-      AnonLimiter: anon,
-      CredentialLimiter: credentials,
-      VerifyLimiter: verify,
-      NowLimiter: now,
+      LimitDomain: limitsOf(
+        {
+          AnonLimiter: anon,
+          CredentialLimiter: credentials,
+          VerifyLimiter: verify,
+          NowLimiter: now,
+        },
+        anon,
+      ),
       IMAGE_PROXY_KEYS: "",
       SERVICE_KEYS: env.SERVICE_KEYS,
       ACCEPTANCE_TOKEN: options.acceptanceToken ?? env.ACCEPTANCE_TOKEN,

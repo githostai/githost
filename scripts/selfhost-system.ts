@@ -4,7 +4,7 @@
 // breaks something is mended by the next. A new prefix is a new instance; `--remove` takes one down whole.
 //
 //   node scripts/selfhost-system.ts --host githost.ai --prefix gh [--env prod]
-//          [--config githost.config.jsonc] [--secrets-dir DIR] [--acceptance] [--namespace 3001]
+//          [--config githost.config.jsonc] [--secrets-dir DIR] [--acceptance]
 //          [--new-signing-keys | --keep-live [--keep-images [--new-images KEY,…]]]
 //          [--saved-keys-from DIR]
 //   node scripts/selfhost-system.ts --remove --host githost.ai --prefix gh [--confirm gh]
@@ -168,7 +168,6 @@ const { values: flags } = parseArgs({
     config: { type: "string", default: join(root, "githost.config.jsonc") },
     "secrets-dir": { type: "string" },
     acceptance: { type: "boolean", default: false },
-    namespace: { type: "string", default: "3001" },
     "new-signing-keys": { type: "boolean", default: false },
     remove: { type: "boolean", default: false },
     confirm: { type: "string" },
@@ -348,9 +347,6 @@ if ((cfg.vars?.["APPS_DOMAIN"] ?? "") !== "")
   fail(
     "APPS_DOMAIN: a deploy can't serve apps from agents' machines yet (githost/program#474). Take it out of the config's vars.",
   );
-const nsBase = Number(flags.namespace);
-if (!Number.isInteger(nsBase) || nsBase < 1)
-  fail("--namespace: a positive whole number.");
 
 /** githost's resource names are `githost-<x>`; this instance's are `<prefix>-<x>`. */
 const rn = (name: string): string =>
@@ -454,7 +450,6 @@ async function moveHere(from: string): Promise<void> {
     to: prefix,
     zone: zone.name,
     commit: headCommit(),
-    namespace: String(nsBase),
   };
   // The restored instance's own: nobody's token for the old address came back with a backup.
   const token = gitToken(own);
@@ -479,7 +474,6 @@ async function moveHere(from: string): Promise<void> {
             import.meta.filename,
             ...["--host", host, "--prefix", prefix, "--env", env],
             ...["--config", flags.config, "--secrets-dir", secretsDir],
-            ...["--namespace", String(nsBase)],
             ...(flags.acceptance ? ["--acceptance"] : []),
           ],
           { stdio: "inherit" },
@@ -504,7 +498,7 @@ async function moveHere(from: string): Promise<void> {
     },
   };
   const command = `pnpm selfhost --host ${host} --prefix ${prefix} --take-address-from ${from}`;
-  const more = "with the same --config, --secrets-dir, --namespace and --env";
+  const more = "with the same --config, --secrets-dir and --env";
   try {
     if (flags.undo) {
       if (before === undefined || before.stage === "undone")
@@ -1300,14 +1294,6 @@ const secretFor = (role: Role, name: string): string | undefined =>
 step("Instance");
 const workers: Partial<Record<Role, WorkerInstance>> = {};
 const secretsByRole = new Map<Role, Record<string, string>>();
-const NS: Record<string, number> = {
-  AnonLimiter: 0,
-  CredentialLimiter: 1,
-  GitLimiter: 2,
-  GitStartLimiter: 3,
-  VerifyLimiter: 5,
-  NowLimiter: 6,
-};
 /** What a deploy would leave a Worker without, or pointing at this machine; all said at once. */
 const problems: string[] = [];
 /** A key set only to tell which vars are keys' public halves; its values go nowhere. */
@@ -1406,19 +1392,6 @@ for (const w of DEPLOYED) {
       name: rn(c.name),
       image: images[c.key],
     })),
-    ratelimits: r.ratelimits.map((l) => {
-      const off = NS[l.binding];
-      if (off === undefined)
-        fail(`${w.role}: no namespace offset for rate limiter ${l.binding}`);
-      const namespaceId = String(nsBase + off);
-      // A limiter moved to another namespace starts its counts again, or shares another instance's.
-      const was = live?.limiters[l.binding];
-      if (was !== undefined && was !== namespaceId)
-        problems.push(
-          `${workerName(w.role)}: ${l.binding} counts in namespace ${was} live, not ${namespaceId}: --namespace ${Number(was) - off}`,
-        );
-      return { ...l, namespaceId };
-    }),
     // Only the secrets this instance gives or keeps: cf refuses one declared and neither had nor given.
     secrets: declared,
   };
@@ -1566,7 +1539,7 @@ const buildFor = async (role: Role, env: Record<string, string> = {}) => {
   });
   if (r.code !== 0) fail(`cf build (${role}) failed:\n${said(r)}`);
 };
-// A fresh instance: a Worker whose edge against the order binds one that isn't live yet (engine → api) goes up
+// A fresh instance: a Worker whose edge against the order binds one that isn't live yet (engine → api, hooks → api) goes up
 // once without that edge, so its target can bind it, and again with it after its target (scripts/selfhost/order.ts).
 const firsts = upFirst(order, (role) => live.has(role));
 for (const role of firsts) {

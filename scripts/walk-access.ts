@@ -148,18 +148,6 @@ export default async function walk(w: Walk): Promise<void> {
     (await permission("harbor/desk", "charlie")) === "none",
   );
 
-  // A role its grant would leave without effect.
-  const outside = await set("harbor/desk", "charlie", "read");
-  check(
-    "read on charlie is refused, saying what to do",
-    outside.status === 422 &&
-      JSON.stringify(outside.body).includes("Add this repository to its grant"),
-    outside,
-  );
-  check(
-    "and its permission still reads none",
-    (await permission("harbor/desk", "charlie")) === "none",
-  );
   const above = await set("harbor/desk", "alpha", "admin");
   check(
     "admin on alpha is refused, saying the most it can have",
@@ -187,15 +175,6 @@ export default async function walk(w: Walk): Promise<void> {
     );
     return page.locator("#grant").innerText();
   };
-  const elsewhere = await addHere("charlie", "harbor/desk");
-  check(
-    "the page says it works only elsewhere, and what to do",
-    elsewhere.includes("harbor/desk can't be given access here yet.") &&
-      elsewhere.includes("Add it to those first"),
-    elsewhere.slice(0, 500),
-  );
-  await shots("access-elsewhere");
-
   const regrant = async (its: object): Promise<void> => {
     const at = "/api/v3/agents/harbor/desk/grant";
     const { version } = await must("GET", at, seed.token);
@@ -366,13 +345,118 @@ export default async function walk(w: Walk): Promise<void> {
   const own = cookies.find((c) => c.name === "githost_session");
   if (own === undefined) throw new Error("no session cookie");
   await w.context.addCookies([{ ...own, value: ines.session }]);
-  const ask = await addHere("delta", "harbor/desk");
+  // Their own agent, whose grant names only bravo: the refusal offers delta added to it, and the role, in one act.
+  const elsewhere = await addHere("delta", "ines/scribe");
   check(
-    "the page says whom to ask",
-    ask.includes("Ask an owner of harbor to add harbor/delta, then save this."),
-    ask.slice(0, 500),
+    "the page says it works only elsewhere, and offers to add delta",
+    elsewhere.includes("ines/scribe can't be given access here.") &&
+      elsewhere.includes(
+        "Add harbor/delta to them, and it gets what you chose here.",
+      ),
+    elsewhere.slice(0, 500),
   );
-  await shots("access-ask");
+  await shots("access-elsewhere");
+  await Promise.all([
+    page.waitForEvent("load"),
+    page.getByRole("button", { name: "Add harbor/delta and save" }).click(),
+  ]);
+  const given = await page.locator("main").innerText();
+  check(
+    "one press adds delta to its grant and gives the role",
+    given.includes("ines/scribe can now work in harbor/delta, as Write."),
+    given.slice(0, 500),
+  );
+  await until("delta, given in one act", "write", () => can(scribe, "delta"));
+  await shots("access-given");
+  await w.context.addCookies([own]);
+  // Somebody who only writes brings their own agent, and whoever administers the repository sees it.
+  await must("POST", "/api/v3/orgs/harbor/repos", seed.token, {
+    name: "echo",
+    private: true,
+    auto_init: true,
+  });
+  check(
+    "ines writes to echo",
+    (await set("ines", "echo", "write")).status < 300,
+  );
+  const its = "/api/v3/agents/ines/scribe/grant";
+  const held = await must("GET", its, ines.token);
+  const heldGrant = held["grant"] as { repositories: string[] };
+  await must("PUT", its, ines.token, {
+    version: held["version"],
+    grant: {
+      ...heldGrant,
+      repositories: [...heldGrant.repositories, "harbor/echo"],
+    },
+  });
+  const brought = await set("ines/scribe", "echo", "write", ines.token);
+  check(
+    "ines brings scribe to echo, writing there",
+    brought.status < 300,
+    brought,
+  );
+  await until("scribe in echo, brought", "write", () => can(scribe, "echo"));
+  await page.goto(`${base}/harbor/echo/settings/access`);
+  const seen = await page.locator("main").innerText();
+  check(
+    "the administrator sees who brought it, and that it's held to them",
+    seen.includes("Brought here by ines, who can write here.") &&
+      seen.includes("held to what they may do here"),
+    seen.slice(0, 600),
+  );
+  await shots("access-brought");
+  // An administrator adding another owner's agent with nothing here invites it, and its person accepts.
+  await page.goto(
+    `${base}/harbor/charlie/settings/access?add=1&login=${encodeURIComponent("ines/scribe")}`,
+  );
+  await Promise.all([
+    page.waitForEvent("load"),
+    page.locator("#grant button[type=submit]").click(),
+  ]);
+  const invited = await page.locator("main").innerText();
+  check(
+    "the page invites ines's agent, saying ines accepts for it",
+    invited.includes(
+      "ines/scribe is invited as Write. It can reach the repository once ines accepts for it.",
+    ) &&
+      invited.includes(
+        "Once ines accepts for it, it can do no more here than ines can, whatever its role.",
+      ),
+    invited.slice(0, 500),
+  );
+  await shots("access-invited");
+  const widen = await must("GET", its, ines.token);
+  const widenGrant = widen["grant"] as { repositories: string[] };
+  await must("PUT", its, ines.token, {
+    version: widen["version"],
+    grant: {
+      ...widenGrant,
+      repositories: [...widenGrant.repositories, "harbor/charlie"],
+    },
+  });
+  await w.context.addCookies([{ ...own, value: ines.session }]);
+  await page.goto(`${base}/harbor/charlie/invitations`);
+  const theirs = await page.locator("main").innerText();
+  check(
+    "ines can accept for scribe",
+    theirs.includes("You can accept for scribe") &&
+      theirs.includes("Once it is, scribe can do no more here than you can."),
+    theirs.slice(0, 400),
+  );
+  await shots("access-accept");
+  await Promise.all([
+    page.waitForEvent("load"),
+    page
+      .getByRole("button", { name: /Accept/ })
+      .first()
+      .click(),
+  ]);
+  // Invited at Write, it's held to what ines may do in charlie: the organization's base Read.
+  await until(
+    "scribe in charlie, once ines accepts, held to ines's Read",
+    "read",
+    () => can(scribe, "charlie"),
+  );
   await w.context.addCookies([own]);
   await must("DELETE", "/api/v3/orgs/harbor/members/ines", seed.token);
   check(

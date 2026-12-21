@@ -271,6 +271,76 @@ export async function settingsPeople(
   };
 }
 
+/**
+ * Whether people who can write to the org's private repositories may bring their own agents there (githost#648),
+ * and the agents they've brought now: how many (to the Tenant's bound, `more` past it), and whose, by login, most
+ * first. `named` says whether to name them, which costs the directory's one batch; without it `people` is empty.
+ */
+export interface WritersBring {
+  readonly allowed: boolean;
+  readonly count: number;
+  readonly more: boolean;
+  readonly people: readonly {
+    readonly login: string;
+    readonly agents: number;
+    /** Its agents' logins, where all of them are few enough to name (FEW_NAMED); empty past that. */
+    readonly agentLogins: readonly string[];
+  }[];
+}
+
+/** Up to this many brought agents, an owner's confirm names each; past it, it counts them by person. */
+const FEW_NAMED = 10;
+
+/** The org's yes or no to writers' own agents, and what a no would end: 1 subrequest, 2 when `named`. */
+export async function writersBringOf(
+  s: Services,
+  org: OrgRef,
+  named: boolean,
+): Promise<WritersBring> {
+  const w = await onTenant(s, "tenant writers bring", (t) =>
+    Tenant.writersBring(t, { tenantId: org.id }),
+  );
+  const few = !w.brought.more && w.brought.count <= FEW_NAMED;
+  const ids = [
+    ...w.brought.people.map((p) => p.accountId),
+    ...(few ? w.brought.people.flatMap((p) => p.agentIds) : []),
+  ];
+  let logins = new Map<number, { login: string; type: "User" | "Bot" }>();
+  if (named && ids.length > 0) {
+    s.budget.spend("directory names by id");
+    logins = loginsOf(await namedByIds(await s.directory(), ids), ids);
+  }
+  return {
+    allowed: w.allowed,
+    count: w.brought.count,
+    more: w.brought.more,
+    people: named
+      ? w.brought.people.flatMap((p) => {
+          const login = logins.get(p.accountId)?.login;
+          if (login === undefined) return [];
+          const agentLogins = few
+            ? p.agentIds.flatMap((id) => {
+                const agent = logins.get(id)?.login;
+                return agent === undefined ? [] : [agent];
+              })
+            : [];
+          return [{ login, agents: p.agents, agentLogins }];
+        })
+      : [],
+  };
+}
+
+/** An owner's yes or no to writers bringing their own agents to the org's private repositories: 1 subrequest. */
+export async function setWritersBring(
+  s: Services,
+  org: OrgRef,
+  allowed: boolean,
+): Promise<void> {
+  await onTenant(s, "tenant writers bring", (t) =>
+    Tenant.setWritersBring(t, { tenantId: org.id }, allowed),
+  );
+}
+
 /** The base role every member gets on every org repository; "none" for none. */
 export function setBase(
   s: Services,

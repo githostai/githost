@@ -6,6 +6,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
+import { gitIdentity } from "@githost/lib/git-identity";
 import { describe, expect, it } from "vitest";
 import {
   codespaceStopPurpose,
@@ -219,6 +220,7 @@ describe("making codespaces", () => {
         runnerId: c.id,
         ownerId: ACCOUNTS.person,
         name: c.name,
+        displayName: c.displayName,
         capacity: 3,
         size: "standard-2",
         idleMinutes: 30,
@@ -289,6 +291,27 @@ describe("making codespaces", () => {
       ref: "main",
       setupCommit: null,
     });
+  });
+
+  it("says whether its person may before they press, and never takes no answer for one", async () => {
+    await world();
+    const use = (bearer?: string): Promise<Answer> =>
+      send("GET", "/codespaces/use?repo=" + String(REPO), undefined, bearer);
+    expect((await use()).body).toEqual({ may: true });
+    await set(tenant(ACCOUNTS.org), { mayUse: false });
+    expect((await use()).body).toMatchObject({ may: false, why: "off" });
+    await set(tenant(ACCOUNTS.org), { mayUse: true, useDown: true });
+    expect((await use()).status).toBe(503);
+    await set(tenant(ACCOUNTS.org), { useDown: false });
+    await set(repo(), { repoView: undefined });
+    expect((await use()).body).toEqual({ may: false, why: "no-access" });
+    for (const seal of [
+      await principalSeal("stranger", "full"),
+      await principalSeal("agent", "session"),
+      await principalSeal("person", "fine-grained"),
+    ])
+      expect([401, 403, 404]).toContain((await use(seal)).status);
+    expect((await send("GET", "/codespaces/use", undefined)).status).toBe(422);
   });
 
   it("makes none past the month's machine time, or past how many a person keeps", async () => {
@@ -459,6 +482,159 @@ describe("starting and stopping", () => {
     await settle();
     expect(await heard(one.id)).toEqual(["PUT /codespace", "PUT /codespace"]);
     expect(await sql((s) => CodespaceSql.selectAsk(s, one.id))).toBeUndefined();
+  });
+});
+
+describe("opening its machine", () => {
+  /** A page's call into codespace `name`'s machine, as `bearer`, with what else the request says. */
+  const enter = async (
+    name: string,
+    op: string,
+    bearer: string,
+    headers: Record<string, string> = {},
+  ): Promise<number> => {
+    const response = await stubOf("person").fetch(
+      "https://auth/codespaces/" + name + "/machine/" + op,
+      { headers: { Authorization: "Bearer " + bearer, ...headers } },
+    );
+    await response.body?.cancel();
+    return response.status;
+  };
+  const by = async (id: string): Promise<readonly unknown[]> =>
+    (await sentTo(env.RunnerQueueDomain, "r" + id))
+      .filter((s) => s.path.startsWith("/machine/"))
+      .map((s) => [s.method + " " + s.path, s.by]);
+
+  it("lets its person in, as them whatever the request says, and nobody else", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const mine = await principalSeal("person", "session");
+    expect(
+      await enter(c.name, "ls", mine, {
+        "x-githost-by": String(ACCOUNTS.stranger),
+      }),
+    ).toBe(204);
+    expect(await by(c.id)).toEqual([
+      ["GET /machine/ls", String(ACCOUNTS.person)],
+    ]);
+    const seals: Readonly<Record<string, string>> = {
+      "someone else": await principalSeal("stranger", "full"),
+      "a site administrator": await principalSeal("admin", "session"),
+      "their own agent": await principalSeal("agent", "session"),
+      "a connector acting for them": await principalSeal(
+        "person",
+        "session",
+        true,
+      ),
+      "a limited token of theirs": await principalSeal(
+        "person",
+        "fine-grained",
+      ),
+      "web's claim for someone else": await serviceSeal("web", "machine", {
+        on: await principalSeal("stranger", "session"),
+      }),
+      "auth's own claim for them": await serviceSeal("auth", "machine", {
+        for: ACCOUNTS.person,
+      }),
+    };
+    const none = Codespace.nameOf("harbor");
+    for (const [who, seal] of Object.entries(seals)) {
+      expect([401, 403, 404], who).toContain(
+        await enter(c.name, "ls", seal, {
+          "x-githost-by": String(ACCOUNTS.person),
+        }),
+      );
+      expect(await enter(c.name, "ls", seal), who).toBe(
+        await enter(none, "ls", seal),
+      );
+    }
+    // Nor what isn't a page's: a stop goes by POST /codespaces/stop, and a tunnel by its own token.
+    for (const op of ["down", "tunnel"])
+      expect(await enter(c.name, op, mine), op).toBe(404);
+    expect(await by(c.id)).toHaveLength(1);
+    // Once its person's access to its repository has ended, it doesn't open, until it's given back.
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = 5 WHERE id = ?", c.id);
+    });
+    expect(await enter(c.name, "ls", mine)).toBe(404);
+    expect(await by(c.id)).toHaveLength(1);
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = NULL WHERE id = ?", c.id);
+    });
+    expect(await enter(c.name, "ls", mine)).toBe(204);
+    expect(await by(c.id)).toHaveLength(2);
+    // Deleted, it's nobody's.
+    await send("POST", "/codespaces/delete", { names: [c.name] });
+    expect(await enter(c.name, "ls", mine)).toBe(404);
+    expect(await by(c.id)).toHaveLength(2);
+  });
+
+  it("takes what its person writes there, with what a page sends beside it", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const response = await stubOf("person").fetch(
+      "https://auth/codespaces/" + c.name + "/machine/draft?path=a.md",
+      {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + (await principalSeal("person", "session")),
+          "if-match": '"v1"',
+          "x-githost-find": "names",
+        },
+        body: JSON.stringify({ text: "words" }),
+      },
+    );
+    await response.body?.cancel();
+    expect(response.status).toBe(204);
+    expect(await by(c.id)).toEqual([
+      ["PUT /machine/draft?path=a.md", String(ACCOUNTS.person)],
+    ]);
+  });
+
+  it("commits as its person, whatever a page says of the author", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const login = await sql(
+      (s) => s.exec<{ login: string }>("SELECT login FROM Account").one().login,
+    );
+    const response = await stubOf("person").fetch(
+      "https://auth/codespaces/" +
+        c.name +
+        "/machine/commit?message=m&author_name=someone&author_email=someone%40example.com",
+      {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + (await principalSeal("person", "session")),
+        },
+      },
+    );
+    await response.body?.cancel();
+    expect(response.status).toBe(204);
+    const identity = gitIdentity(login, ACCOUNTS.person, env.PUBLIC_ORIGIN);
+    const query = new URLSearchParams({
+      message: "m",
+      author_name: identity.name,
+      author_email: identity.email,
+    });
+    expect(await by(c.id)).toEqual([
+      ["PUT /machine/commit?" + query.toString(), String(ACCOUNTS.person)],
+    ]);
+  });
+
+  it("is let in on web's claim for its person", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const web = await serviceSeal("web", "machine", {
+      on: await principalSeal("person", "session"),
+    });
+    expect(await enter(c.name, "ls", web)).toBe(204);
+    expect(await by(c.id)).toEqual([
+      ["GET /machine/ls", String(ACCOUNTS.person)],
+    ]);
   });
 });
 
@@ -664,6 +840,30 @@ describe("changing one", () => {
   });
 });
 
+describe("renaming one", () => {
+  it("tells its queue the new name at once, asking nothing of it (program#474)", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const before = (await heard(c.id)).length;
+    const path = "/codespaces/" + c.name;
+    expect((await send("PATCH", path, { displayName: "pier" })).status).toBe(
+      200,
+    );
+    await settle();
+    expect((await heard(c.id)).slice(before)).toEqual(["PUT /codespace"]);
+    expect(await lastPut(c.id)).toMatchObject({
+      displayName: "pier",
+      start: false,
+    });
+    expect(await lastPut(c.id)).not.toHaveProperty("press");
+    // Only its size changed: that's its next start's, and nothing goes now.
+    await send("PATCH", path, { size: "standard-3" });
+    await settle();
+    expect((await heard(c.id)).slice(before)).toEqual(["PUT /codespace"]);
+  });
+});
+
 describe("deleting one", () => {
   it("takes its record at once and closes its queue after, in its person's log", async () => {
     await world();
@@ -827,6 +1027,53 @@ describe("deleting one", () => {
     expect((await read(c.id))?.expiresAt).toBe(
       at + 2 + Codespace.KEPT_LEAST_MS,
     );
+  });
+});
+
+describe("why an agent's start waits in it", () => {
+  it("is told on auth's own claim for an agent, and to nobody else", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    const ask = async (id: string, bearer: string) =>
+      send("GET", "/codespaces/held/" + id, undefined, bearer);
+    const held = await serviceSeal("auth", "codespace-held", {
+      for: ACCOUNTS.agent,
+    });
+    // Not let in yet: githost-runner is what frees it.
+    expect(await ask(c.id, held)).toEqual({
+      status: 200,
+      body: {
+        name: c.name,
+        displayName: "harbor",
+        held: "not-standing-by",
+        why: null,
+      },
+    });
+    await machineSays(c.id, {
+      standing: { on: true, choice: 1 },
+      signedIn: false,
+    });
+    expect((await ask(c.id, held)).body).toMatchObject({ held: "sign-in" });
+    await machineSays(c.id, { sandbox: "no namespaces", at: Date.now() });
+    expect((await ask(c.id, held)).body).toMatchObject({
+      held: "sandbox",
+      why: "no namespaces",
+    });
+    // A runner that isn't one of theirs is a 404, as a missing one is.
+    expect((await ask("r-nobody", held)).status).toBe(404);
+    // Only that claim: not the person's own seal, and not auth's for another purpose.
+    expect(
+      (await ask(c.id, await principalSeal("person", "session"))).status,
+    ).not.toBe(200);
+    expect(
+      (
+        await ask(
+          c.id,
+          await serviceSeal("auth", "codespace", { for: ACCOUNTS.agent }),
+        )
+      ).status,
+    ).not.toBe(200);
   });
 });
 

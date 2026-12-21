@@ -1,4 +1,5 @@
 import type { AgentSize } from "@githost/lib/agent-size";
+import type { Cause } from "@githost/lib/causes";
 import type { MachineState } from "@githost/lib/machine-state";
 import type * as Outcomes from "../outcomes/outcomes.ts";
 import type * as Status from "../status/status.ts";
@@ -29,6 +30,13 @@ interface ListingRun {
    * session/resting): a list says it's done for now. Null in a turn, and for any state but running.
    */
   readonly resting: number | null;
+  /**
+   * Why it isn't working, as a key of lib's causes table: with no live session, why its newest ended;
+   * asleep, why its last wake was refused. Null otherwise, and where nobody named a cause.
+   */
+  readonly cause: Cause | null;
+  /** With no live session (`none`): its newest ended session, the run that ended. Null otherwise. */
+  readonly last: string | null;
 }
 
 /** A stop that stands on it: when, whose login, and why in their words (absent where they gave none). */
@@ -217,9 +225,19 @@ interface ListingAsks {
   readonly on: string | null;
   /** The repository it asked in, by id; null for a message. */
   readonly repoId: number | null;
-  /** `issue/12` or `pull/7` in that repository; null for a message. */
+  /**
+   * `issue/12` or `pull/7` in that repository; null for a message. For a start held on its person (on
+   * "codespace" or "computer"), its reason: sandbox, runner, sign-in or offline.
+   */
   readonly thing: string | null;
+  /** The machine a held start waits on: its name (the link's) and the name it shows. Null otherwise. */
+  readonly machine: string | null;
+  readonly machineName: string | null;
 }
+
+/** Whether an ask is a start held on its person, on their codespace or computer, rather than words. */
+const isHeldOn = (on: string | null): boolean =>
+  on === "codespace" || on === "computer";
 
 /** One agent as its owner's listing keeps it. */
 interface ListingRow {
@@ -421,6 +439,8 @@ const RUN_WITHHELD: ListingRun = {
   since: null,
   session: null,
   resting: null,
+  cause: null,
+  last: null,
 };
 
 /** Whether something holds it, whatever that is: a stop, a spent budget, a fault, or its creator having left. */
@@ -435,7 +455,7 @@ function isHeld(
   );
 }
 
-export { isHeld, RUN_WITHHELD };
+export { isHeld, isHeldOn, RUN_WITHHELD };
 export { MAX_INCIDENTS, MAX_LED, MAX_PAGE, MAX_SAID, MAX_STARTABLE };
 export type {
   ListingAsks as Asks,

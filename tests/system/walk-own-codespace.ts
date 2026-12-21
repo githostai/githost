@@ -377,7 +377,7 @@ Ctrl-C ends it.`);
   console.log(`FAIL ${String(e)}`);
   try {
     console.log(docker("logs", "--tail", "40", NAME));
-    console.log(inside("tail -c 4000 ~/.githostd/records.jsonl"));
+    console.log(inside("tail -c 4000 ~/.githost-runner/records.jsonl"));
   } catch {
     // No container yet.
   }

@@ -1204,6 +1204,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "codespace",
     method: "GET",
+    path: "/codespaces/use",
+    accepts: [principal],
+    subrequests: 2,
+    summary:
+      "?repo=: whether this person may make a codespace on a repository now, as POST /codespaces asks it: the repository as them (1), then its owner's GET /codespaces/use (1), whose answer this is, or `no-access`. 404 to anyone but the person.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
     path: "/codespaces/:name",
     accepts: [principal],
     subrequests: 0,
@@ -1222,6 +1232,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 2300, written: 900 },
     summary:
       "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), and the branch (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `codespaces-closed` where the instance hasn't opened them to people (PEOPLES_CODESPACES), `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/:name/machine/:op",
+    accepts: [principal, service(FRONTS, "machine")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "Its person in one of their own codespaces' machine, from its page: the door's op carried through its queue (1), which is told them by their own seal and name, and the answer returned as it is. A shell is a WebSocket relayed here, which ends once the codespace is deleted or their account ends. `down` and `tunnel` aren't a page's. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
+  },
+  {
+    aspect: "codespace",
+    method: "PUT",
+    path: "/codespaces/:name/machine/:op",
+    accepts: [principal, service(FRONTS, "machine")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "What its person writes in one of their own codespaces (a file, a draft, a commit): as GET /codespaces/:name/machine/:op, its body passed through and the answer streamed back. 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1286,12 +1316,32 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "codespace",
     method: "POST",
+    path: "/codespaces/credential",
+    accepts: [runner],
+    subrequests: 2,
+    rows: { read: 40, written: 14 },
+    summary:
+      "What `git` and `gh` use in a codespace's terminal, for that codespace's own runner alone: its person's, limited to its one repository, an hour. Asked first, and kept: the repository, as them (1), then its owner's rule (1). {token, expiresAt, login}, or {token: null, why}: `no-repository`, `no-access`, or `not-allowed` with who decided. A failure when it can't be asked. 404 for any other runner.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
     path: "/codespaces/machine",
     accepts: [service(["engine"], "codespace-machine")],
     subrequests: 0,
     rows: { read: 10, written: 0 },
     summary:
       "{codespace}: the engine's claim for one of this person's own codespaces, signed for this call, to runner claims for its RunnerQueue. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/held/:id",
+    accepts: [service(["auth"], "codespace-held")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{name, displayName, held, why}: which of this person's codespaces an agent's start waits in, and why (sandbox, sign-in, not-standing-by, or null when nothing holds it), for that agent's page. Asked only by the agent's own object, for its own live session's runner (carryMachine). 404 for any id that isn't one of theirs.",
   },
   {
     aspect: "codespace",
@@ -1451,8 +1501,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, else where the agent's next start goes (GET /places/:agentId `next`): its container, when the owner's keys object, 1, keeps a Claude credential for it, or a computer, only for whoever registered it or its list (`not-allowed` with whose it is). What a person chose binds an agent that names a runner, and where nobody chose an agent can't name githost for one that goes to a computer (`not-there`).",
-    // The agent's makers are walked up to its owner, a few rows each.
-    rows: { read: 40, written: 0 },
+    // The agent's makers are walked up to its owner, a few rows each. A person naming their own codespace
+    // asks it to come up and stand by: its state, its ask and the queue's message.
+    rows: { read: 40, written: 6 },
   },
   {
     aspect: "session",
@@ -2034,6 +2085,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "The agent took its inbox (a took message), or nothing has listened for it for a while (a gone one): its session on a person's own machine wakes or sleeps by it.",
     rows: { read: 60, written: 19 },
+  },
+  {
+    aspect: "session",
+    method: "PUT",
+    path: "/session/machine-ask",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 0,
+    summary:
+      "A start of the agent's held on its person, on their codespace or computer, and why (sandbox, runner, sign-in, offline), or no longer ({ask: null}), from that machine's queue (githost/program#474): kept, and its home told (account/run) where it changed, as an ask its listing row says. The same ask again writes nothing.",
+    // Its own row read and written, and recordNow's state, open sessions, stop and event, as setRest's ask.
+    rows: { read: 20, written: 8 },
   },
   {
     aspect: "session",

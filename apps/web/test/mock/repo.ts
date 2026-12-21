@@ -1443,7 +1443,14 @@ const started = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "none", since: null, session: null, resting: null },
+  run: {
+    state: "none",
+    since: null,
+    session: null,
+    resting: null,
+    cause: null,
+    last: null,
+  },
   asks: null,
   goal: null,
   held: null,
@@ -1640,7 +1647,14 @@ function builderMade(): Listing.Listed[] {
   const at = Date.now() - 3_600_000;
   return [
     started(BUILDER + 4, "ledger-bot", at, {
-      run: { state: "running", since: at, session: "s9", resting: null },
+      run: {
+        state: "running",
+        since: at,
+        session: "s9",
+        resting: null,
+        cause: null,
+        last: null,
+      },
       asks: null,
       spend: {
         spent: 4_500_000,
@@ -3913,7 +3927,14 @@ const teamRow = (
   unavailable: false,
   goalWithheld: false,
   mayCall: false,
-  run: { state: "none", since: null, session: null, resting: null },
+  run: {
+    state: "none",
+    since: null,
+    session: null,
+    resting: null,
+    cause: null,
+    last: null,
+  },
   asks: null,
   goal: null,
   held: null,
@@ -3940,7 +3961,14 @@ const teamRow = (
 const TEAM: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
     created: 2,
-    run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    run: {
+      state: "running",
+      since: now - 3 * H,
+      session: "s1",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     asks: null,
     status: {
       id: 41,
@@ -4012,7 +4040,14 @@ const SPOKEN: readonly Listing.Listed[] = [
       lastCall: null,
       version: 3,
     },
-    run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    run: {
+      state: "running",
+      since: now - 3 * H,
+      session: "s1",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     asks: null,
     status: {
       id: 41,
@@ -4080,13 +4115,22 @@ const SPOKEN: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 7, "new-hand", 0, {
     saidAt: now - 90 * H,
     creatorId: BUILDER,
-    run: { state: "asleep", since: now - H, session: "s2", resting: null },
+    run: {
+      state: "asleep",
+      since: now - H,
+      session: "s2",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     asks: {
       account: 101,
       at: now - H,
       on: "message",
       repoId: null,
       thing: null,
+      machine: null,
+      machineName: null,
     },
     // What it asked her: what it needs to go on.
     withMe: {
@@ -4104,16 +4148,112 @@ const SPOKEN: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 9, "scribe", 0, {
     saidAt: now - 95 * H,
     creatorId: BUILDER,
-    run: { state: "asleep", since: now - 3 * H, session: "s5", resting: null },
+    run: {
+      state: "asleep",
+      since: now - 3 * H,
+      session: "s5",
+      resting: null,
+      cause: null,
+      last: null,
+    },
     asks: {
       account: 101,
       at: now - 3 * H,
       on: "mention",
       repoId: 7,
       thing: "issue/3",
+      machine: null,
+      machineName: null,
     },
   }),
 ];
+
+/**
+ * Who may use codespaces on the acceptance org's private repositories: people chosen, grace among them and
+ * ada not. A change is kept, as the Tenant keeps it; somebody with nothing to do with the org is refused.
+ */
+/** Codespaces on the acceptance org's private repositories: ada's up, grace's asleep past her access, and one never looked in. */
+const orgSpaces = () => {
+  const now = Date.now();
+  const HOUR = 3_600_000;
+  const one = (id: number, accountId: number, of: Record<string, unknown>) => ({
+    id,
+    accountId,
+    repoId: 7,
+    size: "standard-1",
+    state: "Available",
+    stateAt: now - 2 * HOUR,
+    madeAt: now - 200 * HOUR,
+    usedAt: now - 2 * HOUR,
+    git: null,
+    secrets: [],
+    access: true,
+    accessEndedAt: null,
+    ...of,
+  });
+  return [
+    one(31, 101, {
+      git: { ahead: 0, uncommitted: false, at: now - HOUR },
+      secrets: ["NPM_TOKEN"],
+    }),
+    one(32, 102, {
+      state: "Shutdown",
+      stateAt: now - 70 * HOUR,
+      git: { ahead: 2, uncommitted: true, at: now - 70 * HOUR },
+      access: false,
+      accessEndedAt: now - 72 * HOUR,
+    }),
+    one(33, 103, { repoId: 13, state: "Shutdown", stateAt: now - 500 * HOUR }),
+  ];
+};
+const codespacesSetting = { visibility: "selected_members", chosen: [102] };
+function codespacesAccess(
+  method: string,
+  url: URL,
+  body: unknown,
+): Response | undefined {
+  const at = codespacesSetting;
+  if (url.pathname === "/codespaces/access" && method === "GET")
+    return json({
+      visibility: at.visibility,
+      chosen: at.chosen,
+      total: at.chosen.length,
+      next: null,
+    });
+  if (url.pathname === "/codespaces/access" && method === "PUT") {
+    at.visibility = (body as { visibility: string }).visibility;
+    return new Response(null, { status: 204 });
+  }
+  if (url.pathname === "/codespaces/list")
+    return json({ codespaces: orgSpaces(), total: 3, next: null });
+  const stop = /^\/codespaces\/list\/(\d+)\/stop$/.exec(url.pathname);
+  if (stop !== null) {
+    const { accountId } = body as { accountId: number };
+    const one = orgSpaces().find((c) => c.id === Number(stop[1]));
+    return one?.accountId === accountId
+      ? json({
+          accountId,
+          codespaceId: `r${String(one.id)}`,
+          claim: "stop-claim",
+          codespace: one,
+        })
+      : json({ type: "not-found", message: "Not Found" }, 404);
+  }
+  if (url.pathname !== "/codespaces/access/users") return undefined;
+  const { ids } = body as { ids: number[] };
+  if (ids.includes(103))
+    return json(
+      {
+        type: "not-here",
+        message:
+          "Everyone chosen has to be a person who is a member of the organization or a collaborator on one of its repositories",
+      },
+      400,
+    );
+  at.chosen = at.chosen.filter((id) => !ids.includes(id));
+  if (method === "POST") at.chosen.push(...ids);
+  return new Response(null, { status: 204 });
+}
 
 /** A Tenant's answers by its object's name: t1, the acceptance org; t101, ada's home. */
 const TENANTS: Record<
@@ -4150,6 +4290,31 @@ const TENANTS: Record<
     return json({ accountId, role: "owner", state: "active" });
   },
   t1: (method, url, body, agent) => {
+    const codespaces = codespacesAccess(method, url, body);
+    if (codespaces !== undefined) return codespaces;
+    // Its yes to people bringing their own agents to its private repositories (githost#648): ada brought three,
+    // builder-1, x-sync and ledger-bot. A PUT answers what it was set to, with the same three still counted.
+    if (
+      url.pathname === "/reach/writers-bring" &&
+      (method === "GET" || method === "PUT")
+    )
+      return json({
+        allowed:
+          method === "PUT"
+            ? (body as { readonly allowed: boolean }).allowed
+            : true,
+        brought: {
+          count: 3,
+          more: false,
+          people: [
+            {
+              accountId: 101,
+              agents: 3,
+              agentIds: [1099511627777, 1099511627781, 1099511627785],
+            },
+          ],
+        },
+      });
     // For a stranger, where scout's newest words named a repository: hopper's diary, which refuses them,
     // then atlas; legacy, which refuses them too, before both.
     if (method === "GET" && url.pathname === "/statuses/newest") {
@@ -4550,6 +4715,17 @@ const TENANTS: Record<
             refs: null,
             paths: null,
           },
+          // Brought by its person, who writes here and doesn't administer it (githost#648).
+          {
+            accountId: LEDGER,
+            role: "write",
+            sources: [{ kind: "direct", role: "write" }],
+            maker: 101,
+            person: 101,
+            broughtBy: 101,
+            refs: null,
+            paths: null,
+          },
         ]
           .map((p) => ({ limitedBy: null, ...p }))
           .filter(
@@ -4621,6 +4797,16 @@ const TENANTS: Record<
             type: "outside-grant",
             message:
               "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again",
+          },
+          422,
+        );
+      // Asked for triage, the agent is another owner's with nothing here yet: it's to be invited.
+      if (method === "PUT" && Reflect.get(Object(body), "role") === "triage")
+        return json(
+          {
+            type: "invite-them",
+            message:
+              "Another owner's agent gains access by its owner accepting an invitation: invite it",
           },
           422,
         );
@@ -4835,6 +5021,29 @@ const TENANTS: Record<
     return undefined;
   },
   t101: (method, url, _body, agent) => {
+    // Her month's machine time, at Cloudflare's own prices (repo machine-time-ops.ts).
+    if (
+      method === "GET" &&
+      (url.pathname === "/usage/machines" ||
+        url.pathname === "/usage/machines/most")
+    )
+      return json({
+        period: "2026-12",
+        endsAt: Date.UTC(2027, 0, 1),
+        limitMicros: 20_000_000,
+        siteLimitMicros: null,
+        ownLimitMicros: 20_000_000,
+        usedMicros: 4_310_000,
+        running: 2,
+        most: [],
+        more: false,
+        rates: {
+          "standard-1": 74_016,
+          "standard-2": 129_024,
+          "standard-3": 220_032,
+          "standard-4": 401_040,
+        },
+      });
     // Her agents as they started one another (/agents/tree), or those below one.
     if (
       method === "GET" &&
@@ -5530,9 +5739,7 @@ export class TenantDomain {
       return json({ type: "not-found", message: "Not Found" }, 404);
     }
     const body: unknown =
-      request.method === "POST" || request.method === "PUT"
-        ? await request.json().catch(() => null)
-        : null;
+      request.method === "GET" ? null : await request.json().catch(() => null);
     const agent =
       request.headers.get("authorization") === "Bearer v2.seal.builder-1";
     const answer = TENANTS[this.name]?.(request.method, url, body, agent);

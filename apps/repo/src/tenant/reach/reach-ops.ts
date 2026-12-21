@@ -3289,8 +3289,10 @@ function agentHere(
   const maker = trimmed
     ? undefined
     : AccessSetOps.makerOf(sql, repoId, accountId);
+  const broughtBy = trimmed || row === undefined ? null : row.broughtBy;
   return {
     ...(maker === undefined ? {} : { maker }),
+    ...(broughtBy === null ? {} : { broughtBy }),
     ...(above === undefined
       ? {}
       : { teamAbove: { team: above.slug, role: above.role } }),
@@ -3568,9 +3570,12 @@ async function ownersHere(
 ): Promise<Map<number, AgentOwner>> {
   const owners = new Map<number, AgentOwner>();
   const asked: number[] = [];
+  // Its owner as this Tenant holds it: its account's, else its home's, which is its owner's account.
+  const held = new Map<number, number>();
   for (const id of agents) {
     const ownerId =
-      DirectorySql.selectAccount(context.sql, id)?.ownerId ?? null;
+      DirectorySql.selectAccount(context.sql, id)?.ownerId ??
+      ReachSql.selectAgentHome(context.sql, id);
     const kind =
       ownerId === null
         ? undefined
@@ -3579,7 +3584,10 @@ async function ownersHere(
           : DirectorySql.selectAccount(context.sql, ownerId)?.kind;
     if (ownerId !== null && kind !== undefined)
       owners.set(id, { ownerId, org: kind === "Organization" });
-    else asked.push(id);
+    else {
+      if (ownerId !== null) held.set(id, ownerId);
+      asked.push(id);
+    }
   }
   if (asked.length === 0) return owners;
   for (const [id, agent] of await agentsByIdsNow(context.directory, asked))
@@ -3587,6 +3595,10 @@ async function ownersHere(
       ownerId: agent.ownerId,
       org: agent.ownerType === "Organization",
     });
+  // One the directory doesn't answer for (made a moment ago, not copied there yet) is capped by the owner this
+  // Tenant holds, as before githost#694: a list that shows a cap where there's none says too little, never too much.
+  for (const [id, ownerId] of held)
+    if (!owners.has(id)) owners.set(id, { ownerId, org: false });
   return owners;
 }
 

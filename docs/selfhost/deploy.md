@@ -160,14 +160,15 @@ It needs
 neither the secrets folder nor the settings file: `--host` only finds the account. If Cloudflare
 refuses something, it says what's still there, and the same command picks up where it stopped.
 
-engine and api bind each other, and Cloudflare refuses to delete either of two Workers bound to each other.
-So before deleting anything, removal uploads engine once more without its api binding. It builds it from the
+engine and hooks bind api, which reaches both of them in turn, and Cloudflare refuses to delete either of two
+Workers bound to each other. So before deleting anything, removal uploads engine and hooks once more without
+their api binding. It builds them from the
 instance file the last deploy from the same checkout wrote, under `.cloudflare/selfhost-system/<host>/`. Without
 that file it says so and relies on the delete's own force flag, which Cloudflare says deletes a Worker even
 when others bind it.
 
-On a fresh instance the deploy does the reverse. engine goes up first without the api binding, then api, then
-engine again with it.
+On a fresh instance the deploy does the reverse. engine and hooks go up first without the api binding, then
+api, then each of them again with it.
 
 Another instance in the same account keeps everything, even one whose prefix begins with this one's
 (`gh-test` beside `gh`). Removal deletes only the names a deploy or a [trial](#a-trial-instance) makes. Any
@@ -205,13 +206,12 @@ Deploying an older githost builds its images again, as a first deploy does.
 To try a deploy without touching the instance people use, put a second one beside it:
 
 ```sh
-node scripts/trial/up.ts --host trial.example.com --prefix trial --namespace 3101
+node scripts/trial/up.ts --host trial.example.com --prefix trial
 ```
 
 It deploys the checkout with a sign-in provider of its own, at `signin.<host>`, so there's nothing to register with GitHub or
 Google, and claims the administrator, `operator`. Anyone with the provider's passphrase can sign in as anyone, so keep the
-trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the trial. The namespace is the first of eight ids
-that no other instance in the account uses. [Remove it](#removing-an-instance) when
+trial's folder, `~/.config/githost/<prefix>`, as private as what you put on the trial. [Remove it](#removing-an-instance) when
 you're done, which takes the sign-in provider too, then delete the folder.
 
 To rehearse [giving an instance another's address](#giving-an-instance-another-ones-address), put up two trials and let the
@@ -227,7 +227,6 @@ passes on to `pnpm selfhost` ([below](#giving-an-instance-another-ones-address))
 | `--env prod`                   | `prod` (the default) or `staging`: which files in the secrets folder it reads and keeps, `githost-auth.<env>.env` (sign-in providers, and Stripe's secrets if billing is on) and `githost-system.<env>.env`. |
 | `--secrets-dir <dir>`          | The secrets folder, outside the checkout. Default `~/.config/githost/secrets`.                                                                                                                               |
 | `--config <file>`              | The settings file. Default `githost.config.jsonc` at the checkout's root (gitignored; optional).                                                                                                             |
-| `--namespace <n>`              | The first of eight rate limiters' namespace ids, `n` to `n+7`. Default 3001. Two instances in one account need different ones.                                                                               |
 | `--keep-live`                  | Deploys over a live instance without the secrets folder: each Worker keeps the secrets and settings it has. A secret new in this version is refused by name, and needs a deploy from the secrets folder.     |
 | `--keep-images`                | With `--keep-live`: keeps the container images that are running.                                                                                                                                             |
 | `--new-images <keys>`          | With `--keep-images`: the images to take from this commit instead, such as `engine,runner`. They have to be in the account's registry already.                                                               |
@@ -459,7 +458,7 @@ the first one's address, so nobody has to learn a new one:
 
 ```sh
 pnpm selfhost --host git.example.com --prefix new --take-address-from gh \
-  --secrets-dir <new's folder> --config <new's settings> --namespace <new's>
+  --secrets-dir <new's folder> --config <new's settings>
 ```
 
 Without `--confirm gh` it changes nothing. It says what stands in the way, which Worker has each of the address's hostnames,
@@ -505,19 +504,16 @@ The old instance isn't deleted. Once you're sure, [remove it](#removing-an-insta
 - **Subrequests.** Every route has a small fixed number, and its Worker's limit is set just above the
   highest, so none grows with the size of anything.
 
-### Rate limits: anonymous callers
+### Rate limits by address
 
 githost counts signed-in people's and agents' requests itself ([Rate limits](../api/rate-limits.md)).
-Cloudflare's rate-limiting binding counts anonymous ones, by address, approximately, and separately
-in each Cloudflare location. It allows periods of 10 or 60 seconds only
-([Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)),
-so the limit is 60 a minute rather than GitHub's 60 an hour. For GitHub's figure, add a WAF
-rate-limiting rule for `/api/v3/*` and `/api/graphql` requests without an `Authorization` header.
-
-A stranger's page views and raw files, and what the web UI charges a stranger's address, are
-counted on auth's `AddressDomain`: one Durable Object for each address (an IPv6 client is its /64),
-created near its first request, which keeps the minute's counts in memory. Each charged request
-costs one Durable Object request and nothing written; a page kept at the edge isn't charged.
+Everything counted before an account is known (anonymous API calls and git, credentials and codes
+checked from an address, a stranger's page views and raw files), and the shed in front of each
+verified credential, is counted on auth's `LimitDomain`: one Durable Object for each key (an
+address, an IPv6 client as its /64; a credential), created near its first request, which keeps its
+windows in memory and saves them every tenth of a limit. The limits and their periods are in
+`packages/lib/src/limits.ts`. Each charged request costs one Durable Object request; a page kept at
+the edge isn't charged. Anonymous API calls are 60 a minute rather than GitHub's 60 an hour.
 
 ### Web crawlers
 
@@ -533,7 +529,7 @@ crawlers away before they reach githost, or add to `robots.txt`, from the zone's
 ## Push hooks run in the Worker Loader
 
 A repository's [push hooks](../using/mods.md) run in a Dynamic Worker, with no network, no keys and
-50 ms of CPU for each call. Dynamic Workers need the Workers Paid plan and bill only when used
+50 ms of CPU for each call. A hook that calls githost's API has 200 ms, and is run from the `githost-mod-runs` queue. Dynamic Workers need the Workers Paid plan and bill only when used
 ([pricing](https://developers.cloudflare.com/dynamic-workers/pricing/)): requests and CPU at Workers
 rates, and $0.002 for each distinct Dynamic Worker a day, past 1,000 a month. One is a repository's
 `register.ts` at one version, however often it runs. Hook runs don't count toward plans.

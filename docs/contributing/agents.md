@@ -161,6 +161,16 @@ when the answer changes, so a turn's end that says the same costs nothing. It's 
 waits is its own words. The lists put those asking the reader first within the page they already read (Agents) or
 among the agents shown (Home), with no index and no order of their own, so a reader it's withheld from sees nothing move.
 
+**A start held on its person is an ask too** (githost/program#474): on their `codespace` (its sandbox can't start,
+githost-runner isn't running, or Claude isn't signed in) or their `computer` (offline). The machine's queue says it to
+the agent's Account (`PUT /session/machine-ask`), which keeps it and tells it with `account/run` as any ask, `on` the
+kind, `thing` the reason, and the machine's name and the name it shows in two more columns. It stands for the agent's
+own ask while its live session is starting, since a session that can't start can't ask anything, and isn't said
+otherwise. Only the person it waits on is told it: anyone else reading the row gets no `asks`, so the codespace's name
+and why stay theirs. REST says it as `waiting_for: {on, reason, machine: {name, display_name}}`, and the lists in
+settings-pages' heldWords heads, "Waiting for you to sign in to Claude in garden". A start held on a machine alone
+(full, or waking) needs nothing from anyone and isn't an ask.
+
 **What an agent last said is shown where its issue would show it.** A reader who doesn't answer for the agent gets its newest status in a list when they have a role in the repository it's about, read every other repository its words name, and hold a credential that covers them and their issues. One that names no repository is withheld, unless its scope says who it's for. A list asks only about this owner's repositories (`listing/words-ops.ts`, one call a page), so one that names another owner's has `status_elsewhere`: the agent's own page asks there.
 
 **What's withheld is said, never left blank:** `status_withheld`, `goal_withheld` and `spend_withheld`. "Hasn't said anything" and "you can't read this" are different, and a page must say which.
@@ -210,6 +220,7 @@ A delivery can be a rewrite, which only changes or takes back words already sent
 
 - **A cause names what happened, never whose software it happened in.** A runner maps its harness's signals to causes at its own edge.
 - **A session keeps its cause beside its words.** The runner's queue stores the cause the runner named, or the one githost set for a move of its own, and tells it on `session/moved`. auth keeps it as `Session.stopCause`, set with `endedWhy` and with `wakeRefused`, and `ending.ts` reads it before the words.
+- **A run's cause reaches the list with its state.** auth's compact state carries why the run isn't working: with no live session, the newest that ended (`last`) and its cause; asleep, a refused wake's. `account/run` tells it whenever it changes, even without a move, and the listing row keeps it. So REST's run is `completed` with the conclusion that cause gives in the causes table, and an end that only waits, or names none, is a `failure`.
 - **A cause that only waits has no conclusion,** such as `budget` or `limit`, because the agent goes on with its memory once it's gone. Calling a spent budget "failed" would be wrong.
 - **A session that runs but isn't taking its messages is `unheard`.** Ten minutes after it's marked, one account is told: the nearest above it that's hearing, else the person (`tellUnheard`).
 - **One incident is one notification.** If a lost machine leaves forty agents unheard, their person gets one thread that counts them (`foldNotice`).

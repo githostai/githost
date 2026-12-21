@@ -373,6 +373,17 @@ interface SessionCompact {
   readonly session: string | null;
 }
 
+/**
+ * The compact state with why its run isn't working, as its home's listing keeps it (account/run):
+ * `none`, why its newest session ended (`last`); asleep, why its last wake was refused; null otherwise,
+ * and where nobody named a cause. Read from the rows the compact state reads already.
+ */
+interface SessionRun extends SessionCompact {
+  readonly cause: Cause | null;
+  /** With `none`: its newest ended session, the run that ended; null otherwise, or when it has had none. */
+  readonly last: string | null;
+}
+
 /** POST /session: start the agent's session. */
 interface SessionStartBody {
   /** The runner; null: the owner's pick. */
@@ -1415,6 +1426,72 @@ const COMPACT_STATES: readonly SessionCompact["state"][] = [
 const isCompactState = (value: unknown): value is SessionCompact["state"] =>
   COMPACT_STATES.some((s) => s === value);
 
+/** Why a start is held on its person: their codespace's sandbox, githost-runner, a sign-in, or their computer offline. */
+type MachineAskReason = "sandbox" | "runner" | "sign-in" | "offline";
+
+const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
+  "sandbox",
+  "runner",
+  "sign-in",
+  "offline",
+];
+
+/** The longest machine name or display name an ask keeps, as the listing takes it. */
+const MAX_MACHINE_NAME = 200;
+
+/**
+ * A start held on its person, as its codespace's or computer's queue says (githost/program#474): it waits
+ * on them, on their machine, for `reason`. It stands for the agent's ask while its live session is starting,
+ * since a session that can't start can't ask anything itself.
+ */
+interface SessionMachineAsk {
+  /** The person, by account id. */
+  readonly account: number;
+  readonly on: "codespace" | "computer";
+  readonly reason: MachineAskReason;
+  /** `name`: the codespace's address (/codespaces/<name>) or the computer's name; `displayName`: what it shows. */
+  readonly runner: { readonly name: string; readonly displayName: string };
+  /** Since when it has been held on them. */
+  readonly at: number;
+}
+
+const isMachineName = (v: unknown): v is string =>
+  typeof v === "string" && v !== "" && v.length <= MAX_MACHINE_NAME;
+
+/** A machine ask as JSON says it, or null for anything else. */
+function machineAskOf(v: unknown): SessionMachineAsk | null {
+  if (typeof v !== "object" || v === null) return null;
+  const account: unknown = Reflect.get(v, "account");
+  const on: unknown = Reflect.get(v, "on");
+  const reason = MACHINE_ASK_REASONS.find(
+    (r) => r === Reflect.get(v, "reason"),
+  );
+  const at: unknown = Reflect.get(v, "at");
+  const runner: unknown = Reflect.get(v, "runner");
+  if (
+    typeof account !== "number" ||
+    !Number.isSafeInteger(account) ||
+    (on !== "codespace" && on !== "computer") ||
+    reason === undefined ||
+    typeof at !== "number" ||
+    !Number.isSafeInteger(at) ||
+    typeof runner !== "object" ||
+    runner === null
+  )
+    return null;
+  const name: unknown = Reflect.get(runner, "name");
+  const displayName: unknown = Reflect.get(runner, "displayName");
+  if (!isMachineName(name) || !isMachineName(displayName)) return null;
+  // Offline is a computer's; the rest are a codespace's.
+  if ((on === "computer") !== (reason === "offline")) return null;
+  return { account, on, reason, runner: { name, displayName }, at };
+}
+
+/** `PUT /session/machine-ask`'s body: the ask, or null when nothing holds a start on a person now. */
+interface SessionMachineAskBody {
+  readonly ask: SessionMachineAsk | null;
+}
+
 /**
  * The agent's SessionState row (one per agent): its marks. Its compact state isn't kept here: it's
  * read from its sessions (session-ops.ts compactNow), so a move writes the session's row alone.
@@ -1547,6 +1624,7 @@ export type {
   SessionStopped as Stopped,
   SessionView as View,
   SessionCompact as Compact,
+  SessionRun as Run,
   SessionStartBody as StartBody,
   SessionStarted as Started,
   SessionShort as Short,
@@ -1609,10 +1687,21 @@ export type {
 export type {
   SessionRest as Rest,
   SessionRestOn as RestOn,
+  SessionMachineAsk as MachineAsk,
+  SessionMachineAskBody as MachineAskBody,
+  MachineAskReason,
   SessionFailed as Failed,
   SessionFailedWhy as FailedWhy,
 };
-export { failedOf, refusalOf, waitsOnBudget, waitsOnKey, wordsOf };
+export {
+  failedOf,
+  machineAskOf,
+  refusalOf,
+  waitsOnBudget,
+  waitsOnKey,
+  wordsOf,
+};
+export { MACHINE_ASK_REASONS, MAX_MACHINE_NAME };
 export {
   MAX_REST_ON,
   NO_SESSION,

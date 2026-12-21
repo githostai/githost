@@ -9569,6 +9569,110 @@ jobs:
   );
 
   await check(
+    "Issue templates: New issue goes to the chooser, which offers each template, its links and a blank issue; a template fills the form; axe-clean",
+    async () => {
+      const R = "/api/v3/repos/ada/forms";
+      await api("POST", "/api/v3/user/repos", {
+        body: { name: "forms", private: false, auto_init: true },
+      });
+      const put = (path: string, text: string) =>
+        api("PUT", `${R}/contents/${path}`, {
+          body: {
+            message: `Add ${path}`,
+            content: Buffer.from(text).toString("base64"),
+          },
+        });
+      // No templates yet: New issue is the form.
+      const plainForm = await b.get("/ada/forms/issues/new");
+      expect(
+        plainForm.status === 200 && plainForm.html.includes("Title"),
+        `plain: ${plainForm.status}`,
+      );
+      const none = await b.get("/ada/forms/issues/new/choose");
+      expect(
+        none.status === 303 &&
+          (none.location ?? "").startsWith("/ada/forms/issues/new?blank=1"),
+        `nothing to choose: ${none.status} ${none.location ?? ""}`,
+      );
+      await put(
+        ".github/ISSUE_TEMPLATE/bug.md",
+        "---\nname: Bug report\nabout: Something broke\ntitle: '[bug] '\nlabels: bug\n---\n## What happened\n",
+      );
+      await put(".github/ISSUE_TEMPLATE/idea.md", "No front matter\n");
+      await put(
+        ".github/ISSUE_TEMPLATE/config.yml",
+        "contact_links:\n  - name: Ask a question\n    url: https://example.com/ask\n    about: Questions go here\n",
+      );
+      const first = await b.get("/ada/forms/issues/new");
+      expect(
+        first.status === 303 &&
+          first.location === "/ada/forms/issues/new/choose",
+        `New issue: ${first.status} ${first.location ?? ""}`,
+      );
+      const choose = await b.get("/ada/forms/issues/new/choose");
+      expect(
+        choose.status === 200 &&
+          choose.html.includes("Bug report") &&
+          choose.html.includes("Something broke") &&
+          choose.html.includes("/ada/forms/issues/new?template=bug.md") &&
+          choose.html.includes("https://example.com/ask") &&
+          choose.html.includes("Open a blank issue") &&
+          choose.html.includes("needs a name and an about in its front matter"),
+        "the chooser doesn't offer what the folder holds",
+      );
+      let v = await audit("/ada/forms/issues/new/choose", choose.html);
+      expect(v.length === 0, v.join("\n    "));
+      const filled = await b.get("/ada/forms/issues/new?template=bug.md");
+      expect(
+        filled.status === 200 &&
+          filled.html.includes('value="[bug] "') &&
+          filled.html.includes("## What happened") &&
+          filled.html.includes("From the template"),
+        "the template doesn't fill the form",
+      );
+      v = await audit("/ada/forms/issues/new?template=bug.md", filled.html);
+      expect(v.length === 0, v.join("\n    "));
+      const blank = await b.get("/ada/forms/issues/new?blank=1");
+      expect(
+        blank.status === 200 && !blank.html.includes("From the template"),
+        `blank: ${blank.status}`,
+      );
+      const unknown = await b.get("/ada/forms/issues/new?template=gone.md");
+      expect(
+        unknown.status === 200 &&
+          unknown.html.includes("no issue template called"),
+        "an unknown template isn't said",
+      );
+      // config.yml turns blank issues off: the chooser doesn't offer one, and ?blank=1 goes back to it.
+      const sha = (
+        await api<{ sha: string }>(
+          "GET",
+          `${R}/contents/.github/ISSUE_TEMPLATE/config.yml`,
+        )
+      ).sha;
+      await api("PUT", `${R}/contents/.github/ISSUE_TEMPLATE/config.yml`, {
+        body: {
+          message: "No blank issues",
+          sha,
+          content: Buffer.from("blank_issues_enabled: false\n").toString(
+            "base64",
+          ),
+        },
+      });
+      const closed = await b.get("/ada/forms/issues/new/choose");
+      expect(
+        closed.status === 200 && !closed.html.includes("Open a blank issue"),
+        "blank issues are still offered",
+      );
+      const back = await b.get("/ada/forms/issues/new?blank=1");
+      expect(
+        back.status === 303 && back.location === "/ada/forms/issues/new/choose",
+        `?blank=1: ${back.status} ${back.location ?? ""}`,
+      );
+    },
+  );
+
+  await check(
     "Danger zone: an admin deletes a scratch repository by typing its name; a wrong name deletes nothing",
     async () => {
       await api("POST", "/api/v3/user/repos", {
@@ -11573,7 +11677,7 @@ jobs:
         refused.status === 200 &&
           refused.html.includes("ada-nowhere isn&#39;t made yet.") &&
           refused.html.includes(
-            "There&#39;s no acceptance/no-such-place that you can see.",
+            "No repository by that name that you can see.",
           ) &&
           refused.html.includes("Name it by its owner and its name") &&
           refused.html.includes('value="Nowhere"'),
@@ -16858,9 +16962,37 @@ jobs:
         guild,
       ]);
       await asked("/orgs/guild/settings/issue-types", 200, [guild]);
+      // With somebody chosen, so the page names them too.
+      await api("PUT", "/api/v3/orgs/guild/codespaces/access", {
+        auth: `Bearer ${adaClaimed.token}`,
+        body: { visibility: "selected_members", selected_usernames: ["ada"] },
+      });
+      await asked("/orgs/guild/settings/codespaces", 200, [guild]);
       // This serve has no plans, so it's Usage: the cloud machines' month. Its ceiling counts the plan
       // and subscription too.
       await asked("/orgs/guild/settings/billing", 200, [guild]);
+      // A person's own codespaces: the list, the form (filled in from a repository's Code button), the menu's read,
+      // and one made here, whose settings read it. Making one asks auth, which asks the repository and its owner.
+      await asked("/codespaces", 200);
+      await asked("/codespaces/new", 200);
+      await asked(
+        `/codespaces/new?repo=${encodeURIComponent("acceptance/atlas")}`,
+        200,
+      );
+      await asked(`${atlas}/codespaces/menu`, 200);
+      await at("/codespaces/new", [], async () => {
+        const made = await b.post("/codespaces/new", {
+          repo: "acceptance/atlas",
+          setupFor: "acceptance/atlas",
+          size: "standard-1",
+          count: "1",
+          key: "run-ts",
+        });
+        const name = /^\/codespaces\/([^/?]+)/.exec(made.location ?? "")?.[1];
+        // Where this serve can't make one, the page still reads as for a name that isn't theirs.
+        await b.get(`/codespaces/${name ?? "none-0000000000000000"}/settings`);
+        await b.get("/codespaces?select=1");
+      });
       // Secrets and variables: each level's list and new-secret form, and one secret's
       // form with what it's selected for (the most a page reads), then a refused save.
       await asked("/settings/codespaces", 200);

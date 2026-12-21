@@ -1,6 +1,7 @@
 // What a person does to codespaces they have (githost/program#474), and what each one's machine says of
 // itself, at the person's object. An act is written here and asked of the codespace's queue after
 // (hear), so it's never lost, and what a page reads is so whether or not that queue answers now.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { AGENT_SIZE_ROOM } from "@githost/lib/agent-size";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -45,6 +46,21 @@ function each(
   });
 }
 
+/**
+ * Its queue asked to bring it up (and what else `of` asks with it), shown as queued if it was down. Every way
+ * a codespace is brought up goes through here: its person's Start, and their naming it for a start
+ * (runner-ops `offer`). In the caller's transaction.
+ */
+function askUp(
+  sql: SqlStorage,
+  c: Codespace.Val,
+  of: { readonly standing?: boolean },
+  now: number,
+): void {
+  if (isDown(c)) CodespaceSql.setState(sql, c.id, stateNow("Queued", now));
+  CodespaceActor.ask(sql, c.id, { ...of, up: true }, now);
+}
+
 /** POST /codespaces/start: up, each that isn't. 403 `machine-limit` for all of them (1 call). */
 async function start(
   access: Account.ContextAccess,
@@ -56,9 +72,7 @@ async function start(
   const now = Date.now();
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
-      if (isDown(c))
-        CodespaceSql.setState(context.sql, c.id, stateNow("Queued", now));
-      CodespaceActor.ask(context.sql, c.id, { up: true }, now);
+      askUp(context.sql, c, {}, now);
     }),
   );
 }
@@ -194,7 +208,7 @@ function remove(
 }
 
 /**
- * PATCH /codespaces/:name. Its size and idle time are its next start's. Kept for less time, one that's
+ * PATCH /codespaces/:name. Its size is its next start's; its name and idle time reach its queue at once. Kept for less time, one that's
  * asleep may be past it already: 409 `deletes-now`, unless they said that's what they want.
  */
 function change(
@@ -226,6 +240,13 @@ function change(
         message:
           "It has been asleep longer than that, so it would be deleted now, with everything on its disk",
       });
+    // What its queue keeps of it (the name a held start's ask shows, how long it waits idle) is told now,
+    // with nothing asked of it: up and standing stay as they are (`hear`, start false, no press).
+    if (
+      after.displayName !== before.displayName ||
+      after.idleMinutes !== before.idleMinutes
+    )
+      CodespaceActor.ask(context.sql, before.id, {}, now);
     CodespaceActor.queueExpiry(context.sql);
     return after;
   });
@@ -273,6 +294,7 @@ async function put(
       runnerId: c.id,
       ownerId: entity.accountId,
       name: c.name,
+      displayName: c.displayName,
       capacity: AGENT_SIZE_ROOM[c.size],
       size: c.size,
       idleMinutes: c.idleMinutes,
@@ -428,6 +450,7 @@ function expire(context: Account.Context, now: number): void {
 }
 
 export {
+  askUp,
   change,
   expire,
   hear,

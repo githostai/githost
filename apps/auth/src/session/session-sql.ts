@@ -12,7 +12,7 @@ import type {
 } from "@githost/lib/agent-model";
 import type * as Inbound from "@githost/lib/inbound";
 import type { Migration } from "@githost/lib/migrate";
-import type { Cause } from "@githost/lib/causes";
+import { isCause, type Cause } from "@githost/lib/causes";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import migration0001 from "../../migrations/model-choice/0001-tables.sql";
 import session0013 from "../../migrations/session/0013-tables.sql";
@@ -27,6 +27,7 @@ import turns0001 from "../../migrations/session-turns/0001-marks.sql";
 import state0001 from "../../migrations/session-state/0001-no-compact.sql";
 import stops0001 from "../../migrations/session-stops/0001-stops-by.sql";
 import resting0001 from "../../migrations/session-resting/0001-told.sql";
+import machineAsk0001 from "../../migrations/session-machine-ask/0001-ask.sql";
 import stopCause0001 from "../../migrations/session-stop-cause/0001-stop-cause.sql";
 import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
@@ -78,6 +79,13 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-state", version: 1, name: "no-compact", sql: state0001 },
   // When its home was told it's between turns: a column of SessionState, after session-state.
   { aspect: "session-resting", version: 1, name: "told", sql: resting0001 },
+  // A start held on its person: a column of SessionState, after session-resting.
+  {
+    aspect: "session-machine-ask",
+    version: 1,
+    name: "ask",
+    sql: machineAsk0001,
+  },
 ];
 
 const COLUMNS =
@@ -293,20 +301,30 @@ function setActivity(
 type ActivityWritten = "not" | "again" | "moved";
 
 /** When the agent's last session ended, of those kept; null when none has. */
-function selectLastEnded(sql: SqlStorage, accountId: number): number | null {
+function selectLastEnded(
+  sql: SqlStorage,
+  accountId: number,
+):
+  | {
+      readonly id: string;
+      readonly endedAt: number;
+      readonly stopCause: string | null;
+    }
+  | undefined {
   return sql
-    .exec<{ endedAt: number | null }>(
-      "SELECT max(endedAt) AS endedAt FROM Session WHERE accountId = ? AND endedAt IS NOT NULL",
+    .exec<{ id: string; endedAt: number; stopCause: string | null }>(
+      "SELECT id, endedAt, stopCause FROM Session WHERE accountId = ? AND endedAt IS NOT NULL " +
+        "ORDER BY endedAt DESC LIMIT 1",
       accountId,
     )
-    .one().endedAt;
+    .toArray()[0];
 }
 
 /**
  * The agent's compact state, read from its sessions: the newest not ended (a renew's new one over the
  * one it stops), `unheard` for a running one nothing takes for, else `none` since the last ended.
  */
-function selectCompact(sql: SqlStorage, accountId: number): Session.Compact {
+function selectCompact(sql: SqlStorage, accountId: number): Session.Run {
   return compactOf(sql, accountId, selectOpen(sql, accountId));
 }
 
@@ -315,28 +333,72 @@ function compactOf(
   sql: SqlStorage,
   accountId: number,
   open: Session.Val | undefined,
-): Session.Compact {
-  return open === undefined
-    ? { state: "none", since: selectLastEnded(sql, accountId), session: null }
-    : open.state === "running" && open.unheardAt !== null
-      ? { state: "unheard", since: open.unheardAt, session: open.id }
-      : { state: open.state, since: open.since, session: open.id };
+): Session.Run {
+  if (open === undefined) {
+    const last = selectLastEnded(sql, accountId);
+    return {
+      state: "none",
+      since: last?.endedAt ?? null,
+      session: null,
+      cause:
+        last !== undefined && isCause(last.stopCause) ? last.stopCause : null,
+      last: last?.id ?? null,
+    };
+  }
+  // Asleep, it's held by what refused its wake; anything else it does is past that.
+  const cause =
+    open.state === "asleep" && open.wakeRefused !== null
+      ? open.stopCause
+      : null;
+  return open.state === "running" && open.unheardAt !== null
+    ? {
+        state: "unheard",
+        since: open.unheardAt,
+        session: open.id,
+        cause,
+        last: null,
+      }
+    : {
+        state: open.state,
+        since: open.since,
+        session: open.id,
+        cause,
+        last: null,
+      };
 }
 
 /**
  * The compact state as the first change since it was last taken found it, by the storage it was
  * changed through: what session-ops.ts recompact compares with, in place of a stored copy.
  */
-const compactBefore = new WeakMap<SqlStorage, Session.Compact>();
+const compactBefore = new WeakMap<SqlStorage, Session.Run>();
 
-/** Before a change that can move the compact state: keep it as it stands, unless one is kept already. */
-function noteCompact(sql: SqlStorage, accountId: number): void {
-  if (!compactBefore.has(sql))
-    compactBefore.set(sql, selectCompact(sql, accountId));
+/**
+ * Before a change that can move the compact state: keep it as it stands, unless one is kept already.
+ * `known`, a session of this agent as it stands, is the open one when it's live (Session.isLive): an
+ * agent has one live session, and it's the newest not ended, since a session that stops another is
+ * started after it. So it's read again only when it isn't.
+ */
+function noteCompact(
+  sql: SqlStorage,
+  accountId: number,
+  known?: Session.Val,
+): void {
+  if (compactBefore.has(sql)) return;
+  compactBefore.set(
+    sql,
+    known !== undefined && isLive(known)
+      ? compactOf(sql, accountId, known)
+      : selectCompact(sql, accountId),
+  );
 }
 
+/** Neither stopping nor ended: the agent's one live session (SessionOneLive), and so its open one. */
+const isLive = (s: Session.Val): boolean =>
+  s.state === "starting" || s.state === "running" || s.state === "asleep";
+
 /** The compact state as the changes since the last take found it, and forget it; undefined: none. */
-function takeCompactBefore(sql: SqlStorage): Session.Compact | undefined {
+function takeCompactBefore(sql: SqlStorage): Session.Run | undefined {
   const before = compactBefore.get(sql);
   compactBefore.delete(sql);
   return before;
@@ -590,7 +652,7 @@ function moveSession(
 ): Session.Val | undefined {
   const before = move.before ?? selectSession(sql, ref);
   if (before === undefined || before.state === "ended") return undefined;
-  noteCompact(sql, ref.accountId);
+  noteCompact(sql, ref.accountId, before);
   const to =
     before.state === "stopping" && state !== "ended" ? "stopping" : state;
   const nativeId = move.nativeId ?? null;
@@ -609,8 +671,8 @@ function moveSession(
   const asleep = to === "asleep";
   const told =
     said !== undefined && (said.moment || asleep || to === "running");
-  sql
-    .exec(
+  const written = sql
+    .exec<Omit<Session.Row, keyof typeof NO_GUIDE>>(
       "UPDATE Session SET unheardAt = CASE WHEN state = ? THEN unheardAt ELSE NULL END, " +
         "state = ?, since = CASE WHEN state = ? THEN since ELSE ? END, " +
         "nativeId = coalesce(?, nativeId), workdir = coalesce(?, workdir), " +
@@ -626,7 +688,9 @@ function moveSession(
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
         "stopCause = CASE WHEN ? THEN ? ELSE stopCause END, " +
         "momentToldAt = CASE WHEN ? THEN coalesce(momentToldAt, ?) ELSE momentToldAt END " +
-        "WHERE accountId = ? AND id = ? RETURNING id",
+        "WHERE accountId = ? AND id = ? RETURNING " +
+        COLUMNS +
+        ", momentToldAt, stopCause",
       to,
       to,
       to,
@@ -653,7 +717,7 @@ function moveSession(
       ref.accountId,
       ref.id,
     )
-    .toArray();
+    .toArray()[0];
   if (to !== before.state) logUnheard(ref, before.unheardAt, now, to);
   if (to === "ended")
     sql
@@ -663,8 +727,27 @@ function moveSession(
         ref.id,
       )
       .toArray();
-  return selectSession(sql, ref);
+  if (written === undefined) return undefined;
+  // The session as written, without reading it again: its guide is the one read before, which a move
+  // changes only by emptying its text at the end.
+  const guide =
+    before.guide === null || to !== "ended"
+      ? before.guide
+      : { ...before.guide, text: "" };
+  return { ...Session.fromRow({ ...written, ...NO_GUIDE }), guide };
 }
+
+/** A session row's guide columns, for a row read without its guide. */
+const NO_GUIDE = {
+  gRole: null,
+  gProgram: null,
+  gCommit: null,
+  gFiles: null,
+  gCut: null,
+  gText: null,
+  gSetAt: null,
+  gSetBy: null,
+} as const;
 
 /**
  * When the session's conversation began: as it started, or when an earlier one it goes on with did.
@@ -1571,6 +1654,38 @@ function setStopped(
     .toArray();
 }
 
+/** The start held on its person, as its queue last said; null for none, or a row that never had one. */
+function selectMachineAsk(
+  sql: SqlStorage,
+  accountId: number,
+): Session.MachineAsk | null {
+  const row = sql
+    .exec<{ machineAsk: string | null }>(
+      "SELECT machineAsk FROM SessionState WHERE accountId = ?",
+      accountId,
+    )
+    .toArray()[0];
+  if (row === undefined || row.machineAsk === null) return null;
+  const parsed: unknown = JSON.parse(row.machineAsk);
+  return Session.machineAskOf(parsed);
+}
+
+/** Keep the start held on its person (null: none). */
+function setMachineAsk(
+  sql: SqlStorage,
+  accountId: number,
+  ask: Session.MachineAsk | null,
+): void {
+  ensureState(sql, accountId);
+  sql
+    .exec(
+      "UPDATE SessionState SET machineAsk = ? WHERE accountId = ? RETURNING accountId",
+      ask === null ? null : JSON.stringify(ask),
+      accountId,
+    )
+    .toArray();
+}
+
 /** Since when a spent budget keeps it from waking for what waits for it; null: nothing does. */
 function setHeld(
   sql: SqlStorage,
@@ -1782,9 +1897,12 @@ function setMachineState(
 }
 
 export {
+  selectMachineAsk,
+  setMachineAsk,
   noteCompact,
   selectCompact,
   takeCompactBefore,
+  isLive,
   selectLastMetered,
   setActivity,
   setResting,
