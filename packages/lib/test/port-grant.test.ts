@@ -36,7 +36,7 @@ async function keyPair(kid: string) {
   };
 }
 
-it("opens within its minute, and not after", async () => {
+void it("opens within its minute, and not after", async () => {
   const { signing, open } = await keyPair("k1");
   const keys = new Map([["k1", open]]);
   const { grant, exp } = await signPortGrant(signing, AT, NOW);
@@ -44,16 +44,18 @@ it("opens within its minute, and not after", async () => {
   assert.equal(await openPortGrant(keys, grant, NOW + 66_000), undefined);
 });
 
-it("doesn't open altered, or signed by anyone else", async () => {
+void it("doesn't open altered, or signed by anyone else", async () => {
   const { signing, open } = await keyPair("k1");
   const other = await keyPair("k1");
   const keys = new Map([["k1", open]]);
   const { grant } = await signPortGrant(signing, AT, NOW);
   const [head = "", payload = "", signature = ""] = grant.split(".");
-  const said = JSON.parse(Buffer.from(payload, "base64url").toString());
-  const altered = Buffer.from(JSON.stringify({ ...said, p: 22 })).toString(
-    "base64url",
+  const said: unknown = JSON.parse(
+    Buffer.from(payload, "base64url").toString(),
   );
+  const altered = Buffer.from(
+    JSON.stringify({ ...Object(said), p: 22 }),
+  ).toString("base64url");
   assert.equal(
     await openPortGrant(keys, `${head}.${altered}.${signature}`, NOW),
     undefined,
@@ -70,7 +72,7 @@ it("doesn't open altered, or signed by anyone else", async () => {
     assert.equal(await openPortGrant(keys, text, NOW), undefined);
 });
 
-it("an address says one port of one machine, both ways", () => {
+void it("an address says one port of one machine, both ways", () => {
   const at = { agentId: 12_345, port: 3000 };
   assert.equal(formatAppLabel(at), "m9ix-3000");
   assert.deepEqual(parseAppLabel("m9ix-3000"), at);
@@ -98,7 +100,7 @@ it("an address says one port of one machine, both ways", () => {
     assert.equal(parseAppHost(host, "apps.example"), undefined, host);
 });
 
-it("a path stays on its own address", () => {
+void it("a path stays on its own address", () => {
   assert.equal(appPath("/a?b=1#c"), "/a?b=1#c");
   for (const path of ["//evil", "/\\evil", "https://evil", "", "a", "/a\nb"])
     assert.equal(appPath(path), "/", path);

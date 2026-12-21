@@ -75,8 +75,8 @@ const ask = (
 
 const withPass = { cookie: `${PASS}=p1` };
 
-describe("a browser with no pass", () => {
-  it("going to a page is sent to githost, its state's hash with it and the state kept here", async () => {
+void describe("a browser with no pass", () => {
+  void it("going to a page is sent to githost, its state's hash with it and the state kept here", async () => {
     const res = await ask(world(), "/a?b=1", PAGE);
     assert.equal(res.status, 303);
     const to = new URL(res.headers.get("location") ?? "");
@@ -90,7 +90,7 @@ describe("a browser with no pass", () => {
     assert.notEqual(to.searchParams.get("state"), kept);
   });
 
-  it("keeps the state it has, so two tabs opened at once both come back", async () => {
+  void it("keeps the state it has, so two tabs opened at once both come back", async () => {
     const state = "a".repeat(64);
     const res = await ask(world(), "/", {
       ...PAGE,
@@ -99,7 +99,7 @@ describe("a browser with no pass", () => {
     assert.match(res.headers.get("set-cookie") ?? "", new RegExp(state));
   });
 
-  it("asking for anything else is refused, and the machine never asked", async () => {
+  void it("asking for anything else is refused, and the machine never asked", async () => {
     const w = world();
     assert.equal((await ask(w, "/x.js", OWN)).status, 401);
     assert.deepEqual(w.machine, []);
@@ -107,10 +107,10 @@ describe("a browser with no pass", () => {
   });
 });
 
-describe("back from githost", () => {
+void describe("back from githost", () => {
   const open = "/.githost/open?code=c1";
 
-  it("trades the code and its state for a pass, and goes on to where it was going", async () => {
+  void it("trades the code and its state for a pass, and goes on to where it was going", async () => {
     const w = world();
     const res = await ask(w, open, { ...PAGE, cookie: `${STATE}=s1` });
     assert.equal(res.status, 303);
@@ -128,7 +128,7 @@ describe("back from githost", () => {
     );
   });
 
-  it("without the browser's own state, the code isn't used and the browser isn't sent round again", async () => {
+  void it("without the browser's own state, the code isn't used and the browser isn't sent round again", async () => {
     const w = world();
     const res = await ask(w, open, PAGE);
     assert.equal(res.status, 400);
@@ -136,7 +136,7 @@ describe("back from githost", () => {
     assert.deepEqual(w.asked, []);
   });
 
-  it("with a code or a grant refused, ends in a page", async () => {
+  void it("with a code or a grant refused, ends in a page", async () => {
     for (const over of [
       { takePass: async () => refusedBy(404) },
       { grant: async () => refusedBy(404) },
@@ -150,7 +150,7 @@ describe("back from githost", () => {
     }
   });
 
-  it("isn't opened by a page's own request or a frame", async () => {
+  void it("isn't opened by a page's own request or a frame", async () => {
     const w = world();
     const cookie = `${STATE}=s1`;
     assert.equal((await ask(w, open, { ...OWN, cookie })).status, 404);
@@ -164,7 +164,7 @@ describe("back from githost", () => {
     assert.deepEqual(w.asked, []);
   });
 
-  it("goes nowhere but this address, whatever path comes back", async () => {
+  void it("goes nowhere but this address, whatever path comes back", async () => {
     for (const path of [
       "//evil.example",
       "/\\evil.example",
@@ -179,7 +179,7 @@ describe("back from githost", () => {
   });
 });
 
-describe("another page's requests, pass and all", () => {
+void describe("another page's requests, pass and all", () => {
   const cases: Readonly<Record<string, [Record<string, string>, RequestInit]>> =
     {
       "a form post": [
@@ -207,7 +207,7 @@ describe("another page's requests, pass and all", () => {
       "a live connection that doesn't say": [{ upgrade: "websocket" }, {}],
     };
   for (const [name, [headers, init]] of Object.entries(cases))
-    it(`refuses ${name}, and asks nobody`, async () => {
+    void it(`refuses ${name}, and asks nobody`, async () => {
       const w = world();
       const res = await ask(w, "/", { ...headers, ...withPass }, init);
       assert.equal(res.status, 403);
@@ -215,7 +215,7 @@ describe("another page's requests, pass and all", () => {
       assert.deepEqual(w.asked, []);
     });
 
-  it("lets a link from anywhere open the page", async () => {
+  void it("lets a link from anywhere open the page", async () => {
     const res = await ask(world(), "/", {
       ...PAGE,
       "sec-fetch-site": "cross-site",
@@ -224,7 +224,7 @@ describe("another page's requests, pass and all", () => {
     assert.equal(await res.text(), "app");
   });
 
-  it("lets its own live connection through, with the protocol the app chose", async () => {
+  void it("lets its own live connection through, with the protocol the app chose", async () => {
     const said: (string | null)[] = [];
     const w = world({
       machine: async () => {
@@ -249,8 +249,8 @@ describe("another page's requests, pass and all", () => {
   });
 });
 
-describe("a pass", () => {
-  it("asks for a grant once a minute, not once a request", async () => {
+void describe("a pass", () => {
+  void it("asks for a grant once a minute, not once a request", async () => {
     const w = world();
     for (let i = 0; i < 20; i++) await ask(w, "/x.js", { ...OWN, ...withPass });
     assert.equal(w.asked.length, 1);
@@ -259,7 +259,7 @@ describe("a pass", () => {
     assert.equal(w.asked.length, 2);
   });
 
-  it("that no longer stands sends a page back to githost, and refuses the rest", async () => {
+  void it("that no longer stands sends a page back to githost, and refuses the rest", async () => {
     const w = world({ grant: async () => refusedBy(404) });
     const page = await ask(w, "/", { ...PAGE, ...withPass });
     assert.match(
@@ -269,7 +269,7 @@ describe("a pass", () => {
     assert.equal((await ask(w, "/x.js", { ...OWN, ...withPass })).status, 401);
   });
 
-  it("to a sleeping machine says so to githost, which won't send it straight back", async () => {
+  void it("to a sleeping machine says so to githost, which won't send it straight back", async () => {
     for (const over of [
       { grant: async () => refusedBy(409) },
       {
@@ -285,7 +285,7 @@ describe("a pass", () => {
     }
   });
 
-  it("counts a page somebody opened as a visit, and nothing the page does by itself", async () => {
+  void it("counts a page somebody opened as a visit, and nothing the page does by itself", async () => {
     const w = world();
     await ask(w, "/", { ...PAGE, ...withPass });
     await ask(w, "/x.js", { ...OWN, ...withPass });
@@ -298,8 +298,8 @@ describe("a pass", () => {
   });
 });
 
-describe("what the app is told", () => {
-  it("is what a program behind a proxy is told, and nothing of githost's", async () => {
+void describe("what the app is told", () => {
+  void it("is what a program behind a proxy is told, and nothing of githost's", async () => {
     const w = world();
     await ask(w, "/a?b=1", {
       ...OWN,
@@ -327,13 +327,13 @@ describe("what the app is told", () => {
   });
 });
 
-describe("what the browser gets back", () => {
+void describe("what the browser gets back", () => {
   const answer = async (headers: [string, string][]): Promise<Headers> => {
     const w = world({ machine: async () => new Response("", { headers }) });
     return (await ask(w, "/", { ...OWN, ...withPass })).headers;
   };
 
-  it("keeps the app's cookies at this address, and lets it set none of githost's", async () => {
+  void it("keeps the app's cookies at this address, and lets it set none of githost's", async () => {
     const headers = await answer([
       ["set-cookie", "a=1; Domain=apps.example; Path=/"],
       ["set-cookie", `${PASS}=stolen; Path=/`],
@@ -342,7 +342,7 @@ describe("what the browser gets back", () => {
     assert.deepEqual(headers.getSetCookie(), ["a=1; Path=/"]);
   });
 
-  it("takes the app's own localhost addresses to the ones a browser reaches", async () => {
+  void it("takes the app's own localhost addresses to the ones a browser reaches", async () => {
     for (const [from, to] of [
       ["http://localhost:5173/login?x=1", HERE + "/login?x=1"],
       ["http://127.0.0.1:3000", "https://m9ix-3000.apps.example"],
@@ -353,7 +353,7 @@ describe("what the browser gets back", () => {
       assert.equal((await answer([["location", from]])).get("location"), to);
   });
 
-  it("is kept by no cache but the browser's, and can't sign the person out", async () => {
+  void it("is kept by no cache but the browser's, and can't sign the person out", async () => {
     const headers = await answer([
       ["cache-control", "public, max-age=60, s-maxage=600"],
       ["clear-site-data", '"cookies"'],
@@ -363,7 +363,7 @@ describe("what the browser gets back", () => {
     assert.equal(headers.get("origin-agent-cluster"), "?1");
   });
 
-  it("is a page that waits for the app while nothing listens", async () => {
+  void it("is a page that waits for the app while nothing listens", async () => {
     const w = world({
       machine: async () =>
         new Response("", { status: 502, headers: { "x-githost-app": "none" } }),
@@ -376,7 +376,7 @@ describe("what the browser gets back", () => {
   });
 });
 
-it("answers nothing at any other host, or where no apps are served", async () => {
+void it("answers nothing at any other host, or where no apps are served", async () => {
   for (const [host, apps] of [
     ["apps.example", APPS],
     ["evil-5173.apps.example", APPS],

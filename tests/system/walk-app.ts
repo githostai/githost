@@ -1,0 +1,278 @@
+// A walk, not a test: a person opens an app running in their agent's machine in their own browser, at the app's own
+// address (program#474, docs/contributing/ports.md). Chrome and WebKit, each: a Vite app with its live
+// updates, a form, a second app beside it trying what a page isn't allowed, an app that isn't up yet, and
+// signing out. Prints what a page costs in requests, bytes and time.
+//
+//   npx playwright-core install --with-deps chromium webkit &&
+//     docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
+//     GITHOST_AGENT_IMAGE=githost-agent:walk node tests/system/walk-app.ts                  (Linux, away.ts)
+import { chromium, webkit, type Browser, type Page } from "playwright-core";
+import { formatAppLabel } from "../../packages/lib/src/app-address.ts";
+import { field, machineWalk } from "./walk-machine.ts";
+
+await machineWalk(async (w) => {
+  const { base, check, inside } = w;
+  const says = (what: string, out: unknown, ok: boolean): void => {
+    check(
+      what,
+      { code: null, out: typeof out === "string" ? out : JSON.stringify(out) },
+      ok,
+    );
+  };
+  const at = (port: number, path = "/"): string =>
+    `http://${formatAppLabel({ agentId: w.agentId, port })}.localhost:${new URL(base).port}${path}`;
+
+  const vite =
+    "cd ~/app && (setsid nohup npx vite --port 5173 --strictPort > vite.log 2>&1 &)";
+  const made = await inside(
+    [
+      "mkdir -p ~/app && cd ~/app && npm init -y > /dev/null && npm install --no-audit --no-fund vite react react-dom 2>&1 | tail -2",
+      `echo '<h1 id="h">first</h1><div id="r"></div><script type="module" src="/main.js"></script>' > index.html`,
+      `echo 'import * as React from "react"; import { createRoot } from "react-dom/client"; document.title = "one"; createRoot(document.getElementById("r")).render(React.createElement("p", null, "react")); import.meta.hot?.accept();' > main.js`,
+      // A plain server beside it: a form, a cookie, and what it was sent, said back.
+      `cat > plain.cjs <<'APP'
+const http = require("http");
+http.createServer((q, r) => {
+  let body = "";
+  q.on("data", (d) => (body += d)).on("end", () => {
+    if (q.url === "/form") {
+      r.setHeader("content-type", "text/html");
+      return r.end('<form method="post" action="/save"><input name="a" value="1"><button>Save</button></form>');
+    }
+    if (q.url === "/save") {
+      r.writeHead(303, { location: "http://localhost:3000/saved", "set-cookie": "mine=" + encodeURIComponent(body) });
+      return r.end();
+    }
+    r.setHeader("content-type", "application/json");
+    r.end(JSON.stringify({ method: q.method, url: q.url, headers: q.headers, body }));
+  });
+}).listen(3000, "127.0.0.1");
+APP`,
+      "(setsid nohup node plain.cjs > /dev/null 2>&1 &)",
+      vite,
+      "sleep 4; tail -3 vite.log",
+    ].join("\n"),
+  );
+  check("two apps started inside", made, made.code === 0);
+
+  const signedIn = async (browser: Browser): Promise<Page> => {
+    const context = await browser.newContext();
+    await context.addCookies([
+      {
+        name: "githost_session",
+        value: w.session,
+        domain: "127.0.0.1",
+        path: "/",
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
+    return await context.newPage();
+  };
+
+  let edit = 0;
+  for (const engine of [chromium, webkit]) {
+    const name = engine.name();
+    const browser = await engine.launch();
+    try {
+      const page = await signedIn(browser);
+      const seen: { url: string; status: number; bytes: number }[] = [];
+      const counting: Promise<unknown>[] = [];
+      page.on("response", (res) => {
+        counting.push(
+          res
+            .body()
+            .catch(() => Buffer.alloc(0))
+            .then((b) =>
+              seen.push({
+                url: res.url(),
+                status: res.status(),
+                bytes: b.length,
+              }),
+            ),
+        );
+      });
+      const t = Date.now();
+      await page.goto(at(5173), { waitUntil: "networkidle" });
+      const first = Date.now() - t;
+      await Promise.all(counting);
+      says(
+        `${name}: the Vite app, opened by somebody signed in to githost`,
+        {
+          at: page.url(),
+          title: await page.title(),
+          react: await page.locator("#r").textContent(),
+        },
+        page.url() === at(5173) &&
+          (await page.locator("#r").textContent()) === "react",
+      );
+      const again = Date.now();
+      await page.reload({ waitUntil: "networkidle" });
+      says(
+        `${name}: what it cost`,
+        {
+          requests: seen.length,
+          bytes: seen.reduce((n, r) => n + r.bytes, 0),
+          firstMs: first,
+          reloadMs: Date.now() - again,
+          trip: seen
+            .slice(0, 4)
+            .map((r) => `${String(r.status)} ${r.url.slice(0, 90)}`),
+        },
+        true,
+      );
+      const title = `edited ${String(++edit)}`;
+      await inside(
+        `cd ~/app && sed -i 's/document.title = "[^"]*"/document.title = "${title}"/' main.js`,
+      );
+      const live = await page
+        .waitForFunction(`document.title === ${JSON.stringify(title)}`, null, {
+          timeout: 30_000,
+        })
+        .then(
+          () => true,
+          () => false,
+        );
+      says(
+        `${name}: an edit inside shows in the page, live`,
+        await page.title(),
+        live,
+      );
+
+      // A form in the other app, which redirects to its own localhost address and sets a cookie.
+      await page.goto(at(3000, "/form"));
+      await page.getByRole("button", { name: "Save" }).click();
+      await page.waitForURL(at(3000, "/saved"));
+      const told: unknown = JSON.parse((await page.textContent("body")) ?? "");
+      const headers = JSON.stringify(Reflect.get(Object(told), "headers"));
+      says(
+        `${name}: a form posted, and where the app sent the browser`,
+        told,
+        headers.includes("mine=a%3D1") &&
+          !headers.includes("githost_app") &&
+          !headers.includes("x-githost"),
+      );
+
+      // What a page served from the machine can do to githost, and to the app beside it.
+      const reach: unknown = await page.evaluate(`(async () => {
+        const githost = ${JSON.stringify(base)}, other = ${JSON.stringify(at(5173))};
+        const tried = async (url, init) => {
+          try {
+            const res = await fetch(url, { credentials: "include", ...init });
+            return res.status + " " + res.type + " " + (await res.text()).slice(0, 60);
+          } catch {
+            return "refused";
+          }
+        };
+        const socket = await new Promise((done) => {
+          const ws = new WebSocket(other.replace("http", "ws"), "vite-hmr");
+          ws.onopen = () => done("opened");
+          ws.onerror = () => done("refused");
+        });
+        return {
+          cookie: document.cookie,
+          user: await tried(githost + "/api/v3/user", {}),
+          home: await tried(githost + "/", {}),
+          blind: await tried(githost + "/", { mode: "no-cors" }),
+          other: await tried(other, {}),
+          post: await tried(other, { method: "POST", body: "x" }),
+          socket,
+        };
+      })()`);
+      says(
+        `${name}: what an app's page can reach of githost, and of the app beside it`,
+        reach,
+        !String(field(reach, "cookie")).includes("githost") &&
+          ["user", "home", "other", "post", "socket"].every(
+            (k) => field(reach, k) === "refused",
+          ),
+      );
+      await page.evaluate(`(() => {
+        const form = document.createElement("form");
+        form.method = "post";
+        form.action = ${JSON.stringify(at(5173))};
+        document.body.append(form);
+        form.submit();
+      })()`);
+      await page.waitForURL(at(5173));
+      const posted = await page.textContent("body");
+      says(
+        `${name}: a form in one app posting to the other`,
+        posted ?? "",
+        posted?.includes("from its own pages only") === true,
+      );
+
+      // Not up yet, and then up.
+      const late = edit === 1 ? 4100 : 4200;
+      await page.goto(at(late));
+      const waiting = await page.locator("h1").textContent();
+      await inside(
+        `(setsid nohup node -e 'require("http").createServer((q,r)=>r.end("here now")).listen(${String(late)})' > /dev/null 2>&1 &)`,
+      );
+      const came = await page
+        .waitForFunction(`document.body.textContent === "here now"`, null, {
+          timeout: 20_000,
+        })
+        .then(
+          () => true,
+          () => false,
+        );
+      says(
+        `${name}: an app that isn't up yet, then is`,
+        { waiting, came },
+        came,
+      );
+
+      // Someone githost doesn't know, and githost's own processes in the machine.
+      const stranger = await (await browser.newContext()).newPage();
+      await stranger.goto(at(5173, "/deep?x=1"));
+      says(
+        `${name}: signed out, it's githost's sign-in and then back`,
+        stranger.url(),
+        new URL(stranger.url()).pathname === "/signin" &&
+          stranger
+            .url()
+            .includes(encodeURIComponent(encodeURIComponent("/deep?x=1"))),
+      );
+      await page.goto(at(7703));
+      says(
+        `${name}: githost's own door in the machine isn't an app`,
+        (await page.locator("h1").textContent()) ?? "",
+        (await page.locator("h1").textContent())?.startsWith(
+          "Nothing is running",
+        ) === true,
+      );
+    } finally {
+      await browser.close();
+    }
+  }
+
+  // Signed out on githost, the pages it opened end within the minute a grant lasts.
+  const browser = await chromium.launch();
+  try {
+    const page = await signedIn(browser);
+    await page.goto(at(5173));
+    const own = (): Promise<unknown> =>
+      page.evaluate(`fetch("/main.js?" + Date.now()).then((r) => r.status)`);
+    const before = await own();
+    const out = await fetch(base + "/signin/out", {
+      method: "POST",
+      headers: { Cookie: `githost_session=${w.session}`, Origin: base },
+      redirect: "manual",
+    });
+    const t = Date.now();
+    let after = await own();
+    while (after === 200 && Date.now() - t < 90_000) {
+      await new Promise((r) => setTimeout(r, 2_000));
+      after = await own();
+    }
+    const seconds = Math.round((Date.now() - t) / 1000);
+    says(
+      "signed out on githost, the app's page ends",
+      { before, signout: out.status, after, seconds },
+      before === 200 && after === 401 && seconds <= 62,
+    );
+  } finally {
+    await browser.close();
+  }
+});
