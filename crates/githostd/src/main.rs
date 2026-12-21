@@ -632,6 +632,12 @@ fn join(
     let Some(code) = code else {
         die(format!("join needs a code from githost. {HOW_TO_JOIN}"))
     };
+    // A codespace is on githost from the start, as its person's, with its githost-runner at this home.
+    #[cfg(unix)]
+    if githostd::standing_by::answers(&config::home(None, false)) {
+        println!("This codespace is already on githost, for you. Run githost-runner.");
+        return;
+    }
     let host = host.unwrap_or_else(|| "https://githost.ai".into());
     // Where Claude Code's sandbox can't run, the question says why and what working without it means,
     // and the yes covers that. Claude Code missing or too old doesn't stop the join: it's said at the
@@ -786,7 +792,7 @@ fn main() {
             // In a codespace one is running already: this one stands by in front of it.
             #[cfg(unix)]
             if let Some(stood) = githostd::standing_by::front(
-                &config::home(None, true),
+                &config::home(None, false),
                 &config::Config::default().claude,
             ) {
                 return stood.unwrap_or_else(|e| die(e));

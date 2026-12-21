@@ -67,6 +67,9 @@ export default defineConfig({
         ],
         durableObjects: {
           AccountDomain: { className: "AccountDomain", useSQLite: true },
+          AddressDomain: { className: "AddressDomain", useSQLite: true },
+          // The same objects, bound untyped, for the test that puts one to sleep (evictDurableObject).
+          AddressDomainAsIs: { className: "AddressDomain", useSQLite: true },
           TenantDomain: { className: "FakeTenantDomain", useSQLite: true },
           InboxDomain: { className: "FakeInboxDomain", useSQLite: true },
           RepoDomain: { className: "FakeRepoDomain", useSQLite: true },

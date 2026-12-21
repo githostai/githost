@@ -7,6 +7,7 @@ import migration0006 from "../../../migrations/usage/0006-image-reservations.sql
 import migration0007 from "../../../migrations/usage/0007-images.sql";
 import migration0008 from "../../../migrations/usage/0008-totals.sql";
 import migration0009 from "../../../migrations/usage/0009-reserved.sql";
+import migration0010 from "../../../migrations/usage/0010-totals-from-rows.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Usage from "./usage.ts";
 
@@ -21,6 +22,12 @@ const migrations: readonly Migration[] = [
   { aspect: "usage", version: 7, name: "images", sql: migration0007 },
   { aspect: "usage", version: 8, name: "totals", sql: migration0008 },
   { aspect: "usage", version: 9, name: "reserved", sql: migration0009 },
+  {
+    aspect: "usage",
+    version: 10,
+    name: "totals-from-rows",
+    sql: migration0010,
+  },
 ];
 
 // ---- the instance's caps ----

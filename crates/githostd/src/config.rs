@@ -344,13 +344,21 @@ impl Config {
     }
 }
 
-/// The runner's home: `--home`, else `$GITHOSTD_HOME`, else the person's default (`default_home`).
+/// The runner's home: `--home`, else `$GITHOSTD_HOME`, else the default (`default_home`): a person's
+/// codespace has the same as their computer, and only an agent's own container another.
 pub fn home(arg: Option<PathBuf>, container: bool) -> PathBuf {
     arg.or_else(|| std::env::var_os("GITHOSTD_HOME").map(PathBuf::from))
         .unwrap_or_else(|| {
             let person = crate::util::person_home();
-            default_home(&person, container)
+            let machine = std::env::var("GITHOST_MACHINE").ok();
+            default_home(&person, agents_container(container, machine.as_deref()))
         })
+}
+
+/// Whether this is an agent's own container: a container githost started (`container`) that isn't a
+/// person's codespace (`GITHOST_MACHINE`).
+fn agents_container(container: bool, machine: Option<&str>) -> bool {
+    container && machine != Some("codespace")
 }
 
 /// The home a person's command uses, run in `here`: `--home` or `$GITHOSTD_HOME` if given, else
@@ -471,11 +479,12 @@ fn fnv(b: &[u8]) -> [u8; 8] {
     h.to_be_bytes()
 }
 
-/// `~/.githost-runner`; in a container, `~/.githostd`. What's saved of an agent there is put back by
-/// its path under the home (memory.rs), and Claude Code finds a conversation by its folder's path, so
-/// under another name every agent saved so far would wake without its work or its memory.
-fn default_home(person: &Path, container: bool) -> PathBuf {
-    person.join(if container {
+/// `~/.githost-runner`, where a person looks for its settings, on their computer and in their codespace
+/// alike. In an agent's own container, `~/.githostd`, which nobody looks in: what's saved of an agent
+/// there is put back by its path under the home (memory.rs), and Claude Code finds a conversation by
+/// its folder's path, so under another name every agent saved so far would wake without its work.
+fn default_home(person: &Path, agents_container: bool) -> PathBuf {
+    person.join(if agents_container {
         ".githostd"
     } else {
         ".githost-runner"
@@ -538,6 +547,15 @@ mod tests {
         let p = Path::new("/home/agent"); // paths-ok: the container's own home
         assert_eq!(default_home(p, true), p.join(".githostd"));
         assert_eq!(default_home(p, false), p.join(".githost-runner"));
+    }
+
+    /// A person finds githost-runner's settings in the same place in their codespace as on their computer.
+    #[test]
+    fn a_codespace_has_a_persons_home() {
+        assert!(agents_container(true, None));
+        assert!(agents_container(true, Some("agent")));
+        assert!(!agents_container(true, Some("codespace")));
+        assert!(!agents_container(false, None));
     }
 
     #[test]
