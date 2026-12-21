@@ -90,6 +90,8 @@ function queueLand(
   entry: Ledger.Entry,
   more: Pick<Budget.LandMessage, "undoes" | "removed"> = {},
 ): void {
+  // The act in force goes with it, so where it lands its audit entry joins that act (githost#732).
+  const cause = AuditSql.currentCause(context.sql);
   QueueSql.enqueue<Budget.LandMessage>(
     context.sql,
     {
@@ -97,6 +99,7 @@ function queueLand(
       to,
       entry,
       ...more,
+      ...(cause === null ? {} : { cause }),
     },
     { priority: Queue.PRIORITY_BACKGROUND },
   );
@@ -133,13 +136,14 @@ async function receiveLand(
   context: Account.Context,
   message: Budget.LandMessage,
 ): Promise<void> {
-  const { to, undoes, removed } = message;
+  const { to, undoes, removed, cause } = message;
   const entry = asItStands(context, message.entry);
   if (entry === undefined) return;
   try {
     const { state } = await send(context, crypto.randomUUID(), to, {
       entry,
       ...(undoes === undefined ? {} : { undoes }),
+      ...(cause === undefined ? {} : { cause }),
     });
     if (removed !== undefined) goOnAbove(context, removed, state);
   } catch (error) {
@@ -178,7 +182,7 @@ function land(
 
 function landHere(
   context: Account.Context,
-  { entry, undoes }: Budget.LandBody,
+  { entry, undoes, cause }: Budget.LandBody,
   now: number,
 ): Budget.Landed {
   const self = context.entity.accountId;
@@ -192,7 +196,12 @@ function landHere(
     (entry.agentId !== self || context.entity.retiredAt !== null)
   )
     return { ask: from };
-  return context.storage.transactionSync((): Budget.Landed => {
+  // In the act that moved it, where it came with one: its audit entry joins it (audited).
+  const landing = (change: () => Budget.Landed): Budget.Landed =>
+    cause === undefined
+      ? context.storage.transactionSync(change)
+      : AuditActs.following(context, now, "budget-moved", change, cause);
+  return landing((): Budget.Landed => {
     const e = { ...entry, at: now };
     if (entry.agentId === self) return fundedBy(context, e, false, now);
     const books = LedgerSql.booksOf(context);
@@ -275,26 +284,32 @@ function audited<T>(
   const self = context.entity.accountId;
   const own = entries.find((e) => e.kind !== "spend" && e.agentId === self);
   if (own === undefined) return change();
-  return AuditActs.within(context, now, moverOf(own.byId), "budget-moved", () => {
-    const before = Ledger.stateOf(LedgerSql.booksOf(context)).budget;
-    const result = change();
-    const after = Ledger.stateOf(LedgerSql.booksOf(context)).budget;
-    if (after !== before)
-      AuditSql.entry(context.sql, {
-        what: "funds",
-        who: { kind: "account", id: self },
-        on: { kind: "agent", id: self },
-        before: before === null ? null : { allotted: before },
-        // Where it came from (an agent's budget, or null: its people's own), and its Ledger row.
-        after: {
-          allotted: after,
-          from: own.otherId,
-          kind: own.kind,
-          entry: own.id,
-        },
-      });
-    return result;
-  });
+  return AuditActs.within(
+    context,
+    now,
+    moverOf(own.byId),
+    "budget-moved",
+    () => {
+      const before = Ledger.stateOf(LedgerSql.booksOf(context)).budget;
+      const result = change();
+      const after = Ledger.stateOf(LedgerSql.booksOf(context)).budget;
+      if (after !== before)
+        AuditSql.entry(context.sql, {
+          what: "funds",
+          who: { kind: "account", id: self },
+          on: { kind: "agent", id: self },
+          before: before === null ? null : { allotted: before },
+          // Where it came from (an agent's budget, or null: its people's own), and its Ledger row.
+          after: {
+            allotted: after,
+            from: own.otherId,
+            kind: own.kind,
+            entry: own.id,
+          },
+        });
+      return result;
+    },
+  );
 }
 
 /**
@@ -881,8 +896,17 @@ async function handOn(
   });
   const { budgetId, given } = await giveFrom(context, rid, entry, true);
   if (!given.allotted) return given;
+  // Its act, by the agent and its credential, goes with the money: the child's audit entry joins it.
+  const { by, through } = AuditActs.actorOf(access);
+  const cause: Audit.Cause = {
+    act: crypto.randomUUID(),
+    by,
+    admin: false,
+    through,
+  };
   const child = await send(context, rid, childId, {
     entry: { ...entry, otherId: budgetId },
+    cause,
   });
   return { allotted: true, state: given.state, child };
 }

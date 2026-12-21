@@ -18,7 +18,13 @@ import type * as Budget from "../../src/budget/budget.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
-import { construct, makeWorld, principalSeal, setMembers } from "./replay.ts";
+import {
+  construct,
+  makeWorld,
+  principalSeal,
+  serviceSeal,
+  setMembers,
+} from "./replay.ts";
 
 const FUNDER: Agents.Grant = {
   scopes: { contents: "write" },
@@ -417,6 +423,26 @@ describe("the audit log's record of an agent's money (githost#732)", () => {
     ]);
   });
 
+  it("names the person when the web funds on their seal, as Notifications' ask does", async () => {
+    const agent = await ofOrg("asked", PLAIN, 10);
+    const made = (await funds(agent.id)).length;
+    const web = await serviceSeal("web", "budget", { on: await person() });
+    const funded = await send(agent.id, web, "POST", "/budget/fund", {
+      amount: 2e6,
+    });
+    expect(funded.status, JSON.stringify(funded.body)).toBe(200);
+    expect((await funds(agent.id)).slice(made)).toEqual([
+      {
+        by: ACCOUNTS.person,
+        through: "signed-in",
+        why: null,
+        on: agent.id,
+        before: { allotted: 10e6 },
+        after: 12e6,
+      },
+    ]);
+  });
+
   it("an agent handing on its budget writes one at the agent it funds, by it, and none for its own share", async () => {
     const funder = await ofOrg("funder", FUNDER, 10);
     const target = await ofOrg("target", PLAIN, 1);
@@ -426,7 +452,8 @@ describe("the audit log's record of an agent's money (githost#732)", () => {
     expect((await funds(target.id)).slice(before)).toEqual([
       {
         by: funder.id,
-        through: null,
+        // The funder's own credential, carried with the money to the act its entry joins.
+        through: "token",
         why: "budget-moved",
         on: target.id,
         before: { allotted: 1e6 },
