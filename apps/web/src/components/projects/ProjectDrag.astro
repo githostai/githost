@@ -458,7 +458,10 @@ import Icon from "../Icon.astro";
 
   let press: { item: HTMLElement; x: number; y: number; id: number; touch: boolean; timer: number } | null = null;
   let swallowClick = false;
+  /** What pressed last: not every browser's click says. */
+  let pressedBy = "";
   document.addEventListener("pointerdown", (e) => {
+    pressedBy = e.pointerType;
     if (drag !== null || e.button !== 0 || !(e.target instanceof Element)) return;
     const item = e.target.closest<HTMLElement>(ITEM);
     if (item === null || e.target.closest(".pj-move, button, input, select, summary, details, form") !== null || boardOf(item) === null) return;
@@ -516,7 +519,7 @@ import Icon from "../Icon.astro";
   // With Ctrl, Command or Shift, or by touch once one is chosen, a click on a card chooses it.
   const picksWith = (e: MouseEvent): HTMLElement | null => {
     if (e.button !== 0 || e.detail === 0 || !(e.target instanceof Element)) return null;
-    const touched = e instanceof PointerEvent && e.pointerType === "touch" && picked.size > 0;
+    const touched = pressedBy === "touch" && picked.size > 0;
     if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !touched) return null;
     const item = e.target.closest<HTMLElement>(ITEM);
     if (item === null || !picks(boardOf(item)) || e.target.closest(".pj-move, .pj-by, button, input, select, form") !== null) return null;
