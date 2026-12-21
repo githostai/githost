@@ -312,9 +312,13 @@ void test("its turn over with something it started still going, it's waiting, no
   assert.equal(s.label, "Waiting");
   assert.equal(s.why, "It's waiting for something it started");
   assert.equal(s.at, 160);
-  assert.equal(s.until, null);
+  assert.equal(s.until, undefined);
   const woken = stateOf(
-    up("idle", 160, "running", { waits: "started", wakeAt: 900 }),
+    up("idle", 160, "running", {
+      waits: "started",
+      started: { count: 1 },
+      wakeAt: 900,
+    }),
     "running",
   );
   assert.equal(woken.until, 900);
@@ -334,7 +338,7 @@ void test("what it waits for is said by kind and count, and since when for one (
       up("idle", 160, "running", { waits: "started", started, wakeAt }),
       "running",
     );
-    return [s.why, s.began];
+    return [s.why, s.whyAt];
   };
   assert.deepEqual(said({ count: 1, kind: "command", since: 120 }), [
     "It's waiting for a command it started",
@@ -345,7 +349,7 @@ void test("what it waits for is said by kind and count, and since when for one (
     undefined,
   ]);
   assert.deepEqual(said({ count: 1, kind: "watch" }), [
-    "It's waiting for something it's watching",
+    "It's watching for something to change",
     undefined,
   ]);
   assert.deepEqual(said({ count: 2, kind: "command" }), [
@@ -357,7 +361,7 @@ void test("what it waits for is said by kind and count, and since when for one (
     undefined,
   ]);
   // Nothing running, only a time it set.
-  assert.deepEqual(said(null, 900), ["It set a time to look again", undefined]);
+  assert.deepEqual(said(null, 900), ["It looks again by itself", 900]);
 });
 
 void test("in a turn, or with nothing said of one, it's working", () => {
