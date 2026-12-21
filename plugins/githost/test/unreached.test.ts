@@ -77,6 +77,7 @@ void test("a session that ends before learning its run keeps what it used, and i
   };
   const $: Host = {
     fs: {
+      exists: async () => false,
       write: async () => undefined,
       rename: async () => undefined,
       stat: async () => ({ size: 0 }),

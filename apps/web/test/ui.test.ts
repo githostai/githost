@@ -693,10 +693,7 @@ void describe("server rendering", () => {
       /Can start agents on Sonnet 5\.5 and Haiku 5\.5, up to high effort\./,
     );
     // Words to it: a message by default, or a comment on atlas#3, where its status says the work is.
-    assert.match(
-      on,
-      /role="tab"[^>]*aria-selected="true"[^>]*>Message <small[^>]*>\(private\)<\/small></,
-    );
+    assert.match(on, /role="tab"[^>]*aria-selected="true"[^>]*>Message</);
     assert.match(
       on,
       /role="tab"[^>]*>Comment on #3 <small[^>]*>\((anyone can read it|not private)\)<\/small></,
@@ -724,6 +721,37 @@ void describe("server rendering", () => {
       ledger.replace(/<[^>]+>/g, ""),
       /You said not yet [^:]*: “The refunds aren(?:'|&#39;)t in it yet\.”/,
     );
+    // It said it can't go on without her answer: that's its state, never "Done for now", with its words under
+    // it, and her box to answer in; whole below, drawn as it wrote them (#653).
+    assert.match(
+      ledger,
+      /id="ah-state"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Waiting for you</,
+    );
+    assert.doesNotMatch(ledger, /Done for now/);
+    assert.match(
+      ledger,
+      /<a href="#said-l2"[^>]*>Wrote to you<\/a>[\s\S]*?<q[^>]*>The ledger is balanced, but I can(?:'|&#39;)t push it: acceptance\/atlas refuses my push\. What I need from you: a role there that can write, and one that can open pull requests\.<\/q>/,
+    );
+    assert.match(
+      ledger,
+      /id="said-l2"[\s\S]*?<strong>What I need from you:<\/strong>/,
+    );
+    assert.doesNotMatch(ledger, /Waiting for an answer from/);
+    // What may have stopped it is beside what it asks. Its answer is the way on: a wake without one, by hand or as the
+    // page opens, would only spend.
+    assert.match(
+      ledger,
+      /It has no role yet in <a href="\/acceptance\/atlas"[^>]*>acceptance\/atlas<\/a>\. Someone who administers it can give it one\./,
+    );
+    assert.match(ledger, /<a [^>]*href="#write-text"[^>]*>[\s\S]*?Answer/);
+    assert.match(ledger, /id="write-text"/);
+    assert.doesNotMatch(ledger, /data-wake-on-open hidden|value="wake"/);
+    // On its other pages, the state alone: the message is on this one.
+    const itsSessions = await (
+      await get("/agents/ada/ledger-bot?tab=sessions")
+    ).text();
+    assert.match(itsSessions, /Waiting for you</);
+    assert.doesNotMatch(itsSessions, /#said-l2/);
     // Taking its budget away says what it spends from then: a person made it, so nothing limits it.
     const without = await (
       await get("/agents/ada/builder-1?tab=sessions&confirm=unbudget")
@@ -4919,7 +4947,7 @@ void describe("server rendering", () => {
       name: "",
     });
     assert.equal(taken.status, 200);
-    assert.match(await taken.text(), /That login won(&#39;|')t do/);
+    assert.match(await taken.text(), /The agent wasn(&#39;|')t created: /);
     const revoked = await post("/settings/agents", {
       action: "revoke",
       login: "ada/builder-1",
@@ -5090,8 +5118,12 @@ void describe("server rendering", () => {
       "perm-contents": "read",
     });
     assert.match(await hidden.text(), /No repository named hopper\/diary\./);
-    // A repository since deleted is said, not shown as a number.
-    assert.match(mine, /acceptance\/atlas, a deleted repository/);
+    // Those she can't open, deleted or no longer hers to read, are counted, and never named.
+    assert.match(
+      mine,
+      /acceptance\/atlas, 2 repositories you can(?:'|&#39;)t open/,
+    );
+    assert.doesNotMatch(mine, /diary/);
     const made = await post("/settings/tokens", {
       action: "create",
       name: "deploy",
@@ -6931,6 +6963,33 @@ void describe("server rendering", () => {
       page,
       /label-attention[^>]*>no access<\/span><\/p>\s*<p[^>]*>Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a> for <a href="\/hopper"[^>]*>hopper<\/a>, who has no access here, so it can't use the Write it was given\./,
     );
+    // Sent here for one agent: its login is in the form, or its access is there to change if it has some.
+    assert.match(
+      await get("/acceptance/atlas/settings/access?add=1&login=ada%2Fscribe"),
+      /<h2 id="grant-h"[^>]*>Add users or agents<\/h2>[\s\S]*id="grant-login"[^>]*value="ada\/scribe"/,
+    );
+    assert.match(
+      await get(
+        "/acceptance/atlas/settings/access?add=1&login=acceptance%2Fscout",
+      ),
+      /<h2 id="grant-h"[^>]*>Change acceptance\/scout(?:'|&#39;)s access<\/h2>/,
+    );
+    // One that works only elsewhere says so, with what was chosen still there.
+    const elsewhere = await (
+      await post({
+        action: "change",
+        login: "acceptance/scout",
+        permission: "maintain",
+        patterns: "",
+        paths: "docs/",
+      })
+    ).text();
+    assert.match(
+      elsewhere,
+      /acceptance\/scout can(?:'|&#39;)t be given access here yet\.[\s\S]*acceptance\/atlas isn(?:'|&#39;)t one of them\./,
+    );
+    assert.doesNotMatch(elsewhere, /Couldn't save\./);
+    assert.match(elsewhere, /value="maintain" checked/);
     // Another is shut out, to let back in.
     assert.match(page, /aria-label="Remove acceptance\/lookout's access"/);
     // The visible words lead the name (WCAG 2.5.3); whose is said to screen readers after them.

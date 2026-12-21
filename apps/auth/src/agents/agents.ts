@@ -121,6 +121,12 @@ interface AgentsCreateBody {
    */
   readonly mayStart: boolean;
   /**
+   * Which of its person's Codespaces secrets it's given, by name, beside those for all their agents
+   * (githost#159); an agent gives only what it uses itself. None for an organization's agent, whose secrets
+   * follow its repositories.
+   */
+  readonly secrets: readonly string[];
+  /**
    * False: make it with no token, for a caller that starts it and has nobody to show one to
    * (githost/program#191). Its session gets a credential of its own.
    */
@@ -351,7 +357,7 @@ type TreeCascade =
     };
 
 /**
- * Why an agent is stopped. Someone stopped it: it may read and save its work until it's started
+ * Why an agent is stopped. Someone stopped it: it may only save its work until it's started
  * again (src/stop/). Or its creator left: an organization's agent does at most what each of its
  * chain may there, so when the person its chain starts from leaves, it can do nothing, and the
  * organization stops it (SessionOps.stopCreatorLeft) until an owner adopts it or starts it again. Until
@@ -394,6 +400,9 @@ interface TreeRetired {
 
 /** Most narrowings one tree answer lists; `narrowedMore` says there are more. */
 const MAX_NARROWED_SHOWN = 50;
+
+/** Most secrets named as an agent is made: all an account keeps (apps/repo codespaces.ts MAX_SECRETS). */
+const MAX_NAMED_SECRETS = 100;
 
 /**
  * GET /tree, at the agent's object: its place in its tree, by id (a front resolves logins and
@@ -847,6 +856,7 @@ export {
   EMPTY_GRANT,
   ORG_NO_GRANT,
   isEmptyGrant,
+  MAX_NAMED_SECRETS,
   MAX_NARROWED_SHOWN,
   decodeGrant,
   decodeChosen,

@@ -528,7 +528,9 @@ async function dispatch(call: McpCall): Promise<Response> {
       return ok(call, {});
     case "tools/list":
       return ok(call, {
-        tools: toolsFor(connector, connector && drawsViews(call)).map(describe),
+        tools: toolsFor(connector, connector && drawsViews(call)).map((t) =>
+          describe(t, connector && drawsViews(call)),
+        ),
         ...(call.modern ? { ttlMs: 300_000, cacheScope: "private" } : {}),
       });
     case "tools/call":
