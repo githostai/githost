@@ -1,6 +1,6 @@
 // Secrets as the Settings pages read and write them: GitHub's Codespaces and Actions secrets, at a person's, an
 // organization's and a repository's level (Settings › Secrets and variables), in the stores REST uses, by the
-// same decisions and checks. githost's two additions (the wiki's Secrets-variables-and-the-instance): a secret
+// same decisions and checks. githost's two additions (docs/contributing/secrets.md): a secret
 // can be held back (the value never enters a machine; the egress puts it in toward the hosts named), and a
 // person's own Codespaces secret says which of their agents use it.
 //

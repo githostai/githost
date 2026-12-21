@@ -359,7 +359,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
 
 An agent works in a folder of its own under `~/.githost-runner/agents`, and the session doesn't load your own
 settings, plugins or MCP servers. Its environment is the one Claude Code's background service (`claude --bg`) started
-with. Run only agents you'd trust with each other's work, and with
+with, except that a GitHub token exported in your shell isn't passed on, so an agent's `gh` doesn't act as you by
+accident. To give your agents one, set it in your Claude Code settings, under `env`. Run only agents you'd trust with each other's work, and with
 your files, on one computer. An agent's package caches are in its folder too, so it downloads its own.
 
 - **The rest of your computer isn't hidden from it.** An agent can read what else is there, such as

@@ -2546,10 +2546,25 @@ impl Runner {
             }
         }
         // Its codespace's containerEnv and remoteEnv, and what its features add: never a name githostd
-        // sets or depends on (PATH included), nor over what the session's own settings set.
+        // sets or depends on (PATH included), nor over what the session's own settings set. One only
+        // set empty (session_env BLANK) isn't set.
         for (k, v) in self.codespace_env(&s.agent.login) {
-            if !env.contains_key(&k) {
+            if env.get(&k).is_none_or(|set| set == "") {
                 env.insert(k, v.into());
+            }
+        }
+        // A GitHub token given on purpose stands: the agent's own secret, which its process has, or
+        // the person's in their Claude Code settings.
+        let theirs =
+            std::fs::read_to_string(claude_dir().join("settings.json")).unwrap_or_default();
+        for k in crate::session_env::GITHUB_TOKENS {
+            if env.get(*k).is_none_or(|set| set != "") {
+                continue;
+            }
+            if self.secrets.iter().any(|(name, _)| name == k) {
+                env.remove(*k);
+            } else if let Some(token) = crate::session_env::github_token(&theirs, k) {
+                env.insert((*k).into(), token.into());
             }
         }
         // The agent's secrets Claude Code would sign in with: for its commands alone, in a file of
