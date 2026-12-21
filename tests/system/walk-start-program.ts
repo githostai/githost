@@ -118,12 +118,16 @@ async function presses(): Promise<void> {
   const { invocations } = await countSubrequests(BASE);
   for (const web of invocations) {
     if (web.worker !== "githost-web" || web.name !== "POST") continue;
-    if (web.url === null || new URL(web.url).pathname !== "/new/program")
+    // A press is two requests: the form's, then the page after Start's, which the first sends on with a 307.
+    if (
+      web.url === null ||
+      !new URL(web.url).pathname.startsWith("/new/program")
+    )
       continue;
     const below = invocations.filter((i) => i.trace === web.trace);
     const by = Map.groupBy(below, (i) => i.worker);
     say(
-      `  POST /new/program: web's own ${String(web.subrequests)}, ${String(below.length)} invocations in all (${[...by].map(([w, l]) => `${w.replace("githost-", "")} ${String(l.length)}`).join(", ")}), ${String(Math.round((web.end ?? 0) - web.start))} ms`,
+      `  POST ${new URL(web.url).pathname}: web's own ${String(web.subrequests)}, ${String(below.length)} invocations in all (${[...by].map(([w, l]) => `${w.replace("githost-", "")} ${String(l.length)}`).join(", ")}), ${String(Math.round((web.end ?? 0) - web.start))} ms`,
     );
   }
 }
@@ -153,12 +157,15 @@ async function page(
     },
     ...(form === undefined ? {} : { body: new URLSearchParams(form) }),
   });
-  return {
-    status: res.status,
-    to: res.headers.get("location"),
-    html: await res.text(),
-    spent: res.headers.get("x-githost-web-subrequests"),
-  };
+  const to = res.headers.get("location");
+  const spent = res.headers.get("x-githost-web-subrequests");
+  // As a browser does, a 307 sends the same form on: the press's second part.
+  if (res.status === 307 && form !== undefined && to !== null) {
+    await res.body?.cancel();
+    const next = await page(to, form);
+    return { ...next, spent: `${String(spent)} then ${String(next.spent)}` };
+  }
+  return { status: res.status, to, html: await res.text(), spent };
 }
 
 const unescape = (s: string): string =>

@@ -37,6 +37,8 @@ const runnerVal: RunnerQueue.Val = {
   runnerVersion: null,
   runnerInstalledVersion: null,
   claudeCodeVersion: null,
+  claudeSignedIn: null,
+  saidTold: null,
 };
 
 const agent: RunnerQueue.JobAgent = {

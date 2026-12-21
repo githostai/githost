@@ -15,6 +15,7 @@
  *   href={(ref) => treePath(name, ref)} all={branchesPath(name)} />
  */
 import Icon from "./Icon.astro";
+import { linkRef } from "../lib/format";
 interface Props {
   /** The ref shown: a short name ("main", "v1.0.0") or a full one ("refs/tags/v1.0.0"), or a commit id. */
   current: string;
@@ -23,7 +24,7 @@ interface Props {
   /** Short tag names. */
   tags?: string[];
   defaultBranch?: string | null;
-  /** Where choosing a ref goes: given "main" or "refs/tags/v1.0.0". */
+  /** Where choosing a ref goes: given "main" or "refs/tags/v1.0.0", or "" for the default branch. */
   href: (ref: string) => string;
   /** A link to every branch (the branches page), at the list's foot. */
   all?: string | undefined;
@@ -73,10 +74,10 @@ const pattern = href(SLOT);
       <ul class="menu-list" aria-labelledby={`${id}-b`}>
         {branches.map((b) => (
           <li data-name={b.toLowerCase()}>
-            <a href={href(b)} aria-current={!isTag && b === short ? "page" : undefined}>
+            <a href={href(linkRef(b, defaultBranch))} aria-current={!isTag && b === short ? "page" : undefined}>
               <Icon name="check" class="bpick-check" />
               <span class="bpick-name">{b}</span>
-              {b === defaultBranch && <span class="bpick-default">default</span>}
+              {linkRef(b, defaultBranch) === "" && <span class="bpick-default">default</span>}
             </a>
           </li>
         ))}

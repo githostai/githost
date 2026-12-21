@@ -99,6 +99,7 @@ import type { Bindings, Env } from "./cloudflare.ts";
 import { Budget, budgeted } from "@githost/lib/subrequest-budget";
 import { exportReader } from "./admin/instance-export.ts";
 import { restoreWriter } from "./admin/instance-restore.ts";
+import { answerSeen } from "./rest/unseen.ts";
 import { apiMaxSubrequests } from "./routes.ts";
 import { mediaTypeFor, planLimitResponse } from "./rest/rest-http.ts";
 import { stampCredential } from "./rest/credential-http.ts";
@@ -459,6 +460,17 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
       ? await AdminRepos.getReclaimState(call, repo)
       : routing.request.method === "POST"
         ? await AdminRepos.postReclaim(call, repo)
+        : notAllowed();
+  if (
+    s.length === 3 &&
+    area === "repos" &&
+    repo !== undefined &&
+    kept === "retell"
+  )
+    return get
+      ? await AdminRepos.getRetell(call, repo)
+      : routing.request.method === "POST"
+        ? await AdminRepos.postRetell(call, repo)
         : notAllowed();
   if (
     s.length === 3 &&
@@ -1152,7 +1164,11 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     if (s.length === 2)
       return method === "PATCH"
         ? await OrgV3Ops.patchOrg(call, b)
-        : await get(() => RestOps.getOrg(call, b));
+        : method === "DELETE"
+          ? await OrgV3Ops.deleteOrg(call, b)
+          : await get(() => RestOps.getOrg(call, b));
+    if (s.length === 3 && c === "restore")
+      return await post(() => OrgV3Ops.restoreOrg(call, b));
     if (s.length === 3 && c === "invitations")
       return await get(() => OrgV3Ops.getOrgInvitations(call, b));
     if (s.length === 4 && c === "invitations" && s[3] !== undefined) {
@@ -2883,13 +2899,15 @@ async function answerApiRequest(
         await answerStranger(
           request,
           url,
-          await routeApiService({
-            env,
-            directory,
-            url,
-            path: url.pathname,
-            request,
-          }),
+          await answerSeen({ env, directory, url, request }, () =>
+            routeApiService({
+              env,
+              directory,
+              url,
+              path: url.pathname,
+              request,
+            }),
+          ),
         ),
       ),
       after,

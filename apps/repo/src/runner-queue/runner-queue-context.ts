@@ -75,6 +75,8 @@ interface RunnerQueuePorts {
   ): Promise<void>;
   /** One send of a computer's socket opening or closing to githost-session-moved. */
   sendLink(message: Inbound.RunnerLinkMessage): Promise<void>;
+  /** One send of what a computer says of itself to githost-session-moved. */
+  sendSaid(message: Inbound.RunnerSaidMessage): Promise<void>;
   /** One sendBatch to githost-session-moved of a lost computer's being back, to the agents it stopped (≤ 100). */
   sendBacks(messages: readonly Inbound.RunnerBackMessage[]): Promise<void>;
   /** One send of a remove job's answer to githost-session-moved. */

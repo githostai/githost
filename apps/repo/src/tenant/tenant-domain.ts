@@ -20,7 +20,6 @@ import type {
   AlarmInvocationInfo,
   DurableObjectState,
 } from "@cloudflare/workers-types";
-import { whileStopped } from "../while-stopped.ts";
 import { ALARM_BUDGETS } from "../routes.ts";
 import type { Env } from "../cloudflare.ts";
 import {
@@ -780,6 +779,14 @@ function unitOf(kept: Tenant.Kept, directory: Reads): Tenant.Context {
   };
 }
 
+/** What a deleted organization's Tenant answers a repository of its that asks to start CI. */
+const orgDeleted = (): HttpError =>
+  new HttpError({
+    status: 403,
+    type: "org-deleted",
+    message: "Its organization was deleted, so nothing of it starts",
+  });
+
 class TenantDomain extends DurableObject<Env> {
   /** What outlives a unit of work. Each unit's context is a view of it (unitOf). */
   context: Tenant.Kept | undefined;
@@ -898,7 +905,6 @@ class TenantDomain extends DurableObject<Env> {
     const opened = await getAuthClaims(request, {
       keys,
       self: "repo",
-      whileStopped,
     });
     const { route, params } = matchRoute(
       TENANT_ROUTES,
@@ -922,6 +928,10 @@ class TenantDomain extends DurableObject<Env> {
     const context = this.initContext(directory);
     if (context === undefined) return notFound();
     const access: Tenant.ContextAccess = { context, opened, grant };
+    // A deleted organization is found by nobody (githost/githost#362): only githost's own objects
+    // reach it, which its agents' stopping, its owners' standing and the purge are made of.
+    if (context.entity.deletion !== undefined && !TenantAuth.isGithost(access))
+      return notFound();
     switch (route.aspect) {
       case "tenant": {
         // An org's base role is its members' to know (main's default_repository_permission).
@@ -2414,7 +2424,11 @@ class TenantDomain extends DurableObject<Env> {
       case "GET /feed/agents":
         // Read-only, so whoever reads the Tenant's people reads it: an org's members too.
         TenantAuth.requireInside(access);
-        return json(FeedOps.agents(context, agentIdsOf(url)));
+        return json(
+          FeedOps.agents(context, agentIdsOf(url), (id) =>
+            ListingOps.readsStatus(access, id),
+          ),
+        );
       default:
         return notYet();
     }
@@ -2639,6 +2653,7 @@ class TenantDomain extends DurableObject<Env> {
       case "POST /usage/ci/admit": {
         const body = await readObject(request);
         if (!isInt(body.repoId)) return contract("admit takes {repoId}");
+        if (access.context.entity.deletion !== undefined) throw orgDeleted();
         return json(UsageOps.ciAdmit(sql, { repoId: body.repoId }, now));
       }
       case "POST /usage/minutes/admit": {
@@ -2717,6 +2732,21 @@ class TenantDomain extends DurableObject<Env> {
       case "GET /usage":
         if (!isService(access.opened)) TenantAuth.requireOwner(access, "read");
         return json(UsageOps.usage(sql, now));
+      case "GET /usage/deletion": {
+        TenantAuth.requireOwner(access, "read");
+        const { limits } = UsageOps.usage(sql, now);
+        const facts: Usage.DeletionFacts = {
+          // As its own list counts them, and not the plan's count of what it's stored.
+          repositories: DirectorySql.selectRepoCounts(
+            sql,
+            access.context.entity.tenantId,
+          ).total,
+          ...ListingSql.deletionCounts(sql),
+          paidPlan:
+            limits.unlimited || limits.plan === "free" ? null : limits.label,
+        };
+        return json(facts);
+      }
       default:
         return notFound();
     }

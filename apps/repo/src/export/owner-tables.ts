@@ -101,6 +101,10 @@ const TENANT_TABLES: OwnerTables = {
       "the newest withdrawal mark's time, kept only so a mark is never stamped before a row given just ahead of it: a restore starts it again from now, past every time the backup holds",
     teams_gone:
       "work in flight: deleted teams whose members and grants the queue is still deleting. A backup reads teams through the API, which lists neither a deleted team nor what it left",
+    team_ranks:
+      "derived from team_members and team_grants (the best role someone's teams give them on each repository), so it's made again as those are restored",
+    team_ranks_due:
+      "work in flight: changes of a team that team_ranks hasn't caught up with",
     agent_keys_above:
       "derived from agent_keys and each agent's chain by triggers, so it's made again as those are restored",
     codespaces_access:

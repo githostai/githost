@@ -100,6 +100,8 @@ function runner(): Runner.View {
     createdBy: 101,
     createdAt: Date.UTC(2026, 10, 2),
     lastUsedAt: Date.UTC(2026, 11, 9, 11, 0),
+    // Nobody is signed in to Claude Code there, as githost-runner last said: the list leads to its page.
+    conditions: ["Couldn't find a Claude Code sign-in on this computer"],
   };
 }
 
@@ -137,8 +139,8 @@ function tokens(): {
             accountId: 101,
             tokenId: "t2",
             name: "ci",
-            // atlas, and a repository since deleted (the directory no longer names it).
-            repositories: [7, 999],
+            // atlas, hopper's private diary, which ada can't see, and a repository since deleted.
+            repositories: [7, 9, 999],
             createdAt: at,
             // In its last two weeks: its row warns.
             expiresAt: Date.now() + 6 * 86_400_000,
@@ -398,6 +400,18 @@ function sessions(): Record<
   return {
     [`a${String(AGENT + 1)}`]: {
       byId: { s1, s2, s3, s4, s6, s7, s8, s10, s11, s12, s13 },
+      budget: SESSION_FIXTURES.budgetView.answer,
+    },
+    // ledger-bot's, asleep since it wrote to ada for something it can't go on without.
+    [`a${String(AGENT + 5)}`]: {
+      byId: {
+        s14: waiting("s14", {
+          state: "asleep",
+          since: at - 300_000,
+          wakeRefused: null,
+          waitsUntil: null,
+        }),
+      },
       budget: SESSION_FIXTURES.budgetView.answer,
     },
     // scout's one session waits for budget: its $5 spent.
