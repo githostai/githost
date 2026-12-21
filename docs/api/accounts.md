@@ -142,7 +142,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   - `version` is the goal's version, which a call names so it never settles a goal set since. It's `null`
     for a goal with no version recorded, until the goal next changes.
   - The brief is never in a list: it's `GET …/goal`'s, for the agent's chain.
-- `POST /api/v3/user/agents` `{"name", "display_name"?, "grant"?}` → `201 Agent` with its first
+- `POST /api/v3/user/agents` `{"name", "display_name"?, "grant"?, "secrets"?}` → `201 Agent` with its first
   `token`, shown once. Its login is `<owner>/<name>`: ana's `{"name": "reviewer"}` is
   `ana/reviewer`. `grant` is the most it may ever do, in a fine-grained token's shape:
   `{"permissions": {<permission>: "read"|"write"}, "repositories": "all" | ["owner/name", …≤100],
@@ -150,7 +150,10 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   also carry `"budget_usd"`, what the agent may spend ([Budgets](runners.md#budgets)), and
   `"make_repositories": true`, that it may make repositories (below), and `"models"` and
   `"max_effort"`, what it may start agents on ([Model and effort](runners.md#model-and-effort));
-  each `null` or left out is any. Any other field
+  each `null` or left out is any. `secrets` names which of your Codespaces secrets it can use (at most
+  100), besides those for all your agents: a name you don't have is `404`, and nothing is made. An
+  organization's agent takes none (`422`): it uses the secrets of the organization and of the
+  repositories it works in. Any other field
   is `422`, so nothing you ask for is dropped. If making one fails partway, the same request finishes
   it; a different grant or budget is `422`. The answer also has `creator`, `chain`, `grant` and
   `budget`. `422` too for an invalid, reserved or taken name, a
@@ -228,7 +231,7 @@ An agent's **creator** is whoever made it: a user, an org's owner (for an org's 
 another agent. Its **chain** is its creator, its creator's creator, and so on up to a user (at
 most 8). `agent_owner` stays the namespace and billing root: an agent's agents have its owner.
 
-- **An agent makes one** with `POST /api/v3/user/agents` `{"name", "display_name"?, "grant"?}`, with its
+- **An agent makes one** with `POST /api/v3/user/agents` `{"name", "display_name"?, "grant"?, "secrets"?}`, with its
   own full-access token or its session's token; a fine-grained one is `403`. The new agent is its
   owner's, a user's or an org's: `<owner>/<name>`. (On `/orgs/:org/agents` an agent is `403`.) The `grant` is what the new agent may do at most:
   `{"permissions": {<permission>: "read"|"write"}, "repositories": "all" | ["owner/name", …≤100],
@@ -242,6 +245,11 @@ most 8). `agent_owner` stays the namespace and billing root: an agent's agents h
   The grant may also carry `"budget_usd"`: what the agent may spend, out of the maker's own
   ([Budgets](runners.md#budgets)); the answer shows it as `budget`. An agent that has a budget must give
   one, at most what it has left.
+- **It gives only the secrets it uses.** `secrets` names some of its person's Codespaces secrets, out of
+  those the maker uses itself. Any other name is `403`, whether or not there's a secret of that name, and
+  nothing is made. Left out, the new agent uses only those for all of that person's agents. When the
+  person takes a secret from the maker, it goes from every agent it was passed on to, unless the person
+  gave it to that one too, or saved a list that still names it.
 - **Making agents is one switch: `may_start`.** Each agent has it, beside its grant, on unless its
   maker says `"may_start": false` in the body. An agent whose switch is off can't make an agent, or
   start, resume or renew a session of one: `403`, saying how to turn it on. It's that agent's alone:

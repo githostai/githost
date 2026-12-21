@@ -531,7 +531,12 @@ interface Making {
   readonly grant: GrantBody;
   /** Whether it may make and start agents itself (githost#530): on unless said. */
   readonly mayStart: boolean;
+  /** Which of its person's Codespaces secrets it's given (githost#159). */
+  readonly secrets: readonly string[];
 }
+
+const isNames = (v: unknown): v is readonly string[] =>
+  Array.isArray(v) && v.every((n) => typeof n === "string");
 
 /** start_agent's `grant` and `name`: null for none given, or the message why they aren't right. */
 function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
@@ -546,16 +551,26 @@ function makingOf(a: ToolArgs, ctx: ToolContext): Making | null | string {
   const mayStart = a.may_start ?? true;
   if (typeof mayStart !== "boolean") return "may_start is true or false";
   if (grant === null)
-    return a.name === undefined && a.may_start === undefined
+    return a.name === undefined &&
+      a.may_start === undefined &&
+      a.secrets === undefined
       ? null
-      : "name and may_start go with a grant";
+      : "name, may_start and secrets go with a grant";
+  const secrets = a.secrets ?? [];
+  if (!isNames(secrets)) return "secrets is a list of secrets' names";
   const given = str(a, "agent");
   if (given === undefined || !LOGIN.test(given)) return "agent is a login";
   const slash = given.indexOf("/");
   const owner = ownerLogin(ctx);
   if (slash >= 0 && given.slice(0, slash).toLowerCase() !== owner.toLowerCase())
     return "an agent you make is " + owner + "'s: name it " + owner + "/<name>";
-  return { name: given.slice(slash + 1), displayName, grant, mayStart };
+  return {
+    name: given.slice(slash + 1),
+    displayName,
+    grant,
+    mayStart,
+    secrets,
+  };
 }
 
 /**
@@ -596,6 +611,7 @@ async function makeAgent(ctx: ToolContext, making: Making): Promise<Report> {
                 displayName: making.displayName,
                 ...given,
                 mayStart: making.mayStart,
+                secrets: making.secrets,
               },
             ),
           "agents",
@@ -1018,6 +1034,12 @@ const startAgent: Tool = {
         type: "boolean",
         description:
           "With `grant`: whether it may make and start agents itself. On unless you say false. It applies to it alone.",
+      },
+      secrets: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          "With `grant`: which of its person's Codespaces secrets it's given, by name, out of those you use yourself. Left out, it uses only those for all of that person's agents. If one is taken back from you, it goes from this agent too, unless your person leaves it there. Not for an organization's agent, which uses its repositories' secrets.",
       },
       goal: GOAL,
       message: MESSAGE,
