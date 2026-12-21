@@ -4187,7 +4187,7 @@ function machineActOf(
 }
 
 /**
- * GET /machine/:op, PUT /machine/file: a person in the agent's machine (program#394, journey 1), carried
+ * GET /machine/:op, PUT /machine/:op: a person in the agent's machine (program#394, journey 1), carried
  * to its container through its runner's queue (1). Who may: its person owner, or a person in its chain
  * (mayRun without its site-administrator branch), by their own hand. An agent whose sessions run on someone's Claude login (Remote Control) has that
  * login on its disk, and since githost#111 a shell there can read it, so its machine opens only for that

@@ -365,17 +365,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return json(answer);
       }
       case "GET /machine/:op":
-      case "PUT /machine/file":
+      case "PUT /machine/:op":
       case "POST /machine/down":
         return await this.machine(
           request,
           context,
           opened,
-          key === "PUT /machine/file"
-            ? "file"
-            : key === "POST /machine/down"
-              ? "down"
-              : (params.op ?? ""),
+          key === "POST /machine/down" ? "down" : (params.op ?? ""),
         );
       case "GET /channel":
         return this.channel(request, context);

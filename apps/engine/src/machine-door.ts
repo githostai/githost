@@ -46,6 +46,7 @@ const OPS = new Set([
   "diff",
   "ports",
   "watch",
+  "draft",
   "health",
 ]);
 type MachineOp =
@@ -59,13 +60,15 @@ type MachineOp =
   | "diff"
   | "ports"
   | "watch"
+  | "draft"
   | "health";
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
 
-/** The method each op takes: `file` both reads and writes. */
+/** The method each op takes: `file` and `draft` both read and write. */
 function allowed(op: MachineOp, method: string): boolean {
-  if (op === "file") return method === "GET" || method === "PUT";
+  if (op === "file" || op === "draft")
+    return method === "GET" || method === "PUT";
   return method === "GET";
 }
 
@@ -103,6 +106,8 @@ const PASSED = [
   "auto",
   "act",
   "from",
+  "tab",
+  "saved",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {
@@ -155,19 +160,20 @@ async function relay(
 ): Promise<Response> {
   // What a page left open asks by itself is nobody in it: what changed lately (to hear of the month's limit), the
   // agent's changes, what's listening, and its terminal joined again when a connection drops.
-  // So is hearing when a file it has open changes, and the read that follows (`auto=1`).
+  // So is hearing when a file it has open changes, the read that follows, and unsaved words sent only for it (`auto=1`).
   const search = new URL(request.url).searchParams;
   const url = doorUrl(op, search);
   const headers = new Headers({ [DOOR_HEADER]: key });
   const byItself =
     ["lately", "changes", "ports", "shell", "watch"].includes(op) ||
-    (request.method === "GET" && search.get("auto") === "1");
+    ((request.method === "GET" || op === "draft") &&
+      search.get("auto") === "1");
   if (!byItself) visits.touch(now());
+  // Whose terminals, unsaved words and saves: githostd shows a person only their own.
+  const by = request.headers.get(BY_HEADER);
+  if (by !== null) headers.set(BY_HEADER, by);
   if (op === "shell" || op === "tunnel" || op === "watch") {
     headers.set("Upgrade", "websocket");
-    // Whose terminals: githostd shows a person only their own.
-    const by = request.headers.get(BY_HEADER);
-    if (by !== null) headers.set(BY_HEADER, by);
     const res = await port.fetch(url, { headers });
     const door: unknown = Reflect.get(res, "webSocket");
     if (res.status !== 101 || door === null || door === undefined) {

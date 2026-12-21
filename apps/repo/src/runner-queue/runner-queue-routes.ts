@@ -102,11 +102,11 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
   {
     aspect: "machine",
     method: "PUT",
-    path: "/machine/file",
+    path: "/machine/:op",
     accepts: [service(["auth"], "machine")],
     subrequests: 1,
     summary:
-      "A file put into a container runner's agent's machine: its body streamed to its ContainerDomain (1).",
+      "A file put into a container runner's agent's machine, or unsaved words kept there: its body streamed to its ContainerDomain (1).",
     // No SQL of its own: the runner is the object's entity, held in memory.
     rows: { read: 10, written: 0 },
   },

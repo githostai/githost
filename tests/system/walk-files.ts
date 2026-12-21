@@ -338,6 +338,53 @@ try {
   );
 
   await step(
+    "unsaved words outlive their tab, and a save lets them go",
+    async () => {
+      const base = "one\r\ntwo";
+      must((await save("walk/d.txt", base)).status === 201, "a file");
+      const keep = (tab: string, text: string): Promise<Response> =>
+        call(
+          "draft",
+          { path: "walk/d.txt", tab },
+          {
+            method: "PUT",
+            body: JSON.stringify({ etag: tag(base), base, text }),
+          },
+        );
+      const drafts = async (): Promise<number> => {
+        const all = field(await (await call("draft", {})).json(), "drafts");
+        return Array.isArray(all) ? all.length : -1;
+      };
+      must((await keep("laptop", "one\r\nmine")).status === 200, "kept");
+      must((await keep("phone", "other")).status === 200, "kept apart");
+      must((await drafts()) === 2, "both listed");
+      const back: unknown = await (
+        await call("draft", { path: "walk/d.txt", tab: "laptop" })
+      ).json();
+      must(
+        field(back, "text") === "one\r\nmine" && field(back, "base") === base,
+        "back as they were",
+      );
+      const saved = await call(
+        "file",
+        { path: "walk/d.txt", tab: "laptop" },
+        {
+          method: "PUT",
+          body: "one\r\nmine",
+          headers: { "If-Match": tag(base) },
+        },
+      );
+      must(saved.status === 200, "saved: " + String(saved.status));
+      must((await drafts()) === 1, "the phone's are still there");
+      const last: unknown = await (
+        await call("draft", { path: "walk/d.txt", saved: "1" })
+      ).json();
+      must(field(last, "over") === base, "and what it was saved over");
+      return "two tabs apart, exact, and one let go by its save";
+    },
+  );
+
+  await step(
     "many saves against a command that writes as fast as it can",
     async () => {
       // Every line the command wrote that a save replaced would be a line nobody was told of. It appends by reading and
