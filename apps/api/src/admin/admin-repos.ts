@@ -19,7 +19,7 @@
 //   `check` seal.
 // - `POST /api/admin/repos/{r}/retell` → 202 `{telling: true}`: its owner's lists and search are told
 //   its issues, pull requests, labels and milestones again as they stand, a page at a time from its
-//   queue. How an operator fills a field an upgrade added to search for what was stored before it.
+//   queue. How an operator puts right a search index that is missing something the repository has.
 //   Nobody is notified (repo takes api's `retell` seal).
 // - `GET /api/admin/repos/{r}/retell` → 200 `{telling}`: false once they've taken all of it.
 // `{r}` is one segment: `x` (the acceptance org's) or `owner/x` encoded.
