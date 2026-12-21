@@ -796,7 +796,7 @@ table.code tr.note td {
 /* A cell keeps its code spans whole, so a table too wide for the column scrolls in its frame
    rather than squeezing an option name into fragments. */
 .markdown :is(th, td) > code { white-space: nowrap; overflow-wrap: normal; }
-/* On a phone, a last column that holds prose (a name-and-description table's) keeps about 35
+/* On a phone, a column that holds prose (a name-and-description table's) keeps about 35
    characters a line: rather than squeezing it to a word a line beside unbreakable names, the table
    scrolls sideways in its frame. A wider page has room, so it's left alone there. Which cells are
    prose is marked as they're rendered (crates/engine/src/markdown.rs prose_cells, lib/docs/html.ts):

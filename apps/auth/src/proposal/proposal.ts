@@ -32,6 +32,11 @@ interface ProposalRepository {
   readonly owner: string;
   readonly name: string;
   readonly visibility: Visibility | null;
+  /**
+   * One they have already, for the start to add its files and lead to; false: one the start makes. The page opens on
+   * "One you have" with it, and says what it would add before anything is pressed.
+   */
+  readonly exists: boolean;
 }
 
 /** What's asked for. Only the words are needed: the page fills in whatever is null. */

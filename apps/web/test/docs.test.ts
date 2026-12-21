@@ -48,7 +48,7 @@ void test("the h1 leaves the article and becomes the title", () => {
   assert.equal(t.html, "<p>Text.</p>");
 });
 
-void test("a table's last cell is marked when it holds prose", () => {
+void test("a table's cell is marked when it holds prose", () => {
   const long = "Where the runner keeps its files, unless told otherwise.";
   const row = (a: string, b: string) =>
     `<tr>\n<td>${a}</td>\n<td align="right">${b}</td>\n</tr>`;
@@ -58,7 +58,7 @@ void test("a table's last cell is marked when it holds prose", () => {
   );
   assert.equal(
     t.html.match(/<td[^>]*class="prose">/g)?.join(),
-    '<td align="right" class="prose">',
+    '<td class="prose">,<td align="right" class="prose">',
   );
   assert.match(t.html, /<td align="right">3<\/td>/);
 });

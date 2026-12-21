@@ -48,8 +48,8 @@ const handleOf = (full: string): string =>
  * with a page of its own (a fork, a branch deleted).
  */
 function hookPage(repo: string, url: string): string | null {
-  // A file's page: register.ts, as it was put in place.
-  if (/\/blob\?[^/]+$/.test(url)) return localOf(url);
+  // A file's page, or the repository's mods page, which says how each start stands now.
+  if (/\/blob\?[^/]+$/.test(url) || /\/mods$/.test(url)) return localOf(url);
   const [, kind, id] =
     /\/(pulls|issues|commits|actions\/runs|releases\/tags)\/([^?#]+)$/.exec(
       url,
