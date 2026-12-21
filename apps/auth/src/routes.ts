@@ -379,7 +379,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/tokens/:tokenId/rotate",
     // As DELETE /tokens/:tokenId, with the new token: 321 R, 59 W beside 20 sessions it opened, as many as it opened within a session's life (tests/system/rows.json).
-    // And what the old one made moved to the new one, by TokenMadeWithToken: 432 R measured with an agent's (credential-rows.test.ts).
+    // And its audit entry reads the agents it names, 100 at most (madeAgents): 432 R beside many (credential-rows.test.ts), 331 without them. Moving what the old one made to the new one reads 1, and each it made.
     rows: { read: 520, written: 90 },
     accepts: [principal],
     subrequests: 3,
