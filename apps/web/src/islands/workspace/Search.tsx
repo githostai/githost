@@ -60,7 +60,7 @@ export function Search({ whose, focus, shown, onOpen }: Props): ReactNode {
   });
   const [found, setFound] = useState<readonly FoundIn[]>([]);
   const [end, setEnd] = useState<
-    Done | string | { readonly looking: true } | undefined
+    Done | string | { readonly looking: boolean } | undefined
   >();
   useEffect(() => {
     if (focus > 0) {
@@ -76,7 +76,8 @@ export function Search({ whose, focus, shown, onOpen }: Props): ReactNode {
     }
     const stop = new AbortController();
     const t = window.setTimeout(() => {
-      setEnd({ looking: true });
+      // `looking` turns true once something new is found: until then the list is the last search's.
+      setEnd({ looking: false });
       let first = true;
       void searchFiles(
         whose,
@@ -85,6 +86,7 @@ export function Search({ whose, focus, shown, onOpen }: Props): ReactNode {
         (f) => {
           // The last results stay until the first new one, so the list doesn't blink at each key.
           setFound((had) => (first ? [f] : [...had, f]));
+          if (first) setEnd({ looking: true });
           first = false;
         },
         stop.signal,
@@ -159,7 +161,9 @@ export function Search({ whose, focus, shown, onOpen }: Props): ReactNode {
           : typeof end === "string"
             ? end
             : "looking" in end
-              ? "Looking…"
+              ? !end.looking
+                ? "Looking…"
+                : `Looking… ${String(lines)} ${lines === 1 ? "line" : "lines"} so far`
               : lines === 0
                 ? "Nothing found."
                 : `${String(lines)} ${lines === 1 ? "line" : "lines"} in ${String(found.length)} ${found.length === 1 ? "file" : "files"}${end.stopped === null ? "" : ". There are more, so narrow it down"}.`}
