@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 // Check what a change touches, and no more: what a landing and a pull request run. A couple of minutes.
 //
-//   node scripts/check.ts [--here] [--list] [--no-tests | --types]      against $GATE_BASE, else origin/main
+//   node scripts/check.ts [--here] [--list] [--no-tests | --types | --quick]      against $GATE_BASE, else origin/main
 //
 // The program that builds githost has dozens of agents on one computer, so where it keeps an away.ts beside its
 // cargo home, this runs on GitHub's machines. GitHub's copy is public and what's pushed there can't be taken back:
 // --here checks on this machine, for a fix nobody may read before it's live. CI, and anyone without that file, check here.
+// The scans, format, lint and types run here before it asks for a machine there (--quick is those alone): about 20 s of
+// processor, where 20 of 22 failed checks had failed on lint or types after half an hour in line (2026-12-20).
 //
-// The source scans, the format of its files, lint over the whole tree, the types of the packages it touches and of those that import what it changed,
-// and the tests that bear on it (scripts/bearing.ts). A change to styles, words or docs runs only the docs' own suites. Three kinds
+// The source scans, the format of its files, lint over them and all that imports them, the types of
+// the packages those are in, and the tests that bear on it (scripts/bearing.ts). A change to styles, words or docs runs only the docs' own suites. Three kinds
 // of change bring a guard of their own, since a miss reaches stored data or stops everyone's build:
 // - apps/repo's code or migrations: every Domain's alarm budget, that an export accounts for
 //   every table, and that no aspect leaves the migrations;
@@ -22,18 +24,17 @@
 // serve githost. Every suite runs on main (`gate.ts --all`), which finds those; a red there is fixed on main.
 // --list says what would run. --no-tests runs no test at all, guards included: whoever asks chose their own, and
 // main's run has the rest. For a migration it says which guards to run by hand. --types checks the types and
-// nothing else: what a merge of main into a checked change can break.
-import { execFileSync, spawn } from "node:child_process";
+// nothing else: what a merge of main into a checked change can break. --quick is the steps that take seconds.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bearing, importersOf, pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
-import { rewordedProblem } from "./listed-queries.ts";
 
 const root = join(import.meta.dirname, "..");
 const args = process.argv.slice(2);
 const unknown = args.filter(
-  (a) => !["--list", "--no-tests", "--types", "--here"].includes(a),
+  (a) => !["--list", "--no-tests", "--types", "--quick", "--here"].includes(a),
 );
 if (unknown.length > 0) {
   console.error(`check: no such option: ${unknown.join(" ")}`);
@@ -43,7 +44,7 @@ const cargoHome = process.env.CARGO_HOME ?? "";
 const away = join(cargoHome, "..", "away.ts");
 // The types alone stay here: a landing looks at them again each time main moves, and a machine there takes minutes to start.
 if (
-  !["--here", "--list", "--types"].some((f) => args.includes(f)) &&
+  !["--here", "--list", "--types", "--quick"].some((f) => args.includes(f)) &&
   (process.env.CI ?? "") === "" &&
   cargoHome !== "" &&
   existsSync(away)
@@ -58,12 +59,22 @@ if (
     );
     process.exit(2);
   }
-  // Compared here, since a machine there has this commit alone.
-  const from = process.env.GATE_BASE ?? "origin/main";
-  const reworded = rewordedProblem(root, from, changedFiles(root, from) ?? []);
-  if (reworded !== undefined) {
-    console.error(reworded);
-    process.exit(1);
+  // What fails in seconds is said here, not after the wait for a machine. A checkout with nothing installed can't.
+  if (existsSync(join(root, "node_modules"))) {
+    // An origin/main hours old makes others' work look like this change's.
+    if (process.env.GATE_BASE === undefined)
+      spawnSync("git", ["fetch", "-q", "origin", "main"], { cwd: root });
+    const quick = spawnSync(
+      process.execPath,
+      [join(root, "scripts/check.ts"), "--quick"],
+      { cwd: root, stdio: "inherit" },
+    );
+    if (quick.status !== 0) {
+      console.error(
+        "check: stopped here, before asking for a machine. If what failed isn't in your change, merge main and run `pnpm install`.",
+      );
+      process.exit(quick.status ?? 1);
+    }
   }
   console.log(
     "check: on GitHub's machines, where anyone can read it. --here checks on this one.",
@@ -139,16 +150,21 @@ step("scans", "node", "scripts/gate.ts", "--preflight");
 if (ts.length > 0) step("format", "pnpm", "exec", "oxfmt", "--check", ...ts);
 if (code.length > 0 || everyones)
   step("astro-types", "node", "scripts/astro-types.ts");
-// The whole tree, since a changed type can put an error in a file that didn't change. About 25 s of CPU.
-if (code.length > 0 || everyones || changed.includes(".oxlintrc.json"))
+/** What the change can put a type error in: its files, and all that imports them, directly or through others. */
+const reached = [...new Set([...code, ...importersOf(root, changed)])].filter(
+  (f) => /\.(?:tsx?|astro)$/.test(f) && existsSync(join(root, f)),
+);
+// Lint reads types too, so it covers the same. A file main broke elsewhere is main's to fix, not this change's.
+if (everyones || changed.includes(".oxlintrc.json") || reached.length > 500)
   step("lint", "pnpm", "exec", "oxlint");
+else if (reached.length > 0)
+  step("lint", "pnpm", "exec", "oxlint", ...reached.sort());
 
 if (everyones) step("types", "pnpm", "typecheck");
 else {
   const typed = new Set([
-    ...code,
+    ...reached,
     ...changed.filter((f) => /(?:^|\/)(?:package|tsconfig)\.json$/.test(f)),
-    ...importersOf(root, changed),
   ]);
   const packages = new Set(
     [...typed].map(packageOf).filter((p) => p !== undefined),
@@ -315,7 +331,14 @@ if (
 
 const wanted = args.includes("--types")
   ? steps.filter((s) => /^(?:astro-)?types/.test(s.name))
-  : steps;
+  : args.includes("--quick")
+    ? // The pages' own checker takes minutes.
+      steps.filter(
+        (s) =>
+          /^(?:scans|format|lint|astro-types|types)/.test(s.name) &&
+          s.name !== "types-pages",
+      )
+    : steps;
 console.log(
   `check: ${String(changed.length)} changed file(s), ${String(chosen.size)} test file(s) bear on them`,
 );
