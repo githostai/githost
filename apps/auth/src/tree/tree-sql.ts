@@ -8,7 +8,7 @@ import handBack0001 from "../../migrations/hand-back/0001-unreached.sql";
 import handBack0002 from "../../migrations/hand-back/0002-above.sql";
 import handBack0003 from "../../migrations/hand-back/0003-retirer.sql";
 import * as Audit from "@githost/lib/audit";
-import * as Agents from "../agents/agents.ts";
+import type * as Agents from "../agents/agents.ts";
 
 /** The tree aspect's migrations, with its hand-back's, spread into the Domain's list. Append only. */
 const treeMigrations: readonly Migration[] = [
@@ -468,10 +468,7 @@ function fromMoveRow(row: MoveRow): TreeMove {
 }
 
 /** Write a child's move; false when one is pending for it already (that one stands). */
-function insertMove(
-  sql: SqlStorage,
-  move: TreeMove,
-): boolean {
+function insertMove(sql: SqlStorage, move: TreeMove): boolean {
   return (
     sql
       .exec(

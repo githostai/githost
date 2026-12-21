@@ -113,7 +113,7 @@ const TOOLS = [
   "suspend_agent",
   "unsuspend_agent",
   "remove_folder",
-  "set_grant",
+  "set_access",
   "renew_agent",
   "retire_agent",
   "reassign",
@@ -169,7 +169,7 @@ const WRITES = [
   "suspend_agent",
   "unsuspend_agent",
   "remove_folder",
-  "set_grant",
+  "set_access",
   "renew_agent",
   "retire_agent",
   "reassign",
@@ -879,13 +879,22 @@ export async function run(t: Helpers): Promise<void> {
         `names from: ${missing.structuredContent.error}`,
       );
       const forkName = `mcp-fork-${base}`;
+      // A person forks it, and lets the agent write to the fork.
+      const fern = await mk("mcp-fern", "user");
+      const allow = (at: string, who: string, role: string) =>
+        ok(
+          "PUT",
+          `/api/admin/repos/${encodeURIComponent(at)}/grants/${encodeURIComponent(who)}`,
+          { body: { role } },
+        );
+      await allow(repo, fern.name, "read");
       const forked = await call("POST", `${V}/forks`, {
-        auth: bearer(rd),
+        auth: bearer(fern),
         body: { name: forkName },
       });
       eq(forked.status, 202, `fork: ${forked.text}`);
-      // The fork's name, as the answer gives it (an agent's is its owner's: acceptance-agents/…).
       const forkRepo = (forked.json as { full_name: string }).full_name;
+      await allow(forkRepo, rd.name, "write");
       let only: string | undefined;
       let lastError = "";
       for (let i = 0; i < 100 && only === undefined; i++) {
@@ -2118,11 +2127,9 @@ export async function run(t: Helpers): Promise<void> {
         .slice(1, 3)
         .join("/")
         .replace(/\.wiki$/i, "");
-      // The battery's repositories, and its agents' (a fork an agent made is acceptance-agents/…).
+      // The battery's repositories, and the fork somebody made of one.
       if (
-        !(
-          rp.startsWith("acceptance/") || rp.startsWith("acceptance-agents/")
-        ) ||
+        !(rp.startsWith("acceptance/") || rp.includes("/mcp-fork-")) ||
         granted.has(rp)
       )
         continue;

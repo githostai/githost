@@ -692,8 +692,7 @@ async function patchToken(
     AuditActs.actorOf(access),
     itself,
   );
-  if (bumped)
-    await AgentsOps.deliverStanding(access, "The token is changed");
+  if (bumped) await AgentsOps.deliverStanding(access, "The token is changed");
   return AccountOps.json(view);
 }
 

@@ -64,8 +64,7 @@ async function mayOf(access: Account.ContextAccess): Promise<Page.May> {
     allows(() => SessionOps.requireMayDescribe(access)),
     allows(async () => {
       const by = await StopOps.standingOf(access);
-      if (by.rank === "agent")
-        await AgentsOps.requireStartsAgents(access, by);
+      if (by.rank === "agent") await AgentsOps.requireStartsAgents(access, by);
     }),
     allows(() => SessionOps.requireMayRun(access)),
     allows(() => StopOps.standingOf(access)),
@@ -109,7 +108,6 @@ function parseQuery(params: URLSearchParams): Page.Query {
 async function read(
   given: Account.ContextAccess,
   q: Page.Query,
-  now: number,
 ): Promise<Page.View> {
   if (given.context.entity.type !== "Bot")
     throw new HttpError({

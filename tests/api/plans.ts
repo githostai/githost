@@ -414,6 +414,13 @@ async function main(system: System): Promise<void> {
     async () => {
       const a = await system.person("rp");
       const bot = await system.agentOf(a, "bot");
+      const given = await send(
+        a.token,
+        "POST",
+        `/agents/${bot.login}/repositories`,
+        { repositories: "all" },
+      );
+      eq(given.status, 200, `all of its person's: ${given.text}`);
       await system.repo(a, "r1");
       await system.repo(a, "r2");
       await system.repo(a, "r3");

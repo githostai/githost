@@ -40,13 +40,13 @@ interface Ref {
 export async function run(t: Helpers) {
   const { check, eq, ok, call, git, sh, tmp, mk, bearer, remote, R } = t;
   const expect: Helpers["expect"] = t.expect;
-  const alice = await mk("fk-alice"); // parent's writer
-  const rita = await mk("fk-rita"); // parent's reader, forks it
+  const alice = await mk("fk-alice", "user"); // parent's writer
+  const rita = await mk("fk-rita", "user"); // parent's reader, forks it
   const olga = await mk("fk-olga"); // outsider
   const repo = `fk-${R}`;
   const forkName = `fk-${R}-rita`;
-  const fork = `acceptance-agents/${forkName}`; // an agent's fork is in its owner's namespace
-  const fork2 = `acceptance-agents/${forkName}-2`;
+  const fork = `${rita.name}/${forkName}`;
+  const fork2 = `${alice.name}/${forkName}-2`;
   const adm = await mk("fk-adm"); // the parent's admin: webhooks are an admin's
   await t.mkRepo(repo, {
     admins: [adm.name],
@@ -159,16 +159,14 @@ export async function run(t: Helpers) {
       // A taken name is GitHub's 422: "Repository creation failed." with a custom field error on name.
       eq(taken.json.message, "Repository creation failed.", "taken's message");
       eq(taken.json.errors?.[0]?.code, "custom", "taken");
-      // Last, a gap (unfiled): the forker reads their own fork, so docs/api/releases.md:97 ("the forks
-      // you can see") lists it to them. selectForks keeps a private fork for its owner account only
-      // (apps/repo/src/forks/forks-sql.ts:222), and an agent's fork is its person owner's.
+      // The forker sees their own.
       const list = await ok<ForkEntry[]>("GET", `${V(repo)}/forks`, {
         auth: bearer(rita),
       });
       eq(
         // GitHub's repository fields.
         list.map((f) => f.full_name),
-        [`acceptance-agents/${forkName}`],
+        [fork],
         "forks list",
       );
     },

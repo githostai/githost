@@ -5889,11 +5889,11 @@ describe("what a credential's permissions show", () => {
     const metadata = await tokenGet(name, "/threads", "all");
     expect(titles(metadata)).toEqual(["Issue 3"]);
     expect(Reflect.get(Object(metadata), "withheld")).toEqual([
+      "account",
       "checks",
       "contents",
       "issues",
       "pull_requests",
-      "account",
     ]);
     expect(await tokenGet(name, "/threads/count", "all")).toMatchObject({
       unread: 1,

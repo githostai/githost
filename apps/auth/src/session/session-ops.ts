@@ -1227,8 +1227,7 @@ function undo(
         );
     }
     endSeals(context, now);
-    if (StopOps.restore(context, ref.id))
-      AgentsOps.bumpVersion(context, now);
+    if (StopOps.restore(context, ref.id)) AgentsOps.bumpVersion(context, now);
     recompact(context);
   });
 }

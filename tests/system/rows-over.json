@@ -35,11 +35,6 @@
       "written": 12,
       "why": "It reads the days of the budget's ledger still open (ledger-sql.ts booksOf), 55 rows of it in the rows suite on main (2026-12-20), where everything is spent today: two or three days of entries, however old the ledger (githost/githost#357). Its ceiling is what it costs without the ledger."
     },
-    "AccountDomain PUT /grant": {
-      "read": 52,
-      "written": 30,
-      "why": "measured 36 R / 25 W whole (2026-12-19), narrowing a grant by hand, with its audit entry and the names in it; 45 R / 25 W in public-reads (2026-12-21), set through its owner's v3 PUT. Over its design figure of 18 / 10. It goes with today's grant machinery, which MECHANISMS.md §2's access set removes (#530), rather than being made smaller first"
-    },
     "EngineDomain alarm, outside its messages": {
       "read": 15,
       "written": 6,
