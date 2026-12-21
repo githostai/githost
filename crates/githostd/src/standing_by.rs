@@ -72,6 +72,13 @@ fn answer(r: &Arc<Runner>, s: UnixStream) -> std::io::Result<()> {
                     front = Some(Front::new(r, terminal));
                 }
                 writeln!(w, "{STANDS_BY}")?;
+                // As on a person's computer (main.rs), so there's one place to change it.
+                writeln!(
+                    w,
+                    "Up to {} at once: change `capacity` in {} for more or fewer.",
+                    r.capacity(),
+                    crate::trust::shown(&r.home().join("config.json"))
+                )?;
                 writeln!(w, "{GOES_ON}")?;
                 if told.is_err() {
                     writeln!(
