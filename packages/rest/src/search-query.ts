@@ -595,7 +595,7 @@ export interface RepoQuery {
   readonly words: string;
   /** in:name or in:description; undefined for either. */
   readonly in: "name" | "description" | undefined;
-  /** org: or user:, the owner's login; null for any. */
+  /** org: or user:, the owner's login, or "@me" for the caller; null for any. */
   readonly owner: string | null;
   /** topic:, a topic the repository has (lowercased); null for any. */
   readonly topic: string | null;
@@ -642,7 +642,12 @@ export function repoQuery(q: string): RepoQuery {
           : places.has("name")
             ? "name"
             : "description";
-    else if ((k === "org" || k === "user") && OWNER.test(raw)) owner = raw;
+    // @me: the caller's own (gh search repos --owner @me).
+    else if (
+      (k === "org" || k === "user") &&
+      (raw.toLowerCase() === "@me" || OWNER.test(raw))
+    )
+      owner = raw.toLowerCase() === "@me" ? "@me" : raw;
     else if (k === "topic" && TOPIC.test(raw.toLowerCase()))
       topic = raw.toLowerCase();
     else if (k === "pushed" && rangeOf(raw, dayOf) !== undefined)

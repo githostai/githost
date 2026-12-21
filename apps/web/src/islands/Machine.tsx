@@ -421,12 +421,29 @@ export default function Machine(props: Props): ReactNode {
           </div>
         </>
       )}
+      {r.kind === "in-claude-code" && (
+        <>
+          <h1 id="mc-refused-h">
+            {short} works in Claude Code on its person's computer
+          </h1>
+          <p>
+            It's connected through githost's plugin, so its files and terminals
+            are on that computer, not here. You can still message it, give it
+            work or stop it from its page.
+          </p>
+          <div className="mc-acts">
+            <a className="btn" href={back}>
+              Back to {backTo}
+            </a>
+          </div>
+        </>
+      )}
       {r.kind === "no-machine" && (
         <>
           <h1 id="mc-refused-h">{short} isn't running, so it has no machine</h1>
           <p>
-            Its machine comes with a session. Start {short} from its page, or
-            try again once a session that's starting or stopping has settled.
+            Its machine comes with a session. Starting {short} starts one, and
+            its files and terminals open here once it's up.
           </p>
           <div className="mc-acts">
             {whose.agent !== undefined && (
@@ -434,7 +451,7 @@ export default function Machine(props: Props): ReactNode {
                 className="btn btn-primary"
                 href={sessionsPath(whose.agent, { start: "1" })}
               >
-                Start a session…
+                Start {short}…
               </a>
             )}
             <a className="btn" href={back}>
@@ -449,20 +466,6 @@ export default function Machine(props: Props): ReactNode {
             {short}'s machine can't open until a limit is lifted
           </h1>
           <p>{r.line} Its work is saved.</p>
-          <div className="mc-acts">
-            <a className="btn" href={back}>
-              Back to {backTo}
-            </a>
-          </div>
-        </>
-      )}
-      {r.kind === "own-computer" && (
-        <>
-          <h1 id="mc-refused-h">{short} runs on somebody's own computer</h1>
-          <p>
-            Its files are on the computer it was started on. githost opens only
-            the machines it runs itself.
-          </p>
           <div className="mc-acts">
             <a className="btn" href={back}>
               Back to {backTo}

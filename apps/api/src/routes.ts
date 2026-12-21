@@ -493,6 +493,15 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "POST",
+    path: "/api/admin/users/:login/standing",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "An agent's standing told again (githost#200): its home its run, and its Inbox why a message to it would wait, as they stand, changed or not, for an operator making those copies again after a deploy. The caller, the site-admin check (1), the directory (1), the Account's POST /session/retell with S(api, standing) (1). 204; 403 for anyone not a site administrator; 404 for no such account.",
+  },
+  {
+    aspect: "admin",
     method: "GET",
     path: "/api/admin/users/:login/notification-stats",
     accepts: [raw],
@@ -3945,9 +3954,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/search/repositories",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 4,
+    subrequests: CALLER_CALLS + 6,
     summary:
-      "GitHub's repository search: every public repository and the caller's own, by BM25 with the exact name first, or sort=updated by the latest push; in:, user:, org: and pushed:, and 422 naming any other qualifier. Best match and the latest push first page by number to GitHub's 1,000, each page the ranked read's own; with no words or topic to rank, the Link's next page past the first is a number naming where the read stopped, kept ten minutes, as issue search's is; other sorts, and oldest first, keep to the first 100. The search (1) and its owners (1), the kept page read and the next one kept (2) (rest searchRepositories).",
+      "GitHub's repository search: every public repository and the caller's own, by BM25 with the exact name first, or sort=updated by the latest push; in:, user:, org: and pushed:, and 422 naming any other qualifier. Best match and the latest push first page by number to GitHub's 1,000, each page the ranked read's own; with no words or topic to rank, the Link's next page past the first is a number naming where the read stopped, kept ten minutes, as issue search's is; other sorts, and oldest first, keep to the first 100. user:@me or org:@me is the caller (2), as gh search repos --owner @me asks. The search (1) and its owners (1), the kept page read and the next one kept (2) (rest searchRepositories).",
   },
   {
     aspect: "rest",
