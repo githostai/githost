@@ -6,6 +6,7 @@ import type * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { env, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, inject, it } from "vitest";
+import * as SignInActs from "../../src/signin/signin-acts.ts";
 import * as SignInChanges from "../../src/signin/signin-changes.ts";
 import * as SignInOps from "../../src/signin/signin-ops.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
@@ -191,8 +192,8 @@ describe("a way to sign in", () => {
 });
 
 describe("an administrator's sign-in link", () => {
-  const act = (now: number): SignInChanges.SignInAct =>
-    SignInChanges.byAdmin(
+  const act = (now: number): SignInActs.SignInAct =>
+    SignInActs.byAdmin(
       {
         by: { kind: "user", id: ACCOUNTS.admin, owner: null, chain: [] },
         through: { kind: "signed-in", id: null, session: null },

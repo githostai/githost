@@ -8,7 +8,7 @@ import { countItems } from "@githost/lib/row-meter-part";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
-import type { SignInAct } from "../signin/signin-changes.ts";
+import type { SignInAct } from "../signin/signin-acts.ts";
 import * as AuditActs from "./audit-acts.ts";
 
 /** The most changes one call carries. */
