@@ -98,11 +98,11 @@ async function inbox(client: Client): Promise<Message[]> {
     if (delivery === null || delivery === undefined) return all;
     const d = obj(delivery);
     for (const line of arr(d["lines"]).map((l) => obj(l))) {
-      if (line["message"] === undefined) continue;
-      const m = obj(line["message"]);
-      const from = obj(m["from"]);
+      // A message's line carries its sender and words itself (the plugin's parseMessage).
+      if (line["reason"] !== "message") continue;
+      const from = obj(line["from"]);
       all.push({
-        text: str(m["text"], "a message's text"),
+        text: str(line["text"], "a message's text"),
         from: str(from["login"], "a message's sender"),
         yourPerson: from["your_person"] === true,
       });
