@@ -13,7 +13,7 @@ import Button from "./Button.astro";
 import Flash from "./Flash.astro";
 import Time from "./Time.astro";
 import type { BillingView } from "../lib/api";
-import { isPaying, offersOf } from "../lib/billing";
+import { isFailing, isPaying, offersOf } from "../lib/billing";
 import { limitsPhrase } from "../lib/plans";
 
 interface Props {
@@ -24,17 +24,19 @@ interface Props {
   level?: 2 | 3;
   /** An organization's billing (its owners see it): the text speaks of the organization, not "you". */
   org?: boolean;
+  /** Back from paying, with Stripe still to confirm it: nothing is offered (lib/billing.ts isConfirming). */
+  confirming?: boolean;
 }
-const { billing: b, action, level = 2, org = false } = Astro.props;
+const { billing: b, action, level = 2, org = false, confirming = false } = Astro.props;
 const [Who, who, pays, is] = org ? ["This organization", "it", "pays", "it's"] : ["You", "you", "pay", "you're"];
 const labelOf = (name: string | null) => b.plans.find((p) => p.name === name)?.label ?? name ?? "a paid plan";
 const s = b.subscription;
 const entitled = isPaying(b);
 const ends = s?.currentPeriodEnd ? s.currentPeriodEnd * 1000 : null;
-const offers = offersOf(b);
+const offers = confirming ? [] : offersOf(b);
 /** What this part is for, as it stands: buying a plan, or the one being paid for. */
-const heading = entitled ? "Subscription" : offers.length > 0 ? "Change plan" : "Billing";
-const failing = entitled && s!.status === "past_due";
+const heading = entitled || confirming ? "Subscription" : offers.length > 0 ? "Change plan" : "Billing";
+const failing = isFailing(b);
 const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 /** The plan a lapse falls back to: the first one that isn't sold. */
 const free = b.plans.find((p) => !p.purchasable)?.name ?? null;
@@ -57,6 +59,8 @@ const H = `h${level}` as "h2" | "h3";
           {Who} {pays} for <strong>{labelOf(s!.plan)}</strong> through Stripe.
           {ends && !(failing && !s!.cancelAtPeriodEnd) && (s!.cancelAtPeriodEnd ? <> It ends on <Time at={ends} format="long" />, and then {is} back on {labelOf(free)}.</> : <> It renews on <Time at={ends} format="long" />.</>)}
         </p>
+      ) : confirming ? (
+        <p>Waiting for Stripe to confirm the payment. If this hasn't changed in a few minutes, Manage billing shows what Stripe has.</p>
       ) : s ? (
         <p>The subscription has ended ({s.status.replace(/_/g, " ")}), so {is} on {labelOf(b.plan)}. Nothing was deleted: what's over {labelOf(b.plan)}'s limits stays, and adding more is refused until there's room or {who} upgrade{org ? "s" : ""}.</p>
       ) : (
@@ -85,7 +89,7 @@ const H = `h${level}` as "h2" | "h3";
     )}
     {b.hasCustomer && (
       <form method="post" action={action} class="set-foot">
-        <p class="set-foot-note">Opens Stripe, where {who} can change the card or plan, see invoices, or cancel.</p>
+        <p class="set-foot-note">Opens Stripe, where you can change the card or plan, see invoices, or cancel.</p>
         <Button type="submit" name="action" value="billing-portal" icon="link-external">Manage billing</Button>
       </form>
     )}

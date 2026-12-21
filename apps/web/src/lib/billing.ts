@@ -13,16 +13,29 @@ export const isBillingAction = (
 ): a is (typeof BILLING_ACTIONS)[number] =>
   (BILLING_ACTIONS as readonly string[]).includes(a);
 
+/**
+ * Back from paying, before Stripe's word has arrived: nothing is offered, so nobody buys a second
+ * subscription while the first is on its way.
+ */
+export const isConfirming = (url: URL, b: BillingView | null): boolean =>
+  b !== null &&
+  b.hasCustomer &&
+  !isPaying(b) &&
+  url.searchParams.get("checkout") === "done";
+
 /** What `?checkout=done|canceled` (Stripe's return) says, as the page's flash. */
 export function checkoutNote(
   url: URL,
+  b: BillingView | null,
 ): { kind: "ok" | "info"; text: string } | null {
   const c = url.searchParams.get("checkout");
-  if (c === "done")
+  if (isConfirming(url, b))
     return {
       kind: "ok",
-      text: "Thank you. Your plan changes as soon as Stripe confirms the payment, usually within a few seconds; reload to see it.",
+      text: "Thank you. Your plan changes as soon as Stripe confirms the payment, usually within a few seconds. Reload to see it.",
     };
+  if (c === "done" && b !== null && isPaying(b))
+    return { kind: "ok", text: "Thank you. Your new plan is in force." };
   if (c === "canceled")
     return {
       kind: "info",
@@ -76,6 +89,10 @@ export const isPaying = (b: BillingView): boolean =>
  */
 export const offersOf = (b: BillingView): BillingView["plans"] =>
   isPaying(b) ? [] : b.plans.filter((p) => p.purchasable && p.name !== b.plan);
+
+/** Whether Stripe is still trying to take the last payment, which failed. */
+export const isFailing = (b: BillingView): boolean =>
+  b.subscription !== null && b.subscription.status === "past_due";
 
 /** Whether it has another plan to go to: one to buy, or its subscription to change in Stripe. */
 export const mayChangePlan = (b: BillingView): boolean =>

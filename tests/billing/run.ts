@@ -153,7 +153,7 @@ const PLANS = {
     team: {
       label: "Team",
       price: "$40 a month",
-      description: "For organizations",
+      description: "Room for a whole team",
       stripePrice: PRICE_TEAM,
       limits: {},
     },
@@ -679,6 +679,12 @@ await check(
       "session params",
     );
     eq((await viewOf(alice)).hasCustomer, true, "a customer after");
+    const back = await page(BASE, alice, "/settings/billing?checkout=done");
+    expect(
+      back.text.includes("Waiting for Stripe to confirm the payment") &&
+        !back.text.includes("Upgrade to"),
+      "back from paying, nothing is offered until Stripe confirms it",
+    );
   },
 );
 

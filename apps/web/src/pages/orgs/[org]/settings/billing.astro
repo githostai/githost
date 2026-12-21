@@ -16,7 +16,7 @@ import { orgSettingsPath } from "../../../../lib/format";
 import { flash } from "../../../../lib/page";
 import { readOrg } from "../../../../lib/account/orgs";
 import { billingOf, billingRedirect, machineTimeOf, planOf, switches } from "../../../../lib/account/billing";
-import { checkoutNote, isBillingAction, mayChangePlan } from "../../../../lib/billing";
+import { checkoutNote, isBillingAction, isConfirming, isFailing, mayChangePlan } from "../../../../lib/billing";
 
 const { services } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!);
@@ -42,7 +42,9 @@ const [plan, billing, machines] = await Promise.all([
   on.billing ? billingOf(services, o.id) : Promise.resolve(null),
   on.machines ? machineTimeOf(services, o.id) : Promise.resolve(null),
 ]);
-const note = flash(Astro.url) ?? checkoutNote(Astro.url);
+const note = flash(Astro.url) ?? checkoutNote(Astro.url, billing);
+/** A payment that failed comes first: it's what someone opens this page worried about. */
+const failing = billing !== null && isFailing(billing);
 const title = on.plans ? "Billing and plans" : "Usage";
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title={title} current="billing">
@@ -51,8 +53,9 @@ const title = on.plans ? "Billing and plans" : "Usage";
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
+    {billing && failing && <BillingBox billing={billing} action={here} level={2} org />}
     {plan && <PlanUsage plan={plan} level={2} id="plan" upgrade={billing !== null && mayChangePlan(billing)} />}
-    {billing && <BillingBox billing={billing} action={here} level={2} org />}
+    {billing && !failing && <BillingBox billing={billing} action={here} level={2} org confirming={isConfirming(Astro.url, billing)} />}
     {machines && <MachineTime time={machines} org />}
   </div>
 </SettingsLayout>

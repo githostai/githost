@@ -31,6 +31,8 @@ const counted = [
   { name: "Repositories", now: p.repositories, full: "No more can be made. Delete one you no longer need" },
   { name: "Agents", now: p.agents, full: "No more can be made. Retire one you no longer need" },
 ];
+/** Whether minutes or storage can run out, so the note has something to say about it. */
+const limited = p.ci_minutes.included !== null || p.storage.included_bytes !== null;
 const month = new Date(p.period.start).toLocaleString("en-US", { month: "long", timeZone: "UTC" });
 const H = `h${level}` as "h2" | "h3";
 const hid = `${id ?? "plan"}-h`;
@@ -63,7 +65,11 @@ const hid = `${id ?? "plan"}-h`;
       <div class="set-row">
         <dt class="set-row-main">
           <span class="set-row-h">{name}</span>
-          {now.count >= now.included && <span class="set-row-d">{full}{upgrade && <>, or <a href="#billing">change plan</a></>}.</span>}
+          {now.included === 0 ? (
+            <span class="set-row-d">This plan includes none.{upgrade && <> <a href="#billing">Change plan</a> to make one.</>}</span>
+          ) : now.count >= now.included && (
+            <span class="set-row-d">{full}{upgrade && <>, or <a href="#billing">change plan</a></>}.</span>
+          )}
         </dt>
         <dd class="plan-val">
           <span>{num(now.count)} of {num(now.included)}</span>
@@ -78,10 +84,10 @@ const hid = `${id ?? "plan"}-h`;
   </dl>
   <p class="plan-note">
     A CI minute is a minute of one job running, rounded up per job. An agent's time on a cloud machine uses them too.
-    Past 80% and 100% of what the plan includes, githost says so here, in your notifications and on every push.{" "}
+    {limited && <>Past 80% and 100% of what the plan includes, githost says so here, in your notifications and on every push. </>}
     {p.ci_minutes.refused_at !== null && <>From {num(p.ci_minutes.refused_at)} minutes, new CI runs are refused and agents on cloud machines wait until the month turns; jobs already running always finish. </>}
     {p.storage.refused_at_bytes !== null && <>From {bytes(p.storage.refused_at_bytes)} stored, pushes and uploads are refused. </>}
-    Pushes never count against minutes. Clones, fetches and the API keep working, and nothing is deleted.
+    Pushes never count against minutes.{limited && " Clones, fetches and the API keep working, and nothing is deleted."}
   </p>
 </section>
 <style>

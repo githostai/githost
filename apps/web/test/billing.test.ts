@@ -1,7 +1,13 @@
 // What an account's billing offers: never a plan it's on, and none beside one it pays for.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isPaying, mayChangePlan, offersOf } from "../src/lib/billing.ts";
+import {
+  checkoutNote,
+  isConfirming,
+  isPaying,
+  mayChangePlan,
+  offersOf,
+} from "../src/lib/billing.ts";
 import type { BillingView } from "../src/lib/api.ts";
 
 const limits = {
@@ -52,4 +58,20 @@ void test("one that pays, or whose card is being tried again, changes plan in St
 void test("with nothing sold, there's no other plan to point to", () => {
   const b = { ...view("free", null), plans: [plan("free", false)] };
   assert.ok(!mayChangePlan(b));
+});
+
+void test("back from paying, it waits for Stripe's word and then says the plan is in force", () => {
+  const done = new URL("http://127.0.0.1/settings/billing?checkout=done");
+  const paidNotYet = { ...view("free", null), hasCustomer: true };
+  assert.ok(isConfirming(done, paidNotYet));
+  assert.match(checkoutNote(done, paidNotYet)?.text ?? "", /as soon as Stripe/);
+  assert.ok(!isConfirming(done, view("paid", "active")));
+  assert.match(
+    checkoutNote(done, view("paid", "active"))?.text ?? "",
+    /in force/,
+  );
+  // Never been to Stripe: a typed address says nothing.
+  assert.equal(checkoutNote(done, view("free", null)), null);
+  const plain = new URL("http://127.0.0.1/settings/billing");
+  assert.ok(!isConfirming(plain, paidNotYet));
 });
