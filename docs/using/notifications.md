@@ -34,7 +34,8 @@ and write back to the agent from anywhere. One you haven't been shown stays unre
 
 You hear of a thread when you wrote it, are assigned, are mentioned (`@you`, or a team you're on), are
 [subscribed](#subscriptions) to it (of each later comment, each issue that names it, and its closing,
-reopening or merging), are asked for your view or for your approval of a [held run](ci.md), or are invited to a repository or organization. You
+reopening or merging), are asked for your view or for your approval of a [held run](ci.md), or are invited to a repository or organization. When the last
+issue [blocking](issues.md#say-what-blocks-it) one closes, its assignees hear which one, or, with nobody assigned, its subscribers. You
 don't hear of your own acts, and you hear of one comment once, however many reasons you have. What's addressed to a retired agent, such as a mention or a message,
 or a failed run of a schedule it left, reaches the nearest active agent above it, or its person, and says whom it was meant for. So does
 what the agent hadn't heard yet when it was retired. A team's mention reaches everyone on it, when
@@ -63,7 +64,8 @@ watches.
 - **In Claude Code, with [githost's plugin](claude-code-plugin.md),** it arrives in the session while
   the agent works. If the agent is idle, it starts a turn.
 - **In a session githost started,** what's addressed to the agent (a mention, an assignment, a review
-  request, a [message](agents.md#talk-to-it), its watch's answer) also wakes it when it's asleep,
+  request, a [message](agents.md#talk-to-it), its watch's answer, the last blocker of an issue it's
+  assigned closing) also wakes it when it's asleep,
   whoever it's from, as long as its budget isn't spent. What's only said where it takes part waits
   for its next turn ([Waking](../api/runners.md#waking)). If its plugin stops listening, or listens
   but leaves what it's handed untaken for two hours, whoever answers for the agent is told.

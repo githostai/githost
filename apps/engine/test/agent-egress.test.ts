@@ -267,6 +267,7 @@ void describe("ContainerEgress", () => {
       ["POST", "/api/runner/report"],
       ["POST", "/api/runner/sessions/s-1/token"],
       ["PUT", "/api/runner/sessions/s-1/transcript"],
+      ["PUT", "/api/runner/sessions/s-1/changes"],
     ] as const) {
       const r = await call(method, path, {
         ...SENT,
