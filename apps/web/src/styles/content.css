@@ -717,9 +717,12 @@ table.code tr.note td {
   position: absolute;
   display: inline-grid;
   place-items: center;
+  /* At least 24px each way, however small the heading, and centered on its line. */
+  --link-box: max(24px, 1lh);
   inline-size: 24px;
-  block-size: 1lh;
-  margin-inline-start: var(--space-1);
+  block-size: var(--link-box);
+  margin-block-start: calc((1lh - var(--link-box)) / 2);
+  margin-inline-start: var(--space-2);
   color: var(--fg-muted);
   border-radius: var(--radius-control);
 }

@@ -40,3 +40,10 @@ void test("no id, or inside a link already: as written", () => {
     /heading-link/,
   );
 });
+
+void test("a heading that is a link keeps it beside its own, never one inside the other", () => {
+  assert.match(
+    headingLinks('<h2 id="v">[<a href="/r">1.2.0</a>] today</h2>'),
+    /<span id="name:v">\[<a href="\/r">1\.2\.0<\/a>\] today<\/span><a class="heading-link" href="#v" aria-label="Link to \[1\.2\.0\] today">/,
+  );
+});

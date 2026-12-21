@@ -18,6 +18,35 @@ const TEXT = [
   "#### Who to call",
   "The harbor office.",
 ].join("\n\n");
+/** The small levels, a heading that is itself a link, and headings ending all along a phone's line. */
+const EDGES = [
+  "# Edges",
+  "##### Fifth level",
+  "###### Sixth level",
+  "## [1.2.0](https://example.com/1.2.0)",
+  ...Array.from(
+    { length: 12 },
+    (_, i) => `### The quay lamps ${"a".repeat(i + 8)}`,
+  ),
+].join("\n\n");
+
+/** The heading links that are hidden, under 24px, outside their heading, or off its last line; and no links at all. */
+const ODD = `(() => {
+  const all = [...document.querySelectorAll(".markdown .heading-link")];
+  if (all.length === 0) return ["no links"];
+  return all.flatMap((a) => {
+    const h = a.parentElement, r = a.getBoundingClientRect(), box = h.getBoundingClientRect();
+    const last = [...h.firstElementChild.getClientRects()].at(-1);
+    const off = Math.abs((r.top + r.bottom) / 2 - (last.top + last.bottom) / 2);
+    const why = [
+      getComputedStyle(a).opacity !== "1" && "hidden",
+      (r.width < 24 || r.height < 24) && "small " + r.width + "x" + r.height,
+      (r.right > box.right + 0.5 || r.left < last.right) && "outside " + r.left + "-" + r.right + " of " + last.right + "-" + box.right,
+      off > 4 && "off its line by " + off,
+    ].filter(Boolean);
+    return why.length === 0 ? [] : [h.textContent + ": " + why.join(", ")];
+  });
+})()`;
 
 export default async function walk(w: Walk): Promise<void> {
   const { page, base, shot, check, seed } = w;
@@ -34,10 +63,14 @@ export default async function walk(w: Walk): Promise<void> {
     check(`${method} ${path}`, r.ok, r.status);
   };
   await send("POST", "/orgs/harbor/repos", { name: "headings", private: true });
-  for (const path of ["README.md", "guide.md"])
+  for (const [path, text] of [
+    ["README.md", TEXT],
+    ["guide.md", TEXT],
+    ["edges.md", EDGES],
+  ] as const)
     await send("PUT", `/repos/${REPO}/contents/${path}`, {
       message: `Add ${path}`,
-      content: Buffer.from(TEXT).toString("base64"),
+      content: Buffer.from(text).toString("base64"),
     });
   const wiki = await w.context.request.post(`${base}/${REPO}/wiki/_new`, {
     headers: { origin: base },
@@ -51,14 +84,6 @@ export default async function walk(w: Walk): Promise<void> {
   });
   check("the wiki page saves", wiki.ok(), wiki.status());
 
-  const cdp = await w.context.newCDPSession(page);
-  const media = (scheme: string, hover: string) =>
-    cdp.send("Emulation.setEmulatedMedia", {
-      features: [
-        { name: "prefers-color-scheme", value: scheme },
-        { name: "hover", value: hover },
-      ],
-    });
   /** The heading's and its next neighbor's boxes, to see that showing the link moves neither. */
   const boxes = `JSON.stringify([...document.querySelectorAll(".markdown :is(h2, h2 + *)")].map((e) => { const r = e.getBoundingClientRect(); return [r.x, r.y + scrollY, r.width, r.height]; }))`;
   /** How visible the link of the heading `id` is. */
@@ -74,7 +99,7 @@ export default async function walk(w: Walk): Promise<void> {
     ["docs", "/docs/using/markdown", "Related"],
   ] as const) {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await media("light", "hover");
+    await page.emulateMedia({ colorScheme: "light" });
     await page.goto(`${base}${path}`);
     const heading = page.getByRole("heading", { name: words, exact: true });
     check(
@@ -99,11 +124,11 @@ export default async function walk(w: Walk): Promise<void> {
       (await page.evaluate<string>(boxes)) === still,
     );
     for (const scheme of ["light", "dark"] as const) {
-      await media(scheme, "hover");
+      await page.emulateMedia({ colorScheme: scheme });
       await heading.hover();
       await shot(`${name}-hover-1440-${scheme}`);
     }
-    await media("light", "hover");
+    await page.emulateMedia({ colorScheme: "light" });
     await page.mouse.move(0, 0);
     await link.focus();
     check(`${name}: shown on focus`, (await opacity(id)) === "1");
@@ -114,17 +139,56 @@ export default async function walk(w: Walk): Promise<void> {
       page.url().endsWith(`#${id}`),
       page.url(),
     );
-    for (const scheme of ["light", "dark"] as const) {
-      await page.setViewportSize({ width: 390, height: 900 });
-      await media(scheme, "none");
-      await page.goto(`${base}${path}`);
+    check(
+      `${name}: which is in view, and nothing covers it`,
+      await page.evaluate<boolean>(
+        `(() => { const h = document.getElementById(${JSON.stringify(id)}); const r = h.getBoundingClientRect(); return h.contains(document.elementFromPoint(r.x + 5, r.y + r.height / 2)); })()`,
+      ),
+    );
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    check(
+      `${name}: and Tab goes on from there`,
+      await page.evaluate<boolean>(
+        `(document.getElementById(${JSON.stringify(id)}).compareDocumentPosition(document.activeElement) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0`,
+      ),
+    );
+  }
+
+  // A phone: a touch screen, where nothing hovers. (Emulating the media feature alone changes nothing.)
+  const browser = w.context.browser();
+  if (browser === null) throw new Error("no browser to open a phone in");
+  for (const scheme of ["light", "dark"] as const) {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      colorScheme: scheme,
+      storageState: await w.context.storageState(),
+    });
+    const phone = await context.newPage();
+    for (const [name, path] of [
+      ["readme", `/${REPO}`],
+      ["file", `/${REPO}/blob/main/guide.md`],
+      ["edges", `/${REPO}/blob/main/edges.md`],
+      ["wiki", `/${REPO}/wiki`],
+      ["docs", "/docs/using/markdown"],
+    ] as const) {
+      await phone.goto(`${base}${path}`);
       check(
         `${name} fits 390`,
-        await page.evaluate<boolean>(
+        await phone.evaluate<boolean>(
           "document.documentElement.scrollWidth <= document.documentElement.clientWidth",
         ),
       );
-      await shot(`${name}-390-${scheme}`, true);
+      const wrong = await phone.evaluate<string[]>(ODD);
+      check(
+        `${name}: on a phone each link shows, is 24px, and ends its heading's last line`,
+        wrong.length === 0,
+        wrong,
+      );
+      await shot(`${name}-390-${scheme}`, true, phone);
     }
+    await context.close();
   }
 }
