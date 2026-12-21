@@ -58,8 +58,9 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   const made = page.url().replace(base, "");
   check("a codespace is made", /^\/codespaces\//.test(made), made);
+  // The codespace's page leads back to where she came from, as `next` names it.
   await page
-    .getByRole("link", { name: /Back to where you were/ })
+    .getByRole("link", { name: /^Back to / })
     .first()
     .click();
   await page.waitForLoadState("load");
