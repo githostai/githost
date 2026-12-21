@@ -340,7 +340,17 @@ function authHandler(viewer: Viewer | undefined, near: Tree | undefined) {
     if (method === "POST" && url.pathname === "/codespace/tunnel") {
       const token: unknown = Reflect.get(Object(body), "token");
       if (id !== AGENT || token !== TUNNEL_PORTS) throw notFound();
-      return { agentId: AGENT, by: MONA };
+      return {
+        agentId: AGENT,
+        by: MONA,
+        ports:
+          Reflect.get(Object(body), "ports") === true
+            ? [
+                { port: 3000, program: null, since: null },
+                { port: 5173, program: "node", since: CODESPACE_NOW },
+              ]
+            : null,
+      };
     }
     if (url.pathname.startsWith("/codespace") && id === AGENT) {
       if (viewer?.accountId !== MONA) throw notFound();
