@@ -373,11 +373,29 @@ function compactOf(
  */
 const compactBefore = new WeakMap<SqlStorage, Session.Run>();
 
-/** Before a change that can move the compact state: keep it as it stands, unless one is kept already. */
-function noteCompact(sql: SqlStorage, accountId: number): void {
-  if (!compactBefore.has(sql))
-    compactBefore.set(sql, selectCompact(sql, accountId));
+/**
+ * Before a change that can move the compact state: keep it as it stands, unless one is kept already.
+ * `known`, a session of this agent as it stands, is the open one when it's live (Session.isLive): an
+ * agent has one live session, and it's the newest not ended, since a session that stops another is
+ * started after it. So it's read again only when it isn't.
+ */
+function noteCompact(
+  sql: SqlStorage,
+  accountId: number,
+  known?: Session.Val,
+): void {
+  if (compactBefore.has(sql)) return;
+  compactBefore.set(
+    sql,
+    known !== undefined && isLive(known)
+      ? compactOf(sql, accountId, known)
+      : selectCompact(sql, accountId),
+  );
 }
+
+/** Neither stopping nor ended: the agent's one live session (SessionOneLive), and so its open one. */
+const isLive = (s: Session.Val): boolean =>
+  s.state === "starting" || s.state === "running" || s.state === "asleep";
 
 /** The compact state as the changes since the last take found it, and forget it; undefined: none. */
 function takeCompactBefore(sql: SqlStorage): Session.Run | undefined {
@@ -634,7 +652,7 @@ function moveSession(
 ): Session.Val | undefined {
   const before = move.before ?? selectSession(sql, ref);
   if (before === undefined || before.state === "ended") return undefined;
-  noteCompact(sql, ref.accountId);
+  noteCompact(sql, ref.accountId, before);
   const to =
     before.state === "stopping" && state !== "ended" ? "stopping" : state;
   const nativeId = move.nativeId ?? null;
@@ -653,8 +671,8 @@ function moveSession(
   const asleep = to === "asleep";
   const told =
     said !== undefined && (said.moment || asleep || to === "running");
-  sql
-    .exec(
+  const written = sql
+    .exec<Omit<Session.Row, keyof typeof NO_GUIDE>>(
       "UPDATE Session SET unheardAt = CASE WHEN state = ? THEN unheardAt ELSE NULL END, " +
         "state = ?, since = CASE WHEN state = ? THEN since ELSE ? END, " +
         "nativeId = coalesce(?, nativeId), workdir = coalesce(?, workdir), " +
@@ -670,7 +688,9 @@ function moveSession(
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
         "stopCause = CASE WHEN ? THEN ? ELSE stopCause END, " +
         "momentToldAt = CASE WHEN ? THEN coalesce(momentToldAt, ?) ELSE momentToldAt END " +
-        "WHERE accountId = ? AND id = ? RETURNING id",
+        "WHERE accountId = ? AND id = ? RETURNING " +
+        COLUMNS +
+        ", momentToldAt, stopCause",
       to,
       to,
       to,
@@ -697,7 +717,7 @@ function moveSession(
       ref.accountId,
       ref.id,
     )
-    .toArray();
+    .toArray()[0];
   if (to !== before.state) logUnheard(ref, before.unheardAt, now, to);
   if (to === "ended")
     sql
@@ -707,8 +727,27 @@ function moveSession(
         ref.id,
       )
       .toArray();
-  return selectSession(sql, ref);
+  if (written === undefined) return undefined;
+  // The session as written, without reading it again: its guide is the one read before, which a move
+  // changes only by emptying its text at the end.
+  const guide =
+    before.guide === null || to !== "ended"
+      ? before.guide
+      : { ...before.guide, text: "" };
+  return { ...Session.fromRow({ ...written, ...NO_GUIDE }), guide };
 }
+
+/** A session row's guide columns, for a row read without its guide. */
+const NO_GUIDE = {
+  gRole: null,
+  gProgram: null,
+  gCommit: null,
+  gFiles: null,
+  gCut: null,
+  gText: null,
+  gSetAt: null,
+  gSetBy: null,
+} as const;
 
 /**
  * When the session's conversation began: as it started, or when an earlier one it goes on with did.
@@ -1863,6 +1902,7 @@ export {
   noteCompact,
   selectCompact,
   takeCompactBefore,
+  isLive,
   selectLastMetered,
   setActivity,
   setResting,
