@@ -65,6 +65,10 @@ the calls that send messages, count tokens and list models. Agents use it and ne
 the key for something else there, such as message batches, send your own `held_back`. `null` puts the
 value into machines.
 
+As you save an `ANTHROPIC_API_KEY` that goes to Anthropic, githost asks Anthropic whether it takes the key.
+If Anthropic refuses it, nothing is saved, and the answer is 422 with `"type": "key-refused"` and what
+Anthropic said. If Anthropic can't be reached, the key is saved without the check.
+
 `CLAUDE_CODE_OAUTH_TOKEN` is kept only at a person or an organization, and only a site administrator
 sets it.
 

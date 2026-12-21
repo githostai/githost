@@ -12,7 +12,8 @@
 //
 // The head can be in another repository of the fork network: `head=<owner>:<branch>`, GitHub's
 // address, or `<owner>:<repo>:<branch>` (lib/repo/compare-forks.ts). `forks=1` adds the choice of
-// repository, GitHub's "compare across forks"; the form's `head_repo` becomes that address.
+// repository, GitHub's "compare across forks"; the form's `head_repo` becomes that address, or its
+// `fork`, the one typed where there are more forks than the picker lists.
 //
 // Subrequests, at most (besides the middleware's): a GET 8, and 8 more across forks (the head's
 // repository by name 1, its branches 1, the repositories to choose from 6): the repository (2); the first 100
@@ -48,7 +49,7 @@ import { loadFound } from "../../../lib/page";
 import { proposalDefaults } from "../../../lib/propose";
 import { onRepo } from "../../../lib/repo/collab";
 import { openPull } from "../../../lib/repo/collab-writes";
-import { choices, headBranches, headOf, headRepo, headSpec } from "../../../lib/repo/compare-forks";
+import { NO_CHOICES, choices, forkNamed, headBranches, headOf, headRepo, headSpec } from "../../../lib/repo/compare-forks";
 import { repoPage } from "../../../lib/repo/page";
 import { readRefs } from "../../../lib/repo/read";
 
@@ -87,11 +88,14 @@ if (Astro.request.method === "POST") {
 
 // The head, and the repository it's in. The form sends that as `head_repo`: with a branch chosen,
 // the address becomes GitHub's, which is the one to share.
-const picked = q.get("head_repo");
+// Typed over chosen: the picker always has one chosen.
+const typed = (q.get("fork") ?? "").trim();
+const named = forkNamed(typed, name);
+const picked = named ?? q.get("head_repo");
 const from = headOf(q.get("head") || "", name, picked);
 const base = q.get("base") || repo.defaultBranch || "";
 const head = from.ref === "" ? "" : headSpec(from, name);
-if (picked !== null && from.ref !== "" && Astro.request.method === "GET") {
+if (picked !== null && from.ref !== "" && (typed === "" || named !== undefined) && Astro.request.method === "GET") {
   const to = new URL(comparePath(name, base, head), Astro.url);
   if (from.elsewhere === null) to.searchParams.set("forks", "1");
   return Astro.redirect(withView(to.pathname + to.search, dv), 302);
@@ -106,7 +110,7 @@ const listed = await loadFound(Astro, "This repository's branches", () =>
     readRefs(s, found),
     from.elsewhere === null ? null : headRepo(s, from.elsewhere).then(async (id) => ({ id, branches: id === null ? null : await headBranches(s, id) })),
     // Only what there is to choose from: without it, the head's own repository still shows.
-    across ? choices(s, found, name).catch(() => []) : [],
+    across ? choices(s, found, name).catch(() => NO_CHOICES) : NO_CHOICES,
   ]),
 );
 if (listed instanceof Response) return listed;
@@ -198,7 +202,17 @@ const pickers = [
   picker("base", "base", base, branches, tags, capped),
   from.elsewhere === null ? picker("head", "compare", from.ref, branches, tags, capped) : picker("head", "compare", from.ref, there?.branches?.names ?? [], [], { branches: there?.branches?.capped ?? false, tags: false }),
 ];
-const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewhere]), ...offered])];
+// A fork typed that isn't one: the picker stays as it was, and this says why.
+const forkWhy =
+  typed === "" ? undefined
+  : named === undefined ? "Type a fork's owner, or its full name: owner/repository."
+  : from.elsewhere !== null && (there?.branches ?? null) === null ? `There's no repository ${named} that you can read. If the fork has another name, type it in full: owner/repository.`
+  : undefined;
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+// The head's own repository, where neither the parent nor a listed fork is it.
+const listedRepos = [name, ...(offered.parent === null ? [] : [offered.parent]), ...offered.forks];
+const chosen = listedRepos.find((r) => same(r, headName)) ?? (forkWhy === undefined ? headName : name);
+const repos = [...new Set([name, chosen, ...(offered.parent === null ? [] : [offered.parent])])].filter((r) => !offered.forks.includes(r));
 ---
 <Layout title={`Compare · ${name}`} repo={{ name, tab: "code", code: "compare", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
@@ -213,8 +227,15 @@ const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewh
             <span class="pick-one">
               <label for="head_repo">head repository</label>
               <select id="head_repo" name="head_repo" class="mono">
-                {repos.map((r) => <option value={r} selected={r === headName}>{r}</option>)}
+                {repos.map((r) => <option value={r} selected={r === chosen}>{r}</option>)}
+                {offered.forks.length > 0 && <optgroup label={offered.capped ? offered.forks.length === 1 ? "The newest fork" : `The ${offered.forks.length} newest forks` : "Forks"}>{offered.forks.map((r) => <option value={r} selected={r === chosen}>{r}</option>)}</optgroup>}
               </select>
+            </span>
+          )}
+          {i === 1 && across && (offered.capped || forkWhy !== undefined) && (
+            <span class="pick-one">
+              <label for="fork">or a fork by its owner</label>
+              <input id="fork" name="fork" class="input mono" type="text" value={forkWhy === undefined ? "" : typed} maxlength="201" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby={forkWhy === undefined ? undefined : "fork-why"} aria-invalid={forkWhy === undefined ? undefined : "true"} />
             </span>
           )}
           <span class="pick-one">
@@ -230,6 +251,7 @@ const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewh
       ))}
       <Button type="submit" size="sm">Compare</Button>
       {!across && network && <a class="pick-across" href={acrossHref}>Compare across forks</a>}
+      {forkWhy !== undefined && <p class="pick-why" id="fork-why">{forkWhy}</p>}
     </form>
     {error && <Flash variant="danger" title="Can't compare.">{error}</Flash>}
     {tooFar && (
@@ -325,13 +347,14 @@ const repos = [...new Set([name, ...(from.elsewhere === null ? [] : [from.elsewh
   .pick :global(.pick-arrow) { color: var(--fg-subtle); } /* global: an icon this page draws (Icon's svg carries no scope) */
   .pick-across { margin-left: auto; font-size: var(--text-meta); }
   .pick-one { display: inline-flex; align-items: center; gap: var(--space-inline); min-width: 0; }
+  .pick-why { flex-basis: 100%; margin: 0; font-size: var(--text-sm); color: var(--fg-danger); }
   .pick-one label { font-size: var(--text-meta); color: var(--fg-muted); font-weight: var(--fw-normal); margin: 0; }
-  .pick select { width: auto; min-width: 11rem; max-width: 22rem; min-height: 28px; padding-block: 2px; font-size: var(--text-meta); background-color: var(--bg-canvas); } /* spacing: a target or a chip around one line, without a taller line */
+  .pick select, .pick .input { width: auto; min-width: 11rem; max-width: 22rem; min-height: 28px; padding-block: 2px; font-size: var(--text-meta); background-color: var(--bg-canvas); } /* spacing: a target or a chip around one line, without a taller line */
   @media (max-width: 47.99rem) {
     .pick { flex-direction: column; align-items: stretch; padding: var(--space-parts); }
     .pick :global(.pick-icon), .pick :global(.pick-arrow) { display: none; } /* global: an icon this page draws (Icon's svg carries no scope) */
     .pick-one { flex-direction: column; align-items: stretch; gap: var(--space-pair); }
-    .pick select { max-width: none; width: 100%; min-height: 36px; }
+    .pick select, .pick .input { max-width: none; width: 100%; min-height: 36px; }
     .pick > :global(.btn) { min-height: 36px; } /* global: as tall as the selects beside it at this page's own breakpoint, which a size prop can't say */
     .pick-across { margin-left: 0; }
   }
