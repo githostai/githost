@@ -299,6 +299,9 @@ try {
   await step("ole makes one on tidewater/berths", async () => {
     await act("ole", "/codespaces/new?repo=tidewater/berths", async (p) => {
       await submit(p, "form[data-cn] button[type=submit]");
+      note(`after making one: ${p.url().replace(BASE, "")}`);
+      // One made goes to its own page (workspace's); the list is where this walk reads it.
+      await p.goto(BASE + "/codespaces", { waitUntil: "load" });
       const rows = await p.locator(".cs-row").count();
       check("ole's is on ole's list", rows === 1, {
         rows,
