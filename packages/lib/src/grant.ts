@@ -31,6 +31,16 @@ interface GrantLimits {
   readonly effort?: string | null | undefined;
 }
 
+/**
+ * What a new agent may do in the repositories named for it, where nobody said (githost#648): the ordinary
+ * work there, and never administration, which somebody has to choose.
+ */
+const ORDINARY_WORK: Readonly<Record<string, "read" | "write">> = {
+  contents: "write",
+  issues: "write",
+  pull_requests: "write",
+};
+
 /** Most models one grant names. */
 const MAX_GRANT_MODELS = 64;
 
@@ -210,6 +220,7 @@ function excessOfToken(
 
 export type { GrantLimits as Limits };
 export {
+  ORDINARY_WORK,
   MAX_GRANT_MODELS,
   effortWithin,
   choiceBeyond,

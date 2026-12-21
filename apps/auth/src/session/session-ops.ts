@@ -548,17 +548,19 @@ function compactNow(context: Account.Context): Session.Compact {
  * against the state the first change since the last found it (SessionSql.noteCompact), or of what stops
  * it. Its owner hears only that the computer it runs on changed: then the listed mark is set, and the
  * one session/listed message queued if it wasn't. SessionState is written only when a mark changes, so
- * a move writes the session's row alone. Call it in the transaction of the change.
+ * a move writes the session's row alone, and its open session is read once for all of it. Call it in the
+ * transaction of the change. Whether its home is told, which queues the stream's delivery.
  */
-function recompact(context: Account.Context): void {
+function recompact(context: Account.Context): boolean {
   const { sql } = context;
   const accountId = context.entity.accountId;
-  const next = compactNow(context);
+  const open = SessionSql.selectOpen(sql, accountId);
+  const next = SessionSql.compactOf(sql, accountId, open);
   const before = SessionSql.takeCompactBefore(sql) ?? next;
   const row = SessionSql.ensureState(sql, accountId);
   // Held by a spent budget only while it's asleep: anything else it does is past that.
   const heldAt = next.state === "asleep" ? row.heldAt : null;
-  const stopped = stoppedOf(context, heldAt);
+  const stopped = stoppedOf(context, heldAt, open);
   const said = stopped === null ? null : JSON.stringify(stopped);
   const moved =
     before.state !== next.state ||
@@ -570,17 +572,18 @@ function recompact(context: Account.Context): void {
   const listed =
     moved &&
     context.entity.type === "Bot" &&
-    computerAt(context, before) !== computerAt(context, next);
+    computerAt(context, before, open) !== computerAt(context, next, open);
   if (said !== row.stopped || heldAt !== row.heldAt || listed)
     SessionSql.writeState(sql, accountId, { stopped: said, heldAt, listed });
   if (moved && row.restingSince !== null)
     SessionSql.setResting(sql, accountId, null);
   if (listed && row.listedDirty === 0) queueListed(context);
-  if (!told) return;
+  if (!told) return false;
   // Whoever stopped it with the agents around it hears that its session ended.
   if (moved && before.state === "stopping") StopOps.tellRoots(context);
   if (moved && next.state === "none") BudgetToldOps.ended(context);
-  recordRun(context, next, stopped, resting);
+  recordRun(context, next, stopped, resting, open);
+  return true;
 }
 
 /**
@@ -595,12 +598,17 @@ function computerOf(session: Session.Val | undefined): string | null {
     : session.runner;
 }
 
-/** As computerOf, for a compact state; undefined: its session's row is gone, so nobody can say. */
+/**
+ * As computerOf, for a compact state; undefined: its session's row is gone, so nobody can say. The
+ * session `open` isn't read again: what it runs on never changes.
+ */
 function computerAt(
   { sql, entity }: Account.Context,
   { state, session }: Session.Compact,
+  open: Session.Val | undefined,
 ): string | null | undefined {
   if (session === null || state === "none" || state === "stopping") return null;
+  if (open?.id === session) return computerOf(open);
   const kept = SessionSql.select(sql, {
     accountId: entity.accountId,
     id: session,
@@ -618,14 +626,14 @@ function computerAt(
 function stoppedOf(
   context: Account.Context,
   heldAt: number | null,
+  /** Its newest session not ended (SessionSql.selectOpen). */
+  open: Session.Val | undefined,
 ): Ingest.AgentStopped | null {
   const { sql, entity } = context;
   const { accountId } = entity;
   if (entity.type !== "Bot" || entity.retiredAt !== null) return null;
   if (StopSql.selectMark(sql, accountId) !== undefined) return null;
-  const session =
-    SessionSql.selectOpen(sql, accountId) ??
-    SessionSql.selectNewest(sql, accountId);
+  const session = open ?? SessionSql.selectNewest(sql, accountId);
   // Its person closed it on their own machine: that's how such a run is over, not a stop.
   if (session?.state === "ended" && session.endedWhy === ENDED_THERE)
     return null;
@@ -736,10 +744,15 @@ function recordRun(
   compact: Session.Compact,
   stopped: Ingest.AgentStopped | null,
   resting: number | null,
+  open: Session.Val | undefined,
 ): void {
   const agent = context.entity;
   if (agent.type !== "Bot") return;
-  const live = SessionSql.selectLive(context.sql, agent.accountId);
+  // The newest not ended is the live one, unless it's stopping over another still live.
+  const live =
+    open?.state === "stopping"
+      ? SessionSql.selectLive(context.sql, agent.accountId)
+      : open;
   const now = Date.now();
   StreamOps.record(
     context,
@@ -758,7 +771,7 @@ function recordRun(
     },
     now,
   );
-  StreamOps.schedulePending(context, now);
+  StreamOps.scheduleRecorded(context, now);
 }
 
 /**
@@ -768,24 +781,38 @@ function recordRun(
 function restop(context: Account.Context): void {
   const { accountId } = context.entity;
   const row = SessionSql.ensureState(context.sql, accountId);
-  const stopped = stoppedOf(context, row.heldAt);
+  const open = SessionSql.selectOpen(context.sql, accountId);
+  const stopped = stoppedOf(context, row.heldAt, open);
   const said = stopped === null ? null : JSON.stringify(stopped);
   if (said === row.stopped) return;
   SessionSql.setStopped(context.sql, accountId, said);
-  recordRun(context, compactNow(context), stopped, row.restingSince);
+  recordRun(
+    context,
+    SessionSql.compactOf(context.sql, accountId, open),
+    stopped,
+    row.restingSince,
+    open,
+  );
 }
 
 /** Tell the agent's home its run as it stands, changed or not. */
 function recordNow(context: Account.Context): void {
   const { accountId } = context.entity;
   const row = SessionSql.ensureState(context.sql, accountId);
-  const stopped = stoppedOf(context, row.heldAt);
+  const open = SessionSql.selectOpen(context.sql, accountId);
+  const stopped = stoppedOf(context, row.heldAt, open);
   SessionSql.setStopped(
     context.sql,
     accountId,
     stopped === null ? null : JSON.stringify(stopped),
   );
-  recordRun(context, compactNow(context), stopped, row.restingSince);
+  recordRun(
+    context,
+    SessionSql.compactOf(context.sql, accountId, open),
+    stopped,
+    row.restingSince,
+    open,
+  );
 }
 
 /**
@@ -6330,8 +6357,8 @@ async function sessionMoved(
       );
     // Delivered to its home off this request (1, from the queue): recorded alone, a moment waited for
     // whatever else of the agent's was next delivered, and most never reached its timeline. Any move
-    // sends what's still waiting, so one kept before that was fixed goes at the session's next turn.
-    StreamOps.schedulePending(context, now);
+    // sends what's still waiting. The run's own delivery (recompact) is this one too.
+    if (!recompact(context)) StreamOps.schedulePending(context, now);
     if (after?.state === "asleep" && until !== null)
       QueueSql.enqueue(
         context.sql,
@@ -6345,7 +6372,6 @@ async function sessionMoved(
         { type: "session/cut", session: ref.id, how: body.cut },
         { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
       );
-    recompact(context);
     // Ended: its transcript is kept its days from now.
     if (after?.state === "ended") {
       TranscriptOps.scheduleAfterChange(context);
