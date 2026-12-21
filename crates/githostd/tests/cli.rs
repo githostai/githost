@@ -39,9 +39,9 @@ impl Person {
         (p, calls)
     }
 
-    fn types(&self, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_githost-runner"))
-            .args(args)
+    fn command(&self, args: &[&str]) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_githost-runner"));
+        c.args(args)
             .env_clear()
             .env("HOME", &self.0)
             // Windows's name for it, and what a program there needs to start.
@@ -49,9 +49,12 @@ impl Person {
             .envs(std::env::var_os("SystemRoot").map(|v| ("SystemRoot", v)))
             .env("PATH", std::env::var_os("PATH").unwrap_or_default())
             .current_dir(&self.0)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+            .stdin(Stdio::null());
+        c
+    }
+
+    fn types(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
     }
 
     /// Every file in their home folder, and what's in it.
@@ -209,5 +212,41 @@ fn the_folder_it_runs_in_chooses_whose_computer_it_is() {
     assert!(
         said.contains("this folder (") || said.contains("that code"),
         "{said}"
+    );
+}
+
+/// Each computer goes by the credential in its own home. One in the environment, as a container of
+/// githost's has, would be the same for every project here, and `leave` would remove another's.
+#[test]
+fn a_credential_in_the_environment_isnt_a_computers() {
+    let p = Person::new("token");
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", server.local_addr().unwrap());
+    let (said, heard) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for mut s in server.incoming().flatten() {
+            let mut b = [0u8; 4096];
+            let n = s.read(&mut b).unwrap_or(0);
+            let _ = said.send(String::from_utf8_lossy(&b[..n]).into_owned());
+            let _ = s.write_all(
+                b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+            );
+        }
+    });
+    let home = p.0.join(".githost-runner");
+    std::fs::create_dir_all(&home).unwrap();
+    let cfg = serde_json::json!({ "host": url, "account": "ada" });
+    std::fs::write(home.join("config.json"), cfg.to_string()).unwrap();
+    std::fs::write(home.join("runner-token"), "ghn_its-own").unwrap(); // secrets-ok
+    p.command(&["leave", "--without-saving"])
+        .env("GITHOSTD_TOKEN", "ghn_anothers") // secrets-ok
+        .output()
+        .unwrap();
+    let calls: Vec<String> = heard.try_iter().collect();
+    assert!(calls.iter().any(|c| c.contains("ghn_its-own")), "{calls:?}");
+    assert!(
+        !calls.iter().any(|c| c.contains("ghn_anothers")),
+        "{calls:?}"
     );
 }

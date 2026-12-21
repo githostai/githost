@@ -205,7 +205,7 @@ fn die(m: impl std::fmt::Display) -> ! {
 /// githost can't be reached, saying that githost still lists the computer.
 fn leave(home: &std::path::Path, without_saving: bool) {
     let cfg = joined(home);
-    let token = config::runner_token(home).unwrap_or_else(|e| die(e));
+    let token = config::runner_token(home, false).unwrap_or_else(|e| die(e));
     let lock = match githostd::util::lock_home(home) {
         Ok(Some(l)) => l,
         Ok(None) => die(format!(
@@ -424,7 +424,7 @@ fn run(home: PathBuf, in_container: bool) {
         )),
         Err(e) => die(format!("{}: {e}", home.join("githostd.lock").display())),
     };
-    let token = config::runner_token(&home).unwrap_or_else(|e| die(e));
+    let token = config::runner_token(&home, in_container).unwrap_or_else(|e| die(e));
     let said_as = joined.clone();
     let (cfg, memory) = if let Some(mut cfg) = joined {
         if let Some(dir) = &cfg.plugin_dir {

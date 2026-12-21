@@ -412,10 +412,13 @@ fn default_home(person: &Path, container: bool) -> PathBuf {
     })
 }
 
-/// The runner credential: `$GITHOSTD_TOKEN`, else `<home>/runner-token` (mode 0600).
+/// The runner credential: `<home>/runner-token` (mode 0600), or in a container githost started,
+/// `$GITHOSTD_TOKEN`. Only there: on a person's computer each home is a computer of its own, and one
+/// variable for them all would run a project's agents, or `leave`, as another computer.
 /// (The OS keychain is the better home for it; see the notebook.)
-pub fn runner_token(home: &Path) -> Result<String, String> {
-    if let Ok(t) = std::env::var("GITHOSTD_TOKEN")
+pub fn runner_token(home: &Path, container: bool) -> Result<String, String> {
+    if container
+        && let Ok(t) = std::env::var("GITHOSTD_TOKEN")
         && !t.is_empty()
     {
         return Ok(t);
