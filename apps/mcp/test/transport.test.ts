@@ -217,7 +217,7 @@ describe("the transport", () => {
       params: { protocolVersion: LEGACY[0] },
     });
     expect(String(at(r.body, "result", "instructions"))).toContain(
-      "Your commits are mona-bot <1099511627777+mona-bot@noreply.localhost>",
+      "Commit as mona-bot <1099511627777+mona-bot@noreply.localhost>",
     );
     expect(at(r.body, "result", "capabilities")).toEqual({
       tools: { listChanged: false },
