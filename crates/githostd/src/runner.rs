@@ -7089,21 +7089,17 @@ impl Runner {
                 // Back after a drop: githost may have called this computer lost and its sessions
                 // asleep, and only a report says what runs here.
                 let seen = ch.connects();
+                let back = seen != connects && connects > 0;
                 if seen != connects {
-                    if connects > 0 {
-                        let me = self.clone();
-                        std::thread::spawn(move || {
-                            let _ = me.report();
-                        });
-                    }
                     connects = seen;
                     owed_at = Instant::now();
                 }
-                if ch.report_asked() {
+                if ch.report_asked() || back {
                     let me = self.clone();
-                    std::thread::spawn(move || {
+                    // Waited for with the jobs, so none goes out after the socket closes.
+                    jobs.push(std::thread::spawn(move || {
                         let _ = me.report();
-                    });
+                    }));
                 }
             }
             jobs.retain(|j| !j.is_finished());

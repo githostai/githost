@@ -5,7 +5,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import * as ActsSql from "../acts/acts-sql.ts";
 import type * as Acts from "../acts/acts.ts";
-import { canStill, cutOffAgent } from "../repo/can.ts";
+import { canNow, canStill, cutOffAgent } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
 import * as CiDispatchSql from "./ci-dispatch-sql.ts";
@@ -70,6 +70,23 @@ async function writesHere(
 ): Promise<boolean> {
   try {
     await canStill(access, author, "contents:write");
+    return true;
+  } catch (e) {
+    if (e instanceof HttpError && e.status < 500) return false;
+    throw e;
+  }
+}
+
+/**
+ * Whether person `accountId` administers this repository now, asked as `members:admin` is of a caller (1):
+ * a refusal is a no. Throws when that can't be learned.
+ */
+async function administersHere(
+  access: Repo.ContextAccess,
+  accountId: Repo.AccountId,
+): Promise<boolean> {
+  try {
+    await canNow(access, { accountId, ownerId: null }, "members:admin");
     return true;
   } catch (e) {
     if (e instanceof HttpError && e.status < 500) return false;
@@ -147,6 +164,7 @@ async function endIfCutOff(
 
 export {
   UNSURE_MS,
+  administersHere,
   cutOff,
   endIfCutOff,
   liveJob,

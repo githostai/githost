@@ -449,26 +449,32 @@ async function workflowsPost(
   if (asked === null) return { failed: "Name a repository as owner/name." };
   s.budget.spend("directory repo by name");
   const found = await repoByName(await s.directory(), asked.owner, asked.name);
-  if (found === undefined)
-    return {
-      failed: `There's no repository called ${asked.owner}/${asked.name} that you can see.`,
-    };
+  const unseen = {
+    failed: `There's no repository called ${asked.owner}/${asked.name} that you can see.`,
+  };
+  if (found === undefined) return unseen;
   const repoId = found.id;
   const fullName = `${found.owner}/${found.name}`;
   const { os, arch } = workflows;
-  await onRepo(s, "repo ci computers offer", (a) =>
-    CiComputersClient.offer(
-      a,
-      { repoId },
-      {
-        runnerId: id,
-        ownerId: owner.id,
-        name: workflows.name,
-        os,
-        arch,
-      },
-    ),
-  );
+  try {
+    await onRepo(s, "repo ci computers offer", (a) =>
+      CiComputersClient.offer(
+        a,
+        { repoId },
+        {
+          runnerId: id,
+          ownerId: owner.id,
+          name: workflows.name,
+          os,
+          arch,
+        },
+      ),
+    );
+  } catch (e) {
+    // One that's there and isn't theirs to see is answered as one that isn't there.
+    if (e instanceof HttpError && e.status === 404) return unseen;
+    throw e;
+  }
   await s.withSeal(async (on) => {
     s.budget.spend("runner queue workflows offer");
     return RunnerQueueClient.offerWorkflows(await queueAccess(s, on), ref, {

@@ -52,8 +52,13 @@ and result read the same.
 - **Only work set going by someone who can push reaches it,** because a job runs there as the computer's
   person. The pump sends no untrusted run (a fork's, or one that needed approval). `takeOnComputer` asks again
   as the job is handed over: that the offer still stands, and that whoever caused the run, and whoever ran it
-  again, can push now (`setGoingByWriters`). That covers what a fork check doesn't, such as an outsider's
+  again, can push now (`setGoingByWriters`). It reads the list once more after its last wait, because a
+  computer taken off until then has no job here to end. That covers what a fork check doesn't, such as an outsider's
   comment, or their pull request's `pull_request_target`.
+- **Whoever offered a computer has to administer the repository each time a job is handed over**
+  (`administersHere`). Nothing tells the list when they lose their role or the repository is transferred, and
+  their computer would go on being given its code and secrets. If they don't, the computer is taken off and the
+  job goes to another.
 - **Taking a computer off ends the jobs it has taken, from both ends.** The repository ends them
   (`endJobsOn`), and their runner hears so at its next report. One only sent to it goes to another computer.
   The computer's own queue stops them too, because its person may have lost their role at the repository, and

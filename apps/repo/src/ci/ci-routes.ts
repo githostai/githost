@@ -1130,10 +1130,10 @@ const CI_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/ci/computer-jobs/:jobId(\\d+)/take",
     accepts: [runner],
-    subrequests: 6,
+    subrequests: 7,
     summary:
-      "A person's computer takes a workflow job sent to it (its runner claims, passed on by api's POST /api/runner/ci/take): the job, whole, as crates/runner one.rs JobReq, with its secrets opened now (the repository's secrets object, 1), its GITHUB_TOKEN and its report claims made here, and the agent that set it going asked first (its home, 1), then whether whoever set it going can push here now (2). 403 for a job sent to another computer, 409 for one that's over, no longer waits to be taken, or was set going by someone who can't push here.",
-    rows: { read: 40, written: 4 },
+      "A person's computer takes a workflow job sent to it (its runner claims, passed on by api's POST /api/runner/ci/take): the job, whole, as crates/runner one.rs JobReq, with its secrets opened now (the repository's secrets object, 1), its GITHUB_TOKEN and its report claims made here, and the agent that set it going asked first (its home, 1), whether whoever offered the computer administers this repository now (1), and whether whoever set it going can push here now (2). 403 for a job sent to another computer, or one taken off since; a computer whose person administers the repository no more is taken off, its jobs end, and this one goes to another. 409 for one that's over, no longer waits to be taken, or was set going by someone who can't push here.",
+    rows: { read: 60, written: 14 },
   },
   {
     aspect: "ci",

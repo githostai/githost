@@ -1900,6 +1900,75 @@ fn a_job_handed_again_as_the_socket_opens_is_answered_and_not_run_again() {
     assert_eq!(ran, ["d1", "d2", "d3", "d4"]);
 }
 
+/// githost asks for a report down the socket. One still under way when githostd stops is waited for,
+/// and the socket closes after it: a call after the close would make a computer that's gone look online.
+#[test]
+fn a_report_asked_for_is_over_before_the_socket_closes() {
+    let fake = Fake::start();
+    let set = |f: &dyn Fn(&mut support::State)| {
+        f(&mut fake.state.0.lock().unwrap());
+        fake.state.1.notify_all();
+    };
+    set(&|g| {
+        g.hold_reports = true;
+        g.sockets
+            .push_back(vec![json!({ "frame": { "kind": "report" } })]);
+    });
+    // Its own reports are hours apart, so the one after the socket opens is the one asked for.
+    let mut r = start_runner(&fake, json!({ "report_secs": 7200 }), json!({}));
+    let at = |g: &support::State, method: &str, path: &str| {
+        g.calls.iter().rposition(|c| c.0 == method && c.1 == path)
+    };
+    let until = std::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        {
+            let g = fake.state.0.lock().unwrap();
+            let opened = at(&g, "SOCKET", "/api/runner/channel");
+            if opened.is_some() && at(&g, "POST", "/api/runner/report") > opened {
+                break;
+            }
+            assert!(std::time::Instant::now() < until, "{:?}", g.calls);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    unsafe { libc::kill(r.child.id() as i32, libc::SIGTERM) };
+    std::thread::sleep(Duration::from_secs(3));
+    {
+        let g = fake.state.0.lock().unwrap();
+        assert_eq!(at(&g, "CLOSED", "/api/runner/channel"), None);
+    }
+    set(&|g| g.hold_reports = false);
+    fake.wait_call(60, |c| c.0 == "CLOSED");
+    let _ = r.child.wait();
+    let g = fake.state.0.lock().unwrap();
+    assert_eq!(
+        at(&g, "CLOSED", "/api/runner/channel"),
+        Some(g.calls.len() - 1),
+        "nothing is said after the close: {:?}",
+        g.calls
+    );
+}
+
+/// githost says new things down the socket before every githostd knows them. One it doesn't know is
+/// passed over, and the socket goes on. `$GITHOSTD` tries an installed version.
+#[test]
+fn a_frame_from_a_newer_githost_is_passed_over() {
+    let fake = Fake::start();
+    let job = json!({ "id": "d1", "kind": "stop", "agent": { "login": "dana", "budget": false }, "session": "s-dana-1" });
+    fake.state.0.lock().unwrap().sockets.push_back(vec![
+        json!({ "frame": { "kind": "report" } }),
+        json!({ "frame": { "kind": "someday", "with": { "more": [1] } } }),
+        job,
+    ]);
+    let _r = start_runner(&fake, json!({}), json!({}));
+    ack_heard(&fake, "d1");
+    assert_eq!(
+        fake.state.0.lock().unwrap().accepted,
+        1,
+        "on the one socket"
+    );
+}
+
 /// The job's answer, once githost has heard it.
 fn ack_heard(fake: &Fake, job: &str) -> serde_json::Value {
     fake.wait_call(90, |c| {

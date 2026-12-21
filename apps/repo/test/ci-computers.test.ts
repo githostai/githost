@@ -309,6 +309,67 @@ describe("a self-hosted job", () => {
     expect((await jobsNow(w))["build"]?.status).not.toBe("completed");
   });
 
+  it("goes to another once whoever offered its computer administers the repository no more", async () => {
+    const w = await world();
+    w.roles.set(PUSHER, "admin");
+    await offered(w);
+    const jobId = await selfHosted(w, { accountId: PUSHER, ownerId: null });
+    expect(w.toComputers).toEqual([{ runnerId: "rstudio", jobId }]);
+    await inRepo(w, (ctx) =>
+      CiComputersSql.putComputer(ctx.sql, {
+        ...offer,
+        runnerId: "rspare",
+        name: "spare",
+        ownerId: PUSHER,
+        offeredBy: PUSHER,
+        offeredAt: Date.now(),
+      }),
+    );
+    w.roles.set(OWNER, "write");
+    const take = (runner: string) =>
+      runnerSeal(runner).then((seal) =>
+        call(w, "POST", "/ci/computer-jobs/" + String(jobId) + "/take", seal),
+      );
+    expect((await take("rstudio")).status).toBe(403);
+    expect(
+      await inRepo(w, (ctx) =>
+        CiComputersSql.selectComputers(ctx.sql).map((c) => c.runnerId),
+      ),
+    ).toEqual(["rspare"]);
+    await drive(w);
+    expect(w.toComputers.at(-1)).toEqual({ runnerId: "rspare", jobId });
+    expect((await take("rspare")).status).toBe(200);
+  });
+
+  it("isn't handed to a computer taken off while it's being handed over", async () => {
+    const w = await world();
+    await offered(w);
+    w.roles.set(PUSHER, "write");
+    const jobId = await selfHosted(w, { accountId: PUSHER, ownerId: null });
+    const sql = await inRepo(w, (ctx) => ctx.sql);
+    // Taken off as the take waits to hear whether whoever pushed still can: past its first look at the
+    // list, and before the job is the computer's, so the withdrawal leaves the job alone.
+    const has = w.roles.has.bind(w.roles);
+    let asked = 0;
+    w.roles.has = (id) => {
+      if (id === PUSHER) {
+        asked += 1;
+        CiComputersSql.deleteComputer(sql, "rstudio");
+      }
+      return has(id);
+    };
+    const res = await call(
+      w,
+      "POST",
+      "/ci/computer-jobs/" + String(jobId) + "/take",
+      await runnerSeal("rstudio"),
+    );
+    expect(asked).toBeGreaterThan(0);
+    expect(res.status).toBe(403);
+    const job = await inRepo(w, (ctx) => CiPlansSql.selectJob(ctx.sql, jobId));
+    expect(job?.phase).toBe("starting");
+  });
+
   it("ends when its computer is taken off the repository", async () => {
     const w = await world();
     await offered(w);
@@ -336,9 +397,22 @@ describe("a self-hosted job", () => {
       await runnerSeal("rstudio"),
     );
     expect(taken.status).toBe(200);
-    w.computerAnswer = () => ({ kind: "not-offered" });
+    // Another that matches, last in turn: the one that refuses is asked first.
+    await offered(w, "rspare", { ...offer, name: "spare" });
+    await inRepo(w, (ctx) =>
+      CiComputersSql.setTried(ctx.sql, "rspare", Date.now() + 60_000),
+    );
+    w.computerAnswer = (id) => ({
+      kind: id === "rstudio" ? "not-offered" : "taken",
+    });
     const next = await selfHosted(w);
     expect(next).not.toBe(running);
+    // The one refused isn't ended with the computer's own: it goes to the other.
+    expect(w.toComputers.slice(-2)).toEqual([
+      { runnerId: "rstudio", jobId: next },
+      { runnerId: "rspare", jobId: next },
+    ]);
+    expect((await jobsNow(w))["build"]?.status).toBe("queued");
     const ended = await inRepo(w, (ctx) =>
       CiSql.selectCheck(ctx.sql, ctx.entity.repoId, running),
     );

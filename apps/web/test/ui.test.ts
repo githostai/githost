@@ -4521,6 +4521,38 @@ void describe("server rendering", () => {
     const no = await refused.text();
     assert.match(no, /You didn(?:'|&#39;)t add Sam(?:'|&#39;)s MacBook/);
     assert.match(no, /githost-runner there says the same\./);
+    // An offer is no oracle on private names: one ada can't see reads as one that isn't there.
+    const offerTo = async (repo: string): Promise<string> => {
+      const r = await post("/settings/runners/r1", {
+        action: "workflows-offer",
+        id: "r1",
+        repo,
+      });
+      assert.equal(r.status, 303);
+      const said = new URL(r.headers.get("location") ?? "", base);
+      return said.searchParams.get("failed") ?? said.search;
+    };
+    for (const repo of ["hopper/diary", "hopper/nowhere"])
+      assert.equal(
+        await offerTo(repo),
+        `There's no repository called ${repo} that you can see.`,
+      );
+    // Taken off by someone the repository doesn't answer any more: the computer's own side is enough.
+    const takenOff = await post("/settings/runners/r1", {
+      action: "workflows-withdraw",
+      id: "r1",
+      repoId: "9",
+      repo: "hopper/diary",
+    });
+    assert.equal(
+      new URL(takenOff.headers.get("location") ?? "", base).search,
+      "?" +
+        String(
+          new URLSearchParams({
+            done: "Workflows in hopper/diary no longer run on this computer.",
+          }),
+        ),
+    );
     // A new capacity is the queue's too, so lowering it bites.
     const sized = await post("/settings/runners/r1", {
       action: "capacity",

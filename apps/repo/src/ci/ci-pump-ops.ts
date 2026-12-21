@@ -628,10 +628,36 @@ type ComputerJob = Omit<Jobs.Job, "instance" | "keys"> & {
 };
 
 /**
+ * A job sent to a computer that's off the list by now goes to another at once, rather than when its
+ * answer is overdue. One that has gone to another already is left alone.
+ */
+function passOn(
+  context: Repo.Context,
+  jobId: number,
+  runnerId: string,
+  now: number,
+): void {
+  const { sql, storage } = context;
+  storage.transactionSync(() => {
+    const job = CiPlansSql.selectJob(sql, jobId);
+    if (job?.phase !== "starting" || job.computer?.id !== runnerId) return;
+    CiPlansSql.setRetry(
+      sql,
+      jobId,
+      now,
+      job.computer.name + " no longer takes this repository's jobs",
+    );
+    CiPlansSql.armPump(sql, now);
+  });
+}
+
+/**
  * POST /ci/computer-jobs/:jobId/take, on a computer's runner claims: the job, whole, with its secrets
- * opened now and never before, once whoever set it going is seen to be able to push here still. Only the computer it was sent to may take it, while it waits to be
+ * opened now and never before. Only the computer it was sent to may take it, while it waits to be
  * taken or (a lost answer) is that computer's already; 403 for another computer, 409 once it's over.
- * Taking it counts as hearing from it, so it isn't sent again.
+ * As it's handed over, whoever offered the computer has to administer the repository still, else the
+ * computer is taken off and the job goes to another; and whoever set the job going has to be able to
+ * push here still. Taking it counts as hearing from it, so it isn't sent again.
  */
 async function takeOnComputer(
   access: Repo.ContextAccess,
@@ -642,20 +668,26 @@ async function takeOnComputer(
   const { sql, entity, env } = context;
   const claims = access.claims;
   const runnerId = claims?.kind === "runner" ? claims.runner : undefined;
+  const notSent = (): HttpError =>
+    new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "job " + String(jobId) + " wasn't sent to this computer",
+    });
   const job = CiPlansSql.selectJob(sql, jobId);
   if (
     runnerId === undefined ||
     job === undefined ||
     job.computerAsks === undefined ||
-    job.computer?.id !== runnerId ||
-    // Taken off since it was sent: the yes has to stand as the job is handed over.
-    CiComputersSql.selectComputer(sql, runnerId) === undefined
+    job.computer?.id !== runnerId
   )
-    throw new HttpError({
-      status: 403,
-      type: "forbidden",
-      message: "job " + String(jobId) + " wasn't sent to this computer",
-    });
+    throw notSent();
+  const offered = CiComputersSql.selectComputer(sql, runnerId);
+  // Taken off since it was sent: the yes has to stand as the job is handed over.
+  if (offered === undefined) {
+    passOn(context, jobId, runnerId, now);
+    throw notSent();
+  }
   if (
     (job.phase !== "starting" && job.phase !== "running") ||
     job.cancelAt !== null
@@ -666,6 +698,15 @@ async function takeOnComputer(
       message:
         "job " + String(jobId) + " is over, or no longer waits to be taken",
     });
+  // Whoever said yes may have lost their role since, or the repository changed hands. Nothing tells the
+  // list so, and their computer would go on being given code and secrets that aren't theirs to see.
+  if (
+    !(await CiStopOps.administersHere(accessOf(context), offered.offeredBy))
+  ) {
+    CiComputersOps.computerGone(accessOf(context), runnerId, now);
+    passOn(context, jobId, runnerId, now);
+    throw notSent();
+  }
   const why = await CiStopOps.cutOff(accessOf(context), jobId);
   if (why !== undefined)
     throw new HttpError({
@@ -685,6 +726,15 @@ async function takeOnComputer(
     throw new HttpError({ status: 409, type: "conflict", message: refusal });
   }
   const req = await jobFor(context, job, now);
+  // Read again after the last wait before it's marked taken: a computer taken off meanwhile left this
+  // job alone, since it wasn't the computer's yet. From here on, taking the computer off ends it.
+  if (
+    CiPlansSql.selectJob(sql, jobId)?.computer?.id !== runnerId ||
+    CiComputersSql.selectComputer(sql, runnerId) === undefined
+  ) {
+    passOn(context, jobId, runnerId, now);
+    throw notSent();
+  }
   if (req === undefined || !CiPlansSql.heard(sql, jobId, now))
     throw new HttpError({
       status: 409,

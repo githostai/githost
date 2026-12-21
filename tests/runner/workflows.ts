@@ -241,6 +241,15 @@ async function walk(): Promise<void> {
     if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
     return r.text();
   };
+  /** What a page says came of the form just sent. */
+  const outcome = (html: string): string =>
+    (
+      /data-focus-on-load[\s\S]*?<div class="flash-body"[^>]*>([\s\S]*?)<\/div>/.exec(
+        html,
+      )?.[1] ?? "the page says nothing of it"
+    )
+      .replace(/<[^>]+>/g, "")
+      .trim();
   const shots = process.env["WALK_SHOTS"];
   /** The page as it stands, in WALK_SHOTS: wide, at a phone's width, and dark. */
   const picture = async (name: string, path: string): Promise<void> => {
@@ -585,12 +594,19 @@ async function walk(): Promise<void> {
     ),
   )?.[1];
   check("the page asks before taking a repository off", repoId !== undefined);
-  await page(computer, {
-    action: "workflows-withdraw",
-    id: joined.id,
-    repoId: repoId ?? "",
-    repo: app,
-  });
+  const taken = outcome(
+    await page(computer, {
+      action: "workflows-withdraw",
+      id: joined.id,
+      repoId: repoId ?? "",
+      repo: app,
+    }),
+  );
+  check(
+    "and says it's off afterward",
+    taken.includes("no longer run on this computer"),
+    taken,
+  );
   await until("taking the repository off stops its job there", 90, () =>
     said
       .slice(from)
@@ -666,16 +682,18 @@ async function walk(): Promise<void> {
     ),
   );
   await api("DELETE", member, undefined, ole.token);
-  const back = await page(computer, {
-    action: "workflows-withdraw",
-    id: joined.id,
-    repoId: theirsId,
-    repo: theirs,
-  });
+  const back = outcome(
+    await page(computer, {
+      action: "workflows-withdraw",
+      id: joined.id,
+      repoId: theirsId,
+      repo: theirs,
+    }),
+  );
   check(
     "someone with no role at the repository any more can take it off",
     back.includes("no longer run on this computer"),
-    back.slice(0, 300),
+    back,
   );
   await until("and its job there stops", 30, () =>
     said
