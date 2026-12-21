@@ -315,14 +315,13 @@ void describe("ContainerDomain", () => {
       "door",
       undefined,
       { MINE: "v", GITHOST_URL: "x", GITHOST_SECRET_ENV: "MINE" },
-      { NPM_TOKEN: "npm_stand-in" },
+      { SSL_CERT_FILE: "/ca" },
     );
     assert.equal(env?.["MINE"], "v");
     assert.equal(env["GITHOST_SECRET_ENV"], "MINE");
     assert.equal(env["GITHOST_URL"], "https://githost.example");
-    // One held back is a stand-in, passed on by name, and its hosts' calls are trusted.
-    assert.equal(env["NPM_TOKEN"], "npm_stand-in");
-    assert.equal(env["GITHOST_PASS_ENV"], "NPM_TOKEN");
+    // What every session there is passed is the key door's certificates alone.
+    assert.equal(env["GITHOST_PASS_ENV"], "SSL_CERT_FILE");
     assert.equal(env["GITHOST_INTERCEPT"], "1");
   });
 

@@ -486,6 +486,23 @@ describe("a codespace's secrets", () => {
     expect(await keptNames()).toEqual(["A", "B"]);
   });
 
+  it("keep none of their names once another organization owns the repository", async () => {
+    await world();
+    await post("org-secrets", { names: ["A"] });
+    const owned = (ownerId: number) =>
+      sql((s) => {
+        CodespaceSql.setAccess(s, ID, { may: true, ownerId }, Date.now());
+        return CodespaceSql.select(s, NAME)?.on?.ownerId;
+      });
+    const was = await sql(
+      (s) => CodespaceSql.select(s, NAME)?.on?.ownerId ?? 0,
+    );
+    await owned(was);
+    expect(await keptNames()).toEqual(["A"]);
+    await owned(was + 1);
+    expect(await keptNames()).toEqual([]);
+  });
+
   it("are asked for on the engine's claim for it alone", async () => {
     await world();
     for (const bearer of [

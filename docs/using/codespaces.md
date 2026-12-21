@@ -12,7 +12,8 @@ an agent through githost.
 
 In its terminals, `git` and `gh` are you on githost, for its repository, and your Codespaces secrets are set.
 They're set each time it starts, whichever of your agents each is for, but for a saved Claude login: you sign in
-to Claude there yourself, and a saved one would be used in place of that.
+to Claude there yourself, and a saved one would be used in place of that. An organization's secret for its private
+repositories isn't set either. They're for what you run: your agents there don't get them.
 
 Claude Code you start there is your own. An agent githost starts there works as itself, with its own `git` and
 `gh`, as on its own machine.

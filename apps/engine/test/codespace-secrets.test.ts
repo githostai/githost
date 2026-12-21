@@ -331,6 +331,31 @@ void describe("a start with codespace secrets", () => {
     assert.equal(env["GITHOST_PASS_ENV"], "NPM_TOKEN");
   });
 
+  void it("name a stand-in as a secret in a person's codespace, so no agent's session there is passed it", () => {
+    const { env, trust } = CodespaceSecrets.ofPerson(
+      {
+        env: { MINE: "v", GITHOST_SECRET_ENV: "MINE" },
+        secretNames: ["MINE"],
+        userOf: 101,
+        held: [],
+      },
+      { env: { API: "stand-in", SSL_CERT_FILE: "/ca" }, hosts: new Map() },
+    );
+    assert.deepEqual(env, {
+      MINE: "v",
+      API: "stand-in",
+      GITHOST_SECRET_ENV: "API MINE",
+    });
+    assert.deepEqual(trust, { SSL_CERT_FILE: "/ca" });
+    assert.deepEqual(
+      CodespaceSecrets.ofPerson(CodespaceSecrets.NONE, {
+        env: {},
+        hosts: new Map(),
+      }),
+      { env: {}, trust: {} },
+    );
+  });
+
   void it("adds nothing when there are none", () => {
     const start = agentStart(undefined, ORIGIN, "key", {}, undefined, {});
     const env = start.env ?? {};

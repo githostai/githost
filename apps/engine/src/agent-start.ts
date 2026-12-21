@@ -83,8 +83,9 @@ type CodespaceFrom =
 
 /**
  * What a person's own codespace starts with (githost/program#474): where githost is, its size, and the door's
- * key. No Claude key or saved key: its person signs in to Claude in it themselves. `secrets` and `keys` are its
- * person's Codespaces secrets, and stand-ins for those held back, as agentStart's.
+ * key. No Claude key or saved key: its person signs in to Claude in it themselves. `secrets` are its
+ * person's Codespaces secrets, with a stand-in for each held back, and `trust` what makes programs trust the key
+ * door (codespace-secrets.ts ofPerson).
  * `missing` is the image it was asked for and couldn't be made on (isMissing).
  */
 function codespaceStart(
@@ -94,12 +95,12 @@ function codespaceStart(
   door: string,
   missing?: AgentImage,
   secrets: Readonly<Record<string, string>> = {},
-  keys: Readonly<Record<string, string>> = {},
+  trust: Readonly<Record<string, string>> = {},
 ): ContainerStartupOptions {
   const env = {
     // First, as in agentStart: nothing of githost's own can be named over.
     ...secrets,
-    ...keys,
+    ...trust,
     GITHOST_MACHINE: "codespace",
     GITHOST_URL: origin,
     GITHOST_GATEWAY: "http://" + GATEWAY_HOST,
@@ -109,7 +110,7 @@ function codespaceStart(
     GITHOSTD_DOOR_KEY: door,
     // githost-runner says it where its person looks, or a setup that fails for it would read as their mistake.
     ...(missing === undefined ? {} : { GITHOST_IMAGE_MISSING: missing }),
-    ...passing(keys),
+    ...passing(trust),
   };
   if ("image" in from)
     return {

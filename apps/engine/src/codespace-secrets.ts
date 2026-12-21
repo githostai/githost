@@ -230,5 +230,41 @@ function besides(
   return { ...env, GITHOST_SECRET_ENV: names.join(" ") };
 }
 
+/**
+ * What a person's own codespace starts with: a stand-in is named as a secret too, since githostd passes
+ * GITHOST_PASS_ENV on to every agent's session there, and these are its person's alone. `trust` goes to all.
+ */
+function ofPerson(
+  secrets: StartSecrets,
+  heldBack: AgentKeys.AgentKeys,
+): {
+  readonly env: Readonly<Record<string, string>>;
+  readonly trust: Readonly<Record<string, string>>;
+} {
+  const all = Object.entries(heldBack.env);
+  const standIns = all.filter(([name]) => !(name in AgentKeys.TRUST_ENV));
+  const names = [...secrets.secretNames, ...standIns.map(([name]) => name)];
+  return {
+    env:
+      names.length === 0
+        ? {}
+        : {
+            ...secrets.env,
+            ...Object.fromEntries(standIns),
+            GITHOST_SECRET_ENV: names.sort().join(" "),
+          },
+    trust: Object.fromEntries(
+      all.filter(([name]) => name in AgentKeys.TRUST_ENV),
+    ),
+  };
+}
+
 export type { StartSecrets };
-export { NONE, NOT_UNDER_REMOTE_CONTROL, besides, boxContext, forStart };
+export {
+  NONE,
+  NOT_UNDER_REMOTE_CONTROL,
+  ofPerson,
+  besides,
+  boxContext,
+  forStart,
+};

@@ -347,6 +347,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       of,
     });
     await this.openKeyDoor(container, { kind: "codespace", of }, heldBack);
+    const { env, trust } = CodespaceSecrets.ofPerson(secrets, heldBack);
     // First, as the disk is asked for only as the container starts.
     const tools =
       this.disk?.newest() === undefined
@@ -367,8 +368,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       this.nextSize(),
       this.newDoor(),
       kv.get<AgentImage>(MISSING),
-      CodespaceSecrets.besides(secrets, heldBack.env),
-      heldBack.env,
+      env,
+      trust,
     );
   }
 
