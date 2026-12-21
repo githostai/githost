@@ -309,6 +309,16 @@ function linkRunner(
   });
 }
 
+/** POST /runner/said: what a computer says of itself, as its RunnerQueue tells it. None removed since. */
+function runnerSaid(
+  access: Account.ContextAccess,
+  message: Inbound.RunnerSaidMessage,
+): void {
+  const { context } = access;
+  const ref = { accountId: context.entity.accountId, id: message.runner };
+  RunnerSql.said(context.sql, ref, message);
+}
+
 /** A container is its agent's: it isn't sized or removed as a computer is. */
 function requireComputer(context: Account.Context, ref: Runner.Ref): void {
   if (RunnerSql.select(context.sql, ref)?.kind === "container")
@@ -1349,5 +1359,6 @@ export {
   setRunnerCapacity,
   verifyContainer,
   linkRunner,
+  runnerSaid,
   verifyRunner,
 };
