@@ -144,6 +144,7 @@ const body = (
   budget,
   grant,
   mayStart: true,
+  secrets: [],
 });
 
 /** The person makes an agent. */

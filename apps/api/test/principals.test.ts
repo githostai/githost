@@ -171,6 +171,7 @@ describe("agents", () => {
           makesRepos: false,
         },
         mayStart: true,
+        secrets: [],
       });
     }
   });
@@ -275,6 +276,7 @@ describe("managing an organization's agents", () => {
         makesRepos: false,
       },
       mayStart: true,
+      secrets: [],
     });
     // What it may start agents on goes as given, for auth to check the names.
     expect(

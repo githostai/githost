@@ -258,6 +258,10 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
       by: id,
       agents: "selected",
     });
+  // One short of the most, so one more is taken: each name's agents are counted against it.
+  await call(name, user, "PUT", "/secrets/T/agents", {
+    agentIds: ids(agents - 1, 2 ** 40 + 5000),
+  });
   const names = [
     "T",
     ...ids(secrets, 0).map((i) => "S" + String(i).padStart(3, "0")),
@@ -268,8 +272,39 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     user,
     "POST",
     "/agents/" + String(2 ** 40 + 77) + "/select",
-    { names },
+    { names, makerId: null },
     names.length,
+  );
+  // The same by the agent making it, which has each looked up for itself first; then taken back from it with
+  // all it gave: every agent a secret can be for, but the one that gives.
+  await call(name, user, "PUT", "/secrets/T/agents", { agentIds: [AGENT] });
+  for (const n of names)
+    await call(name, user, "PUT", `/secrets/${n}/agents/${String(AGENT)}`);
+  await at(
+    "POST /codespaces/agents/:agentId(\\d+)/select by an agent",
+    name,
+    user,
+    "POST",
+    "/agents/" + String(2 ** 40 + 78) + "/select",
+    { names, makerId: AGENT },
+    names.length,
+  );
+  await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+    for (const given of ids(agents - 2, 2 ** 40 + 20_000))
+      state.storage.sql.exec(
+        "INSERT INTO codespaces_agent_givings (name, agent_id, giver_id) VALUES ('T', ?, ?)",
+        given,
+        AGENT,
+      );
+  });
+  await at(
+    "DELETE /codespaces/secrets/:name/agents/:agentId(\\d+) with what it gave",
+    name,
+    user,
+    "DELETE",
+    "/secrets/T/agents/" + String(AGENT),
+    undefined,
+    agents,
   );
 
   // Claude's: the runtime credential, and the login's lease from ask to refuse.

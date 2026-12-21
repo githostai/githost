@@ -5156,6 +5156,7 @@ describe("the supervisor tools", () => {
         makesRepos: false,
       },
       mayStart: true,
+      secrets: [],
     });
     expect(
       await Promise.all(
