@@ -17,6 +17,7 @@
 //!
 //! What's printed or typed is never logged.
 
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::path::Path;
@@ -66,6 +67,8 @@ pub struct Terminals {
     start: String,
     next: AtomicU32,
     all: Mutex<Vec<Arc<Terminal>>>,
+    /// What every window is told about the machine, by name (`say`).
+    said: Mutex<BTreeMap<&'static str, serde_json::Value>>,
     /// Called when a terminal is used: typed in, or printed to.
     used: Box<dyn Fn() + Send + Sync>,
 }
@@ -166,6 +169,7 @@ impl Terminals {
             start: format!("{:08x}", rand::random::<u32>()),
             next: AtomicU32::new(1),
             all: Mutex::default(),
+            said: Mutex::default(),
             used: Box::new(used),
         }
     }
@@ -399,6 +403,24 @@ impl Terminals {
         }
     }
 
+    /// Tell every window `{name: value}`, whoever's it is, and each one that joins from now on. The same
+    /// value again says nothing.
+    pub fn say(&self, name: &'static str, value: serde_json::Value) {
+        // Held until all are told, so two changes can't reach a window in the wrong order.
+        let mut said = hold(&self.said);
+        if said.get(name) == Some(&value) {
+            return;
+        }
+        let v = serde_json::json!({ name: &value });
+        said.insert(name, value);
+        let all: Vec<_> = hold(&self.all).clone();
+        for t in &all {
+            for w in &hold(&t.state).windows {
+                w.say(&v);
+            }
+        }
+    }
+
     /// Open a window on `t`: its id, and the frames to send it, which begin with the screen as it is.
     pub fn join(&self, t: &Terminal) -> (u64, Receiver<Vec<u8>>) {
         static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -423,6 +445,13 @@ impl Terminals {
         }
         state.windows.push(w);
         drop(state);
+        let said = hold(&self.said);
+        if let Some(w) = hold(&t.state).windows.iter().find(|w| w.id == id) {
+            for (name, value) in said.iter() {
+                w.say(&serde_json::json!({ *name: value }));
+            }
+        }
+        drop(said);
         // After it's among the windows, so a change since can't be missed.
         let list = self.list(&t.by);
         if let Some(w) = hold(&t.state).windows.iter().find(|w| w.id == id) {

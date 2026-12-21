@@ -163,6 +163,15 @@ impl Door {
         self.tunnels.load(Ordering::SeqCst) > 0
     }
 
+    /// Tell every open terminal's windows `{name: value}`, whoever's they are, and each one that joins from
+    /// now on. The same value again says nothing.
+    pub fn say(&self, name: &'static str, value: serde_json::Value) {
+        #[cfg(unix)]
+        self.terminals.say(name, value);
+        #[cfg(not(unix))]
+        let _ = (name, value);
+    }
+
     /// Whether a person is at work in a terminal here: one is open, and it was typed in or printed to
     /// within `lately`.
     pub fn at_work(&self, lately: Duration) -> bool {
@@ -1965,6 +1974,26 @@ mod tests {
         });
         b.types("stty size\r");
         a.shows("12 40");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn what_is_said_of_the_machine_reaches_every_window_and_those_that_join() {
+        if skipped() {
+            return;
+        }
+        let d = tmp("say");
+        let (door, port) = door_on(&d);
+        let mut a = Win::open(port, "7", "");
+        a.listed(1);
+        let said = |n: u64| move |w: &Win| w.last("ports") == serde_json::json!([n]);
+        for n in [1, 1, 2] {
+            door.say("ports", serde_json::json!([n]));
+            a.until("the ports", said(n));
+        }
+        assert_eq!(a.told.iter().filter(|v| !v["ports"].is_null()).count(), 2);
+        let mut b = Win::open(port, "8", "");
+        b.until("the ports", said(2));
         let _ = std::fs::remove_dir_all(&d);
     }
 
