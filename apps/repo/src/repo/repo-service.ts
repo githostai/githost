@@ -34,6 +34,7 @@ import {
 import { routeUploadsService } from "../commits/commits-service.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import { mintRepoSeal } from "./mint.ts";
+import { programCause, programPerson } from "./program.ts";
 import { parseCreate } from "./repo-messages.ts";
 import { validName } from "./repo-ops.ts";
 import type * as Repo from "./repo.ts";
@@ -88,7 +89,24 @@ async function routeReposService(
  * site administrator may under anyone, who then owns it as if they'd made it; whom or what the owner's Tenant checks, it checks as it reserves the slot, in the
  * same call.
  */
-function makingOf(opened: OpenedClaims | undefined, ownerId: number): Making {
+function makingOf(
+  opened: OpenedClaims | undefined,
+  ownerId: number,
+  body: unknown,
+): Making {
+  // A program's start, for the person who pressed it: under their own account, or where the owner's Tenant
+  // says they may, as by hand.
+  const person = programPerson(opened);
+  if (person !== undefined) {
+    const said =
+      typeof body === "object" && body !== null && "cause" in body
+        ? body.cause
+        : undefined;
+    const cause = programCause(said, person);
+    return person === ownerId
+      ? { ...OWN_MAKING, cause }
+      : { ...OWN_MAKING, creator: person, cause };
+  }
   if (
     opened?.claims.kind === "service" &&
     opened.claims.purpose === ACCEPTANCE.purpose
@@ -138,7 +156,7 @@ async function postRepos(
   const opened = await getAuthClaims(request, { keys, self: "repo" });
   const body: unknown = await readJson(request);
   const create = parseCreate(body);
-  const making = makingOf(opened, create.ownerId);
+  const making = makingOf(opened, create.ownerId, body);
   if (!validName(create.name))
     throw new HttpError({
       status: 422,

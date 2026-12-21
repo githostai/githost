@@ -2041,3 +2041,71 @@ describe("a key given to an agent an agent made", () => {
     ).toMatchObject({ may: true });
   });
 });
+
+it("a program's start gives its person's own new lead its role, and nobody else anything", async () => {
+  const start = async (
+    person: number,
+    repoId: number,
+    id: number,
+    by = person,
+  ): Promise<number> => {
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { kind: "service", purpose: "program", for: person },
+    });
+    const res = await stub().fetch(
+      `https://tenant.local/reach/access/${String(repoId)}/${String(id)}`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: "Bearer " + seal,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          role: "admin",
+          cause: {
+            act: "press-1",
+            by: { kind: "user", id: by, owner: null, chain: [] },
+            admin: true,
+            through: null,
+          },
+        }),
+      },
+    );
+    await res.body?.cancel();
+    return res.status;
+  };
+  await made(MAKER, grantOf([R1]));
+  // Without the role its grant brought, as before the organization has heard of it.
+  await takeOff(MAKER, R1);
+  expect(await role(MAKER, R1)).toBeNull();
+  // Neither a member who doesn't own the organization, nor somebody with no part in it.
+  expect(await start(PLAIN, R1, MAKER)).toBe(404);
+  expect(await start(9999, R1, MAKER)).toBe(404);
+  // A press by somebody else, and a person rather than a lead.
+  expect(await start(PERSON, R1, MAKER, PLAIN)).toBeGreaterThanOrEqual(400);
+  expect(await start(PERSON, R1, PLAIN)).toBe(403);
+  expect(await start(PERSON, R1, MAKER)).toBe(200);
+  // Write, whatever was asked, and the entry follows the press, never as an administrator's.
+  expect(await role(MAKER, R1)).toBe("write");
+  const entries = (
+    (await rows("SELECT entry FROM audit_log ORDER BY seq DESC LIMIT 20")) as {
+      entry: string;
+    }[]
+  ).map((r): unknown => JSON.parse(r.entry));
+  const given = entries.filter(
+    (e) => Reflect.get(Object(e), "act") === "press-1",
+  );
+  // Its role, and the block that taking it off had left.
+  expect(given.map((e) => Reflect.get(Object(e), "what")).sort()).toEqual([
+    "role",
+    "shut-out",
+  ]);
+  for (const e of given)
+    expect(e).toMatchObject({
+      by: { id: PERSON },
+      admin: false,
+      from: { why: "program-started" },
+    });
+});

@@ -1,9 +1,11 @@
 // The proposal aspect of the Account Domain: a program somebody means to start, kept at the person's own
-// object (githost/program#191). A connected chat or the page writes what they asked for. Their press on the
-// page freezes what it showed as a plan, and each thing the start makes is written beside it, so a
-// start that stopped partway goes on from there and makes nothing twice.
+// object (githost/program#191). A connected chat or the page writes what they asked for. Their press freezes
+// what they were shown as a plan, and the start's steps run from here, on this object's own queue
+// (proposal-steps.ts), whoever is still looking. Each thing made is written beside the plan, so a start
+// goes on from where it got to and makes nothing twice.
 //
 // The words are the person's own and never rewritten; what Claude understood is kept apart from them.
+import type * as Audit from "@githost/lib/audit";
 import type * as Place from "../place/place.ts";
 
 /** Most characters of the person's words, and of what Claude understood. */
@@ -22,8 +24,6 @@ const DAY = 24 * 60 * 60_000;
 const KEPT_WAITING = 7 * DAY;
 const KEPT_PRESSED = 30 * DAY;
 const KEPT_DONE = 7 * DAY;
-/** How long one request may take a start's steps before another may go on with them. */
-const HOLD_MS = 2 * 60_000;
 
 type Visibility = "private" | "public";
 
@@ -79,6 +79,30 @@ interface ProposalMade {
   readonly sessionId?: string | undefined;
 }
 
+/** What a stop is about, so the page puts the reason beside the field that fixes it. */
+type ProposalStoppedAt = "name" | "lead" | "files" | "form";
+
+/** Why a start stopped partway, in words for its person. Pressing again goes on from there. */
+interface ProposalStopped {
+  readonly at: ProposalStoppedAt;
+  readonly why: string;
+}
+
+/**
+ * A step asked for and not yet answered: what it would make, and when it was first asked. While it stands, a
+ * thing by that description made since then is this start's own, its answer lost.
+ */
+interface ProposalTrying {
+  readonly what: string;
+  readonly at: number;
+}
+
+/** What the steps need beside the plan: the press they follow from, and the one under way. */
+interface ProposalStart {
+  readonly cause: Audit.Cause;
+  readonly trying: ProposalTrying | null;
+}
+
 interface ProposalVal extends ProposalAsk {
   readonly id: string;
   readonly client: string | null;
@@ -87,17 +111,15 @@ interface ProposalVal extends ProposalAsk {
   readonly createdAt: number;
   readonly expiresAt: number;
   readonly plan: ProposalPlan | null;
-  /**
-   * When this repository was first pressed for: what a lost answer made is told from what was there before by
-   * being newer. So a later press that changes only the budget, say, leaves it as it was.
-   */
   readonly pressedAt: number | null;
   readonly made: ProposalMade;
+  /** Null while its steps go on, and before a press. */
+  readonly stopped: ProposalStopped | null;
   readonly doneAt: number | null;
 }
 
-/** Where one stands: waiting for its person, being started (or stopped partway), started, or run out. */
-type ProposalState = "open" | "starting" | "started" | "expired";
+/** Where one stands: waiting for its person, being started, stopped partway, started, or run out. */
+type ProposalState = "open" | "starting" | "stopped" | "started" | "expired";
 
 /** A proposal as its routes answer it. */
 interface ProposalView extends ProposalVal {
@@ -114,7 +136,8 @@ const sameRepository = (a: ProposalPlan, b: ProposalPlan): boolean =>
 function stateOf(p: ProposalVal, now: number): ProposalState {
   if (p.doneAt !== null) return "started";
   if (p.expiresAt <= now) return "expired";
-  return p.plan === null ? "open" : "starting";
+  if (p.plan === null) return "open";
+  return p.stopped === null ? "starting" : "stopped";
 }
 
 /** PUT /proposals/:id: all of what's asked, over the version it was read at. */
@@ -129,17 +152,21 @@ interface ProposalPressBody {
   readonly version: number | null;
 }
 
-/** The press's answer: with `hold`, this request takes the steps; null: another is taking them, or it's done. */
-interface ProposalPressed {
-  readonly proposal: ProposalView;
-  readonly hold: string | null;
+/** POST /proposals/lead: the lead a start asks its repository's owner for. */
+interface ProposalLeadBody {
+  readonly name: string;
+  /** Micro-dollars. */
+  readonly budget: number;
+  /** The one repository it may work in. */
+  readonly repoId: number;
+  readonly place: Place.Choice;
+  /** When this start first asked, in epoch ms: an agent like it made since then is its own, answered again. */
+  readonly since: number;
+  readonly cause: Audit.Cause;
 }
 
-/** POST /proposals/:id/made: what the request holding it just made; `end` lets go, done or stopped partway. */
-interface ProposalMadeBody {
-  readonly hold: string;
-  readonly made: ProposalMade;
-  readonly end: "done" | "stopped" | null;
+interface ProposalLeadMade {
+  readonly agentId: number;
 }
 
 /** What a plan can no longer change, once the thing it describes has been made: the first part that differs. */
@@ -178,8 +205,12 @@ export type {
   ProposalView as View,
   ProposalChangeBody as ChangeBody,
   ProposalPressBody as PressBody,
-  ProposalPressed as Pressed,
-  ProposalMadeBody as MadeBody,
+  ProposalStopped as Stopped,
+  ProposalStoppedAt as StoppedAt,
+  ProposalTrying as Trying,
+  ProposalStart as Start,
+  ProposalLeadBody as LeadBody,
+  ProposalLeadMade as LeadMade,
 };
 export {
   MAX_WORDS,
@@ -189,8 +220,6 @@ export {
   KEPT_WAITING,
   KEPT_PRESSED,
   KEPT_DONE,
-  HOLD_MS,
   frozen,
-  sameRepository,
   stateOf,
 };

@@ -1,10 +1,25 @@
 // A program somebody means to start (githost/program#191): who may write one, who may press it, what a press
 // freezes, and that a start that stopped partway goes on without making anything twice.
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import type * as Proposal from "../../src/proposal/proposal.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
-import { makeWorld, principalSeal, serviceSeal, stubOf } from "./replay.ts";
+import {
+  construct,
+  keeps,
+  makeWorld,
+  principalSeal,
+  sentTo,
+  serviceSeal,
+  setMembers,
+  stubOf,
+} from "./replay.ts";
+import type { Answer } from "./worker.ts";
 
 const ID = "0123456789abcdef0123456789abcdef";
 const ASK: Proposal.Ask = {
@@ -19,7 +34,7 @@ const PLAN: Proposal.Plan = {
   understood: null,
   repository: {
     ownerId: ACCOUNTS.person,
-    owner: "ada",
+    owner: "mona",
     name: "street-names",
     visibility: "private",
     repoId: null,
@@ -70,16 +85,110 @@ const press = async (
     version,
   });
 
-const made = async (
-  hold: unknown,
-  what: Proposal.Made,
-  end: Proposal.MadeBody["end"] = null,
-) =>
-  await call(await signedIn(), "POST", `/proposals/${ID}/made`, {
-    hold,
-    made: what,
-    end,
+/** What the start stands at, as the page reads it. */
+const read = async (id = ID) =>
+  (await call(await signedIn(), "GET", `/proposals/${id}`)).body;
+
+/** Run the person's queue until the start is over, a failed step's wait passed over; the tries it took. */
+async function drain(tries = 20): Promise<void> {
+  for (let i = 0; i < tries; i++) {
+    const left = await runInDurableObject(
+      stubOf("person"),
+      (_instance, state) => {
+        state.storage.sql.exec(
+          "UPDATE actor_queue SET scheduled = 0 WHERE type = 'proposal/step'",
+        );
+        return state.storage.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM actor_queue WHERE type = 'proposal/step'",
+          )
+          .one().n;
+      },
+    );
+    if (left === 0) return;
+    await runDurableObjectAlarm(stubOf("person"));
+  }
+}
+
+const REPO = env.RepoDomain;
+
+/** What `route` ("POST /repos") is answered next, in order, by one of repo's fakes. */
+async function answers(
+  stub: DurableObjectStub,
+  route: string,
+  given: readonly Answer[],
+): Promise<void> {
+  await runInDurableObject(stub, async (_instance, state) => {
+    await state.storage.put("answers:" + route, given);
   });
+}
+
+const DOWN: Answer = {
+  status: 503,
+  body: { type: "unavailable", message: "Down" },
+};
+const service = () => REPO.getByName("service");
+const repository = () => REPO.getByName("r7");
+const tenant = (id: number = ACCOUNTS.person) =>
+  env.TenantDomain.getByName("t" + String(id));
+const LEAD_ACCESS = "PUT /reach/access/7/";
+
+/** The bodies `route` was sent. */
+async function sent(
+  namespace: DurableObjectNamespace,
+  name: string,
+  route: string,
+): Promise<readonly unknown[]> {
+  return (await sentTo(namespace, name))
+    .filter((s) => (s.method + " " + s.path).startsWith(route))
+    .map((s) => s.body);
+}
+
+/** The agents of that name `owner` has. */
+async function agentsNamed(name: string, owner: Named = "person") {
+  return await runInDurableObject(stubOf(owner), (_instance, state) =>
+    state.storage.sql
+      .exec<{ accountId: number }>(
+        "SELECT accountId FROM OwnedAgent WHERE name = ?",
+        name,
+      )
+      .toArray()
+      .map((r) => r.accountId),
+  );
+}
+
+/** A world with nothing left in repo's fakes, and nothing by the start's repository's name. */
+async function world(): Promise<void> {
+  await makeWorld(SESSION_FIXTURES.start);
+  // What the lead runs on.
+  await keeps(ACCOUNTS.person);
+  await keeps(ACCOUNTS.org);
+  for (const stub of [service(), repository()])
+    await runInDurableObject(stub, async (_instance, state) => {
+      await state.storage.deleteAll();
+    });
+  await env.directory
+    .prepare("DELETE FROM repos WHERE name_lc = 'street-names'")
+    .run();
+}
+
+/** A repository by the start's name, in the directory. */
+async function held(createdAt: number): Promise<void> {
+  await env.directory
+    .prepare(
+      "INSERT INTO repos (id, owner_id, name, name_lc, created_at, state, at) VALUES (77, ?, 'street-names', 'street-names', ?, 'ready', 1)",
+    )
+    .bind(ACCOUNTS.person, createdAt)
+    .run();
+}
+
+const TAKEN: Answer = {
+  status: 422,
+  body: {
+    type: "already_exists",
+    message: "street-names already exists on this account",
+  },
+};
 
 describe("a proposal", () => {
   it("keeps the words as they were said, and says which app wrote it from its seal", async () => {
@@ -192,7 +301,7 @@ describe("a proposal", () => {
 
 describe("the press", () => {
   it("takes the person themselves, in a chat they connected too: never a fine-grained token or an agent", async () => {
-    await makeWorld(SESSION_FIXTURES.start);
+    await world();
     const body = { plan: PLAN, version: null };
     const path = `/proposals/${ID}/plan`;
     const refused = async (seal: string) =>
@@ -222,100 +331,350 @@ describe("the press", () => {
         )
       ).status,
     ).toBe(200);
-  });
-
-  it("sent twice is one start, and one request takes its steps", async () => {
-    await makeWorld(SESSION_FIXTURES.start);
-    const first = await press();
-    const hold = at(first.body, "hold");
-    expect(typeof hold).toBe("string");
-    expect(at((await press()).body, "hold")).toBeNull();
-    // A request without the hold records nothing.
-    expect(await made("f".repeat(32), { repoId: 7 })).toMatchObject({
-      status: 409,
-      type: "not-held",
-    });
-    expect((await made(hold, { repoId: 7 })).body).toMatchObject({
-      state: "starting",
-      made: { repoId: 7 },
-    });
-  });
-
-  it("goes on from where it stopped, with what was made kept as it was", async () => {
-    await makeWorld(SESSION_FIXTURES.start);
-    const first = await press();
-    const pressedAt = at(first.body, "proposal", "pressedAt");
-    await made(at(first.body, "hold"), { repoId: 7, commit: "abc" }, "stopped");
+    // As mcp asks it, on its own claim.
     expect(
-      (await call(await signedIn(), "GET", "/proposals")).body,
-    ).toHaveLength(1);
-    const again = await press();
-    expect(again.body).toMatchObject({
-      proposal: { made: { repoId: 7, commit: "abc" }, pressedAt },
+      (
+        await call(
+          await chat(),
+          "PUT",
+          `/proposals/${"d".repeat(ID.length)}/plan`,
+          body,
+        )
+      ).status,
+    ).toBe(200);
+  });
+
+  it("answers at once, and its queue makes everything once, with nobody on the page", async () => {
+    await world();
+    expect((await press()).body).toMatchObject({ state: "starting", made: {} });
+    // Sent twice, it's one start.
+    expect((await press()).body).toMatchObject({ state: "starting" });
+    await drain();
+    const [lead] = await agentsNamed(PLAN.lead);
+    expect(await read()).toMatchObject({
+      stopped: null,
+      state: "started",
+      made: { repoId: 7, commit: "c".repeat(40), issue: 1, agentId: lead },
     });
-    const hold = at(again.body, "hold");
-    // A thing made is never replaced by another.
-    expect((await made(hold, { repoId: 8, issue: 1 })).body).toMatchObject({
-      made: { repoId: 7, commit: "abc", issue: 1 },
-    });
-    await made(hold, { agentId: ACCOUNTS.agent, sessionId: "s1" }, "done");
     expect((await press()).body).toMatchObject({
-      hold: null,
-      proposal: { state: "started" },
+      stopped: null,
+      state: "started",
     });
+    await drain();
+    const repos = await sent(REPO, "service", "POST /repos");
+    expect(repos).toMatchObject([
+      {
+        owner: { id: ACCOUNTS.person },
+        name: "street-names",
+        visibility: "private",
+        cause: { by: { id: ACCOUNTS.person }, admin: false },
+      },
+    ]);
+    const act = at(repos[0], "cause", "act");
+    const [files] = await sent(REPO, "r7", "POST /commits");
+    expect(at(files, "edits")).toMatchObject([
+      { path: "AGENTS.md", base: null },
+      { path: "roles/program-lead.md", base: null },
+    ]);
+    // Their words are in the repository, where the lead reads them.
+    expect(at(files, "edits", "0", "content")).toContain(ASK.words.trim());
+    expect(await sent(REPO, "r7", "POST /issues")).toMatchObject([
+      { body: PLAN.words },
+    ]);
+    // The lead's role on the repository follows the same press.
+    expect(
+      await sent(
+        env.TenantDomain,
+        "t" + String(ACCOUNTS.person),
+        LEAD_ACCESS + String(lead),
+      ),
+    ).toMatchObject([{ cause: { act } }]);
     expect((await call(await signedIn(), "GET", "/proposals")).body).toEqual(
       [],
     );
   });
 
-  it("keeps the first press's time while the repository is the same, so what it made still reads as its own", async () => {
-    await makeWorld(SESSION_FIXTURES.start);
-    const first = await press();
-    const pressedAt = Number(at(first.body, "proposal", "pressedAt"));
-    // The repository was made and its answer lost: nothing recorded, and only the budget changes.
-    await made(at(first.body, "hold"), {}, "stopped");
-    while (Date.now() <= pressedAt)
-      await new Promise((resolve) => setTimeout(resolve, 2));
-    const again = await press({ ...PLAN, budget: 30_000_000 });
-    expect(at(again.body, "proposal", "pressedAt")).toBe(pressedAt);
-    await made(at(again.body, "hold"), {}, "stopped");
-    // Another repository is another press: one made before it isn't this start's.
-    const other = await press({
-      ...PLAN,
-      repository: { ...PLAN.repository, name: "lisbon-streets" },
+  it("makes nothing twice when the repository's answer is lost", async () => {
+    await world();
+    await answers(service(), "POST /repos", [DOWN, TAKEN]);
+    await press();
+    await drain(1);
+    expect(await read()).toMatchObject({ state: "starting", made: {} });
+    // It was made all the same, after it was asked for.
+    await held(Date.now() + 1000);
+    await drain();
+    expect(await read()).toMatchObject({
+      stopped: null,
+      state: "started",
+      made: { repoId: 77 },
     });
-    expect(Number(at(other.body, "proposal", "pressedAt"))).toBeGreaterThan(
-      pressedAt,
-    );
   });
 
-  it("may change what isn't made yet, such as a name that was taken, and nothing that is", async () => {
-    await makeWorld(SESSION_FIXTURES.start);
-    const first = await press();
-    await made(at(first.body, "hold"), {}, "stopped");
+  it("stops at a name that was taken before, takes another, and goes on", async () => {
+    await world();
+    await held(1);
+    await answers(service(), "POST /repos", [DOWN, TAKEN]);
+    await press();
+    await drain();
+    expect(await read()).toMatchObject({
+      state: "stopped",
+      made: {},
+      stopped: {
+        at: "name",
+        why: "mona/street-names can't be made: street-names already exists on this account.",
+      },
+    });
+    expect(
+      (await call(await signedIn(), "GET", "/proposals")).body,
+    ).toHaveLength(1);
     const renamed: Proposal.Plan = {
       ...PLAN,
       repository: { ...PLAN.repository, name: "lisbon-streets" },
     };
-    const second = await press(renamed);
-    expect(second.status).toBe(200);
-    await made(at(second.body, "hold"), { repoId: 7 }, "stopped");
-    expect(await press(PLAN)).toMatchObject({
-      status: 409,
-      type: "proposal-changed",
+    expect((await press(renamed)).body).toMatchObject({
+      state: "starting",
+      stopped: null,
     });
-    const third = await press({ ...renamed, budget: 30_000_000 });
-    expect(third.status).toBe(200);
-    await made(at(third.body, "hold"), { agentId: ACCOUNTS.agent }, "stopped");
-    // The lead has its budget now: a press can't raise it.
-    expect(await press({ ...renamed, budget: 90_000_000 })).toMatchObject({
-      status: 409,
-      type: "proposal-changed",
+    await drain();
+    expect(await read()).toMatchObject({
+      stopped: null,
+      state: "started",
+      plan: { repository: { name: "lisbon-streets" } },
     });
   });
 
+  it("goes on from where it stopped, and what's made can't be changed by a press", async () => {
+    await world();
+    await answers(repository(), "POST /commits", [
+      {
+        status: 409,
+        body: {
+          type: "protected",
+          code: "branch_protected",
+          message: "Protected",
+        },
+      },
+    ]);
+    const first = await press();
+    await drain();
+    const stopped = await read();
+    expect(stopped).toMatchObject({
+      state: "stopped",
+      made: { repoId: 7 },
+      stopped: { at: "files" },
+    });
+    expect(
+      await press({
+        ...PLAN,
+        repository: { ...PLAN.repository, name: "lisbon-streets" },
+      }),
+    ).toMatchObject({ status: 409, type: "proposal-changed" });
+    expect((await press()).body).toMatchObject({
+      state: "starting",
+      pressedAt: at(first.body, "pressedAt"),
+    });
+    await drain();
+    expect(await read()).toMatchObject({
+      stopped: null,
+      state: "started",
+    });
+    expect(await sent(REPO, "service", "POST /repos")).toHaveLength(1);
+  });
+
+  it("asks for the same issue and lead again when an answer is lost", async () => {
+    await world();
+    await answers(repository(), "POST /issues", [DOWN]);
+    // The lead is made, and then its role on the repository isn't answered.
+    await runInDurableObject(tenant(), async (_instance, state) => {
+      await state.storage.put("accessDown", true);
+    });
+    await press();
+    await drain();
+    const issues = await sent(REPO, "r7", "POST /issues");
+    expect(issues).toHaveLength(2);
+    // With the time it was first asked, so repo can answer the one it made.
+    expect(typeof at(issues[0], "since")).toBe("number");
+    expect(at(issues[1], "since")).toBe(at(issues[0], "since"));
+    const leads = await agentsNamed(PLAN.lead);
+    expect(leads).toHaveLength(1);
+    expect(await read()).toMatchObject({
+      stopped: null,
+      state: "started",
+      made: { agentId: leads[0] },
+    });
+    expect(
+      await sent(
+        env.TenantDomain,
+        "t" + String(ACCOUNTS.person),
+        LEAD_ACCESS + String(leads[0]),
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("answers the same session when the last answer is lost", async () => {
+    await world();
+    await press();
+    await drain();
+    const session = at(await read(), "made", "sessionId");
+    expect(typeof session).toBe("string");
+    // The answer never kept: the step is owed again.
+    await runInDurableObject(stubOf("person"), (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE Proposal SET made = json_remove(made, '$.sessionId'), doneAt = NULL, " +
+          'stopped = \'{"at":"form","why":"x"}\'',
+      );
+    });
+    await press();
+    await drain();
+    expect(at(await read(), "made", "sessionId")).toBe(session);
+  });
+
+  it("stops at a lead's name that's taken", async () => {
+    await world();
+    // The world's agent, made before this start.
+    await press({ ...PLAN, lead: "scout" });
+    await drain();
+    expect(await read()).toMatchObject({
+      state: "stopped",
+      made: { repoId: 7, issue: 1 },
+      stopped: {
+        at: "lead",
+        why: "There's an agent named mona/scout already. Give this one another name.",
+      },
+    });
+    await press({ ...PLAN, lead: "scout-two" });
+    await drain();
+    expect(await read()).toMatchObject({
+      stopped: null,
+      state: "started",
+    });
+  });
+
+  it("gives up after a few minutes of failures, and a press goes on", async () => {
+    await world();
+    await answers(service(), "POST /repos", Array<Answer>(9).fill(DOWN));
+    await press();
+    await drain(8);
+    expect(await read()).toMatchObject({ state: "starting" });
+    await drain(1);
+    expect(await read()).toMatchObject({
+      state: "stopped",
+      stopped: { at: "form" },
+    });
+    expect(await sent(REPO, "service", "POST /repos")).toHaveLength(9);
+    await press();
+    await drain();
+    expect(await read()).toMatchObject({
+      stopped: null,
+      state: "started",
+    });
+  });
+
+  it("makes an organization's program for its owner, and stops for anyone else", async () => {
+    const plan: Proposal.Plan = {
+      ...PLAN,
+      repository: { ...PLAN.repository, ownerId: ACCOUNTS.org, owner: "acme" },
+    };
+    for (const owns of [true, false]) {
+      await world();
+      expect((await construct("org")).status).toBe(201);
+      await setMembers("org", owns ? ["person"] : ["stranger"], ["person"]);
+      await env.directory
+        .prepare("UPDATE repos SET owner_id = ? WHERE id = 7")
+        .bind(ACCOUNTS.org)
+        .run();
+      await press(plan);
+      await drain();
+      expect(await agentsNamed(PLAN.lead, "org")).toHaveLength(owns ? 1 : 0);
+      expect(await read()).toMatchObject(
+        owns
+          ? { state: "started" }
+          : { state: "stopped", stopped: { at: "lead" } },
+      );
+    }
+  });
+
+  it("stops where the lead has nothing to run on, and goes on once it has", async () => {
+    await world();
+    await keeps(ACCOUNTS.person, { kept: false });
+    await press();
+    await drain();
+    const stopped = await read();
+    expect(stopped).toMatchObject({
+      state: "stopped",
+      stopped: { at: "form" },
+    });
+    expect(at(stopped, "stopped", "why")).toContain("no Claude credential");
+    await keeps(ACCOUNTS.person);
+    await press();
+    await drain();
+    expect(await read()).toMatchObject({ stopped: null, state: "started" });
+    expect(await agentsNamed(PLAN.lead)).toHaveLength(1);
+  });
+
+  it("stops when the person's access ended after they pressed", async () => {
+    await world();
+    await answers(service(), "POST /repos", [DOWN]);
+    await press();
+    await drain(1);
+    await runInDurableObject(stubOf("person"), (_instance, state) => {
+      state.storage.sql.exec("UPDATE Account SET revokedAt = 1");
+    });
+    await drain(2);
+    // Only the one before.
+    expect(await sent(REPO, "service", "POST /repos")).toHaveLength(1);
+    const kept = await runInDurableObject(
+      stubOf("person"),
+      (_instance, state) =>
+        state.storage.sql
+          .exec<{ stopped: string | null }>("SELECT stopped FROM Proposal")
+          .one().stopped,
+    );
+    expect(kept).toContain("Your account can't start anything now");
+  });
+
+  it("makes no lead for a claim that acts for nobody who may", async () => {
+    await world();
+    const body = {
+      name: "archivist",
+      budget: 5_000_000,
+      repoId: 7,
+      place: PLAN.place,
+      since: 1,
+      cause: {
+        act: "a1",
+        at: 1,
+        by: { id: ACCOUNTS.stranger, kind: "user", owner: null, chain: [] },
+        admin: false,
+        through: null,
+        from: null,
+      },
+    };
+    const as = async (id: number) =>
+      (
+        await call(
+          await serviceSeal("auth", "program", { for: id }),
+          "POST",
+          "/proposals/lead",
+          body,
+        )
+      ).status;
+    expect(await as(ACCOUNTS.stranger)).toBe(403);
+    // The press named isn't the person's own.
+    expect(await as(ACCOUNTS.person)).toBe(422);
+    // No front may ask it, nor the person themselves.
+    for (const seal of [
+      await serviceSeal("web", "program", { for: ACCOUNTS.person }),
+      await signedIn(),
+    ])
+      expect(
+        (await call(seal, "POST", "/proposals/lead", body)).status,
+      ).toBeGreaterThanOrEqual(401);
+    expect(await agentsNamed("archivist")).toHaveLength(0);
+  });
+
   it("refuses a plan with a part missing or outside its limits", async () => {
-    await makeWorld(SESSION_FIXTURES.start);
+    await world();
     const bad: readonly unknown[] = [
       { ...PLAN, budget: null },
       { ...PLAN, budget: 0 },
@@ -323,6 +682,7 @@ describe("the press", () => {
       { ...PLAN, words: "  " },
       { ...PLAN, lead: "two--hyphens" },
       { ...PLAN, files: ["../outside"] },
+      { ...PLAN, files: ["README.md"] },
       { ...PLAN, repository: { ...PLAN.repository, visibility: null } },
     ];
     for (const plan of bad)

@@ -13373,25 +13373,27 @@ jobs:
       );
       v = await audit(program, unnamed.html);
       expect(v.length === 0, `${program} (refused): ${v.join("\n    ")}`);
-      // A press is two requests: the first makes the repository, its files and the issue, and sends the same form on
-      // (a 307, as a browser follows it) to the page after Start, which makes the lead and starts it.
+      // The press answers at once, and the start goes on by itself: the page after it, asked again as a browser asks, has
+      // the lead to tell once it's there.
       const minute = `${program}/${start.id}`;
       const began = await b.post(program, { ...start, name: "valley-birds" });
       expect(
-        began.status === 307 && began.location === minute,
+        began.status === 303 && began.location === minute,
         `${program}: ${began.status} ${began.location}`,
       );
-      const rest = await b.post(minute, { ...start, name: "valley-birds" });
-      expect(
-        rest.status === 303 && rest.location === minute,
-        `${minute} (the press's second part): ${rest.status} ${rest.location}`,
-      );
-      const fresh = await b.get(minute);
+      let fresh = await b.get(minute);
+      v = await audit(minute, fresh.html);
+      expect(v.length === 0, `${minute} (setting up): ${v.join("\n    ")}`);
+      for (let i = 0; i < 60 && !fresh.html.includes("Tell your lead"); i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        fresh = await b.get(minute);
+      }
       v = await audit(minute, fresh.html);
       expect(
         fresh.status === 200 &&
           fresh.html.includes(start.words) &&
           fresh.html.includes("ada/valley-birds") &&
+          fresh.html.includes("Tell your lead") &&
           v.length === 0,
         `${minute}: ${fresh.status} ${v.join("\n    ")}`,
       );

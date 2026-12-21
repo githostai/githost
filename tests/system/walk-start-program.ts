@@ -83,7 +83,7 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
     process.exit(1);
   });
 createInterface({ input: serve.stderr }).on("line", (l) => {
-  if (process.env.SYSTEM_LOG === "1" || /start program|\[agent-cont/.test(l))
+  if (process.env.SYSTEM_LOG === "1" || /proposal\/step|\[agent-cont/.test(l))
     console.error(l);
 });
 const ready = await new Promise<boolean>((resolve) => {
@@ -124,7 +124,6 @@ async function presses(): Promise<void> {
   const { invocations } = await countSubrequests(BASE);
   for (const web of invocations) {
     if (web.worker !== "githost-web" || web.name !== "POST") continue;
-    // A press is two requests: the form's, then the page after Start's, which the first sends on with a 307.
     if (
       web.url === null ||
       !new URL(web.url).pathname.startsWith("/new/program")
@@ -156,8 +155,6 @@ interface Page {
 async function page(
   path: string,
   form?: Record<string, string>,
-  /** Follow a 307 with the form, as a browser does; false stops after the press's first part. */
-  follow = true,
 ): Promise<Page> {
   const res = await fetch(BASE + path, {
     method: form === undefined ? "GET" : "POST",
@@ -175,13 +172,27 @@ async function page(
   });
   const to = res.headers.get("location");
   const spent = res.headers.get("x-githost-web-subrequests");
-  // As a browser does, a 307 sends the same form on: the press's second part.
-  if (follow && res.status === 307 && form !== undefined && to !== null) {
-    await res.body?.cancel();
-    const next = await page(to, form);
-    return { ...next, spent: `${String(spent)} then ${String(next.spent)}` };
-  }
   return { status: res.status, to, html: await res.text(), spent };
+}
+
+/** The page after Start, once the start is done or has stopped, as its person's own page asks for it. */
+async function settled(path: string): Promise<Page> {
+  const from = Date.now();
+  for (;;) {
+    const p = await page(path);
+    strictEqual(p.status, 200, path);
+    if (
+      p.html.includes("Tell your lead") ||
+      p.html.includes("It stopped partway")
+    ) {
+      say(
+        `  settled in ${String(Date.now() - from)} ms, ${String(p.spent)} subrequests: ${said(p.html)}`,
+      );
+      return p;
+    }
+    ok(Date.now() - from < 120_000, `${path} is still being set up`);
+    await sleep(250);
+  }
 }
 
 const unescape = (s: string): string =>
@@ -377,6 +388,8 @@ try {
   say(`both answered in ${String(Date.now() - at)} ms`);
   const started = both.find((p) => p.status === 303)?.to;
   ok(started !== undefined && started !== null, "one of them started it");
+  // Nobody is on the page: what's made is made by the start's own steps.
+  ok((await settled(started)).html.includes("Tell your lead"), "it's started");
   const repo = `/api/v3/repos/${PERSON}/lisbon-streets`;
   const made = (await rest("GET", repo, token)).body;
   strictEqual(get(made, "private"), true);
@@ -481,16 +494,24 @@ try {
   say(
     `protected: ${String(stopped.status)} ${stopped.to ?? said(stopped.html)}, ${String(stopped.spent)} subrequests`,
   );
+  strictEqual(stopped.status, 303);
+  const partway = stopped.to ?? "";
+  const shown = await settled(partway);
+  ok(
+    shown.html.includes("takes changes only by pull request") &&
+      shown.html.includes(">Go on<"),
+    "it says why it stopped, and goes on from there",
+  );
+  await shoot("7-stopped", partway);
+  // The form it came from says the same, with what's made settled.
+  const id = partway.split("/").at(-1) ?? "";
+  const form = await page(`/new/program?proposal=${id}`);
+  ok(form.html.includes("takes changes only by pull request"), "the form too");
+  await shoot("7-stopped-form", `/new/program?proposal=${id}`);
   await rest("DELETE", `${theirs}/branches/main/protection`, token);
-  if (stopped.status === 422) {
-    const id = /name="id" value="([0-9a-f]{32})"/.exec(stopped.html)?.[1] ?? "";
-    await shoot("7-stopped", `/new/program?proposal=${id}`);
-    const again = await page("/new/program", filled(stopped.html, {}));
-    say(
-      `pressed again: ${String(again.status)} ${again.to ?? said(again.html)}, ${String(again.spent)} subrequests`,
-    );
-    strictEqual(again.status, 303);
-  }
+  const again = await page(partway, { action: "start" });
+  strictEqual(again.status, 303, said(again.html));
+  ok((await settled(partway)).html.includes("Tell your lead"), "it went on");
   const kept = (await rest("GET", `${theirs}/contents/AGENTS.md`, token)).body;
   strictEqual(
     Buffer.from(String(get(kept, "content")), "base64").toString("utf8"),
@@ -523,39 +544,62 @@ try {
     "nothing made for a lead's name that's taken",
   );
 
-  // ---- between the press's two parts, and a second part that stops ----
-  // One start's first part alone, then another start that takes its lead's name: the first's second part can't make
-  // its lead, and its page says so, with Go on.
-  const halfway = filled((await page("/new/program")).html, {
-    words:
-      "A map of the trees on our street, for the children who walk to school.",
-    name: "street-trees",
-    lead: "trees-lead",
-  });
-  const firstPart = await page("/new/program", halfway, false);
-  strictEqual(firstPart.status, 307, "the first part sends the form on");
-  const between = firstPart.to ?? "";
-  await shoot("9-setting-up", between);
-  const other = filled((await page("/new/program")).html, {
-    words: "A list of the trees in the park.",
-    name: "park-trees",
-    lead: "trees-lead",
-  });
+  // ---- a name another start takes meanwhile ----
+  // Two starts for the same lead's name, pressed together: one is made, and the other stops at its lead and says so.
+  const blankForm = (await page("/new/program")).html;
+  const blankOther = (await page("/new/program")).html;
+  const pair = await Promise.all([
+    page(
+      "/new/program",
+      filled(blankForm, {
+        words:
+          "A map of the trees on our street, for the children who walk to school.",
+        name: "street-trees",
+        lead: "trees-lead",
+      }),
+    ),
+    page(
+      "/new/program",
+      filled(blankOther, {
+        words: "A list of the trees in the park.",
+        name: "park-trees",
+        lead: "trees-lead",
+      }),
+    ),
+  ]);
+  const [one, two] = pair.map((p) => p.to ?? "");
+  ok(one !== undefined && two !== undefined);
+  await shoot("9-setting-up", one);
+  const ends = [await settled(one), await settled(two)];
+  const lost = ends.findIndex((p) => p.html.includes("It stopped partway"));
   strictEqual(
-    (await page("/new/program", other)).status,
-    303,
-    "the other starts",
+    ends.filter((p) => p.html.includes("Tell your lead")).length,
+    1,
+    "one of them has the name",
   );
-  const stops = await page(between, halfway);
-  say(
-    `second part, its lead's name taken since: ${String(stops.status)} ${said(stops.html)}, ${String(stops.spent)} subrequests`,
-  );
-  strictEqual(stops.status, 422);
+  const stops = ends[lost]!;
   ok(
     stops.html.includes("Rename your lead") && !stops.html.includes(">Go on<"),
     "it leads back to rename the lead, and offers no Go on, which would stop the same way",
   );
-  await shoot("10-go-on", between, undefined, stops.html);
+  const stoppedAt = (lost === 0 ? one : two) ?? "";
+  await shoot("10-rename", stoppedAt);
+  const renameForm = await page(
+    `/new/program?proposal=${stoppedAt.split("/").at(-1) ?? ""}`,
+  );
+  await shoot(
+    "10-rename-form",
+    `/new/program?proposal=${stoppedAt.split("/").at(-1) ?? ""}`,
+  );
+  const renamed = await page(
+    "/new/program",
+    filled(renameForm.html, { lead: "park-lead" }),
+  );
+  strictEqual(renamed.status, 303, said(renamed.html));
+  ok(
+    (await settled(stoppedAt)).html.includes("Tell your lead"),
+    "renamed, it goes on",
+  );
 
   // ---- in an organization's repository ----
   // An organization's own lead gets its role from the organization's Tenant once its grant is heard there, later: the
@@ -592,6 +636,10 @@ try {
     `organization press: ${String(orgStart.status)} ${orgStart.to ?? said(orgStart.html)}, ${String(orgStart.spent)} subrequests`,
   );
   strictEqual(orgStart.status, 303);
+  ok(
+    (await settled(orgStart.to ?? "")).html.includes("Tell your lead"),
+    "the organization's is started",
+  );
   const orgRepo = `/api/v3/repos/${ORG}/walks-news`;
   strictEqual(
     (await rest("GET", orgRepo, token)).status,

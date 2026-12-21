@@ -408,6 +408,22 @@ async function startByAssign(
   return response.json<Session.ModStart>();
 }
 
+/** `POST /session/program` on S(auth, program): a program's lead started for the person who pressed Start. */
+async function startByProgram(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Session.ProgramStart,
+): Promise<{ readonly session: string }> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/session/program",
+    { json: body },
+  );
+  return response.json<{ readonly session: string }>();
+}
+
 /** `POST /session/wake-check`: whether what waits for the agent wakes it (auth `inbox/wake`). */
 async function wakeCheck(
   access: Client.AccountAccess,
@@ -837,6 +853,7 @@ export {
   getWholeTranscript,
   getSessionById,
   startSession,
+  startByProgram,
   liftStop,
   stopAgent,
   stopSession,

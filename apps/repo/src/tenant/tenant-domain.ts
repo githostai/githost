@@ -87,6 +87,7 @@ import {
 } from "./reach/reach.ts";
 import * as RetentionSql from "./retention/retention-sql.ts";
 import * as ReachLoginsOps from "./reach/reach-logins-ops.ts";
+import { programCause, programPerson } from "../repo/program.ts";
 import { parsePaths } from "../repo/paths.ts";
 import { normalizePattern, validPattern } from "../repo/patterns.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
@@ -1822,6 +1823,16 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "PUT /reach/access/:repoId/:accountId": {
         const body = await readObject(request);
+        const personId = programPerson(access.opened);
+        if (personId !== undefined)
+          return json(
+            await ReachOps.putAccessByProgram(
+              access,
+              param(params, "repoId"),
+              param(params, "accountId"),
+              { personId, cause: programCause(body.cause, personId) },
+            ),
+          );
         const grant: GrantPut = await ReachOps.putAccess(
           access,
           param(params, "repoId"),

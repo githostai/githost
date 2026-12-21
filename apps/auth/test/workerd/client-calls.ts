@@ -823,11 +823,14 @@ const CALLS = {
     sent: Sent[],
   ) =>
     ProposalClient.pressProposal(account(f, sent), refOf(f), arg(f, 0), f.body),
-  "POST /proposals/:id/made": (
-    f: Fixture<Proposal.MadeBody, unknown>,
+  "POST /proposals/lead": (
+    f: Fixture<Proposal.LeadBody, unknown>,
     sent: Sent[],
-  ) =>
-    ProposalClient.madeProposal(account(f, sent), refOf(f), arg(f, 0), f.body),
+  ) => ProposalClient.makeLead(account(f, sent), refOf(f), f.body),
+  "POST /session/program": (
+    f: Fixture<Session.ProgramStart, unknown>,
+    sent: Sent[],
+  ) => SessionClient.startByProgram(account(f, sent), refOf(f), f.body),
   "POST /runners/pick": (
     f: Fixture<Runner.PickBody, unknown>,
     sent: Sent[],

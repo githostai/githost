@@ -2449,6 +2449,64 @@ async function putAccessByAdmin(
 }
 
 /**
+ * `PUT /reach/access/:repoId/:accountId` from a program's start (S(auth, program), `personId` the one who
+ * pressed it): the lead's role, write and no more, on a repository here. The person must own this Tenant's
+ * account or be an owner of its organization, and the lead be that same account's own agent: anything else a
+ * person may give, they give by hand. Judged again after the last await, in the write's own step. The entry
+ * joins the press's act.
+ */
+async function putAccessByProgram(
+  access: Tenant.ContextAccess,
+  repoId: number,
+  accountId: number,
+  start: { readonly personId: number; readonly cause: Audit.Cause },
+): Promise<GrantPut> {
+  const { context } = access;
+  const { sql, entity } = context;
+  const requireStart = (home: number | null): void => {
+    requireRepo(context, repoId);
+    const owns =
+      entity.kind === "User"
+        ? start.personId === entity.tenantId
+        : ReachSql.selectMember(sql, start.personId)?.role === "owner";
+    // As a stranger is answered: whoever doesn't own it is told nothing.
+    if (!owns) refuse(404, "not-found", "Not Found");
+    if (
+      !isAgentId(accountId) ||
+      agentOwner(context, accountId, home) !== entity.tenantId
+    )
+      refuse(
+        403,
+        "forbidden",
+        "A program's start gives a role only to its own lead",
+      );
+  };
+  requireRepo(context, repoId);
+  const home = await agentHomeToLearn(context, accountId);
+  const path = await AccessSetOps.pathOf(context, accountId);
+  requireStart(home);
+  requireGrantTakes(
+    context,
+    await grantAtHome(context, accountId, entity.tenantId),
+    entity.tenantId,
+    repoId,
+    "write",
+  );
+  requireStart(home);
+  return writeAccess(
+    access,
+    repoId,
+    accountId,
+    { role: "write" },
+    home,
+    path,
+    "program-started",
+    undefined,
+    start.cause,
+  );
+}
+
+/**
  * A direct grant written, a limit `change` leaves out kept as it stands, and its grantee's home
  * told, in one transaction. It replaces an invitation they have waiting here, whose limits count as
  * standing: accepting that one later would undo this. Answers the grant.
@@ -2466,6 +2524,8 @@ function writeAccess(
    * the write's own synchronous step: never past a removal, which only an administrator lifts.
    */
   broughtBy?: number,
+  /** The act it's part of, begun elsewhere (a program's press): the entry joins it, and names who pressed. */
+  cause?: Audit.Cause,
 ): GrantPut {
   const { context } = access;
   const { sql } = context;
@@ -2474,81 +2534,79 @@ function writeAccess(
     const why = cannotBring(access, repoId, accountId, change.role);
     if (why !== null) refuseBringing(why);
   }
-  return AuditActs.byCaller(
-    access,
-    now,
-    () => {
-      const { was, ...asked } = change;
-      const whole = withLimits(
-        asked,
-        ReachSql.limitsInForce(sql, repoId, accountId, now),
-      );
-      const grant =
-        was === undefined
-          ? whole
-          : changedFrom(was, whole, standingGrant(sql, repoId, accountId));
-      if (home !== null) ReachSql.putAgentHome(sql, accountId, home);
-      const invite = ReachSql.removeRepoInvitationOf(sql, repoId, accountId);
-      if (invite !== undefined)
-        ViewsOps.uninvited(context, accountId, invite, now);
-      // Its role there until now: its own row's, else what "all of" gives.
-      const all = AccessSetSql.selectAgentAll(sql, accountId);
-      const stood = standingGrant(sql, repoId, accountId);
-      const before =
-        stood?.role ??
-        (ReachSql.isShutOut(sql, repoId, accountId) ? null : all?.role) ??
-        null;
-      // GitHub's `member` is about the direct grant alone.
-      const from = stood?.role ?? null;
-      const givenAt = AccessSetSql.timeAfterMarks(sql, now);
-      ReachSql.putAccess(
-        sql,
-        repoId,
-        accountId,
-        grant,
-        givenAt,
-        giverRoot(access),
-        broughtBy ?? null,
-      );
-      // An agent's row carries its path and when it was given (docs/contributing/access.md); lowered, what it
-      // gave the agents below goes down with it, in this act.
-      if (isAgentId(accountId)) {
-        AccessSetSql.stampAccess(sql, repoId, accountId, path, givenAt);
-        if (ReachSql.rankOf(before) > ReachSql.rankOf(grant.role))
-          AccessSetOps.cascadeFrom(
-            context,
-            repoId,
-            path,
-            grant.role,
-            now,
-            all !== undefined,
-          );
-        AccessSetOps.limitBelow(
+  const write = (): GrantPut => {
+    const { was, ...asked } = change;
+    const whole = withLimits(
+      asked,
+      ReachSql.limitsInForce(sql, repoId, accountId, now),
+    );
+    const grant =
+      was === undefined
+        ? whole
+        : changedFrom(was, whole, standingGrant(sql, repoId, accountId));
+    if (home !== null) ReachSql.putAgentHome(sql, accountId, home);
+    const invite = ReachSql.removeRepoInvitationOf(sql, repoId, accountId);
+    if (invite !== undefined)
+      ViewsOps.uninvited(context, accountId, invite, now);
+    // Its role there until now: its own row's, else what "all of" gives.
+    const all = AccessSetSql.selectAgentAll(sql, accountId);
+    const stood = standingGrant(sql, repoId, accountId);
+    const before =
+      stood?.role ??
+      (ReachSql.isShutOut(sql, repoId, accountId) ? null : all?.role) ??
+      null;
+    // GitHub's `member` is about the direct grant alone.
+    const from = stood?.role ?? null;
+    const givenAt = AccessSetSql.timeAfterMarks(sql, now);
+    ReachSql.putAccess(
+      sql,
+      repoId,
+      accountId,
+      grant,
+      givenAt,
+      giverRoot(access),
+      broughtBy ?? null,
+    );
+    // An agent's row carries its path and when it was given (docs/contributing/access.md); lowered, what it
+    // gave the agents below goes down with it, in this act.
+    if (isAgentId(accountId)) {
+      AccessSetSql.stampAccess(sql, repoId, accountId, path, givenAt);
+      if (ReachSql.rankOf(before) > ReachSql.rankOf(grant.role))
+        AccessSetOps.cascadeFrom(
           context,
           repoId,
-          accountId,
           path,
-          { refs: stood?.refs ?? null, paths: stood?.paths ?? null },
-          grant,
+          grant.role,
           now,
+          all !== undefined,
         );
-      }
-      ReachToldOps.queue(
-        access,
+      AccessSetOps.limitBelow(
+        context,
         repoId,
-        { accountId, from, to: grant.role },
+        accountId,
+        path,
+        { refs: stood?.refs ?? null, paths: stood?.paths ?? null },
+        grant,
         now,
       );
-      if (!isAgentId(accountId))
-        narrowedFor(access, repoId, accountId, stood, grant, now);
-      ReachAskersOps.changed(context);
-      ViewsOps.standingChanged(context, accountId, now);
-      ViewsOps.grantChanged(context, repoId, accountId, grant.role, now);
-      ReachLoginsOps.joined(context, now);
-      return grant;
-    },
-    why,
-  );
+    }
+    ReachToldOps.queue(
+      access,
+      repoId,
+      { accountId, from, to: grant.role },
+      now,
+    );
+    if (!isAgentId(accountId))
+      narrowedFor(access, repoId, accountId, stood, grant, now);
+    ReachAskersOps.changed(context);
+    ViewsOps.standingChanged(context, accountId, now);
+    ViewsOps.grantChanged(context, repoId, accountId, grant.role, now);
+    ReachLoginsOps.joined(context, now);
+    return grant;
+  };
+  return cause === undefined || why === undefined
+    ? AuditActs.byCaller(access, now, write, why)
+    : AuditActs.following(context, now, why, write, cause);
 }
 
 /**
@@ -4252,6 +4310,7 @@ export {
   putTeamMember,
   removeAccess,
   putAccessByAdmin,
+  putAccessByProgram,
   shutOutOf,
   grants,
   putBaseByAdmin,
