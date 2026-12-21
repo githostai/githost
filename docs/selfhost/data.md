@@ -76,6 +76,31 @@ An export is one moment in the repository's history, even though it's read out o
    Fixing the moment counts each table's rows, reads them for the accounts they name, and copies the tables without row ids. So it grows with how many rows a repository has, all in one request, though not with the size of its packs. Paging out costs one bounded page per request.
 4. **Clean-up.** The triggers, shadow tables and pins are dropped when the export finishes, or 30 minutes after the client last read it if it never comes back (a client that died frees the repository by itself). Every read of the manifest or a page holds it for another 30 minutes, and every object download starts with a manifest read. A repository holds one export snapshot at a time, and a new export replaces an older one that is still being read, so run one export of a repository at a time.
 
+## Make the search index again
+
+Each repository keeps its own issues, pull requests, labels and milestones. Its owner's lists and search read a copy, made from what the repository tells them. Make the copy again when it's missing something or has it wrong: search doesn't find an issue the repository's own list shows, say, or an upgrade taught search a new field, which is empty until then. It adds what's missing and corrects what's there, and removes nothing.
+
+This asks every repository to tell its owner's search everything again, one at a time, with an administrator's token:
+
+```sh
+auth="Authorization: Bearer $GITHOST_TOKEN"
+next="/api/admin/repos?limit=100"
+: > repos
+while [ -n "$next" ]; do
+  curl -fsS -D headers -H "$auth" "$GITHOST_URL$next" -o page || { echo "the list stopped at $next"; break; }
+  jq -r '.[] | select(.deletedAt == null) | .full_name | @uri' page >> repos
+  next=$(tr -d '\r' < headers | sed -n 's/^[Ll]ink: <\([^>]*\)>; rel="next".*/\1/p')
+done
+while read -r repo; do
+  curl -fsS -X POST -H "$auth" "$GITHOST_URL/api/admin/repos/$repo/retell" > /dev/null \
+    || { echo "not asked: $repo"; continue; }
+  until curl -fsS -H "$auth" "$GITHOST_URL/api/admin/repos/$repo/retell" | grep -q '"telling":false'; do sleep 2; done
+  echo "done: $repo"
+done < repos
+```
+
+It's finished when every line of `repos` has a `done:`. Ask again for any that says `not asked:`. For one repository, make the two calls in the second loop with its name, such as `acme%2Fweb`. Each repository does the work from its queue, a page at a time. Nobody is notified and no issue's dates change, so asking twice does no harm.
+
 ## On a bad day
 
 In order, from the least to the most drastic:

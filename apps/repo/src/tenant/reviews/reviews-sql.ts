@@ -6,6 +6,7 @@ import migration0013 from "../../../migrations/reviews/0013-repo-updated.sql";
 import migration0014 from "../../../migrations/reviews/0014-milestones.sql";
 import migration0015 from "../../../migrations/reviews/0015-author.sql";
 import migration0016 from "../../../migrations/reviews/0016-author-relation.sql";
+import migration0017 from "../../../migrations/reviews/0017-blocked.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as ReachSql from "../reach/reach-sql.ts";
 import type * as Reviews from "./reviews.ts";
@@ -27,6 +28,7 @@ const reviewsMigrations: readonly Migration[] = [
     name: "author-relation",
     sql: migration0016,
   },
+  { aspect: "reviews", version: 17, name: "blocked", sql: migration0017 },
 ];
 
 /** An entry's waiting key as its people's rows hold it: its own while an open pull, else null. */
@@ -93,6 +95,23 @@ function keptPeople(
 ): void {
   addPeople(sql, repoId, number, mentioned, MENTIONED);
   addPeople(sql, repoId, number, commenters, COMMENTED);
+}
+
+/** How issues stand among their dependencies now, each written only where it differs. */
+function putBlocks(
+  sql: SqlStorage,
+  repoId: number,
+  issues: readonly Reviews.Blocks[],
+): void {
+  for (const i of issues)
+    sql.exec(
+      "UPDATE reviews SET blocked = ?1, blocking = ?2 WHERE repo_id = ?3 AND number = ?4 " +
+        "AND (blocked IS NOT ?1 OR blocking IS NOT ?2)",
+      Number(i.blocked),
+      Number(i.blocking),
+      repoId,
+      i.number,
+    );
 }
 
 /** A label's name as label: matches it (GitHub's are case-insensitive). */
@@ -180,6 +199,8 @@ function putEntry(
     type_id: e.typeId,
     milestone: e.milestone,
     author_relation: e.authorRelation,
+    blocked: e.blocked === null ? null : Number(e.blocked),
+    blocking: e.blocking === null ? null : Number(e.blocking),
   };
   const names = Object.keys(next);
   const held = sql
@@ -632,6 +653,12 @@ function reviewsWhere(q: ReviewFilters): {
       (n.subIssues ? "" : "NOT ") +
         "EXISTS (SELECT 1 FROM reviews c WHERE c.repo_id = v.repo_id AND c.parent = v.number)",
     );
+  if (n.blocked === true) where.push("v.blocked = 1");
+  if (n.blocking === true) where.push("v.blocking = 1");
+  if (n.among !== undefined) {
+    where.push(AMONG);
+    args.push(JSON.stringify(n.among));
+  }
   if (n.merged === true) where.push("v.state = 'merged'");
   if (n.merged === false) where.push("v.state = 'closed'");
   if (n.draft !== undefined)
@@ -662,6 +689,10 @@ function reviewsWhere(q: ReviewFilters): {
     );
   return { where, args };
 }
+
+/** The entry is one of those named (Narrow's `among`): binds them as JSON. */
+const AMONG =
+  "EXISTS (SELECT 1 FROM json_each(?) AS a WHERE a.value ->> 0 = v.repo_id AND a.value ->> 1 = v.number)";
 
 /** Whether a filter can match pull requests alone, so a list of both kinds is a list of those. */
 const pullsOnly = (n: Reviews.Narrow): boolean =>
@@ -841,6 +872,20 @@ function namedBy(
   | { readonly select: string; readonly args: readonly (number | string)[] }
   | undefined {
   const n = q.narrow;
+  // The issues a search is held to (blocked-by:, blocking:), found by their keys: with words, those
+  // of them that hold the words.
+  if (n.among !== undefined) {
+    const select =
+      "SELECT v.rowid AS id FROM json_each(?) AS a CROSS JOIN reviews AS v " +
+      "ON v.repo_id = a.value ->> 0 AND v.number = a.value ->> 1";
+    const among = JSON.stringify(n.among);
+    return q.match === null
+      ? { select, args: [among] }
+      : {
+          select: `SELECT rowid AS id FROM reviews_fts WHERE reviews_fts MATCH ? AND rowid IN (${select})`,
+          args: [q.match, among],
+        };
+  }
   if (q.match !== null)
     return {
       select: "SELECT rowid AS id FROM reviews_fts WHERE reviews_fts MATCH ?",
@@ -858,6 +903,20 @@ function namedBy(
       select:
         "SELECT rowid AS id FROM reviews WHERE repo_id = ? AND parent IS NOT NULL",
       args: [q.repoId],
+    };
+  // The issues that are blocked, or that block one (reviews_blocked, reviews_blocking).
+  const flag =
+    n.blocked === true
+      ? "blocked"
+      : n.blocking === true
+        ? "blocking"
+        : undefined;
+  if (flag !== undefined)
+    return {
+      select:
+        `SELECT rowid AS id FROM reviews INDEXED BY reviews_${flag} WHERE ${flag} = 1` +
+        (q.repoId === null ? "" : " AND repo_id = ?"),
+      args: q.repoId === null ? [] : [q.repoId],
     };
   // An author's open pull requests (reviews_author_open).
   const author = q.authorId ?? n.authorId;
@@ -1415,6 +1474,7 @@ export type {
 export {
   addedPeople,
   keptPeople,
+  putBlocks,
   putLabel,
   putMilestone,
   hasMilestone,
