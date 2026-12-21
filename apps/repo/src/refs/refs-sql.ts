@@ -318,18 +318,6 @@ function iterateBranches(
   );
 }
 
-/** Every object a ref shows its readers: each one's target, and an annotated tag's own object. */
-function selectTargets(sql: SqlStorage): Set<string> {
-  const rows = sql
-    .exec<{ oid: string; peeled: string | null }>(
-      "SELECT oid, peeled FROM refs WHERE name NOT LIKE 'refs/reviews/%'",
-    )
-    .toArray();
-  return new Set(
-    rows.flatMap((r) => (r.peeled === null ? [r.oid] : [r.oid, r.peeled])),
-  );
-}
-
 /** The branches whose tip is `oid`, by name, at most `limit`: a seek each of refs_peeled and refs_oid. */
 function branchesAt(sql: SqlStorage, oid: string, limit: number): string[] {
   return sql
@@ -343,17 +331,15 @@ function branchesAt(sql: SqlStorage, oid: string, limit: number): string[] {
     .map((r) => r.name);
 }
 
-/** What up to `limit` refs point at (tags peeled), each once: `first`'s, then by name. */
-function selectTips(sql: SqlStorage, first: string, limit: number): Repo.Oid[] {
-  const oids = sql
+/** What the first `limit` refs by name point at (tags peeled): read in the names' order, so it stops there. */
+function selectTips(sql: SqlStorage, limit: number): Repo.Oid[] {
+  return sql
     .exec<{ oid: string }>(
-      "SELECT COALESCE(peeled, oid) AS oid FROM refs ORDER BY name <> ?, name LIMIT ?",
-      first,
+      "SELECT COALESCE(peeled, oid) AS oid FROM refs ORDER BY name LIMIT ?",
       limit,
     )
     .toArray()
     .map((r) => r.oid);
-  return [...new Set(oids)];
 }
 
 /** The newest kept tips' commits (tags peeled), at most `limit`. */
@@ -1275,6 +1261,11 @@ const REF_ROOTS: readonly string[] = [
   "SELECT rowid AS k, oid FROM refs",
   "SELECT rowid AS k, peeled AS oid FROM refs WHERE peeled IS NOT NULL",
 ];
+/** REF_ROOTS less the server's own review refs: what a ref shows its readers, a tag's own object too. */
+const SHOWN_ROOTS: readonly string[] = [
+  "SELECT rowid AS k, oid FROM refs WHERE name NOT LIKE 'refs/reviews/%'",
+  "SELECT rowid AS k, peeled AS oid FROM refs WHERE peeled IS NOT NULL AND name NOT LIKE 'refs/reviews/%'",
+];
 const KEPT_ROOTS: readonly string[] = [
   "SELECT rowid AS k, oid FROM kept_tips",
   "SELECT rowid AS k, peeled AS oid FROM kept_tips WHERE peeled IS NOT NULL",
@@ -1358,6 +1349,7 @@ export {
   selectNewestSeq,
   ROOTS,
   REF_ROOTS,
+  SHOWN_ROOTS,
   KEPT_ROOTS,
   selectKeptAt,
   selectRefsAt,
@@ -1372,7 +1364,6 @@ export {
   selectRecent,
   selectNamed,
   branchesAt,
-  selectTargets,
   selectTips,
   selectKeptOids,
   countRefs as count,
