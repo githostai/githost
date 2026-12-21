@@ -6,6 +6,7 @@
 // ReportAnswer, KeptWork) is snake_case, because githostd speaks it.
 // githost's own side (the row, enqueue, the session view, the moves) is keyed by account ids.
 
+import type { MachineSetup } from "@githost/lib/machine-setup";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { RanOn } from "@githost/lib/agent-model";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
@@ -21,11 +22,44 @@ interface RunnerQueueRef {
 }
 
 /**
- * What a runner is: a computer somebody registered (`local`), or a container githost starts for one
- * agent when a job waits (`container`; the wiki's What-we-learned-about-Cloudflare-Containers).
+ * What a runner is: a computer somebody registered (`local`), a container githost starts for one
+ * agent when a job waits (`container`; the wiki's What-we-learned-about-Cloudflare-Containers), or a
+ * person's own codespace, which githost runs and any agent they put there works in (`codespace`).
  */
-const RUNNER_KINDS = ["local", "container"] as const;
+const RUNNER_KINDS = ["local", "container", "codespace"] as const;
 type RunnerKind = (typeof RUNNER_KINDS)[number];
+
+/** Whether githost runs the machine: it boots it, counts its minutes and hears of its end from the engine. */
+const isCloud = (kind: RunnerKind): boolean => kind !== "local";
+
+/** `PUT /codespace`: a person's own codespace as they have it now; with `start`, they want it up. */
+interface CodespaceBody extends RunnerQueueRef {
+  readonly ownerId: number;
+  /** Its address, which its machine time is counted under. */
+  readonly name: string;
+  /** Most sessions it runs at once, as it's made; after that, its machine's own setting. */
+  readonly capacity: number;
+  /** What its next start is. */
+  readonly size: AgentSize;
+  readonly idleMinutes: number;
+  readonly start: boolean;
+  /** Whether it stands by for their agents, as their record of it has it: taken when it's the newer. */
+  readonly standing: StandingBy;
+  /** What they just pressed about that; left out, nothing. */
+  readonly press?: boolean | undefined;
+}
+
+/** Whether a codespace is standing by for its person's agents, and the number of that choice, 0 as made. */
+interface StandingBy {
+  readonly on: boolean;
+  readonly choice: number;
+}
+
+/**
+ * Why a start waits in its codespace: Claude Code's sandbox can't start there, its person isn't signed in
+ * to Claude there, or hasn't had it stand by. In that order, the most pressing first.
+ */
+type Wait = "sandbox" | "sign-in" | "not-standing-by";
 
 /** Most sessions a runner runs at once. */
 const MAX_CAPACITY = 64;
@@ -41,7 +75,7 @@ interface RunnerQueueDef extends RunnerQueueRef {
 }
 
 interface RunnerQueueVal extends RunnerQueueDef {
-  /** The one agent a `container` runner runs; null for a registered computer. */
+  /** The one agent a `container` runner runs; null for a registered computer and a codespace. */
   readonly agentId: number | null;
   readonly createdAt: number;
   readonly revokedAt: number | null;
@@ -251,6 +285,10 @@ type EnqueueRefusal =
 /** 201 `{ jobId }`; a refusal is 409 with its type. */
 interface EnqueueAnswer {
   readonly jobId: string;
+  /** A codespace's: what holds the job, every reason that does; none, nothing does. */
+  readonly waits?: readonly Wait[] | undefined;
+  /** A codespace's, as it stands. */
+  readonly standing?: StandingBy | undefined;
 }
 
 /** `POST /sessions/stop`: how many sessions it stopped, each now stopping (githost#245). */
@@ -261,6 +299,8 @@ interface StopSessionsAnswer {
 /** `POST /jobs/take`: the next job, leased, or null. No wait: the channel says when to take. */
 interface TakeAnswer {
   readonly job: Job | null;
+  /** A codespace's, as it stands: a press on its page reaches a githostd that's waiting for work. */
+  readonly standing_by?: StandingBy | undefined;
 }
 
 /** The runner's answer to a job (the runner's wire). */
@@ -339,7 +379,11 @@ interface AckAnswer {
 }
 
 /** What cut a session's turn off, as its runner says: githost wakes it to carry on (cut-ops.ts). */
-type CutCause = "machine-stopped" | "harness-failed";
+type CutCause =
+  | "machine-stopped"
+  | "harness-failed"
+  /** Claude refused its turn for want of a sign-in. Only in a codespace, whose person signs in there again. */
+  | "credential";
 
 /** `PUT /sessions/:id/state`. */
 interface StateBody {
@@ -357,6 +401,8 @@ interface StateBody {
    * carry on, as it does a container's cut off, up to MAX_CUTS in a row (cut-ops.ts).
    */
   readonly cut?: CutCause | undefined;
+  /** With `cut`: a turn ended since it was last started, so this cut begins a new row (cut-ops.ts). */
+  readonly after_turn?: true | undefined;
 }
 
 /** `GET /sessions/:id/agent`: the agent whose session it is (ended ones too, while kept). */
@@ -408,6 +454,22 @@ interface Report {
     | undefined;
   /** Whether Claude Code is signed in there. Absent: githostd can't say. */
   readonly claude_signed_in?: boolean | undefined;
+  /** A codespace's: how its setup stands. Absent: there's been no word of one. */
+  readonly setup?: MachineSetup | undefined;
+  /** A codespace's: why Claude Code's sandbox can't start there, in its own words. Absent: it runs. */
+  readonly sandbox_refused?: string | undefined;
+  /**
+   * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
+   * number of the choice before it as githostd knew it.
+   */
+  readonly standing_by?:
+    | { readonly on: boolean; readonly saw: number }
+    | undefined;
+  /**
+   * How many sessions it runs at once, as its own config file says: a person's computer is sized there and
+   * nowhere else. Absent, or out of range: it stays as it is.
+   */
+  readonly capacity?: number | undefined;
 }
 
 /**
@@ -456,6 +518,8 @@ const REPORT_MAX_FOLDERS = 500;
 interface ReportAnswer {
   readonly stop: readonly string[];
   readonly unknown: readonly string[];
+  /** A codespace's, as it stands with this report's own choice taken or not. */
+  readonly standing_by?: StandingBy | undefined;
 }
 
 /** An agent's folder on the runner, as it last reported it: its size, and when it said so (ms). */
@@ -481,10 +545,6 @@ interface ViewAnswer {
   readonly askedAt: number | null;
   /** A self-hosted runner's: whether its socket is open now (link-ops.ts). A container's is false. */
   readonly online: boolean;
-}
-
-interface CapacityBody {
-  readonly capacity: number;
 }
 
 /** A frame on `GET /channel`'s WebSocket: there's something to take. */
@@ -524,6 +584,9 @@ export type {
   RunnerQueueRef as Ref,
   RunnerQueueDef as Def,
   RunnerQueueVal as Val,
+  CodespaceBody,
+  StandingBy,
+  Wait,
   RunnerKind,
   JobKind,
   Goal,
@@ -553,7 +616,6 @@ export type {
   Report,
   ReportAnswer,
   ViewAnswer,
-  CapacityBody,
   ChannelFrame,
   LeftHow,
 };
@@ -564,6 +626,7 @@ export {
   REPORT_MAX_FOLDERS,
   REPORT_MAX_SESSIONS,
   RUNNER_KINDS,
+  isCloud,
   SESSION_STATES,
   isOnline,
   isRemoteControlUrl,

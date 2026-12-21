@@ -185,6 +185,7 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
   import { keepBoxes } from "../lib/box-keep";
   import * as Draft from "../lib/edit-draft";
   import * as Unsaved from "../lib/workspace/unsaved";
+  import * as Write from "../lib/write-draft";
   try {
     const out = document.querySelector<HTMLElement>("[data-signout]");
     const login = out?.dataset["signout"];
@@ -194,6 +195,7 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
       Draft.sweep(sessionStorage, login, committed);
       Unsaved.sweep(sessionStorage, login);
       keepBoxes(sessionStorage, login);
+      Write.sweep(sessionStorage, login);
       if (committed) {
         url.searchParams.delete("committed");
         history.replaceState(history.state, "", url);
@@ -202,19 +204,22 @@ const q = path === "/search" ? (Astro.url.searchParams.get("q") ?? "") : "";
     out?.addEventListener("submit", () => {
       Box.clear(sessionStorage);
       Unsaved.clear(sessionStorage);
+      Write.clear(sessionStorage);
       Draft.signedOut(sessionStorage);
     });
     // Only where there's something to clear: an open channel can keep a page out of the back cache.
     if (
       Draft.holds(sessionStorage) ||
       Box.holds(sessionStorage) ||
+      Write.holds(sessionStorage) ||
       Unsaved.holds(sessionStorage) ||
-      document.querySelector("[data-keep], [data-workspace]") !== null
+      document.querySelector("[data-keep], [data-write-form], [data-write-open], [data-workspace]") !== null
     )
       Draft.onSignedOut(() => {
         Draft.clear(sessionStorage);
         Unsaved.clear(sessionStorage);
         Box.clear(sessionStorage);
+        Write.clear(sessionStorage);
       });
   } catch {
     // Storage refused: nothing was kept.

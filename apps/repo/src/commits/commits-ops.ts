@@ -445,6 +445,14 @@ async function commitFiles(
   // refusal 2 subrequests, and nothing else is called).
   const leaked = await Leaked.inFiles(req.message, req.edits);
   if (leaked !== null) throw await Leaked.refusal(access, leaked, "a commit");
+  // Another service's key, kept out as a push's is, unless its writer took a bypass for it (≤1 call to refuse).
+  await Leaked.refuseOutside(
+    access,
+    req.message,
+    req.edits,
+    answer.subject.accountId,
+    Date.now(),
+  );
   const ref = onto === null ? branchRef : onto.ref;
   const before = PushHooksSql.selectRegistration(sql);
   const tipNow = (): Repo.Oid | null =>
@@ -672,7 +680,7 @@ async function commitFiles(
             at,
           );
           JobsOps.noteInsert(sql, at);
-          PacksActor.enqueueSettle(context, taken, out.pack_bytes);
+          PacksActor.enqueueSettle(context, taken);
           recordStaged(context, staged, login, at);
           onto.land(out.commit, at);
           return {
@@ -741,7 +749,7 @@ async function commitFiles(
           at,
         );
         JobsOps.noteInsert(sql, at);
-        PacksActor.enqueueSettle(context, taken, out.pack_bytes);
+        PacksActor.enqueueSettle(context, taken);
         recordStaged(context, staged, login, at);
         if (judged !== null)
           PushHooksWrite.commitWrite(
@@ -874,7 +882,7 @@ function recordStaged(
       PacksSql.UNCOUNTED,
       at,
     );
-    PacksActor.enqueueSettle(context, taken, s.bytes);
+    PacksActor.enqueueSettle(context, taken);
   }
 }
 
@@ -929,12 +937,7 @@ function release(
     if (taken !== undefined)
       PacksActor.expireReceive(context, taken, "commit refused", now);
     else if (receive === undefined)
-      PacksActor.enqueueSettleOf(
-        context.sql,
-        "commit:" + reservation,
-        reservation,
-        0,
-      );
+      PacksActor.enqueueSettleOf(context.sql, reservation);
   });
 }
 

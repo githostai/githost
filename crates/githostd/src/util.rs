@@ -401,6 +401,42 @@ pub fn create_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
     linked
 }
 
+/// A test's own folder under the temporary one, removed when the test is done with it, passed or failed.
+/// Its path is canonical, as a door or a watcher reports paths.
+#[cfg(test)]
+pub struct TestDir(PathBuf);
+
+#[cfg(test)]
+impl TestDir {
+    pub fn new(name: &str) -> TestDir {
+        let d = std::env::temp_dir().join(format!("githostd-{name}-{}", hex(&rand_bytes::<6>())));
+        std::fs::create_dir_all(&d).unwrap();
+        TestDir(d.canonicalize().unwrap())
+    }
+}
+
+#[cfg(test)]
+impl std::ops::Deref for TestDir {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl AsRef<Path> for TestDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

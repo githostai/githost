@@ -100,7 +100,8 @@ const TOKEN_PERMISSIONS = [
 ] as const;
 /**
  * What an agent's grant may name: a token's permissions. Whether it makes and starts agents is its
- * own switch, `mayStart` (githost#530), never a permission.
+ * own switch, `mayStart` (githost#530), never a permission. Taking one out reaches every stored copy of
+ * a grant: docs/contributing/access.md, "Where a grant is kept", lists them.
  */
 const GRANT_PERMISSIONS = TOKEN_PERMISSIONS;
 /** What a job token may carry: write at most; never secrets, variables, repository_hooks, administration. */
@@ -143,6 +144,7 @@ const ISSUER_NAMES = [
   "web",
   "git",
   "engine",
+  "ports",
 ] as const;
 type IssuerName = (typeof ISSUER_NAMES)[number];
 
@@ -467,7 +469,7 @@ function newTokenAppId(): number {
  * X-Githost-Token-Permissions, mcp's whoami).
  */
 function permissionsOfToken(
-  token: ClaimsToken,
+  token: Pick<ClaimsToken, "scopes" | "agentsOrg">,
 ): readonly (readonly [string, "read" | "write"])[] {
   const out: (readonly [string, "read" | "write"])[] = [];
   for (const name of TOKEN_PERMISSIONS) {
@@ -481,6 +483,24 @@ function permissionsOfToken(
     if (level !== undefined) out.push([name, level]);
   }
   return out;
+}
+
+/**
+ * What an agent may do with `token` (null: a full one) inside its grant's permissions: what both allow, at the
+ * lower level. Named and ordered as permissionsOfToken has it.
+ */
+function permissionsWithin(
+  token: Pick<ClaimsToken, "scopes" | "agentsOrg"> | null,
+  grantScopes: ClaimsToken["scopes"],
+): readonly (readonly [string, "read" | "write"])[] {
+  const granted = permissionsOfToken({ scopes: grantScopes, agentsOrg: null });
+  if (token === null) return granted;
+  const held = new Map(permissionsOfToken(token));
+  return granted.flatMap(([name, level]) => {
+    const own = held.get(name);
+    if (own === undefined) return [];
+    return [[name, own === "read" ? own : level] as const];
+  });
 }
 
 /** The kinds of principal with an account: a person, an agent, or a connector acting for its owner. */
@@ -2271,6 +2291,7 @@ export {
   INSTANCE_PERMISSIONS,
   TOKEN_PERMISSIONS,
   permissionsOfToken,
+  permissionsWithin,
   viaOf,
   isActs,
   viaAppOf,

@@ -43,7 +43,6 @@ import * as RecordEvent from "../events/record.ts";
 import type { Command } from "../packs/packs.ts";
 import * as JobsOps from "../packs/jobs-ops.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
-import * as RepoSql from "../repo/repo-sql.ts";
 import * as PacksActor from "../packs/packs-actor.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
 import * as ReceivesOps from "../packs/receives-ops.ts";
@@ -74,7 +73,11 @@ import * as RefsSql from "../refs/refs-sql.ts";
 import * as Leaked from "../repo/leaked.ts";
 import * as SecretScanningSql from "../secret-scanning/secret-scanning-sql.ts";
 import { kindOf } from "@githost/lib/outside-tokens";
-import { TOKEN_TYPE, typeName } from "../secret-scanning/secret-scanning.ts";
+import {
+  placeholderId,
+  TOKEN_TYPE,
+  typeName,
+} from "../secret-scanning/secret-scanning.ts";
 import * as ObjectsSql from "../objects/objects-sql.ts";
 import { readPrefixes, storageKey } from "./git-fetch.ts";
 import {
@@ -365,14 +368,6 @@ function tokensWords(
 /** Why a push whose tokens were let through is refused when their revocation couldn't be queued. */
 const TOKENS_UNSENT =
   "githost: this push holds a githost token, which couldn't be sent to be revoked just now, so none of the push was kept. Push again.";
-
-/** A placeholder's id, as GitHub's: 27 random base62 characters. */
-function placeholderId(): string {
-  const alphabet =
-    "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-  const bytes = crypto.getRandomValues(new Uint8Array(27));
-  return Array.from(bytes, (b) => alphabet[b % 62]).join("");
-}
 
 /** What opening a receive answers: as git's push is told, but a plan's refusal as the Tenant gave it. */
 type ReceiveOpened =
@@ -736,12 +731,7 @@ async function commitChecked(
     applyReceive(access, req, sent, undefined, undefined, true),
   );
   if (more.reservationId !== "")
-    PacksActor.enqueueSettleOf(
-      context.sql,
-      "receive-more:" + req.id,
-      more.reservationId,
-      0,
-    );
+    PacksActor.enqueueSettleOf(context.sql, more.reservationId);
   return report;
 }
 
@@ -828,7 +818,7 @@ function applyReceive(
       messages: readonly string[] = [],
     ): Report => {
       // Held by its caller: no pack was stored, so there's none to clear.
-      if (held !== undefined) PacksActor.enqueueSettle(context, held, 0);
+      if (held !== undefined) PacksActor.enqueueSettle(context, held);
       else PacksActor.expireReceive(context, receive, reason, now);
       const report = refusedAll(
         req.commands,
@@ -1094,7 +1084,6 @@ function applyReceive(
       reason: "push",
       session,
       factsWithEvent: true,
-      pushedBytes: o.stored && PacksActor.countsPushed(receive) ? o.bytes : 0,
       // Not when a ref was refused: it may be the one that would have been chosen, and the engine
       // looked for the hooks there.
       choosesDefault:
@@ -1305,17 +1294,14 @@ function applyReceive(
         now,
       );
       JobsOps.noteInsert(sql, now);
-      PacksActor.enqueueSettle(context, receive, o.bytes);
-      // Counted with the refs it moved (write.pushedBytes); a push that only opened a pull request
-      // moved none.
-      if (applied.length === 0 && PacksActor.countsPushed(receive)) {
-        RepoSql.addPushedBytes(sql, o.bytes);
+      PacksActor.enqueueSettle(context, receive);
+      // Its facts tell the payer what it stored; a push that only opened a pull request sends none.
+      if (applied.length === 0 && PacksActor.countsPushed(receive))
         ReplicationOps.recordFacts(context, now);
-      }
     } else {
       if (o.stored)
         PacksSql.insertGarbage(sql, receive.packKey, "no ref applied", now);
-      PacksActor.enqueueSettle(context, receive, 0);
+      PacksActor.enqueueSettle(context, receive);
     }
     // The other open work on the files its branches and proposals change, for the pusher now
     // (overlaps, §5): one page of rows, local SQL, nothing written, ≤ 5 lines.

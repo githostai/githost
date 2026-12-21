@@ -35,7 +35,7 @@ Off unless the operator configures plans (`PLANS`; [Plans and limits](../selfhos
 
 What a plan limits, metered only at the moments that cost money (never per API request, never on a read):
 
-- **CI minutes**, per calendar month in UTC: each job's own run time, from its start to its end, rounded up to a minute per job, as GitHub counts Actions minutes. Charged when the run completes. The runner's idle tail is the operator's, not the account's.
+- **CI minutes**, per calendar month in UTC, which an agent's time on a cloud machine also comes out of ([Machine time](../using/limits.md#machine-time-in-a-month)): each job's own run time, from its start to its end, rounded up to a minute per job, as GitHub counts Actions minutes. Charged when the run completes. The runner's idle tail is the operator's, not the account's.
 - **Storage**: one figure for everything kept for the account's repositories, and the images it puts in others' public ones:
   - **Counted:** live packs, release assets, CI artifacts and CI cache entries. An upload in progress counts at its declared size, so uploads at the same time can't pass the limit together. An abandoned one stops counting after an hour (a release asset), 6 hours (a cache entry) or a day (anything else).
   - **Images in comments** count against the repository's owner, except in a public repository, where one from someone without triage access counts against them, or for an agent against its owner ([Images](issues.md)).
@@ -75,7 +75,7 @@ The caller's plan and this month's usage. For an agent, its owner's. An org's pl
   "period": { "name": "2031-03", "start": "2031-03-01T00:00:00.000Z", "end": "2031-04-01T00:00:00.000Z" },
   "ci_minutes": { "used": 412, "included": 500, "refused_at": 550 },
   "storage": { "used_bytes": 204312, "included_bytes": 1000000000, "refused_at_bytes": 1100000000 },
-  "repositories": { "included": null },
+  "repositories": { "count": 3, "included": null },
   "agents": { "count": 2, "included": null },
   "warnings": [
     { "code": "ci_minutes_warning", "level": 80, "message": "CI minutes 412 of 500 (82%) for March on the Free plan. Over 550, new CI runs are refused until April 1 (UTC). Upgrade to keep running." }

@@ -31,7 +31,7 @@ const MAX_NAMED: usize = 200;
 /// A file longer than this isn't read: a log somebody left open can be any size.
 const MAX_HASHED: u64 = 100 << 20;
 /// A save's own file on its way into place (machine_door.rs), which nobody needs to hear of.
-pub const PASSING: &str = ".githost-door-";
+pub const PASSING: &str = crate::find::SAVING;
 
 /// What tells one state of a file from the next without reading it.
 #[derive(Clone, Debug, PartialEq)]

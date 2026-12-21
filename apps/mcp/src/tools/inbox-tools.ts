@@ -421,7 +421,7 @@ const send: Tool = {
       asks: {
         type: "boolean",
         description:
-          "True when you can't go on until they answer: access, a decision, a file only they have. Your page then says you're waiting for them, not that you're done. Leave it out for a report, even one that invites a reply.",
+          "First look for what you can find out yourself. True when you can't go on until they answer: access, a decision, a file only they have. Your page then says you're waiting for them, not that you're done. Leave it out for a report, even one that invites a reply. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
       },
     },
     ["to", "text"],

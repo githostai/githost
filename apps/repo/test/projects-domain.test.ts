@@ -3833,6 +3833,92 @@ describe("its items follow their issues", () => {
     expect(await card()).toEqual({ labels: [], milestone: null });
   });
 
+  it("shows a person's login as it is now, and finds their cards by it or by their old one, in views and auto-archive (githost#679)", async () => {
+    const owner = await sealOf(OWNER);
+    const p = await makeProject(OWNER, "p4801", OWNER, "People");
+    const repo = await makeRepo(OWNER);
+    const [P, R] = [projectOf(p.id), repoOf(repo.id)];
+    const { number } = await ok(
+      call<{ number: number }>(R, owner, "POST", "/issues", {
+        title: "Theirs",
+        body: "",
+      }),
+    );
+    const { item } = await ok(
+      call<Projects.FramedItem>(P, owner, "POST", "/items", {
+        repoId: repo.id,
+        owner: "p4801",
+        repo: repo.name,
+        number,
+      }),
+    );
+    const at = "/items/" + String(item.itemId);
+    await ok(
+      call(P, owner, "PATCH", at, { assignees: { add: [OWNER], remove: [] } }),
+    );
+    // As auth renames an account (accounts.ts renameAccount): the old login redirects to it.
+    const rename = (from: string, to: string) =>
+      env.directory.batch([
+        env.directory
+          .prepare("DELETE FROM owner_redirects WHERE login_lc = ?")
+          .bind(to),
+        env.directory
+          .prepare(
+            "INSERT INTO owner_redirects (login_lc, account_id, at) VALUES (?, ?, ?)",
+          )
+          .bind(from, OWNER, Date.now()),
+        env.directory
+          .prepare(
+            "UPDATE accounts SET login = ?, login_lc = ?, login_v = login_v + 1 WHERE id = ?",
+          )
+          .bind(to, to, OWNER),
+      ]);
+    // Renamed with nothing told: the copy here keeps the login the issue last changed under.
+    await rename("p4801", "p4801-renamed");
+    try {
+      const card = await ok(call<Projects.FramedItem>(P, owner, "GET", at));
+      const facts = Projects.contentFacts(card.item.content);
+      expect({
+        author: facts?.author?.login,
+        assignees: facts?.assignees.map((a) => a.login),
+      }).toEqual({ author: "p4801-renamed", assignees: ["p4801-renamed"] });
+      const found = async (filter: string) => {
+        const g = await ok(
+          call<Projects.Grid>(
+            P,
+            owner,
+            "GET",
+            "/views/1/grid?filter=" + encodeURIComponent(filter),
+          ),
+        );
+        return g.groups.reduce((n, x) => n + x.count, 0);
+      };
+      expect({
+        assignee: await found("assignee:p4801-renamed"),
+        assigneeWas: await found("assignee:p4801"),
+        author: await found("author:p4801-renamed"),
+        someoneElse: await found("assignee:p4802"),
+      }).toEqual({ assignee: 1, assigneeWas: 1, author: 1, someoneElse: 0 });
+      // Auto-archive, with nobody reading, matches them by their new login too.
+      await ok(
+        call(P, owner, "PUT", "/workflows/auto-archive", {
+          enabled: true,
+          filter: "assignee:p4801-renamed",
+        }),
+      );
+      await runInDurableObject(P, (_o, state: DurableObjectState) => {
+        state.storage.sql.exec("UPDATE auto_archive SET next_at = 0");
+      });
+      await runDurableObjectAlarm(P);
+      const archived = await ok(
+        call<Projects.FramedItems>(P, owner, "GET", "/items?archived=yes"),
+      );
+      expect(archived.page.rows.map((r) => r.itemId)).toEqual([item.itemId]);
+    } finally {
+      await rename("p4801-renamed", "p4801");
+    }
+  });
+
   it("shows a repository's address as it is now, renamed or transferred, in its cards, filters and groups (githost#654)", async () => {
     const owner = await sealOf(OWNER);
     const p = await makeProject(OWNER, "p4801", OWNER, "Moves");

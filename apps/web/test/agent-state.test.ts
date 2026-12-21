@@ -320,11 +320,11 @@ void test("a message it hasn't heard says it's on its way while it wakes", () =>
   } as const;
   assert.equal(
     notHeard(st),
-    "Not heard yet. It's waking, and reads this as it starts.",
+    "Not read yet. It's waking, and reads this as it starts.",
   );
   // Waiting for a place says why beside it, so the line doesn't promise a start.
   assert.equal(
     notHeard({ ...st, why: "As many are running as may" }),
-    "Not heard yet",
+    "Not read yet",
   );
 });

@@ -3,10 +3,19 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/org-codespaces/0001-access.sql";
+import migration0002 from "../../../migrations/org-codespaces/0002-list.sql";
+import migration0003 from "../../../migrations/org-codespaces/0003-access-ended.sql";
 import * as OrgCodespaces from "./org-codespaces.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "org-codespaces", version: 1, name: "access", sql: migration0001 },
+  { aspect: "org-codespaces", version: 2, name: "list", sql: migration0002 },
+  {
+    aspect: "org-codespaces",
+    version: 3,
+    name: "access-ended",
+    sql: migration0003,
+  },
 ];
 
 function selectVisibility(sql: SqlStorage): OrgCodespaces.Visibility {

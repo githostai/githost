@@ -171,10 +171,11 @@ export function useFollowing({
     const onNow = (now: Now): void => {
       tool = now.writing?.tool;
       setDoing((had) => {
-        if (now.waiting !== undefined)
-          return { kind: "waiting", since: now.waiting };
-        if (now.thinking !== undefined)
-          return { kind: "thinking", since: now.thinking };
+        // Waiting on its model, after a call's result, is the pause in which it reads what came back: to
+        // somebody watching, it's thinking. Only a turn that has ended is over.
+        const pause = now.thinking ?? now.waiting;
+        if (now.turn !== undefined && pause !== undefined)
+          return { kind: "thinking", since: pause };
         // Its turn over, that stays said until the next begins.
         if (now.turn === undefined)
           return had.kind === "idle" || had.kind === "waiting"
@@ -346,7 +347,7 @@ export function useFollowing({
               workspace.current?.openFile({ path: face.path, follow: true });
           }}
         >
-          Back to {short}
+          Follow {short}
         </button>
       )}
     </div>
@@ -372,14 +373,16 @@ export function useFollowing({
             ),
           },
     following,
-    words: (
-      <WordsSaid
-        said={said}
-        short={short}
-        open={talk}
-        onClose={() => setTalk(false)}
-      />
-    ),
+    // Nothing said yet takes no room: an empty column beside the files reads as something missing.
+    words:
+      said.length === 0 ? undefined : (
+        <WordsSaid
+          said={said}
+          short={short}
+          open={talk}
+          onClose={() => setTalk(false)}
+        />
+      ),
     doing: doing.kind,
     theirOwn: () => setFollowing(false),
   };
@@ -388,8 +391,9 @@ export function useFollowing({
 /** The caption: what it's doing, in words. Its command itself is in front, in the terminals. */
 function Words({ doing, short }: { doing: Doing; short: string }): ReactNode {
   switch (doing.kind) {
+    // The bar already says it's running: nothing more to say until it does something.
     case "idle":
-      return <p className="fl-w">{short}</p>;
+      return <p className="fl-w" />;
     case "thinking":
       return (
         <p className="fl-w">

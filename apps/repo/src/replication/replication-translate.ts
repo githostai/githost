@@ -46,7 +46,7 @@ function facts(sql: SqlStorage, repo: Repo.Val): Outgoing {
     parentId: repo.parentId,
     updatedAt: repo.updatedAt,
     pushedAt: repo.pushedAt,
-    pushedBytes: RepoSql.selectPushedBytes(sql),
+    stored: RepoSql.selectStored(sql),
     lastPush:
       refs.lastPushRef === null
         ? null

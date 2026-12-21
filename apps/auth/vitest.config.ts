@@ -24,6 +24,7 @@ const rings = {
   git: keys.service.git ?? "",
   repo: keys.service.repo ?? "",
   engine: keys.service.engine ?? "",
+  ports: keys.service.ports ?? "",
 };
 
 /** The directory's schema, applied to the test D1 by the world (replay.ts). */
@@ -106,6 +107,7 @@ export default defineConfig({
           PRINCIPAL_PUBLIC_KEYS: keys.principalPublic,
           SERVICE_PUBLIC_KEYS: keys.servicePublic,
           AGENT_CONTAINERS: "on",
+          PEOPLES_CODESPACES: "open",
           PUBLIC_ORIGIN: "http://127.0.0.1:8787",
           MCP_ORIGIN: "http://127.0.0.1:8787",
           // GitHub is the one provider on, as the service fixtures list it.

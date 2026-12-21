@@ -7,7 +7,7 @@
 // it acts for, what it did in a sentence, then what someone wrote (as words, at reading color) and
 // the commit and session behind it. Bookkeeping (a pull request's own ref, a branch moved by a
 // merge) folds into the act it belongs to (lib/feedrows.ts).
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { critter } from "../lib/critters";
 import type { EventPage, GitEvent } from "../lib/api";
 import {
@@ -67,6 +67,9 @@ const when = (at: number) => (
     {relative(at)}
   </time>
 );
+/** A phrase with its names in backticks (repo's bypassParts), each name set as code, as the pull request's page sets it. */
+const Quoted = ({ text }: { text: string }) =>
+  text.split("`").map((t, i) => (i % 2 === 1 ? <code key={i}>{t}</code> : t));
 const Oid = ({ repo, oid }: { repo: string; oid: string }) => (
   <a className="mono fe-oid" href={commitPath(repo, oid)} title={oid}>
     {short(oid)}
@@ -340,19 +343,27 @@ function Row({
           );
       } else if (e.action === "closed" && e.merged === true) {
         const base = e.pull_request?.base?.ref;
+        // Its commits reached the base by a push: nobody merged it here.
+        const pushed = e.merge_method === "push";
         what = (
           <>
-            merged {pr(e)}
+            {pushed ? "pushed the commits of" : "merged"} {pr(e)}
             {base !== undefined && base !== "" && (
               <>
-                {" into "}
+                {pushed ? " to " : " into "}
                 <Chip name={refWords(base).name} full={base} />
               </>
             )}
             {inRepo}
             {e.bypassed !== undefined && (
               <>
-                , <strong>bypassing its rule</strong>: {e.bypassed.join(", ")}
+                , <strong>bypassing the branch&apos;s rule</strong>:{" "}
+                {e.bypassed.map((part, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && ", "}
+                    <Quoted text={part} />
+                  </Fragment>
+                ))}
               </>
             )}
           </>
@@ -360,9 +371,11 @@ function Row({
         if (e.merge_commit_sha !== undefined && e.merge_commit_sha !== "")
           meta.push(
             <span key="m">
-              {e.merge_method === "fast-forward"
-                ? "fast-forward to"
-                : `${e.merge_method ?? "merge"} as`}{" "}
+              {pushed
+                ? "at"
+                : e.merge_method === "fast-forward"
+                  ? "fast-forward to"
+                  : `${e.merge_method ?? "merge"} as`}{" "}
               <Oid repo={e.repo} oid={e.merge_commit_sha} />
             </span>,
           );

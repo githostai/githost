@@ -19,6 +19,7 @@ const OWN = new Set([
   "hand-back",
   "transfer",
   "events",
+  "retell",
   "log",
   "refs",
 ]);

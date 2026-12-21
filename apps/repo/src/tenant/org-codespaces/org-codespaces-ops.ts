@@ -247,4 +247,4 @@ function change(
   });
 }
 
-export { change, read, set, use, useOriginal };
+export { change, personOf, read, requireOrg, set, use, useHere, useOriginal };

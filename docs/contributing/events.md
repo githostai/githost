@@ -18,7 +18,7 @@ Read this before you add an event, a notification, a watch or anything else that
 - **A destination that's gone is dropped.** A 410 drops its items at once, and a 404 that lasts about a day is taken as deleted.
 - **A repeat is harmless.** Each item has a number that only goes up for its destination, and a destination skips what it has already taken.
 
-**There's no event bus, because one was tried.** Cloudflare Queues deliver unordered and sometimes twice, so every reader had to rebuild the order the log already had. One slow reader held up others, and one owner's burst delayed everyone. Queues are still right where many outside receivers each need their own retries, as webhooks do, and to carry work back [from one Worker to another](../../ARCHITECTURE.md#the-eight-workers).
+**There's no event bus, because one was tried.** Cloudflare Queues deliver unordered and sometimes twice, so every reader had to rebuild the order the log already had. One slow reader held up others, and one owner's burst delayed everyone. Queues are still right where many outside receivers each need their own retries, as webhooks do, and to carry work back [from one Worker to another](../../ARCHITECTURE.md#the-nine-workers).
 
 **Anything that moves a branch goes through `recordPushed`** (`apps/repo/src/refs/refs-ops.ts`). That's what starts workflows and sends webhooks, so a merge, the merge queue, a fork's sync and a deleted branch all call it.
 

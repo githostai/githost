@@ -29,6 +29,8 @@ import { authorOf } from "../repo/acting.ts";
 import { can, type Answer as CanAnswer } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Tenant from "../repo/tenant-port.ts";
+import * as PacksActor from "../packs/packs-actor.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import * as ReleasesActor from "./releases-actor.ts";
 import * as ReleasesSql from "./releases-sql.ts";
 import type * as Releases from "./releases.ts";
@@ -576,14 +578,7 @@ function removeAssets(
       : [],
   );
   if (gone.length === 0) return;
-  ReleasesActor.enqueueSettle(
-    context,
-    // An asset goes once, so the first one's id names this removal alone.
-    "assets-gone:" + String(gone[0]!.assetId),
-    -gone.reduce((n, a) => n + a.bytes, 0),
-    undefined,
-    now,
-  );
+  StoredSql.addStoredBytes(context.sql, -gone.reduce((n, a) => n + a.bytes, 0));
   ReleasesActor.enqueueDelete(
     context,
     gone.map((a) => assetKey(a.repoId, a.assetId)),
@@ -704,13 +699,7 @@ async function deleteRelease(
       gone.assetIds.map((id) => assetKey(gone.release.repoId, id)),
       now,
     );
-    ReleasesActor.enqueueSettle(
-      context,
-      "release-gone:" + String(releaseId),
-      -gone.bytes,
-      undefined,
-      now,
-    );
+    StoredSql.addStoredBytes(context.sql, -gone.bytes);
     releaseEvent(
       context,
       "releases.deleted",
@@ -812,13 +801,7 @@ async function deleteAsset(
   context.storage.transactionSync(() => {
     const gone =
       ReleasesSql.deleteAsset(context.sql, assetId) ?? notFound("Asset");
-    ReleasesActor.enqueueSettle(
-      context,
-      "asset-gone:" + String(gone.assetId),
-      -gone.bytes,
-      undefined,
-      now,
-    );
+    StoredSql.addStoredBytes(context.sql, -gone.bytes);
     ReleasesActor.enqueueDelete(
       context,
       [assetKey(gone.repoId, gone.assetId)],
@@ -880,13 +863,7 @@ async function reserveAsset(
         invalid(ALREADY_EXISTS);
       ReleasesSql.deleteAsset(context.sql, same.assetId);
       replaced.push(assetKey(same.repoId, same.assetId));
-      ReleasesActor.enqueueSettle(
-        context,
-        "asset-gone:" + String(same.assetId),
-        -same.bytes,
-        undefined,
-        now,
-      );
+      StoredSql.addStoredBytes(context.sql, -same.bytes);
     }
     // Each of the release's assets is counted, at most MAX_ASSETS.
     const assets = ReleasesSql.countAssets(context.sql, releaseId);
@@ -907,13 +884,7 @@ async function reserveAsset(
     ReleasesActor.enqueueDelete(context, replaced, now);
     ReleasesActor.enqueueExpireUpload(context, asset.assetId, now);
     // Counted while its row exists: the reserve settled as the row goes in.
-    ReleasesActor.enqueueSettle(
-      context,
-      "asset:" + String(asset.assetId),
-      asset.bytes,
-      held.reservationId,
-      now,
-    );
+    PacksActor.enqueueStored(context.sql, asset.bytes, held.reservationId);
     return { asset, key: assetKey(asset.repoId, asset.assetId) };
   });
 }
@@ -985,13 +956,7 @@ function removeUpload(
   now: number,
 ): void {
   ReleasesSql.deleteAsset(context.sql, asset.assetId);
-  ReleasesActor.enqueueSettle(
-    context,
-    "asset-gone:" + String(asset.assetId),
-    -asset.bytes,
-    undefined,
-    now,
-  );
+  StoredSql.addStoredBytes(context.sql, -asset.bytes);
   ReleasesActor.enqueueDelete(
     context,
     [assetKey(asset.repoId, asset.assetId)],

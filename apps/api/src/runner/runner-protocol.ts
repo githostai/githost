@@ -5,13 +5,16 @@
 //
 //   GET  /api/runner                         → the runner, as githost has it
 //   POST /api/runner/join, /join/answer, /join/collect → how a computer gets its credential (runner-join.ts)
+//   GET  /api/runner/codespace               → {codespace}: what a person's codespace is opened on, for its githostd as it comes up
 //   DELETE /api/runner                       → 204: the computer removes itself (githostd's `leave`); then its credential is the one 401
 //   GET  /api/runner/channel (WebSocket)     → a computer's jobs pushed down it, {"kind":"job","job"}; "ping" → "pong"
 //   POST /api/runner/jobs/take {wait}        → {job} or {job: null} after waiting ≤ 50 s; leased (a container's)
+//                                                 a codespace's has standing_by {on, choice} too, and comes back when that changes
 //   POST /api/runner/jobs/:id/ack {ok, …}    → {job}
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?} → {stop, unknown}
+//        a codespace's: {sandbox_refused?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
@@ -27,7 +30,9 @@
 // A container githost runs an agent in has no credential. The engine Worker stands between it and here
 // (apps/engine/src/agent-egress.ts) and signs a claim for each call it passes on, naming the agent, with
 // the owner's id in OWNER_HEADER: auth's POST /runner/container at that owner turns it into the same
-// seal. The header grants nothing: another account has no container for that agent. `claude`,
+// seal. The header grants nothing: another account has no container for that agent. A person's own codespace is
+// the same with a claim for its person and its runner's id in CODESPACE_HEADER, at auth's POST
+// /codespaces/machine; the engine-only calls about an agent (`claude`, `secrets`, `claude-login`) refuse it. `claude`,
 // `claude/used`, `ended`, `ran` and `limited` are the engine's alone: the first's answer holds the key sealed to the
 // engine, the second is the agent's spend, and the third starts the container again.
 //
@@ -54,12 +59,14 @@ import { isIdleMinutes } from "@githost/lib/machine-state";
 import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
 import type * as Claude from "@githost/auth/claude";
+import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as ClaudeClient from "@githost/auth/claude-client";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
 import * as RunnerClient from "@githost/auth/runner-client";
 import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
-import { namedByIds, type Reads } from "@githost/directory/read";
+import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
+import { machineSetupOf } from "@githost/lib/machine-setup";
 import { ranOnOf } from "@githost/lib/agent-model";
 import { BodyChanged } from "@githost/lib/body-changed";
 import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
@@ -83,6 +90,8 @@ const MAX_PIECE = 4 * 1024 * 1024;
 
 /** Whose container an engine's claim is for: the account's id. */
 const OWNER_HEADER = "x-githost-owner";
+/** Which of that person's own codespaces, by its runner's id, when the claim is for one. */
+const CODESPACE_HEADER = "x-githost-codespace";
 /** A claim, where a runner's credential would be (lib's claims.ts). */
 const CLAIM = /^v\d+\./;
 
@@ -430,10 +439,15 @@ async function verify(call: ProtocolCall): Promise<Verified> {
   const container = containerOf(call, credential);
   if (container !== undefined) {
     try {
-      const v = await RunnerClient.verifyContainer(
-        container.access,
-        container.ref,
-      );
+      const codespace = call.request.headers.get(CODESPACE_HEADER);
+      const v =
+        codespace === null || codespace === ""
+          ? await RunnerClient.verifyContainer(container.access, container.ref)
+          : await CodespaceClient.verifyMachine(
+              container.access,
+              container.ref,
+              codespace,
+            );
       return { seal: v.seal, runnerId: v.runner, ownerId: v.ownerId };
     } catch (error) {
       if (isRefusedCredential(error)) throw await badCredential(call);
@@ -661,7 +675,25 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       typeof b["claude_signed_in"] === "boolean"
         ? b["claude_signed_in"]
         : undefined,
+    setup: machineSetupOf(b["setup"]),
+    sandbox_refused:
+      typeof b["sandbox_refused"] === "string"
+        ? b["sandbox_refused"]
+        : undefined,
+    standing_by: chosenOf(b["standing_by"]),
+    // How many it runs at once, from its own config file; its queue checks the range.
+    capacity: typeof b["capacity"] === "number" ? b["capacity"] : undefined,
   };
+}
+
+/** What a codespace's person chose in its terminal, and the number of the choice it saw. */
+function chosenOf(value: unknown): RunnerQueue.Report["standing_by"] {
+  if (value === undefined) return undefined;
+  const o = fieldsOf(value);
+  const [on, saw] = [o["on"], o["saw"]];
+  if (typeof on !== "boolean" || typeof saw !== "number")
+    throw refuse(422, 'standing_by is {"on", "saw"}');
+  return { on, saw };
 }
 
 const queueAccess = (
@@ -679,6 +711,37 @@ function lastHeard(
 ): number | null {
   const heard = Math.max(seenAt ?? 0, askedAt ?? 0);
   return heard > 0 ? heard : null;
+}
+
+/**
+ * GET /api/runner/codespace: what a person's own codespace is opened on, asked once as its githostd comes up. Apart
+ * from GET /api/runner, which the engine asks each minute and which reads no repository.
+ */
+async function codespace(call: ProtocolCall, who: Verified): Promise<Response> {
+  const { on, ...opened } = await CodespaceClient.opened(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: who.ownerId },
+  );
+  const repo =
+    on === null
+      ? undefined
+      : (await reposByIds(call.directory, [on.repoId])).get(on.repoId);
+  return answer({
+    codespace: {
+      name: opened.name,
+      git: opened.git,
+      repository:
+        on === null || repo === undefined
+          ? null
+          : { name: repo.owner + "/" + repo.name, ref: on.ref },
+      // Deleted since: there's no name left to say.
+      refused:
+        on !== null && repo === undefined
+          ? "Its repository isn't there any more"
+          : opened.refused,
+      devcontainer: opened.devcontainer,
+    },
+  });
 }
 
 /** GET /api/runner: the runner and its live sessions, each agent by its login. */
@@ -699,6 +762,9 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
           { AccountDomain: call.env.AccountDomain, token: who.seal },
           { accountId: agentId },
         );
+  // A person's own codespace ends with the month's machine time alone: it isn't any one agent's.
+  const machineEnds =
+    v.runner.kind === "codespace" ? { limited_at: v.limitedAt } : undefined;
   return answer({
     id: v.runner.runnerId,
     name: v.runner.name,
@@ -725,9 +791,11 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
     online: v.online,
     left_at: v.runner.leftAt,
     left_how: v.runner.leftHow,
-    // A container's one agent, for the engine, which ends the container (its container-life.ts).
+    // A container's one agent, or a codespace's time, for the engine, which ends the container (its container-life.ts).
     ...(ends === undefined
-      ? {}
+      ? machineEnds === undefined
+        ? {}
+        : { ends: machineEnds }
       : {
           ends: {
             revoked_at: ends.revokedAt,
@@ -804,12 +872,17 @@ async function take(call: ProtocolCall, who: Verified): Promise<Response> {
       if (left <= 0) break;
       if (!(await readyWithin(call, who, left, socket))) break;
       const next = await RunnerQueueClient.take(access, ref, size);
-      if (next.job !== null) return answer(next);
+      // Its page was pressed meanwhile: githostd hears it now, not at its next report.
+      if (
+        next.job !== null ||
+        next.standing_by?.choice !== first.standing_by?.choice
+      )
+        return answer(next);
     }
   } finally {
     socket.current?.close(1000, "taken");
   }
-  return answer({ job: null });
+  return answer({ ...first, job: null });
 }
 
 /**
@@ -909,8 +982,17 @@ async function state(
         until: to === "asleep" ? untilOf(b["until"]) : undefined,
         cut:
           to === "asleep" &&
-          (b["cause"] === "machine-stopped" || b["cause"] === "harness-failed")
+          (b["cause"] === "machine-stopped" ||
+            b["cause"] === "harness-failed" ||
+            // A codespace's wakes again once its person has signed in; anywhere else its queue goes by `why`.
+            b["cause"] === "credential")
             ? b["cause"]
+            : undefined,
+        after_turn:
+          to === "asleep" &&
+          b["cause"] === "harness-failed" &&
+          b["after_turn"] === true
+            ? true
             : undefined,
       },
     );
@@ -947,7 +1029,11 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
     { runnerId: who.runnerId },
     body,
   );
-  return answer({ stop: out.stop, unknown: out.unknown });
+  return answer({
+    stop: out.stop,
+    unknown: out.unknown,
+    ...(out.standing_by === undefined ? {} : { standing_by: out.standing_by }),
+  });
 }
 
 /** POST /api/runner/ended: the engine's word that a container is gone, on its claim and nothing else. */
@@ -1004,6 +1090,8 @@ async function limited(call: ProtocolCall, who: Verified): Promise<Response> {
   const { runner } = await RunnerQueueClient.view(queueAccess(call, who), {
     runnerId: who.runnerId,
   });
+  // A person's own codespace is no one agent's: its page says when the time runs out.
+  if (runner.kind === "codespace") return answer({});
   if (runner.agentId === null) throw refuse(404, "Not Found");
   await SessionClient.machineLimited(
     { AccountDomain: call.env.AccountDomain, token: who.seal },
@@ -1229,6 +1317,8 @@ async function dispatch(
     if (m === "GET") return await view(call, who);
     throw refuse(404, "Not Found");
   }
+  if (parts.length === 1 && p0 === "codespace" && m === "GET")
+    return await codespace(call, who);
   if (parts.length === 1 && p0 === "channel" && m === "GET")
     return await channel(call, who);
   if (parts.length === 3 && p0 === "sessions" && p1 !== undefined) {

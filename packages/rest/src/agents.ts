@@ -580,6 +580,8 @@ function withMeOf(names: Named, w: Tenant.Listing.WithMe) {
         ? null
         : { ...said(w.last), heard_at: iso(w.last.heardAt) },
     next: w.next === null ? null : said(w.next),
+    // Where it waits for the viewer, the newest message it sent them: what it asked.
+    asked: w.asked === null ? null : said(w.asked),
   };
 }
 
@@ -700,6 +702,19 @@ export function listedShape(
             }
           : null,
     run: runOf(a),
+    // Whom it can't go on without, by account id, since when, and on what (message, mention…, and for a
+    // mention its repository by id and `issue/12`): it said it's asking (send's or comment's asks), and it's
+    // between turns or asleep. Null otherwise, and for a reader who isn't told why it waits.
+    waiting_for:
+      a.asks === null
+        ? null
+        : {
+            id: a.asks.account,
+            since: iso(a.asks.at),
+            on: a.asks.on,
+            repository_id: a.asks.repoId,
+            thing: a.asks.thing,
+          },
     // What stopped it that nobody chose, as GET /user/home/stops counts it; null when nothing did.
     stopped_by:
       a.incident === null
@@ -732,7 +747,7 @@ export function listedShape(
     // What it's on, for whoever may read its repository; withheld otherwise.
     goal: a.goal,
     goal_withheld: a.goalWithheld,
-    // The goal it was set, for whoever reads its statuses (null with status_withheld).
+    // The goal it was set, for whoever answers for it (null with spend_withheld).
     held_goal: heldGoalOf(names, a),
     // What was chosen for it, null where nobody chose; what runs is its session's to say.
     model: a.choice.model,
@@ -766,6 +781,8 @@ export function listedShape(
             at: iso(s.at),
           },
     status_withheld: a.statusWithheld,
+    status_elsewhere: a.statusElsewhere,
+    spend_withheld: a.spendWithheld,
     ready_for_you: a.readyForYou,
     changed_at: iso(a.changedAt === 0 ? null : a.changedAt),
     // The viewer's own newest message to it, when it was heard and what it sent them next, with

@@ -34,7 +34,7 @@ const docs = defineCollection({
         ? {
             title: "Architecture",
             description:
-              "How githost works: its eight Workers, who owns which data, how a push, a clone, a CI run and a notification travel, and what runs in a Container.",
+              "How githost works: its nine Workers, who owns which data, how a push, a clone, a CI run and a notification travel, and what runs in a Container.",
             order: 1,
           }
         : {},

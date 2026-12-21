@@ -29,7 +29,7 @@ const words = { base: "a", text: "ab" };
 
 void test("the file as it was goes once, and again when the file changed or the machine hasn't got it", async () => {
   const calls = machine((n) => (n === 4 ? 409 : 200));
-  const s = new DraftSender("a/b", "f");
+  const s = new DraftSender({ agent: "a/b" }, "f");
   await s.send("1", words, true);
   await s.send("1", words, true);
   await s.send("2", words, false);
@@ -45,7 +45,7 @@ void test("the file as it was goes once, and again when the file changed or the 
 
 void test("another window's copy goes only once these words are there", async () => {
   const calls = machine((n) => (n === 1 ? 500 : 200));
-  const s = new DraftSender("a/b", "f");
+  const s = new DraftSender({ agent: "a/b" }, "f");
   s.takeOver("old");
   await s.send("1", words, true);
   assert.deepEqual(calls, ["put mine with base"]);
@@ -55,7 +55,7 @@ void test("another window's copy goes only once these words are there", async ()
 
 void test("saving with nothing sent asks for nothing, and typing after it is still kept", async () => {
   const calls = machine(() => 200);
-  const s = new DraftSender("a/b", "f");
+  const s = new DraftSender({ agent: "a/b" }, "f");
   s.forget();
   await s.send("1", words, true);
   s.forget();

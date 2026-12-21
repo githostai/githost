@@ -172,6 +172,8 @@ describe("making an agent", () => {
       body: JSON.stringify({ aud: ["repo"], rid: "test", meter: null }),
     });
     expect(verified.status).toBe(200);
+    // Beside its seal, what its grant lets it do.
+    expect(field(await verified.json(), "grantScopes")).toEqual(grant.scopes);
   });
 
   it("holds a name in any case, and the next agent takes the next id", async () => {

@@ -76,6 +76,8 @@ const mine = named || wanted;
 // Said plainly when the move is the viewer's own: what's theirs to do, not a list with their name in it.
 const others = (w && w.kind !== "nobody" ? w.logins : []).filter((l) => l !== me);
 const mineKind = !named || !w || w.kind === "nobody" ? null : w.kind === "author" && draft ? "draft" : w.kind === "author" && conflict ? "conflict" : w.kind === "author" && failing ? "checks" : w.kind;
+// Its commits reached the base by a push: nobody merged it here, and the sentence says who pushed them (#536).
+const pushed = pull.merged && pull.merge_method === "push";
 const count = commits && commits > 0 ? `${plural(commits, "commit")} ` : "";
 // In its base's merge queue, where it stands is the news: it's already on its way, whatever the
 // reviews say (feedback still matters: the review form stays below the merge box).
@@ -84,7 +86,9 @@ const queued = open ? (pull.merge_queue_entry ?? null) : null;
 <ItemHead class="pull-header" noun="pull request" number={n} title={pull.title} editing={editing} note={note ?? null}>
   <Fragment slot="meta">
       <IssueState state={pull.state} pull={pull} />
-      {pull.merged ? (
+      {pushed ? (
+        <span><Who name={pull.merged_by?.login ?? "someone"} kind={kindOf(pull.merged_by)} showKind you /> pushed its {commits && commits > 0 ? plural(commits, "commit") : "commits"} to <Ref name={pull.base.ref} /> <Time at={ms(pull.merged_at)} /></span>
+      ) : pull.merged ? (
         <span><Who name={pull.merged_by?.login ?? pull.user.login} kind={kindOf(pull.merged_by ?? pull.user)} showKind /> merged {count}into <Ref name={pull.base.ref} /> {headSide === "gone" ? <>from an unknown repository</> : branch !== undefined && <>from {headSide === "fork" && pull.head.owner !== undefined ? <Ref name={`${pull.head.owner}:${branch}`} /> : <><Ref name={branch} />{headSide === "fork" && <> in a fork</>}</>}</>}{pull.merge_commit_sha && <> as <span class="ink-links merge-oid"><Oid oid={pull.merge_commit_sha} href={commitPath(repo, pull.merge_commit_sha)} /></span></>} <Time at={ms(pull.merged_at)} /></span>
       ) : (
         <span><Who name={pull.user.login} kind={kindOf(pull.user)} showKind forWhom={owners.get(pull.user.login)} /> {pull.state === "open" ? "wants to merge" : "proposed merging"} {count}into <Ref name={pull.base.ref} /> {headSide === "gone" ? <>from an unknown repository</> : branch !== undefined && <>from {headSide === "fork" && pull.head.owner !== undefined ? <Ref name={`${pull.head.owner}:${branch}`} /> : <><Ref name={branch} />{headSide === "fork" && <> in a fork</>}</>}</>}</span>

@@ -56,7 +56,7 @@ const SPEND_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "usage/cause")],
     subrequests: 0,
     summary:
-      "auth, acting for an agent after it spent in a session a rule here started: what it has spent in that rule's sessions from one budget so far ({ownerId, budgetId, kind, rule, microUsd, at}; `rule` the rule's name here, opaque, \"\" for a kind without one), kept as the larger, so a retry changes nothing. The rule is auth's record of what started the session, so it's kept without asking can(). What it grew by is kept as today's too, for a week. 204. Never exported, and read only by the Overview's \"Starts agents here\".",
+      "auth, acting for an agent after it spent in a session a rule here started: what it has spent in that rule's sessions from one budget so far ({ownerId, budgetId, kind, rule, microUsd, at}; `rule` the rule's name here, opaque, \"\" for a kind without one), kept as the larger, so a retry changes nothing. The rule is auth's record of what started the session, so it's kept without asking can(). What it grew by is kept as today's too, for a week. 204. Never exported, and read only by the Overview's \"Mods\".",
     // The rule's row kept as the larger, today's growth, and its days past a week pruned: 2 R, 4 W.
     rows: { read: 10, written: 6 },
   },

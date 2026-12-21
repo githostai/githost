@@ -8,12 +8,18 @@
 
 import * as BudgetClient from "@githost/auth/budget-client";
 import { HttpError } from "@githost/lib/http-error";
+import type { Listing } from "@githost/repo/pushhooks";
 import * as PushHooksClient from "@githost/repo/pushhooks-client";
 import * as SpendClient from "@githost/repo/spend-client";
 import type { Services } from "../services/request";
 import { askOf } from "../spend/spent";
 import { onRepo } from "./collab";
-import { rulesShown, startingHooks, type RuleLine } from "./rules-shown";
+import {
+  rulesShown,
+  startingHooks,
+  type RuleHook,
+  type RuleLine,
+} from "./rules-shown";
 
 /** The rule rows read: every rule's agents on any real repository, largest first. */
 const ROWS = 200;
@@ -26,17 +32,35 @@ const unlessRefused = <T>(p: Promise<T>): Promise<T | null> =>
     throw e;
   });
 
-/** The lines under "What starts agents here" for repository `repoId`, as the viewer may see them. */
+/** A repository's registration with its newest `runs` runs, and its mods that start agents with their spend. */
+export interface RulesHere {
+  /** Null: this reader is refused it. */
+  readonly listing: Listing | null;
+  readonly lines: readonly RuleLine[];
+}
+
+/** What repository `repoId` registered, and the lines its starting mods take, as the viewer may see them. */
 export async function rulesHere(
   s: Services,
   repoId: number,
-): Promise<RuleLine[]> {
+  runs: number,
+): Promise<RulesHere> {
   const listing = await unlessRefused(
     onRepo(s, "repo push-hooks", (a) =>
-      PushHooksClient.listPushHooks(a, repoId, { perPage: 1 }),
+      PushHooksClient.listPushHooks(a, repoId, { perPage: runs }),
     ),
   );
-  const hooks = startingHooks(listing);
+  return { listing, lines: await spentBy(s, repoId, startingHooks(listing)) };
+}
+
+/** `hooks`' lines, each with what the agents it started spent. */
+async function spentBy(
+  s: Services,
+  repoId: number,
+  hooks: readonly RuleHook[],
+): Promise<RuleLine[]> {
+  // Nothing here starts an agent, so there's no spend to ask about.
+  if (hooks.length === 0) return [];
   if (s.viewerId === null) return rulesShown(hooks, [], false, new Map());
   const env = await s.env();
   // GET /spend/rules takes only the fronts' S(web, collab) on the viewer's seal, never the seal

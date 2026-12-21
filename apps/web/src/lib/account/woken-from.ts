@@ -69,6 +69,7 @@ function causeOf(
       ? {
           words: "your message",
           title: null,
+          quoted: false,
           href: `${messagesPath(agentLogin)}#${c.id}`,
         }
       : null;
@@ -78,6 +79,7 @@ function causeOf(
   return {
     words: WORDS[c.what],
     title: on?.title ?? `${repo}#${String(c.number)}`,
+    quoted: on !== undefined,
     href:
       at(repo, c.number) +
       ("id" in c && anchor !== undefined ? `#${anchor}${String(c.id)}` : ""),

@@ -6,6 +6,18 @@ order: 4
 
 # Upgrading
 
+## Hear of a newer version
+
+Settings › Instance › Version says which version you run and when it was deployed. When there's a newer
+one it says so there, with what it changes and anything to do before you update. If a newer version fixes a
+security fault in yours, each site administrator is also notified once, and Home says so until you've updated.
+
+To know this, githost reads its public list of releases,
+[`releases.json`](https://github.com/githostai/githost/blob/main/releases.json), from GitHub about once a day. Your
+Worker's requests carry your site's domain, which Cloudflare adds, so GitHub can see it. The people who make
+githost can't. The first read is a day after you claim the instance, and the same page turns it off. Then the page can't
+tell you about a security fix, so watch the [changelog](../../CHANGELOG.md) yourself.
+
 ## Upgrade an instance
 
 Rerunning [`pnpm selfhost`](deploy.md) from a newer checkout deploys it over your instance, and each

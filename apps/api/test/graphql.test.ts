@@ -1797,7 +1797,10 @@ describe("a fork head's repository", () => {
     role: "read",
   };
   /** The base's pull from mona/pin; the fork as `fork` says, to its own GET / and to a read by id. */
-  const forkWorld = (fork: "seen" | "hidden"): FakeWorld =>
+  const forkWorld = (
+    fork: "seen" | "hidden",
+    base: "public" | "private" = "public",
+  ): FakeWorld =>
     fakeWorld({
       repos: [FORK],
       repo: (s) => {
@@ -1809,6 +1812,19 @@ describe("a fork head's repository", () => {
           return fork === "seen"
             ? { status: 200, body: FORK_VIEW }
             : { status: 404, body: { message: "Not Found" } };
+        if (
+          base !== "public" &&
+          s.name === "r" + String(PIN.id) &&
+          s.method === "GET" &&
+          s.path === "/"
+        )
+          return {
+            status: 200,
+            body: {
+              ...REPO_VIEW,
+              repo: { ...REPO_VIEW.repo, visibility: base },
+            },
+          };
         if (
           s.method === "GET" &&
           (s.path.split("?")[0] ?? "").endsWith("/view")
@@ -1891,6 +1907,27 @@ describe("a fork head's repository", () => {
       expect(answerOf(r)).toEqual({
         data: { node: { isCrossRepository: true, headRepository: null } },
         errors: [],
+      });
+      bounded(r);
+    }
+  });
+
+  it("names a private base's fork to whoever reads the base, private, as GitHub's private forks take on its access", async () => {
+    const w = forkWorld("hidden", "private");
+    for (const fields of [
+      "nameWithOwner isPrivate",
+      "nameWithOwner isPrivate description",
+    ]) {
+      const r = await gql(w, q(fields), { id: PR_ID });
+      expect(answerOf(r).data).toEqual({
+        node: {
+          isCrossRepository: true,
+          headRepository: {
+            nameWithOwner: "mona/pin",
+            isPrivate: true,
+            ...(fields.includes("description") ? { description: null } : {}),
+          },
+        },
       });
       bounded(r);
     }

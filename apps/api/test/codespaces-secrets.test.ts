@@ -6,10 +6,16 @@ import { fakeWorld, type Answer, type Sent } from "./fakes.ts";
 import { call } from "./http.ts";
 
 const CLAIM = "auth-codespaces-claim";
+/** Who auth says asks: every write carries it on, for its entry in the audit log. */
+const ACTOR = {
+  by: { kind: "user", id: 101, owner: null, chain: [] },
+  through: { kind: "signed-in", id: null, session: null },
+  login: "ines",
+};
 
 function account(s: Sent): Answer | undefined {
   if (s.path === "/codespaces/claim")
-    return { status: 200, body: { token: CLAIM, by: 101 } };
+    return { status: 200, body: { token: CLAIM, actor: ACTOR } };
   return undefined;
 }
 
@@ -37,6 +43,35 @@ const claims = (sent: readonly Sent[]) =>
   sent.filter((s) => s.to === "account" && s.path === "/codespaces/claim");
 
 describe("an account's codespace secrets over REST", () => {
+  it("carries who asks, as auth said, with every write of a secret and of who gets it", async () => {
+    const base = "/api/v3/user/codespaces/secrets/MY_TOKEN";
+    const w = world();
+    const auth = "Bearer " + w.accounts.person.token;
+    for (const [method, path, body] of [
+      [
+        "PUT",
+        base,
+        {
+          encrypted_value: "made-up",
+          key_id: "1",
+          selected_repository_ids: [],
+        },
+      ],
+      ["PUT", base + "/repositories", { selected_repository_ids: [] }],
+      ["DELETE", base + "/repositories/5", undefined],
+      ["PUT", base + "/agents", { selected_agent_ids: [] }],
+      ["DELETE", base + "/agents/" + String(2 ** 40 + 1), undefined],
+      ["DELETE", base, undefined],
+    ] as const)
+      await call(w, method, path, {
+        auth,
+        ...(body === undefined ? {} : { body }),
+      });
+    const writes = w.sent.filter((s) => s.to === "keys");
+    expect(writes).toHaveLength(6);
+    for (const s of writes) expect(s.body).toMatchObject({ actor: ACTOR });
+  });
+
   it("names the secret to auth for every write that names one, its selection's included", async () => {
     const base =
       "/api/v3/orgs/octo-org/codespaces/secrets/claude_code_oauth_token";

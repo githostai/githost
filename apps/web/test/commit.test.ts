@@ -12,11 +12,7 @@ void test("an answer's lines come whole however it's cut up, letters of more tha
   });
   const got: string[] = [];
   for await (const line of lines(body)) got.push(line);
-  assert.deepEqual(got, [
-    '{"said":"é✓"}',
-    '{"done":1}',
-    "rest",
-  ]);
+  assert.deepEqual(got, ['{"said":"é✓"}', '{"done":1}', "rest"]);
 });
 
 void test("a commit that was made is never said not to have been", () => {

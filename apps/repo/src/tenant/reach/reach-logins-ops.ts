@@ -10,7 +10,6 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { countItems } from "@githost/lib/row-meter-part";
 import type * as Tenant from "../tenant.ts";
-import * as AuditNames from "../audit-names.ts";
 import * as ReachSql from "./reach-sql.ts";
 
 /** How long a login is taken as current. */
@@ -62,7 +61,6 @@ async function step(context: Tenant.Context, now: number): Promise<void> {
         // The audit log's names: a new member's is heard here first (audit-names.ts keeps them).
         if (login !== null) AuditSql.noteName(sql, "account", id, login, now);
       }
-      AuditNames.heard(sql, now);
     });
     if (ids.length === LOGINS_STEP) {
       arm(context, now, now);

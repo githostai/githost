@@ -102,6 +102,12 @@ interface TreeNarrowBody {
   readonly version: number;
 }
 
+/**
+ * How many owners' repositories one making may name (githost#648): each owner's Tenant is asked twice, to
+ * check and then to give, so this bounds the making's calls.
+ */
+const MAX_NAMED_OWNERS = 2;
+
 /** POST /agents: a new agent of the owner this object is, made by the caller. */
 interface AgentsCreateBody {
   /** The name within its owner (`owner/name`'s second part). */
@@ -133,18 +139,31 @@ interface AgentsCreateBody {
   readonly firstToken?: false | undefined;
 }
 
+/** POST /grant/named's answer: the grant as it now stands, and what a making would say of what was named. */
+interface AgentsNamedView
+  extends
+    AgentsGrantView,
+    Pick<AgentsCreatedWithoutToken, "notGiven" | "takesPart"> {}
+
 /** POST /agents' answer where no first token was asked for. */
 interface AgentsCreatedWithoutToken {
   readonly agent: AgentsKey;
   /** Who made it, up to the root: its creator first. */
   readonly chain: readonly number[];
+  /**
+   * The repositories its person named that it wasn't given, though they could have been when asked just
+   * before (githost#648): given from the repository's Access page. Empty nearly always.
+   */
+  readonly notGiven: readonly number[];
+  /**
+   * The public repositories named that its person can't give, or its organization doesn't own: it has no role
+   * there, and still reads them, opens issues and comments as its grant allows. Asking again changes nothing.
+   */
+  readonly takesPart: readonly number[];
 }
 
 /** POST /agents' answer: the agent, and its first token, shown once. */
-interface AgentsCreated {
-  readonly agent: AgentsKey;
-  /** Who made it, up to the root: its creator first. */
-  readonly chain: readonly number[];
+interface AgentsCreated extends AgentsCreatedWithoutToken {
   readonly token: Credential.TokenCreated;
 }
 
@@ -282,6 +301,8 @@ interface AgentsListed {
   readonly goal: string | null;
   /** The stop that stands on it, or null. */
   readonly stop: Session.ListedStop | null;
+  /** Whom it can't go on without, and since when, between turns or asleep; null otherwise, and where the reader isn't told why it waits. */
+  readonly asks: { readonly account: number; readonly at: number } | null;
   /** When its run, stop or budget's state last changed (0: not since it was listed). */
   readonly changedAt: number;
   /** Suspended for a cause its owner can undo (a stop, a spent budget): its home Tenant's listing says. */
@@ -813,6 +834,7 @@ export type {
   AgentsGrant as Grant,
   AgentsChosen as Chosen,
   AgentsGrantView as GrantView,
+  AgentsNamedView as NamedView,
   AgentsGrantAnswer as GrantAnswer,
   AgentsGrantBody as GrantBody,
   AgentsRole as Role,
@@ -857,6 +879,7 @@ export {
   EMPTY_GRANT,
   ORG_NO_GRANT,
   isEmptyGrant,
+  MAX_NAMED_OWNERS,
   MAX_NAMED_SECRETS,
   MAX_NARROWED_SHOWN,
   decodeGrant,

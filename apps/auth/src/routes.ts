@@ -813,6 +813,28 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "agents",
+    method: "POST",
+    path: "/grant/repositories",
+    accepts: [principal],
+    subrequests: 3,
+    summary:
+      "{repoId}: one repository more in the list the agent's grant keeps it to, and in its person's choice, if any (githost#648): whoever sets its grant, as they set it (its Tenant, 1; their token's Account, 1), never an agent. Nothing changes where it has no list or names it already. Unlike PUT /grant, the agents it made keep what they have. The new version reaches its home Tenant (1) before this answers {grant, version}. 422 past 100 repositories.",
+    rows: { read: 18, written: 10 },
+  },
+  {
+    aspect: "agents",
+    method: "POST",
+    path: "/grant/named",
+    accepts: [principal],
+    // Its Tenant and their token's Account (whoever sets its grant), the directory, the owner's Tenant to check,
+    // the token recorded, its home Tenant, and the owner's Tenant to give.
+    subrequests: 7,
+    summary:
+      "{repos}: one owner's repositories named for an agent that's made, as a making names them (githost#648): each checked on its owner's side on the caller's seal (422 `repositories-not-given` naming each that can't be, nothing changed; 422 `too-many-owners` past one owner), added to its grant's list and its person's choice as POST /grant/repositories adds one, then given. A person's agent gets a role where its person administers or writes; an organization's takes part in others' public ones only. Whoever sets its grant, never an agent. Safe to repeat. 200 {grant, version, notGiven, takesPart}.",
+    rows: { read: 18, written: 10 },
+  },
+  {
+    aspect: "agents",
     method: "PUT",
     path: "/may-start",
     accepts: [principal],
@@ -836,9 +858,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/agents",
     accepts: [principal, service(FRONTS, "agents")],
-    subrequests: 10,
+    subrequests: 11 + 2 * 2 /* agents.ts MAX_NAMED_OWNERS */,
     summary:
-      "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then a grant that fits inside the token is required), or one an agent of this owner makes (its own Account checks the grant, the chain and the budget, POST /tree/making, 1), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the child record at a creator who isn't the owner; D1's takeIdBlock once per 1,024 agents; the secrets it's given at its person's keys object, when any are named or a retry finishes it (1); and a half-made agent's GET /grant and, for a person, GET /budget when a retry finishes it (422 when they aren't what's asked for).",
+      "Create an owned agent: a person's own, an organization's by one of its owners (its Tenant says, 1), on a full credential or a token with agents: write for it (then a grant that fits inside the token is required), or one an agent of this owner makes (its own Account checks the grant, the chain and the budget, POST /tree/making, 1), who is its creator, under a name none of the org's teams has (its Tenant says, 1) and no retired agent had. Its POST /, its name in the directory's display index (D1), its first token, the child record at a creator who isn't the owner; D1's takeIdBlock once per 1,024 agents; the secrets it's given at its person's keys object, when any are named or a retry finishes it (1); a half-made agent's GET /grant and, for a person, GET /budget when a retry finishes it (422 when they aren't what's asked for); and the repositories a person's grant names, looked up in the directory (D1), checked first and given last at each owner's Tenant, at most 2 owners (2 each; githost#648): 422 `repositories-not-given` with `errors`, one a repository, making nothing; a public one that can't be given is answered in `takesPart` instead. `firstToken: false` makes no token.",
     rows: { read: 20, written: 19 },
   },
   {
@@ -981,16 +1003,6 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary: "One runner.",
     // One runner by its key: 2 R beside one or 100 (runner-rows.test.ts).
     rows: { read: 10, written: 0 },
-  },
-  {
-    aspect: "runner",
-    method: "PUT",
-    path: "/runners/:id/capacity",
-    accepts: [principal],
-    subrequests: 1,
-    summary: "Size a runner (1 to 64 sessions).",
-    // The runner and its new capacity: 5 R, 1 W beside one or 100 (runner-rows.test.ts).
-    rows: { read: 10, written: 3 },
   },
   {
     aspect: "runner",
@@ -1199,6 +1211,108 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "One of this person's own codespaces: its settings, repository, state, sign-in and what git last said of its clone. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
   },
   {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces",
+    accepts: [principal],
+    subrequests: 4,
+    // Twenty at once, each a runner, a record, its audit entry and its first start; the count reads as many
+    // as the person may have (Caps' ceiling), twice.
+    rows: { read: 2300, written: 900 },
+    summary:
+      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), and the branch (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `codespaces-closed` where the instance hasn't opened them to people (PEOPLES_CODESPACES), `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
+  },
+  {
+    aspect: "codespace",
+    method: "PATCH",
+    path: "/codespaces/:name",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 25, written: 12 },
+    summary:
+      "Change one's display name, size, idle minutes or how long it's kept asleep, whichever are given; size and idle time from its next start. 409 `deletes-now` when it has been asleep longer than the new time, unless `evenIfDue`. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/start",
+    accepts: [principal],
+    subrequests: 1,
+    rows: { read: 200, written: 260 },
+    summary:
+      "{names}, to 20: start each, by its queue after (codespace/ask). A result each, in order: {name, done} or `not-found`. 403 `machine-limit` for all of them once the month's machine time is used up (the Tenant, 1). 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/stop",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 200, written: 260 },
+    summary:
+      "{names}, to 20: each that's up saves its disk and shuts, by its queue after. A result each, as for start. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/standing",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 200, written: 120 },
+    summary:
+      "{names, on}, to 20: whether the person's agents may work in each, by its queue after, which counts each press. A result each, as for start. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/delete",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 400, written: 700 },
+    summary:
+      "{names}, to 20: delete each with everything on its disk; its queue closes after (runner/removed). In the person's audit log. A result each, as for start. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/told",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 0,
+    rows: { read: 25, written: 16 },
+    summary:
+      "One of this person's codespaces changed (githost-session-moved's runner/codespace): its state, sign-in and whether it stands by, each kept unless what's kept is newer. 204, for one that's gone too.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/machine",
+    accepts: [service(["engine"], "codespace-machine")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{codespace}: the engine's claim for one of this person's own codespaces, signed for this call, to runner claims for its RunnerQueue. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/opened",
+    accepts: [runner],
+    subrequests: 3,
+    rows: { read: 12, written: 4 },
+    summary:
+      "What the codespace whose runner asks was opened on: {name, git: {name, email}, on: {repoId, ref}, refused, devcontainer}. Whether its person may still use codespaces there (the repository as them, 1; its owner's GET /codespaces/use, 1), then the setup they said to run, at the commit they saw (the Repo's GET /starts/setup as them, 1). 404 for a runner that's no codespace of theirs.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/:id/look",
+    accepts: [service(["auth"], "codespace-look")],
+    subrequests: 2,
+    rows: { read: 12, written: 4 },
+    summary:
+      "Whether this person may still use codespaces on one's repository, asked again and kept (`accessEndedAt`), since something it rests on changed (the githost-member-left consumer): the repository, as them (1), then its owner's rule, GET /codespaces/use (1). 204; 404 for one that's gone; a failure when it can't be asked, and nothing kept changes.",
+  },
+  {
     aspect: "place",
     method: "GET",
     path: "/places/:agentId",
@@ -1217,6 +1331,46 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 70, written: 1 },
     summary:
       "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/code",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 120, written: 10 },
+    summary:
+      "{session, agentId, port, state, path}: a one-use code, for a minute, that lets the browser the person signed in with into one port of an agent's machine, at that port's own address (program#474, src/port/port.ts). `session` is that browser's session token, which the pass it becomes ends with; `state` the SHA-256 of what its cookie there holds. A person's own signed-in session only: never a token, a session a token opened, an agent or a connector.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/pass",
+    accepts: [service(["ports"], "port")],
+    subrequests: 0,
+    rows: { read: 230, written: 10 },
+    summary:
+      "{code, state, agentId, port}: the code used up, whether or not it's right, for {pass, path, expiresAt}: a pass to that port, for 12 hours at most and no longer than the session behind it. The one 404 for a code that's used, late, for another port, from another browser, or whose session ended.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/check",
+    accepts: [service(["auth"], "port")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{pass, agentId, port}: 204 while the pass, and the session it came from, still stand; else 404.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/grant",
+    accepts: [service(["ports"], "port")],
+    subrequests: 4,
+    rows: { read: 20, written: 0 },
+    summary:
+      "{pass, port}, at the agent: {grant, exp}, a minute's signed word that the pass's person may see that port (lib's port-grant.ts). The pass checked at their Account (1), then the machine rule asked now for them (their organization standing 1; whose login, only on a refusal, 1). 404 for a pass that doesn't stand or a person who may not open it; 409 `not-running` while the machine isn't up.",
   },
   {
     aspect: "proposal",
@@ -1787,7 +1941,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 3,
     summary:
-      "A runner moved the session (githost-session-moved): applied if its seq is newer. A move to asleep tells the agent's Inbox (POST /asleep, 1); one asleep on its owner's Claude limit (`until`) also tells whoever made the agent (1), and its wakes wait till then. An end nobody asked for tells its maker (1), one nothing confirmed whoever hears above it (2), and one that left work its runner couldn't push, the agent's person (1).",
+      "A runner moved the session (githost-session-moved): applied if its seq is newer. A move to asleep, or an end with no session open after it, tells the agent's Inbox (POST /asleep, from its queue: session/asleep); one asleep on its owner's Claude limit (`until`) also tells whoever made the agent (1), and its wakes wait till then. An end nobody asked for tells its maker (1), one nothing confirmed whoever hears above it (2), and one that left work its runner couldn't push, the agent's person (1).",
     rows: { read: 70, written: 22 },
   },
   {
@@ -2054,6 +2208,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [runner, principal, service(FRONTS, "session")],
     // A machine's session: its person still in the organization (1), and their answer (1).
     subrequests: 2,
+    // Read from the code, not measured: the appenders' check reads as PUT /transcripts/:session does, and
+    // the changes replace one column of the transcript's row (one upsert, with its indexes).
+    rows: { read: 10, written: 4 },
     summary:
       "{clones}, replacing what was there: from whoever may append the session's transcript, refused where that's not kept, deleted, or its session ended over a day ago. 413 past MAX_CHANGES_BYTES; 422 a path outside the agent's folder.",
   },
@@ -2416,9 +2573,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Reads every agent in the person's list, about 4 rows each, to sort them before it cuts at 200: 1,001 R beside 250. Nothing caps the list (tests/system/rows.json).
     rows: { read: 1300, written: 0 },
     accepts: [principal],
-    subrequests: 0,
+    subrequests: 10 /* credential.ts MAX_GIVERS */,
     summary:
-      "The agents that answer to this person whose last token ends within a week or ended in the last 90 days, soonest first, then those made with a token since revoked or gone, then the never used (at most 200, and whether there are more): the account itself, on a full credential.",
+      "The agents that answer to this person whose last token ends within a week or ended in the last 90 days, soonest first, then those made with a token since revoked or gone, then the never used (at most 200, and whether there are more): the account itself, on a full credential. Each other owner whose token gave one of them a token is asked whether that token ended since (1 each, at most 10).",
   },
   {
     aspect: "credential",
@@ -2452,6 +2609,28 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At the person an agent answers to: the last of its tokens ends at `endsAt`. They hear a week before and the day before, once for all the agents whose tokens end together (credential/ending-notice on its queue). A repeat changes nothing. 204.",
+  },
+  {
+    aspect: "audit",
+    method: "POST",
+    path: "/audit/sign-ins",
+    // Each change's entry with its email's name, its copy, and the look for one that's here already.
+    rows: { read: 15, written: 5, each: { read: 25, written: 20, most: 100 } },
+    accepts: [service(["auth"], "sign-in-changes")],
+    subrequests: 0,
+    summary:
+      "{changes: [≤100 {act, what, made, ...}]}: ways to sign in this person added or removed, and an administrator's sign-in links made, revoked or used, from auth's sweep, each recorded in their audit log once, as it was made. 204.",
+  },
+  {
+    aspect: "credential",
+    method: "POST",
+    path: "/tokens/made-with",
+    // At most 200 agents, each with at most 8 above it, by TokenAgentByAgent and the token's key: about 4.7 rows read an id, 2,798 R at 3 ids each.
+    rows: { read: 9000, written: 0 },
+    accepts: [service(["auth"], "tree")],
+    subrequests: 0,
+    summary:
+      "{agents: [[id, …those above it]]}, at most 200: for each, whether a token of this account's that made one of them, or gave it a token, was revoked since or is gone, or null. Asked for the person those agents answer to (GET /tokens/ending).",
   },
   {
     aspect: "credential",
@@ -2547,7 +2726,7 @@ const CONSUMERS: readonly Consumer[] = [
     maxBatchSize: 10,
     subrequestsPerMessage: 1,
     summary:
-      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents.",
+      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents. Or somebody's access to a repository may have changed: their Account asks the rule again for one codespace.",
   },
   {
     queue: "githost-mod-start",
@@ -2807,7 +2986,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["web", "api"], "sign-in")],
     subrequests: 1,
     summary:
-      "What the sign-in page shows: the instance's name, the join mode, the providers.",
+      "What the sign-in page shows: the instance's name, the join mode, the providers; and what pages offer: machines, and codespaces of people's own (PEOPLES_CODESPACES).",
   },
   {
     aspect: "signin",
@@ -2857,6 +3036,24 @@ const SERVICE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Whether the account the claim acts for is a site administrator: 204, or 403 (1). A front asks it before an administrator's route that another Worker serves.",
+  },
+  {
+    aspect: "release",
+    method: "GET",
+    path: "/service/version",
+    accepts: [service(["web", "api"], "admin")],
+    subrequests: 2,
+    summary:
+      "Which version this githost runs, since when, and any newer release it has heard of: administrators (1), the settings (1).",
+  },
+  {
+    aspect: "release",
+    method: "PUT",
+    path: "/service/version",
+    accepts: [service(["web", "api"], "admin")],
+    subrequests: 3,
+    summary:
+      "{reading}: whether it reads the public list of releases from GitHub about once a day: administrators (1), the settings read and written (2).",
   },
   {
     aspect: "signin",
@@ -3035,3 +3232,11 @@ export {
   SERVICE_ROUTES,
   maxSubrequests,
 };
+
+/** The site administrators one run of the cron tells of a security fix (src/release/release-ops.ts). */
+export const RELEASES_TOLD_PAGE = 8;
+/**
+ * A run's subrequests at most for releases: the settings, then either the list with a write either side of it, or a
+ * page of administrators, a delivery to each and how far it got.
+ */
+export const RELEASES_COST = 1 + Math.max(3, 2 + RELEASES_TOLD_PAGE);

@@ -62,6 +62,12 @@ A read takes one of three ways, and which one decides whether it still works in 
   filter is compiled, `fieldsTitled` reads what it names beyond that: a title by a point read, and an offset that
   reaches past the window (`@current-5`) as the iterations from today back or ahead that far, one bounded read each way
   for at most two fields (212 rows). Offsets count among every iteration, not only those in hand.
+- **A filter's day is the reader's.** githost's web sends the reader's zone with each call to a Project
+  (`Projects.ZONE_HEADER`, from lib/zone.ts), and the Project keeps it as `ctx.zone`. A filter's `@today`, `@current` and
+  written dates are that zone's day, and `updated:`/`created:` compare from its midnight. With no zone (the API, a
+  workflow, an automatic archive) they're UTC's. The iterations kept are still worked out from UTC's day: a reader's day
+  is at most one day either side of it, which the kept window covers. lib/projects/filter-fills.ts takes the same day
+  for a new item's values.
 
 The copy is why there's a limit of `MAX_COPIED_ITEMS` open items: at 50,000 it took 3.5 s to read and about 60 MB, in an
 object that has 128. Past the limit, a view that needs it says how many items there are and that it can't be filtered,
@@ -140,6 +146,16 @@ read asks the directory whose each repository is, and `seen` puts the owner and 
 before a view filters or groups, so no view reads anything more. The stored copy follows too, for what reads it with
 nobody asking, such as a workflow's filter: a rename or a transfer queues one `project-items/carried` message, which
 tells every item's Project again a page at a time, and each telling carries the owner's account for the Project to name.
+
+A person's login changes the same way, but their issues are spread over any number of repositories, so nothing has a
+bounded list of them to tell. The copy keeps the login each person had when the issue last changed, and reads put it
+right instead. The same directory batch that says whose each repository is also names the people on the items being
+shown (authors, assignees, reviewers and creators, up to `MAX_PEOPLE_NAMED`), and `seen` gives each one their login as
+it is now. It also resolves the logins a filter names (`ProjectsFilter.loginsNamed`, up to `MAX_FILTER_LOGINS`) to
+accounts, an old login included. So `assignee:`, `author:` and `reviewers:` match by account, whichever login was
+typed. Auto-archive, which runs with nobody reading, asks the directory for its filter's accounts itself, only when
+the filter names people. A workflow that runs as an issue changes matches the copy just told, which already has the
+person's current login.
 
 A team's role on an organization's Project lives in the Project (`team_collaborators`, ≤ `MAX_TEAM_COLLABORATORS`),
 where its admin is checked. Membership is the Tenant's: the standing call the Project makes on every request already

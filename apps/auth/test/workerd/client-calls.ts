@@ -18,12 +18,15 @@ import * as CredentialClient from "../../src/credential/credential-client.ts";
 import * as PageClient from "../../src/page/page-client.ts";
 import type * as Plan from "../../src/plan/plan.ts";
 import * as PlanClient from "../../src/plan/plan-client.ts";
+import type * as Port from "../../src/port/port.ts";
+import * as PortClient from "../../src/port/port-client.ts";
 import type { PitrTarget } from "@githost/lib/pitr";
 import type * as Rate from "@githost/lib/ratelimit";
 import * as RateClient from "../../src/ratelimit/ratelimit-client.ts";
 import * as CapsClient from "../../src/caps/caps-client.ts";
 import type * as Caps from "../../src/caps/caps.ts";
 import * as CodespaceClient from "../../src/codespace/codespace-client.ts";
+import type * as Codespace from "../../src/codespace/codespace.ts";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceClient from "../../src/place/place-client.ts";
 import type * as Proposal from "../../src/proposal/proposal.ts";
@@ -63,6 +66,8 @@ import {
 } from "./client-replay.ts";
 import type { Fixture } from "../fixtures/fixture.ts";
 import * as CodespacesClient from "../../src/codespaces/codespaces-client.ts";
+import * as AuditClient from "../../src/audit/audit-client.ts";
+import type * as AuditSignIns from "../../src/audit/audit-sign-ins.ts";
 import type * as CodespacesOps from "../../src/codespaces/codespaces.ts";
 
 const CALLS = {
@@ -109,6 +114,25 @@ const CALLS = {
     const ref = refOf(f);
     return AccountClient.setSiteAdmin(access, ref, f.body);
   },
+  "POST /ports/code": (
+    f: Fixture<Port.Ask & { readonly session: string }, unknown>,
+    sent: Sent[],
+  ) => PortClient.mintCode(account(f, sent), refOf(f), f.body),
+  "POST /ports/pass": (
+    f: Fixture<
+      Port.At & { readonly code: string; readonly state: string },
+      unknown
+    >,
+    sent: Sent[],
+  ) => PortClient.takePass(account(f, sent), refOf(f), f.body),
+  "POST /ports/check": (
+    f: Fixture<Port.At & { readonly pass: string }, unknown>,
+    sent: Sent[],
+  ) => PortClient.check(account(f, sent), refOf(f), f.body),
+  "POST /ports/grant": (
+    f: Fixture<{ readonly pass: string; readonly port: number }, unknown>,
+    sent: Sent[],
+  ) => PortClient.grant(account(f, sent), refOf(f), f.body),
   "POST /pitr": (f: Fixture<PitrTarget, unknown>, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -248,6 +272,10 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.tellEnding(access, ref, f.body);
   },
+  "POST /tokens/made-with": (
+    f: Fixture<Credential.MadeWithBody, unknown>,
+    sent: Sent[],
+  ) => CredentialClient.madeWith(account(f, sent), refOf(f), f.body),
   "GET /tokens/:tokenId/agents": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -454,6 +482,15 @@ const CALLS = {
     const ref = refOf(f);
     return AgentsClient.setGrant(access, ref, f.body);
   },
+  "POST /grant/repositories": (
+    f: Fixture<{ repoId: number }, unknown>,
+    sent: Sent[],
+  ) =>
+    AgentsClient.addGrantRepository(account(f, sent), refOf(f), f.body.repoId),
+  "POST /grant/named": (
+    f: Fixture<{ repos: readonly number[] }, unknown>,
+    sent: Sent[],
+  ) => AgentsClient.nameRepositories(account(f, sent), refOf(f), f.body.repos),
   "POST /agents": (f: Fixture<Agents.CreateBody, unknown>, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -622,14 +659,6 @@ const CALLS = {
     const ref = refOf(f);
     return RunnerClient.getRunner(access, ref, arg(f, 0));
   },
-  "PUT /runners/:id/capacity": (
-    f: Fixture<Runner.Capacity, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return RunnerClient.setRunnerCapacity(access, ref, arg(f, 0), f.body);
-  },
   "GET /runners/:id/allowed": (f: AnyFixture, sent: Sent[]) =>
     RunnerClient.listAllowed(account(f, sent), refOf(f), arg(f, 0)),
   "PUT /runners/:id/allowed/:accountId": (f: AnyFixture, sent: Sent[]) =>
@@ -701,6 +730,45 @@ const CALLS = {
     }),
   "GET /codespaces/:name": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.get(account(f, sent), refOf(f), arg(f, 0)),
+  "POST /codespaces": (f: Fixture<Codespace.Make, unknown>, sent: Sent[]) =>
+    CodespaceClient.make(account(f, sent), refOf(f), f.body),
+  "PATCH /codespaces/:name": (
+    f: Fixture<Codespace.Change, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.change(account(f, sent), refOf(f), arg(f, 0), f.body),
+  "POST /codespaces/start": (
+    f: Fixture<{ readonly names: readonly string[] }, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.act(account(f, sent), refOf(f), "start", f.body.names),
+  "POST /codespaces/stop": (
+    f: Fixture<{ readonly names: readonly string[] }, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.act(account(f, sent), refOf(f), "stop", f.body.names),
+  "POST /codespaces/delete": (
+    f: Fixture<{ readonly names: readonly string[] }, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.act(account(f, sent), refOf(f), "delete", f.body.names),
+  "POST /codespaces/standing": (
+    f: Fixture<
+      { readonly names: readonly string[]; readonly on: boolean },
+      unknown
+    >,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.stand(account(f, sent), refOf(f), f.body.names, f.body.on),
+  "POST /codespaces/told": (
+    f: Fixture<Inbound.RunnerCodespaceMessage, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.told(account(f, sent), refOf(f), f.body),
+  "POST /codespaces/machine": (
+    f: Fixture<{ readonly codespace: string }, unknown>,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.verifyMachine(account(f, sent), refOf(f), f.body.codespace),
+  "POST /codespaces/opened": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.opened(account(f, sent), refOf(f)),
+  "POST /codespaces/:id/look": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.look(account(f, sent), refOf(f), arg(f, 0)),
   "GET /places/:agentId": (f: AnyFixture, sent: Sent[]) =>
     PlaceClient.get(account(f, sent), refOf(f), Number(arg(f, 0))),
   "PUT /places/:agentId": (
@@ -1211,6 +1279,14 @@ const CALLS = {
     const ref = refOf(f);
     return PlanClient.getBilling(access, ref);
   },
+  "POST /audit/sign-ins": (
+    f: Fixture<AuditSignIns.SignInChangesBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return AuditClient.postSignInChanges(access, ref, f.body);
+  },
   "POST /billing/checkout": (
     f: Fixture<Plan.BillingCheckoutBody, unknown>,
     sent: Sent[],
@@ -1320,6 +1396,17 @@ const CALLS = {
   ) => {
     const access = service(f, sent);
     return ServiceClient.setInstanceName(access, f.body);
+  },
+  "GET /service/version": (f: AnyFixture, sent: Sent[]) => {
+    const access = service(f, sent);
+    return ServiceClient.getVersion(access);
+  },
+  "PUT /service/version": (
+    f: Fixture<Service.InstanceVersionChange, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = service(f, sent);
+    return ServiceClient.setVersionReading(access, f.body);
   },
   "POST /service/signin/invites": (
     f: Fixture<Service.InviteBody, unknown>,

@@ -96,6 +96,48 @@ function imagesOf(
   return out;
 }
 
+/** A text's code, fenced or in a line: left as written, since it may be about the syntax itself. */
+const CODE = /((?:```|~~~)[\s\S]*?(?:```|~~~|$)|`[^`\n]*`)/;
+
+/** Where an image is, in Markdown or HTML: in Markdown to the bracket, as a path may have spaces. */
+const IMAGE_AT =
+  /!\[(?:\\.|[^\]\\])*\]\(([^)\n]*)\)|<img\b[^>]*?\bsrc=["']([^"']*)["']/gi;
+
+/** An address starting with "/" that shows an image on githost: a stored one, a repository's file, the proxy. */
+const ON_GITHOST =
+  /^\/(?:\/|-\/img\/|avatars\/|[^/]+\/[^/]+\/(?:images\/[0-9a-f]{8}-[0-9a-f-]{27}$|raw[/?]))/i;
+
+/** An address that can only be a file on the writer's own disk. */
+function onDisk(address: string): boolean {
+  if (address.startsWith("/")) return !ON_GITHOST.test(address);
+  return /^(?:\.{1,2}[/\\]|~[/\\]|\\\\|[a-z]:[/\\]|file:)/i.test(address);
+}
+
+/**
+ * Why a call can't be sent as written: a text of it shows an image by its path on the writer's disk
+ * (githost/githost#676), which would post a broken picture, and the path with it. Undefined when none does.
+ */
+function diskImage(texts: readonly string[]): string | undefined {
+  for (const text of texts)
+    for (const [k, part] of text.split(CODE).entries()) {
+      if (k % 2 === 1) continue;
+      for (const [, markdown, html] of part.matchAll(IMAGE_AT)) {
+        const address = (markdown ?? html ?? "").trim().replace(/^</, "");
+        if (onDisk(address))
+          return (
+            "an image in the text is a file on your disk (" +
+            address +
+            "), which nobody else can open, so nothing was posted. `comment` takes the file itself: " +
+            'images: [{"path": "/abs/shot.png", "alt": "what it shows"}] with githost\'s Claude Code plugin, or ' +
+            "content_base64 in place of path, and `![what it shows](image:1)` where it goes. For another " +
+            "text, or a larger image, upload it with REST's `POST /api/v3/repos/:owner/:repo/images` and use " +
+            "the Markdown it answers. To write about the path itself, put it in code."
+          );
+      }
+    }
+  return undefined;
+}
+
 /** `![alt](url)`, the alt on one line with Markdown's brackets and backslashes escaped. */
 function imageMarkdown(alt: string, url: string): string {
   const said = alt.replace(/\s+/g, " ").trim();
@@ -115,9 +157,8 @@ function placeImages(
   placed: readonly { readonly url: string; readonly alt: string }[],
 ): string {
   const used = new Set<number>();
-  // Code (fenced blocks and inline spans) is left as written: it may be about the syntax itself.
   const text = body
-    .split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/)
+    .split(CODE)
     .map((part, k) =>
       k % 2 === 1
         ? part
@@ -174,6 +215,7 @@ export type { GivenImage };
 export {
   IMAGES_SCHEMA,
   MAX_IMAGES,
+  diskImage,
   imageMarkdown,
   imagesOf,
   placeImages,

@@ -1,6 +1,6 @@
 ---
 /**
- * One runner in settings: whether it's standing by and when it last reported, its capacity (changeable),
+ * One runner in settings: whether it's standing by and when it last reported, how many agents it runs at once (set on the computer),
  * free disk, its key found leaked and how to end it, what githostd says stands on it, the githost-runner and Claude Code it runs and when either is out of date, who may start agents on it, the sessions it holds, the agents' folders on it and its recent jobs, then Remove in a
  * Danger zone. As GitHub's runner page, with sessions where GitHub has its active job.
  *
@@ -56,6 +56,7 @@ const outdated = versionNotices(r);
   <dl class="summary panel rv-sum ink-links">
     <div><dt>Status</dt><dd><StateLabel kind="runner" state={!on ? "offline" : full ? "full" : "online"} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
     {on && <div><dt>Running</dt><dd>{running} of {r.capacity}{full && ". The next one waits for room."}</dd></div>}
+    <div><dt>Agents at once</dt><dd>{r.capacity}{r.kind === "local" && <>. To change it, edit <code>capacity</code> in githost-runner's <code>config.json</code> on that computer. It prints where the file is when it starts.</>}</dd></div>
     {r.diskFree !== null && <div><dt>Free disk</dt><dd>{bytesWords(r.diskFree)}</dd></div>}
     <div><dt>Kind</dt><dd>{RUNNER_KIND[r.kind] ?? r.kind}</dd></div>
     {versions.map((v) => <div><dt>{v.term}</dt><dd>{v.value}</dd></div>)}
@@ -79,21 +80,6 @@ const outdated = versionNotices(r);
       <p>{n.lead} <code>{n.command}</code> {n.tail}</p>
     </div>
   ))}
-
-  <section class="set-sec" aria-labelledby="rv-cap-h">
-    <h2 id="rv-cap-h">Capacity</h2>
-    <form method="post" action={here} class="set-sheet">
-      <div class="set-body rv-cap">
-        <input type="hidden" name="id" value={r.id} />
-        <div class="field">
-          <label for="rv-capacity">Sessions at once</label>
-          <input id="rv-capacity" name="capacity" type="number" min="1" max="64" value={String(r.capacity)} required aria-describedby="rv-capacity-hint" />
-        </div>
-        <Button type="submit" name="action" value="capacity">Save</Button>
-        <p class="hint rv-cap-hint" id="rv-capacity-hint">A hard limit: a start or wake past it waits until a session ends or sleeps.</p>
-      </div>
-    </form>
-  </section>
 
   <section id="allowed" class="set-sec" aria-labelledby="rv-allow-h">
     <h2 id="rv-allow-h">Who can start agents on it</h2>
@@ -241,11 +227,8 @@ const outdated = versionNotices(r);
   .rv-sum { padding: var(--pad-sheet); }
   .rv-key p + p { margin-top: var(--space-inline); }
   .rv-left { display: block; margin-top: var(--space-inline); }
-  .rv-cap { display: grid; grid-template-columns: 9rem auto; justify-content: start; align-items: end; gap: var(--space-inline) var(--space-parts); }
-  .rv-cap-hint { grid-column: 1 / -1; margin: 0; }
   /* A row of words on one baseline (not .set-row, which stacks its parts on a phone). */
   .rv-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-parts); padding: var(--pad-row); }
-  .rv-cap :global(.btn) { justify-self: start; }
   .rv-allowed { align-items: center; }
   .rv-off { margin-left: auto; }
   .rv-allow-who { flex: 0 1 22rem; }

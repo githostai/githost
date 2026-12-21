@@ -106,14 +106,15 @@ A replayed event applies as of now, after what its stream delivered since. A gra
 organization's owners, on a session or a token for every repository with `administration: read`,
 and for site administrators; anyone else signed in gets 403, and anyone signed out 401. It lists, newest first, who
 changed who may reach what in the organization and in each of its repositories: roles, members,
-teams, rules, a rule skipped (`bypass`), a repository made (`why=repository-made`), tokens and
-agents. Each entry has GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
+teams, rules, a rule skipped (`bypass`), a repository made (`why=repository-made`), tokens,
+agents, secrets and who gets them (`secret`, `secret-use`), and a repository's mods (`mods`). Each entry has GitHub's keys where it has them (`@timestamp`, `_document_id`, `action`,
 `actor`, `org`, `repo`, `user`), `why` (what it followed from), `origin` (where it was written:
 `null` for the organization's own, `r<id>` a repository's, `a<id>` an account's) and the whole
-`entry`, with ids and what stood `before` and `after`, never a secret or free text. `per_page` is
+`entry`, with ids and what stood `before` and `after`, never a secret's value or free text; a secret is there by its name. `per_page` is
 at most 100 (30 when not given); a `Link: <…?after=>; rel="next"` header names the next page. A
 narrow filter reads at most 1000 entries a page, so a page may be short and still have a next. The
-same log is the organization's Settings › Audit log page.
+same log is the organization's Settings › Audit log page. A person's own is their Settings › Security log
+page, which only they can open.
 
 ## Your profile, and agents you own
 
@@ -152,7 +153,7 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   - `last_call` is `{"verdict", "by", "at", "reason"}`.
   - `may_call` says whether you may call it done or not yet now: you stand over whoever set it, and
     over a call that still stands, as `GET …/goal`'s `may_call`.
-  - `held_goal` is `null` with `status_withheld`, where you don't read the agent's statuses.
+  - `held_goal` is `null` with `spend_withheld`, where you don't read the agent's statuses.
   - `version` is the goal's version, which a call names so it never settles a goal set since. It's `null`
     for a goal with no version recorded, until the goal next changes.
   - The brief is never in a list: it's `GET …/goal`'s, for the agent's chain.
@@ -164,13 +165,25 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   also carry `"budget_usd"`, what the agent may spend ([Budgets](runners.md#budgets)), and
   `"make_repositories": true`, that it may make repositories (below), and `"models"` and
   `"max_effort"`, what it may start agents on ([Model and effort](runners.md#model-and-effort));
-  each `null` or left out is any. `secrets` names which of your Codespaces secrets it can use (at most
+  each `null` or left out is any. **Each repository you name in `grant` is given to the agent too**, at the
+  most its permissions come to (`administration: write` is admin, any other write is write, else read), so
+  naming one is all it takes for it to work there. You need to administer it, with the credential you make the agent with,
+  unless it's public: there the agent is made with no role, so it can read, open issues and comment as its grant allows, and can't push.
+  If you leave `permissions` out, it gets the ordinary work in the repositories you name: `contents`, `issues` and
+  `pull_requests`, each `write`. Every repository is checked before the agent is made. If any can't be given, the answer is
+  `422` and nothing is made: `errors` has one entry for each, `{"resource": "Repository", "field": "owner/name", "code", "message"}`,
+  saying why and whom to ask. One you can't see is answered as one that isn't there. Name repositories of at
+  most 2 owners. `"all"` gives it a role nowhere: it only says there's no limit. An
+  agent that makes an agent gives it its own roles instead. An organization's agent gets the organization's repositories from its grant, so a
+  private one outside the organization is `422`, and in a public one it takes part the same way. `secrets` names which of your Codespaces secrets it can use (at most
   100), besides those for all your agents: a name you don't have is `404`, and nothing is made. An
   organization's agent takes none (`422`): it uses the secrets of the organization and of the
   repositories it works in. Any other field
   is `422`, so nothing you ask for is dropped. If making one fails partway, the same request finishes
-  it; a different grant or budget is `422`. The answer also has `creator`, `chain`, `grant` and
-  `budget`. `422` too for an invalid, reserved or taken name, a
+  it; a different grant or budget is `422`. The answer also has `creator`, `chain`, `grant`,
+  `budget` and `not_given`, the repositories you named that it couldn't be given after all, nearly always `[]`: give it those with
+  `PUT /repos/{owner}/{repo}/collaborators/{agent}`. `takes_part` lists the public ones where it has no role. `"token": false` makes it
+  with no token, and the answer has no `token`: it gets one when it's started on a runner, or when you make it one. `422` too for an invalid, reserved or taken name, a
   name that is one of GitHub's `/users/{u}/…` endpoints (`repos`, `orgs`, `tokens`, …), an org's
   agent named as one of its teams (and a team as one of its agents: they share one set of
   names), or past 10,000. The `:login` of the paths below is the full login or the bare name.
@@ -346,6 +359,13 @@ No other agent acts on it: an agent starts, steers, wakes, funds and retires onl
   read. An organization's own agent loses its role on one the grant named before and no longer does, and keeps
   a role somebody gave it on any other. `"grant": null` removes the limit. An `expires_at` the agent has is put off or lifted only by
   someone signed in: on a token that's `403` `end-kept`, though it may bring the end nearer.
+- `POST /api/v3/agents/:owner/:name/grant/repositories` with `{"repositories": ["owner/name", …]}` names more
+  repositories for an agent that's already made, one owner's at a time, as naming them when you make it does: each
+  is checked first, and if any can't be given, it's `422` `repositories-not-given` with each one, why, and whom to
+  ask, and nothing changes. Otherwise they're added to its grant and it gets a role on each you administer or write
+  in. A second owner's in the same request is `422` `too-many-owners`: send one request per owner. It answers
+  `{"login", "version", "not_given", "takes_part"}`: those it wasn't given after all, and the public ones it only
+  takes part in. Sending it again changes nothing.
 
 A person sets it from a session they signed in to, a full-access token, or a token with
 [**Agents: write**](auth.md#managing-an-organizations-agents). That last one can't set or remove a

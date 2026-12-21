@@ -496,8 +496,7 @@
 .mc-toast {
   position: fixed;
   left: 50%;
-  /* Above the shell's bar, wherever it is (Machine.tsx measures it); with none, near the foot. */
-  bottom: var(--mc-toast-at, 1rem);
+  bottom: 1rem;
   transform: translateX(-50%);
   width: min(40rem, calc(100vw - 2rem));
   background: var(--bg-overlay);
@@ -901,9 +900,8 @@ tr.ch-del {
 @media (max-width: 40rem) {
   /* The strip sits right under the header. */
   .mc {
-    margin-top: calc(
-      -1 * var(--space-5)
-    ); /* spacing: the machine's dense controls, a scale of their own */
+    /* spacing: under the header's own space, so the strip meets it */
+    margin-top: calc(-1 * var(--space-5));
   }
   .mc-strip {
     flex-wrap: wrap;
@@ -1093,13 +1091,13 @@ tr.ch-del {
 
 /* Following the agent (islands/Following.tsx): one line over its files saying what it's doing, with its face while
    it runs something. */
+/* What it's doing, in the one bar at the top, after whether it's running. */
 .fl {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--space-inline);
-  min-height: var(--control-md);
-  padding: 0 var(--space-parts);
-  border-block-end: 1px solid var(--border-muted);
   font-size: var(--text-sm);
   color: var(--fg-muted);
 }
@@ -1117,6 +1115,21 @@ tr.ch-del {
   align-items: baseline;
   gap: var(--space-inline);
   white-space: nowrap;
+  overflow: hidden;
+}
+@media (max-width: 47.99rem) {
+  /* One bar on a phone too: the agent, whether it runs and what it's doing. The page's name stays for readers. */
+  .mc-slash {
+    display: none;
+  }
+  .mc-title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 .fl-why {
   flex: none;
@@ -1160,6 +1173,9 @@ tr.ch-del {
   flex: 1;
   min-height: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mc-with:has(> .fw) {
   grid-template-columns: minmax(0, 1fr) 20rem;
 }
 .fw {
@@ -1198,7 +1214,7 @@ tr.ch-del {
   overflow: hidden;
 }
 @media (max-width: 47.99rem) {
-  .mc-with {
+  .mc-with:has(> .fw) {
     grid-template-columns: minmax(0, 1fr);
   }
   .fw {

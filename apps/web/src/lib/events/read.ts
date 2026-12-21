@@ -232,7 +232,7 @@ export function gitEvent(
       : e.kind === "pulls.review_submitted" ||
           e.kind === "pulls.review_comment_created"
         ? num(p.pull)
-        : num(e.subject === null ? null : Number(e.subject.id));
+        : num(Number(e.subject.id));
   if (number === null) return null;
   const about = { number, title: e.title ?? "", pull: true };
   switch (e.kind) {
@@ -266,7 +266,7 @@ export function gitEvent(
         ...(bypass === undefined
           ? {}
           : {
-              bypassed: bypassParts(bypass).map((x) => x.replaceAll("`", "")),
+              bypassed: bypassParts(bypass),
             }),
         ...(baseRef === null
           ? {}

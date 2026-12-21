@@ -1,0 +1,150 @@
+// What the owner of a codespace's repository hears of it, and what they say of its person's access
+// (githost/program#474). Both are asked and told by the person's own object, one codespace at a time.
+import { HttpError } from "@githost/lib/http-error";
+import * as TenantClient from "@githost/repo/tenant";
+import type * as Account from "../account/account.ts";
+import { signService } from "../sign.ts";
+import * as CodespaceOps from "./codespace-ops.ts";
+import * as CodespaceSql from "./codespace-sql.ts";
+import type * as Codespace from "./codespace.ts";
+
+/** auth's own claim at a Tenant, for this object's person. */
+async function tenantAs(
+  context: Account.Context,
+  purpose: "codespace-told" | "codespace-use" | "usage",
+  rid: string,
+): Promise<{
+  readonly TenantDomain: Account.Context["env"]["TenantDomain"];
+  readonly token: string;
+}> {
+  const { env, entity } = context;
+  return {
+    TenantDomain: env.TenantDomain,
+    token: await signService({
+      keys: env.SERVICE_KEYS,
+      purpose,
+      aud: ["repo"],
+      acting: { for: entity.accountId },
+      rid,
+    }),
+  };
+}
+
+/** What an owner may know of one: never its name, its branch or a way in. */
+const toldOf = (c: Codespace.Val, repoId: number) => ({
+  seq: c.seq,
+  repoId,
+  size: c.size,
+  state: c.state,
+  stateAt: c.stateAt,
+  madeAt: c.createdAt,
+  usedAt: c.lastUsedAt,
+  git:
+    c.git === null
+      ? null
+      : {
+          ahead: c.git.ahead,
+          uncommitted: c.git.uncommitted,
+          at: c.git.at,
+        },
+  secrets: c.orgSecrets,
+  accessEndedAt: c.accessEndedAt,
+});
+
+/** What a Tenant that isn't there would have heard: nobody is left to tell. Any other failure is tried again. */
+async function unlessGone(call: Promise<void>): Promise<void> {
+  try {
+    await call;
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status === 404)) throw error;
+  }
+}
+
+/**
+ * Tell the repository's owner of one as it stands (1 call), and the owner before, where it moved (1). The
+ * person's own repositories have nobody else to tell.
+ */
+async function tell(
+  context: Account.Context,
+  untold: CodespaceSql.Untold,
+  rid: string,
+): Promise<void> {
+  const { sql, entity } = context;
+  const c = CodespaceSql.selectById(sql, untold.id);
+  const on = c?.on ?? null;
+  const ownerId =
+    on === null || on.ownerId === entity.accountId ? null : on.ownerId;
+  const one = { accountId: entity.accountId, codespaceId: untold.id };
+  if (untold.toldId !== null || ownerId !== null) {
+    const tenant = await tenantAs(context, "codespace-told", rid);
+    if (untold.toldId !== null && untold.toldId !== ownerId)
+      await unlessGone(
+        TenantClient.codespaceGone(tenant, { tenantId: untold.toldId }, one),
+      );
+    if (c !== undefined && on !== null && ownerId !== null)
+      await unlessGone(
+        TenantClient.codespaceTold(
+          tenant,
+          { tenantId: ownerId },
+          one,
+          toldOf(c, on.repoId),
+        ),
+      );
+  }
+  if (c === undefined) CodespaceSql.removeTold(sql, untold.id);
+  else CodespaceSql.setTold(sql, untold, ownerId);
+}
+
+/**
+ * Whether this object's person may use codespaces on `c`'s repository now, asked and kept: whose the
+ * repository is, of its own object as them (1 call), then the rule, of that owner's Tenant (1). Throws
+ * when either can't be asked, and then nothing kept changes: what isn't known is never a yes.
+ */
+async function askAccess(
+  context: Account.Context,
+  c: Codespace.Val,
+  rid: string,
+): Promise<boolean> {
+  if (c.on === null) return true;
+  const { repoId } = c.on;
+  const repo = await CodespaceOps.askRepo({ context, rid }, repoId);
+  const ownerId = repo?.tenantId ?? c.on.ownerId;
+  const may =
+    repo !== undefined &&
+    (
+      await TenantClient.codespacesUse(
+        await tenantAs(context, "codespace-use", rid),
+        { tenantId: ownerId },
+        repoId,
+      )
+    ).may;
+  CodespaceSql.setAccess(context.sql, c.id, { may, ownerId }, Date.now());
+  return may;
+}
+
+/** `POST /codespaces/:id/look` (S(auth, codespace-look), for this person): ask the rule again. */
+async function look(access: Account.ContextAccess, id: string): Promise<void> {
+  const { context, caller, rid } = access;
+  const forId =
+    caller.kind === "claims" &&
+    caller.opened.claims.kind === "service" &&
+    caller.opened.claims.acting.kind === "for"
+      ? caller.opened.claims.acting.id
+      : undefined;
+  if (forId !== context.entity.accountId)
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message: "A codespace is looked at for its own person",
+    });
+  const c = CodespaceSql.selectById(context.sql, id);
+  if (c === undefined)
+    throw new HttpError({
+      status: 404,
+      type: "not-found",
+      message: "Not Found",
+    });
+  await askAccess(context, c, rid);
+}
+
+export { askAccess, look, tell, tenantAs };

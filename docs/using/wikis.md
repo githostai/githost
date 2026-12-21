@@ -32,9 +32,9 @@ pages, lead to the page it is now, and its history says what it was called. gith
 a file of the wiki's own, `_Renamed.md`. A page renamed with git or by an agent isn't added to it, so its old
 address doesn't lead on.
 
-Deleting a page keeps its history. To bring it back, open the edit that deleted it, in **Recent
-edits** or in the page's history, and choose **Bring this page back**. The page's old address leads to its history too,
-unless it was deleted from a folder with git.
+Deleting a page keeps its history. To bring it back, go to its old address and choose **Bring this page back**. The
+edit that deleted it, in **Recent edits** or in the page's history, has the same button, and is where to go for a page
+deleted with git.
 
 ## Link pages
 
@@ -98,7 +98,8 @@ to settle and save again.
 
 ## See what changed, and revert it
 
-**History** on a page lists its edits, with who made each and when. Open one to see what it changed.
+**History** on a page lists its edits, with who made each and when. An edit saved here with the message left as githost
+filled it in says which part of the page changed, and the words. Open one to see all of what it changed.
 
 - **Revert changes** takes out that edit and keeps the later ones. If a later edit changed the same
   lines, the editor opens with both for you to settle.

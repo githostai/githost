@@ -9,6 +9,8 @@ import {
   ownAct,
   parse,
   placeActs,
+  toolBase,
+  toolName,
 } from "../src/lib/transcript.ts";
 
 const T0 = Date.UTC(2026, 11, 14, 9, 0);
@@ -430,4 +432,23 @@ void test("a delivery in Claude Code's words about a plugin reads as the deliver
     },
   ]);
   assert.equal(last.text, mine);
+});
+
+void test("an MCP tool reads as its server's: githost · send, and its own name for counting", () => {
+  assert.equal(toolName("Bash"), "Bash");
+  assert.equal(toolName("mcp__githost__send"), "githost · send");
+  assert.equal(
+    toolName("mcp__plugin_githost_githost__comment"),
+    "githost · comment",
+  );
+  assert.equal(
+    toolName("mcp__claude_ai_VizMode__scene_guide"),
+    "VizMode · scene_guide",
+  );
+  assert.equal(
+    toolName("mcp__cloudflare-docs__search_cloudflare_documentation"),
+    "cloudflare-docs · search_cloudflare_documentation",
+  );
+  assert.equal(toolBase("githost · send"), "send");
+  assert.equal(toolBase("Read"), "Read");
 });

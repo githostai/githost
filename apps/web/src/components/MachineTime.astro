@@ -111,6 +111,7 @@ const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
             </details>
           );
         })}
+        {t.running > 0 && <p class="mt-cut">A machine that's running joins this list when it's next charged, within the hour. The total above counts it already.</p>}
       </div>
     </>
   )}
@@ -146,7 +147,7 @@ const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
   .mt-bar > span { display: block; height: 100%; background: var(--fg-default); }
   .mt-field { position: relative; display: inline-block; width: 8rem; }
   .mt-cur { position: absolute; left: var(--space-3); top: 50%; transform: translateY(-50%); color: var(--fg-muted); pointer-events: none; }
-  .mt-field input { width: 100%; padding-left: calc(var(--space-parts) + 1ch); font-variant-numeric: tabular-nums; }
+  .mt-field input { width: 100%; padding-left: calc(var(--space-parts) + 1ch) /* spacing: clears the $ drawn inside the field */; font-variant-numeric: tabular-nums; }
   .mt-by { flex-direction: row; align-items: center; }
   .mt-by .set-row-h { min-width: 0; overflow-wrap: anywhere; }
   .mt-rest { border-top: 1px solid var(--border-muted); }

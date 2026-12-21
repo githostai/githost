@@ -18,7 +18,9 @@
 // - `changes`: what the agent changed in each clone there since it left the default branch, and its commits.
 // - `diff?path&file`: one changed file of the clone at `path`, `{diff, truncated}`.
 // - `ports`: what listens in the machine, githost's own left out: `{ports:[{port,program,since}]}`.
+//   The whole file's answer has its `ETag`, its sha-256 as base64 in quotes.
 // - `watch`: a WebSocket that tells a page when what it has open changes (crates/githostd/src/watch.rs).
+// - `follow?session`: a WebSocket that tells a page what the agent does as it does it (crates/githostd/src/follow.rs).
 // - `names?ignored`: every file's path, sorted: `{files:[path], truncated}`. For a list that was `truncated`, the
 //   header `x-githost-find` gives letters, and only the paths that hold them in order come back. It has an
 //   `ETag`: asked again with `If-None-Match`, a list that hasn't changed is a 304. A page may ask it by itself,
@@ -49,7 +51,7 @@
 // reached, or will be this month as it's going: the machine stops ten minutes after.
 //
 // Refusals come as JSON `{message, type}`: 403 `machine-login-person-only` (it runs on someone's Claude
-// login), 403 `over-limit` (the month's machine time is used up), 409 `not-running` (asleep: no machine to open yet), 404 (no such agent, or not yours to open).
+// login), 403 `over-limit` (the month's machine time is used up), 409 `not-running` (asleep: no machine to open yet), 409 `starting` (starting or held: it opens once it runs), 404 (no such agent, or not yours to open).
 //
 // Bounds, in subrequests: 2 (the directory's login, then the agent's Account), plus the middleware's.
 import * as CodespaceClient from "@githost/auth/codespace-client";
@@ -69,9 +71,10 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   diff: ["GET"],
   ports: ["GET"],
   watch: ["GET"],
+  follow: ["GET"],
+  draft: ["GET", "PUT"],
   names: ["GET"],
   search: ["GET"],
-  draft: ["GET", "PUT"],
   commit: ["PUT"],
 };
 

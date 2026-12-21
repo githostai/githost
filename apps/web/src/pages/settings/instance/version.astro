@@ -1,0 +1,116 @@
+---
+// Which version this githost runs (site administrators): the version and when it was deployed; any newer
+// one, those that fix a security fault it has first, with what to do before updating; and whether it looks
+// for them (lib/instance-version.ts, which asks auth who's asking). It never says the version is current,
+// only what was heard and when, so a list that couldn't be read never looks like nothing new.
+import Button from "../../../components/Button.astro";
+import BoxWas from "../../../components/BoxWas.astro";
+import Flash from "../../../components/Flash.astro";
+import Icon from "../../../components/Icon.astro";
+import Label from "../../../components/Label.astro";
+import PageHeader from "../../../components/PageHeader.astro";
+import Time from "../../../components/Time.astro";
+import SettingsLayout from "../../../layouts/SettingsLayout.astro";
+import { box } from "../../../lib/form-fields";
+import { shortDate } from "../../../lib/format";
+import { CHANGELOG, UPGRADING, heardState, newerInOrder, readVersion, setReading } from "../../../lib/instance-version";
+import { flash } from "../../../lib/page";
+
+const { services, me } = Astro.locals;
+if (!me?.admin) return Astro.rewrite("/404");
+const here = "/settings/instance/version";
+
+if (Astro.request.method === "POST") {
+  const back = (q: Record<string, string>) => Astro.redirect(`${here}?${new URLSearchParams(q).toString()}`, 303);
+  const look = box(await Astro.request.formData(), "look");
+  if (look === null) return back({ failed: "That form had no choice about newer versions, so nothing changed." });
+  await setReading(services, look.on);
+  return back({ done: look.on ? "githost looks for newer versions, starting in the next minute." : "githost no longer looks for newer versions." });
+}
+
+const v = await readVersion(services);
+const newer = newerInOrder(v);
+const [first] = newer;
+const urgent = first?.urgent === true;
+const heard = heardState(v, Date.now());
+const before = newer.filter((r) => r.before !== null);
+const note = flash(Astro.url);
+---
+<SettingsLayout title="Version" current="instance-version">
+  <PageHeader title="Version" />
+  <div class="stack-lg">
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+
+    <section class="set-sec" aria-labelledby="now-h">
+      <div class="set-sheet">
+        {first !== undefined && (
+          <div class:list={["vr-top", urgent && "urgent"]}>
+            {urgent && <span class="vr-mark"><Icon name="alert" size={24} /></span>}
+            <div>
+              <h2 id="now-h">{urgent ? `githost ${first.version} fixes a security fault in the version you run. Update as soon as you can.` : `githost ${first.version} is out.`}</h2>
+              {newer.length === 1 && <p>{first.changes}</p>}
+              {before.map((r) => <p><strong>Before you update{newer.length > 1 && ` to ${r.version} or later`}:</strong> {r.before}</p>)}
+              <p class="vr-acts"><Button href={UPGRADING} variant={urgent ? "primary" : "default"}>How to update</Button> <a href={CHANGELOG}>What's new</a></p>
+            </div>
+          </div>
+        )}
+        {newer.length > 1 && (
+          <ul class="set-rows vr-list" aria-label="Newer versions">
+            {newer.map((r) => (
+              <li class="set-row">
+                <div class="set-row-main">
+                  <p class="set-row-h"><span class="set-name">{r.version}</span> {r.urgent && <Label size="sm" variant="danger">Security fix</Label>} <span class="vr-date">{shortDate(r.date)}</span></p>
+                  <p class="set-row-d">{r.changes}{r.securitySince !== null && !r.urgent && " It fixes a security fault that isn't in the release you have."}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div class="vr-now">
+          <p id={first === undefined ? "now-h" : undefined}>
+            {v.exact && v.release !== null ? <>{first !== undefined && "You run "}<strong>githost {v.release}</strong></>
+              : v.commit !== null ? <>{first !== undefined ? "You run commit " : "Commit "}<strong class="mono">{v.commit.slice(0, 7)}</strong>{v.release !== null && `, later than ${v.release}`}</>
+              : "This githost doesn't say which version it runs"}{v.deployedAt !== null && <>, deployed <Time at={v.deployedAt} format="date" /></>}.
+            {first === undefined && heard === "heard" && v.heardAt !== null && <>{" "}Nothing newer as of <Time at={v.heardAt} format="moment" />.</>}
+            {heard === "off" && " Not looking for newer versions."}
+            {heard === "waiting" && " It hasn't looked for newer versions yet. It will within about a day."}
+          </p>
+          {heard === "stale" && (
+            <p><strong>githost {v.heardAt === null ? "hasn't been able to read the list of releases from GitHub" : <>hasn't been able to read the list of releases from GitHub since <Time at={v.heardAt} format="date" /></>}, so there may be a newer version.</strong> <a href={CHANGELOG}>See the changelog</a></p>
+          )}
+        </div>
+      </div>
+    </section>
+
+    <section class="set-sec" aria-labelledby="look-h">
+      <h2 id="look-h">Newer versions</h2>
+      <form method="post" action={here} class="set-sheet">
+        <div class="set-body">
+          <label class="vr-look">
+            <BoxWas name="look" on={v.reading} />
+            <input type="checkbox" name="look" checked={v.reading} aria-describedby="look-hint" />
+            <span class="vr-look-label">Look for newer versions</span>
+          </label>
+          <p class="vr-hint" id="look-hint">Once a day, githost reads its public list of releases from GitHub. GitHub sees which site is asking. The people who make githost don't. Without it, this page can't tell you about a security fix.</p>
+        </div>
+        <div class="set-foot"><Button type="submit">Save</Button></div>
+      </form>
+    </section>
+  </div>
+</SettingsLayout>
+<style>
+  .vr-top { display: flex; align-items: flex-start; gap: var(--space-parts); padding: var(--pad-inline); }
+  .vr-top h2 { margin: 0; font-size: var(--text-lg); line-height: 1.5rem; text-wrap: pretty; }
+  .vr-top p { margin: var(--space-inline) 0 0; font-size: var(--text-sm); max-width: 42rem; overflow-wrap: anywhere; }
+  .vr-mark { flex: none; display: flex; color: var(--fg-danger); }
+  .vr-top .vr-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-parts); margin-top: var(--space-parts); }
+  .vr-list { border-top: 1px solid var(--border-muted); }
+  .vr-date { color: var(--fg-muted); font-size: var(--text-meta); font-weight: var(--fw-normal); }
+  .vr-now { padding: var(--pad-inline); font-size: var(--text-sm); }
+  .vr-top + .vr-now, .vr-list + .vr-now { border-top: 1px solid var(--border-muted); }
+  .vr-now p { margin: 0; max-width: 42rem; }
+  .vr-now p + p { margin-top: var(--space-inline); }
+  .vr-look { display: flex; align-items: baseline; gap: var(--space-parts); cursor: pointer; }
+  .vr-look-label { font-size: var(--text-sm); font-weight: var(--fw-medium); }
+  .vr-hint { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); max-width: 42rem; }
+</style>

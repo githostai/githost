@@ -8,6 +8,7 @@ import migration0011 from "../../migrations/credential/0011-origin.sql";
 import migration0012 from "../../migrations/credential/0012-session-index.sql";
 import migration0013 from "../../migrations/credential/0013-token-changed.sql";
 import migration0014 from "../../migrations/credential/0014-token-replaced.sql";
+import migration0015 from "../../migrations/credential/0015-ending-givers.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -34,6 +35,12 @@ const credentialMigrations: readonly Migration[] = [
     version: 14,
     name: "token-replaced",
     sql: migration0014,
+  },
+  {
+    aspect: "credential",
+    version: 15,
+    name: "ending-givers",
+    sql: migration0015,
   },
 ];
 

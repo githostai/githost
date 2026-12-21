@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asWritten, Follower, inFolder } from "../src/lib/workspace/follow.ts";
+import { Follower, inFolder } from "../src/lib/workspace/follow.ts";
 
 const command = (id: string, text: string, over?: { failed: boolean }) => ({
   step: id,
@@ -119,25 +119,12 @@ void test("words are said, a pause says since when, and what it doesn't know is 
 
 void test("a command says its folder as the tree does, and is otherwise as written", () => {
   const f = new Follower();
-  assert.equal(f.hear({ folder: "/home/agent/a1" }).folder, "/home/agent/a1");
+  assert.equal(f.hear({ folder: "/work/a1" }).folder, "/work/a1");
   assert.equal(
-    inFolder("cd /home/agent/a1/app/ && npm test", "/home/agent/a1"),
+    inFolder("cd /work/a1/app/ && npm test", "/work/a1"),
     "cd app/ && npm test",
   );
-  assert.equal(
-    inFolder("cd /home/agent/a1 && ls", "/home/agent/a1/"),
-    "cd . && ls",
-  );
+  assert.equal(inFolder("cd /work/a1 && ls", "/work/a1/"), "cd . && ls");
   assert.equal(inFolder("cat /etc/hosts", undefined), "cat /etc/hosts");
-  assert.equal(inFolder("cd /home/ag", "/home/agent/a1"), "cd ");
-});
-
-void test("what somebody pasted shows as they wrote it, without Claude Code's wrapper", () => {
-  assert.equal(
-    asWritten(
-      '\n\n<pasted_content id="4e4c">\nRun it slowly.\n</pasted_content id="4e4c">\n',
-    ),
-    "Run it slowly.",
-  );
-  assert.equal(asWritten("Is <b> a tag?"), "Is <b> a tag?");
+  assert.equal(inFolder("cd /work/a", "/work/a1"), "cd ");
 });

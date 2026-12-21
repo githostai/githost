@@ -260,8 +260,16 @@ try {
       },
     );
 
-  // A file of its own for each look, so that one look's changes and commits don't meet another's.
   const clone = "shop";
+  // The machine answers before the session has cloned its repository; a file written first would make the folder,
+  // and the clone would then find it there and stop.
+  for (;;) {
+    const listed = await call("ls", { path: clone });
+    if (listed.ok && (await listed.text()).includes('".git"')) break;
+    must(Date.now() < until, `${clone} was never cloned`);
+    await sleep(1_000);
+  }
+  // A file of its own for each look, so that one look's changes and commits don't meet another's.
   const looks = [
     { engine: "chrome", width: 1440, scheme: "dark" },
     { engine: "chrome", width: 390, scheme: "light" },
@@ -413,8 +421,12 @@ try {
     await step(
       `${name}: the same line changed by both asks which to keep, and keeping both saves both`,
       async () => {
-        if (phone) await side(/^Files/).click();
-        await p.locator(".ws-tabs").getByRole("button", { name: file }).click();
+        await side(/^Files/).click();
+        // Back to the file the way a person would: by name again, which brings its tab forward.
+        await p.getByRole("button", { name: /^Find a file/ }).click();
+        await p.keyboard.type(`shop/look${String(i)}`);
+        await p.locator(".ws-find li").first().waitFor();
+        await p.keyboard.press("Enter");
         await editor.waitFor();
         await p.locator(".ws-file:not([hidden]) .cm-line").nth(2).click();
         await p.keyboard.press("End");

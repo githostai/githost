@@ -356,6 +356,7 @@ async function verify(
       token.kind === "s"
         ? { siteAdmin: entity.siteAdmin, signedIn: token.openedBy === null }
         : null,
+    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const seal = await signPrincipal(
@@ -365,6 +366,19 @@ async function verify(
     token.expiresAt,
   );
   return { seal, ...answer };
+}
+
+/** What an agent's grant lets it do, to be told beside its seal (Credential.Verified). Its own row: no call. */
+function grantSaid(
+  context: Account.Context,
+): Pick<Credential.Verified, "grantScopes"> {
+  const { entity, sql } = context;
+  if (entity.type !== "Bot") return {};
+  const covers = AgentsOps.coverOf(
+    context,
+    AgentsSql.selectGrant(sql, entity.accountId)?.grant ?? null,
+  );
+  return covers === null ? {} : { grantScopes: covers.scopes };
 }
 
 /**
@@ -475,6 +489,7 @@ async function verifySessionToken(
     expiresAt: token.expiresAt,
     rate,
     viewer: null,
+    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const seal = await signPrincipal(
@@ -1057,6 +1072,7 @@ async function verifyBrowser(
     expiresAt: row.expiresAt,
     rate,
     viewer: null,
+    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const seal = await signPrincipal(
@@ -1119,6 +1135,7 @@ async function verifyAgentBrowser(
     expiresAt: row.expiresAt,
     rate,
     viewer: null,
+    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const principal = principalOf(context, entity, token, grantVersion, chain);
@@ -1226,6 +1243,7 @@ async function verifyConnector(
     viewer: null,
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
+  const acts = ConnectorOps.actsOf(stands.grant);
   const key = await importSigningKey(context.env.PRINCIPAL_KEYS, {
     iss: "auth",
     ring: "principal",
@@ -1240,7 +1258,12 @@ async function verifyConnector(
         owner: null,
         chain: [],
         token: null,
-        credential: { kind: "connector", app: appLabel(stands.grant) },
+        credential: {
+          kind: "connector",
+          app: appLabel(stands.grant),
+          // Absent when there are none, as every seal was before acts were named.
+          ...(acts.length === 0 ? {} : { acts }),
+        },
         session: null,
         grantVersion: null,
       },
@@ -2669,6 +2692,7 @@ function standsByHash(
 }
 
 export {
+  refreshEntity,
   originOf,
   isEnded,
   mintBrowserCode,

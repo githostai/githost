@@ -248,6 +248,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     session: {},
     record: { repo: "mona/kiosk", read: "file", path: "README.md" },
     show_open: {},
+    waiting_for_me: {},
     commit_files: {
       repo: "mona/kiosk",
       message: "Note",
@@ -619,7 +620,7 @@ function grantOf(v: unknown): Agents.Grant | null {
 }
 
 /** An agent's goal as its Account answers a set, a claim or a call on it. */
-function goalAnswer(s: Sent): Goal.View {
+function goalAnswer(s: Sent): Goal.Read {
   const cleared = s.path === "/goal" && at(s.body, "goal") === null;
   const called = at(s.body, "verdict") === "done";
   const sentence = at(s.body, "goal", "sentence");
@@ -641,6 +642,7 @@ function goalAnswer(s: Sent): Goal.View {
     lastCall: null,
     met: null,
     mayCall: false,
+    rest: null,
   };
 }
 
@@ -657,6 +659,7 @@ const SCOUT_IN_TREE: Agents.TreePage["agents"][number] = {
   createdAt: 0,
   creatorId: 101,
   creatorLeft: false,
+  asks: null,
   session: {
     state: "running",
     since: Date.UTC(2026, 11, 3),
@@ -1515,6 +1518,15 @@ function tenantAnswer(s: Sent): Answer {
         refused: [],
       } satisfies Tenant.Feed.AgentsNowAnswer,
     };
+  if (s.path.startsWith("/agents/listing?"))
+    return {
+      status: 200,
+      body: {
+        agents: [],
+        next: null,
+        total: null,
+      } satisfies Tenant.Listing.Page,
+    };
   if (s.path.startsWith("/feed/agents"))
     return {
       status: 200,
@@ -1993,14 +2005,18 @@ describe("the tool table", () => {
         const [path = ""] = c.path.split("?");
         const { route } = matchRoute(ACCOUNT_ROUTES, c.method, path);
         asked.add(route.method + " " + route.path);
-        if (!ConnectorOpen.isOpen(route))
+        if (ConnectorOpen.standsFor(route, ConnectorOpen.ACTS) !== "open")
           closed.push(`${t.name}: ${route.method} ${route.path}`);
       }
     }
     expect(closed).toEqual([]);
     // And each route that's open is one a tool asks for.
     expect([...asked].toSorted()).toEqual(
-      [...ConnectorOpen.OPEN_READS, ...ConnectorOpen.OPEN_CHANGES].toSorted(),
+      [
+        ...ConnectorOpen.OPEN_READS,
+        ...ConnectorOpen.OPEN_CHANGES,
+        ...ConnectorOpen.OPEN_FOR.keys(),
+      ].toSorted(),
     );
   });
 
@@ -2158,6 +2174,10 @@ describe("the tool table", () => {
       "send",
       "receipts",
       "start_agent",
+      "waiting_for_me",
+      "set_goal",
+      "answer_goal",
+      "suspend_agent",
       "propose_program",
     ]);
     // The connector's tool set has no Inbox tools: calling one is an unknown tool.
@@ -3580,6 +3600,29 @@ describe("the issue tools", () => {
     expect(JSON.stringify(sent)).not.toContain("reach");
   });
 
+  it("comment says it asks whom it mentions, and only where it mentions someone", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const comment = (more: object) =>
+      callTool(w, w.accounts.agent.token, "comment", {
+        repo: "mona/kiosk",
+        number: 7,
+        asks: true,
+        ...more,
+      });
+    const r = await comment({ markdown: "@mona, may I have write here?" });
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    expect(repoWork(w).map((s) => s.body)).toMatchObject([{ asks: true }]);
+    // Asking nobody, or in a line's thread, is refused before anything is written.
+    for (const more of [
+      { markdown: "May I have write here?" },
+      { markdown: "@mona, may I?", in_reply_to: 3 },
+    ]) {
+      const refused = await comment(more);
+      expect(at(refused.body, "result", "isError")).toBe(true);
+    }
+    expect(repoWork(w)).toHaveLength(1);
+  });
+
   it("comment uploads its images first, one call each, and shows them in the text as plain Markdown", async () => {
     const ids = [
       "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e81",
@@ -3644,6 +3687,49 @@ describe("the issue tools", () => {
     expect(repoWork(w).filter((c) => c.path === "/issues/7/comments")).toEqual(
       [],
     );
+  });
+
+  it("refuses a text that shows an image by its path on the writer's disk, and posts nothing", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const at7 = { repo: "mona/kiosk", number: 7 };
+    const call = async (tool: string, args: Record<string, unknown>) =>
+      JSON.stringify(
+        (await callTool(w, w.accounts.person.token, tool, args)).body,
+      );
+    for (const text of [
+      "![The header](/tmp/mona/shot.png)",
+      "Now:\n\n![The header](/tmp/mona/images/My shot.png)",
+      "![a [b]](/tmp/shot.png)".replace("[b]", "\\[b\\]"),
+      "![x](./shot.png)",
+      "![x](~/shot.png)",
+      "![x](file:///tmp/mona/shot.png)",
+      "![x](C:\\shots\\a.png)",
+      '<img alt="x" src="/srv/mona/shot.png">',
+      "`![x](/a.png)` and ![x](/a.png)",
+    ])
+      expect(await call("comment", { ...at7, markdown: text }), text).toContain(
+        "a file on your disk",
+      );
+    const line = { path: "a.ts", line: 1, body: "![x](/tmp/shot.png)" };
+    for (const [tool, args] of [
+      ["open_issue", { repo: at7.repo, title: "t", markdown: line.body }],
+      ["review_pull_request", { ...at7, event: "COMMENT", comments: [line] }],
+    ] as const)
+      expect(await call(tool, args), tool).toContain("a file on your disk");
+    expect(repoWork(w)).toEqual([]);
+    for (const text of [
+      "![x](https://example.com/shot.png)",
+      "![x](/mona/kiosk/images/0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e81)",
+      "![x](/mona/kiosk/raw?path=a.png)",
+      "`![x](/tmp/mona/shot.png)`",
+      "```\n![x](/tmp/mona/shot.png)\n```",
+      "[the file](/tmp/mona/shot.png)",
+      "![x](docs/shot.png)",
+    ])
+      expect(
+        await call("comment", { ...at7, markdown: text }),
+        text,
+      ).not.toContain("a file on your disk");
   });
 
   it("takes a text as markdown or body, whichever the tool names it, and refuses two different ones", async () => {
@@ -4949,6 +5035,76 @@ describe("the supervisor tools", () => {
       ).toBe(true);
   });
 
+  it("agent says since when it has waited for the caller's answer, by its own word, and not at work", async () => {
+    const since = async (
+      ask: Partial<Session.RestOn>,
+      activity: "idle" | "working",
+    ): Promise<unknown> => {
+      const w = fakeWorld({
+        account: (s) => {
+          if (s.path === "/goal")
+            return {
+              status: 200,
+              body: {
+                ...goalAnswer(s),
+                rest: {
+                  as: "waiting",
+                  on: ["message"],
+                  what: [
+                    {
+                      on: "message",
+                      account: 101,
+                      repoId: null,
+                      thing: null,
+                      ...ask,
+                    },
+                  ],
+                  personOnly: true,
+                  at: Date.UTC(2026, 11, 3),
+                  wakeAt: null,
+                  lookAt: null,
+                },
+              } satisfies Goal.Read,
+            };
+          if (s.path.startsWith("/session/list"))
+            return {
+              status: 200,
+              body: {
+                sessions: [
+                  {
+                    ...SCOUT_SESSION,
+                    usage: {
+                      activity,
+                      activitySince: 0,
+                      activityAt: 0,
+                      models: [],
+                    },
+                    renewedBy: null,
+                  },
+                ],
+                next: null,
+                chosen: { model: null, effort: null },
+                yourLogin: false,
+                prunedBefore: null,
+              } satisfies Session.List,
+            };
+          return accountAnswer(s);
+        },
+      });
+      const r = await callTool(w, w.accounts.person.token, "agent", {
+        agent: "scout",
+      });
+      return at(r.body, "result", "structuredContent", "waiting_for_you_since");
+    };
+    expect(await since({ asks: true }, "idle")).toBe(
+      "2026-12-03T00:00:00.000Z",
+    );
+    // It wrote and didn't say it was asking; it asks somebody else; it's at work again.
+    expect(await since({}, "idle")).toBeNull();
+    expect(await since({ asks: true, account: 102 }, "idle")).toBeNull();
+    expect(await since({ asks: true }, "working")).toBeNull();
+  });
+
   it("agent finds the report by name, reads its newest sessions and names who started them", async () => {
     const w = fakeWorld({ account: accountAnswer });
     const r = await callTool(w, w.accounts.person.token, "agent", {
@@ -5213,24 +5369,27 @@ describe("the supervisor tools", () => {
     ]);
   });
 
+  const WORKER: Agents.Created = {
+    agent: {
+      accountId: 2 ** 40 + 9,
+      ownerId: 101,
+      name: "worker",
+      login: "mona/worker",
+      revoked: false,
+    },
+    chain: [SCOUT, 101],
+    token: {
+      token: "gha_first",
+      view: CREDENTIAL_FIXTURES.makeAFineGrainedToken.answer.view,
+    },
+    notGiven: [],
+    takesPart: [],
+  };
   /** What auth and repo answer as an agent makes `worker`: `created` is auth's answer. */
   const making = (
     created: Answer = {
       status: 201,
-      body: {
-        agent: {
-          accountId: 2 ** 40 + 9,
-          ownerId: 101,
-          name: "worker",
-          login: "mona/worker",
-          revoked: false,
-        },
-        chain: [SCOUT, 101],
-        token: {
-          token: "gha_first",
-          view: CREDENTIAL_FIXTURES.makeAFineGrainedToken.answer.view,
-        },
-      } satisfies Agents.Created,
+      body: WORKER,
     },
     started?: Answer,
   ) =>
@@ -5341,6 +5500,7 @@ describe("the supervisor tools", () => {
       },
       mayStart: true,
       secrets: ["DEPLOY_TOKEN"],
+      firstToken: false,
     });
     expect(
       await Promise.all(
@@ -5350,6 +5510,18 @@ describe("the supervisor tools", () => {
         ),
       ),
     ).toEqual(["reads", "agents", "session"]);
+  });
+
+  it("start_agent says where the agent it made only takes part, and that it can't push there", async () => {
+    const w = making({ status: 201, body: { ...WORKER, takesPart: [501] } });
+    const r = await callTool(w, w.accounts.agent.token, "start_agent", {
+      agent: "worker",
+      grant: GRANT,
+    });
+    expect(at(r.body, "result", "structuredContent")).toMatchObject({
+      takes_part: ["mona/kiosk"],
+    });
+    expect(JSON.stringify(r.body)).toContain("In mona/kiosk it has no role");
   });
 
   it("start_agent passes on why an agent wasn't made, names the repository, and starts nothing", async () => {
@@ -6959,6 +7131,14 @@ describe("the code tools", () => {
       list: [8, 9],
       each: [{ line: 10 }],
       inner: { number: 11 },
+    });
+    // A session that began before the tool took a list or an object sends it as text.
+    expect(
+      named(schema, { list: "[8]", each: '[{"line":"10"}]', text: "[1]" }),
+    ).toEqual({ list: [8], each: [{ line: 10 }], text: "[1]" });
+    expect(named(schema, { inner: '{"number":11}', list: "{}" })).toEqual({
+      inner: { number: 11 },
+      list: "{}",
     });
     for (const n of ["", "1.5", "1e3", "#7", "12345678901234567890"])
       expect(named(schema, { n })).toEqual({ n });

@@ -326,6 +326,8 @@ interface FakeAccount {
   readonly token: string;
   readonly principal: Principal;
   readonly kind: Verified["kind"];
+  /** An agent's: what its grant gives it, as auth says beside its seal. */
+  readonly grantScopes?: Verified["grantScopes"];
 }
 
 type AccountName =
@@ -333,6 +335,8 @@ type AccountName =
   | "adminToken"
   | "person"
   | "agent"
+  | "granted"
+  | "grantedToken"
   | "connector"
   | "narrow"
   | "wide"
@@ -355,6 +359,30 @@ function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
     },
     person: { token: newToken("p", 102), principal: PERSON, kind: "p" },
     agent: { token: newToken("a", AGENT.id), principal: AGENT, kind: "a" },
+    // The same agent under a grant, on a full token and on a fine-grained one.
+    granted: {
+      token: newToken("a", AGENT.id) + "g",
+      principal: AGENT,
+      kind: "a",
+      grantScopes: { contents: "write", issues: "read" },
+    },
+    grantedToken: {
+      token: newToken("a", AGENT.id) + "t",
+      principal: {
+        ...AGENT,
+        token: {
+          id: "t-granted",
+          scopes: { contents: "read", issues: "write", actions: "write" },
+          repos: [501],
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+      },
+      kind: "p",
+      grantScopes: { contents: "write", issues: "read" },
+    },
     connector: {
       token: newToken("u", 101),
       principal: { ...ADMIN, kind: "connector" },
@@ -638,6 +666,7 @@ async function fakeVerify(
     expiresAt: null,
     rate: rateState(null, resourceOf(s.body)),
     viewer: null,
+    grantScopes: account.grantScopes,
   };
   return { status: 200, body: verified };
 }
@@ -1017,6 +1046,7 @@ const SIGN_IN_INFO = {
   providers: [{ id: "github", name: "GitHub" }],
   claimOpen: false,
   machines: false,
+  codespaces: false,
   plans: null,
   billing: false,
 } satisfies Service.SignInInfo;
@@ -1271,7 +1301,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
         periodEnd: Date.UTC(2027, 0, 1),
         ciMinutes: { used: 12, included: 3000, refusedAt: null },
         storage: { bytes: 1024, included: null, refusedAt: null },
-        repositories: { included: null },
+        repositories: { count: 4, included: null },
         agents: { count: 1, included: 10 },
         warnings: [],
         engineMinutes: null,
@@ -1319,6 +1349,7 @@ function capsView(
       agents: entry("agents"),
       tokens: entry("tokens"),
       runners: entry("runners"),
+      codespaces: entry("codespaces"),
       repositories: entry("repositories"),
       requests: entry("requests"),
     },
@@ -1368,8 +1399,10 @@ function fakeAccount(s: Sent): Answer {
       body: {
         agent: agentKey("owner", 0, String(field(s.body, "name"))),
         chain: [101],
-        token,
-      } satisfies Agents.Created,
+        ...(field(s.body, "firstToken") === false ? {} : { token }),
+        notGiven: [],
+        takesPart: [],
+      } satisfies Agents.CreatedWithoutToken & Partial<Agents.Created>,
     };
   // The owner's agents, a page by name: scout, made by its owner (an agent asks by creator).
   if (s.method === "GET" && s.path.startsWith("/agents?"))
@@ -1383,6 +1416,7 @@ function fakeAccount(s: Sent): Answer {
             createdAt: Date.UTC(2026, 11, 1),
             creatorId: 101,
             creatorLeft: false,
+            asks: null,
             session: { state: "none", since: null, session: null },
             usage: null,
             budget: null,
@@ -1834,7 +1868,10 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       ago: number,
       kind: string,
       payload: Record<string, unknown>,
-      subject: { kind: string; id: string } | null = null,
+      subject: { kind: string; id: string } = {
+        kind: "ref",
+        id: String(payload["ref"]),
+      },
       title: string | null = null,
     ) => ({
       tenantId: 1,
@@ -1868,7 +1905,13 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
             new: null,
           }),
           event(3, 3, "pulls.opened", {}, { kind: "pull", id: "5" }, "Pins"),
-          event(2, 4, "pulls.thread_resolved", { pull: 5 }),
+          event(
+            2,
+            4,
+            "pulls.thread_resolved",
+            { pull: 5 },
+            { kind: "review-comment", id: "9" },
+          ),
           event(1, 100, "issues.opened", {}, { kind: "issue", id: "1" }, "Old"),
         ],
         cursor: "older",
@@ -2630,10 +2673,13 @@ async function fakeTenant(
             saidAt: 0,
             readyForYou: false,
             statusWithheld: true,
+            statusElsewhere: false,
+            spendWithheld: true,
             unavailable: false,
             goalWithheld: false,
             mayCall: false,
             creatorLeft: false,
+            asks: null,
           },
         ],
         next: null,
@@ -2763,6 +2809,22 @@ async function fakeTenant(
         })),
         open: null,
       } satisfies Status.Newest,
+    };
+  // What an organization's agents are doing (repo-agents-ops.ts).
+  if (s.method === "GET" && s.path === "/statuses/shown")
+    return {
+      status: 200,
+      body: {
+        statuses: [
+          {
+            id: 4,
+            at: Date.UTC(2026, 11, 3),
+            agentId: 2 ** 40 + 1025,
+            text: "On the carriers",
+            issue: { repoId: 501, repo: "pin", number: 7 },
+          },
+        ],
+      } satisfies Status.Shown,
     };
   // What agents said they were on (statuses-ops.ts): mona/scout's one status.
   if (s.path.startsWith("/statuses")) {

@@ -153,6 +153,8 @@ export interface ThreadFacts {
     readonly items: readonly ChangeFacts[];
   } | null;
   readonly text: string | null;
+  /** A review asked of its reader that isn't theirs to give now (Inbox.Thread's `waits`). */
+  readonly waits?: true | undefined;
 }
 
 /** What a thread's shape needs besides the Inbox's value. */
@@ -311,8 +313,8 @@ export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
       type: t.subject.type,
     },
     reason: t.reason,
-    /** Ours: how it asks to be heard (tierOf). */
-    tier: tierOf(t.reason),
+    /** Ours: how it asks to be heard (tierOf); a review that isn't theirs to give now is only news. */
+    tier: t.waits === true ? ("in_it" satisfies Tier) : tierOf(t.reason),
     unread: t.unread,
     updated_at: iso(t.updatedAt),
     last_read_at: iso(t.lastReadAt),
@@ -363,6 +365,8 @@ export interface LineFacts extends ThreadFacts {
   readonly reach: "now" | "send" | null;
   /** Who the actor is to the agent: its person, an agent above it, a teammate, or a reader. */
   readonly relation: "person" | "tree" | "teammate" | "reader" | null;
+  /** It went to a session of the agent's that had ended first, which ended then (githost#279). */
+  readonly handedToEnded?: { readonly endedAt: number } | undefined;
 }
 
 /** A leased delivery as the Inbox answers it (Inbox.Taken). */
@@ -772,6 +776,15 @@ function lineShape(t: LineFacts, repo: string, s: DeliveryShaping) {
       : { retired_mention: { login: retired.login } }),
     /** How its commenter asked to be heard: `now`, or `send`, at the agent's next pause. */
     ...(t.reach === null ? {} : { reach: t.reach }),
+    /**
+     * Handed first to a session of this agent's that had ended, which took it in; offered again here
+     * (githost#279). Whoever takes it may check whether anything was done about it.
+     */
+    ...(t.handedToEnded === undefined
+      ? {}
+      : {
+          handed_to_ended_session: { ended_at: iso(t.handedToEnded.endedAt) },
+        }),
     ...(t.watch === null
       ? {}
       : {

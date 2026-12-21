@@ -79,6 +79,7 @@ function fromRow(ownerId: number, r: Row): Listing.Row {
     revokedAt: r.revokedAt,
     retiredAt: r.retiredAt,
     run: { state: "none", since: null, session: null, resting: null },
+    asks: null,
     goal: null,
     held: null,
     stop: null,

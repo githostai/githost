@@ -12,7 +12,7 @@
 //
 // Subrequests, past the caller's (CALLER_CALLS): an org's id from the directory (1); then list 2
 // (auth's list, the creators' names), register 2 (auth, the queue's construct), show 3 (auth's
-// runner and the queue's view together, the names), update 3 (auth, the queue, the name), remove 2;
+// runner and the queue's view together, the names), remove 2;
 // who may start agents on a computer 2 (auth's list, the names), and a change to it 3 (the account's
 // id from the directory, auth's change, the names); a join's code, look, yes or refusal 1 (auth's).
 import * as JoinClient from "@githost/auth/join-client";
@@ -238,36 +238,6 @@ async function show(
   });
 }
 
-async function update(
-  call: RestCall,
-  owner: Owner,
-  id: string,
-): Promise<Response> {
-  const runnerId = runnerIdOf(id);
-  const o = await resolve(call, owner, true);
-  const capacity = (await bodyOf(call.request))["capacity"];
-  if (typeof capacity !== "number")
-    throw new HttpError({
-      status: 422,
-      type: "invalid",
-      message: "capacity must be a whole number from 1 to 64",
-    });
-  const r = await RunnerClient.setRunnerCapacity(
-    accountAccess(call, o.seal),
-    { accountId: o.accountId },
-    runnerId,
-    { capacity },
-  );
-  // The queue leases no more at once than this: lowering it bites.
-  await RunnerQueueClient.setCapacity(
-    queueAccess(call, o.seal),
-    { runnerId },
-    { capacity },
-  );
-  const login = await loginsOf(call, [r.createdBy]);
-  return json(runnerOut(r, o.login, login(r.createdBy)));
-}
-
 async function remove(
   call: RestCall,
   owner: Owner,
@@ -367,11 +337,9 @@ async function allowedRoute(
 /**
  * @route GET /api/v3/user/runners
  * @route GET /api/v3/user/runners/:runner_id
- * @route PATCH /api/v3/user/runners/:runner_id
  * @route DELETE /api/v3/user/runners/:runner_id
  * @route GET /api/v3/orgs/:org/runners
  * @route GET /api/v3/orgs/:org/runners/:runner_id
- * @route PATCH /api/v3/orgs/:org/runners/:runner_id
  * @route DELETE /api/v3/orgs/:org/runners/:runner_id
  */
 async function runnersRoute(
@@ -384,7 +352,6 @@ async function runnersRoute(
     if (m === "GET") return await list(call, owner);
   } else {
     if (m === "GET") return await show(call, owner, id);
-    if (m === "PATCH") return await update(call, owner, id);
     if (m === "DELETE") return await remove(call, owner, id);
   }
   throw new HttpError({

@@ -8,7 +8,7 @@ import * as Caps from "../caps/caps.ts";
 import type * as Place from "../place/place.ts";
 
 /** What a runner is: a computer someone registered, or the container githost runs an agent in. */
-const RUNNER_KINDS = ["local", "container"] as const;
+const RUNNER_KINDS = ["local", "container", "codespace"] as const;
 type RunnerKind = (typeof RUNNER_KINDS)[number];
 
 /** A runner's name, at most, in characters. */
@@ -284,11 +284,6 @@ interface RunnerList {
   readonly removed: readonly RunnerView[];
 }
 
-/** PUT /runners/:id/capacity. */
-interface RunnerCapacity {
-  readonly capacity: number;
-}
-
 /** POST /runner/verify's answer: runner claims for its RunnerQueue, and whose it is. */
 /**
  * POST /runner/start-secrets's answer, to api for the engine: the agent the container's claim names, its
@@ -523,7 +518,6 @@ export type {
   RunnerKeyFound as KeyFound,
   RunnerDetail as Detail,
   RunnerList as List,
-  RunnerCapacity as Capacity,
   RunnerStartSecrets as StartSecrets,
   RunnerVerified as Verified,
   RunnerContainer as Container,

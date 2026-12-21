@@ -119,7 +119,7 @@ async function decide(
   s: Services,
   l: Account,
   name?: string,
-): Promise<CodespacesClient.Access & { readonly by: number }> {
+): Promise<CodespacesClient.Access & { readonly write: Codespaces.Write }> {
   const e = await s.env();
   const claimed = await s.withSeal((on) => {
     s.budget.spend("auth codespaces claim");
@@ -131,7 +131,11 @@ async function decide(
         : { for: "codespaces", write: true, name },
     );
   });
-  return { KeysDomain: e.KeysDomain, token: claimed.token, by: claimed.by };
+  return {
+    KeysDomain: e.KeysDomain,
+    token: claimed.token,
+    write: { actor: claimed.actor, home: null },
+  };
 }
 
 function mayRead(s: Services, l: Account): Promise<CodespacesClient.Access> {
@@ -320,7 +324,6 @@ export async function putSecret(
     return;
   }
   const access = decide(s, l, name);
-  const by = (await access).by;
   const repos = put.selectedRepositoryIds;
   const agents = put.selectedAgentIds;
   if ((repos?.length ?? 0) + (agents?.length ?? 0) > 0) {
@@ -337,22 +340,27 @@ export async function putSecret(
     );
   }
   await onKeys(s, "keys secret put", access, (a) =>
-    CodespacesClient.put(a, scopeOf(p, l), name, {
-      by,
-      ...(put.sealed === undefined
-        ? {}
-        : {
-            value: {
-              encrypted: put.sealed.encryptedValue,
-              keyId: put.sealed.keyId,
-            },
-          }),
-      ...(put.visibility === undefined ? {} : { visibility: put.visibility }),
-      ...(repos === undefined ? {} : { selected: repos }),
-      ...(place === undefined ? {} : { place }),
-      ...(put.agents === undefined ? {} : { agents: put.agents }),
-      ...(agents === undefined ? {} : { selectedAgents: agents }),
-    }),
+    CodespacesClient.put(
+      a,
+      scopeOf(p, l),
+      name,
+      {
+        ...(put.sealed === undefined
+          ? {}
+          : {
+              value: {
+                encrypted: put.sealed.encryptedValue,
+                keyId: put.sealed.keyId,
+              },
+            }),
+        ...(put.visibility === undefined ? {} : { visibility: put.visibility }),
+        ...(repos === undefined ? {} : { selected: repos }),
+        ...(place === undefined ? {} : { place }),
+        ...(put.agents === undefined ? {} : { agents: put.agents }),
+        ...(agents === undefined ? {} : { selectedAgents: agents }),
+      },
+      a.write,
+    ),
   );
 }
 
@@ -365,7 +373,7 @@ export async function deleteSecret(
   const l = p.level;
   if (l.kind !== "repository")
     await onKeys(s, "keys secret delete", decide(s, l, name), (a) =>
-      CodespacesClient.remove(a, scopeOf(p, l), name),
+      CodespacesClient.remove(a, scopeOf(p, l), name, a.write),
     );
   else if (p.kind === "actions")
     await onRepo(s, "repo ci secret delete", (a) =>

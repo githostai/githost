@@ -2,6 +2,7 @@
 // authorized. auth's service scope serves the public OAuth URLs and calls these routes; a code and a
 // refresh token name their account, so the token endpoint reaches it with no lookup.
 
+import type * as ConnectorOpen from "./connector-open.ts";
 import type * as Service from "../service/service.ts";
 
 /** POST /connector/codes: the person approved this request. */
@@ -11,6 +12,8 @@ interface ConnectorCodeBody {
   readonly redirectUri: string;
   readonly scopes: readonly string[];
   readonly resource: string;
+  /** What the Connect page named, and the person approved, beyond what every connection may do. */
+  readonly acts: readonly ConnectorOpen.Act[];
   /** PKCE, S256 only. */
   readonly codeChallenge: string;
 }

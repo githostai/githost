@@ -29,6 +29,8 @@ export interface MachineChange {
 /** Why a machine didn't open, as the page says it. */
 export type MachineRefusal =
   | { readonly kind: "asleep" }
+  /** Starting, or held until it may stand by: its machine opens once it runs, and isn't to be woken. */
+  | { readonly kind: "starting" }
   /** `line` is auth's own sentence: "Runs on c9r's Claude login, so only c9r can open its machine". */
   | { readonly kind: "login"; readonly line: string }
   | { readonly kind: "person-only" }
@@ -65,6 +67,7 @@ export function refusalOf(
     };
   }
   if (type === "not-running") return { kind: "asleep" };
+  if (type === "starting") return { kind: "starting" };
   if (type === "machine-login-person-only")
     return {
       kind: "login",

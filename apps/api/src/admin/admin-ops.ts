@@ -144,7 +144,7 @@ async function adminCaller(call: AdminCall): Promise<AdminWho> {
       },
       who.rate,
     );
-  recordCredential(request, who.caller.principal);
+  recordCredential(request, who.caller);
   const backup = await exportTokenReader(
     env,
     who.caller.principal,

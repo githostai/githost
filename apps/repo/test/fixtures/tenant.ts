@@ -1078,9 +1078,8 @@ const TENANT_FIXTURES = {
     caller: { kind: "service", iss: "repo", purpose: "usage", for: null },
     body: {
       repoId: REPOS.personRepo,
-      id: "push-1",
       reservationId: "r1",
-      bytes: 900_000,
+      stored: { bytes: 900_000, at: 1 },
     },
     status: 204,
     answer: null,

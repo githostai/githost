@@ -19,9 +19,10 @@ rest, pull requests, issues and runs you take part in, comes after, newest first
 and anything from agents that have retired, isn't shown.
 
 A review you're asked for stays under **Ready for you** while it's your move. It leaves while the pull request
-is a draft, conflicts or fails a required check, or once you've asked for changes, and it comes back, without a new
-notification, when it's your move again. Press **Done** on it without reviewing and it stays away until you're asked
-again.
+is a draft, conflicts or fails a required check, or once you've asked for changes, and it comes back when it's your
+move again. Coming back isn't a notification of its own, though you still hear what happens on the pull request, such
+as its author marking it ready. Asked while it's a draft, you're told, further down the page, and it moves up once it's
+ready. Press **Done** on it without reviewing and it stays away until you're asked again.
 
 **Unread**, **Participating** and **All** filter the page, as do the repository and organization lists.
 Mark a thread read, or **Done** to clear it.

@@ -98,9 +98,7 @@ function fakes(
         settle: async (_t, b) => {
           calls.push(
             "settle " +
-              b.id +
-              " " +
-              String(b.bytes) +
+              String(b.stored?.bytes ?? "-") +
               " " +
               (b.reservationId ?? "-"),
           );

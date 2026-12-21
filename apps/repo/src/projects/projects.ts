@@ -116,7 +116,27 @@ interface RepoAddress {
 interface OwnersAsked extends OwnersChecked {
   readonly owners: number;
   readonly addresses: ReadonlyMap<number, RepoAddress>;
+  /** Each person asked about (PeopleAsk's `ids`), by id, to their login now. */
+  readonly named: ReadonlyMap<number, string>;
+  /** Each login asked about (PeopleAsk's `logins`), lowercased, to whose account it is now. */
+  readonly logins: ReadonlyMap<string, number>;
 }
+
+/**
+ * The people a standing call names in the same directory batch: those on the items about to be shown
+ * (`ids`, at most MAX_PEOPLE_NAMED), whose copies may have an old login, and the logins a filter
+ * names (`logins`, at most MAX_FILTER_LOGINS), which may be old ones.
+ */
+interface PeopleAsk {
+  readonly ids: readonly number[];
+  readonly logins: readonly string[];
+}
+
+/** The most people a standing call names: past it, the rest show the login their copy has. */
+const MAX_PEOPLE_NAMED = 2000;
+
+/** The most logins of a filter a standing call resolves: past it, the rest match by name. */
+const MAX_FILTER_LOGINS = 100;
 
 /**
  * The calls past one for each MAX_OWNERS_ASKED owners that a whole read goes on checking for: room
@@ -2041,7 +2061,14 @@ type Archived = "no" | "yes" | "all";
 interface ProjectAccess {
   readonly ProjectDomain: { getByName(name: string): DomainStub };
   readonly token: string | undefined;
+  /** The reader's zone, an IANA name, sent as ZONE_HEADER: a filter's `@today` and `@current` are their day. */
+  readonly zone?: string | undefined;
 }
+
+/** The header the reader's zone travels in, from githost's web to a Project. */
+const ZONE_HEADER = "githost-zone";
+
+export { ZONE_HEADER };
 
 export type {
   AutoClose,
@@ -2174,6 +2201,7 @@ export type {
   OwnersChecked,
   OwnersAsk,
   OwnersAsked,
+  PeopleAsk,
   StoredContent,
   AssigneesChange,
   ItemBefore,
@@ -2242,6 +2270,8 @@ export {
   checkCursor,
   parseCheckCursor,
   SPARE_CHECKS,
+  MAX_PEOPLE_NAMED,
+  MAX_FILTER_LOGINS,
   START_CURSOR,
   MAX_DRAWN_COLUMNS,
   COLORS,

@@ -452,25 +452,27 @@ describe("a repository's Codespaces secrets in its export and restore", () => {
   }
   const PLAIN = "made-up-plain-value";
   const HELD = "made-up-held-value";
-  // A value written in clear, `{value: {value}}`, goes sealed to the repository's key, as gh sends it.
-  const set = async (repoId: number, name: string, json: unknown) => {
+  // A value written in clear, `{value: {value}}`, goes sealed to the repository's key, as gh sends it; and every
+  // write says who makes it and whose the repository is, as Repo sends it.
+  const set = async (repoId: number, name: string, json: object) => {
+    const write: Codespaces.Write = {
+      actor: actorFor(OWNER_ID),
+      home: { tenantId: OWNER_ID, generation: 0 },
+    };
     const { value, ...rest } = json as { value?: { value?: string } };
     const clear = value?.value;
     if (clear === undefined)
-      return secrets(
-        repoId,
-        "repo",
-        "codespaces",
-        "PUT",
-        "/secrets/" + name,
-        json,
-      );
+      return secrets(repoId, "repo", "codespaces", "PUT", "/secrets/" + name, {
+        ...write,
+        ...json,
+      });
     const k = await body<{ keyId: string; key: string }>(
       await secrets(repoId, "repo", "codespaces", "GET", "/public-key"),
     );
     const encrypted = sealValue(clear, k.key);
     if (encrypted === undefined) throw new Error("no public key");
     return secrets(repoId, "repo", "codespaces", "PUT", "/secrets/" + name, {
+      ...write,
       ...rest,
       value: { encrypted, keyId: k.keyId },
     });
@@ -505,7 +507,6 @@ describe("a repository's Codespaces secrets in its export and restore", () => {
       expect(
         (
           await set(src.repoId, name, {
-            by: OWNER_ID,
             value: { value },
             ...(place === undefined ? {} : { place }),
           })
@@ -592,7 +593,7 @@ describe("a repository's Codespaces secrets in its export and restore", () => {
     expect(await open(from, "HELD", used.box)).toBe(HELD);
 
     // Set again: sealed for this repository, and a restore's no longer.
-    await set(dst.repoId, "PLAIN", { by: OWNER_ID, value: { value: "new" } });
+    await set(dst.repoId, "PLAIN", { value: { value: "new" } });
     const again = (await start(dst.repoId)).find((s) => s.name === "PLAIN");
     expect(again?.sealedAs).toBeUndefined();
     expect(

@@ -424,6 +424,48 @@ function byName(
   };
 }
 
+/**
+ * How the reader stands on each of `ids` this Tenant holds: whether they read it, their credential
+ * covering it, and whether that's by a role, not only its being public. One a Tenant elsewhere holds is
+ * left out. A row each, and its two ranks.
+ */
+function standing(
+  context: Tenant.Context,
+  reader: Extract<Directory.Reader, { readonly kind: "account" }>,
+  ids: readonly number[],
+  now: number,
+): ReadonlyMap<number, { readonly reads: boolean; readonly role: boolean }> {
+  if (ids.length === 0) return new Map();
+  const granted = grantedIds(reader, now);
+  const reads = rankSql(reader, true);
+  const role = ReachSql.lowestRank(reader.accounts, {
+    public: false,
+    direct: true,
+  });
+  return new Map(
+    context.sql
+      .exec<{ repoId: number; reads: number; role: number }>(
+        "SELECT r.repo_id AS repoId, " +
+          reads.sql +
+          " AS reads, " +
+          role.sql +
+          " AS role FROM repos AS r WHERE r.repo_id IN (SELECT value FROM json_each(?)) AND r.owner_id = ?",
+        ...reads.args,
+        ...role.args,
+        JSON.stringify(ids),
+        context.entity.tenantId,
+      )
+      .toArray()
+      .map((r) => {
+        const covered = granted === null || granted.includes(r.repoId);
+        return [
+          r.repoId,
+          { reads: covered && r.reads > 0, role: covered && r.role > 0 },
+        ] as const;
+      }),
+  );
+}
+
 /** `?ids=`: 1 to MAX_LIST_REPOS of them. */
 function idsIn(params: URLSearchParams): readonly number[] {
   const ids = (params.get("ids") ?? "").split(",").map(Number);
@@ -463,6 +505,16 @@ const chainOf = (
   DirectorySql.selectChain(context.sql, accountId) ??
   MadeOps.of(context, accountId)?.chain;
 
+/** Whether one agent has, as agentsWithRole judges it. */
+function hasRole(context: Tenant.Context, repoId: number, id: number): boolean {
+  const chain = chainOf(context, id);
+  return (
+    (chain === undefined
+      ? MadeOps.rankOn(context, repoId, id, { public: false, direct: true })
+      : ReachOps.judgedRank(context, repoId, [id, ...chain])) > 0
+  );
+}
+
 /**
  * `GET /directory/repos/:repoId/agents`: which of `?ids=` have a role there, judged as their requests are
  * (reach-ops.ts judgedRank): no more than anyone in its chain has, so an agent whose person has lost the repository
@@ -473,17 +525,7 @@ function agentsWithRole(
   repoId: number,
   params: URLSearchParams,
 ): Directory.WithRoleAnswer {
-  const options = { public: false, direct: true } as const;
-  return {
-    agents: idsIn(params).filter((id) => {
-      const chain = chainOf(context, id);
-      return (
-        (chain === undefined
-          ? MadeOps.rankOn(context, repoId, id, options)
-          : ReachOps.judgedRank(context, repoId, [id, ...chain])) > 0
-      );
-    }),
-  };
+  return { agents: idsIn(params).filter((id) => hasRole(context, repoId, id)) };
 }
 
 /**
@@ -669,7 +711,9 @@ export {
   accounts,
   byName,
   agentsWithRole,
+  hasRole,
   shownRepos,
+  standing,
   grantedIds as readerGrants,
   readerOn,
   listRepos,

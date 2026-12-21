@@ -40,6 +40,12 @@ interface RoleQuery {
    * grantedId), and is the one to tell when a role changes. Absent: `repoId`.
    */
   readonly asker?: number | undefined;
+  /**
+   * The owner of a repository that's deleted and still restorable, as its own object holds it: this
+   * Tenant doesn't list one, but keeps every grant on it, so the role is what the principal would hold
+   * were it live. Absent: it's live, and one not listed here gives no role.
+   */
+  readonly deletedOwner?: number | undefined;
 }
 
 const MAX_CHAIN = 8;
@@ -378,6 +384,62 @@ interface BulkAccessBody {
 }
 
 const MAX_BULK_GRANTS = 100;
+
+/**
+ * `POST /reach/named` (auth `named`, on the seal of the person making the agent): the repositories here that
+ * a new agent's grant names, each to be given at `role` (githost#648). `agentId` null asks which couldn't be,
+ * before the agent is made, and writes nothing. At most MAX_BULK_GRANTS.
+ */
+interface NamedBody {
+  readonly repos: readonly number[];
+  readonly role: Role;
+  readonly agentId: number | null;
+}
+
+/**
+ * Those that can't be given, or weren't: `not-found` where the person can't read it, as for one that isn't
+ * here at all; `not-admin` where they read it, on this credential, and neither administer it nor write there
+ * (githost#648); `removed` where an administrator took this agent off it; `too-many` where they've brought as
+ * many agents there as one person may; `org-no` where it's an organization's private repository and the
+ * organization doesn't let people bring their own agents.
+ */
+/** Why a named repository isn't given (NamedAnswer). */
+type NamedRefusal =
+  | "not-found"
+  | "not-admin"
+  | "removed"
+  | "too-many"
+  | "org-no";
+
+/**
+ * Whether an organization lets people who can write to its private repositories bring their own agents there
+ * (githost#648), with how many such agents it has now: `count` up to the bound, `more` past it, and `people`
+ * saying whose they are, so an owner sees what saying no would end.
+ */
+interface WritersBringAnswer {
+  readonly allowed: boolean;
+  readonly brought: {
+    readonly count: number;
+    readonly more: boolean;
+    readonly people: readonly {
+      readonly accountId: number;
+      readonly agents: number;
+    }[];
+  };
+}
+
+interface NamedAnswer {
+  readonly refused: readonly {
+    readonly repoId: number;
+    readonly why: NamedRefusal;
+  }[];
+  /**
+   * Those the person reads that are public, whether or not they may give them. An agent with no role still
+   * reads one, and opens issues and comments there as its grant allows; in any other it can do nothing. By the
+   * repository being public, never by the person reading it.
+   */
+  readonly open: readonly number[];
+}
 const MAX_ROLES_ACCOUNTS = 64;
 
 /** Each (repository, account) pair with a role by the one rule; a pair without one is left out. */
@@ -1056,6 +1118,10 @@ export type {
   MentionedQuery,
   MentionedAnswer,
   BulkAccessBody,
+  NamedAnswer,
+  NamedRefusal,
+  WritersBringAnswer,
+  NamedBody,
   MemberPut,
   Member,
   ListedMember,

@@ -1912,14 +1912,39 @@ class PullRequestNode extends Conversation {
     if (fork === undefined || head.goneAt !== null) return null;
     // Fields past its names need the fork's own view (the plan's `forkRepo`): read it, on the
     // caller's seal, exactly when one is selected. A fork the caller can't see answers null.
-    if (selectsAny(info, FORK_VIEW_FIELDS)) {
-      const view = await this.ctx.data.forkView(fork.id);
-      return view === null
-        ? null
-        : new RepositoryNode(this.ctx, undefined, factsOf({ dir: fork, view }));
-    }
-    // Its names too are for its readers: the page's forks in one read.
-    return await this.ctx.itemRepository(fork.id);
+    const seen = selectsAny(info, FORK_VIEW_FIELDS)
+      ? await this.ctx.data
+          .forkView(fork.id)
+          .then((view) =>
+            view === null
+              ? null
+              : new RepositoryNode(
+                  this.ctx,
+                  undefined,
+                  factsOf({ dir: fork, view }),
+                ),
+          )
+      : // Its names too are for its readers: the page's forks in one read.
+        await this.ctx.itemRepository(fork.id);
+    if (seen !== null) return seen;
+    // Whoever reads a base that isn't public holds a role on it, and its private fork is named to
+    // them, as GitHub's private forks take on their upstream's access: its names, read as private.
+    // A public base's visitor gets only the forks they can open.
+    if (factsOf(this.scope).visibility === "public") return null;
+    return new RepositoryNode(this.ctx, undefined, {
+      id: fork.id,
+      owner: { id: fork.ownerId, login: fork.owner, type: fork.ownerType },
+      name: fork.name,
+      visibility: null,
+      description: null,
+      defaultBranch: null,
+      createdAt: iso(fork.createdAt),
+      updatedAt: null,
+      pushedAt: null,
+      permission: null,
+      settings: null,
+      parentId: null,
+    });
   }
   async headRepositoryOwner(): Promise<ActorNode | null> {
     const p = await this.pull();

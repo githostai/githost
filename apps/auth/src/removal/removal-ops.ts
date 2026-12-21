@@ -226,6 +226,18 @@ async function step(
   queue(context, act, Date.now() + wait, 0);
 }
 
+/** Its ways to sign in go, by the administrator who took it away: the same act as the rest of the removal. */
+async function forgetSignIn(context: Account.Context): Promise<void> {
+  const { accountId } = context.entity;
+  const removal = RemovalSql.select(context.sql, accountId);
+  if (removal === undefined) return;
+  await SignInOps.forget(context.signin, accountId, {
+    ...removal.cause,
+    at: Date.now(),
+    from: null,
+  });
+}
+
 /** One step, each safe to run again, or beside another run of itself. */
 async function runStep(
   context: Account.Context,
@@ -239,7 +251,7 @@ async function runStep(
       await leaveDirectory(context, act);
       return;
     case "signin":
-      await SignInOps.forget(context.signin, accountId);
+      await forgetSignIn(context);
       RemovalSql.advance(context.sql, accountId, at, "record");
       return;
     case "record":
@@ -249,7 +261,7 @@ async function runStep(
     case "invitations":
       if (!(await withdrawInvitations(context, attempt >= GIVE_UP_ATTEMPTS)))
         return;
-      await SignInOps.forget(context.signin, accountId);
+      await forgetSignIn(context);
       RemovalSql.advance(context.sql, accountId, at, "done");
       return;
   }

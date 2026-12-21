@@ -117,6 +117,13 @@ interface RunRow extends Run {
   readonly seq: number;
   readonly agent: string;
   readonly at: number;
+  /** A named agent's start was refused: told to everyone who can read the run, without a name. */
+  readonly startRefused: boolean;
+  /**
+   * Why that start was refused, for a reader who could start the agent by hand; null to anyone else,
+   * whose message says only "didn't start acme/fixer" (githost#680).
+   */
+  readonly refusal: { readonly agent: string; readonly why: string } | null;
 }
 
 /** What's scheduled, for GET /push-hooks: each schedule hook, when it's next due, and its last run. */

@@ -15,10 +15,10 @@
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import * as PacksActor from "../packs/packs-actor.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { STALE_UPLOAD_MS, UPLOADS_WINDOW_MS, imageKey } from "./images.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import type * as Images from "./images.ts";
 import * as ImagesSql from "./images-sql.ts";
 
@@ -139,13 +139,7 @@ function removeImage(
     });
   } else ImagesSql.deleteImage(context.sql, image.imageId);
   if (image.payerId === undefined)
-    // Named with the repository: two restored from one export hold the same ids.
-    PacksActor.enqueueSettleOf(
-      context.sql,
-      "image-gone:" + String(image.repoId) + ":" + image.imageId,
-      undefined,
-      -image.bytes,
-    );
+    StoredSql.addStoredBytes(context.sql, -image.bytes);
   else {
     ImagesSql.addPayerBytes(context.sql, image.payerId, -image.bytes);
     enqueueCount(context, image.payerId, "", now);

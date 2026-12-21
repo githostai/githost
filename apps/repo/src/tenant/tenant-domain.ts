@@ -40,6 +40,7 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "./audit-acts.ts";
 import * as AuditBackupOps from "./audit-backup-ops.ts";
 import * as AuditCopies from "./audit-copies.ts";
+import * as AuditNames from "./audit-names.ts";
 import * as AuditRead from "./audit-read.ts";
 import * as QueueSql from "@githost/lib/queue-sql";
 import {
@@ -96,11 +97,13 @@ import * as WikiTextSql from "./wiki-text/wiki-text-sql.ts";
 import * as StatusAroundOps from "./status/status-around-ops.ts";
 import * as StatusBackupOps from "./status/status-backup-ops.ts";
 import * as StatusOps from "./status/status-ops.ts";
+import * as StatusShownOps from "./status/status-shown-ops.ts";
 import * as Listing from "./listing/listing.ts";
 import * as ListingOps from "./listing/listing-ops.ts";
 import * as ListingSql from "./listing/listing-sql.ts";
 import * as RefusedReplayOps from "./ingest/refused-replay-ops.ts";
 import * as RefusedReplaySql from "./ingest/refused-replay-sql.ts";
+import * as OutcomesSql from "./outcomes/outcomes-sql.ts";
 import * as SpendOps from "./listing/spend-ops.ts";
 import * as StartableOps from "./listing/startable-ops.ts";
 import * as StatusSql from "./status/status-sql.ts";
@@ -132,6 +135,8 @@ import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
 import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
+import * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
+import * as OrgCodespacesListOps from "./org-codespaces/org-codespaces-list-ops.ts";
 import * as OrgCodespacesOps from "./org-codespaces/org-codespaces-ops.ts";
 import * as OrgCodespacesSql from "./org-codespaces/org-codespaces-sql.ts";
 import * as WaitingBackupOps from "./reach/waiting-backup-ops.ts";
@@ -140,6 +145,7 @@ import * as MachineTimeActor from "./machine-time/machine-time-actor.ts";
 import * as MachineTimeOps from "./machine-time/machine-time-ops.ts";
 import * as MachineTimeSql from "./machine-time/machine-time-sql.ts";
 import type * as MachineTime from "./machine-time/machine-time.ts";
+import * as PlacesActor from "./places/places-actor.ts";
 import * as PlacesOps from "./places/places-ops.ts";
 import * as PlacesSql from "./places/places-sql.ts";
 import type * as Places from "./places/places.ts";
@@ -171,6 +177,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...DirectorySql.migrations,
   ...AuditSql.migrations,
   ...ReachSql.migrations,
+  ...AuditNames.migrations,
   // After reach's own: its triggers are on `members`.
   ...OwnersSql.migrations,
   ...IngestSql.migrations,
@@ -191,6 +198,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...TimelineSql.migrations,
   ...ListingSql.migrations,
   ...RefusedReplaySql.migrations,
+  ...OutcomesSql.migrations,
 ];
 
 /** One page of a principal's list: 100, as every Tenant page. */
@@ -201,6 +209,12 @@ const json = (body: unknown, status = 200): Response =>
     status,
     headers: { "Content-Type": "application/json" },
   });
+
+/** `?since=` as a time, or 0 (as far back as it's kept) where it's absent or not one. */
+function sinceOf(raw: string | null): number {
+  const n = Number(raw ?? "0");
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
 
 const noContent = (): Response => new Response(null, { status: 204 });
 
@@ -676,10 +690,16 @@ function makingAgentOf(v: unknown): Usage.MakingAgent {
 }
 
 function settleOf(body: Json): Usage.SettleBody {
-  if (!isInt(body.repoId) || !isStr(body.id) || !isInt(body.bytes))
+  if (!isInt(body.repoId) || (body.id !== undefined && !isStr(body.id)))
     return contract(
-      "settle takes {repoId, id, reservationId?, bytes, repos?, gone?}",
+      "settle takes {repoId, id?, reservationId?, stored?, repos?, gone?}",
     );
+  const { stored } = body;
+  if (
+    stored !== undefined &&
+    !(isObject(stored) && isInt(stored.bytes) && isInt(stored.at))
+  )
+    return contract("stored must be {bytes, at}");
   if (body.reservationId !== undefined && !isStr(body.reservationId))
     return contract("reservationId must be a string");
   const repos = body.repos;
@@ -691,7 +711,10 @@ function settleOf(body: Json): Usage.SettleBody {
     repoId: body.repoId,
     id: body.id,
     reservationId: body.reservationId,
-    bytes: body.bytes,
+    stored:
+      stored === undefined
+        ? undefined
+        : { bytes: Number(stored.bytes), at: Number(stored.at) },
     repos,
     gone: body.gone,
   };
@@ -998,7 +1021,7 @@ class TenantDomain extends DurableObject<Env> {
       case "issue-types":
         return this.issueTypes(access, key, params, request);
       case "org-codespaces":
-        return this.orgCodespaces(access, key, url, request);
+        return this.orgCodespaces(access, key, params, url, request);
       case "settings":
         return json(
           key === "GET /settings/backup"
@@ -1036,18 +1059,26 @@ class TenantDomain extends DurableObject<Env> {
             ),
           );
         return key === "GET /agents/listing/rows"
-          ? json(ListingOps.rows(access, ListingOps.idsOf(url.searchParams)))
+          ? json(
+              await ListingOps.rows(
+                access,
+                ListingOps.idsOf(url.searchParams),
+                ListingOps.withMeAsked(url.searchParams),
+              ),
+            )
           : key === "GET /agents/home"
             ? json(
                 SpendOps.home(
                   access,
                   SpendOps.boundsOf(url.searchParams, Date.now()),
+                  // Since when what a merge got done counts: absent or not a time, as far back as it's kept.
+                  sinceOf(url.searchParams.get("since")),
                   Date.now(),
                 ),
               )
             : key === "GET /agents/said"
               ? json(
-                  ListingOps.said(
+                  await ListingOps.said(
                     access,
                     {
                       creatorId: url.searchParams.has("creatorId")
@@ -1072,7 +1103,7 @@ class TenantDomain extends DurableObject<Env> {
                       ),
                     )
                   : json(
-                      ListingOps.list(
+                      await ListingOps.list(
                         access,
                         ListingOps.queryOf(url.searchParams),
                       ),
@@ -1179,6 +1210,7 @@ class TenantDomain extends DurableObject<Env> {
           message: "This tenant is already constructed.",
         });
       const entity = TenantSql.insert(storage.sql, def, Date.now());
+      AuditNames.begin(storage.sql, Date.now());
       // A founded organization's members read its repositories until an owner says otherwise,
       // as on GitHub (and main); the built-in ownerless org grants nothing by membership.
       // (Only an organization has a first owner.)
@@ -1349,6 +1381,9 @@ class TenantDomain extends DurableObject<Env> {
             ...(url.searchParams.get("asker") === null
               ? {}
               : { asker: requiredIntParam(url, "asker") }),
+            ...(url.searchParams.get("deletedOwner") === null
+              ? {}
+              : { deletedOwner: requiredIntParam(url, "deletedOwner") }),
           }),
         );
       }
@@ -1830,6 +1865,27 @@ class TenantDomain extends DurableObject<Env> {
         await ReachOps.bulkAccess(access, repoId, grants);
         return noContent();
       }
+      case "POST /reach/named": {
+        const { repos, role, agentId } = await readObject(request);
+        if (!isIds(repos)) return contract("repos must be a list of ids");
+        if (agentId !== null && !isIds([agentId]))
+          return contract("agentId must be an agent's id or null");
+        return json(
+          await ReachOps.giveNamed(access, {
+            repos: [...new Set(repos)],
+            role: roleOf(role),
+            agentId: typeof agentId === "number" ? agentId : null,
+          }),
+        );
+      }
+      case "GET /reach/writers-bring":
+        return json(ReachOps.writersBring(access));
+      case "PUT /reach/writers-bring": {
+        const { allowed } = await readObject(request);
+        if (typeof allowed !== "boolean")
+          return contract("allowed must be true or false");
+        return json(ReachOps.putWritersBring(access, allowed));
+      }
       case "PUT /reach/access/:repoId/:accountId": {
         const body = await readObject(request);
         const grant: GrantPut = await ReachOps.putAccess(
@@ -2219,7 +2275,7 @@ class TenantDomain extends DurableObject<Env> {
     switch (key) {
       case "POST /statuses": {
         const def = StatusOps.parseBody(await readObject(request));
-        return json(StatusOps.say(access, def, Date.now()), 201);
+        return json(await StatusOps.say(access, def, Date.now()), 201);
       }
       case "GET /statuses": {
         const agentId = idParam("accountId");
@@ -2240,6 +2296,8 @@ class TenantDomain extends DurableObject<Env> {
           }),
         );
       }
+      case "GET /statuses/shown":
+        return json(StatusShownOps.shown(access.context, Date.now()));
       case "GET /statuses/backup":
         return json(await StatusBackupOps.page(access, idParam("after") ?? 0));
       case "POST /statuses/backup": {
@@ -2438,6 +2496,7 @@ class TenantDomain extends DurableObject<Env> {
   private async orgCodespaces(
     access: Tenant.ContextAccess,
     key: string,
+    params: Readonly<Record<string, string>>,
     url: URL,
     request: Request,
   ): Promise<Response> {
@@ -2470,6 +2529,52 @@ class TenantDomain extends DurableObject<Env> {
           chosen: chosen === undefined ? undefined : namedOf(chosen),
         });
         return noContent();
+      }
+      case "GET /codespaces/list": {
+        const cursor = cursorParam(url);
+        const after =
+          cursor === null ? null : OrgCodespacesList.parseCursor(cursor);
+        if (after === undefined)
+          return contract("cursor must be the page before's `next`");
+        return json(
+          OrgCodespacesListOps.list(access, {
+            accountId: url.searchParams.has("accountId")
+              ? requiredIntParam(url, "accountId")
+              : null,
+            after,
+            limit: limitParam(url, PAGE),
+          }),
+        );
+      }
+      case "PUT /codespaces/list/:accountId/:codespaceId": {
+        const is = OrgCodespacesList.parseTold(await readObject(request));
+        if (is === undefined) return contract("not what a codespace is");
+        OrgCodespacesListOps.told(
+          access,
+          param(params, "accountId"),
+          params["codespaceId"] ?? "",
+          is,
+        );
+        return noContent();
+      }
+      case "DELETE /codespaces/list/:accountId/:codespaceId":
+        OrgCodespacesListOps.gone(
+          access,
+          param(params, "accountId"),
+          params["codespaceId"] ?? "",
+        );
+        return noContent();
+      case "POST /codespaces/list/:id/stop": {
+        const { accountId } = await readObject(request);
+        if (typeof accountId !== "number")
+          return contract("accountId must be a person's id");
+        return json(
+          await OrgCodespacesListOps.stop(
+            access,
+            param(params, "id"),
+            accountId,
+          ),
+        );
       }
       default: {
         const { ids } = await readObject(request);
@@ -2539,7 +2644,10 @@ class TenantDomain extends DurableObject<Env> {
           storage.transactionSync(() => {
             const r = PlacesOps.ask(sql, body, now);
             tell(body.kind, r.tell);
-            // A cloud machine counts while it holds its place.
+            // A cloud machine counts while it holds its place: those whose places went count no more.
+            if (body.kind === "session")
+              MachineTimeActor.released(access.context, r.gone, r.more, now);
+            else if (r.more) PlacesActor.queueLapsed(sql);
             if (body.machine !== undefined) {
               const starts = r.answer.granted.includes(body.holder);
               if (starts || body.holds.includes(body.holder))
@@ -2550,11 +2658,9 @@ class TenantDomain extends DurableObject<Env> {
                   starts,
                   now,
                 );
-              else MachineTimeOps.release(sql, body.holder);
-              const runners = PlacesSql.selectHolders(sql, "session", now);
               const rates = MachineTimeOps.ratesOf(this.env.MACHINE_RATES);
               // Every running machine asks here every few minutes, so 80% and the limit are seen here.
-              const due = MachineTimeOps.noticeDue(sql, runners, rates, now);
+              const due = MachineTimeOps.noticeDue(sql, rates, now);
               if (due !== null)
                 QueueSql.enqueue(
                   sql,
@@ -2569,7 +2675,7 @@ class TenantDomain extends DurableObject<Env> {
                 );
               return {
                 ...r.answer,
-                limitedAt: MachineTimeOps.limitedAt(sql, runners, rates, now),
+                limitedAt: MachineTimeOps.limitedAt(sql, rates, now),
               };
             }
             return r.answer;
@@ -2602,8 +2708,8 @@ class TenantDomain extends DurableObject<Env> {
     const storage = access.context.storage;
     const now = Date.now();
     const rates = () => MachineTimeOps.ratesOf(this.env.MACHINE_RATES);
-    /** The runners of the cloud machines that hold a place now. */
-    const machines = () => PlacesSql.selectHolders(sql, "session", now);
+    /** What runs now, once the machines whose places ran out are taken out. In a transaction. */
+    const lapsed = () => MachineTimeActor.lapse(access.context, now);
     switch (key) {
       case "POST /usage/reserve": {
         const body = reserveOf(await readObject(request));
@@ -2660,13 +2766,14 @@ class TenantDomain extends DurableObject<Env> {
         const { runnerId } = await readObject(request);
         if (!isStr(runnerId)) return contract("admit takes {runnerId}");
         const refused = storage.transactionSync(() => {
-          const error = MachineTimeOps.refusal(sql, machines(), rates(), now);
+          lapsed();
+          const error = MachineTimeOps.refusal(sql, rates(), now);
           // It waits, and is told when the limit is raised or the month turns.
           if (error !== null) {
             MachineTimeSql.putWait(sql, runnerId);
             MachineTimeActor.queueLifted(
               access.context,
-              MachineTimeOps.state(sql, [], rates(), now).endsAt,
+              MachineTimeOps.state(sql, rates(), now).endsAt,
             );
           }
           return error;
@@ -2676,10 +2783,20 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "GET /usage/machines":
         if (!isService(access.opened)) TenantAuth.requireOwner(access, "read");
-        return json(MachineTimeOps.state(sql, machines(), rates(), now));
+        return json(
+          storage.transactionSync(() => {
+            lapsed();
+            return MachineTimeOps.state(sql, rates(), now);
+          }),
+        );
       case "GET /usage/machines/most":
         TenantAuth.requireOwner(access, "read");
-        return json(MachineTimeOps.most(sql, machines(), rates(), now));
+        return json(
+          storage.transactionSync(() => {
+            lapsed();
+            return MachineTimeOps.most(sql, rates(), now);
+          }),
+        );
       case "PUT /usage/machines":
       case "PUT /usage/machines/own": {
         const whose = key === "PUT /usage/machines" ? "site" : "own";
@@ -2690,9 +2807,10 @@ class TenantDomain extends DurableObject<Env> {
             MachineTimeOps.setLimit(sql, whose, body, now);
             // Those it may let go on hear it now.
             MachineTimeActor.queueLifted(access.context, now);
+            lapsed();
             return whose === "site"
-              ? MachineTimeOps.state(sql, machines(), rates(), now)
-              : MachineTimeOps.most(sql, machines(), rates(), now);
+              ? MachineTimeOps.state(sql, rates(), now)
+              : MachineTimeOps.most(sql, rates(), now);
           }),
         );
       }
@@ -2703,7 +2821,7 @@ class TenantDomain extends DurableObject<Env> {
         storage.transactionSync(() => {
           const { fresh, notice } = UsageOps.ciCharge(sql, body, now);
           if (fresh && body.machine !== undefined)
-            MachineTimeOps.charge(sql, body.machine, rates());
+            MachineTimeOps.charge(sql, body.machine, rates(), now);
           if (notice === null) return;
           const { limits, usage } = UsageOps.usage(sql, now);
           if (limits.unlimited) return;

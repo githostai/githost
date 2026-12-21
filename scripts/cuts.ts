@@ -42,8 +42,10 @@ interface Capture {
 const captureModule = "../tests/ui/capture.ts";
 const { capture } = (await import(captureModule)) as Capture;
 
-/** The windows a part is taken in: the desktop's, then the phone's. */
-export const windowsOf = (part: Part): number[] => [part.window ?? 1024, PHONE];
+/** The windows a part is taken in: the desktop's, then the phone's. A `window` of PHONE takes only the phone's. */
+export const windowsOf = (part: Part): number[] => [
+  ...new Set([part.window ?? 1024, PHONE]),
+];
 
 export const fileOf = (name: string, theme: string, width: number): string =>
   `${name}.${theme}${width === PHONE ? `.${String(PHONE)}` : ""}.webp`;

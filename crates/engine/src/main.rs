@@ -258,9 +258,10 @@ fn with_grants(cfg: &Cfg, grants: HashMap<String, String>) -> Cfg {
 #[cfg(not(test))]
 const EGRESS_STALL: std::time::Duration = std::time::Duration::from_secs(120);
 /// In tests, long enough that a small, busy machine running the whole workspace never stalls a
-/// healthy call this long, and short enough that the tests of a stalled one stay quick.
+/// healthy call this long, and short enough that the tests of a stalled one stay quick. 5 s wasn't:
+/// on GitHub's machines a cold fill's gets, each held 1 s by its stand-in gateway, failed on it.
 #[cfg(test)]
-const EGRESS_STALL: std::time::Duration = std::time::Duration::from_secs(5);
+const EGRESS_STALL: std::time::Duration = std::time::Duration::from_secs(10);
 const EGRESS_CONNECT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The agent every call to the gateway goes through (EGRESS_STALL, EGRESS_CONNECT).
@@ -1928,9 +1929,9 @@ fn delete_retired(dir: &Path, retired: Vec<Retired>) -> u64 {
 
 /// Retire pack `name` from the repository's cache: hide its index from requests that begin from
 /// now on, and delete its files once the requests that began before have ended (now, if there are
-/// none). A request that listed the pack and hasn't read its index yet finds it gone, which gix
-/// tolerates: it looks again and finds the objects where they went. Returns the bytes freed now
-/// (or to be freed).
+/// none). A request that listed the pack and hasn't opened its index yet finds it where retiring
+/// moved it (`listed_index`, `View::of`); one that opened it reads the index it opened, never the
+/// path again. Returns the bytes freed now (or to be freed).
 pub(crate) fn retire_pack(cfg: &Cfg, repo: &str, name: &str) -> u64 {
     let dir = cfg.data.join(repo);
     let _files = pack_files();
@@ -2540,11 +2541,13 @@ struct Found {
 /// and decoded once. Found clean, `clean` runs (the
 /// pack's upload, so the cache never holds what isn't stored), then its pack and index move into `into`, the
 /// repository's pack folder, and the outcome names them there: indexed once, not again to store it.
-/// Refused, or `clean` failing, they're removed with `scratch`.
+/// Refused, or `clean` failing, they're removed with `scratch`. With `outside` (the hashes its writer took a bypass for),
+/// another service's key refuses it too (outside.rs), as one in a push does: an object made over the git database API.
 fn look_made(
     scratch: &Path,
     pack: &Path,
     into: &Path,
+    outside: Option<&[String]>,
     clean: impl FnOnce() -> Res<()>,
 ) -> Res<gix_pack::bundle::write::Outcome> {
     struct Gone<'a>(&'a Path);
@@ -2560,11 +2563,20 @@ fn look_made(
         clean()?;
         return Ok(out);
     };
-    let found = references(&idx_path, &data_path, false, false)?;
+    let found = references(&idx_path, &data_path, false, outside.is_some())?;
     let db = gix::odb::at(scratch, gix::hash::Kind::Sha1)?;
     let commits: Vec<ObjectId> = found.commits.iter().filter_map(|c| ObjectId::from_hex(c.as_bytes()).ok()).collect();
     if !found.tokens.is_empty() {
         return Err(Box::new(leaked::TokensFound { found: found.tokens.found(&db, &commits)?, more: found.tokens.more }));
+    }
+    if let Some(allow) = outside {
+        let refusing = found.outside.refusing(allow);
+        if !refusing.is_empty() {
+            let keys = refusing.found(&db, &commits, &db, &[])?;
+            if !keys.found.is_empty() || keys.more {
+                return Err(Box::new(keys));
+            }
+        }
     }
     clean()?;
     // The data first, then the index that makes a reader see it, as indexing in place writes them. Both under
@@ -2896,7 +2908,7 @@ fn receive(cfg: &Cfg, repo: &str, mut r: ReceiveReq, body: &mut dyn Read) -> Res
         let cache = odb(cfg, repo)?;
         let cache_idx = if away.is_some() { Vec::new() } else { live_indexes(cfg, repo, &r.packs)? };
         let (live, live_idx): (&dyn ranged::Live, Vec<&gix_pack::index::File>) = match &away {
-            Some(s) => (s, s.packs.iter().map(|p| &p.idx).collect()),
+            Some(s) => (s, s.packs.iter().map(|p| &*p.idx).collect()),
             None => (&cache, cache_idx.iter().collect()),
         };
         // The key of each of `live_idx`, which may leave a listed one out (ranged::open).
@@ -7370,6 +7382,36 @@ mod fill_tests {
         let Ok(api::Out::Json(200, filled)) = api::log(&api::open(view.dir()).unwrap(), &o) else { panic!("the filled log failed") };
         assert_eq!(cold, filled);
         drop(view);
+        std::fs::remove_dir_all(&root).ok();
+    }
+
+    /// A read by range that opened a pack's index before a merge retired the pack still judges by
+    /// that pack: the check asks the index the read opened, never the path a retire moved
+    /// (githost/githost#700, a 502 "Could not open pack index file" under steady pushing).
+    #[test]
+    fn a_read_judges_by_the_index_it_opened_when_a_retire_moves_it() {
+        let root = std::env::temp_dir().join(format!("judge-retired-{}", std::process::id()));
+        std::fs::remove_dir_all(&root).ok();
+        let (remote, src) = (root.join("remote"), root.join("src"));
+        std::fs::create_dir_all(&remote).unwrap();
+        std::fs::create_dir_all(&src).unwrap();
+        let (pack, tip) = packed(&src, 2);
+        std::fs::copy(pack.with_extension("pack"), remote.join("r_p0.pack")).unwrap();
+        std::fs::copy(pack.with_extension("idx"), remote.join("r_p0.idx")).unwrap();
+        let url = gateway(remote, Net { rtt: std::time::Duration::ZERO, mbps: None }, Arc::default());
+        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let keys = vec!["r/p0.pack".to_owned()];
+        let using = ensure_packs(&cfg, "r", &keys).unwrap();
+        let packs = ranged::open(&cfg, "r", &keys).unwrap();
+        // A merge ends meanwhile: the key's marker goes, and the pack is retired (`forget`).
+        let name = listed_index(&cfg, "r", &keys[0]).unwrap().0;
+        assert!(unmark(&cfg, "r", &marker(&cfg, "r", &keys[0]), &name));
+        retire_pack(&cfg, "r", &name);
+        assert!(!objects_dir(&cfg, "r").join(format!("pack/pack-{name}.idx")).exists(), "the index was moved");
+        let r = readable::Readable::of(&serde_json::json!({"readable": {"fresh": keys, "ids": [tip]}})).unwrap().unwrap();
+        let judge = readable::Judge::of_packs(&cfg, "r", &packs, &r).unwrap();
+        assert_eq!(judge.refused(&r.ids).unwrap(), None, "the pack it opened vouches for its tip");
+        drop((packs, using));
         std::fs::remove_dir_all(&root).ok();
     }
 

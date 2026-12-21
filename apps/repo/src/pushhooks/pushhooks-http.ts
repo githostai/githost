@@ -73,7 +73,21 @@ const unsaid = (run: RunRow): RunRow => ({
   old: "",
   new: "",
   message: null,
+  startRefused: run.startRefused,
+  refusal: null,
 });
+
+/**
+ * A run for a reader who's told what it said: why its start was refused only where they could start
+ * that agent by hand (`could`, from PushHooksStartable.startableBy), since it can tell of the
+ * agent's state; their message still says "didn't start acme/fixer" (githost#680).
+ */
+const said =
+  (could: ReadonlySet<string>) =>
+  (run: RunRow): RunRow =>
+    run.refusal === null || could.has(run.refusal.agent.toLowerCase())
+      ? run
+      : { ...run, refusal: null };
 
 /**
  * How the registration landed, as its readers see it: names, never a credential, and how each named
@@ -137,6 +151,14 @@ async function routePushHooks(
   const { sql } = access.context;
   const registration = PushHooksSql.selectRegistration(sql);
   const runs = PushHooksSql.selectRuns(sql, limit, before, writes);
+  // The directory 1 and each owner's home ≤ MAX_HOMES, as landedOf asks too: at most 8 calls here.
+  const could = hears
+    ? await PushHooksStartable.startableBy(
+        access.context,
+        PushHooksStartable.readerOf(access),
+        runs.flatMap((r) => (r.refusal === null ? [] : [r.refusal.agent])),
+      )
+    : new Set<string>();
   const listing: Listing = {
     registration,
     permissions:
@@ -151,7 +173,7 @@ async function routePushHooks(
     ),
     registering: PushHooksSql.selectRegistering(sql, Date.now()),
     schedules: PushHooksSchedule.scheduled(sql),
-    runs: hears ? runs : runs.map(unsaid),
+    runs: runs.map(hears ? said(could) : unsaid),
     limit,
   };
   return json(listing, 200);

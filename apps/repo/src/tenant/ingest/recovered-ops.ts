@@ -49,6 +49,45 @@ function checkGrant(
 }
 
 /**
+ * Refuse a batch of the run already here whose grants are all older than the one held, where none was
+ * heard early: the account's storage went back to before it sent that one, and hasn't started over
+ * yet. Applied, an end among them would be stale and change nothing, so the newer grant would go on
+ * standing. Refused, the account starts over past the held version (409 `grant-held`), with all of
+ * what it is now. A grant heard early (in_turn) is newer than those that follow it in turn, by design.
+ */
+function checkBehind(
+  context: Tenant.Context,
+  stream: Ingest.StreamRef,
+  events: readonly {
+    readonly seq: number;
+    readonly event: Ingest.StreamEvent | null;
+  }[],
+  acked: number,
+): void {
+  if (!isAgentId(stream.id)) return;
+  let newest: number | undefined;
+  for (const { seq, event } of events)
+    if (seq > acked && event?.type === "account/grant")
+      newest = Math.max(newest ?? event.version, event.version);
+  if (newest === undefined) return;
+  const held = ReachSql.selectGrant(context.sql, stream.id);
+  if (held === undefined || newest >= held.version) return;
+  // One denied here isn't known to its account by version (startedOver).
+  if (storedGrant(held.limits) === undefined) return;
+  if (ReachSql.selectInTurn(context.sql, stream.id) !== undefined) return;
+  throw new HttpError({
+    status: 409,
+    type: "grant-held",
+    message:
+      "This stream's grant is at version " +
+      String(newest) +
+      ", and version " +
+      String(held.version) +
+      " is held here: it starts over",
+  });
+}
+
+/**
  * `stream`, an account's, has started over: in its first batch's transaction, before its events.
  * `retired`: they say it's retired.
  */
@@ -79,4 +118,4 @@ function startedOver(
   }
 }
 
-export { checkGrant, startedOver };
+export { checkBehind, checkGrant, startedOver };

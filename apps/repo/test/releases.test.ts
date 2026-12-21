@@ -12,6 +12,8 @@ import type {
 } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import type { Principal, Sub } from "@githost/lib/claims";
+import * as RepoSql from "../src/repo/repo-sql.ts";
+import * as StoredSql from "../src/stored/stored-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Releases from "../src/releases/releases.ts";
 import { STALE_UPLOAD_MS } from "../src/releases/releases.ts";
@@ -102,9 +104,7 @@ function fakes(
         settle: async (_t, b) => {
           calls.push(
             "settle " +
-              b.id +
-              " " +
-              String(b.bytes) +
+              String(b.stored?.bytes ?? "-") +
               " " +
               (b.reservationId ?? "-"),
           );
@@ -317,6 +317,23 @@ function sqlOf<T>(
 
 const tagOid = (stub: Stub, tag: string): Promise<string | null> =>
   sqlOf(stub, (sql) => RefsSql.select(sql, "refs/tags/" + tag)?.oid ?? null);
+
+/** Run what's queued, a stored total waiting its hour included. */
+async function tellNow(stub: Stub): Promise<void> {
+  await sqlOf(stub, (sql) => {
+    sql.exec(
+      "UPDATE actor_queue SET scheduled = 0 WHERE type = 'stored/settle'",
+    );
+  });
+  for (let i = 0; i < 4; i++) await runDurableObjectAlarm(stub);
+}
+
+/** Whether the stored total is what the rows add up to. */
+const storedIs = (stub: Stub): Promise<boolean> =>
+  sqlOf(stub, (sql) => {
+    const { bytes } = RepoSql.selectStored(sql);
+    return StoredSql.recount(sql).bytes === bytes;
+  });
 
 const queuedDeletes = (stub: Stub): Promise<string[][]> =>
   sqlOf(stub, (sql) =>
@@ -1240,7 +1257,7 @@ describe("releases", () => {
         '%"assetId":' + String(asset.assetId) + "%",
       );
     });
-    for (let i = 0; i < 3; i++) await runDurableObjectAlarm(stub);
+    await tellNow(stub);
     const left = await sqlOf(stub, (sql) =>
       sql
         .exec<{ name: string }>(
@@ -1250,9 +1267,9 @@ describe("releases", () => {
         .map((r) => r.name),
     );
     expect(left).toEqual(["a.txt"]);
-    expect(f.calls).toContain(
-      "settle asset-gone:" + String(asset.assetId) + " -7 -",
-    );
+    // Its bytes are off the total: what's left is the other's.
+    expect(f.calls.at(-1)).toMatch(/^settle 10 /);
+    expect(await storedIs(stub)).toBe(true);
   });
 
   it("uploads an asset in parts: begun and completed at the object, each part through RepoService", async () => {
@@ -1484,12 +1501,8 @@ describe("releases", () => {
         '%"assetId":' + String(left.assetId) + "%",
       );
     });
-    for (let i = 0; i < 4; i++) await runDurableObjectAlarm(stub);
-    expect(
-      f.calls.filter((c) =>
-        c.startsWith("settle assets-gone:" + String(old.assetId) + " -3"),
-      ),
-    ).toHaveLength(1);
+    await tellNow(stub);
+    expect(await storedIs(stub)).toBe(true);
     expect(
       await env.packs.head(
         "releases/" + String(repoId) + "/" + String(old.assetId),
@@ -1556,9 +1569,8 @@ describe("releases", () => {
     expect(await queuedDeletes(stub)).toEqual([[key]]);
     await drainDeletes(stub);
     expect(await env.packs.head(key)).toBeNull();
-    expect(f.calls).toContain(
-      "settle asset-gone:" + String(asset.assetId) + " -7 -",
-    );
+    await tellNow(stub);
+    expect(f.calls).toContain("settle 0 -");
 
     // An asset reserved for one request has no upload in parts: its parts and complete are 409.
     const reserved = await call(
@@ -1618,27 +1630,23 @@ describe("releases", () => {
         },
       );
     const settled = async (): Promise<string[]> => {
-      for (let i = 0; i < 3; i++) await runDurableObjectAlarm(stub);
+      await tellNow(stub);
       return f.calls.filter((c) => c.startsWith("settle "));
     };
     const one = await (await upload("one.txt")).json<Releases.AssetVal>();
-    const two = await (await upload("two.txt")).json<Releases.AssetVal>();
+    await (await upload("two.txt")).body?.cancel();
     expect(f.calls.filter((c) => c.startsWith("reserve "))).toEqual([
       "reserve release-asset 7",
       "reserve release-asset 7",
     ]);
-    expect(await settled()).toEqual([
-      "settle asset:" + String(one.assetId) + " 7 res-1",
-      "settle asset:" + String(two.assetId) + " 7 res-1",
-    ]);
+    // Told the total with what was held for each (one id, in this fake).
+    expect(await settled()).toEqual(["settle 14 res-1"]);
     f.calls.length = 0;
     await as(stub, OWNER, "DELETE", "/releases/assets/" + String(one.assetId));
-    expect(await settled()).toEqual([
-      "settle asset-gone:" + String(one.assetId) + " -7 -",
-    ]);
+    expect(await settled()).toEqual(["settle 7 -"]);
     f.calls.length = 0;
     await as(stub, OWNER, "DELETE", "/releases/1");
-    expect(await settled()).toEqual(["settle release-gone:1 -7 -"]);
+    expect(await settled()).toEqual(["settle 0 -"]);
 
     // Past the plan: 403, and nothing stored or counted.
     const full = fakes(new Map(), false);

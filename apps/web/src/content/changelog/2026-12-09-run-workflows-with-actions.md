@@ -7,7 +7,7 @@ docs:
   href: "/docs/using/ci"
 shot:
   name: run
-  alt: "A job's steps: Fixtures passed and Test failed. Test is open on its log, where 11 checks passed and 1 failed, ending with exit code 1."
+  alt: "A job's steps: Fixtures passed and Test failed. Test is open on its log, where one check found no place within 2 km, ending with exit code 1."
 ---
 
 Workflows run on pushes and pull requests, with checks, logs and reruns, in the format GitHub

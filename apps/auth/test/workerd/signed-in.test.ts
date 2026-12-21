@@ -13,6 +13,7 @@ import { SERVICE_FIXTURES } from "../fixtures/service.ts";
 import {
   construct,
   makeWorld,
+  seedSignIn,
   principalSeal,
   rawToken,
   serviceSeal,
@@ -193,13 +194,14 @@ describe("in a session they signed in to, and on nothing a token is or opened", 
 
   it("a person unlinks a sign-in method", async () => {
     for (const subject of ["1", "2"])
-      await env.signin
-        .prepare(
-          "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) " +
-            "VALUES ('github', 'https://github.com', ?, ?, NULL, 0)",
-        )
-        .bind(subject, ACCOUNTS.person)
-        .run();
+      await seedSignIn([
+        env.signin
+          .prepare(
+            "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) " +
+              "VALUES ('github', 'https://github.com', ?, ?, NULL, 0)",
+          )
+          .bind(subject, ACCOUNTS.person),
+      ]);
     const unlink = (claim: string) =>
       atService(claim, "DELETE", "/service/signin/identities/github/1", null);
     for (const [what, claim] of await notSignedIn(
@@ -260,11 +262,9 @@ describe("in a session they signed in to, and on nothing a token is or opened", 
     expect((await link(await signedIn("admin", "api", "admin"))).status).toBe(
       201,
     );
-    await env.signin
-      .prepare(
-        "DELETE FROM identities WHERE subject = '583231' RETURNING subject",
-      )
-      .all();
+    await seedSignIn([
+      env.signin.prepare("DELETE FROM identities WHERE subject = '583231'"),
+    ]);
     const restore = await restoreSealOf("admin");
     expect(restore.status).toBe(200);
     expect(
@@ -404,11 +404,10 @@ describe("what a person does to an agent or their computers, never in a browser 
       expect(type(await at(id, signedInSeal, method, path)), what).not.toBe(
         "sign-in-required",
       );
-      // Adding a computer, or letting someone else use one, takes the person themselves; the rest, for
-      // now, a token too.
+      // Letting someone else use a computer takes the person themselves. The rest, for now, a full
+      // token too: a code to add a computer is made with one from githost-runner's terminal (#549).
       const byToken = await at(id, tokenSeal, method, path);
-      if (path.includes("/allowed/") || path === "/joins")
-        expectRefused(byToken, what);
+      if (path.includes("/allowed/")) expectRefused(byToken, what);
       else expect(type(byToken), what).not.toBe("sign-in-required");
     }
   });

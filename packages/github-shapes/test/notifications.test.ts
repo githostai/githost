@@ -127,6 +127,15 @@ void describe("threads", () => {
     assert.equal("watch" in t, false);
     assert.equal("retired_mention" in t, false);
   });
+  void it("is ready for a review only while it's the reader's to give", () => {
+    const tier = (waits: true | undefined): string =>
+      threadShape(
+        { ...thread, reason: "review_requested", waits },
+        { origin: ORIGIN, repository, fullName: "octo/cat", people: lookup },
+      ).tier;
+    assert.equal(tier(undefined), "ready_for_you");
+    assert.equal(tier(true), "in_it");
+  });
   void it("says a program a person sent a message through, beside them: in the thread's actor and the line's from (githost#112)", () => {
     const message: ThreadFacts = {
       ...thread,

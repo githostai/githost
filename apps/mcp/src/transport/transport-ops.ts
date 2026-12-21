@@ -33,6 +33,7 @@ import { publicOrigin, wwwAuthenticate } from "../metadata/metadata.ts";
 import * as SessionClient from "../session/session-client.ts";
 import * as Session from "../session/session.ts";
 import { noRepository, reads as readsRepo } from "../tools/collab-kit.ts";
+import { diskImage } from "../tools/image-kit.ts";
 import { ALL_TOOLS, callableBy, describe, toolsFor } from "../tools/tools.ts";
 import type { ToolResult } from "../tools/tool.ts";
 import {
@@ -380,22 +381,27 @@ function toolContext(call: McpCall, tool: Tool): ToolContext {
   };
 }
 
-/** A write's answer, with whom its texts name and don't tell (bodies.ts leftOutNotice). */
-function sayingLeftOut(
-  result: ToolResult,
-  args: Readonly<Record<string, unknown>>,
-): ToolResult {
-  const { repo, markdown, body, comments } = args;
-  if (result.isError === true || typeof repo !== "string") return result;
+/** The texts of a write: its own, and each line comment's. */
+function textsOf(args: Readonly<Record<string, unknown>>): string[] {
+  const { markdown, body, comments } = args;
   const lines: readonly unknown[] = Array.isArray(comments) ? comments : [];
-  const texts = [
+  return [
     markdown,
     body,
     ...lines.map((c): unknown =>
       isRecord(c) ? (c["body"] ?? c["markdown"]) : undefined,
     ),
   ].flatMap((t) => (typeof t === "string" ? [t] : []));
-  const said = leftOutNotice(texts, repo);
+}
+
+/** A write's answer, with whom its texts name and don't tell (bodies.ts leftOutNotice). */
+function sayingLeftOut(
+  result: ToolResult,
+  args: Readonly<Record<string, unknown>>,
+): ToolResult {
+  const { repo } = args;
+  if (result.isError === true || typeof repo !== "string") return result;
+  const said = leftOutNotice(textsOf(args), repo);
   return said === undefined
     ? result
     : { ...result, content: [...result.content, { type: "text", text: said }] };
@@ -446,6 +452,8 @@ async function callTool(call: McpCall): Promise<Response> {
     isRecord(call.rpc.params.arguments) ? call.rpc.params.arguments : {},
   );
   if (typeof args === "string") return ok(call, { ...badArguments(args) });
+  const onDisk = tool.write ? diskImage(textsOf(args)) : undefined;
+  if (onDisk !== undefined) return ok(call, { ...badArguments(onDisk) });
   const ctx = toolContext(call, tool);
   try {
     const result = await tool.handler(args, ctx);

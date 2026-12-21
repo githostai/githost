@@ -160,9 +160,9 @@ describe("adding a computer with a code", () => {
         words: field(answered.body, "words"),
       },
     });
-    // The page can't say yes before the person at the computer has.
+    // The page can't say yes before the person at the computer has: the right words, early, are told so.
     const words = (field(answered.body, "words") as string[]).join(" ");
-    expect((await add("person", join, words)).status).toBe(404);
+    expect((await add("person", join, words)).status).toBe(409);
     expect(await collect("person", join)).toMatchObject({
       body: { state: "waiting" },
     });

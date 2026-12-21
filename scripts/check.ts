@@ -206,6 +206,13 @@ const repo = changed.some((f) =>
 if (repo && !noTests)
   for (const t of ["alarms", "export"])
     chosen.add(`apps/repo/test/${t}.test.ts`);
+// A new migration's key goes in recorded-migrations.json with it: twice on 2026-12-20, one landed without and stopped
+// every branch that merged main.
+if (
+  !noTests &&
+  changed.some((f) => /^apps\/repo\/(?:migrations\/|src\/.*migrations)/.test(f))
+)
+  chosen.add("apps/repo/test/recorded-migrations.test.ts");
 // The tests that read a Worker's whole route table: its clients, contract, declared rows, and lists of routes. A route table is near
 // so many tests that bearing keeps only those named for it: auth's stop routes landed with no client case, and the
 // next to touch the table met the failure (2026-12-20).

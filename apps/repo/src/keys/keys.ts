@@ -244,6 +244,8 @@ interface MovedBody extends KeysOwner {
 
 /** DELETE /, from Repo's purge, with the act that did it. */
 interface PurgeBody {
+  /** The repository's payer, for an object that never heard it. */
+  readonly tenantId: number;
   readonly cause: Audit.Cause | null;
 }
 

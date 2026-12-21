@@ -1435,6 +1435,7 @@ const started = (
   revokedAt: null,
   retiredAt: null,
   run: { state: "none", since: null, session: null, resting: null },
+  asks: null,
   goal: null,
   held: null,
   stop: null,
@@ -1446,6 +1447,8 @@ const started = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
+  statusElsewhere: false,
+  spendWithheld: false,
   unavailable: false,
   goalWithheld: false,
   mayCall: false,
@@ -1629,6 +1632,7 @@ function builderMade(): Listing.Listed[] {
   return [
     started(BUILDER + 4, "ledger-bot", at, {
       run: { state: "running", since: at, session: "s9", resting: null },
+      asks: null,
       spend: {
         spent: 4_500_000,
         budget: 20_000_000,
@@ -3703,6 +3707,32 @@ export class RepoDomain {
           commentsCleared: 1,
           commentsUnchecked: 0,
         });
+      if (request.method === "GET" && rest === "/8")
+        return json({
+          id: 8,
+          state: "failed",
+          error: "githost couldn't read the repository's storage",
+          commit: oid(0xa1),
+          confirmed: true,
+          letGo: 2,
+        });
+      if (request.method === "GET" && rest === "/6")
+        return json({
+          id: 6,
+          state: "removing",
+          commit: oid(0xa1),
+          letGo: 2,
+          commentsCleared: 1,
+          commentsUnchecked: 0,
+        });
+      if (request.method === "GET" && rest === "/7")
+        return json({
+          id: 7,
+          state: "stopped",
+          commit: oid(0xa1),
+          reason: "Somebody gave it to the branch main after this began",
+          letGo: 1,
+        });
       return json({ type: "not-found", message: "no such removal" }, 404);
     }
     // Its kept tips (refs-client listKept, listDeleted): ada deleted old-idea two days ago, and
@@ -3875,6 +3905,7 @@ const teamRow = (
   goalWithheld: false,
   mayCall: false,
   run: { state: "none", since: null, session: null, resting: null },
+  asks: null,
   goal: null,
   held: null,
   stop: null,
@@ -3886,6 +3917,8 @@ const teamRow = (
   saidAt: now - 90 * H,
   readyForYou: false,
   statusWithheld: false,
+  statusElsewhere: false,
+  spendWithheld: false,
   creatorLeft: false,
   ...rest,
 });
@@ -3899,6 +3932,7 @@ const TEAM: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
     created: 2,
     run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    asks: null,
     status: {
       id: 41,
       text: "Large files stream now.",
@@ -3919,6 +3953,8 @@ const TEAM: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 6, "fold-diacritics-in-lookups", 2, {
     creatorId: 2 ** 40 + 4,
     statusWithheld: true,
+    statusElsewhere: false,
+    spendWithheld: true,
     unavailable: true,
   }),
   teamRow(LEDGER, "ledger-bot", 1, {
@@ -3952,6 +3988,7 @@ const SPOKEN: readonly Listing.Listed[] = [
         text: "Understood: I'll start on acceptance/atlas#3 instead.",
         cut: false,
       },
+      asked: null,
     },
     saidAt: now - H,
     // It says its goal, ada's, is met: she answers on its row.
@@ -3967,6 +4004,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       version: 3,
     },
     run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    asks: null,
     status: {
       id: 41,
       text: "Large files stream now. I asked for more budget for ledger-bot. Next is acceptance/atlas#3.",
@@ -4018,6 +4056,7 @@ const SPOKEN: readonly Listing.Listed[] = [
         heardAt: null,
       },
       next: null,
+      asked: null,
     },
 
     stop: { at: now - 20 * H, by: "ada", why: "the ledger moved to books" },
@@ -4028,9 +4067,42 @@ const SPOKEN: readonly Listing.Listed[] = [
       at: now - 30 * H,
     },
   }),
+  // Asleep since it asked ada for a role, which it can't go on without (githost#653).
   teamRow(2 ** 40 + 7, "new-hand", 0, {
     saidAt: now - 90 * H,
     creatorId: BUILDER,
+    run: { state: "asleep", since: now - H, session: "s2", resting: null },
+    asks: {
+      account: 101,
+      at: now - H,
+      on: "message",
+      repoId: null,
+      thing: null,
+    },
+    // What it asked her: what it needs to go on.
+    withMe: {
+      chain: [BUILDER, 101],
+      last: null,
+      next: null,
+      asked: {
+        at: now - H,
+        text: "I can't push to acceptance/atlas: I have no role there. Could you give me one that can write?",
+        cut: false,
+      },
+    },
+  }),
+  // Asleep since it asked ada in a comment on atlas#3, as agents mostly ask (githost#653).
+  teamRow(2 ** 40 + 9, "scribe", 0, {
+    saidAt: now - 95 * H,
+    creatorId: BUILDER,
+    run: { state: "asleep", since: now - 3 * H, session: "s5", resting: null },
+    asks: {
+      account: 101,
+      at: now - 3 * H,
+      on: "mention",
+      repoId: 7,
+      thing: "issue/3",
+    },
   }),
 ];
 
@@ -5290,6 +5362,8 @@ const FAILING = new Map<string, number>();
 /**
  * `GET /agents/home?at=`: what stopped an owner's agents and what they spent (Home's totals). The org
  * has two agents on scout's spent budget; ada's own spent three times what they usually do today.
+ * And what a merge got done (githost#218): two of atlas's issues, and one in a repository nobody here
+ * reads, which Home leaves out.
  */
 function agentsHome(url: URL, org: boolean): Response {
   const at = (url.searchParams.get("at") ?? "").split(",").map(Number);
@@ -5297,6 +5371,34 @@ function agentsHome(url: URL, org: boolean): Response {
     .slice(1)
     .map((_, i, all) => (i === all.length - 1 ? 6_300_000 : 2_000_000));
   return json({
+    done: {
+      closed: org
+        ? [
+            {
+              repoId: 999,
+              issue: 4,
+              pull: 5,
+              title: "Rotate the signing keys",
+              closedAt: Date.now() - 600_000,
+            },
+            {
+              repoId: 7,
+              issue: 8,
+              pull: 9,
+              title: "Parse quoted newlines",
+              closedAt: Date.now() - 2 * 3_600_000,
+            },
+            {
+              repoId: 7,
+              issue: 6,
+              pull: 11,
+              title: "Read a header row",
+              closedAt: Date.now() - 26 * 3_600_000,
+            },
+          ]
+        : [],
+      more: false,
+    },
     incidents: {
       incidents: org
         ? [
@@ -5366,6 +5468,21 @@ export class TenantDomain {
       (this.name === "t1" || this.name === "t101")
     )
       return agentsHome(url, this.name === "t1");
+    if (
+      request.method === "GET" &&
+      url.pathname === "/audit" &&
+      request.headers.get("authorization") !== null &&
+      this.name === "t101"
+    )
+      return json(
+        ownAuditPage(
+          Date.now(),
+          url.searchParams.has("before")
+            ? Number(url.searchParams.get("before"))
+            : null,
+          Number(url.searchParams.get("limit") ?? "50"),
+        ),
+      );
     // A stranger lists an owner's public repositories and the acceptance org's public members (ada's), and nothing else.
     if (request.headers.get("authorization") === null) {
       if (this.name === "t1" && url.pathname === "/reach/public-members")
@@ -5881,19 +5998,7 @@ export class RunnerQueueDomain {
         201,
       );
     }
-    // The owner sizes its queue and revokes it (a removed runner takes nothing more).
-    if (own !== null && key === "PUT /capacity") {
-      const b = (await request.json()) as { capacity: number };
-      return json({
-        ...own,
-        kind: "local",
-        capacity: b.capacity,
-        createdAt: now - 900 * H,
-        revokedAt: null,
-        seenAt: now - H,
-        diskFree: 120e9,
-      });
-    }
+    // The owner revokes it (a removed runner takes nothing more).
     if (own !== null && key === "POST /revoke")
       return new Response(null, { status: 204 });
     // Its person stops every session on it (githost#245): the rack's two.
@@ -5996,6 +6101,262 @@ export class RunnerQueueDomain {
   }
 }
 
+/** A page of ada's own log as her Tenant answers it, newest first: one of each kind that's hers alone. */
+function ownAuditPage(
+  now: number,
+  before: number | null,
+  limit: number,
+): Audit.Page {
+  const me = { kind: "account", id: 101 } as const;
+  const google = { identity: "d1", provider: "google", issuer: "" };
+  const signedIn = { kind: "signed-in", id: null, session: null } as const;
+  const entry = (
+    seq: number,
+    def: Pick<Audit.Entry, "what" | "who" | "on" | "before" | "after"> &
+      Partial<Audit.Entry>,
+    more: Partial<Audit.Listed> = {},
+  ): Audit.Listed => ({
+    seq,
+    origin: null,
+    names: [
+      { id: 101, name: "ada" },
+      { id: 103, name: "hopper" },
+      { id: SCOUT, name: "ada/scout" },
+    ],
+    teams: [],
+    projects: [],
+    repository: null,
+    signIn: null,
+    ...more,
+    entry: {
+      v: 1,
+      act: "own" + String(seq),
+      at: now - (62 - seq) * H,
+      by: { kind: "user", id: 101, owner: null, chain: [] },
+      admin: false,
+      through: signedIn,
+      from: null,
+      ...def,
+    },
+  });
+  const secret = {
+    name: "NPM_TOKEN",
+    for: "codespaces",
+    version: 1,
+    visibility: "selected",
+    agents: "all",
+    where: null,
+  };
+  const byHopper = { kind: "user", id: 103, owner: null, chain: [] } as const;
+  // Two weeks before that, a few dozen more, a day or so apart: tokens and apps that came and went,
+  // ada/scout giving and taking a colleague's access to her repository, and hopper, an administrator,
+  // making her a way back in. Enough for a second page.
+  const byScout = {
+    kind: "agent",
+    id: SCOUT,
+    owner: 101,
+    chain: [101],
+  } as const;
+  const scoutSession = { kind: "session", id: null, session: "s1" } as const;
+  const notes = { kind: "repository", id: 7 } as const;
+  const hopperAccess = { kind: "account", id: 103 } as const;
+  const app = {
+    app: "c2",
+    client: "https://tools.example/oauth",
+    scope: "read",
+  };
+  const token = (n: number) => ({
+    token: `t${String(n)}`,
+    full: false,
+    permissions: { contents: "read" },
+  });
+  const OLDER: ((seq: number) => Audit.Listed)[] = [
+    (seq) =>
+      entry(seq, {
+        what: "token",
+        who: me,
+        on: me,
+        before: null,
+        after: token(seq),
+      }),
+    (seq) =>
+      entry(seq, {
+        what: "token",
+        who: me,
+        on: me,
+        before: token(seq + 1),
+        after: null,
+      }),
+    (seq) =>
+      entry(seq, { what: "app", who: me, on: me, before: null, after: app }),
+    (seq) =>
+      entry(
+        seq,
+        {
+          what: "role",
+          who: hopperAccess,
+          on: notes,
+          before: null,
+          after: { role: "read", refs: null, paths: null },
+          by: byScout,
+          through: scoutSession,
+        },
+        { repository: "notes" },
+      ),
+    (seq) =>
+      entry(seq, { what: "app", who: me, on: me, before: app, after: null }),
+    (seq) =>
+      entry(seq, {
+        what: "sign-in",
+        who: me,
+        on: me,
+        before: null,
+        after: { link: "made", expiresAt: now },
+        by: byHopper,
+        admin: true,
+      }),
+    (seq) =>
+      entry(
+        seq,
+        {
+          what: "role",
+          who: hopperAccess,
+          on: notes,
+          before: { role: "read", refs: null, paths: null },
+          after: null,
+          by: byScout,
+          through: scoutSession,
+        },
+        { repository: "notes" },
+      ),
+    (seq) =>
+      entry(seq, {
+        what: "secret",
+        who: null,
+        on: me,
+        before: secret,
+        after: null,
+      }),
+  ];
+  const older = Array.from({ length: 50 }, (_, i) => {
+    const seq = 52 - i;
+    const l = OLDER[i % OLDER.length]?.(seq);
+    if (l === undefined) throw new Error("no such entry");
+    return { ...l, entry: { ...l.entry, at: now - 24 * H - i * 7 * H } };
+  });
+  const all = [...newest(), ...older].sort((a, b) => b.seq - a.seq);
+  const listed = all.filter((l) => before === null || l.seq < before);
+  const page = listed.slice(0, limit);
+  return {
+    entries: page,
+    next: listed.length > limit ? (page.at(-1)?.seq ?? null) : null,
+  };
+  function newest(): Audit.Listed[] {
+    return [
+      entry(
+        61,
+        {
+          what: "mods",
+          who: null,
+          on: { kind: "repository", id: 7 },
+          before: null,
+          after: {
+            file: "f",
+            permissions: { contents: "read", issues: "write" },
+            declared: true,
+            starts: ["ada/scout"],
+            commit: "c0ffee".padEnd(40, "0"),
+            pull: 12,
+          },
+        },
+        { repository: "notes" },
+      ),
+      entry(
+        60,
+        {
+          what: "secret-use",
+          who: { kind: "repository", id: 7 },
+          on: me,
+          before: null,
+          after: { name: "NPM_TOKEN", for: "codespaces" },
+        },
+        { repository: "notes" },
+      ),
+      entry(59, {
+        what: "secret",
+        who: null,
+        on: me,
+        before: null,
+        after: secret,
+      }),
+      entry(58, {
+        what: "token",
+        who: me,
+        on: me,
+        before: null,
+        after: { token: "t1", full: true, permissions: null },
+        through: { kind: "token", id: "t0", session: null },
+      }),
+      entry(57, {
+        what: "app",
+        who: me,
+        on: me,
+        before: null,
+        after: {
+          app: "c1",
+          client: "https://claude.ai/oauth/client",
+          scope: "write",
+        },
+      }),
+      entry(56, {
+        what: "site-admin",
+        who: me,
+        on: me,
+        before: null,
+        after: { siteAdmin: true },
+        by: byHopper,
+        admin: true,
+      }),
+      entry(55, {
+        what: "sign-in",
+        who: me,
+        on: me,
+        before: null,
+        after: { link: "made", expiresAt: now },
+        by: byHopper,
+        admin: true,
+      }),
+      entry(
+        54,
+        {
+          what: "sign-in-method",
+          who: me,
+          on: me,
+          before: google,
+          after: null,
+        },
+        { signIn: "ada@example.com" },
+      ),
+      entry(
+        1,
+        {
+          what: "sign-in-method",
+          who: me,
+          on: me,
+          before: null,
+          after: { ...google, identity: "d2", provider: "github" },
+          // As recording began, before everything else here.
+          at: now - 16 * 24 * H,
+          by: null,
+          through: null,
+          from: { act: null, why: "already-there" },
+        },
+        { signIn: "ada@example.com" },
+      ),
+    ];
+  }
+}
+
 /** A page of the org's audit log as its Tenant answers it, newest first. */
 function auditPage(now: number): Audit.Page {
   const atlas = { kind: "repository", id: 7 } as const;
@@ -6007,6 +6368,7 @@ function auditPage(now: number): Audit.Page {
   ): Audit.Listed => ({
     seq,
     origin: null,
+    signIn: null,
     names: [
       { id: 101, name: "ada" },
       { id: 103, name: "hopper" },

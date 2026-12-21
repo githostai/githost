@@ -94,18 +94,44 @@ function moveLastEnd(sql: SqlStorage, accountId: number, end: number): number {
     .toArray().length;
 }
 
+/**
+ * Whoever else's tokens the account's own came from, live or run out: who made each with a token of
+ * theirs, or, for one an agent made, whose token its line began with. Never one of `known`. Each
+ * token that isn't revoked is read once (TokenEnd).
+ */
+function selectGivers(
+  sql: SqlStorage,
+  accountId: number,
+  known: readonly number[],
+  limit: number,
+): readonly number[] {
+  return sql
+    .exec<{ giver: number }>(
+      "SELECT DISTINCT coalesce(originBy, madeBy) AS giver FROM Token INDEXED BY TokenEnd " +
+        "WHERE accountId = ? AND kind = 'p' AND revokedAt IS NULL " +
+        "AND (originBy IS NOT NULL OR (madeWith = 'token' AND madeBy IS NOT NULL)) " +
+        "AND coalesce(originBy, madeBy) NOT IN (SELECT value FROM json_each(?)) LIMIT ?",
+      accountId,
+      JSON.stringify(known),
+      limit,
+    )
+    .toArray()
+    .map((row) => row.giver);
+}
+
 /** Record what an agent says of its tokens' end; false when it said the same before. */
 function upsertEnding(sql: SqlStorage, body: Credential.EndingBody): boolean {
   return (
     sql
       .exec(
-        "INSERT INTO EndingAgent (agentId, login, chain, endsAt, warning, madeAt, usedAt, told) VALUES (?, ?, ?, ?, ?, ?, ?, 0) " +
-          "ON CONFLICT (agentId) DO UPDATE SET login = excluded.login, chain = excluded.chain, endsAt = excluded.endsAt, " +
+        "INSERT INTO EndingAgent (agentId, login, chain, givers, endsAt, warning, madeAt, usedAt, told) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0) " +
+          "ON CONFLICT (agentId) DO UPDATE SET login = excluded.login, chain = excluded.chain, givers = excluded.givers, endsAt = excluded.endsAt, " +
           "warning = excluded.warning, usedAt = excluded.usedAt, told = 0, refused = NULL " +
           "WHERE endsAt <> excluded.endsAt OR warning <> excluded.warning RETURNING agentId",
         body.agentId,
         body.login,
         JSON.stringify(body.chain),
+        JSON.stringify(body.givers),
         body.endsAt,
         body.warning,
         body.madeAt,
@@ -123,37 +149,82 @@ function deleteEnding(sql: SqlStorage, agentId: number): void {
 type EndingAgentRow = {
   readonly agentId: number;
   readonly login: string;
+  readonly chain: string;
+  readonly givers: string | null;
   readonly endsAt: number;
   readonly madeAt: number;
   readonly usedAt: number | null;
   readonly until: number | null;
   readonly refused: string | null;
-  readonly madeWith: "revoked" | "gone" | null;
+  readonly madeWith: Credential.MadeWithEnded | null;
+};
+
+/** An agent of the list as it's kept: `givenWith` is asked of its givers (ending-ops.ts). */
+type EndingRow = Omit<Credential.EndingListed, "givenWith"> & {
+  readonly chain: readonly number[];
+  /** Null: not known yet, for an agent told of before githost#618 (0015-ending-givers). */
+  readonly givers: readonly number[] | null;
 };
 
 /**
- * Whether a token of this account's that made the agent, or one above it, or gave one a token, was
- * revoked since, or is gone (an ended token's row is kept 90 days). What a stolen token made reads so.
+ * Whether a token of this account's (?1) that made one of `agents`, or gave it a token, was revoked
+ * since, or is gone (an ended token's row is kept 90 days). What a stolen token made reads so.
  */
-const MADE_WITH =
+const madeWithOf = (agents: string): string =>
   "(SELECT CASE WHEN sum(t.revokedAt IS NOT NULL) > 0 THEN 'revoked' " +
   "WHEN sum(t.tokenId IS NULL) > 0 THEN 'gone' END FROM TokenAgent AS a " +
-  "LEFT JOIN Token AS t ON t.tokenId = a.tokenId " +
-  "WHERE a.agentId = e.agentId OR a.agentId IN (SELECT value FROM json_each(e.chain)))";
+  "LEFT JOIN Token AS t ON t.accountId = ?1 AND t.tokenId = a.tokenId " +
+  "WHERE " +
+  agents +
+  ")";
+
+/** Decode a column this file wrote: a JSON list of account ids. */
+function idsOf(text: string): readonly number[] {
+  const value: unknown = JSON.parse(text);
+  if (!Array.isArray(value)) throw new Error("EndingAgent: malformed ids");
+  return value.map(Number);
+}
+
+/** For each of `agents`, an agent's id and those above it: whether a token that made one ended. */
+function selectMadeWith(
+  sql: SqlStorage,
+  accountId: number,
+  agents: readonly (readonly number[])[],
+): readonly (Credential.MadeWithEnded | null)[] {
+  return sql
+    .exec<{ madeWith: Credential.MadeWithEnded | null }>(
+      "SELECT " +
+        madeWithOf("a.agentId IN (SELECT value FROM json_each(i.value))") +
+        " AS madeWith FROM json_each(?2) AS i ORDER BY i.key",
+      accountId,
+      JSON.stringify(agents),
+    )
+    .toArray()
+    .map((row) => row.madeWith);
+}
 
 /** The agents whose tokens end or have ended, soonest first, the never used first in each group. */
 function selectEnding(
   sql: SqlStorage,
+  accountId: number,
   limit: number,
-): readonly Credential.EndingListed[] {
+): readonly EndingRow[] {
   return sql
     .exec<EndingAgentRow>(
-      "SELECT agentId, login, endsAt, madeAt, usedAt, until, refused, " +
-        MADE_WITH +
-        " AS madeWith FROM EndingAgent AS e ORDER BY endsAt, madeWith IS NULL, usedAt IS NOT NULL, login LIMIT ?",
+      "SELECT agentId, login, chain, givers, endsAt, madeAt, usedAt, until, refused, " +
+        madeWithOf(
+          "a.agentId = e.agentId OR a.agentId IN (SELECT value FROM json_each(e.chain))",
+        ) +
+        " AS madeWith FROM EndingAgent AS e ORDER BY endsAt, madeWith IS NULL, usedAt IS NOT NULL, login LIMIT ?2",
+      accountId,
       limit,
     )
-    .toArray();
+    .toArray()
+    .map(({ chain, givers, ...row }) => ({
+      ...row,
+      chain: idsOf(chain),
+      givers: givers === null ? null : idsOf(givers),
+    }));
 }
 
 /** Mark an agent of the list to be carried on until `until`; false when it isn't there. */
@@ -242,6 +313,7 @@ function pruneEnding(sql: SqlStorage, before: number): void {
   sql.exec("DELETE FROM EndingAgent WHERE endsAt < ?", before);
 }
 
+export type { EndingRow };
 export {
   deleteEnding,
   hasUntold,
@@ -253,8 +325,10 @@ export {
   pruneEnding,
   selectCarried,
   selectEnding,
+  selectGivers,
   selectLastEnd,
   selectLastUsed,
+  selectMadeWith,
   selectWake,
   upsertEnding,
   upsertWake,

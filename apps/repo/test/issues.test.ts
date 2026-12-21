@@ -11,7 +11,7 @@ import { pathGate } from "../src/repo/path-gate.ts";
 import * as IssuesSql from "../src/issues/issues-sql.ts";
 import * as IssuesSubs from "../src/issues/issues-subs.ts";
 import * as Issues from "../src/issues/issues.ts";
-import * as StoredSql from "../src/stored/stored-sql.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
 import {
   OTHER,
   OWNER,
@@ -598,7 +598,7 @@ describe("issues: every change can be undone", () => {
       const back = IssuesSql.selectComment(sql, 1001, c.commentId)?.body;
       IssuesOps.deleteComment(access, owner, c.commentId, T0 + 4);
       const armed = queued(access).filter((m) => m.type === "issues/sweep");
-      const stored = StoredSql.select(sql).bytes;
+      const stored = RepoSql.selectStored(sql).bytes;
       const early = IssuesOps.sweep(access, T0 + 5);
       const kept = IssuesSql.selectCommentRow(sql, c.commentId) !== undefined;
       const late = IssuesOps.sweep(access, T0 + 5 + RESTORE_WINDOW_MS);
@@ -611,7 +611,7 @@ describe("issues: every change can be undone", () => {
         kept,
         late,
         stored,
-        storedAfter: StoredSql.select(sql).bytes,
+        storedAfter: RepoSql.selectStored(sql).bytes,
         gone: IssuesSql.selectCommentRow(sql, c.commentId),
       };
     });

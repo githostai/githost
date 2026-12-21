@@ -63,6 +63,7 @@ import {
   type PathScope,
 } from "./path-gate.ts";
 import { matchesAny, mostSpecific, normalizePattern } from "./patterns.ts";
+import * as RepoSql from "./repo-sql.ts";
 import type * as Repo from "./repo.ts";
 
 /** What an action is checked against beyond the repository: the ref it writes, and how. */
@@ -388,10 +389,28 @@ async function factsOf(
     return noGrant();
   if (subject.kind === "user" && subject.accountId === repo.ownerId)
     return { ...base, role: "admin", reach: null, grant: null, latest: null };
-  // A deleted repository is unlisted at its Tenant, its grants waiting there for a restore, so the
-  // Tenant has no role to answer for it: its owner's people reach it, as admin, to restore it or
-  // delete it for good. That's the account that pays for it (a person whose agent owns it), or an
-  // owner of the organization that does (one call). Nobody else.
+  // A deleted repository's name is hidden, so its people are few. Whoever deleted it reaches it while
+  // they could still delete it: the role they'd hold were it live, asked of its Tenant, which keeps its
+  // grants (one call), and nothing less than admin. Their token's and grant's limits hold as anywhere.
+  if (
+    repo.state === "deleted" &&
+    subject.accountId === RepoSql.selectDeletion(access.context.sql)?.byId
+  ) {
+    const reach = await askReach(access, subject.accountId, subject);
+    if (reach.role === "admin")
+      return {
+        ...base,
+        role: reach.role,
+        reach,
+        grant: reach.grant,
+        latest: reach.grantVersion,
+        stopped: base.stopped ?? reach.stopped ?? null,
+      };
+    return { ...base, role: null, reach: null, grant: null, latest: null };
+  }
+  // Its owner's people reach it too, as admin, to restore it or delete it for good: the account that
+  // pays for it (a person whose agent owns it), or an owner of the organization that does (one call).
+  // Nobody else, an administrator who didn't delete it included.
   if (repo.state === "deleted") {
     const owner =
       subject.kind === "user" &&
@@ -667,13 +686,7 @@ async function reachOf(
     (seal === null || seal <= (kept.answer.grantVersion ?? 0))
   )
     return kept.answer;
-  const answer = await access.context.ports.tenant.role(repo.tenantId, {
-    repoId: grantedId(repo),
-    ...(repo.wikiOf === null ? {} : { asker: repo.repoId }),
-    accountId,
-    chain: subject.chain,
-    homeId: subject.ownerId,
-  });
+  const answer = await askReach(access, accountId, subject);
   if (answer.role === null && !open) {
     held.delete(key);
     return answer;
@@ -681,6 +694,23 @@ async function reachOf(
   if (held.size >= REACH_HELD) held.clear();
   held.set(key, { at: now, answer });
   return answer;
+}
+
+/** `GET /reach/role` for `subject` here (one call), of a deleted repository what it'd be were it live. */
+async function askReach(
+  access: Repo.ContextAccess,
+  accountId: Repo.AccountId,
+  subject: CanSubject,
+): Promise<Reach.RoleAnswer> {
+  const repo = access.context.entity;
+  return await access.context.ports.tenant.role(repo.tenantId, {
+    repoId: grantedId(repo),
+    ...(repo.wikiOf === null ? {} : { asker: repo.repoId }),
+    ...(repo.state === "deleted" ? { deletedOwner: repo.ownerId } : {}),
+    accountId,
+    chain: subject.chain,
+    homeId: subject.ownerId,
+  });
 }
 
 /**

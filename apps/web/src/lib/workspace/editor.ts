@@ -101,7 +101,7 @@ const look = EditorView.theme({
     height: "100%",
     color: "var(--fg-default)",
     backgroundColor: "var(--bg-canvas)",
-    fontSize: "var(--ed-size, 0.8125rem)",
+    fontSize: "0.8125rem",
   },
   "&.cm-focused": { outline: "none" },
   ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6" },

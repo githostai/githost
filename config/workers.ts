@@ -1,8 +1,8 @@
-// githost's Workers, as data: the one hand-written list (ARCHITECTURE.md, "The eight
+// githost's Workers, as data: the one hand-written list (ARCHITECTURE.md, "The nine
 // Workers"). Each Worker's cloudflare.config.ts
 // builds its bindings from its entry here and its own resources.ts; `pnpm check:workers` builds
 // every config and checks what they produced against this list; `pnpm selfhost` provisions and
-// deploys from it, leaves first. A ninth Worker is one entry.
+// deploys from it, leaves first. Another Worker is one entry.
 //
 // Node loads this module directly (configs, selfhost, the check, serve), so it holds data and types
 // only, and imports only data (auth's route patterns).
@@ -17,7 +17,8 @@ export type Role =
   | "auth"
   | "repo"
   | "hooks"
-  | "engine";
+  | "engine"
+  | "ports";
 
 /** The modes a build takes: `cf build --mode local` (serve, tests) or `--mode production`. */
 export type Mode = "local" | "production";
@@ -69,6 +70,11 @@ export interface WorkerSpec {
    * hostname. With `apex`, they make serve's routes (localRoutes); the rest is web's.
    */
   readonly local?: readonly string[] | undefined;
+  /**
+   * It serves the instance's apps domain (config/resources.ts APPS_DOMAIN), every name under it, and
+   * nothing on the instance's own host.
+   */
+  readonly apps?: boolean | undefined;
   /** It holds the instance's host and also answers `www.<host>`, redirecting in its own code. */
   readonly www?: boolean | undefined;
   /**
@@ -95,6 +101,12 @@ export const VERSION_BINDING = "VERSION";
  */
 export const COMMIT_VAR = "GITHOST_COMMIT";
 
+/**
+ * The release a deploy is of, as a plain var on auth, set the same way: only where what's deployed is that
+ * release's own commit. Absent, the instance runs something else, and its page says which commit.
+ */
+export const RELEASE_VAR = "GITHOST_RELEASE";
+
 /** repo's Domains, as the Workers that call them directly bind them. */
 const REPO_DOMAINS = [
   "RepoDomain",
@@ -117,6 +129,7 @@ export function orderedEdges(spec: WorkerSpec, mode: Mode): readonly Edge[] {
 
 /**
  * The DAG: web → git; {web, api, mcp, git} → {auth, repo};
+ * ports → {auth, engine} (apps in agents' machines);
  * api → engine (the scheduled backup, for a site administrator);
  * auth → repo; repo → {hooks, engine}; hooks → nothing in the platform; and engine → api, the one edge
  * against the order (Edge.against). web receives the
@@ -190,6 +203,8 @@ export const WORKERS: readonly WorkerSpec[] = [
     apex: PUBLIC_PATTERNS,
     // KeysDomain: whether an agent's owner keeps a model credential for it, as its session starts.
     binds: [edge("repo", [...REPO_DOMAINS, "KeysDomain"])],
+    // A site administrator's page says which version the instance runs (apps/auth/src/release).
+    version: true,
   },
   {
     role: "repo",
@@ -237,7 +252,27 @@ export const WORKERS: readonly WorkerSpec[] = [
     // engine (api's, repo's) makes it a cycle, and the one edge against the graph's order.
     binds: [{ to: "api", classes: [], against: true }],
   },
+  {
+    // Apps running in agents' machines, on a domain of their own (program#474): their pages are other people's
+    // code, so this Worker serves nothing of githost's, and holds no data.
+    role: "ports",
+    dir: "apps/ports",
+    defines: [],
+    apps: true,
+    binds: [
+      edge("auth", ["AccountDomain"]),
+      edge("engine", ["ContainerDomain"]),
+    ],
+  },
 ];
+
+/**
+ * The Workers a deploy makes: every one but `ports`, which has nothing to serve until an instance has a domain
+ * for people's apps. Left out, it needs no key, no route and no place in a deploy.
+ */
+export const DEPLOYED: readonly WorkerSpec[] = WORKERS.filter(
+  (w) => w.apps !== true,
+);
 
 /** The spec for `role`. */
 export function workerSpec(role: Role): WorkerSpec {
@@ -306,7 +341,11 @@ export function patternMatches(pattern: string, path: string): boolean {
  * entry: its apex and local patterns, on any host. web, first, takes what no route does.
  */
 export function localRoutes(spec: WorkerSpec): string[] {
-  return [...(spec.apex ?? []), ...(spec.local ?? [])].map((p) => `*${p}`);
+  return [
+    ...[...(spec.apex ?? []), ...(spec.local ?? [])].map((p) => `*${p}`),
+    // Names under localhost, which Miniflare takes ahead of any host's paths.
+    ...(spec.apps === true ? ["*.localhost/*"] : []),
+  ];
 }
 
 /** The Worker that takes `path` by an apex route, if any. */

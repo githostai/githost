@@ -1,7 +1,7 @@
 ---
 /**
  * The computers that run an owner's agents, one row each: its name and kind, whether it's standing by, when it was
- * last heard from and how many sessions it takes at once. On the Runners list (RunnerList.astro).
+ * last heard from and how many agents it runs at once. On the Runners list (RunnerList.astro).
  */
 import Icon from "../Icon.astro";
 import Label from "../Label.astro";
@@ -43,7 +43,7 @@ const { runners, here, whose } = Astro.props;
                       {/* What githost-runner there says needs doing (a Claude Code sign-in it can't find, Claude Code's sandbox): the
                           computer's own page has its words and what to do. */}
                       {r.conditions.length > 0 && <div><dt>githost-runner says</dt><dd><a href={`${here}/${encodeURIComponent(r.id)}`}>{r.conditions.length === 1 ? "one thing" : `${r.conditions.length} things`} to look at</a></dd></div>}
-                      <div><dt>Capacity</dt><dd>{r.capacity} {r.capacity === 1 ? "session" : "sessions"} at once</dd></div>
+                      <div><dt>Agents at once</dt><dd>{r.capacity}</dd></div>
                     </dl>
                   </div>
                 </div>

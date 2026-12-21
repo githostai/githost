@@ -166,7 +166,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...SaidSql.migrations,
   ...StartsSql.migrations,
   ...CiSql.migrations,
-  ...StoredSql.migrations,
   ...ReplicationSql.migrations,
   ...PacksSql.migrations,
   ...ReleasesSql.migrations,
@@ -187,6 +186,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...RetentionSql.migrations,
   ...MirrorSql.migrations,
   ...SecretScanningSql.migrations,
+  // Last: its version 2 sums what the others' tables hold, each at its latest.
+  ...StoredSql.migrations,
 ];
 
 /** A contributing aspect's routes: the rest of the path after its segment. */
@@ -614,7 +615,7 @@ class RepoDomain extends DurableObject<Env> {
     }
     const context = this.initContext(directory);
     if (context === undefined) {
-      // A wiki purged already says so: code from before this route answers 404 for a wiki that's there.
+      // A wiki purged already says so, so a purge tried again is done, where a 404 would be a wiki never made.
       if (routing.path === "/wiki/purge")
         throw new HttpError({ status: 410, type: "gone", message: "Gone" });
       return notFound();
