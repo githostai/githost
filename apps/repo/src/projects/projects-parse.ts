@@ -394,6 +394,7 @@ function parseItemsAdd(b: Json): Projects.ItemsAdd {
       if (!isObject(v)) return contract("each value must be an object");
       return { fieldId: id(v["fieldId"], "fieldId"), value: value(v["value"]) };
     }),
+    named: namedOf(b["named"]),
   };
 }
 

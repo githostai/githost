@@ -129,6 +129,16 @@ It takes triage access. The page links issues in the same repository. For a bloc
 `gh issue edit 12 --add-blocked-by <its address>`. Whoever can open that issue sees a link to it;
 anyone else is told only that this one is blocked by an issue they can't see.
 
+## Lock the conversation
+
+When a conversation has run its course or gone wrong, someone with triage access can lock it: at
+the end of the sidebar, under **Conversation**, choose **Lock conversation**, optionally give
+GitHub's reason (off-topic, too heated, resolved or spam), and confirm. A pull request has the same
+control. Everyone can still read it. Only people with write access can comment, the page says so
+with the reason, and the timeline records who locked it. **Unlock conversation**, in the same
+place, opens it again. `gh issue lock` and `PUT /repos/{owner}/{repo}/issues/{number}/lock` do the
+same.
+
 ## Edit it, or take it back
 
 Editing a description or a comment replaces its words everywhere they show, Activity included, and

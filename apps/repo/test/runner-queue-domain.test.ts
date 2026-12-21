@@ -3402,9 +3402,13 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     expect(asleep?.why).toBe(LinkActor.lostWhy("studio"));
     await pass(ToldActor.TELL_MS);
     expect(f.backs).toEqual([]);
+    // Its owner hears it went with an agent on it, for its person's line, and that it's back after.
+    const stopped = { leftAt, count: 1, agents: [asleep?.agentId] };
+    expect(f.links.at(-1)).toMatchObject({ online: false, stopped });
     const second = await connect();
     await pass(ToldActor.TELL_MS);
     await pass(0);
+    expect(f.links.at(-1)).toMatchObject({ online: true, stopped });
     expect(f.backs).toEqual([
       {
         kind: "runner/back",
