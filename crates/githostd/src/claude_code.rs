@@ -68,9 +68,7 @@ pub fn signed_out(claude: &str, env: &[(String, String)]) -> bool {
 pub fn signed_in(claude: &str, env: &[(String, String)]) -> Option<bool> {
     let args = ["auth", "status"].map(str::to_string);
     let wait = std::time::Duration::from_secs(20);
-    let Ok((code, out, _)) =
-        crate::harness::run_as(claude, &args, None, env, wait, crate::caps::Caps::Kept)
-    else {
+    let Ok((code, out, _)) = crate::harness::run_as(claude, &args, None, env, wait) else {
         return None;
     };
     let said: serde_json::Value = serde_json::from_str(&out).unwrap_or_default();

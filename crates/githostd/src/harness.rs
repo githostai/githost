@@ -121,11 +121,6 @@ pub struct Claude {
     pub resume_repeats_flags: bool,
     pub setting_sources: Option<String>,
     pub strict_mcp: bool,
-    /// Every claude command without the ambient capabilities a container gives each process
-    /// (`run_as`), once this runner has launched a session under Remote Control: whichever starts
-    /// Claude Code's daemon, which starts the background sessions, then starts it without them,
-    /// so a session's sandbox can start. Other agents' sessions keep what the container gives.
-    pub no_caps: std::sync::atomic::AtomicBool,
 }
 
 /// The last Remote Control link in a session's terminal output, as githost takes one:
@@ -257,18 +252,15 @@ pub fn remote_problem(out: &str) -> Option<&'static str> {
     )
 }
 
-/// A command, its exit code and what it printed, stopped after `timeout`, with no more capabilities than
-/// `caps` allows (caps.rs).
+/// A command, its exit code and what it printed, stopped after `timeout`.
 pub(crate) fn run_as(
     program: &str,
     args: &[String],
     cwd: Option<&std::path::Path>,
     env: &[(String, String)],
     timeout: Duration,
-    caps: crate::caps::Caps,
 ) -> Res<(i32, String, String)> {
     let mut c = Command::new(program);
-    crate::caps::limit(&mut c, caps);
     c.args(args)
         .env_clear()
         .envs(env.iter().map(|(k, v)| (k, v)))
@@ -347,24 +339,6 @@ pub(crate) fn run_as(
     Ok((status.code().unwrap_or(-1), text(&out), text(&err)))
 }
 
-/// Where Claude Code's daemon writes its lock: in its own folder, `CLAUDE_CONFIG_DIR` when that's
-/// set (in the sessions' environment, else githostd's own), else `~/.claude`. Read from anywhere
-/// else it's another Claude Code's daemon, which githostd must never stop: the tests' fake runs
-/// beside a real one, and reading `~/.claude` there once killed the real one's session.
-fn daemon_lock(env: &[(String, String)]) -> Option<std::path::PathBuf> {
-    let var = |k: &str| {
-        env.iter()
-            .find(|(n, _)| n == k)
-            .map(|(_, v)| v.clone())
-            .or_else(|| std::env::var(k).ok())
-            .filter(|v| !v.is_empty())
-    };
-    let dir = var("CLAUDE_CONFIG_DIR")
-        .map(std::path::PathBuf::from)
-        .or_else(|| var("HOME").map(|h| std::path::Path::new(&h).join(".claude")))?;
-    Some(dir.join("daemon.lock"))
-}
-
 /// How long a finished child's pipes are read for: a process it left running may hold them open.
 const PIPES_AFTER_EXIT: Duration = Duration::from_secs(3);
 
@@ -412,23 +386,7 @@ impl Claude {
         a
     }
 
-    /// What a claude command may keep of githostd's capabilities: none of the ambient ones once a session
-    /// runs under Remote Control (`no_caps`), or a session's that does.
-    pub fn caps(&self, remote_control: bool) -> crate::caps::Caps {
-        use crate::caps::Caps;
-        if remote_control || self.no_caps.load(std::sync::atomic::Ordering::Relaxed) {
-            Caps::NoAmbient
-        } else {
-            Caps::Kept
-        }
-    }
-
     pub fn start(&self, l: &Launch) -> Res<Native> {
-        if l.remote_control {
-            self.no_caps
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-        self.daemon_without_caps(&l.env, self.caps(l.remote_control))?;
         let before = crate::util::now() * 1000 - 5000;
         let mut args = vec![
             "--bg".to_string(),
@@ -452,7 +410,6 @@ impl Claude {
             Some(&l.workdir),
             &l.env,
             Duration::from_secs(120),
-            self.caps(l.remote_control),
         )?;
         if code != 0 {
             return Err(format!(
@@ -549,11 +506,6 @@ impl Claude {
     }
 
     fn wake_once(&self, n: &Native, l: &Launch) -> Res<Woke> {
-        if l.remote_control {
-            self.no_caps
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-        }
-        self.daemon_without_caps(&l.env, self.caps(l.remote_control))?;
         if l.remote_control
             && l.prompt.is_empty()
             && !l.rechosen
@@ -564,7 +516,6 @@ impl Claude {
                 Some(&l.workdir),
                 &l.env,
                 Duration::from_secs(120),
-                self.caps(true),
             )
         {
             return Ok(Woke::Itself(n.clone()));
@@ -590,7 +541,6 @@ impl Claude {
             Some(&l.workdir),
             &l.env,
             Duration::from_secs(120),
-            self.caps(l.remote_control),
         )?;
         if code != 0 {
             return Err(format!(
@@ -641,53 +591,6 @@ impl Claude {
         Ok(Woke::Itself(next))
     }
 
-    /// Claude Code's background sessions are started by its daemon, not by the command that asks
-    /// for one, so they have what the daemon has. A daemon with the container's ambient
-    /// capabilities (started before this runner's first launch under Remote Control, by a listing,
-    /// or by something of the agent's) gives them to a session whose sandbox then can't start. It's stopped and started again
-    /// without them, but only while no session runs under it, since stopping it stops them all:
-    /// otherwise the launch fails, saying why.
-    fn daemon_without_caps(&self, env: &[(String, String)], caps: crate::caps::Caps) -> Res<()> {
-        let Some(lock) = daemon_lock(env) else {
-            return Ok(());
-        };
-        let Some(pid) = std::fs::read(lock)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-            .and_then(|v| v["pid"].as_i64())
-            .filter(|p| *p > 1)
-        else {
-            return Ok(());
-        };
-        if !caps.exceeded_by_pid(pid) {
-            return Ok(());
-        }
-        if self.list(env)?.iter().any(Row::alive) {
-            return Err(
-                "Claude Code's daemon here has the container's capabilities, so a session it starts \
-                 can't run its sandbox, and sessions are running under it: it can't be started again \
-                 without them until they've stopped"
-                    .into(),
-            );
-        }
-        let _ = run_as(
-            &self.program,
-            &["daemon".into(), "stop".into(), "--any".into()],
-            None,
-            env,
-            Duration::from_secs(30),
-            caps,
-        );
-        for _ in 0..50 {
-            if !crate::sys::alive(pid) {
-                return Ok(());
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        crate::sys::kill(pid);
-        Ok(())
-    }
-
     /// The session's Remote Control link as its terminal last had it ([`remote_seen`]). None: the
     /// terminal says nothing of it, or couldn't be read, which says nothing either.
     pub fn remote_link(&self, n: &Native, env: &[(String, String)]) -> Option<RemoteSeen> {
@@ -697,7 +600,6 @@ impl Claude {
             None,
             env,
             Duration::from_secs(30),
-            self.caps(false),
         ) else {
             return None;
         };
@@ -740,7 +642,6 @@ impl Claude {
             None,
             env,
             Duration::from_secs(60),
-            self.caps(false),
         )?;
         if code != 0 {
             return Err(format!(
@@ -765,7 +666,6 @@ impl Claude {
             None,
             env,
             Duration::from_secs(60),
-            self.caps(false),
         )?;
         if code != 0 {
             return Err(format!(
@@ -1232,26 +1132,6 @@ mod tests {
     }
 
     #[test]
-    fn the_daemon_looked_at_is_the_one_in_claude_codes_own_folder() {
-        let e = |kv: &[(&str, &str)]| -> Vec<(String, String)> {
-            kv.iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect()
-        };
-        assert_eq!(
-            daemon_lock(&e(&[("HOME", "/h"), ("CLAUDE_CONFIG_DIR", "/t/claude")])),
-            Some("/t/claude/daemon.lock".into())
-        );
-        assert_eq!(
-            daemon_lock(&e(&[("HOME", "/h"), ("CLAUDE_CONFIG_DIR", "")]))
-                .filter(|_| std::env::var("CLAUDE_CONFIG_DIR").is_err()),
-            std::env::var("CLAUDE_CONFIG_DIR")
-                .is_err()
-                .then(|| "/h/.claude/daemon.lock".into())
-        );
-    }
-
-    #[test]
     fn why_a_session_has_no_link_is_said_in_githostds_own_words() {
         assert_eq!(remote_problem("hello\nnothing here"), None);
         assert_eq!(
@@ -1272,7 +1152,6 @@ mod tests {
             remote_problem("Remote Control did not start: \"x\" got no answer."),
             Some("did-not-start")
         );
-        assert!(!crate::caps::Caps::None.exceeded_by_pid(i64::from(i32::MAX)));
     }
 
     /// `claude --bg` exits at once, and what it started may hold its output open for as long as
@@ -1290,7 +1169,6 @@ mod tests {
             None,
             &[("PATH".into(), "/usr/bin:/bin".into())],
             Duration::from_secs(30),
-            crate::caps::Caps::Kept,
         )
         .unwrap();
         assert_eq!(code, 0);
