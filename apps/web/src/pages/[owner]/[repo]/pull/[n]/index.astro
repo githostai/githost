@@ -47,7 +47,7 @@ import { repoPage } from "../../../../../lib/repo/page";
 import { repoPullWrites } from "../../../../../lib/repo/pull-writes";
 import Session from "../../../../../components/Session.astro";
 import { after, COMMENT_POSTED, failure, issueAction, MERGE_BOX, mergeFailure, pullAction } from "../../../../../lib/collab-forms";
-import { pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, plural, short, repoParam } from "../../../../../lib/format";
+import { commitPath, pullCommitPath, pullCommitsPath, pullFilesPath, pullPath, plural, short, repoParam } from "../../../../../lib/format";
 import { editConflict } from "../../../../../lib/edit-conflict";
 import { storedTexts } from "../../../../../lib/repo/stored-texts";
 import { alreadyFound } from "../../../../../lib/already-found";
@@ -109,27 +109,34 @@ const timelineAfter = timelineCursor(Astro.url.searchParams.get(TIMELINE_AFTER))
 // narrowed by what was typed (1 each, only then), GET pull for its newest sessions and queue
 // standing (1), the other work changing its files (1),
 // and its head's checks (lib/ci/read.ts readChecks: its check runs and combined status (2),
-// and the roll-up only when a page doesn't hold them (1)); then the people
+// and the roll-up only when a page doesn't hold them (1)), and the same for the commit its base was
+// pushed to, when a push merged it (3, #536); then the people
 // all of it names (1), its bodies as HTML (at most 3: link facts, account kinds and the render),
 // and which other repositories its cross-references come from the viewer reads (1, only when
-// there are any). At most 16 here, the shell's 2 included; 18 with both menus narrowed.
+// there are any). At most 19 here, the shell's 2 included; 21 with both menus narrowed.
 const data = await load(Astro, async () => {
   const page = await onRepo(s, "repo pull page", (a) => PullsClient.page(a, found.repoId, num, timelineAfter === undefined ? {} : { timelineAfter }));
   // Found: a read that fails from here on is an error to try again, never "Not found".
   return alreadyFound(me !== null, "This pull request's conversation", async () => {
     const narrowed = (q: string) => (q === "" ? null : onRepo(s, "repo triage lists", (a) => IssuesClient.readLists(a, found.repoId, num, q, 100)));
-    const [box, byLabel, byOther, whole, overlaps, checksRead] = await Promise.all([
+    // A commit's checks; none shown to a viewer who may not read them.
+    const checksAt = (oid: string) =>
+      readChecks(s, found.repoId, oid, undefined).catch((e: unknown) => {
+        if (e instanceof HttpError && (e.status === 403 || e.status === 404)) return null;
+        throw e;
+      });
+    const landed = page.pull.merged;
+    const pushedAt = landed !== null && landed.method === "push" && landed.oid !== page.pull.head.oid ? landed.oid : null;
+    const [box, byLabel, byOther, whole, overlaps, checksRead, baseRead] = await Promise.all([
       onRepo(s, "repo merge box", (a) => MergeClient.readMergeBox(a, found.repoId, num)),
       narrowed(menuQ.labels),
       menuQ.milestones === menuQ.labels ? null : narrowed(menuQ.milestones),
       onRepo(s, "repo pull", (a) => PullsClient.get(a, found.repoId, num)),
       // Who else is changing its files is for people signed in: repo answers no stranger.
       me === null ? { groups: [], more: false } : onRepo(s, "repo overlaps", (a) => OverlapsClient.overlapsOfPull(a, found.repoId, num)),
-      // The head's checks; none shown to a viewer who may not read them.
-      readChecks(s, found.repoId, page.pull.head.oid, undefined).catch((e: unknown) => {
-        if (e instanceof HttpError && (e.status === 403 || e.status === 404)) return null;
-        throw e;
-      }),
+      checksAt(page.pull.head.oid),
+      // Pushed to its base at another commit: what ran there, beside what ran on its head.
+      pushedAt === null ? null : checksAt(pushedAt),
     ]);
     const sessions = whole.sessions ?? [];
     const lineComments = page.threads.items.flatMap((t) => t.comments);
@@ -141,6 +148,7 @@ const data = await load(Astro, async () => {
         ...reviewerIds(page.reviews, page.threads.items, page.pending),
         ...(box.autoMerge === null ? [] : [box.autoMerge.enabledBy.accountId]),
         ...(checksRead?.people ?? []),
+        ...(baseRead?.people ?? []),
         ...sessions.map((x) => x.agentId),
         ...page.verdicts.items.map((r) => r.author.accountId),
         ...overlapIds(overlaps),
@@ -155,6 +163,7 @@ const data = await load(Astro, async () => {
       page,
       box,
       headChecks: checksRead?.drawn(who) ?? null,
+      baseChecks: baseRead?.drawn(who) ?? null,
       sessions,
       overlaps,
       sessionsTotal: whole.sessionsTotal ?? sessions.length,
@@ -256,6 +265,13 @@ const checks = headChecks === null ? null : { check_runs: headChecks.head };
 const status = headChecks === null ? null : { statuses: headChecks.statuses };
 const checksMore = headChecks?.more ? { n: headChecks.more.n, href: `${pullCommitPath(name, pull, head)}#checks`, load: false } : null;
 const checksRollup: CommitCheckState | null = headChecks?.rollup ?? null;
+// Merged by a push to its base (#536): its checks say which commit they ran on, and the base's own
+// follow when the push brought more than the head and something ran there.
+const pushedTo = pull.merged && pull.merge_method === "push" ? pull.base.ref : undefined;
+const landedAt = pull.merge_commit_sha ?? "";
+const headTitle = pushedTo === undefined ? "Checks" : landedAt === head ? `Checks on ${short(head)}` : `Checks on its head, ${short(head)}`;
+const baseChecks = data.baseChecks;
+const baseHref = `${commitPath(name, landedAt)}#checks`;
 // A thread with more comments than the page read holds says so, and Files changed reads it at
 // /threads' larger cap (?replies=1), at its last comment shown here.
 const ts = withResolved(withMore(threads(reviewComments.items, head), laterReplies(page.threads.items)), page.threads.items, who);
@@ -379,7 +395,7 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
                     <ReviewThread thread={it.t} canReply={can.can_comment} canApply={can.can_apply_suggestion} canResolve={can.can_resolve} context head={head} author={pull.user.login} owners={owners} rootNamed change={lineChange} moreHref={moreOf(it.t)} here={{ kind: "pull", repo: name, number: pull.number }} />
                   </Comment>
                 </li>
-              ) : <EventRow repo={name} e={it.e} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} />
+              ) : <EventRow repo={name} e={it.e} pushes={it.pushes} passed={it.passed} milestones={new Map(milestones.items.map((m) => [m.number, m.title]))} pull chunk={chunk} pushedTo={pushedTo} />
             )(x.it, x.chunk))}
           </ol>
         </section>
@@ -390,7 +406,8 @@ const commenters = [...new Map(verdictReviews.filter((r) => r.state === "COMMENT
             <MergeBox framed={false} repo={name} pull={pull} bypass={heldEntries.filter(eventOf).findLast((e) => e.event === "merged")?.bypass} reviews={counting} notCounted={notCounting} can={can.can_merge} note={inBox && !askedNow ? note : null} asked={askedRebase === null ? null : { at: askedRebase.at, href: `#issuecomment-${askedRebase.id}`, now: askedNow }} canComment={can.can_comment.ok} checks={checks?.check_runs ?? []} statuses={status?.statuses ?? []} counts={reviewAct} overlaps={overlaps} overlapsMore={data.overlaps.more} required={requiredChecks} canDraft={mayDraft} archived={repo.archived === true} canUpdate={mayUpdate}>
               {pull.state === "open" && !pull.merged && ((checks?.check_runs.length ?? 0) + (status?.statuses.length ?? 0)) > 0 && <ChecksSummary slot="checks" row repo={name} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} required={requiredChecks} canApprove={!!me && viewerCan(repo, "actions:write")} />}
             </MergeBox>
-            {(pull.state !== "open" || pull.merged) && <ChecksSummary repo={name} plain checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} canApprove={!!me && viewerCan(repo, "actions:write")} />}
+            {(pull.state !== "open" || pull.merged) && <ChecksSummary repo={name} plain title={headTitle} checks={checks?.check_runs ?? []} more={checksMore} rollup={checksRollup} fold={{ href: `${pullCommitPath(name, pull, head)}#checks` }} statuses={status?.statuses ?? []} canApprove={!!me && viewerCan(repo, "actions:write")} />}
+            {baseChecks !== null && <ChecksSummary repo={name} plain id="base-checks" title={`Checks on ${pull.base.ref}, ${short(landedAt)}`} checks={baseChecks.head} more={baseChecks.more ? { n: baseChecks.more.n, href: baseHref, load: false } : null} rollup={baseChecks.rollup} fold={{ href: baseHref }} statuses={baseChecks.statuses} canApprove={!!me && viewerCan(repo, "actions:write")} />}
           </div>
         </div>
         {me && <div class="gutter-item">
