@@ -948,7 +948,9 @@ async function suspensionOf(
       "tree",
     );
     const stopped = tree.stopped;
-    return stopped === null || stopped.reason !== "stopped"
+    return stopped === null ||
+      stopped === undefined ||
+      stopped.reason !== "stopped"
       ? null
       : {
           by: stopped.by,
