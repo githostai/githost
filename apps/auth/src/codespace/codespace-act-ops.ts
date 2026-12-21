@@ -196,6 +196,7 @@ function told(context: Account.Context, said: Codespace.Told): void {
         CodespaceSql.setSignedIn(sql, said.runner, said.signedIn);
       if (said.setup !== null)
         CodespaceSql.setSetup(sql, said.runner, said.setup);
+      CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
     }
     CodespaceSql.setStandingBy(sql, said.runner, {
       standingBy: said.standing.on,

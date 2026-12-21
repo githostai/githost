@@ -20,7 +20,7 @@ const migrations: readonly Migration[] = [
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup";
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup, sandboxRefused";
 
 const one = (rows: readonly Codespace.Row[]): Codespace.Val | undefined =>
   rows[0] === undefined ? undefined : Codespace.fromRow(rows[0]);
@@ -296,6 +296,20 @@ function setSetup(sql: SqlStorage, id: string, setup: MachineSetup): void {
   );
 }
 
+/** Why Claude Code's sandbox can't start there, as its machine last said; null: it started, or nothing said. */
+function setSandboxRefused(
+  sql: SqlStorage,
+  id: string,
+  why: string | null,
+): void {
+  sql.exec(
+    "UPDATE Codespace SET sandboxRefused = ? WHERE id = ? AND sandboxRefused IS NOT ?",
+    why,
+    id,
+    why,
+  );
+}
+
 /**
  * Its person chose whether their agents may work there, as its queue took it: `choice` is that choice's
  * number, and one no newer than the one kept changes nothing.
@@ -519,6 +533,7 @@ export {
   setGit,
   setSettings,
   setSetup,
+  setSandboxRefused,
   setSignedIn,
   setStandingBy,
   setState,

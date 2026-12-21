@@ -304,6 +304,48 @@ describe("whose a codespace is", () => {
     ]);
   });
 
+  it("made before the disk was counted from when it was last up, is kept from when it last came up", async () => {
+    const day = 24 * 60 * 60_000;
+    const now = Date.now();
+    const seen = await runInDurableObject(
+      env.AccountDomain.getByName("codespace-before-0003"),
+      (_i, state) => {
+        const { sql } = state.storage;
+        const run = (version: number): void => {
+          const m = CodespaceSql.migrations.find((x) => x.version === version);
+          if (m === undefined || !("sql" in m)) throw new Error("no migration");
+          sql.exec(m.sql);
+        };
+        run(1);
+        run(2);
+        sql.exec(
+          "INSERT INTO Codespace (id, number, name, displayName, size, idleMinutes, retentionMinutes, " +
+            "createdAt, lastUsedAt, state, stateAt) VALUES ('r1', ?, 'harbor-0123456789abcdef', 'harbor', " +
+            "'standard-2', 30, 43200, ?, ?, 'Shutdown', ?)",
+          Codespace.FIRST_NUMBER,
+          now - 3 * day,
+          now - day,
+          now - day,
+        );
+        // 0003, and whatever came after it.
+        for (const m of CodespaceSql.migrations)
+          if (m.version >= 3) run(m.version);
+        CodespaceSql.setState(sql, "r1", {
+          state: "Shutdown",
+          at: now,
+          why: null,
+          stoppedBy: null,
+          limited: false,
+        });
+        return {
+          expiresAt: CodespaceSql.selectById(sql, "r1")?.expiresAt,
+          gone: CodespaceSql.listExpired(sql, now + day, 10).length,
+        };
+      },
+    );
+    expect(seen).toEqual({ expiresAt: now - day + Codespace.KEPT_MS, gone: 0 });
+  });
+
   it("is kept some days when it fails or somebody else stops it, however short it's set to", async () => {
     await world();
     const name = await made();
@@ -580,6 +622,28 @@ describe("a codespace's machine, on the engine's claim", () => {
       const refused = await machine(bearer, id);
       expect([401, 403]).toContain(refused.status);
       expect(field(refused.body, "seal")).toBeUndefined();
+    }
+  });
+
+  it("opens nothing of an agent's: not Claude, its secrets, its person's sign-in, nor its container", async () => {
+    await world();
+    await made();
+    for (const forId of [ACCOUNTS.person, ACCOUNTS.agent]) {
+      const claim = await serviceSeal("engine", PURPOSE, { for: forId });
+      for (const [method, path] of [
+        ["POST", "/claude/spend"],
+        ["POST", "/runner/start-secrets"],
+        ["POST", "/claude-login/standing"],
+        ["GET", "/claude-login"],
+        ["POST", "/runner/container"],
+      ] as const) {
+        const refused = await stubOf("person").fetch("https://auth" + path, {
+          method,
+          headers: { Authorization: "Bearer " + claim },
+        });
+        await refused.text();
+        expect([401, 403], method + " " + path).toContain(refused.status);
+      }
     }
   });
 
