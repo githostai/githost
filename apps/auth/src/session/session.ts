@@ -345,6 +345,21 @@ function waitsOnKey(
   );
 }
 
+/**
+ * Whether a live session is asleep because its Claude Code kept crashing in the middle of its turn, and
+ * githost stopped waking it (repo's cut-ops.ts). Its page's Start it again wakes it where it stopped, and
+ * so does a start by whoever may start it (githost#240).
+ */
+function keptCrashing(
+  session: Pick<SessionView, "state" | "wakeRefused">,
+): boolean {
+  return (
+    session.state === "asleep" &&
+    session.wakeRefused !== null &&
+    causeOfText(session.wakeRefused) === "harness-failed"
+  );
+}
+
 /** What a session can't get past by itself, while that lasts (SessionView.failed). */
 function failedOf(
   session: Pick<
@@ -1725,6 +1740,7 @@ export type {
 };
 export {
   failedOf,
+  keptCrashing,
   machineAskOf,
   refusalOf,
   waitsOnBudget,

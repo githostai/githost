@@ -340,6 +340,7 @@ type AccountName =
   | "grantedToken"
   | "connector"
   | "narrow"
+  | "adminNarrow"
   | "wide"
   | "manager"
   | "backup"
@@ -397,6 +398,23 @@ function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
         ...PERSON,
         token: {
           id: "t-narrow",
+          scopes: { issues: "write" },
+          repos: [501],
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+      },
+      kind: "p",
+    },
+    // mona's fine-grained token, for repository 501 alone.
+    adminNarrow: {
+      token: newToken("p", 101) + "n",
+      principal: {
+        ...ADMIN,
+        token: {
+          id: "t-mona-narrow",
           scopes: { issues: "write" },
           repos: [501],
           refs: null,
