@@ -295,6 +295,15 @@ const CONTAINER_ROUTES: readonly Route[] = [
   {
     aspect: "container",
     method: "POST",
+    path: "/idle",
+    accepts: [service(["repo"], "container.idle")],
+    subrequests: 0,
+    summary:
+      "A person's codespace stays up unused for `idleMinutes` from now on: its next check goes by it. It starts nothing.",
+  },
+  {
+    aspect: "container",
+    method: "POST",
     path: "/forget",
     accepts: [service(["repo"], "container.forget")],
     subrequests: 0,

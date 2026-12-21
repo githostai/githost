@@ -400,6 +400,20 @@ async function start(
 }
 
 /**
+ * What a job calls its run's secret `name`: that, or, in a called workflow that isn't given them by
+ * their own names, each name the call passes it on by.
+ */
+const calledNames = (
+  call: Plan.Call | undefined,
+  name: string,
+): readonly string[] =>
+  call === undefined || call.inherit
+    ? [name]
+    : Object.entries(call.secrets).flatMap(([called, caller]) =>
+        caller === name ? [called] : [],
+      );
+
+/**
  * The job as its runner takes it, with the secrets it names and no others, its own token, and the saved keys
  * it may use until its container has surely stopped (STOPPED_MS), unless a stop ends them first.
  */
@@ -433,13 +447,19 @@ async function jobFor(
           },
         )
       : { keys: [], shadowed: [] };
+  const { call } = job;
+  const source =
+    call === undefined
+      ? plan.source
+      : CiPlansSql.selectCall(sql, job.runId, call.path);
+  if (source === undefined) return undefined;
   return {
     repoId: String(entity.repoId),
     jobId: job.jobId,
     repo: typeof repo === "string" ? repo : "",
     sha: run.headOid,
     branch: plan.branch,
-    workflow: { path: plan.path, source: plan.source },
+    workflow: { path: call?.path ?? plan.path, source },
     job: job.fileId,
     key: check.key ?? "",
     name: check.name,
@@ -447,13 +467,19 @@ async function jobFor(
     strategy: job.strategy,
     needs: job.needs,
     github: plan.github,
-    inputs: plan.inputs,
+    inputs: call?.inputs ?? plan.inputs,
     vars: CiSecretsOps.varsOf(context, plan.orgVars),
-    secrets,
+    secrets: Object.fromEntries(
+      Object.entries(secrets).flatMap(([name, value]) =>
+        calledNames(call, name).map((n) => [n, value]),
+      ),
+    ),
     allSecrets: job.secrets === "all",
     instance: job.instance,
-    keys: keys.keys,
-    shadowed: keys.shadowed,
+    keys: keys.keys.flatMap((k) =>
+      calledNames(call, k.name).map((name) => ({ ...k, name })),
+    ),
+    shadowed: keys.shadowed.flatMap((name) => calledNames(call, name)),
     everyKey: plan.trusted && keyed && job.secrets === "all",
     githubToken: await mintJobClaims(env.SERVICE_KEYS, {
       repoId: entity.repoId,
