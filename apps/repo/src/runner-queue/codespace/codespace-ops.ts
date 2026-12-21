@@ -51,7 +51,8 @@ async function start(context: Ctx.Context): Promise<void> {
 /**
  * Its container ended, once for each: `crash` when nobody asked it to, which its person is told (1 send). Whether
  * to start it `again` by itself, as whoever was using it would do: not when the last such start ended the same way
- * before it had run RAN_WELL_MS, since what stops it would go on stopping it.
+ * before it had run RAN_WELL_MS, since what stops it would go on stopping it, nor when it was up only to hand its
+ * work over (nobody may open it any more).
  */
 async function ended(
   context: Ctx.Context,
@@ -64,20 +65,18 @@ async function ended(
 ): Promise<boolean> {
   const { crash, ran, failed } = end;
   if (crash === undefined) {
-    CodespaceSql.setCrashes(context.sql, 0);
+    CodespaceSql.setCrashes(context.sql, null);
     return false;
   }
-  const crashes =
-    ran.to - ran.start >= RAN_WELL_MS
-      ? 1
-      : CodespaceSql.selectCrashes(context.sql) + 1;
-  CodespaceSql.setCrashes(context.sql, crashes);
-  const starts = crashes < MAX_CRASHES;
+  const before = CodespaceSql.selectCrashes(context.sql);
+  const crashes = ran.to - ran.start >= RAN_WELL_MS ? 1 : (before ?? 0) + 1;
+  const starts = before !== null && crashes < MAX_CRASHES;
+  CodespaceSql.setCrashes(context.sql, starts ? crashes : null);
   await MachineOps.noteCrashed(
     context,
-    failed || !starts,
+    failed || crashes >= MAX_CRASHES,
     now,
-    starts
+    crashes < MAX_CRASHES
       ? null
       : "it stopped unexpectedly, and did again soon after githost started it",
     { at: ran.to, savedAt: crash.savedAt },
@@ -87,10 +86,11 @@ async function ended(
 
 /**
  * It's started again by itself. An agent's wake that comes too finds this start already asked for. The month's limit
- * is asked as for any start (boot-actor.ts), and one deleted meanwhile starts nothing.
+ * is asked as for any start (boot-actor.ts), and one stopped or deleted meanwhile starts nothing.
  */
 function again(context: Ctx.Context): void {
   context.storage.transactionSync(() => {
+    if (CodespaceSql.selectCrashes(context.sql) === null) return;
     want(context, Date.now());
   });
 }
@@ -128,6 +128,7 @@ function letGo(context: Ctx.Context, now: number): void {
 async function stopping(context: Ctx.Context, now: number): Promise<boolean> {
   context.storage.transactionSync(() => {
     CodespaceSql.setWanted(context.sql, null);
+    CodespaceSql.setCrashes(context.sql, null);
     BootSql.settle(context.sql);
   });
   if (context.entity.machineState !== "Queued") return true;

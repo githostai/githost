@@ -1,3 +1,4 @@
 -- codespace, version 8: how many times in a row its machine stopped with nobody asking, so that it's started again
--- by itself once and not for ever (crash-ops.ts).
-ALTER TABLE codespace ADD COLUMN crashes INTEGER NOT NULL DEFAULT 0;
+-- by itself once and not for ever (codespace-ops.ts). Null: it isn't to be, since somebody stopped it, or it's up
+-- only to hand its work over.
+ALTER TABLE codespace ADD COLUMN crashes INTEGER DEFAULT 0;

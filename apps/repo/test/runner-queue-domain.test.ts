@@ -86,6 +86,8 @@ interface Fakes {
   placesFull: boolean;
   placesAway: boolean;
   placeAsks: { holds: boolean; wants: boolean }[];
+  /** What else happens while an ask for a place is under way. */
+  asksPlace: (() => Promise<void>) | undefined;
   /** The machine the last ask for a place named. */
   machineAsked: unknown;
 }
@@ -115,6 +117,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     admits: [],
     placesFull: false,
     placesAway: false,
+    asksPlace: undefined,
     placeAsks: [],
     machineAsked: undefined,
   };
@@ -137,6 +140,12 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     },
     get machineAsked() {
       return f.machineAsked;
+    },
+    get asksPlace() {
+      return f.asksPlace;
+    },
+    set asksPlace(v: (() => Promise<void>) | undefined) {
+      f.asksPlace = v;
     },
     get placesAway() {
       return f.placesAway;
@@ -224,6 +233,7 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async askPlace(_tenantId, holder, ask) {
         f.placeAsks.push({ holds: ask.holds, wants: ask.wants });
         f.machineAsked = ask.machine;
+        await f.asksPlace?.();
         if (f.placesAway) return undefined;
         return {
           granted: ask.wants && !f.placesFull ? [holder] : [],
@@ -4222,11 +4232,44 @@ describe("a person's own codespace", () => {
     await dies(60_000, true);
     await up();
     expect(f.boots).toHaveLength(4);
-    // A stop somebody asked for starts nothing, and ends the row.
+    // A stop somebody asked for starts nothing.
     await dies(60_000, false);
     expect(states(f).at(-1)).toBe("Shutdown");
     await later(0);
     expect(f.boots).toHaveLength(4);
+    // One that comes as it dies is the last word.
+    await putOk({ start: true });
+    await up();
+    let stops = 0;
+    f.asksPlace = async () => {
+      if (stops++ === 0)
+        await (await enter("down", A.person, A.person)).body?.cancel();
+    };
+    await dies(40 * 60_000, true);
+    await later(0);
+    expect(stops).toBe(1);
+    expect(f.boots).toHaveLength(5);
+    // Up only to hand its work over, nobody is there to start it again for.
+    f.asksPlace = undefined;
+    const kept = await call(
+      CS,
+      "PUT",
+      "/codespace/keep",
+      acting("codespace", A.person),
+      {
+        id: "k-1",
+        ref: "refs/heads/ended/mona/harbor-3/20261221T000000Z",
+        token: "t",
+        author: { name: "mona", email: "mona@example.com" },
+      },
+    );
+    expect(kept.status).toBe(204);
+    await up();
+    expect(f.boots).toHaveLength(6);
+    await dies(60_000, true);
+    expect(f.machines.at(-1)).toMatchObject({ state: "Failed", why: null });
+    await later(0);
+    expect(f.boots).toHaveLength(6);
   });
 
   it("says whether it went down at the month's limit", async () => {

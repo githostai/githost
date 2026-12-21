@@ -117,21 +117,21 @@ function setWanted(sql: SqlStorage, now: number | null): void {
     );
 }
 
-/** Its machine stopped with nobody asking, so many times in a row; 0: that's over. */
-function setCrashes(sql: SqlStorage, crashes: number): void {
+/** Its machine stopped with nobody asking, so many times in a row; null: it isn't started again by itself. */
+function setCrashes(sql: SqlStorage, crashes: number | null): void {
   sql.exec(
-    "UPDATE codespace SET crashes = ?1 WHERE k = 1 AND crashes <> ?1",
+    "UPDATE codespace SET crashes = ?1 WHERE k = 1 AND crashes IS NOT ?1",
     crashes,
   );
 }
 
-function selectCrashes(sql: SqlStorage): number {
+function selectCrashes(sql: SqlStorage): number | null {
   return (
     sql
-      .exec<{ readonly crashes: number }>(
+      .exec<{ readonly crashes: number | null }>(
         "SELECT crashes FROM codespace WHERE k = 1",
       )
-      .toArray()[0]?.crashes ?? 0
+      .toArray()[0]?.crashes ?? null
   );
 }
 

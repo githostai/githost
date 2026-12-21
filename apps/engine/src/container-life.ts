@@ -453,6 +453,16 @@ class ContainerLife {
       endedAt: this.#ports.now(),
     };
     this.#ports.write(last);
+    // How often one ends with nobody asking is counted from these.
+    console.log(
+      JSON.stringify({
+        event: "container-ended",
+        ...AgentGithost.saidOf(record.of),
+        asked: record.stopping !== null,
+        why: failed ?? STOPPED,
+        ran: last.endedAt - record.at,
+      }),
+    );
     await this.#tellEnd(last, failed ?? STOPPED);
   }
 
