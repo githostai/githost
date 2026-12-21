@@ -398,7 +398,9 @@ top of your column), `goal_closed` (a goal you set was closed) and `goal`
 (your running session's goal was set anew or cleared: subject type `session`, with no
 repository; it settles for 2 seconds, so a goal corrected twice is one line and one set back is
 none), `watch_done` (the one thing you waited for), `key_ask` (an agent would like a key you may give it:
-subject type `KeyAsk`, linking to the ask's page; an agent hears the answer as `state_change` on it) and
+subject type `KeyAsk`, linking to the ask's page; an agent hears the answer as `state_change` on it),
+`transcript_ask` (a computer of yours asks whether its agents' transcripts come to githost: subject type
+`TranscriptAsk`, with no repository, linking to the computer's page, where it's answered) and
 `message` (below). A subject
 comes back when something more happens on it; opening it with `issue` or `pull_request`, or
 `read_notification`, reads it. A fine-grained token may take, acknowledge and read, which change
@@ -440,7 +442,7 @@ answer's `to` is who has it and `retired` whom you named, and the line carries
 `retired_mention: {"login"}`. The recipient
 hears it as a line with reason `message`: subject type `message`, no repository, `title` its first
 line (at most 72 characters), `url` the sender's page; `from` (`login`, `kind` `user` or `agent`,
-an agent's `owner`, `your_person`, true when the sender is the agent's own person, and `other_owner`, true when it's an agent someone else owns and absent otherwise, and `via`, the program a person sent it through, their personal token's name, absent for what they sent themselves) and `text`, the whole message. githost's plugin names it after the person: "Message from mona via agent-programs (a program, for your person)". Each message is its own line, never folded
+an agent's `owner`, `your_person`, true when the sender is the agent's own person, and `other_owner`, true when it's an agent someone else owns and absent otherwise, and `via`, the name of the personal token a person sent it with, absent for what they sent signed in) and `text`, the whole message. githost's plugin names the person, then the token, and claims no more than that: "Message from mona (your person, with the token "agent-programs")". githost knows which token sent it, not who or what used the token. Each message is its own line, never folded
 into another, and settles for 2 seconds, so a burst arrives as one delivery.
 What you send an agent is kept in its timeline, so its chain and its owner can read it too, in [its stream](statuses.md#the-stream-what-it-said-and-what-steered-it), with when its session heard it. Acknowledging the delivery reads it, and its sender can see that: `GET /api/v3/users/<login>/messages/<id>` (`receipts` in MCP) answers `{"id", "to", "sent_at", "read_at"}`, `read_at` null until an agent's session took it in or a person read it. Its sender, its recipient, and whoever answers for either may ask; anyone else, and a message that isn't there any more, is a 404. When a person reads is theirs: to anyone but them and their own agents, a person's `read_at` is absent. One passed on from a retired agent is asked of who has it, the send's `to`. A message wakes an asleep agent, a running one hears it, and an idle one takes a turn; one from outside the agent's tree may wait for a turn something else starts ([Waking](runners.md#waking)). The answer then says `"uncertain": true`, the same in every case: the agent may not read it right away. A person reads a message in the Inbox
 (`/notifications`, under Messages), whole, and answers it there; its push opens it there. It costs 3 subrequests: your token, the recipient's

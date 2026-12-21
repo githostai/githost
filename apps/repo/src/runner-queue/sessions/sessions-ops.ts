@@ -401,6 +401,13 @@ function reconcile(
 } {
   const sql = context.sql;
   noteHeard(context, report, now);
+  // githostd says the same every few minutes. Unless this database has changed since a reconcile
+  // that moved nothing, the same sessions get that answer again: nothing here is read.
+  const said = JSON.stringify(report.sessions);
+  const changes = SessionsSql.changes(sql);
+  const last = context.reconciled;
+  if (last !== undefined && last.said === said && last.changes === changes)
+    return { answer: last.answer, moved: [] };
   const stop: string[] = [];
   const unknown: string[] = [];
   const moved: RunnerQueue.QueueSession[] = [];
@@ -443,7 +450,13 @@ function reconcile(
     const m = moveSession(context, s.id, "asleep", now);
     if (m !== undefined) moved.push(m);
   }
-  return { answer: { stop, unknown }, moved };
+  const answer = { stop, unknown };
+  // Kept only when it wrote nothing: a write here may yet be rolled back with its transaction.
+  context.reconciled =
+    SessionsSql.changes(sql) === changes
+      ? { said, changes, answer }
+      : undefined;
+  return { answer, moved };
 }
 
 export type { MoveOptions };

@@ -8,7 +8,7 @@
 // - **Asked until answered:** a review request stands until the person reviews or it's withdrawn, and
 //   is ready while it's their move: not while the pull request waits on its author (`turn`), a
 //   run's approval until the run is approved, an assignment until it's removed, a key until it's given
-//   or declined. Closing the issue or pull request ends them all; reopening it brings back what
+//   or declined, a computer's question about its transcripts until it's answered. Closing the issue or pull request ends them all; reopening it brings back what
 //   nobody undid. Reading doesn't end them.
 // - **Ready until read:** a mention, and anything else whose reason wakes (a build failed, an
 //   invitation, a goal handed over): it stands while something is unread.
@@ -33,6 +33,7 @@ const ASK_KINDS: readonly Inbox.AskKind[] = [
   "review",
   "approval",
   "key",
+  "transcripts",
   "invitation",
   "assigned",
   "mention",
@@ -71,6 +72,9 @@ function askOf(s: AskOf): Inbox.AskKind | null {
   const { seen, now, done } = s;
   const value = (k: string): string | undefined => now[k]?.[0];
   const since = (k: string): boolean => (now[k]?.[1] ?? 0) > done;
+  // A computer's question stands until it's answered (its `ask` facet goes to 0), whether or not it's read.
+  if (s.subjectType === "TranscriptAsk")
+    return value("ask") === "1" && since("ask") ? "transcripts" : null;
   const unread = (k: string): boolean =>
     value(k) !== undefined && seen[k]?.[0] !== value(k) && since(k);
   const state = value("state");
@@ -109,6 +113,7 @@ function askOf(s: AskOf): Inbox.AskKind | null {
     case "review_requested":
     case "approval_requested":
     case "key_ask":
+    case "transcript_ask":
     case "assign":
     case "mention":
     case "team_mention":

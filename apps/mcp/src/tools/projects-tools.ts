@@ -1086,7 +1086,7 @@ const projectSaveView: Tool = {
   name: "project_save_view",
   title: "Save a Project view",
   description:
-    "Make a view of a Project (no `view`) or change one (`view`, its number): each argument given is saved, the rest stay. `layout` table, board or roadmap; `filter` as a person types it (\"\" clears it); `fields` the fields a table or board shows, in order; `group_by`, a board's `column_by` and `slice_by` a field's name (null for none); `sort` a list of {field, direction asc|desc}; `sums` the number fields a group's head totals, and `count`; `after` moves the view after another view (0: first).",
+    "Make a view of a Project (no `view`) or change one (`view`, its number): each argument given is saved, the rest stay. `layout` table, board or roadmap; `filter` as a person types it (\"\" clears it); `fields` the fields a table or board shows, in order; `group_by`, a board's `column_by` and `slice_by` a field's name (null for none); `sort` a list of {field, direction asc|desc}; `sums` the number fields a group's head totals, and `count` (false hides each head's count); `after` moves the view after another view (0: first).",
   inputSchema: object(
     {
       owner: S.owner,
@@ -1205,7 +1205,8 @@ const projectSaveView: Tool = {
       if (!isObject(o)) return badArguments("sums is {fields, count}");
       const f = ids(o["fields"] ?? []);
       if (typeof f === "string") return badArguments(f);
-      sums = { fields: f, count: o["count"] === true };
+      // Absent, the headings keep their counts.
+      sums = { fields: f, count: o["count"] !== false };
     }
     const filter = typeof a["filter"] === "string" ? a["filter"] : undefined;
     const g = groupBy;

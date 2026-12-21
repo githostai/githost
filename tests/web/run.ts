@@ -2575,8 +2575,8 @@ jobs:
             await its.tick();
           expect(
             porter.transcript.length === 1 &&
-              // ada sends through her token, so the message names it (githost#112), and when she did.
-              /Message from ada via first administrator \(a program, for your person\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
+              // ada sends with a token, so the message names it (githost#112), and when it was sent.
+              /Message from ada \(your person, with the token "first administrator"\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
                 porter.transcript[0]!,
               ),
             `the organization's agent heard ${JSON.stringify(porter.transcript)}`,
@@ -7406,6 +7406,44 @@ jobs:
         const v2 = await audit(path, l.html);
         expect(v2.length === 0, `${path}: ${v2.join("\n    ")}`);
       }
+      // The filter box (#355): the list's filters, written as the query they mean; a typed query
+      // lists search's matches, and each tab and menu rewrites its own qualifier in it.
+      const listed = await b.get("/acceptance/atlas/issues?label=bug");
+      expect(
+        listed.html.includes('value="is:open label:bug"'),
+        "the box doesn't say the list's filters",
+      );
+      const typed = `/acceptance/atlas/issues?q=${encodeURIComponent("Quoted is:open label:bug sort:comments-desc")}`;
+      let found = await b.get(typed);
+      for (
+        const t = Date.now();
+        !found.html.includes("Quoted fields with newlines");
+        found = await b.get(typed)
+      ) {
+        expect(
+          Date.now() - t < 60_000,
+          "the typed query never found the issue",
+        );
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      expect(found.status === 200, `${typed}: ${found.status}`);
+      expect(
+        found.html.includes(
+          'href="/acceptance/atlas/issues?q=Quoted+label%3Abug+sort%3Acomments-desc+is%3Aclosed"',
+        ),
+        "the Closed tab doesn't rewrite is:open",
+      );
+      // A row found by a query says what the list's row says: who it's assigned to.
+      expect(
+        found.html.includes("Assigned to acceptance-agents/builder"),
+        "the query's row lost its assignee",
+      );
+      expect(
+        found.html.includes("This list can't use sort:comments-desc"),
+        "the query's unusable sort isn't said",
+      );
+      const v3 = await audit(typed, found.html);
+      expect(v3.length === 0, `${typed}: ${v3.join("\n    ")}`);
     },
   );
 
@@ -12282,7 +12320,7 @@ jobs:
       });
       expect(
         added.html.includes("is added") &&
-          added.html.includes("You and one other can start agents on it"),
+          added.html.includes("You and one other"),
         `add the computer: ${added.status}, it doesn't say it is added, or for whom`,
       );
       const got = await computer("/collect", { join: offer["join"], secret });

@@ -516,6 +516,8 @@ export interface ListFilter {
   author?: string | undefined;
   /** The order, as `created-desc` (left out, the default), `updated-asc` and so on. */
   sort?: string | undefined;
+  /** A typed search query (the issues list's filter box), in place of the filters above. */
+  q?: string | undefined;
   page?: number | undefined;
 }
 /** Target: `/<owner>/<repo>/pulls`. */

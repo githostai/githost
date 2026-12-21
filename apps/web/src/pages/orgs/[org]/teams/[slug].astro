@@ -159,7 +159,7 @@ const tabs = orgTabs(o.login, o.viewerRole).map((t) => ({ label: t.label, href: 
   <section class="set-sec" aria-labelledby="team-repos-h">
     <div class="sec-head"><h2 id="team-repos-h">Repositories {repos.items.length > 0 && <Count n={repos.more ? atLeast(repos.items.length + 1) : exactly(repos.items.length)} quiet one="repository" many="repositories" />}</h2></div>
     {repos.items.length === 0 ? (
-      <p class="set-sheet set-empty">{team.name} hasn't been given a repository yet{owner ? ": add one below." : "."}</p>
+      <p class="set-sheet set-empty">{team.name} has no repository{owner ? ": add one below." : "."}</p>
     ) : (
       <ul class="sheet ot-sheet" aria-labelledby="team-repos-h">
         {repos.items.map((r) => (

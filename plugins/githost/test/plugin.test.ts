@@ -15,6 +15,8 @@ import {
   type Host,
   type Line,
   MAX_TURNS,
+  MAX_WAITING,
+  type KeptTurn,
   Meter,
   HELD_ASK_MS,
   PERSON_SAID,
@@ -49,6 +51,8 @@ import {
   down,
   journaler,
   type Uncounted,
+  settler,
+  runnersWho,
   resend,
   spentIn,
   Nudge,
@@ -59,6 +63,7 @@ import {
   renderAsk,
 } from "../hooks/register.ts";
 import {
+  bareHost,
   NO_FILES,
   NO_PROCESS,
   NO_TRANSCRIPT,
@@ -257,7 +262,7 @@ void describe("the message", () => {
     );
   });
 
-  void test("a person's message through a program names the person, then the program (githost#112)", () => {
+  void test("a person's message sent with a token names the person, then the token: nothing more is known (githost#112)", () => {
     const line = said("c9r", "user", "Keep the sandbox.");
     const d = parseDelivery({
       delivery: {
@@ -274,7 +279,7 @@ void describe("the message", () => {
     assert.ok(program?.message !== undefined && own?.message !== undefined);
     assert.equal(
       renderMessage(program.message).split("\n")[0],
-      "- Message from c9r via agent-programs (a program, for your person):",
+      '- Message from c9r (your person, with the token "agent-programs"):',
     );
     assert.equal(
       renderMessage(own.message).split("\n")[0],
@@ -775,7 +780,7 @@ void describe("delivery, against githost's wire", () => {
       for (let i = 0; i < 5; i++) await c.tick();
       assert.equal(await c.beside(), undefined, how);
       assert.deepEqual(asked, ["session"], how);
-      assert.deepEqual(logs, [`githost plugin: ${PERSON_SAID}`], how);
+      assert.deepEqual(logs, [PERSON_SAID], how);
       assert.equal(session.submitted, 0, how);
       assert.deepEqual(s.taken, [], how);
       assert.deepEqual(s.acks, [], how);
@@ -1243,7 +1248,7 @@ void describe("delivery, against githost's wire", () => {
     assert.equal(acks, 5);
     assert.equal(c.unacked.size, 0);
     assert.deepEqual(logs, [
-      "githost plugin: githost refused an acknowledgment: Error: 403 fine-grained tokens can't",
+      "githost refused an acknowledgment: Error: 403 fine-grained tokens can't",
     ]);
   });
 
@@ -1259,7 +1264,7 @@ void describe("delivery, against githost's wire", () => {
     const c = new Courier(port(h));
     for (let i = 0; i < 40; i++) await c.tick();
     assert.equal(logs.length, 1);
-    assert.match(logs[0] ?? "", /githost unreachable/);
+    assert.match(logs[0] ?? "", /githost can't be reached/);
     down = false;
     s.settle(issue(1), "a");
     for (let i = 0; i < 70 && session.submitted === 0; i++) await c.tick();
@@ -1681,17 +1686,64 @@ void describe("metering", () => {
     assert.equal(m.waiting.length, 0);
   });
 
+  /**
+   * githost as report_usage counts (githost#541): for each session and writer, only turns above the
+   * highest n it has counted, so a report sent again, by whoever, counts once.
+   */
+  function counting() {
+    const marks = new Map<string, number>();
+    const counted: { session: string; turn: Turn }[] = [];
+    const report = async (session: string, turns: Turn[]) => {
+      for (const t of turns) {
+        const dot = t.turn.lastIndexOf(".");
+        const key = session + " " + t.turn.slice(0, dot);
+        const n = Number(t.turn.slice(dot + 1));
+        if (n <= (marks.get(key) ?? 0)) continue;
+        marks.set(key, n);
+        counted.push({ session, turn: t });
+      }
+      return undefined;
+    };
+    const input = (session?: string) =>
+      counted
+        .filter((c) => session === undefined || c.session === session)
+        .flatMap((c) => c.turn.usage)
+        .reduce((sum, u) => sum + u.input_tokens, 0);
+    return { report, counted, input };
+  }
+
+  void test("a turn's id is its writer's, counting up as turns open", async () => {
+    const sent: Turn[] = [];
+    const m = new Meter(
+      async (_session, turns) => void sent.push(...turns),
+      () => "s1",
+    );
+    for (let i = 0; i < 3; i++) {
+      m.add(used("claude-opus-5-5"), undefined);
+      await m.completed();
+    }
+    assert.match(m.writer, /^[A-Za-z0-9_-]{12}$/);
+    assert.deepEqual(
+      sent.map((t) => t.turn),
+      [1, 2, 3].map((n) => `${m.writer}.${String(n)}`),
+    );
+    const other = new Meter(
+      async () => undefined,
+      () => "s1",
+    );
+    assert.notEqual(other.writer, m.writer);
+  });
+
   void test("however long githost is away, nothing used is dropped or counted twice", async () => {
-    const seen = new Map<string, Turn>();
+    const githost = counting();
     let mode: "down" | "lost" | "up" = "down";
     const m = new Meter(
-      async (_session, turns) => {
+      async (session, turns) => {
         if (mode === "down") throw new Error("down");
         assert.ok(turns.length <= MAX_TURNS);
         const models = turns.flatMap((t) => t.usage.map((u) => u.model));
         assert.ok(new Set(models).size <= 8, "githost refuses more, whole");
-        // githost counts an id once, by what it said the first time.
-        for (const t of turns) if (!seen.has(t.turn)) seen.set(t.turn, t);
+        await githost.report(session, turns);
         if (mode === "lost") throw new Error("the answer never came back");
         return undefined;
       },
@@ -1705,25 +1757,202 @@ void describe("metering", () => {
         await m.completed();
       }
     };
-    await turns(200);
-    assert.equal(m.waiting.length, MAX_TURNS + 1);
-    assert.equal(m.unreported, 200 * 6);
+    await turns(MAX_WAITING + 50);
+    // Past MAX_WAITING, what's used is summed in the open turn, and none of it is lost.
+    assert.equal(
+      m.waiting.filter((t) => t.usage.length > 0).length,
+      MAX_WAITING,
+    );
+    assert.equal(m.unreported, (MAX_WAITING + 50) * 6);
     mode = "lost";
     await turns(30);
     mode = "down";
     await turns(30);
     mode = "up";
     await m.started();
+    await m.completed();
     assert.equal(m.waiting.length, 0);
-    const counted = [...seen.values()]
-      .flatMap((t) => t.usage)
-      .reduce((sum, u) => sum + u.input_tokens, 0);
-    assert.equal(counted, 260);
+    assert.equal(githost.input(), MAX_WAITING + 110);
   });
 
-  void test("what githost hasn't counted waits on disk, and the next session sends it, once", async () => {
+  void test("each turn is on disk as it closes, before it's reported, until githost has counted it", async () => {
     const store = memoryStore();
-    const $ = { store };
+    const githost = counting();
+    const m = new Meter(
+      async (session, turns) => {
+        const kept = store.held.get(`uncounted/${m.writer}`) as {
+          turns: Turn[];
+        };
+        for (const t of turns)
+          assert.ok(
+            kept.turns.some((k) => k.turn === t.turn),
+            "on disk before it's sent",
+          );
+        return await githost.report(session, turns);
+      },
+      () => "s1",
+      undefined,
+      undefined,
+      keeper({ store }),
+    );
+    m.add(used("claude-opus-5-5"), undefined);
+    await m.completed();
+    assert.equal(githost.input(), 1);
+    // Counted: nothing left on disk.
+    assert.deepEqual([...store.held.keys()], []);
+  });
+
+  void test("a long turn while githost is away goes to disk about once a minute, not only at its end", async () => {
+    const store = memoryStore();
+    let ms = Date.parse("2026-12-20T10:00:00Z");
+    const m = new Meter(
+      async () => {
+        throw new Error("githost is away");
+      },
+      () => "s1",
+      () => new Date(ms),
+      undefined,
+      keeper({ store }),
+    );
+    const onDisk = () =>
+      (
+        (
+          store.held.get(`uncounted/${m.writer}`) as
+            | { turns: KeptTurn[] }
+            | undefined
+        )?.turns ?? []
+      ).map((t) => t.usage[0]?.input_tokens);
+    m.add(used("claude-opus-5-5", 1), undefined);
+    await m.flush();
+    assert.deepEqual(onDisk(), [1]);
+    // Another request soon after: the open turn waits.
+    ms += 10_000;
+    m.add(used("claude-opus-5-5", 2), undefined);
+    await m.flush();
+    assert.deepEqual(onDisk(), [1]);
+    // A minute on, it's closed and on disk, though githost hasn't taken the one before.
+    ms += 60_000;
+    m.add(used("claude-opus-5-5", 4), undefined);
+    await m.flush();
+    assert.deepEqual(onDisk(), [1, 6]);
+  });
+
+  void test("a session killed mid-turn: its turns on disk are sent by the next session here, each counted once", async () => {
+    const store = memoryStore();
+    const githost = counting();
+    const at = new Date("2026-12-20T10:00:00Z");
+    // The first session's last report reached githost, but the kill came before its answer.
+    let killed = false;
+    const first = new Meter(
+      async (session, turns) => {
+        if (killed) {
+          await githost.report(session, turns);
+          return await new Promise<never>(() => undefined);
+        }
+        return await githost.report(session, turns);
+      },
+      () => "s1",
+      () => at,
+      undefined,
+      keeper({ store }, undefined, () => at),
+    );
+    first.add(used("claude-opus-5-5", 1), undefined);
+    await first.completed();
+    first.add(used("claude-opus-5-5", 2), undefined);
+    await first.flush();
+    killed = true;
+    first.add(used("claude-opus-5-5", 4), undefined);
+    void first.flush();
+    await sleep(0);
+    // Then a turn that closed but never went (githost would have counted it).
+    first.add(used("claude-opus-5-5", 8), undefined);
+    void first.completed();
+    await sleep(0);
+    assert.deepEqual([...store.held.keys()], [`uncounted/${first.writer}`]);
+    // The next session on this computer: the set's turns, from the oldest githost may not have.
+    const next = new Meter(
+      async () => undefined,
+      () => "s2",
+    );
+    const sent = await resend(
+      store,
+      githost.report,
+      {
+        writer: next.writer,
+        who: undefined,
+        log: () => undefined,
+        runOf: async () => undefined,
+      },
+      () => at,
+    );
+    assert.equal(sent, 1);
+    assert.equal(githost.input("s1"), 15);
+    assert.deepEqual([...store.held.keys()], []);
+    // A copy sent again, however late, counts nothing more.
+    await resend(
+      store,
+      githost.report,
+      {
+        writer: next.writer,
+        who: undefined,
+        log: () => undefined,
+        runOf: async () => undefined,
+      },
+      () => at,
+    );
+    assert.equal(githost.input("s1"), 15);
+  });
+
+  void test("a session that ends before learning its run keeps its turns, sent to that run once it's known here", async () => {
+    const store = memoryStore();
+    const githost = counting();
+    const at = new Date("2026-12-20T10:00:00Z");
+    const m = new Meter(
+      githost.report,
+      () => undefined,
+      () => at,
+      undefined,
+      keeper({ store }, undefined, () => at),
+      undefined,
+      () => "conversation-1",
+    );
+    m.add(used("claude-opus-5-5", 3), undefined);
+    await m.completed();
+    m.add(used("claude-opus-5-5", 4), undefined);
+    await m.over();
+    assert.equal(githost.input(), 0);
+    const key = `uncounted/${m.writer}`;
+    const kept = store.held.get(key) as { turns: KeptTurn[] };
+    assert.deepEqual(
+      kept.turns.map((t) => [t.session, t.conversation]),
+      [
+        [null, "conversation-1"],
+        [null, "conversation-1"],
+      ],
+    );
+    // A later session here that doesn't know that conversation's run leaves them.
+    const later = {
+      writer: "later-writer",
+      who: undefined,
+      log: () => undefined,
+      runOf: async () => undefined,
+    };
+    assert.equal(await resend(store, githost.report, later, () => at), 0);
+    assert.deepEqual([...store.held.keys()], [key]);
+    // One that does (the conversation resumed, its run begun): they're counted there, once.
+    const resumed = {
+      writer: "resumed-wri",
+      who: undefined,
+      log: () => undefined,
+      runOf: async (c: string) => (c === "conversation-1" ? "s7" : undefined),
+    };
+    assert.equal(await resend(store, githost.report, resumed, () => at), 1);
+    assert.equal(githost.input("s7"), 7);
+    assert.deepEqual([...store.held.keys()], []);
+  });
+
+  void test("what githost hasn't counted waits on disk; the next session sends it, and leaves what isn't its to send", async () => {
+    const store = memoryStore();
     const at = new Date("2026-12-15T10:00:00Z");
     let down = true;
     const counted: Turn[] = [];
@@ -1738,35 +1967,207 @@ void describe("metering", () => {
       () => "s1",
       () => at,
       undefined,
-      keeper($, () => at),
+      keeper({ store }, undefined, () => at),
     );
     await m.started();
     m.add(used("claude-opus-5-5", 3), undefined);
     await m.completed();
     // The session dies here, with githost away: what it used is on disk, and only that.
-    assert.deepEqual([...store.held.keys()], ["unsent/s1"]);
-    // Another agent's left on the same computer is refused, and stays for that agent's next session.
-    await store.set("unsent/s2", {
+    assert.deepEqual([...store.held.keys()], [`uncounted/${m.writer}`]);
+    // Another agent's left on the same computer, by a plugin from before githost#541, is refused,
+    // and stays for that agent's next session.
+    const theirs = {
       at: at.toISOString(),
       turns: [
-        {
-          turn: "x",
-          state: "idle",
-          at: at.toISOString(),
-          usage: [used("m")],
-        },
+        { turn: "x", state: "idle", at: at.toISOString(), usage: [used("m")] },
       ],
-    });
+    };
+    await store.set("unsent/s2", theirs);
     // One older than a week is dropped unsent.
-    await store.set("unsent/s0", { at: "2026-12-01T00:00:00Z", turns: [] });
+    await store.set("uncounted/old", { at: "2026-12-01T00:00:00Z", turns: [] });
     down = false;
-    assert.equal(await resend(store, report, "s9", () => at), 1);
+    const me = {
+      writer: "next-writer",
+      who: undefined,
+      log: () => undefined,
+      runOf: async () => undefined,
+    };
+    assert.equal(await resend(store, report, me, () => at), 1);
     assert.equal(counted.length, 1);
     assert.deepEqual(counted[0]?.usage, [used("claude-opus-5-5", 3)]);
     assert.deepEqual([...store.held.keys()], ["unsent/s2"]);
+    assert.deepEqual(store.held.get("unsent/s2"), theirs);
     // Sent again by another session: nothing left to send.
-    assert.equal(await resend(store, report, "s9", () => at), 0);
+    assert.equal(await resend(store, report, me, () => at), 0);
     assert.equal(counted.length, 1);
+    // A process's own set is its meter's to send, never resend's.
+    await store.set(`uncounted/${me.writer}`, store.held.get("unsent/s2"));
+    down = true;
+    assert.equal(await resend(store, report, me, () => at), 0);
+  });
+
+  void test("turns githost will never take (410 too late, 404 a pruned session) are settled, and the log says what was lost", async () => {
+    const logs: string[] = [];
+    let status = 410;
+    let type = "too-late";
+    const $ = {
+      ...bareHost(),
+      clock: {
+        every: () => undefined,
+        sleep: () => new Promise<void>(() => undefined),
+      },
+      mcp: {
+        connect: async () => ({ isConnected: true }),
+        call: async () => ({
+          content: [{ type: "text", text: "too late" }],
+          structuredContent: { status, error: "refused", type },
+          isError: true,
+        }),
+      },
+      ui: {
+        log: (text: string) => void logs.push(text),
+        invalidate: () => undefined,
+        resolve: () => ({ Text: "Text" }),
+      },
+    };
+    const turn: Turn = {
+      turn: "w.1",
+      state: "idle",
+      at: "2026-12-01T10:00:00Z",
+      usage: [used("claude-opus-5-5")],
+    };
+    assert.equal(await settler($)("s1", [turn]), undefined);
+    assert.equal(logs.length, 1);
+    assert.match(
+      logs[0] ?? "",
+      /1 turns used in session s1 .* dropped uncounted/,
+    );
+    status = 404;
+    type = "no-session";
+    assert.equal(await settler($)("s1", [turn]), undefined);
+    assert.equal(logs.length, 2);
+    // A refusal that can pass later still waits: another 404, or another agent's session.
+    type = "not-found";
+    await assert.rejects(settler($)("s1", [turn]), Refused);
+    status = 403;
+    type = "forbidden";
+    await assert.rejects(settler($)("s1", [turn]), Refused);
+  });
+
+  void test("the store is shared by every agent and githost here: only this agent's sets are sent, and only its own are dropped as never taken", async () => {
+    const store = memoryStore();
+    const at = new Date("2026-12-20T10:00:00Z");
+    const turn = (id: string, session: string): KeptTurn => ({
+      turn: id,
+      state: "idle",
+      at: at.toISOString(),
+      usage: [used("m")],
+      session,
+      conversation: null,
+    });
+    const set = (who: string | null, session: string) => ({
+      at: at.toISOString(),
+      who,
+      turns: [turn(`${session}.1`, session)],
+    });
+    // Another agent's, or another githost's; this agent's own, for a session githost has pruned; and
+    // one kept before whose it was was known.
+    await store.set(
+      "uncounted/theirs",
+      set("https://other.example 9", "s-theirs"),
+    );
+    await store.set("uncounted/mine", set("https://g.example 7", "s-pruned"));
+    await store.set("uncounted/unknown", set(null, "s-unknown"));
+    const asked: string[] = [];
+    // githost here answers every one of them as a session it doesn't keep.
+    const report = async (session: string) => {
+      asked.push(session);
+      throw new Refused("report_usage: 404 No such session", 404, "no-session");
+    };
+    const logs: string[] = [];
+    const me = {
+      writer: "me",
+      who: "https://g.example 7",
+      log: (text: string) => void logs.push(text),
+      runOf: async () => undefined,
+    };
+    await resend(store, report, me, () => at);
+    assert.deepEqual(asked.sort(), ["s-pruned", "s-unknown"]);
+    assert.deepEqual([...store.held.keys()].sort(), [
+      "uncounted/theirs",
+      "uncounted/unknown",
+    ]);
+    assert.equal(logs.length, 1);
+    assert.match(logs[0] ?? "", /session s-pruned .* dropped uncounted/);
+    // A session that doesn't know whose it is sends none that say whose they are.
+    asked.length = 0;
+    await resend(store, report, { ...me, who: undefined }, () => at);
+    assert.deepEqual(asked, ["s-unknown"]);
+  });
+
+  void test("what a process keeps says whose it is, once that's known", async () => {
+    const store = memoryStore();
+    let who: string | undefined;
+    const m = new Meter(
+      async () => {
+        throw new Error("githost is away");
+      },
+      () => "s1",
+      undefined,
+      undefined,
+      keeper({ store }, () => who),
+    );
+    const kept = () =>
+      store.held.get(`uncounted/${m.writer}`) as { who: string | null };
+    m.add(used("claude-opus-5-5"), undefined);
+    await m.completed();
+    assert.equal(kept().who, null);
+    who = "https://g.example 7";
+    m.add(used("claude-opus-5-5"), undefined);
+    await m.completed();
+    assert.equal(kept().who, "https://g.example 7");
+    assert.equal(
+      runnersWho("nonce", "https://g.example", "ada/scribe"),
+      "runner https://g.example ada/scribe",
+    );
+    assert.equal(runnersWho("", "https://g.example", "ada/scribe"), undefined);
+  });
+
+  void test("a set its process writes again while it's being sent is left as that wrote it", async () => {
+    const store = memoryStore();
+    const at = new Date("2026-12-15T10:00:00Z");
+    const turn = (id: string, session: string): KeptTurn => ({
+      turn: id,
+      state: "idle",
+      at: at.toISOString(),
+      usage: [used("m")],
+      session,
+      conversation: null,
+    });
+    await store.set("uncounted/w", {
+      at: at.toISOString(),
+      turns: [turn("w.1", "s1")],
+    });
+    const newer = {
+      at: new Date(at.getTime() + 1000).toISOString(),
+      turns: [turn("w.1", "s1"), turn("w.2", "s1")],
+    };
+    const report = async () => {
+      await store.set("uncounted/w", newer);
+      return undefined;
+    };
+    await resend(
+      store,
+      report,
+      {
+        writer: "me",
+        who: undefined,
+        log: () => undefined,
+        runOf: async () => undefined,
+      },
+      () => at,
+    );
+    assert.deepEqual(store.held.get("uncounted/w"), newer);
   });
 
   void test("a turn is reported to the session it was used in, though the conversation has moved to another since", async () => {
@@ -1788,6 +2189,11 @@ void describe("metering", () => {
       undefined,
       keeper({ store }),
     );
+    const key = `uncounted/${m.writer}`;
+    const onDisk = () =>
+      (
+        (store.held.get(key) as { turns: KeptTurn[] } | undefined)?.turns ?? []
+      ).map((t) => `${t.session ?? "?"} ${String(t.usage[0]?.input_tokens)}`);
     const turn = async (input: number): Promise<void> => {
       m.add(used("claude-opus-5-5", input), undefined);
       await m.completed();
@@ -1796,10 +2202,11 @@ void describe("metering", () => {
     // /clear: the next one's run isn't known yet, and then it is.
     session = undefined;
     await turn(2);
+    assert.deepEqual(onDisk(), ["s1 1", "? 2"]);
     session = "s2";
     await turn(3);
     // Each waits on disk under its own.
-    assert.deepEqual([...store.held.keys()].sort(), ["unsent/s1", "unsent/s2"]);
+    assert.deepEqual(onDisk(), ["s1 1", "s2 2", "s2 3"]);
     down = false;
     await turn(4);
     assert.deepEqual(sent, ["s1 1", "s2 2", "s2 3", "s2 4"]);
@@ -1813,7 +2220,7 @@ void describe("metering", () => {
     pruned = true;
     await turn(6);
     assert.deepEqual(sent.slice(4), ["s3 6"]);
-    assert.deepEqual([...store.held.keys()], ["unsent/s2"]);
+    assert.deepEqual(onDisk(), ["s2 5"]);
     assert.equal(m.waiting.length, 0);
   });
 
@@ -1886,7 +2293,7 @@ void describe("metering", () => {
     assert.equal(requests, 4);
   });
 
-  void test("a turn is in the note under the id it's sent with before it's sent, merged ones too", async () => {
+  void test("a turn is in the note under the id it's sent with before it's sent", async () => {
     let noted: readonly Turn[] = [];
     let down = true;
     let sends = 0;
@@ -1911,7 +2318,7 @@ void describe("metering", () => {
         noted = turns;
       },
     );
-    // Past a report's worth waiting, later turns merge into the one past it.
+    // More than a report's worth waiting.
     for (let i = 0; i < MAX_TURNS + 5; i++) {
       m.add(used("claude-opus-5-5"), undefined);
       await m.completed();
@@ -2811,9 +3218,10 @@ void describe("asking again about the status", () => {
     await w.turn(10 * 60_000);
     w.n.goalSet();
     assert.equal(await w.turn(ASK_EVERY_MS), true);
+    // It says why it asks: the goal changed, not work done.
     assert.match(
       w.said[0] ?? "",
-      /^githost: Still on this\? "Moving the carriers/,
+      /^githost: your goal changed\. Still on this\? "Moving the carriers/,
     );
     assert.equal(await w.turn(ASK_EVERY_MS), false);
     // A new goal, and a status said after it: nothing to ask.
@@ -2860,6 +3268,14 @@ void describe("asking again about the status", () => {
       0,
     );
     assert.equal(renderAsk({ status: null, worked: [] }).includes("\n"), false);
+    // A new goal with no status yet: nothing has been done, so it doesn't say there was work.
+    const fresh = renderAsk({ status: null, worked: [] }, "goal");
+    assert.match(
+      fresh,
+      /^githost: your goal changed, and you haven't said what you're on/,
+    );
+    assert.doesNotMatch(fresh, /done work/);
+    assert.match(fresh, /the `status` tool/);
   });
 
   void test("on by default; off; or half the sessions, by the session id's last digit", () => {

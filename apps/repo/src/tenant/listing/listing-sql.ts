@@ -12,6 +12,7 @@ import migration0004 from "../../../migrations/listing/0004-no-fill.sql";
 import listingIncident0001 from "../../../migrations/listing-incident/0001-tables.sql";
 import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql";
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
+import listingResting0001 from "../../../migrations/listing-resting/0001-since.sql";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState } from "@githost/lib/machine-state";
 import * as RetiredSql from "./retired-sql.ts";
@@ -44,6 +45,13 @@ const listingMigrations: readonly Migration[] = [
     name: "tables",
     sql: listingRetired0001,
   },
+  // Since when its running session has been between turns: a column of agent_listing, an aspect of its own.
+  {
+    aspect: "listing-resting",
+    version: 1,
+    name: "since",
+    sql: listingResting0001,
+  },
 ];
 
 /** An agent's name in its login (`owner/name`): what the listing keeps, and `below=` names. */
@@ -67,7 +75,7 @@ const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
   "head_id AS headId, " +
   "created, revoked_at AS revokedAt, run_state AS runState, run_since AS runSince, " +
-  "run_session AS runSession, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
+  "run_session AS runSession, run_resting AS runResting, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
   "stopped_why AS stoppedWhy, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
   "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
@@ -95,6 +103,7 @@ type Row = {
   readonly runState: string;
   readonly runSince: number | null;
   readonly runSession: string | null;
+  readonly runResting: number | null;
   readonly goal: string | null;
   readonly stoppedAt: number | null;
   readonly stoppedBy: string | null;
@@ -214,7 +223,13 @@ function fromRow(r: Row): Listing.Row {
     created: r.created,
     revokedAt: r.revokedAt,
     retiredAt: null,
-    run: { state, since: r.runSince, session: r.runSession },
+    run: {
+      state,
+      since: r.runSince,
+      session: r.runSession,
+      // Between turns is said of a running session alone.
+      resting: state === "running" ? r.runResting : null,
+    },
     goal: r.goal,
     held: goalOf(r),
     stop:
@@ -518,7 +533,10 @@ function camel(column: string): string {
   return column.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 }
 
-/** Its run, as its compact state (account/run), what it's on, and what stopped it that nobody chose. */
+/**
+ * Its run, as its compact state (account/run), what it's on, and what stopped it that nobody chose.
+ * Going between turns and back writes the row and moves no index: a list doesn't reorder on every turn.
+ */
 function setRun(
   sql: SqlStorage,
   accountId: number,
@@ -534,6 +552,7 @@ function setRun(
       run_state: run.state,
       run_since: run.since,
       run_session: run.session,
+      run_resting: run.resting,
       goal,
       incident_cause: stopped?.cause ?? null,
       incident_about:

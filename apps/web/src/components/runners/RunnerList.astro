@@ -36,22 +36,33 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
 <section aria-labelledby="add-computer-h" class="set-sec" id="add-computer">
   <h2 id="add-computer-h" class="sr-only">Add a computer</h2>
   {made ? (
-    <div class="set-sheet"><div class="set-body stack-sm rl-made" data-join-wait={`${here}/join/${encodeURIComponent(made.id)}`}>
-      <p>On the computer, in a terminal, run this. It installs githost-runner and joins:</p>
-      <div class="rl-cmd-box" data-copy-scope>
-        <pre class="rl-cmd"><code id="join-command">{joinCommand(host, made.code).slice(0, -made.code.length)}<span class="rl-code">{made.code}</span></code></pre>
-        <button type="button" class="btn copy-btn" data-copy="join-command" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the command</span></button>
-        <p class="sr-only" role="status"><span class="copy-status"></span></p>
+    <div class="set-sheet" data-join-wait={`${here}/join/${encodeURIComponent(made.id)}`}>
+      <div class="set-body rl-made">
+        <h3 class="rl-made-h">Add a computer</h3>
+        <ol class="rl-steps">
+          <li>
+            <p>On the computer you're adding, open a terminal and run this. It installs githost-runner and joins with a code:</p>
+            <div class="rl-cmd-box" data-copy-scope>
+              <pre class="rl-cmd"><code id="join-command">{joinCommand(host, made.code).slice(0, -made.code.length)}<span class="rl-code">{made.code}</span></code></pre>
+              <button type="button" class="btn copy-btn" data-copy="join-command" hidden><Icon name="copy" class="copy-i" /><Icon name="check" class="copied-i" /><span class="sr-only">Copy the command</span></button>
+              <p class="sr-only" role="status"><span class="copy-status"></span></p>
+            </div>
+            <p class="rl-hint">The code works once, for 15 minutes, and is shown only here. Don't send it to anyone.</p>
+          </li>
+          <li><p>githost-runner asks whether {whose === "you" ? "your" : `${whose}'s`} agents may work on the computer. Answer yes. Agents work there while githost-runner is running, and stop when it stops.</p></li>
+          <li><p>Once githost-runner shows three words, this page moves on by itself. Add the computer there if the page shows the same three words.</p></li>
+        </ol>
+        <p class="rl-hint">To take the computer off later, run <code>{UNINSTALL}</code> there.</p>
       </div>
-      <p class="rl-hint">It asks there whether {whose === "you" ? "your" : `${whose}'s`} agents may run on it. The code works once, for 15 minutes, and is shown only here. Don't send it to anyone. To take the computer off later: <code>{UNINSTALL}</code></p>
-      <p class="rl-hint">This page moves on by itself once the computer answers.</p>
-      <p><Button href={`${here}/join/${encodeURIComponent(made.id)}`}>It has answered</Button></p>
-    </div></div>
+      <div class="set-foot">
+        <Button href={`${here}/join/${encodeURIComponent(made.id)}`}>I've run the command</Button>
+      </div>
+    </div>
   ) : (
     <form method="post" action={here} class="set-sheet">
       <div class="set-body stack-sm">
         {formError && <Flash variant="danger" title="No code made." focus>{formError}</Flash>}
-        <p>To add a computer, make a code here and run one command on it. Both sides say yes before it takes any work.</p>
+        <p>To add a computer, make a code here and run githost-runner with it there. Both sides say yes before it takes any work, and agents work on it only while githost-runner is running.</p>
         <p><Button type="submit" name="action" value="join" icon="plus">Add a computer</Button></p>
       </div>
     </form>
@@ -67,7 +78,7 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
   </div>
   <div class="set-sheet">
     {runners.length === 0 ? (
-      <p class="set-empty"><Icon name="device-desktop" /> None yet. Add one to run {whose === "you" ? "your" : `${whose}'s`} agents for {whose === "you" ? "you" : "it"}: it takes their sessions when it's on, and nothing listens on a port.</p>
+      <p class="set-empty"><Icon name="device-desktop" /> None yet. Add one to run {whose === "you" ? "your" : `${whose}'s`} agents for {whose === "you" ? "you" : "it"}: it takes their sessions while githost-runner is running there, and nothing listens on a port.</p>
     ) : (
       <ul class="set-rows" aria-labelledby="runners-h">
         {runners.map((r) => {
@@ -143,6 +154,13 @@ const { runners, here, formError, made, host, whose, removed = [] } = Astro.prop
   .rl-why { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .rl-head-end { display: flex; align-items: center; gap: var(--space-parts); }
   .rl-made p, .set-body > p { margin: 0; }
+  .rl-made-h { margin: 0; font-size: var(--text-md); }
+  /* The three things to do, numbered, each with room to read on a phone. */
+  .rl-steps { margin: 0; padding: 0; list-style: none; counter-reset: rl-step; display: flex; flex-direction: column; gap: var(--gap-rows); }
+  .rl-steps > li { counter-increment: rl-step; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-inline); row-gap: var(--space-inline); }
+  .rl-steps > li > * { grid-column: 2; }
+  /* Each step's number, in the same circle as the join page's steps. */
+  .rl-steps > li::before { content: counter(rl-step); grid-column: 1; grid-row: 1; display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; border-radius: var(--radius-full); border: 1px solid var(--border-default); font-size: var(--text-xs); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
   /* The command wraps rather than scrolls, so the code in it is read whole on a phone. */
   .rl-cmd-box { display: flex; align-items: flex-start; gap: var(--space-inline); }
   .rl-cmd { flex: 1; margin: 0; padding: var(--space-inline) var(--space-parts); background: var(--bg-inset); border: 1px solid var(--border-default); border-radius: var(--radius-control); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }

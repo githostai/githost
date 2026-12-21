@@ -68,6 +68,16 @@ export function conditionOf(
       since: a.incident.since,
       session,
     };
+  // Between turns, it's at rest as an asleep one is, whatever its machine is doing (githost#470).
+  if (a.run.resting !== null)
+    return {
+      state: "asleep",
+      label: null,
+      why: null,
+      chosen: false,
+      since: a.run.resting,
+      session,
+    };
   return {
     // An ended session is no live one.
     state: a.run.state === "ended" ? "none" : a.run.state,
