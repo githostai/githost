@@ -361,6 +361,13 @@ impl OwnCodespace {
             persons: None,
             started_in: String::new(),
         });
+        // Its person may no longer use codespaces on its repository, as when githost wakes it only to keep its
+        // work: nothing of theirs runs, neither a setup step nor a start, and nothing changes, so once they may
+        // again the next open goes on where it stood. Never cloned, it fails with why (`set_up`).
+        if let (Some(why), Some(_)) = (&opened.refused, &k.workspace) {
+            log.line(why);
+            return self.keep(&k, m.told);
+        }
         k.name = opened.name.clone();
         k.repository = opened.repository.as_ref().map(|r| r.name.clone());
         if !k.setup.over() {
@@ -385,12 +392,8 @@ impl OwnCodespace {
             return self.keep(&k, m.told);
         }
         if k.setup == Setup::Done && k.started_in != m.start {
-            if let Some(why) = &opened.refused {
-                // Its person may no longer use codespaces on its repository, as when githost wakes it only to
-                // keep its work: nothing of theirs runs. A start once they may again runs it.
-                log.line(why);
-            } else if let Err(why) = self.start(&mut k, m, &log) {
-                // It's set up already, whatever this does: a start's own command that fails is in the log.
+            // It's set up already, whatever this does: a start's own command that fails is in the log.
+            if let Err(why) = self.start(&mut k, m, &log) {
                 log.line(&why);
             }
         }
@@ -855,6 +858,24 @@ mod tests {
         *t.start.borrow_mut() = "three".into();
         t.open(&opened);
         assert_eq!(t.ran(), "create\npost\nstart\nstart\n");
+
+        // Nor does a setup cut short go on while they may not, and it goes on where it stood once they may.
+        let t = Try::new("refused-partway");
+        t.open(&opened);
+        let file = t.d.join("home/own-codespace.json");
+        let mut kept: Kept = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        kept.setup = Setup::Running {
+            step: "postCreateCommand".into(),
+        };
+        kept.phase = Some("updated".into());
+        std::fs::write(&file, serde_json::to_vec(&kept).unwrap()).unwrap();
+        t.told();
+        let own = t.open(&refused);
+        assert_eq!(t.ran(), "create\npost\nstart\n");
+        assert!(matches!(own.setup(), Some(Setup::Running { .. })));
+        let own = t.open(&opened);
+        assert_eq!(t.ran(), "create\npost\nstart\npost\nstart\n");
+        assert_eq!(own.setup(), Some(Setup::Done));
     }
 
     #[test]
