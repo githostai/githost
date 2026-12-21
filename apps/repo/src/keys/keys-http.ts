@@ -1,17 +1,16 @@
 // Repo's `/keys`: who may manage this repository's keys, then the call passed on to its keys object. Like
 // a secret's, every route takes secrets:write. Three things more:
 //
-// - Saving a key, giving an agent one, and changing a key or where it may go, take a person who chose to:
-//   signed in to githost, or on a token they made while signed in (the claim's `madeSignedIn`), whether it
-//   names secrets:write or is full. A person chose to make a token that may set secrets, and answers for
-//   where they put it. A token an agent made, one made with another token, or a connector's is delegated
-//   authority, and nobody delegating work to an agent chose to let it hand their keys on, or send them
-//   somewhere else.
+// - Saving a key, giving an agent one, and changing a key or where it may go, take a person (requirePerson):
+//   signed in to githost, or on a token of their own, whether it names secrets:write or is full. A
+//   person's token is that person, and they answer for where they put it. A connector's, or anything an
+//   agent holds, is delegated authority, and nobody delegating work to an agent chose to let it hand
+//   their keys on, or send them somewhere else.
 // - Or an agent on its own credential (its token or its session; never a CI job's token, nor a service
 //   acting for it), whose grant has secrets:write here: a value it holds it may save, and give only below
 //   itself (the wiki's Secrets-variables-and-the-instance). Which key it may give or change is the keys
 //   object's to say, by who saved it: a person's key stays a person's (keys-ops.ts).
-// - Giving a key to the repository's workflows or its mirror, and answering an ask, take a person who chose to.
+// - Giving a key to the repository's workflows or its mirror, and answering an ask, take a person.
 // - Removing a key, and taking a use away, take whatever may manage secrets, since they only make things safer.
 //
 // The routes by name (`/keys/named/:name`, api's `/api/repos/:owner/:repo/keys/:name`) are the same calls
@@ -37,8 +36,12 @@ import * as KeysClient from "./keys-client.ts";
 import * as KeysParse from "./keys-parse.ts";
 import { REPO_KEYS_ROUTES } from "./keys-routes.ts";
 
-/** 403 unless the caller is a person who chose to: signed in, or on a token they made signed in. */
-function requireChosen(access: Repo.ContextAccess): void {
+/**
+ * 403 unless the caller is a person: signed in, on a token of theirs, or in a browser one opened. A
+ * fine-grained token reaches only as far as its scopes, which the route checks (secrets:write). Never
+ * an agent, a connected app or a codespace's keep, whatever they were given.
+ */
+function requirePerson(access: Repo.ContextAccess): void {
   const { claims } = access;
   const who =
     claims?.kind === "service" && claims.acting.kind === "on"
@@ -46,20 +49,19 @@ function requireChosen(access: Repo.ContextAccess): void {
       : claims;
   if (
     who?.kind === "user" &&
-    (who.credential.kind === "signed-in" ||
-      (who.credential.kind === "token" && who.credential.madeSignedIn === true))
+    (who.credential.kind === "signed-in" || who.credential.kind === "token")
   )
     return;
   throw new HttpError({
     status: 403,
     type: "sign-in-needed",
     message:
-      "This takes a person signed in to githost, or a token they made while signed in: not an agent's, nor one made with another token. For a script, make one in Settings → Tokens while signed in, or sign in by device (`gh auth login`, or POST /login/device/code) and approve it in your browser.",
+      "This takes a person, signed in to githost or on a token of their own: not an agent or a connected app.",
   });
 }
 
 /**
- * 403 unless the caller is a person who chose to (requireChosen), or an agent on its own token (lib's
+ * 403 unless the caller is a person (requirePerson), or an agent on its own token (lib's
  * isOwnAgentToken: a token it was given, its session's, or that session's browser):
  * not a job's token, nor a service acting for someone, which aren't an agent's own principal here.
  */
@@ -70,7 +72,7 @@ function requireSaver(access: Repo.ContextAccess): void {
       ? claims.acting.claims
       : claims;
   if (who?.kind === "agent" && isOwnAgentToken(who)) return;
-  requireChosen(access);
+  requirePerson(access);
 }
 
 /**
@@ -194,7 +196,7 @@ async function routeKeys(
     case "GET /keys/asks":
       return json(await KeysClient.asks(keys, home));
     case "PUT /keys/asks/:id(\\d+)": {
-      requireChosen(access);
+      requirePerson(access);
       const body = await readObject(request);
       const answered = KeysParse.readAnswer({
         ...body,
@@ -249,7 +251,7 @@ async function routeKeys(
       await KeysClient.remove(keys, home, ref, by);
       return new Response(null, { status: 204 });
     case "PUT /keys/:number(\\d+)/workflows": {
-      requireChosen(access);
+      requirePerson(access);
       const body = KeysParse.readWorkflows(await readObject(request));
       return json(
         await KeysClient.giveWorkflows(keys, home, ref, { ...body, ...by }),
@@ -259,7 +261,7 @@ async function routeKeys(
       await KeysClient.takeWorkflows(keys, home, ref, by);
       return new Response(null, { status: 204 });
     case "PUT /keys/:number(\\d+)/mirror":
-      requireChosen(access);
+      requirePerson(access);
       return json(await KeysClient.giveMirror(keys, home, ref, by));
     case "DELETE /keys/:number(\\d+)/mirror":
       await KeysClient.takeMirror(keys, home, ref, by);
@@ -452,7 +454,7 @@ async function byName(
         );
       return json(await KeysClient.view(keys, home, ref));
     case "PUT": {
-      if (workflows || mirror) requireChosen(access);
+      if (workflows || mirror) requirePerson(access);
       else requireSaver(access);
       const body = await readObject(request);
       if (workflows) {
@@ -506,4 +508,4 @@ async function byName(
   }
 }
 
-export { requireChosen, requireSaver, routeKeys };
+export { requirePerson, requireSaver, routeKeys };

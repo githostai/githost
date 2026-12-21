@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import placesStand from "../migrations/access-set/0003-places-stand.sql";
 import teamRanks from "../migrations/reach/0033-team-ranks.sql";
 import * as FeedSql from "../src/tenant/feed/feed-sql.ts";
+import type * as ReachAgentToldOps from "../src/tenant/reach/reach-agent-told-ops.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import * as TeamRanksSql from "../src/tenant/reach/team-ranks-sql.ts";
@@ -405,6 +406,7 @@ describe("a role taken from an agent with agents below it", () => {
     readonly written: number;
     readonly read: number;
     readonly told: number;
+    readonly messages: number;
   }> {
     const lead = segment(ORG) + segment(LEAD);
     await put(
@@ -429,7 +431,7 @@ describe("a role taken from an agent with agents below it", () => {
       stub(),
       (_: TenantDomain, state: DurableObjectState) => {
         state.storage.sql.exec(
-          "DELETE FROM actor_queue WHERE type = 'told/agent-role'",
+          "DELETE FROM actor_queue WHERE type IN ('told/agent-role', 'told/below')",
         );
       },
     );
@@ -445,15 +447,24 @@ describe("a role taken from an agent with agents below it", () => {
       read = Math.max(read, rows.read);
       written = Math.max(written, rows.written);
     }
-    const told = await count(
-      "SELECT COUNT(*) AS n FROM actor_queue WHERE type = 'told/agent-role'",
+    const queued = await runInDurableObject(
+      stub(),
+      (_: TenantDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ payload: string }>(
+            "SELECT payload FROM actor_queue WHERE type = 'told/below'",
+          )
+          .toArray()
+          .map((r) => JSON.parse(r.payload) as ReachAgentToldOps.BelowMessage),
     );
+    const told = queued.reduce((sum, m) => sum + m.agents.length, 0);
+    const messages = queued.length;
     expect(
       await count(
         `SELECT COUNT(*) AS n FROM access WHERE repo_id = ${String(R1)} AND account_id > ${String(LEAD)} AND account_id <= ${String(LEAD + k)}`,
       ),
     ).toBe(0);
-    return { read, written, told };
+    return { read, written, told, messages };
   }
 
   it("audits a page as one entry naming every agent, and leaves the triggers to audit the next write (githost#686)", async () => {
@@ -500,19 +511,20 @@ describe("a role taken from an agent with agents below it", () => {
     expect(await perRow()).toBe(1);
   });
 
-  it("tells each agent below in the step that deletes its row, a few rows written for each (githost#686)", async () => {
+  it("tells the agents below in one message a page, a few rows written for each (githost#686)", async () => {
     const few = await cascade(AGENTS, 5);
     const many = await cascade(AGENTS + 100, 50);
-    // One line queued for each agent below, never for LEAD (its own line came with the request).
+    // Every agent below is named, never LEAD (its own line came with the request), in one message a page.
     expect([few.told, many.told]).toEqual([5, 50]);
+    expect([few.messages, many.messages]).toEqual([1, 1]);
     const each = (many.written - few.written) / 45;
     console.log(
       `withdrawn step: ${String(few.read)}/${String(few.written)} at 5, ${String(many.read)}/${String(many.written)} at 50, a full page: ${String(each)} written an agent`,
     );
     // MECHANISMS.md §2 designs ≤ 4 written an agent below. Measured 19 with an audit entry for each row
-    // and each agent kept out, 7 with one a page (2026-12-21): its row's delete with its logins count, the
-    // shut_out that keeps it out, and its line (githost#686).
-    expect(each).toBeLessThanOrEqual(8);
+    // and each agent kept out, 7 with one a page, 5 with its telling one message a page too (2026-12-21):
+    // its row's delete with its logins count, and the shut_out that keeps it out (githost#686).
+    expect(each).toBeLessThanOrEqual(6);
   });
 });
 

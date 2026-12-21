@@ -191,13 +191,12 @@ describe("a proposal", () => {
 });
 
 describe("the press", () => {
-  it("takes the person signed in: never a token, a connected chat, or an agent", async () => {
+  it("takes the person themselves: never a fine-grained token, a connected chat, or an agent", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const body = { plan: PLAN, version: null };
     const path = `/proposals/${ID}/plan`;
     const refused = async (seal: string) =>
       (await call(seal, "PUT", path, body)).status;
-    expect(await refused(await principalSeal("person", "full"))).toBe(403);
     expect(await refused(await principalSeal("person", "fine-grained"))).toBe(
       403,
     );
@@ -212,7 +211,11 @@ describe("the press", () => {
     expect(
       (await call(await signedIn(), "GET", `/proposals/${ID}`)).status,
     ).toBe(404);
-    expect((await press()).status).toBe(200);
+    // Their full-access token is them.
+    expect(
+      (await call(await principalSeal("person", "full"), "PUT", path, body))
+        .status,
+    ).toBe(200);
   });
 
   it("sent twice is one start, and one request takes its steps", async () => {

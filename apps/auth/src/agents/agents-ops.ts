@@ -1471,8 +1471,6 @@ async function createAgent(
   body: Agents.CreateBody,
   now: number,
 ): Promise<Agents.Created | Agents.CreatedWithoutToken> {
-  // With no token to hand out it's still an agent made: never by a browser a token opened.
-  if (body.firstToken === false) AccountOps.refuseOpenedMaking(access);
   const creatorId = await requireCreator(access, body.grant);
   const maker = creatorId >= AGENT_IDS;
   const named = maker
@@ -1878,8 +1876,6 @@ async function makeOwned(
 ): Promise<Made> {
   const { creatorId } = lineage;
   const { context, rid } = access;
-  // Its first token goes to whoever asked: never to a browser a token opened.
-  if (firstToken) AccountOps.refuseOpenedMaking(access);
   // A deleted organization's agents all stop, and none is added, whoever asks: one its own agent
   // makes before the stopping reaches it too (githost/githost#362).
   DeletionOps.refuseMaking(context);
