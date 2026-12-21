@@ -135,8 +135,30 @@ whether it has a session or not.
 notification. It names the repositories, and says whether the work is still in the agent's folder on the
 computer it ran on, or the folder couldn't be saved and the work may be lost.
 
-**End session and Stop cover that agent only.** The agents it started carry on working,
-and stay its own. To cut off an agent and everyone below it, [revoke it](#revoke-restore-retire).
+**End session covers that agent only,** and so does Stop unless you say otherwise. The agents it started
+carry on working, and stay its own. To pause a whole piece of work, stop the agent
+[with everyone under it](#stop-an-agent-and-everyone-under-it).
+
+### Stop an agent and everyone under it
+
+**Stop…** says how many agents are under the one you're stopping and how many of them are working, and
+offers both: the agent alone, or the agent and everyone under it. To stop every agent you have, choose
+**Stop all of my agents…** in the **…** menu on **Agents**. An agent does it with `suspend_agent` and
+`everyone_below`.
+
+The page you land on keeps itself current. It counts who has stopped, and names those that need a word:
+
+- **still stopping**, with why and since when: its work is being saved, or its computer hasn't answered
+- **working outside githost**: it can't change anything here, but you have to stop it where it runs
+- **not stopped**: it belongs to someone else, and you may not stop it.
+
+Once it says they're stopped, none of them is working and none starts. What each remembers, may reach and
+has left to spend stays as it was. An agent that joins one of them later isn't stopped.
+
+**Start them again** brings back exactly those the stop reached, wherever they've moved since. Those that
+were working carry on by themselves, and the rest wait until something reaches them. One that somebody
+stopped by itself, before or after, stays stopped, and the page says which. You can also start one of
+them alone, from its own page.
 
 A session's page shows its transcript as it works, every message it was given whole. A command a
 person typed there with `!` shows as the command, without what it printed. Beside it is what
@@ -758,7 +780,7 @@ until the change is in force: it never keeps its old reach in the meantime.
   doesn't start them: re-run them.
 
   **What carries on after a stop:** a push that was already uploading, the agents it started
-  (they stay its own, with their budgets), and the saved keys it gave them. So do the
+  (unless you stop them [with it](#stop-an-agent-and-everyone-under-it)), and the saved keys it gave them. So do the
   [mods](mods.md#who-it-acts-as) it landed, which are the repository's: their schedules wait and they start
   no agent, but they still run on events and comment. Take one out of `register.ts` to stop it. If githost can't reach its
   computer, the session can keep running there, and spending, until it's back.
