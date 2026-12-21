@@ -108,6 +108,7 @@ function queue(s: Sent): Answer | undefined {
         openJobs: 0,
         limitedAt: null,
         jobsPrunedBefore: null,
+        workflowRepos: [],
       },
     };
   if (s.path === "/revoke") return { status: 200, body: {} };
