@@ -146,9 +146,19 @@ function roleRank(column: string): string {
  * their agents'. An agent's path is longer, so this is always true of its rows, which withdrawnCap caps.
  * One point read, and the marks live only while the rows go.
  */
+/**
+ * The time at or before which a brought row on a repository that isn't public stands no more (githost#648):
+ * while the organization's no stands, every one, whenever given (one brought to a public repository that's
+ * made private since included); after a yes, those given by the no; never, -1, where it never said no.
+ */
+const BROUGHT_ENDED_BY =
+  "COALESCE((SELECT CASE WHEN allowed = 0 THEN " +
+  String(Number.MAX_SAFE_INTEGER) +
+  " ELSE no_at END FROM writers_bring WHERE one = 1), -1)";
+
 function stands(x: string): string {
   // An agent's row (its id past AGENT_IDS) is never a person's leaving's. One its person brought stands no more
-  // on a repository that isn't public once the organization has said no since it was given (githost#648).
+  // on a repository that isn't public as BROUGHT_ENDED_BY says.
   return (
     "(CASE WHEN " +
     x +
@@ -158,7 +168,9 @@ function stands(x: string): string {
     x +
     ".brought_by IS NOT NULL AND " +
     x +
-    ".given_at <= COALESCE((SELECT no_at FROM writers_bring WHERE one = 1), -1) AND EXISTS (SELECT 1 FROM repos bv WHERE bv.repo_id = " +
+    ".given_at <= " +
+    BROUGHT_ENDED_BY +
+    " AND EXISTS (SELECT 1 FROM repos bv WHERE bv.repo_id = " +
     x +
     ".repo_id AND bv.visibility <> 'public') THEN 0 ELSE 1 END) WHEN EXISTS (SELECT 1 FROM withdrawals pw WHERE pw.repo_id = 0 AND pw.path = " +
     "printf('%016x', " +
@@ -1643,20 +1655,16 @@ type BroughtEnded = {
 };
 
 /**
- * Up to `limit` brought rows on repositories that aren't public, given at or before `noAt`: those a "no" ended,
- * by access_brought.
+ * Up to `limit` brought rows on repositories that aren't public that the organization's no ended
+ * (BROUGHT_ENDED_BY), by access_brought.
  */
-function selectBroughtEnded(
-  sql: SqlStorage,
-  noAt: number,
-  limit: number,
-): BroughtEnded[] {
+function selectBroughtEnded(sql: SqlStorage, limit: number): BroughtEnded[] {
   return sql
     .exec<BroughtEnded>(
       "SELECT a.repo_id AS repoId, a.account_id AS accountId, a.role FROM access a INDEXED BY access_brought " +
-        "JOIN repos r ON r.repo_id = a.repo_id WHERE a.brought_by IS NOT NULL AND a.given_at <= ? " +
-        "AND r.visibility <> 'public' LIMIT ?",
-      noAt,
+        "JOIN repos r ON r.repo_id = a.repo_id WHERE a.brought_by IS NOT NULL AND a.given_at <= " +
+        BROUGHT_ENDED_BY +
+        " AND r.visibility <> 'public' LIMIT ?",
       limit,
     )
     .toArray();
@@ -1678,7 +1686,9 @@ function countBrought(sql: SqlStorage, bound: number): BroughtCount {
       "SELECT a.brought_by AS personId, a.account_id AS agentId FROM access a INDEXED BY access_brought " +
         "JOIN repos r ON r.repo_id = a.repo_id WHERE a.brought_by IS NOT NULL AND r.visibility <> 'public' " +
         // Those a no already ended, waiting for the queue to remove them, aren't brought any more.
-        "AND a.given_at > COALESCE((SELECT no_at FROM writers_bring WHERE one = 1), -1) LIMIT ?",
+        "AND a.given_at > " +
+        BROUGHT_ENDED_BY +
+        " LIMIT ?",
       bound + 1,
     )
     .toArray();

@@ -20,6 +20,7 @@ import {
 } from "@githost/directory/read";
 import { ownersWhoAct } from "@githost/directory/org-owners";
 import { mintRepoSeal } from "../../repo/mint.ts";
+import type * as Directory from "../directory/directory.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import * as OrgCodespacesSql from "../org-codespaces/org-codespaces-sql.ts";
 import * as TenantClient from "../tenant-client.ts";
@@ -1800,6 +1801,24 @@ function putWritersBring(
 }
 
 /**
+ * A repository here made private or internal while the organization's no stands: what writers brought to it
+ * while it was public stands no more from now (ReachSql.stands), and the queue removes it as the no's own.
+ */
+function broughtVisibility(
+  context: Tenant.Context,
+  visibility: Directory.Visibility,
+  now: number,
+): void {
+  if (visibility === "public") return;
+  if (ReachSql.selectWritersBring(context.sql).allowed) return;
+  QueueSql.enqueue(
+    context.sql,
+    { type: "reach/brought-ended" } satisfies BroughtEndedMessage,
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+  );
+}
+
+/**
  * `reach/brought-ended`: up to BROUGHT_ENDED_PAGE brought rows a no ended, each removed as an administrator's
  * removal would be, without keeping the agent out: its row, the told messages, and one mark at its path that
  * the queue cascades to the agents below in pages of its own. Audited as following from the no. Queued again
@@ -1809,8 +1828,7 @@ function broughtEnded(context: Tenant.Context, now: number): void {
   const { sql } = context;
   const setting = ReachSql.selectWritersBring(sql);
   if (setting.noAt === null) return;
-  const noAt = setting.noAt;
-  const page = ReachSql.selectBroughtEnded(sql, noAt, BROUGHT_ENDED_PAGE);
+  const page = ReachSql.selectBroughtEnded(sql, BROUGHT_ENDED_PAGE);
   AuditActs.following(
     context,
     now,
@@ -4298,6 +4316,7 @@ export { agentAll, agentsAll, putAgentAll, removeAgentAll, restoreAgentAll };
 export type { MembersPage };
 export {
   broughtEnded,
+  broughtVisibility,
   putWritersBring,
   writersBring,
   endOf,

@@ -7445,7 +7445,7 @@ describe("a writer bringing their own agent (githost#648)", () => {
       ).toEqual([{ allowed: false }]);
     });
 
-    it("leaves a role an administrator gave, and agents on a public repository", async () => {
+    it("leaves a role an administrator gave, and covers a repository made private while it stands", async () => {
       await known(BROUGHT);
       await known(BROUGHT + 1);
       await put("member", BROUGHT, "write").then(said);
@@ -7478,6 +7478,21 @@ describe("a writer bringing their own agent (githost#648)", () => {
         "ok",
       ]);
       expect(await roleOf(BROUGHT + 1)).toBe("write");
+      // Made private again while the no stands, it ends at once what was brought while it was public, and
+      // the queue removes it; the administrator's stays.
+      await deliver(org(), { kind: "repo", id: REPOS.orgRepo }, [
+        {
+          type: "repo/visibility",
+          seq: 3,
+          at: 0,
+          repoId: REPOS.orgRepo,
+          visibility: "private",
+        },
+      ]);
+      expect(await roleOf(BROUGHT + 1)).toBe(null);
+      await drain();
+      expect(await row(BROUGHT + 1)).toEqual([]);
+      expect(await roleOf(BROUGHT)).toBe("write");
     });
 
     it("lets writers bring theirs again after a yes, keeping what's brought since while the no's pages finish", async () => {
