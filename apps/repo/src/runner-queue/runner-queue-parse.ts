@@ -570,6 +570,10 @@ function parseReport(body: Json): Report {
     platform: platformOf(body.platform),
     workflows: reportWorkflowsOf(body.workflows),
     machine: machineSaid(body.machine),
+    claude_signed_in:
+      typeof body.claude_signed_in === "boolean"
+        ? body.claude_signed_in
+        : undefined,
   };
 }
 

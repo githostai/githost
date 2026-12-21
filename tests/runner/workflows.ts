@@ -241,16 +241,25 @@ async function walk(): Promise<void> {
     if (!r.ok) throw new Error(`${path}: ${String(r.status)}`);
     return r.text();
   };
-  /** What a page says came of the form just sent: its "Done." or "Not done." and the words after it. */
-  const outcome = (html: string): string => {
-    const text = html
-      .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, " ")
-      .replace(/<[^>]+>/g, " ")
-      .replace(/\s+/g, " ");
+  /**
+   * A form sent to a page, and what the page says came of it: the "Done." or "Not done." its redirect
+   * carries, which the page shows at its top.
+   */
+  const outcome = async (
+    path: string,
+    form: Readonly<Record<string, string>>,
+  ): Promise<string> => {
+    const r = await fetch(`${BASE}${path}`, {
+      method: "POST",
+      headers: { cookie: `githost_session=${session}`, origin: BASE },
+      body: new URLSearchParams(form),
+      redirect: "manual",
+    });
+    const to = new URL(r.headers.get("location") ?? "", BASE).searchParams;
     return (
-      /(?:Not done|Done)\. .{0,200}/.exec(text)?.[0] ??
-      "the page says nothing of it: " +
-        text.slice(Math.max(0, text.indexOf("Workflows")), 400)
+      to.get("failed") ??
+      to.get("done") ??
+      `${String(r.status)}, to ${r.headers.get("location") ?? "nowhere"}`
     );
   };
   const shots = process.env["WALK_SHOTS"];
@@ -597,14 +606,12 @@ async function walk(): Promise<void> {
     ),
   )?.[1];
   check("the page asks before taking a repository off", repoId !== undefined);
-  const taken = outcome(
-    await page(computer, {
-      action: "workflows-withdraw",
-      id: joined.id,
-      repoId: repoId ?? "",
-      repo: app,
-    }),
-  );
+  const taken = await outcome(computer, {
+    action: "workflows-withdraw",
+    id: joined.id,
+    repoId: repoId ?? "",
+    repo: app,
+  });
   check(
     "and says it's off afterward",
     taken.includes("no longer run on this computer"),
@@ -685,14 +692,12 @@ async function walk(): Promise<void> {
     ),
   );
   await api("DELETE", member, undefined, ole.token);
-  const back = outcome(
-    await page(computer, {
-      action: "workflows-withdraw",
-      id: joined.id,
-      repoId: theirsId,
-      repo: theirs,
-    }),
-  );
+  const back = await outcome(computer, {
+    action: "workflows-withdraw",
+    id: joined.id,
+    repoId: theirsId,
+    repo: theirs,
+  });
   check(
     "someone with no role at the repository any more can take it off",
     back.includes("no longer run on this computer"),

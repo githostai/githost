@@ -1040,6 +1040,11 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
             "by": "owner"
         }));
     });
+    // A resumed session keeps the folder of the one it resumes (`Session::files_of`).
+    let own: Value = serde_json::from_slice(
+        &std::fs::read(home.join("sessions/s-tries/settings.json")).unwrap(),
+    )
+    .unwrap();
     let heard = within(90, || seen.lock().unwrap().seen.len() > before);
     if again["ok"] != true || again["resumed"] != true || !heard {
         println!("BROKEN  it's started again: {again}");
@@ -1102,10 +1107,6 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
     // What any account on the computer could read while they worked, with Claude Code's own wrappers
     // around the helpers: no way to a session's token, nor a token.
     let lines = lines.seen();
-    let own: Value = serde_json::from_slice(
-        &std::fs::read(home.join("sessions/s-tries-again/settings.json")).unwrap(),
-    )
-    .unwrap();
     for (what, w) in [
         ("another session's key to its token", secrets[1].1.as_str()),
         (
@@ -1391,7 +1392,7 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
     fake.agent("works", "unused-until-minted");
     let githostd =
         std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
-    let Bare { c, home, seen, .. } = bare(&fake, &claude, |_| PathBuf::from(&githostd));
+    let Bare { c, home, seen, .. } = bare(&fake, &claude, "g", |_| PathBuf::from(&githostd));
     let work = home.join("agents/works");
     let bash = |command: &str| {
         (
@@ -1496,12 +1497,13 @@ struct Bare {
     seen: Arc<Mutex<Model>>,
 }
 
-fn bare(fake: &Fake, claude: &str, program: impl FnOnce(&Path) -> PathBuf) -> Bare {
+/// Make one. `at`: githost-runner's home, in the computer's folder.
+fn bare(fake: &Fake, claude: &str, at: &str, program: impl FnOnce(&Path) -> PathBuf) -> Bare {
     let base = std::env::temp_dir().real().unwrap().join(format!(
         "bare-{}",
         githostd::util::hex(&githostd::util::rand_bytes::<3>())
     ));
-    let (home, config, person) = (base.join("g"), base.join("c"), base.join("p"));
+    let (home, config, person) = (base.join(at), base.join("c"), base.join("p"));
     for d in [&home, &config, &person] {
         std::fs::create_dir_all(d).unwrap();
     }
@@ -1600,7 +1602,8 @@ fn bare(fake: &Fake, claude: &str, program: impl FnOnce(&Path) -> PathBuf) -> Ba
 /// where the running one was run from as install.ps1 puts it (the running one renamed aside, since Windows
 /// won't overwrite a program that runs). The runner switches to it with the session still going: its
 /// computer's page says the new version runs, and the session started before the switch still fetches
-/// through the helper, on the port the old one held.
+/// through the helper, on the port the old one held. Its home is a project's (config.rs `project_home`), so an
+/// agent works from one on Windows too.
 #[cfg(windows)]
 #[test]
 #[ignore = "needs Claude Code and WALLS_NEXT"]
@@ -1626,12 +1629,17 @@ fn an_upgrade_installed_while_an_agent_works_is_switched_to_and_its_git_still_fe
         base,
         home,
         seen,
-    } = bare(&fake, &claude, |base| {
-        let at = base.join("bin/githost-runner.exe");
-        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-        std::fs::copy(&built, &at).unwrap();
-        at
-    });
+    } = bare(
+        &fake,
+        &claude,
+        "g/projects/0123456789abcdef-harbor",
+        |base| {
+            let at = base.join("bin/githost-runner.exe");
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::copy(&built, &at).unwrap();
+            at
+        },
+    );
     let go = home.join("agents/works/go");
     {
         let mut m = seen.lock().unwrap();

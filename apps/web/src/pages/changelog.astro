@@ -4,9 +4,10 @@
  * (src/content/changelog/). Prerendered like /docs, so reading it costs no Worker work and makes no
  * subrequest; readable signed out. Wide, each day's head sits in a rail beside its entries and stays
  * in view while they scroll past, until the next day's pushes it out; on a phone it's a bar across
- * the top. Pictures follow the reader's theme and link to their full size.
+ * the top. An entry's picture is one part of a page, at its own size (components/Cut.astro).
  */
 import { getCollection, render } from "astro:content";
+import Cut from "../components/Cut.astro";
 import Layout from "../layouts/Layout.astro";
 import { BEGAN, byDay, FIRST_COMMIT, totals } from "../lib/changelog";
 import { inline } from "../lib/markdown";
@@ -21,7 +22,6 @@ const days = await Promise.all(
   })),
 );
 const first = days[0]?.entries[0]?.e.id;
-const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${theme}.webp`;
 ---
 <Layout title="Changelog" description="What's new in githost, newest first." readerHeader="Changelog" feed={{ href: "/changelog/feed.atom", title: "githost changelog" }}>
   <div class="cl">
@@ -46,15 +46,7 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
                 {e.data.docs !== undefined && (
                   <p class="cl-docs"><a href={e.data.docs.href}>{e.data.docs.label}</a></p>
                 )}
-                {shot !== undefined && (
-                  <div class:list={["cl-shot", { "cl-shot-narrow": shot.narrow }]}>
-                    {(["light", "dark"] as const).map((theme) => (
-                      <a class={`cl-shot-${theme}`} href={src(shot.name, theme)} aria-label={`${shot.alt} (full size)`}>
-                        <img src={src(shot.name, theme)} alt={shot.alt} width={shot.width} height={shot.height} loading={e.id === first ? "eager" : "lazy"} decoding="async" />
-                      </a>
-                    ))}
-                  </div>
-                )}
+                {shot !== undefined && <div class="cl-shot"><Cut name={shot.name} alt={shot.alt} first={e.id === first} /></div>}
               </article>
             ))}
             {day.date === BEGAN && (
@@ -186,33 +178,6 @@ const src = (name: string, theme: "light" | "dark") => `/changelog/${name}.${the
   }
   .cl-shot {
     margin-top: var(--space-5); /* spacing: a public page's own composition, scaled to the window */
-  }
-  .cl-shot a {
-    display: block;
-    border: 1px solid var(--border-default);
-    border-radius: var(--radius-container);
-    box-shadow: var(--shadow-card);
-    overflow: hidden;
-  }
-  .cl-shot img {
-    display: block;
-    width: 100%;
-    height: auto;
-  }
-  .cl-shot-narrow a {
-    max-width: 24.375rem;
-  }
-  /* The picture in the reader's theme; the other isn't drawn (nor fetched, being lazy). */
-  .cl-shot-dark {
-    display: none !important;
-  }
-  @media (prefers-color-scheme: dark) {
-    .cl-shot-light {
-      display: none !important;
-    }
-    .cl-shot-dark {
-      display: block !important;
-    }
   }
   /* The end of the line: the day work began, quieter than the entries above it. */
   .cl-began {

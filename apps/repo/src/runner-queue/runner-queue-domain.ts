@@ -59,6 +59,7 @@ import * as MachineOps from "./machine-ops.ts";
 import * as DiskOps from "./disk/disk-ops.ts";
 import * as LinkActor from "./link/link-actor.ts";
 import * as ToldActor from "./link/told-actor.ts";
+import * as SaidActor from "./said/said-actor.ts";
 import * as LinkOps from "./link/link-ops.ts";
 import * as OutboxActor from "./outbox/outbox-actor.ts";
 import * as OutboxSql from "./outbox/outbox-sql.ts";
@@ -97,7 +98,8 @@ type RunnerQueueMessage =
   | MachineOps.Message
   | UnansweredActor.Message
   | LinkActor.Message
-  | ToldActor.Message;
+  | ToldActor.Message
+  | SaidActor.Message;
 
 async function receive(
   access: Queue.ReceiveAccess<Ctx.Context>,
@@ -123,6 +125,8 @@ async function receive(
       return LinkActor.receive(access, message);
     case "link/told":
       return ToldActor.receive(access, message);
+    case "said/tell":
+      return SaidActor.receive(access, message);
     default:
       return Queue.unknownMessage(message);
   }
@@ -138,6 +142,7 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
   ...UnansweredActor.policies,
   ...LinkActor.policies,
   ...ToldActor.policies,
+  ...SaidActor.policies,
 };
 
 /** `size` raised to `least`, when either is said. */

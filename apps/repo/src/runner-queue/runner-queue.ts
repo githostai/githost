@@ -79,6 +79,10 @@ interface RunnerQueueVal extends RunnerQueueDef {
   readonly arch: WorkflowArch | null;
   /** Why githostd takes no workflow jobs, as it last said (`workflows.refused`); null: it takes them, or hasn't said. */
   readonly workflowsRefused: string | null;
+  /** Whether Claude Code is signed in on it, as githostd last said; null: not said. */
+  readonly claudeSignedIn: boolean | null;
+  /** What its owner's Account was last told it says of itself (said-actor.ts); null: nothing yet. */
+  readonly saidTold: string | null;
 }
 
 /** A computer's system, as githostd reports it and a workflow's `runs-on` matches it. */
@@ -550,6 +554,8 @@ interface Report {
         readonly idle_timeout_minutes: number | null;
       }
     | undefined;
+  /** Whether Claude Code is signed in there. Absent: githostd can't say. */
+  readonly claude_signed_in?: boolean | undefined;
 }
 
 /**

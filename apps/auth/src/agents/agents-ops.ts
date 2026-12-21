@@ -62,6 +62,7 @@ import * as StreamOps from "../stream/stream-ops.ts";
 import * as TreeOps from "../tree/tree-ops.ts";
 import * as TreeSql from "../tree/tree-sql.ts";
 import * as AgentsClient from "./agents-client.ts";
+import * as DeletionOps from "../deletion/deletion-ops.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as AgentsLeftOps from "./agents-left-ops.ts";
 import * as AgentsSql from "./agents-sql.ts";
@@ -1119,12 +1120,48 @@ async function stoppedOf(
 }
 
 /**
+ * What a caller who isn't near this agent may know of its state: an owner of its organization reads it
+ * as they read its sessions; a member, or an agent of its owner or of a member, sees only what its
+ * owner's list shows them; anyone else nothing. 1 call, none for an agent of the same owner.
+ */
+async function standingAmong(
+  access: Account.ContextAccess,
+  ownerId: number,
+): Promise<"reads" | "sees" | "none"> {
+  const principal = AccountOps.principalOf(access);
+  if (principal === undefined) return "none";
+  const { kind, owner } = principal;
+  if (kind === "agent" && owner === ownerId) return "sees";
+  const person = kind === "agent" ? owner : principal.id;
+  if (person === null) return "none";
+  const standing = await AccountOps.orgStandingOf(access, ownerId, person);
+  if (standing.owner && kind === "user") return "reads";
+  return standing.member ? "sees" : "none";
+}
+
+/**
+ * Whether something holds this agent, as its owner's list says it to a member: a stop here, or what its
+ * home Tenant's row has (1), so a spent budget, a fault and a creator who left read as a stop does.
+ */
+async function isUnavailable(
+  access: Account.ContextAccess,
+  ownerId: number,
+): Promise<boolean> {
+  const { context } = access;
+  if (StopOps.markOf(context) !== undefined) return true;
+  const { accountId } = context.entity;
+  const row = (await homeRows(access, ownerId, [accountId])).get(accountId);
+  return row !== undefined && TenantClient.Listing.isHeld(row);
+}
+
+/**
  * GET /tree: the agent's place in its tree, by id, and whether it's stopped (stoppedOf, 1). Its grant
  * and narrowings go only to the near: itself, an account in its chain (an organization's Tenant, 1),
  * its person owner, or a site administrator (their Account, 1), as whom the scheduled backup reads too
  * (isSiteAdminReading), each asked only when nothing nearer settles it. Who stopped it and why go to
- * the near and to an owner of its organization (1, only for a stopped agent), who are whoever may read its
- * sessions (SessionOps.isReader) and an administrator; anyone else reads only that it's unavailable.
+ * the near and to an owner of its organization, who are whoever may read its sessions
+ * (SessionOps.isReader) and an administrator; whoever sees it in its owner's list reads only that it's
+ * unavailable, whatever holds it (isUnavailable, 1), and anyone else nothing of it (standingAmong, 1).
  */
 async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
   const { context } = access;
@@ -1132,14 +1169,20 @@ async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
   if (entity.type !== "Bot") throw notAnAgent();
   const tree = AgentsSql.selectTree(context.sql, entity.accountId);
   if (tree === undefined) throw notAnAgent();
-  const stopped = await stoppedOf(access, entity.ownerId, tree.chain);
   const near =
     AccountOps.isSelf(access) ||
     AccountOps.isPersonOwner(access) ||
     (await AccountOps.isChainMember(access, tree.chain)) ||
     (await AccountOps.isSiteAdminReading(access));
-  const hearsWhy =
-    stopped === null || near || (await AccountOps.isOrgOwner(access));
+  const standing = near ? "reads" : await standingAmong(access, entity.ownerId);
+  const stopped =
+    standing === "none"
+      ? undefined
+      : standing === "reads"
+        ? await stoppedOf(access, entity.ownerId, tree.chain)
+        : (await isUnavailable(access, entity.ownerId))
+          ? ({ reason: "unavailable" } as const)
+          : null;
   const far: Agents.Tree = {
     accountId: entity.accountId,
     creatorId: tree.creatorId,
@@ -1155,7 +1198,7 @@ async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
           },
     // A revocation running through its children; retirement's and stops come with their sagas.
     cascade: cascadeOf(context.sql, entity.retiredAt),
-    stopped: hearsWhy ? stopped : { reason: "unavailable" },
+    stopped,
   };
   if (!near) return far;
   // After the await: read the grant as it stands now.
@@ -1750,6 +1793,9 @@ async function makeOwned(
   const { context, rid } = access;
   // Its first token goes to whoever asked: never to a browser a token opened.
   if (firstToken) AccountOps.refuseOpenedMaking(access);
+  // A deleted organization's agents all stop, and none is added, whoever asks: one its own agent
+  // makes before the stopping reaches it too (githost/githost#362).
+  DeletionOps.refuseMaking(context);
   const owner = context.entity;
   const login = owner.login + "/" + body.name;
   let held = AgentsSql.selectLiveByName(context.sql, body.name);
@@ -1989,6 +2035,9 @@ async function makeOwned(
         now,
         Date.now(),
       );
+    // Deleted while this was being made (it began before): the deletion's walk stops it too.
+    if (owner.type === "Organization")
+      DeletionOps.made(context, held.accountId, Date.now());
     return marked;
   });
   return { agent: keyOf(context.entity, made ?? held), chain, token };
@@ -2615,29 +2664,42 @@ async function listedOf(
 ): Promise<Agents.Listed[]> {
   const { context } = access;
   const principal = AccountOps.principalOf(access);
-  // What it spends goes with its words: the owner, an organization's owner, itself and its chain.
-  const readsSpend = (path: string): boolean =>
+  // What it spends and why it's stopped go with its words: the owner, an organization's owner, itself
+  // and its chain, whose person isn't on the path and is the row's `headId`, while they're a member.
+  const readsState = (
+    path: string,
+    row: TenantClient.Listing.Listed | undefined,
+  ): boolean =>
     reader === "self" ||
     (reader !== null && reader.owner && principal?.kind === "user") ||
-    (principal !== undefined && CreatorPath.idsOf(path).includes(principal.id));
+    (principal !== undefined &&
+      (CreatorPath.idsOf(path).includes(principal.id) ||
+        (row !== undefined &&
+          row.headId === principal.id &&
+          !row.creatorLeft)));
   const rows = await homeRows(
     access,
+    context.entity.accountId,
     page.map((agent) => agent.accountId),
   );
   return page.map((agent) => {
     const row = rows.get(agent.accountId);
-    const reads = readsSpend(agent.path);
+    const reads = readsState(agent.path, row);
     const spend = reads ? (row?.spend ?? null) : null;
+    const unavailable =
+      !reads && row !== undefined && TenantClient.Listing.isHeld(row);
     return {
       key: keyOf(context.entity, agent),
       displayName: agent.displayName,
       createdAt: agent.createdAt,
       creatorId: agent.creatorId,
-      creatorLeft: row?.creatorLeft ?? false,
+      creatorLeft: reads && (row?.creatorLeft ?? false),
       session:
         row === undefined
           ? { state: "none", since: null, session: null }
-          : row.run,
+          : unavailable
+            ? TenantClient.Listing.RUN_WITHHELD
+            : row.run,
       usage: null,
       budget:
         spend === null
@@ -2650,11 +2712,11 @@ async function listedOf(
               exhaustedAt: spend.exhaustedAt,
             },
       spendWithheld: !reads,
-      budgetSpentAt: row?.budgetSpentAt ?? null,
+      unavailable,
       goal: row?.goal ?? null,
-      stop: row?.stop ?? null,
+      stop: reads ? (row?.stop ?? null) : null,
       changedAt: row?.changedAt ?? 0,
-      readyForYou: row?.readyForYou ?? false,
+      readyForYou: reads && (row?.readyForYou ?? false),
       path: agent.path,
       depth: agent.depth,
       created: agent.created,
@@ -2662,23 +2724,24 @@ async function listedOf(
   });
 }
 
-/** The home Tenant's listing rows of `ids` (the owner's agents), by id: one call, none for none. */
+/** The home Tenant's listing rows of `ids` (`ownerId`'s agents), by id: one call, none for none. */
 async function homeRows(
   access: Account.ContextAccess,
+  ownerId: number,
   ids: readonly number[],
 ): Promise<ReadonlyMap<number, TenantClient.Listing.Listed>> {
   if (ids.length === 0) return new Map();
-  const { env, entity } = access.context;
+  const { env } = access.context;
   const token = await signService({
     keys: env.SERVICE_KEYS,
     purpose: "listing",
     aud: ["repo"],
-    acting: { for: entity.accountId },
+    acting: { for: ownerId },
     rid: access.rid,
   });
   const { agents } = await TenantClient.listingRows(
     { TenantDomain: env.TenantDomain, token },
-    { tenantId: entity.accountId },
+    { tenantId: ownerId },
     ids,
   );
   return new Map(agents.map((a) => [a.accountId, a]));

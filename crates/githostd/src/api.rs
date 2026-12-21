@@ -496,6 +496,27 @@ impl Client {
         }
     }
 
+    /// What a session's agent has changed and not pushed, in place of what githost had. `Err(true)` where trying
+    /// again could go better: githost wasn't reached, or couldn't answer.
+    pub fn changes(&self, session: &str, report: &serde_json::Value) -> Result<(), (bool, String)> {
+        let r = self
+            .http
+            .put(format!(
+                "{}/api/runner/sessions/{session}/changes",
+                self.host
+            ))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .send_json(report)
+            .map_err(|e| (true, format!("changes: {e}")))?;
+        match r.status().as_u16() {
+            200..=299 => Ok(()),
+            s => Err((
+                s >= 500 || s == 429,
+                format!("changes: githost answered {s}"),
+            )),
+        }
+    }
+
     /// A call with no credential, for a computer that has none yet: the status and the answer. It goes
     /// to the host it names and no other: that's the one the person was asked about.
     fn ask(&self, path: &str, body: &serde_json::Value) -> Res<(u16, serde_json::Value)> {

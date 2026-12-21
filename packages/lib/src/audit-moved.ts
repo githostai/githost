@@ -47,6 +47,7 @@ const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   "key-use": { one: { from: "account" } },
   "computer-use": NONE,
   "computer-workflows": NONE,
+  codespaces: NONE,
   rule: {
     within: { rule: { list: { bypass: "account", bypassTeams: "team" } } },
   },

@@ -142,7 +142,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "directory",
     method: "POST",
     path: "/directory/repos/by-name",
-    whileStopped: true,
     accepts: [principal, service(["repo"], "resolve")],
     subrequests: 1,
     summary: "≤100 names to repositories, ranked for the principal.",
@@ -153,7 +152,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "directory",
     method: "GET",
     path: "/directory/repos/shown",
-    whileStopped: true,
     accepts: [service(["repo"], "shown")],
     subrequests: 0,
     summary:
@@ -164,7 +162,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "directory",
     method: "GET",
     path: "/directory/repos/:repoId/agents",
-    whileStopped: true,
     accepts: [service(["repo"], "shown")],
     subrequests: 0,
     summary:
@@ -288,15 +285,17 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{role, epoch} for ?repoId=&accountId=&chain= (≤8 ids): the lowest role over the principal and each link, with an agent's grant and its version (one read at its home Tenant, &homeId=, when that isn't this one). 400 chain-too-long; 403 no-grant for an agent whose home holds none.",
+    // The role reads the same however many teams the person is on (removals-paged.test.ts). Listing
+    // their teams, for branch protection and code owners, reads a row each, two while a deleted team's
+    // rows are going, to teamsOf's 100: 16 read on one team, 55 on 40.
     // An agent's first request here fills its rows' path where they were given before it was known:
     // once for a row, its index with it.
-    rows: { read: 50, written: 2 },
+    rows: { read: 230, written: 2 },
   },
   {
     aspect: "reach",
     method: "GET",
     path: "/reach/mentioned",
-    whileStopped: true,
     accepts: [service(["api", "web"], "reach")],
     subrequests: 0,
     summary:
@@ -421,7 +420,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "POST",
     path: "/reach/members/which",
-    whileStopped: true,
     accepts: [
       service(["auth"], "members"),
       service(["repo"], "members"),
@@ -590,7 +588,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "POST",
     path: "/reach/roles",
-    whileStopped: true,
     accepts: [
       service(["repo"], "authorize"),
       // api's collaborator reads, bounded by their viewer (reach-ops.ts rolesSeen): their own role on
@@ -606,7 +603,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "POST",
     path: "/reach/teams/which",
-    whileStopped: true,
     accepts: [
       service(["repo", "auth"], "teams"),
       // api's org routes, which name a team by slug: anyone inside, or a site administrator through
@@ -674,7 +670,10 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "{role?: member|maintainer}: add a team member, who must be an org member (not-a-member), or set their role (none: member, or the role they have); answers {role}. An org owner, the team's maintainer, or a site administrator through api.",
-    rows: { read: 30, written: 17 },
+    // What the team is granted, they hold in the act, to RANKS_AT_ONCE (50), 3 rows written each: measured
+    // 34 read and 30 written on a team granted 5 repositories, 78 and 165 on one granted 120
+    // (reach-rows.test.ts).
+    rows: { read: 85, written: 180 },
   },
   {
     aspect: "reach",
@@ -716,9 +715,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "Grant a team a role on a repository: an org owner, or a site administrator through api (a restore's team grants).",
-    // Measured 23 read and 12 written at 5 and 120 of everything: the repository, the team, the grant
-    // and its audit row, and the epoch.
-    rows: { read: 30, written: 15 },
+    // Its people whose best role this now is hold it in the act, to RANKS_AT_ONCE (50), 3 rows written
+    // each: measured 32 read and 30 written with 5 people and 76 and 165 with 120 (reach-rows.test.ts).
+    rows: { read: 85, written: 180 },
   },
   {
     aspect: "reach",
@@ -727,7 +726,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1 + TOLD_AT_ONCE,
     summary: "Withdraw a team's grant. Bumps the epoch.",
-    // Measured 21 read and 10 written at 5 and 120 of everything.
+    // Measured 23 read and 12 written at 5 and 120 of everything.
     rows: { read: 30, written: 15 },
   },
   {
@@ -749,7 +748,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "{role}: as PUT /reach/teams/:teamId/grants/:repoId, the team by its slug (an org owner).",
-    rows: { read: 30, written: 18 },
+    // Its people whose best role this now is hold it in the act, to RANKS_AT_ONCE (50), 3 rows written
+    // each: measured 33 read and 28 written with 5 people and 77 and 163 with 120 (reach-rows.test.ts).
+    rows: { read: 85, written: 180 },
   },
   {
     aspect: "reach",
@@ -759,7 +760,7 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "As DELETE /reach/teams/:teamId/grants/:repoId, the team by its slug (an org owner). 404 no such team.",
-    // Measured 22 read and 10 written at 5 and 120 of everything.
+    // Measured 23 read and 11 written at 5 and 120 of everything.
     rows: { read: 30, written: 15 },
   },
   {
@@ -1006,7 +1007,6 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "GET",
     path: "/reach/approvers",
-    whileStopped: true,
     accepts: [service(["repo"], "authorize")],
     subrequests: 0,
     summary:
@@ -1177,7 +1177,7 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 0,
     summary:
-      "What the payer's cloud machines cost this month, in micro-dollars: {period, endsAt, limitMicros, usedMicros, running, rates}, what runs now included. For the owner (an org's owners). Reads two rows for each machine running, which the places bound (20 unless the operator raised it).",
+      "What the payer's cloud machines cost this month, in micro-dollars: {period, endsAt, limitMicros, siteLimitMicros, ownLimitMicros, usedMicros, running, rates}, what runs now included; limitMicros is the lower of the site's and the account's own. For the owner (an org's owners). Reads two rows for each machine running, which the places bound (20 unless the operator raised it).",
     rows: { read: 50, written: 0 },
   },
   {
@@ -1187,8 +1187,29 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "places")],
     subrequests: 0,
     summary:
-      "The most the payer's cloud machines may cost a month, {limitMicros}, micro-dollars; null for no limit. At the limit nothing new starts on one. The state, as GET.",
+      "The most whoever runs this githost lets the payer's cloud machines cost a month, {limitMicros}, micro-dollars; null for no limit. At the limit nothing new starts on one. The state, as GET.",
     rows: { read: 50, written: 1 },
+  },
+  {
+    aspect: "usage",
+    method: "PUT",
+    path: "/usage/machines/own",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "The most the payer lets its own cloud machines cost a month, {limitMicros}, micro-dollars; null for none. The lower of this and the site's holds. The person's, or an org owner's, never an agent's. Answers as GET /usage/machines/most.",
+    rows: { read: 350, written: 5 },
+  },
+  {
+    aspect: "usage",
+    method: "GET",
+    path: "/usage/machines/most",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "The state, as GET /usage/machines, with who used the most of it this month: {most: [{agentId, micros} or {codespace, micros}], more}, at most 100, most first. For the owner (an org's owners).",
+    // 101 agents and 101 codespaces by index, and four rows for each machine running.
+    rows: { read: 350, written: 0 },
   },
   {
     aspect: "usage",
@@ -1201,8 +1222,10 @@ const TENANT_ROUTES: readonly Route[] = [
     // The charge kept once per key, and a page of old ones pruned (100). The 80% and 100% notices,
     // at most two a period, also sum the payer's live storage reservations: uploads in flight, each
     // gone when it settles or expires; nothing caps how many are in flight at once, so 1,000 is an
-    // allowance, not a cap. 1 R / 4 W past the floor measured.
-    rows: { read: 30 + 1000, written: 10 },
+    // allowance, not a cap. 1 R / 4 W past the floor measured. A cloud
+    // machine's stretch writes its month and its user's, each user's twice for the index of who used the
+    // most: 11 W measured across a month's turn, and a notice's record and its queueing come on top.
+    rows: { read: 30 + 1000, written: 16 },
   },
   {
     aspect: "usage",
@@ -1223,6 +1246,17 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Limits, counters and warnings: for Account's billing, Repo's view (its administrators' plan warnings), or the owner (an org's owners).",
     rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "usage",
+    method: "GET",
+    path: "/usage/deletion",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "What deleting the organization stops, for its owners' confirmation (githost/githost#362): its repositories, its live agents and those working, their budget not yet spent, and a paid plan's name. One pass over its agents' listing rows.",
+    // The listing's rows, one each, at most the agents cap (500 by default, 10,000 raised), and the plan's.
+    rows: { read: 10_100, written: 0 },
   },
   // projects (GitHub's Projects: src/projects)
   {
@@ -1305,6 +1339,76 @@ const TENANT_ROUTES: readonly Route[] = [
     // The row and its index: no issue is touched (each repository reads the types again, issues-types.ts).
     rows: { read: 10, written: 6 },
   },
+  // org-codespaces: who may use codespaces on a repository here
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/use",
+    accepts: [service(["auth"], "codespace-use")],
+    subrequests: 4,
+    summary:
+      "Whether the person the claim is for may use codespaces on ?repoId= : {may: true}, or {may: false, why}: `no-access` (no such repository to them), `off` or `not-chosen` ({by, owner}: the organization that decided, and whether they own it), `original` (a private fork of one they can't read any more). A private repository is asked what it's a fork of, and the owners of its parent and of the first original answer too: whose they are, and each one's answer. 422 for an agent.",
+    rows: { read: 30, written: 0 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/use/here",
+    accepts: [service(["repo"], "codespace-use")],
+    subrequests: 0,
+    summary:
+      "GET /codespaces/use's answer from this owner alone, for another Tenant whose repository is a private fork of ?repoId=.",
+    rows: { read: 30, written: 0 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/access",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "Who may use codespaces on the organization's private and internal repositories: {visibility, chosen, total, next}, the people chosen by account id (?after=&limit=). An owner's.",
+    // A page (≤ 100), and a count of those chosen, a row each.
+    rows: { read: 130, written: 0, each: { read: 1, written: 0, most: 1_000 } },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "PUT",
+    path: "/codespaces/access",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{visibility, chosen?} (an owner): the setting, and exactly the people chosen where `chosen` is given (≤ 100, each a member or a collaborator here, 400 otherwise). 204.",
+    rows: {
+      read: 60,
+      written: 20,
+      each: { read: 10, written: 6, most: 1_100 },
+    },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "POST",
+    path: "/codespaces/access/users",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{ids} (an owner; ≤ 100): chosen too, while the setting is `selected_members` (422 otherwise, and past 1,000 chosen). 204.",
+    rows: {
+      read: 130,
+      written: 10,
+      each: { read: 10, written: 6, most: 1_100 },
+    },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "DELETE",
+    path: "/codespaces/access/users",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{ids} (an owner; ≤ 100): chosen no more, while the setting is `selected_members` (422 otherwise). 204.",
+    rows: { read: 60, written: 10, each: { read: 10, written: 6, most: 100 } },
+  },
   // settings: what someone set here, for the instance's backup
   {
     aspect: "settings",
@@ -1313,7 +1417,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 0,
     summary:
-      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
+      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros, ownMachineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
     rows: { read: 40, written: 0 },
   },
   {
@@ -1334,7 +1438,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "places")],
     subrequests: 0,
     summary:
-      "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants, machine?}: renews, gives back and takes places in one call. {granted, places, taken, until}. `machine`, {agentId, size}, is the cloud machine a session runs on: its time counts while it has its place. What isn't granted waits its turn, and is told when a place is free.",
+      "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants, machine?}: renews, gives back and takes places in one call. {granted, places, taken, until}. `machine`, {agentId, size}, or {codespace, size} for a person's own, is the cloud machine a session runs on: its time counts while it has its place. What isn't granted waits its turn, and is told when a place is free.",
     // Each name sent (at most MAX_NAMES, 2,000), read, held and kept. And the payer's places
     // counted twice, at most its limit (MAX_PLACES, 10,000, 20 by default); and its holders waiting
     // ahead, a row each: its repositories and sessions waiting at once, the quiet ones dropped
@@ -1429,7 +1533,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses (statusWithheld otherwise).",
+      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status, and who or what stopped it, only for a reader of the agent's statuses (statusWithheld otherwise, and unavailable where it can't run); sort=incident is the Tenant's owners'.",
     // One index range of the page (≤ 100): at most 110 rows read for a page of 100, the same at 1,000
     // agents and at 3,000 (listing.test.ts, "reads a page in one index range"), and below's or
     // creator's own row. 50 read and 15 written in repo's suite, where a first read fills the rows.
@@ -1446,7 +1550,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // incident stopped a single agent, which it names.
     rows: { read: 90, written: 0 },
     summary:
-      "Home's reads 1 and 2 in one call: {incidents, spend}, as GET /agents/incidents and GET /agents/spend?at= answer them, at the two's rows together. Whoever reads the Tenant's people.",
+      "Home's reads 1 and 2 in one call: {incidents, spend}, as GET /agents/incidents and GET /agents/spend?at= answer them, at the two's rows together. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -1470,7 +1574,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // incident stopped a single agent, which it names.
     rows: { read: 70, written: 0 },
     summary:
-      "What stopped the owner's agents that nobody chose, by cause and what it's about (the wiki's What-the-main-pages-read, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each, 3 for one that stopped a single agent (named), and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
+      "What stopped the owner's agents that nobody chose, by cause and what it's about (the wiki's What-the-main-pages-read, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each, 3 for one that stopped a single agent (named), and 2 more, whatever the team's size. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -1588,8 +1692,9 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/stops/:accountId",
     accepts: [principal],
     subrequests: 20,
-    // Measured in repo's own tests (rows-from-units.ts): at most 1 read and 0 written past the floor.
-    rows: { read: 20, written: 0 },
+    // 4 read for each repository it worked in, at most MAX_LOOKED (100) of them, however much it did in
+    // each: 400 (tenant-domain.test.ts, "finds the repositories an agent worked in").
+    rows: { read: 420, written: 0 },
     summary:
       "What an agent had going, at its home, while it's stopped, revoked or retired: {done, merging, pulls, running, runs}: how many pull requests it had set to merge by themselves, none of which will, and how many CI runs it had started haven't ended yet (at most 20 of each named), from the 20 repositories it last worked in, each asked (GET /agent-work/:agentId). `done` is false when it worked in more, or one didn't answer. For the agent, anyone in the chain the home keeps, or the Tenant's owners; the reader re-checks that it reads the repositories named. 404 for an agent that isn't stopped.",
   },
@@ -1644,7 +1749,8 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The orgs the home reads, with their (sig, epoch) and the home account's role in each.",
-    rows: { read: 10, written: 0 },
+    // One each: every organization the account belongs to, in one pass (3 for 3, 30 for 30).
+    rows: { read: 100, written: 0 },
   },
   {
     aspect: "views",

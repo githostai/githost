@@ -683,6 +683,12 @@ async function planOne(
   const { sql, ports } = context;
   const { repoId, tenantId } = context.entity;
   const admitted = await ports.tenant.admitCi(tenantId, { repoId });
+  // A deleted organization's repository starts nothing, and shows nothing it didn't start: nobody
+  // can see it, and a restore starts its schedules again from their next time.
+  if (!admitted.ok && admitted.reason === "org-deleted") {
+    CiDispatchSql.markEnded(sql, d, "refused", admitted.message);
+    return true;
+  }
   const author = admitted.ok ? forkAuthorOf(sql, d) : null;
   const forkWaits = author !== null && !(await writesHere(access, author));
   const asks = judgedBy(context, d.body);

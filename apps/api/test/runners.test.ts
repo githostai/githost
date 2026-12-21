@@ -19,6 +19,8 @@ const VIEW = {
   online: false,
   revokedAt: null,
   revokedBy: null,
+  claudeSignedIn: null,
+  conditions: [],
 };
 
 const JOIN = "101-" + "ab".repeat(16);

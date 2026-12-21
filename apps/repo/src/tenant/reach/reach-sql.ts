@@ -22,6 +22,7 @@ import migration0029 from "../../../migrations/reach/0029-members-public.sql";
 import migration0030 from "../../../migrations/reach/0030-invitations-by-repo.sql";
 import migration0031 from "../../../migrations/reach/0031-keys-by.sql";
 import migration0032 from "../../../migrations/reach/0032-grant-before-end.sql";
+import migration0033 from "../../../migrations/reach/0033-team-ranks.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -100,6 +101,8 @@ const reachMigrations: readonly Migration[] = [
     name: "places-stand",
     sql: accessSet0003,
   },
+  // After access-set's: its fill reads places as they stand once those migrations have run.
+  { aspect: "reach", version: 33, name: "team-ranks", sql: migration0033 },
 ];
 
 const RANKED: readonly Reach.Role[] = [
@@ -242,14 +245,26 @@ const TERMS: Readonly<Record<Fact, ReachTerm>> = {
       " FROM members m" +
       " JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Organization'" +
       " WHERE m.account_id = ?), 0), " +
-      "COALESCE((SELECT MAX(" +
+      // Their teams' best, stored (team_ranks, githost#629): one row, taken while the place and the
+      // grant it names stand and still give that much. One that a removal or a lower grant has
+      // overtaken is worked out from their places instead, until the queue writes it again
+      // (TeamRanksOps), so a removal takes what its team gave and nothing another team gives. SQLite
+      // runs that branch only for such a row.
+      "COALESCE((SELECT CASE WHEN EXISTS (SELECT 1 FROM team_grants g" +
+      " JOIN team_members tm ON tm.team_id = g.team_id AND tm.account_id = tr.account_id" +
+      " WHERE g.repo_id = tr.repo_id AND g.team_id = tr.team_id AND " +
       roleRank("g.role") +
-      ") FROM team_grants g" +
-      " JOIN team_members tm ON tm.team_id = g.team_id" +
-      " JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Organization'" +
-      " WHERE g.repo_id = r.repo_id AND tm.account_id = ? AND " +
+      " >= tr.rank AND " +
       placeStands("tm") +
-      "), 0))",
+      ") THEN tr.rank ELSE (SELECT MAX(" +
+      roleRank("g.role") +
+      ") FROM team_members tm" +
+      " JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = tr.repo_id" +
+      " WHERE tm.account_id = tr.account_id AND " +
+      placeStands("tm") +
+      ") END FROM team_ranks tr" +
+      " JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Organization'" +
+      " WHERE tr.account_id = ? AND tr.repo_id = r.repo_id), 0))",
     binds: 2,
   },
   direct: {
@@ -1166,7 +1181,7 @@ function putTeamMember(
       accountId,
     )
     .toArray();
-  return sql
+  const placed = sql
     .exec<{ readonly role: Reach.TeamRole }>(
       "INSERT INTO team_members (team_id, account_id, role, added_at) " +
         "SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM members WHERE account_id = ?) " +
@@ -1180,6 +1195,56 @@ function putTeamMember(
       role,
     )
     .toArray()[0]?.role;
+  if (placed !== undefined) raiseRanks(sql, teamId, accountId, null);
+  return placed;
+}
+
+/** Rows team_ranks takes in the act that adds a place or a grant; the queue does the rest (TeamRanksOps). */
+const RANKS_AT_ONCE = 50;
+
+/**
+ * What a place (`accountId`) or a grant (`repoId`) just given adds to team_ranks, its first
+ * RANKS_AT_ONCE rows written in its act, so a team of that size gives what it gives at once: the
+ * team's grants by repository for a place, its people by id for a grant. A row is only raised, never
+ * lowered: a grant that drops is the queue's, and reads work it out meanwhile. The rest follows from
+ * reach/team-ranks, which walks the same change from the start.
+ */
+function raiseRanks(
+  sql: SqlStorage,
+  teamId: number,
+  accountId: number | null,
+  repoId: number | null,
+): void {
+  const upsert =
+    " ON CONFLICT (account_id, repo_id) DO UPDATE SET rank = excluded.rank, team_id = excluded.team_id" +
+    " WHERE excluded.rank > team_ranks.rank";
+  if (accountId !== null) {
+    if (isAgentId(accountId)) return;
+    sql.exec(
+      "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) SELECT ?, g.repo_id, " +
+        roleRank("g.role") +
+        ", g.team_id FROM team_grants g INDEXED BY team_grants_team WHERE g.team_id = ? " +
+        "ORDER BY g.repo_id LIMIT ?" +
+        upsert,
+      accountId,
+      teamId,
+      RANKS_AT_ONCE,
+    );
+  } else if (repoId !== null)
+    sql.exec(
+      "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) SELECT tm.account_id, g.repo_id, " +
+        roleRank("g.role") +
+        ", g.team_id FROM team_grants g JOIN team_members tm ON tm.team_id = g.team_id " +
+        "WHERE g.repo_id = ? AND g.team_id = ? AND tm.account_id < " +
+        String(AGENT_IDS) +
+        " AND " +
+        placeStands("tm") +
+        " ORDER BY tm.account_id LIMIT ?" +
+        upsert,
+      repoId,
+      teamId,
+      RANKS_AT_ONCE,
+    );
 }
 
 function removeTeamMember(
@@ -1279,6 +1344,7 @@ function putTeamGrant(
       role,
     )
     .one();
+  raiseRanks(sql, teamId, null, repoId);
 }
 
 /** A team's role on a repository; undefined when it has no grant there. */
@@ -1583,6 +1649,22 @@ function repoGrants(
       repoId,
     )
     .toArray();
+}
+
+/** The accounts known here for a membership, a grant or being the owner's own, by id past `after` (`logins`). */
+function standingAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): readonly number[] {
+  return sql
+    .exec<{ readonly id: number }>(
+      "SELECT account_id AS id FROM logins WHERE account_id > ? ORDER BY account_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
 }
 
 /** Whether the account holds any direct grant here, or an agent "all of" it. */
@@ -2881,6 +2963,7 @@ export {
   repoGrants,
   rankOf,
   roleAt,
+  roleRank,
   reachRank as rank,
   rankOn,
   putMember,
@@ -2935,6 +3018,7 @@ export {
   teamsAmong,
   ownsHere,
   hasAccess,
+  standingAfter,
   putTeamGrant,
   selectTeamGrant,
   removeTeamGrant,

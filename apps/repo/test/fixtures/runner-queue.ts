@@ -40,6 +40,8 @@ const runnerVal: RunnerQueue.Val = {
   os: null,
   arch: null,
   workflowsRefused: null,
+  claudeSignedIn: null,
+  saidTold: null,
 };
 
 const agent: RunnerQueue.JobAgent = {

@@ -4,6 +4,7 @@ import queued0001 from "../../migrations/runner-queue/runner-queued/0001-state.s
 import migration0008 from "../../migrations/runner-queue/runner/0008-tables.sql";
 import versions0001 from "../../migrations/runner-queue/runner-versions/0001-columns.sql";
 import workflows0001 from "../../migrations/runner-queue/workflows/0001-tables.sql";
+import said0001 from "../../migrations/runner-queue/runner-said/0001-columns.sql";
 import lost0001 from "../../migrations/runner-queue/runner-lost/0001-agents.sql";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -23,6 +24,8 @@ const runnerMigrations: readonly Migration[] = [
   { aspect: "workflows", version: 1, name: "tables", sql: workflows0001 },
   // The agents a computer's going stopped (link-actor.ts): an aspect of its own for the same reason.
   { aspect: "runner-lost", version: 1, name: "agents", sql: lost0001 },
+  // What it says of itself for its owner's list (said-actor.ts): an aspect of its own for the same reason.
+  { aspect: "runner-said", version: 1, name: "columns", sql: said0001 },
 ];
 
 type RunnerRow = {
@@ -52,6 +55,8 @@ type RunnerRow = {
   readonly os: RunnerQueue.WorkflowOs | null;
   readonly arch: RunnerQueue.WorkflowArch | null;
   readonly workflowsRefused: string | null;
+  readonly claudeSignedIn: number | null;
+  readonly saidTold: string | null;
 };
 
 const COLUMNS =
@@ -60,7 +65,8 @@ const COLUMNS =
   "created_at AS createdAt, revoked_at AS revokedAt, seen_at AS seenAt, asked_at AS askedAt, disk_free AS diskFree, budgets, size, image, left_at AS leftAt, left_how AS leftHow, " +
   "machine_state AS machineState, machine_idle_minutes AS machineIdleMinutes, conditions, " +
   "runner_version AS runnerVersion, runner_installed_version AS runnerInstalledVersion, claude_code_version AS claudeCodeVersion, " +
-  "os, arch, workflows_refused AS workflowsRefused";
+  "os, arch, workflows_refused AS workflowsRefused, " +
+  "claude_signed_in AS claudeSignedIn, said_told AS saidTold";
 
 const valOf = (row: RunnerRow | undefined): RunnerQueue.Val | undefined =>
   row === undefined
@@ -69,6 +75,8 @@ const valOf = (row: RunnerRow | undefined): RunnerQueue.Val | undefined =>
         ...row,
         budgets: row.budgets === null ? null : row.budgets === 1,
         conditions: conditionsOf(row.conditions),
+        claudeSignedIn:
+          row.claudeSignedIn === null ? null : row.claudeSignedIn === 1,
       };
 
 /** The stored conditions; anything unreadable is none. */
@@ -170,11 +178,13 @@ interface Said {
   readonly platform: RunnerQueue.ReportPlatform | undefined;
   /** Why it takes no workflow jobs, or null when it said it does. */
   readonly workflowsRefused: string | null;
+  /** Whether Claude Code is signed in there, or null where it isn't said. */
+  readonly claudeSignedIn: boolean | null;
 }
 
 /**
  * The runner reported in: when, its free disk, whether it can keep a budget, what stands on it, what
- * it runs, and what it is and does with workflow jobs.
+ * it runs, whether Claude Code is signed in there, and what it is and does with workflow jobs.
  */
 function seen(
   sql: SqlStorage,
@@ -185,7 +195,7 @@ function seen(
   const rows = sql
     .exec<RunnerRow>(
       "UPDATE runner SET seen_at = ?, disk_free = ?, budgets = ?, conditions = ?, " +
-        "runner_version = ?, runner_installed_version = ?, claude_code_version = ?, " +
+        "runner_version = ?, runner_installed_version = ?, claude_code_version = ?, claude_signed_in = ?, " +
         "os = ?, arch = ?, workflows_refused = ? WHERE k = 1 RETURNING " +
         COLUMNS,
       now,
@@ -195,6 +205,7 @@ function seen(
       versions.running ?? null,
       versions.installed ?? null,
       versions.claude ?? null,
+      said.claudeSignedIn === null ? null : said.claudeSignedIn ? 1 : 0,
       platform?.os ?? null,
       platform?.arch ?? null,
       said.workflowsRefused,
@@ -274,6 +285,20 @@ function setMachine(
   );
 }
 
+/** What its owner's Account was last told it says of itself (said-actor.ts). */
+function setSaidTold(
+  sql: SqlStorage,
+  told: string,
+): RunnerQueue.Val | undefined {
+  const rows = sql
+    .exec<RunnerRow>(
+      "UPDATE runner SET said_told = ? WHERE k = 1 RETURNING " + COLUMNS,
+      told,
+    )
+    .toArray();
+  return valOf(rows[0]);
+}
+
 /** Whether its owner's Account was last told it's online; undefined: never told. */
 function selectLinkTold(sql: SqlStorage): boolean | undefined {
   const told = sql
@@ -335,6 +360,7 @@ export {
   selectDiskTold,
   selectLinkTold,
   setLinkTold,
+  setSaidTold,
   setDiskTold,
   insertRunner as insert,
   revokeRunner as revoke,
