@@ -4,6 +4,7 @@ import type * as Agents from "@githost/auth/agents";
 import type * as Budget from "@githost/auth/budget";
 import type * as Goal from "@githost/auth/goal";
 import type * as Session from "@githost/auth/session";
+import type * as StopWalk from "@githost/auth/stop-walk";
 import type * as Inbox from "@githost/repo/inbox";
 import type { Answer, Sent } from "./fakes.ts";
 
@@ -141,6 +142,58 @@ function agentAccount(s: Sent): Answer | undefined {
         stopped: { at: 1_700_000_000_000, by: "mona", why: "" },
         session: { id: "s-1", state: "stopping" },
       } satisfies Session.Stopped,
+    };
+  if (path === "/stop/tree")
+    return {
+      status: s.method === "GET" ? 200 : 202,
+      body: {
+        going: s.method === "DELETE" ? "start" : "stop",
+        at: 1_700_000_000_000,
+        by: "mona",
+        why: "",
+        done: false,
+        counts: {
+          agents: 2,
+          waiting: 1,
+          stopping: 1,
+          stopped: 0,
+          started: 0,
+          working: 1,
+          outside: 0,
+          own: 0,
+          refused: 0,
+          spared: 0,
+        },
+        agents: [
+          {
+            memberId: 2 ** 40 + 1,
+            seq: 1,
+            waiting: false,
+            after: 0,
+            attempt: 0,
+            failed: null,
+            stands: {
+              login: "mona/scout",
+              state: "stopping",
+              ending: { since: 1_700_000_000_000, place: "codespace" },
+              working: true,
+              outside: false,
+              own: null,
+              refused: null,
+            },
+          },
+          {
+            memberId: 2 ** 40 + 999,
+            seq: 2,
+            waiting: true,
+            after: 0,
+            attempt: 1,
+            failed: "It didn't answer",
+            stands: null,
+          },
+        ],
+        next: null,
+      } satisfies StopWalk.View,
     };
   if (path === "/session/model")
     return { status: 200, body: { model: null, effort: "high" } };
