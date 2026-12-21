@@ -5798,6 +5798,7 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
       CredentialLimiter: credentials,
       VerifyLimiter: verify,
       NowLimiter: now,
+      IMAGE_PROXY_KEYS: "",
       SERVICE_KEYS: env.SERVICE_KEYS,
       ACCEPTANCE_TOKEN: options.acceptanceToken ?? env.ACCEPTANCE_TOKEN,
       PRINCIPAL_PUBLIC_KEYS: env.PRINCIPAL_PUBLIC_KEYS,

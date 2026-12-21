@@ -8,7 +8,9 @@
 // function's own bound (its BOUNDS), each route's sum in routes.ts.
 import { credentialed, jobRefused } from "@githost/rest/names";
 import { codeVersionOf } from "@githost/lib/code-version";
+import { RESERVED } from "@githost/auth/names";
 import { HttpError, acceptedPermissions } from "@githost/lib/http-error";
+import { importImageProxyRing, wholeImages } from "@githost/lib/image-sign";
 import { recordCredential } from "./credential-http.ts";
 import { isSeal, type Principal } from "@githost/lib/claims";
 import type { Meter } from "@githost/lib/ratelimit";
@@ -389,8 +391,16 @@ async function depsFor(call: RestCall, caller: RestCaller): Promise<Deps> {
   );
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   const own = caller.job === undefined ? seal : undefined;
+  const origin = originOf(env, url);
   return {
-    origin: originOf(env, url),
+    origin,
+    wholeImages: async (html) =>
+      await wholeImages(
+        html,
+        await importImageProxyRing(env.IMAGE_PROXY_KEYS),
+        caller.now,
+        { origin, reserved: RESERVED },
+      ),
     directory: call.directory,
     auth: { AccountDomain: env.AccountDomain, token: own },
     tenant: { TenantDomain: env.TenantDomain, token: own },
