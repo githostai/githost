@@ -1,15 +1,16 @@
 // The export aspect's routes in RepoDomain, under `/export/` (ASPECT_ROUTES): what RepoService
 // forwards for api's export routes, with S(api, export) on the caller's seal (export-service.ts).
 //
-// - `POST /export` → Manifest: a snapshot started (any open one replaced)
-// - `GET /export/:id` → Manifest
+// - `POST /export` → 201 Manifest, or 202 Preparing: a snapshot started (any open one replaced)
+// - `GET /export/:id` → 200 Manifest, or 202 Preparing while its rows are still being counted
 // - `DELETE /export/:id` → 204
-// - `GET /export/:id/tables/:table?after=n` → Page
+// - `GET /export/:id/tables/:table?after=` → Page (409 while preparing)
 import { HttpError } from "@githost/lib/http-error";
 import { isPathEnd, nextPathSegment, type Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as ExportOps from "./export-ops.ts";
+import type { Manifest, Preparing } from "./export.ts";
 
 const EXPORT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -24,18 +25,12 @@ const json = (body: unknown, status = 200): Response =>
     headers: { "Content-Type": "application/json" },
   });
 
-/** A page's `after`: a whole row number, 0 by default. */
-function afterOf(url: URL): number {
-  const raw = url.searchParams.get("after") ?? "0";
-  const n = /^\d{1,16}$/.test(raw) ? Number(raw) : NaN;
-  if (!Number.isSafeInteger(n))
-    throw new HttpError({
-      status: 400,
-      type: "validation",
-      message: "after must be a row number",
-    });
-  return n;
-}
+/** A page's `after` as it came, "0" by default: its table says what it may be (ExportOps.page). */
+const afterOf = (url: URL): string => url.searchParams.get("after") ?? "0";
+
+/** A manifest 200 (201 for a start), or 202 for an export still preparing. */
+const answered = (m: Manifest | Preparing, ready = 200): Response =>
+  json(m, "preparing" in m ? 202 : ready);
 
 async function routeExport(
   access: Repo.ContextAccess,
@@ -45,11 +40,11 @@ async function routeExport(
   const [id, rest] = nextPathSegment(routing.path);
   if (id === undefined || id === "") {
     if (method !== "POST") return notFound();
-    return json(await ExportOps.start(access), 201);
+    return answered(await ExportOps.start(access), 201);
   }
   if (!EXPORT_ID.test(id)) return notFound();
   if (isPathEnd(rest)) {
-    if (method === "GET") return json(await ExportOps.manifest(access, id));
+    if (method === "GET") return answered(await ExportOps.manifest(access, id));
     if (method === "DELETE") {
       await ExportOps.drop(access, id);
       return new Response(null, { status: 204 });

@@ -1201,7 +1201,6 @@ describe("why an agent's start waits in it", () => {
         name: c.name,
         displayName: "harbor",
         held: "not-standing-by",
-        why: null,
       },
     });
     await machineSays(c.id, {
@@ -1209,11 +1208,13 @@ describe("why an agent's start waits in it", () => {
       signedIn: false,
     });
     expect((await ask(c.id, held)).body).toMatchObject({ held: "sign-in" });
-    await machineSays(c.id, { sandbox: "no namespaces", at: Date.now() });
-    expect((await ask(c.id, held)).body).toMatchObject({
-      held: "sandbox",
-      why: "no namespaces",
+    // Its sandbox not starting holds nothing: agents there run without it.
+    await machineSays(c.id, {
+      standing: { on: true, choice: 1 },
+      signedIn: true,
     });
+    await machineSays(c.id, { sandbox: "no namespaces", at: Date.now() });
+    expect((await ask(c.id, held)).body).toMatchObject({ held: null });
     // A runner that isn't one of theirs is a 404, as a missing one is.
     expect((await ask("r-nobody", held)).status).toBe(404);
     // Only that claim: not the person's own seal, and not auth's for another purpose.

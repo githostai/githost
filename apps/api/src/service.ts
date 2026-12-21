@@ -767,6 +767,34 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       s[3],
       s.length === 5 ? undefined : s.slice(5).join("/"),
     );
+  // The repositories a computer takes workflow jobs for (runners-ops.ts; githost#463).
+  if (
+    a === "user" &&
+    b === "runners" &&
+    c !== undefined &&
+    s[3] === "workflows" &&
+    (s.length === 4 || s.length === 6)
+  )
+    return await RunnersOps.workflowsRoute(
+      call,
+      { kind: "user" },
+      c,
+      s.slice(4),
+    );
+  if (
+    a === "orgs" &&
+    b !== undefined &&
+    c === "runners" &&
+    s[3] !== undefined &&
+    s[4] === "workflows" &&
+    (s.length === 5 || s.length === 7)
+  )
+    return await RunnersOps.workflowsRoute(
+      call,
+      { kind: "org", login: b },
+      s[3],
+      s.slice(5),
+    );
   // GitHub's Codespaces secrets at a person's and an organization's level (codespaces-secrets-ops.ts).
   if (a === "user" && b === "codespaces" && c === "secrets")
     return await CodespacesSecretsOps.accountRoute(

@@ -13,12 +13,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { sessionsPath } from "../lib/format";
+import { runnersPath, sessionsPath } from "../lib/format";
 import { heldWords } from "../lib/where";
 import {
   limitedAtOf,
   limitLookMs,
-  heldInOf,
   machineUrl,
   type MachineChange,
   type MachineListing,
@@ -78,8 +77,8 @@ export default function Machine(props: Props): ReactNode {
     }).catch(() => null);
     if (res === null) return { kind: "unreachable", status: 0 };
     if (!res.ok) {
-      const { type, message, held } = await refusalBody(res);
-      return refusalOf(res.status, type, message, held);
+      const { type, message, body } = await refusalBody(res);
+      return refusalOf(res.status, type, message, body);
     }
     const folder = (await res
       .json()
@@ -114,22 +113,31 @@ export default function Machine(props: Props): ReactNode {
         refusal: { kind: "unreachable", status: 0 },
       });
     else if (!res.ok) {
-      const { type, message, held } = await refusalBody(res);
+      const { type, message, body } = await refusalBody(res);
       setState({
         kind: "refused",
-        refusal: refusalOf(res.status, type, message, held),
+        refusal: refusalOf(res.status, type, message, body),
       });
     }
   }, [whose]);
 
-  // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away.
+  // A person's own codespace that isn't running: its page is opened to use it, so opening it starts it, as on
+  // GitHub. auth answers one that's stopped or failed as no machine to open (404), and the page opens only for
+  // its person (pages/codespaces/[name].astro), so that means down, never someone else's.
+  const down = (r: MachineRefusal): boolean =>
+    whose.agent === undefined &&
+    (r.kind === "asleep" || r.kind === "not-yours");
+
+  // Arriving: from the agent's page's "Wake its machine" (`?wake`), an asleep machine is woken straight away, and
+  // a person's own codespace whenever it's down.
   useEffect(() => {
     void (async () => {
       const r = await arrive();
       if (
         !("folder" in r) &&
-        r.kind === "asleep" &&
-        new URLSearchParams(window.location.search).has("wake")
+        (down(r) ||
+          (r.kind === "asleep" &&
+            new URLSearchParams(window.location.search).has("wake")))
       ) {
         await wake();
         return;
@@ -140,6 +148,7 @@ export default function Machine(props: Props): ReactNode {
           : { kind: "refused", refusal: r },
       );
     })();
+    // `down` reads only `whose`, which `arrive` and `wake` follow.
   }, [arrive, wake]);
 
   // Waking: ask again every three seconds until the machine answers, saying the time passing.
@@ -156,7 +165,8 @@ export default function Machine(props: Props): ReactNode {
           !(
             (r.kind === "asleep" ||
               r.kind === "starting" ||
-              r.kind === "unreachable") &&
+              r.kind === "unreachable" ||
+              down(r)) &&
             Date.now() - state.since < 180_000
           )
         )
@@ -166,23 +176,25 @@ export default function Machine(props: Props): ReactNode {
     return () => window.clearTimeout(t);
   }, [state, tick, arrive]);
 
-  // Starting, or held until it may stand by: asked again now and then, while the page is seen, and opened
-  // once it runs. Nothing to press, and nothing that would start a second machine.
-  const starting =
-    state.kind === "refused" && state.refusal.kind === "starting";
+  // Starting, held until it may stand by, or on a computer that's offline: asked again now and then, while
+  // the page is seen, and opened once it runs. Nothing to press, and nothing that would start a second machine.
+  const waits =
+    state.kind === "refused" &&
+    (state.refusal.kind === "starting" || state.refusal.kind === "offline")
+      ? state.refusal.kind
+      : undefined;
   useEffect(() => {
-    if (!starting) return;
+    if (waits === undefined) return;
     const t = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       void (async () => {
         const r = await arrive();
         if ("folder" in r) setState({ kind: "open", opened: r });
-        else if (r.kind !== "starting")
-          setState({ kind: "refused", refusal: r });
+        else if (r.kind !== waits) setState({ kind: "refused", refusal: r });
       })();
     }, 10_000);
     return () => window.clearInterval(t);
-  }, [starting, arrive]);
+  }, [waits, arrive]);
 
   if (state.kind === "open") return <Open {...props} {...state.opened} />;
   // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
@@ -208,16 +220,18 @@ export default function Machine(props: Props): ReactNode {
     return (
       <section className="mc-wait" aria-labelledby="mc-wake-h">
         {mark}
-        <h1 id="mc-wake-h">Waking {placeOf(whose, short)}</h1>
+        <h1 id="mc-wake-h">
+          {own ? `Starting ${short}` : `Waking ${placeOf(whose, short)}`}
+        </h1>
         <p>
           {own
-            ? "This takes about a minute."
+            ? "This takes about a minute, and its files are as you left them."
             : `This takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
         </p>
         <div
           className="mc-wbar"
           role="progressbar"
-          aria-label={own ? `Waking ${short}` : "Waking its machine"}
+          aria-label={own ? `Starting ${short}` : "Waking its machine"}
           aria-valuemin={0}
           aria-valuemax={60}
           aria-valuenow={Math.min(secs, 60)}
@@ -241,16 +255,38 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "starting" && (
         <Starting short={short} back={back} held={r.in} />
       )}
+      {r.kind === "offline" && (
+        <>
+          <h1 id="mc-refused-h">
+            {r.computer === undefined
+              ? `${short}'s computer is offline`
+              : `${r.computer.name} is offline`}
+          </h1>
+          <p>
+            {`${short} runs on ${r.computer === undefined ? "your computer" : r.computer.name}, which isn't connected to githost now. Its machine opens here once it's back, and this page looks again by itself.`}
+          </p>
+          <div className="mc-acts">
+            {r.computer !== undefined && (
+              <a className="btn" href={runnersPath(null, r.computer.id)}>
+                {r.computer.name} in Settings
+              </a>
+            )}
+            <a className="btn" href={back}>
+              Back to {backTo}
+            </a>
+          </div>
+        </>
+      )}
       {r.kind === "asleep" && (
         <>
           <h1 id="mc-refused-h">
             {own
-              ? `${short} is asleep`
+              ? `${short} isn't running`
               : `${short} is asleep, and its machine with it`}
           </h1>
           <p>
             {own
-              ? "Waking it takes about a minute, and its files are as you left them."
+              ? "Starting it takes about a minute, and its files are as you left them."
               : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
           </p>
           <div className="mc-acts">
@@ -259,7 +295,7 @@ export default function Machine(props: Props): ReactNode {
               className="btn btn-primary"
               onClick={() => void wake()}
             >
-              {own ? `Wake ${short}` : "Wake its machine"}
+              {own ? `Start ${short}` : "Wake its machine"}
             </button>
             <a className="btn" href={back}>
               Back to {backTo}
@@ -364,14 +400,22 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "not-yours" && (
         <>
           {own ? (
-            // The page opens only for its person (pages/codespaces/[name].astro), so a refusal here is a codespace
-            // that isn't running: still being made, stopped by a failure, or with no container.
+            // Opening it started it (`down`), and it didn't come up within three minutes, or starting was refused.
             <>
-              <h1 id="mc-refused-h">{short} can't be opened yet</h1>
+              <h1 id="mc-refused-h">{short} isn't running</h1>
               <p>
-                It isn't running. <a href="/codespaces">Your codespaces</a> says
-                how it stands, and can start it again.
+                Starting it takes about a minute.{" "}
+                <a href="/codespaces">Your codespaces</a> says how it stands.
               </p>
+              <div className="mc-acts">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void wake()}
+                >
+                  Start {short}
+                </button>
+              </div>
             </>
           ) : (
             <>
@@ -472,19 +516,15 @@ function Starting({
     name: held.displayName,
     waking: false,
     standingBy: held.held !== "not-standing-by",
-    sandboxRefused:
-      held.held === "sandbox" ? (held.why ?? "it gave no reason") : null,
     signedIn: held.held !== "sign-in",
   });
-  // Signing in and githost-runner are both done in its terminal, on its page.
-  const yours = held.held !== "sandbox";
   return (
     <>
       <h1 id="mc-refused-h">{words.head}</h1>
       <p>{words.line} This page looks again by itself.</p>
       <div className="mc-acts">
         <a
-          className={yours ? "btn btn-primary" : "btn"}
+          className="btn btn-primary"
           href={`/codespaces/${encodeURIComponent(held.name)}`}
         >
           Open {held.displayName}
@@ -495,13 +535,13 @@ function Starting({
   );
 }
 
-/** A refusal's body: `{message, type}`, with the codespace a held start waits in; or nothing readable. */
+/** A refusal's body: `{message, type}`, and the body itself for what else it names; or nothing readable. */
 async function refusalBody(res: Response): Promise<{
   type: string | undefined;
   message: string | undefined;
-  held: HeldIn | undefined;
+  body: unknown;
 }> {
-  const none = { type: undefined, message: undefined, held: undefined };
+  const none = { type: undefined, message: undefined, body: undefined };
   try {
     const body: unknown = await res.json();
     if (typeof body !== "object" || body === null) return none;
@@ -510,7 +550,7 @@ async function refusalBody(res: Response): Promise<{
     return {
       type: typeof type === "string" ? type : undefined,
       message: typeof message === "string" ? message : undefined,
-      held: heldInOf(body),
+      body,
     };
   } catch {
     return none;

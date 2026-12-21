@@ -160,6 +160,10 @@ export const FEATURES: readonly Section[] = [
         "using/agents#set-up-a-computer-to-run-agents",
       ],
       [
+        "Make a codespace, a computer of yours on githost, and run your agents there",
+        "using/codespaces",
+      ],
+      [
         "Let an agent on githost use a key without handing it over",
         "using/keys",
       ],
