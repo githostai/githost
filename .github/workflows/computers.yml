@@ -1,0 +1,58 @@
+# Workflow jobs on a person's own computer (githost#463), walked by tests/runner/workflows.ts: a real
+# githost-runner against a served githost, on a Mac, with a Rust build and an Xcode build, and on Linux.
+# GitHub's machines stand in for the person's computer, since a job there runs as whoever runs githost-runner.
+#
+# Start it on a branch before you merge a change to githostd's workflows.rs, the job runner or the offer:
+#   gh workflow run computers.yml --ref <branch on GitHub>
+# or push the branch there as try/computers-<anything>.
+#
+# It uses no secret.
+name: computers
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["try/computers-**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: computers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  walk:
+    name: a computer (${{ matrix.os }})
+    if: github.server_url == 'https://github.com'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    env:
+      GITHOST_SKIP_PREBUILD: "1"
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Rust
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --target wasm32-unknown-unknown
+          rustup default 1.98.1
+      - run: pnpm install --frozen-lockfile
+      - run: cargo fetch --locked
+      - name: githost and githost-runner, built
+        run: |
+          node scripts/prebuild.ts "$RUNNER_TEMP/githost"
+          cargo build --locked -p githostd
+      - name: The walk
+        run: GITHOST_PREBUILT="$RUNNER_TEMP/githost" GITHOSTD="$PWD/target/debug/githost-runner" node tests/runner/workflows.ts

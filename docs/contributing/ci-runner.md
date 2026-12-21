@@ -45,7 +45,7 @@ and result read the same.
 
 - **The offer is kept twice, and the computer decides.** The repository keeps the computers offered to it
   (`ci_computers`), so the pump routes with no call out. The computer's RunnerQueue keeps the repositories it
-  takes (its `workflows` aspect), and refuses a job for any other. Only someone who holds the computer and
+  takes (its `workflows` aspect), and refuses a job for any other. Only whoever added the computer (the page asks auth, `workflowsPost`) and
   administers the repository offers, as a person on their full credential (`ci-computers-ops.ts`), because the
   computer runs what the repository's writers write, and the repository's secrets go to whoever holds the
   computer.

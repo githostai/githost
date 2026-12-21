@@ -61,7 +61,7 @@ const ARCH: Record<string, string> = { x64: "X64", arm64: "ARM64" };
 const platform = wf.os !== null && wf.arch !== null ? `${OS[wf.os] ?? wf.os} on ${ARCH[wf.arch] ?? wf.arch}` : null;
 /** An offer asked for and not yet said yes to: `?offer=owner/name`, shown in words first. */
 const asked = Astro.url.searchParams.get("offer")?.trim() ?? "";
-const offering = asked !== "" && wf.refused === null ? { repo: asked.replace(/^@/, "") } : null;
+const offering = asked !== "" && r.mayAllow && wf.refused === null ? { repo: asked.replace(/^@/, "") } : null;
 const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
 ---
 <div class="stack-lg">
@@ -163,7 +163,7 @@ const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
         <p class="set-sub">Jobs that ask for <code>runs-on: self-hosted</code> run here, one at a time, for the repositories listed{platform !== null && <>, as <code>{platform}</code></>}. Each job's folder is deleted when it ends. A pull request from a fork never runs here.</p>
         <div class="set-sheet">
           {wf.repos.length === 0 ? (
-            <p class="set-empty"><Icon name="gear" /> No repository's workflows run here. Name one below.</p>
+            <p class="set-empty"><Icon name="gear" /> No repository's workflows run here.{r.mayAllow && " Name one below."}</p>
           ) : (
             <ul class="set-rows" aria-labelledby="rv-wf-h">
               {wf.repos.map((w) => {
@@ -196,6 +196,8 @@ const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
               <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repo" value={offering.repo} /></Fragment>
               {offerWords(offering.repo)}
             </Confirm>
+          ) : !r.mayAllow ? (
+            <p class="set-empty">Only {r.createdBy ?? "whoever registered it"} can offer it to a repository: jobs run here as them.</p>
           ) : full ? (
             <p class="set-empty">This computer runs workflows for {MAX_WORKFLOW_REPOS} repositories, its most. Take one off to add another.</p>
           ) : (

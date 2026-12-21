@@ -9,10 +9,9 @@
 // with workflow jobs together, then the directory's names); runnersPost 2 (allow: the directory's id for a login, then the
 // Account's list; disallow: the list alone; a code: the Account's make, 1; the others: the Account's capacity or remove, then the same on the runner's
 // RunnerQueue: constructed, sized or revoked, so the queue takes no more than
-// the owner allows and a removed runner takes nothing); workflowsPost (githost#463) 4 at most: an offer
-// reads what the queue says of the computer and the repository's id by name, then writes the repository's
-// list and the queue's, in that order; forks the same but the name; a withdrawal the queue's then the
-// repository's; the read list one write.
+// the owner allows and a removed runner takes nothing); workflowsPost (githost#463) 5 at most: an offer
+// reads what the queue says of the computer, who added it, and the repository's id by name, then writes the
+// repository's list and the queue's, in that order; a withdrawal the queue's then the repository's.
 
 import * as RunnerClient from "@githost/auth/runner-client";
 import type * as AuthRunner from "@githost/auth/runner";
@@ -52,7 +51,7 @@ export interface RunnerAllowed {
 /** A runner's page: the runner, and who may start agents on it besides whoever registered it. */
 export interface RunnerPage extends Runner {
   readonly allowed: readonly RunnerAllowed[];
-  /** Only whoever registered it adds someone, whatever anyone's role: it's their machine. */
+  /** Only whoever registered it adds someone, or offers it for workflows, whatever anyone's role: it's their machine. */
   readonly mayAllow: boolean;
   /** Where its key was last found leaked; it still works. Null: never, or the viewer isn't an owner, who can end it. */
   readonly keyFound: AuthRunner.KeyFound | null;
@@ -381,7 +380,8 @@ function repoNameOf(v: string): { owner: string; name: string } | null {
  * `repo` as owner/name), or take a repository off (`workflows-withdraw`). An offer is written to the
  * repository's list first and the computer's queue second, and taking off the other way round, so a
  * change half done leaves the computer refusing. The repository decides whether this person may offer
- * it (an admin, as a person on a full credential), the queue whether they may offer the computer.
+ * it (an admin, as a person on a full credential), the queue whether the computer is theirs or their organization's, and this that they're
+ * who added it.
  */
 async function workflowsPost(
   s: Services,
@@ -413,10 +413,24 @@ async function workflowsPost(
     };
   }
   // An offer: what the computer is comes from its own queue, never the form.
-  const workflows = await s.withSeal(async (on) => {
+  // Whoever added it offers it, and no other owner of its organization: jobs run there as them.
+  const [workflows, { createdBy }] = await s.withSeal(async (on) => {
     s.budget.spend("runner queue workflows");
-    return RunnerQueueClient.workflowsOf(await queueAccess(s, on), ref);
+    s.budget.spend("auth runner allowed");
+    return Promise.all([
+      RunnerQueueClient.workflowsOf(await queueAccess(s, on), ref),
+      RunnerClient.listAllowed(
+        await accountAccess(s, on),
+        { accountId: owner.id },
+        id,
+      ),
+    ]);
   });
+  if (createdBy !== s.viewerId)
+    return {
+      failed:
+        "Only whoever added this computer can offer it for workflows: jobs run there as them.",
+    };
   if (workflows.refused !== null)
     return {
       failed: `This computer can't take workflow jobs: ${workflows.refused}`,
