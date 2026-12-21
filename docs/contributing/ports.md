@@ -15,7 +15,9 @@ may open that machine. This page is how that works and why it's built this way. 
 one module, `packages/lib/src/app-address.ts`.
 
 - **The apps domain is never githost's own.** An app is code githost hasn't seen, and a page on githost's domain could
-  set cookies there. `APPS_DOMAIN` names it, on `web` and `ports`. Empty means this githost serves no apps.
+  set cookies there. `APPS_DOMAIN` names it, on `web` and `ports`. Empty means this githost serves no apps, and so does
+  a name whose last two labels are githost's own (`appsApart`): above, below or beside githost, the two would be one
+  site to a browser.
 - **One label holds the machine and the port,** so one wildcard certificate covers them all, and each port is an origin
   of its own: a page at one can't read another.
 - **On your own computer** it's `http://m9ix-5173.localhost:<port>`, with githost at `127.0.0.1`, which a browser

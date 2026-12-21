@@ -56,6 +56,23 @@ function isLocalApps(apps: string): boolean {
   return /^localhost(:\d+)?$/.test(apps);
 }
 
+/**
+ * The domain a githost at `githost` serves apps under: its setting, or "", none, where that's githost's own domain,
+ * one above or below it, or beside it (`apps.example.com` for `git.example.com`). Everything that keeps an app's
+ * page off githost rests on the two being different sites: beside it, the page could set githost's cookies, and its
+ * requests would count as githost's own. Beside means the same last two labels, so two names under `co.uk` are refused
+ * though they'd do: a wrong yes is the one that costs. A githost on this computer is let be, since browsers take no
+ * cookie for `localhost` from a name under it.
+ */
+function appsApart(apps: string, githost: string): string {
+  if (isLocalApps(apps)) return apps;
+  const site = (host: string): string => host.split(".").slice(-2).join(".");
+  const name = apps.toLowerCase().replace(/:\d+$/, "").replace(/\.$/, "");
+  return name.includes(".") && site(name) !== site(new URL(githost).hostname)
+    ? apps
+    : "";
+}
+
 /** The port a `Host` names under `apps`; undefined for any other host. */
 function parseAppHost(host: string, apps: string): AppAddress | undefined {
   const suffix = "." + apps;
@@ -78,6 +95,7 @@ export type { AppAddress };
 export {
   appOrigin,
   appPath,
+  appsApart,
   formatAppLabel,
   isLocalApps,
   isPort,

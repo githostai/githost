@@ -13,6 +13,7 @@ import {
   type AppAddress,
   appOrigin,
   parseAppLabel,
+  appsApart,
 } from "@githost/lib/app-address";
 import { HttpError } from "@githost/lib/http-error";
 import type { Services } from "./services/request";
@@ -61,7 +62,8 @@ export async function standingOf(
 ): Promise<PortStanding> {
   const { agentId } = asked.at;
   const env = await s.env();
-  if (env.APPS_DOMAIN === "" || s.viewerId === null) return { kind: "none" };
+  const apps = appsApart(env.APPS_DOMAIN, env.PUBLIC_ORIGIN);
+  if (apps === "" || s.viewerId === null) return { kind: "none" };
   const accountId = s.viewerId;
   try {
     return await s.withSeal(async (on) => {
@@ -88,10 +90,7 @@ export async function standingOf(
         { accountId },
         { ...asked.at, session, state: asked.state, path: asked.path },
       );
-      const to = new URL(
-        "/.githost/open",
-        appOrigin(asked.at, env.APPS_DOMAIN),
-      );
+      const to = new URL("/.githost/open", appOrigin(asked.at, apps));
       to.searchParams.set("code", code);
       return { kind: "go", to: to.href };
     });

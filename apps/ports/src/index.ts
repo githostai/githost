@@ -6,6 +6,7 @@ import type {
   WebSocket as WorkersWebSocket,
 } from "@cloudflare/workers-types";
 import * as PortClient from "@githost/auth/port-client";
+import { appsApart } from "@githost/lib/app-address";
 import { HttpError } from "@githost/lib/http-error";
 import type { PortsEnv } from "./env.ts";
 import { Grants, serve, type PortsDeps } from "./serve.ts";
@@ -28,7 +29,7 @@ function depsOf(env: PortsEnv, rid: string): PortsDeps {
     token: await portClaim(env.SERVICE_KEYS, rid),
   });
   return {
-    apps: env.APPS_DOMAIN,
+    apps: appsApart(env.APPS_DOMAIN, env.PUBLIC_ORIGIN),
     githost: env.PUBLIC_ORIGIN,
     takePass: async (at, code, state) => {
       const accountId = PortClient.holderOf("code", code);
