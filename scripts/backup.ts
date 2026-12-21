@@ -1654,131 +1654,6 @@ export async function* pages<T>(
 // made it, then upgrade, which turns each grant's `agents` into the switch.
 const ACCOUNTS_FORMAT = 4;
 
-/** An account as the instance's list names it: an agent as `owner/name`, a "Bot". */
-export interface ListedAccount {
-  readonly name: string;
-  readonly type: string;
-}
-
-/**
- * `save` each account the instance lists. One that answers 404 partway has usually been deleted since
- * it was listed (an organization, with its agents: githost#362), so the rest go on. Then the list is
- * read again: one no longer on it is left out, and one still there is saved once more, since it may
- * have been restored, or a team of it deleted as it was read. A second 404 fails the whole pass: a route
- * or a seal at fault would answer it for every account. `save` keeps nothing until it has read it all.
- */
-export async function eachAccount(
-  c: Client,
-  save: (account: ListedAccount) => Promise<void>,
-): Promise<void> {
-  const list = "/api/admin/export/accounts?limit=500";
-  const missed = new Set<string>();
-  for await (const page of pages<ListedAccount>(c, list))
-    for (const account of page)
-      try {
-        await save(account);
-      } catch (e) {
-        if (!(e instanceof StatusError) || e.status !== 404) throw e;
-        missed.add(account.name);
-      }
-  if (missed.size === 0) return;
-  for await (const page of pages<ListedAccount>(c, list))
-    for (const account of page) {
-      if (!missed.delete(account.name)) continue;
-      try {
-        await save(account);
-      } catch (e) {
-        if (!(e instanceof StatusError) || e.status !== 404) throw e;
-        throw new Error(
-          `${account.name} is listed still, yet it answered 404 twice: ${e.message}`,
-        );
-      }
-    }
-  for (const name of missed) log(`${name}: deleted during the run`);
-}
-
-/** The export's line for one account: what it is, and what's held under it. */
-async function accountAsBackedUp(c: Client, name: string): Promise<Account> {
-  const a = await c.json<Account>(
-    "GET",
-    `/api/admin/accounts/${encodeURIComponent(name)}`,
-  );
-  // The plan set for it, if plans are configured (404 when they aren't) and one was set (else the default).
-  if (a.type !== "Bot") {
-    const r = await c.req(
-      "GET",
-      `/api/admin/accounts/${encodeURIComponent(a.login)}/plan`,
-      { ok: [200, 404] },
-    );
-    if (r.status === 200)
-      a.plan =
-        ((await r.json()) as { assignment?: { plan: string } | null })
-          .assignment ?? null;
-    else await r.arrayBuffer();
-    // Its agents holding all of its repositories, a page at a time.
-    const held: AllOf[] = [];
-    for (let after = 0; ;) {
-      const page = await c.json<{
-        agents: AllOf[];
-        unnamed: number[];
-        next: number | null;
-      }>(
-        "GET",
-        `/api/admin/accounts/${encodeURIComponent(a.login)}/agents-all?after=${after}`,
-      );
-      held.push(...page.agents);
-      for (const id of page.unnamed)
-        log(
-          `backup: accounts: agent ${id}, holding all of an owner's repositories, has no name here (or its giver hasn't), so that isn't in the backup`,
-        );
-      if (page.next === null) break;
-      after = page.next;
-    }
-    if (held.length > 0) a.agentsAll = held;
-  }
-  if (a.type === "Organization") {
-    const org = `/api/admin/orgs/${encodeURIComponent(a.login)}`;
-    // Every page, `after` the last row's id, until one comes back empty: a page can be
-    // shorter than asked (100 at most) with more to come. An id stays one account's or team's
-    // whatever it's called, and whether or not it's retired.
-    const all = async <T extends { id: number }>(path: string) => {
-      const rows: T[] = [];
-      for (let after = ""; ;) {
-        const page = await c.json<T[]>(
-          "GET",
-          `${path}?limit=100&after=${encodeURIComponent(after)}`,
-        );
-        const last = page.at(-1);
-        if (last === undefined) return rows;
-        rows.push(...page);
-        after = String(last.id);
-      }
-    };
-    // Before the members, as a repository's before its collaborators (exportGrants).
-    a.invitations = await exportInvitations(c, `${org}/invitations`, org);
-    a.members = restorable(await all<ListedMember>(`${org}/members`));
-    a.teams = [];
-    for (const t of await all<{ id: number; slug: string; name: string }>(
-      `${org}/teams`,
-    )) {
-      const members = restorable(
-        await all<ListedMember>(
-          `${org}/teams/${encodeURIComponent(t.slug)}/members`,
-        ),
-      );
-      a.teams.push({
-        slug: t.slug,
-        name: t.name,
-        members: members.map((m) => m.login),
-        maintainers: members
-          .filter((m) => m.role === "maintainer")
-          .map((m) => m.login),
-      });
-    }
-  }
-  return a;
-}
-
 /**
  * Export the instance's accounts (an administrator's token) into `file`, one JSON line each:
  * profile, an org's members and teams, sign-in identities, the plan set for it. Never a token, session or secret.
@@ -1807,20 +1682,97 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
   );
   let n = 0;
   // From D1's primary (GET /api/admin/export/accounts).
-  try {
-    await eachAccount(c, async ({ name: login }) => {
-      const a = await accountAsBackedUp(c, login);
+  for await (const page of pages<{ name: string }>(
+    c,
+    "/api/admin/export/accounts?limit=500",
+  )) {
+    for (const item of page) {
+      const a = await c.json<Account>(
+        "GET",
+        `/api/admin/accounts/${encodeURIComponent(item.name)}`,
+      );
+      // The plan set for it, if plans are configured (404 when they aren't) and one was set (else the default).
+      if (a.type !== "Bot") {
+        const r = await c.req(
+          "GET",
+          `/api/admin/accounts/${encodeURIComponent(a.login)}/plan`,
+          { ok: [200, 404] },
+        );
+        if (r.status === 200)
+          a.plan =
+            ((await r.json()) as { assignment?: { plan: string } | null })
+              .assignment ?? null;
+        else await r.arrayBuffer();
+        // Its agents holding all of its repositories, a page at a time.
+        const held: AllOf[] = [];
+        for (let after = 0; ;) {
+          const page = await c.json<{
+            agents: AllOf[];
+            unnamed: number[];
+            next: number | null;
+          }>(
+            "GET",
+            `/api/admin/accounts/${encodeURIComponent(a.login)}/agents-all?after=${after}`,
+          );
+          held.push(...page.agents);
+          for (const id of page.unnamed)
+            log(
+              `backup: accounts: agent ${id}, holding all of an owner's repositories, has no name here (or its giver hasn't), so that isn't in the backup`,
+            );
+          if (page.next === null) break;
+          after = page.next;
+        }
+        if (held.length > 0) a.agentsAll = held;
+      }
+      if (a.type === "Organization") {
+        const org = `/api/admin/orgs/${encodeURIComponent(a.login)}`;
+        // Every page, `after` the last row's id, until one comes back empty: a page can be
+        // shorter than asked (100 at most) with more to come. An id stays one account's or team's
+        // whatever it's called, and whether or not it's retired.
+        const all = async <T extends { id: number }>(path: string) => {
+          const rows: T[] = [];
+          for (let after = ""; ;) {
+            const page = await c.json<T[]>(
+              "GET",
+              `${path}?limit=100&after=${encodeURIComponent(after)}`,
+            );
+            const last = page.at(-1);
+            if (last === undefined) return rows;
+            rows.push(...page);
+            after = String(last.id);
+          }
+        };
+        // Before the members, as a repository's before its collaborators (exportGrants).
+        a.invitations = await exportInvitations(c, `${org}/invitations`, org);
+        a.members = restorable(await all<ListedMember>(`${org}/members`));
+        a.teams = [];
+        for (const t of await all<{ id: number; slug: string; name: string }>(
+          `${org}/teams`,
+        )) {
+          const members = restorable(
+            await all<ListedMember>(
+              `${org}/teams/${encodeURIComponent(t.slug)}/members`,
+            ),
+          );
+          a.teams.push({
+            slug: t.slug,
+            name: t.name,
+            members: members.map((m) => m.login),
+            maintainers: members
+              .filter((m) => m.role === "maintainer")
+              .map((m) => m.login),
+          });
+        }
+      }
       out.write(JSON.stringify(a) + "\n");
       n++;
-    });
-  } finally {
-    // Closed when a pass fails too, so nothing is still writing once this has thrown.
-    await new Promise<void>((d, f) =>
-      out.end((e: Error | null | undefined) =>
-        e === null || e === undefined ? d() : f(e),
-      ),
-    );
+    }
   }
+  await new Promise<void>((d, f) =>
+    out.end((e: Error | null | undefined) =>
+      e === null || e === undefined ? d() : f(e),
+    ),
+  );
   renameSync(tmp, file);
   return n;
 }

@@ -27,8 +27,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import {
-  eachAccount,
   log,
+  pages,
   verifyExport,
   type Client,
   type Contents,
@@ -139,29 +139,33 @@ export async function backupAudit(
     };
   };
   try {
-    await eachAccount(c, async ({ name, type }) => {
-      if (type !== "User" && type !== "Organization") return;
-      // The first page says where the walk ends, so what's written meanwhile is the next backup's.
-      let through: string | null = null;
-      const logged = await readAll<SavedEntry>(
-        c,
-        api(name),
-        (p) => {
-          through ??= String(p.through);
-          return p.entries as SavedEntry[];
-        },
-        (_, next) => `${api(name)}?after=${next}&through=${through ?? ""}`,
-      );
-      const names = await readAll<SavedName>(
-        c,
-        `${api(name)}/names`,
-        (p) => p.names as SavedName[],
-        (_, next) => `${api(name)}/names?after=${next}`,
-      );
-      write(name, logged);
-      write(`${name}.names`, names);
-      entries += logged.length;
-    });
+    for await (const accounts of pages<{ name: string; type: string }>(
+      c,
+      "/api/admin/export/accounts?limit=500",
+    ))
+      for (const { name, type } of accounts) {
+        if (type !== "User" && type !== "Organization") continue;
+        // The first page says where the walk ends, so what's written meanwhile is the next backup's.
+        let through: string | null = null;
+        const logged = await readAll<SavedEntry>(
+          c,
+          api(name),
+          (p) => {
+            through ??= String(p.through);
+            return p.entries as SavedEntry[];
+          },
+          (_, next) => `${api(name)}?after=${next}&through=${through ?? ""}`,
+        );
+        const names = await readAll<SavedName>(
+          c,
+          `${api(name)}/names`,
+          (p) => p.names as SavedName[],
+          (_, next) => `${api(name)}/names?after=${next}`,
+        );
+        write(name, logged);
+        write(`${name}.names`, names);
+        entries += logged.length;
+      }
     contents.complete = true;
     writeFileSync(
       join(tmp, "contents.json"),
