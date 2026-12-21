@@ -488,7 +488,9 @@ void describe("search issues and repositories", () => {
     const items = body["items"];
     assert.ok(Array.isArray(items));
     assert.deepEqual(
-      items.map((x: unknown) => Reflect.get(Object(x), "author_association")),
+      items.map((x: unknown): unknown =>
+        Reflect.get(Object(x), "author_association"),
+      ),
       [undefined, "OWNER"],
     );
     assert.equal(pull["html_url"], ORIGIN + "/hubber/web/pull/7");
