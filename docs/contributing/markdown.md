@@ -30,7 +30,7 @@ Math becomes MathML on the server, so no script runs to draw it. TeX that doesn'
 **A reader's browser never asks another site for an image,** so a README can't log who reads it. This is done in three steps, and leaving one out shows as broken images:
 
 1. **The renderer writes a marker** in place of each outside address. The marker holds no signature, so the HTML can be cached for any time.
-2. **Whatever serves the HTML signs its markers on the way out** (`apps/web/src/lib/image-proxy/sign.ts`). An address lasts about a week, and is the same all day so that caches keep it.
+2. **Whatever serves the HTML signs its markers on the way out** (`packages/lib/src/image-sign.ts`). An address lasts about a week, and is the same all day so that caches keep it. Web signs each page as it streams (`signImageMarkers`). The API signs what it answers as HTML, `body_html` and a README, and makes every image's address whole (`wholeImages`), since its reader isn't on this host.
 3. **The proxy at `/-/img/` refuses one nobody signed.** Without that, anyone could use githost to fetch any address.
 
 **githost's own images skip the proxy,** because the proxy fetches as nobody and a private repository's image needs the reader. When the signer meets a marker for this instance's own image (`/<o>/<r>/images/<id>`) or raw file (`/<o>/<r>/raw?ref=&path=`), it writes the plain path instead (`ownImagePath`), and the reader's browser loads it with their own access. Only those two shapes go direct. Any other githost address in `![](…)` stays on the proxy, so a GET that changes something, such as signing out, never runs with the reader's cookie because someone wrote it into a comment.
