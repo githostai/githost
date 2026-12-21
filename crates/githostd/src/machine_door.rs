@@ -57,7 +57,8 @@
 //! - `GET /machine`, `POST /machine/rest`, `POST /machine/rise`: in a person's codespace, what githost asks
 //!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
 //! - `GET /watch`: a WebSocket that tells a page when a file or folder it has open changes (watch.rs).
-//!   Holding it is no use of the machine, and nor is a GET with `auto=1`, which a page sends by itself on news.
+//!   Holding it is no use of the machine, and nor is a GET with `auto=1` (a search aside), which a page sends
+//!   by itself on news.
 //! - `GET /follow?session=`: a WebSocket that tells a page what the agent does as it does it (follow.rs): the
 //!   newest session's, or the one named. Holding it is no use of the machine either.
 //!
@@ -630,9 +631,9 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
             "/health" | "/lately" | "/changes" | "/ports" | "/shell" | "/used" | "/names"
             | "/watch" | "/follow",
         ) => {}
-        _ if by_itself => {}
-        // Nothing searches by itself.
+        // Nothing searches by itself, whatever it says.
         ("GET", "/search") => door.note(Use::Act),
+        _ if by_itself => {}
         // Unsaved words are all that says somebody is writing here.
         ("PUT", "/file" | "/draft") => door.note(Use::Act),
         // A read somebody asked for and one the page made by itself look the same here, so the page says.
@@ -2883,6 +2884,9 @@ mod tests {
             before,
             "none of that is somebody here"
         );
+        // Nothing searches by itself, whatever it says.
+        get(port, "/search?auto=1");
+        assert!(door.last_activity() > before);
         get(port, "/file?path=a.txt");
         assert!(door.last_activity() > before);
         s.write_all(&client_frame(8, &1000u16.to_be_bytes()))

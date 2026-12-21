@@ -104,7 +104,12 @@ const look = EditorView.theme({
     fontSize: "0.8125rem",
   },
   "&.cm-focused": { outline: "none" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6" },
+  // As code reads everywhere else in githost (base.css): `>=` stays two characters, not ⩾.
+  ".cm-scroller": {
+    fontFamily: "var(--font-mono)",
+    fontVariantLigatures: "none",
+    lineHeight: "1.6",
+  },
   ".cm-content": { caretColor: "var(--fg-default)", paddingBlock: "0.5rem" },
   ".cm-cursor": {
     borderLeftColor: "var(--fg-default)",
