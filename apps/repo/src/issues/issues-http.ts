@@ -20,6 +20,7 @@ import type { Action } from "../repo/actions.ts";
 import { allows, can, canNow } from "../repo/can.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as IssuesClosing from "./issues-closing.ts";
 import * as IssuesFinished from "./issues-finished.ts";
 import * as IssuesSimilar from "./issues-similar.ts";
 import * as IssuesTemplates from "./issues-templates.ts";
@@ -749,6 +750,12 @@ async function routeIssues(
       IssuesOps.mustIssue(access, number());
       return json(IssuesSql.selectFamily(sql, repoId, number()));
     }
+    case "GET /issues/:number(\\d+)/closing": {
+      await can(access, issueAction("issues:read", "pulls:read"));
+      return json(
+        IssuesClosing.closing(access, number(), url.searchParams.get("as")),
+      );
+    }
     case "GET /issues/:number(\\d+)/parent": {
       await can(access, issueAction("issues:read", "pulls:read"));
       await IssuesTypes.freshTypes(access, now);
@@ -1080,6 +1087,20 @@ async function routeIssues(
         now,
       );
       return noContent();
+    }
+    // What a restore can bring back, for who may restore it (triage), newest deleted first. One row
+    // past the page says whether there are more.
+    case "GET /issues/deleted/labels": {
+      await allows(access, "issues:triage");
+      const limit = Parse.queryLimit(url, 20);
+      countItems(limit + 1);
+      return json(IssuesSql.selectDeletedLabels(sql, repoId, limit));
+    }
+    case "GET /issues/deleted/milestones": {
+      await allows(access, "issues:triage");
+      const limit = Parse.queryLimit(url, 20);
+      countItems(limit + 1);
+      return json(IssuesSql.selectDeletedMilestones(sql, repoId, limit));
     }
     case "GET /labels": {
       await allows(access, "issues:read");
