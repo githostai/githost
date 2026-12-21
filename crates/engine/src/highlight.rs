@@ -78,14 +78,23 @@ fn kind(stack: &ScopeStack) -> Option<&'static str> {
     None
 }
 
-fn find_syntax<'a>(set: &'a SyntaxSet, path: &str, first_line: &str) -> Option<&'a SyntaxReference> {
+fn find_syntax<'a>(
+    set: &'a SyntaxSet,
+    path: &str,
+    first_line: &str,
+) -> Option<&'a SyntaxReference> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let special = match name {
-        "Dockerfile" | "Makefile" | "GNUmakefile" | "makefile" | "Rakefile" | "Gemfile" => Some(name),
+        "Dockerfile" | "Makefile" | "GNUmakefile" | "makefile" | "Rakefile" | "Gemfile" => {
+            Some(name)
+        }
         "CMakeLists.txt" => Some("txt"),
         _ => None,
     };
-    if let Some(s) = special.and_then(|n| set.find_syntax_by_extension(n).or_else(|| set.find_syntax_by_name(n))) {
+    if let Some(s) = special.and_then(|n| {
+        set.find_syntax_by_extension(n)
+            .or_else(|| set.find_syntax_by_name(n))
+    }) {
         return Some(s);
     }
     let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
@@ -100,7 +109,10 @@ fn find_syntax<'a>(set: &'a SyntaxSet, path: &str, first_line: &str) -> Option<&
             "zsh" => "sh",
             _ => "",
         };
-        if let Some(s) = (!alias.is_empty()).then(|| set.find_syntax_by_extension(alias)).flatten() {
+        if let Some(s) = (!alias.is_empty())
+            .then(|| set.find_syntax_by_extension(alias))
+            .flatten()
+        {
             return Some(s);
         }
     }
@@ -166,7 +178,8 @@ fn find_fenced<'a>(set: &'a SyntaxSet, lang: &str) -> Option<&'a SyntaxReference
         "docker" | "dockerfile" => "Dockerfile",
         other => other,
     };
-    set.find_syntax_by_extension(alias).or_else(|| set.find_syntax_by_token(alias))
+    set.find_syntax_by_extension(alias)
+        .or_else(|| set.find_syntax_by_token(alias))
 }
 
 /// A fenced code block as HTML, one line per entry, as [`highlight`] gives a file: `None` for an
@@ -209,7 +222,11 @@ fn tokens_in(set: &SyntaxSet, syntax: &SyntaxReference, text: &str) -> Option<(S
         };
         let mut at = 0;
         for (i, op) in ops {
-            push_tok(&mut out, &body[at.min(body.len())..i.min(body.len())], kind(&stack));
+            push_tok(
+                &mut out,
+                &body[at.min(body.len())..i.min(body.len())],
+                kind(&stack),
+            );
             at = i;
             if let ScopeStackOp::Noop = op {
                 continue;
@@ -253,11 +270,23 @@ mod tests {
 
     #[test]
     fn rust_keywords_strings_comments() {
-        let (lang, lines) = highlight("src/main.rs", b"// hi <there>\nfn main() { let s = \"x\"; }\n").unwrap();
+        let (lang, lines) = highlight(
+            "src/main.rs",
+            b"// hi <there>\nfn main() { let s = \"x\"; }\n",
+        )
+        .unwrap();
         assert_eq!(lang, "Rust");
         assert_eq!(lines.len(), 2);
-        assert!(lines[0].contains("t-c") && lines[0].contains("&lt;there&gt;"), "{}", lines[0]);
-        assert!(lines[1].contains("<span class=\"t-k\">fn</span>") || lines[1].contains("t-t\">fn"), "{}", lines[1]);
+        assert!(
+            lines[0].contains("t-c") && lines[0].contains("&lt;there&gt;"),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[1].contains("<span class=\"t-k\">fn</span>") || lines[1].contains("t-t\">fn"),
+            "{}",
+            lines[1]
+        );
         assert!(lines[1].contains("t-s"), "{}", lines[1]);
     }
 
@@ -265,9 +294,17 @@ mod tests {
     fn typescript_and_toml() {
         let (_, lines) = highlight("a.ts", b"const x = 1;\n").unwrap();
         assert!(lines[0].contains("t-n\">1"), "{}", lines[0]);
-        let (lang, lines) = highlight("a.ts", b"export default {\n  async f() {\n    const q = await g();\n    return q;\n  },\n};\n").unwrap();
+        let (lang, lines) = highlight(
+            "a.ts",
+            b"export default {\n  async f() {\n    const q = await g();\n    return q;\n  },\n};\n",
+        )
+        .unwrap();
         assert_eq!(lang, "TypeScript");
-        assert!(lines[2].contains(">const<") && lines[2].contains(">await<"), "{}", lines[2]);
+        assert!(
+            lines[2].contains(">const<") && lines[2].contains(">await<"),
+            "{}",
+            lines[2]
+        );
         assert!(lines[3].contains(">return<"), "{}", lines[3]);
         assert!(highlight("Cargo.toml", b"[a]\nb = 1\n").is_some());
     }
@@ -295,7 +332,11 @@ mod tests {
             }
             s
         };
-        let unescaped = stripped.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
+        let unescaped = stripped
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&");
         assert_eq!(unescaped, src.trim_end());
     }
 
@@ -303,9 +344,19 @@ mod tests {
     fn tokens_concatenate_to_the_line() {
         let src = "let a = \"<script>\"; // x\r\n\nfn b() {}\n";
         let (_, lines) = tokens("x.rs", src.as_bytes()).unwrap();
-        let joined: Vec<String> = lines.iter().map(|l| l.iter().map(|(_, t)| t.as_str()).collect()).collect();
-        assert_eq!(joined, vec!["let a = \"<script>\"; // x\r", "", "fn b() {}"]);
-        assert!(lines[0].iter().any(|(k, t)| *k == Some("s") && t.contains("<script>")));
+        let joined: Vec<String> = lines
+            .iter()
+            .map(|l| l.iter().map(|(_, t)| t.as_str()).collect())
+            .collect();
+        assert_eq!(
+            joined,
+            vec!["let a = \"<script>\"; // x\r", "", "fn b() {}"]
+        );
+        assert!(
+            lines[0]
+                .iter()
+                .any(|(k, t)| *k == Some("s") && t.contains("<script>"))
+        );
     }
 }
 
@@ -317,12 +368,19 @@ mod bench {
         let t0 = std::time::Instant::now();
         super::syntaxes();
         let load = t0.elapsed();
-        let src = std::fs::read("../../apps/api/src/routes.ts").unwrap().repeat(14);
+        let src = std::fs::read("../../apps/api/src/routes.ts")
+            .unwrap()
+            .repeat(14);
         let src = &src[..src.len().min(super::MAX_BYTES)];
         for _ in 0..2 {
             let t1 = std::time::Instant::now();
             let (_, lines) = super::highlight("x.ts", src).unwrap();
-            eprintln!("load {load:?}; {} bytes, {} lines in {:?}", src.len(), lines.len(), t1.elapsed());
+            eprintln!(
+                "load {load:?}; {} bytes, {} lines in {:?}",
+                src.len(),
+                lines.len(),
+                t1.elapsed()
+            );
         }
         let small = &src[..20_000];
         let t2 = std::time::Instant::now();

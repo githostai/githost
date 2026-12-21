@@ -177,7 +177,10 @@ mod tests {
             (0, 0, String::new())
         );
         let shown = LineDiff::new(b"a\n  b\nc\n", b"a\n\tb \nc\n", Whitespace::Shown);
-        assert_eq!(shown.hunks().unwrap(), "@@ -1,3 +1,3 @@\n a\n-  b\n+\tb \n c\n");
+        assert_eq!(
+            shown.hunks().unwrap(),
+            "@@ -1,3 +1,3 @@\n a\n-  b\n+\tb \n c\n"
+        );
     }
 
     #[test]

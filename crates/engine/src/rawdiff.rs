@@ -38,7 +38,11 @@ impl Cap {
     }
     fn file(&mut self) -> Result<(), TooLarge> {
         self.files += 1;
-        if self.files > self.max_files { Err(TooLarge) } else { Ok(()) }
+        if self.files > self.max_files {
+            Err(TooLarge)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -51,7 +55,12 @@ fn mode_of(m: gix::objs::tree::EntryMode) -> String {
 }
 
 /// One tree-to-tree diff in `git diff` form, appended to `cap`.
-fn tree_diff(g: &gix::Repository, old: Option<ObjectId>, new: ObjectId, cap: &mut Cap) -> Res<Result<(), TooLarge>> {
+fn tree_diff(
+    g: &gix::Repository,
+    old: Option<ObjectId>,
+    new: ObjectId,
+    cap: &mut Cap,
+) -> Res<Result<(), TooLarge>> {
     use gix::object::tree::diff::ChangeDetached as C;
     let old_tree = match old {
         Some(id) => Some(g.find_tree(id)?),
@@ -61,13 +70,20 @@ fn tree_diff(g: &gix::Repository, old: Option<ObjectId>, new: ObjectId, cap: &mu
     // The list stops once it passes what's left of the file cap: past it, nothing is built.
     let room = cap.max_files.saturating_sub(cap.files);
     let mut changes: Vec<C> = Vec::new();
-    let walked = old_tree.unwrap_or_else(|| g.empty_tree()).changes()?.for_each_to_obtain_tree(&new_tree, |c| {
-        if c.entry_mode().is_tree() {
-            return Ok(std::ops::ControlFlow::Continue(()));
-        }
-        changes.push(c.detach());
-        Ok(if changes.len() > room { std::ops::ControlFlow::Break(()) } else { std::ops::ControlFlow::Continue(()) })
-    });
+    let walked = old_tree
+        .unwrap_or_else(|| g.empty_tree())
+        .changes()?
+        .for_each_to_obtain_tree(&new_tree, |c| {
+            if c.entry_mode().is_tree() {
+                return Ok(std::ops::ControlFlow::Continue(()));
+            }
+            changes.push(c.detach());
+            Ok(if changes.len() > room {
+                std::ops::ControlFlow::Break(())
+            } else {
+                std::ops::ControlFlow::Continue(())
+            })
+        });
     if changes.len() > room {
         cap.files += changes.len();
         return Ok(Err(TooLarge));
@@ -79,26 +95,86 @@ fn tree_diff(g: &gix::Repository, old: Option<ObjectId>, new: ObjectId, cap: &mu
             return Ok(Err(TooLarge));
         }
         let (from, to, head, (oid, omode), (nid, nmode)) = match c {
-            C::Addition { location, entry_mode, id, .. } => {
+            C::Addition {
+                location,
+                entry_mode,
+                id,
+                ..
+            } => {
                 let p = location.to_string();
-                (None, Some(p.clone()), format!("diff --git a/{p} b/{p}\nnew file mode {}\n", mode_of(entry_mode)), (None, entry_mode), (Some(id), entry_mode))
+                (
+                    None,
+                    Some(p.clone()),
+                    format!(
+                        "diff --git a/{p} b/{p}\nnew file mode {}\n",
+                        mode_of(entry_mode)
+                    ),
+                    (None, entry_mode),
+                    (Some(id), entry_mode),
+                )
             }
-            C::Deletion { location, entry_mode, id, .. } => {
+            C::Deletion {
+                location,
+                entry_mode,
+                id,
+                ..
+            } => {
                 let p = location.to_string();
-                (Some(p.clone()), None, format!("diff --git a/{p} b/{p}\ndeleted file mode {}\n", mode_of(entry_mode)), (Some(id), entry_mode), (None, entry_mode))
+                (
+                    Some(p.clone()),
+                    None,
+                    format!(
+                        "diff --git a/{p} b/{p}\ndeleted file mode {}\n",
+                        mode_of(entry_mode)
+                    ),
+                    (Some(id), entry_mode),
+                    (None, entry_mode),
+                )
             }
-            C::Modification { location, previous_entry_mode, previous_id, entry_mode, id, .. } => {
+            C::Modification {
+                location,
+                previous_entry_mode,
+                previous_id,
+                entry_mode,
+                id,
+                ..
+            } => {
                 let p = location.to_string();
                 let mut h = format!("diff --git a/{p} b/{p}\n");
                 if previous_entry_mode != entry_mode {
-                    h.push_str(&format!("old mode {}\nnew mode {}\n", mode_of(previous_entry_mode), mode_of(entry_mode)));
+                    h.push_str(&format!(
+                        "old mode {}\nnew mode {}\n",
+                        mode_of(previous_entry_mode),
+                        mode_of(entry_mode)
+                    ));
                 }
-                (Some(p.clone()), Some(p), h, (Some(previous_id), previous_entry_mode), (Some(id), entry_mode))
+                (
+                    Some(p.clone()),
+                    Some(p),
+                    h,
+                    (Some(previous_id), previous_entry_mode),
+                    (Some(id), entry_mode),
+                )
             }
-            C::Rewrite { source_location, source_entry_mode, source_id, entry_mode, id, location, copy, .. } => {
+            C::Rewrite {
+                source_location,
+                source_entry_mode,
+                source_id,
+                entry_mode,
+                id,
+                location,
+                copy,
+                ..
+            } => {
                 let (s, p) = (source_location.to_string(), location.to_string());
                 let verb = if copy { "copy" } else { "rename" };
-                (Some(s.clone()), Some(p.clone()), format!("diff --git a/{s} b/{p}\n{verb} from {s}\n{verb} to {p}\n"), (Some(source_id), source_entry_mode), (Some(id), entry_mode))
+                (
+                    Some(s.clone()),
+                    Some(p.clone()),
+                    format!("diff --git a/{s} b/{p}\n{verb} from {s}\n{verb} to {p}\n"),
+                    (Some(source_id), source_entry_mode),
+                    (Some(id), entry_mode),
+                )
             }
         };
         if cap.push(head.as_bytes()).is_err() {
@@ -117,17 +193,31 @@ fn tree_diff(g: &gix::Repository, old: Option<ObjectId>, new: ObjectId, cap: &mu
         if size(oid, omode)?.max(size(nid, nmode)?) > 4 * cap.max_bytes as u64 {
             return Ok(Err(TooLarge));
         }
-        let od = oid.map(|i| blob_data(g, &i, omode)).transpose()?.unwrap_or_default();
-        let nd = nid.map(|i| blob_data(g, &i, nmode)).transpose()?.unwrap_or_default();
+        let od = oid
+            .map(|i| blob_data(g, &i, omode))
+            .transpose()?
+            .unwrap_or_default();
+        let nd = nid
+            .map(|i| blob_data(g, &i, nmode))
+            .transpose()?
+            .unwrap_or_default();
         let null = ObjectId::null(g.object_hash());
         let index = format!(
             "index {}..{}{}\n",
             short(&oid.unwrap_or(null)),
             short(&nid.unwrap_or(null)),
-            if oid.is_some() && nid.is_some() && omode == nmode { format!(" {}", mode_of(nmode)) } else { String::new() }
+            if oid.is_some() && nid.is_some() && omode == nmode {
+                format!(" {}", mode_of(nmode))
+            } else {
+                String::new()
+            }
         );
-        let a = from.as_ref().map_or("/dev/null".to_owned(), |p| format!("a/{p}"));
-        let b = to.as_ref().map_or("/dev/null".to_owned(), |p| format!("b/{p}"));
+        let a = from
+            .as_ref()
+            .map_or("/dev/null".to_owned(), |p| format!("a/{p}"));
+        let b = to
+            .as_ref()
+            .map_or("/dev/null".to_owned(), |p| format!("b/{p}"));
         // A text blob far bigger than the cap: no diff of it fits in the answer that could be sent whole.
         if !is_binary(&od) && !is_binary(&nd) && od.len().max(nd.len()) > 4 * cap.max_bytes {
             return Ok(Err(TooLarge));
@@ -158,12 +248,21 @@ fn git_range(r: &str) -> String {
 }
 
 /// A diff's hunks as git writes them, three lines of context: every patch the engine answers with.
-pub(crate) fn hunks(d: &gix::diff::blob::Diff, input: &gix::diff::blob::InternedInput<&[u8]>) -> std::io::Result<String> {
+pub(crate) fn hunks(
+    d: &gix::diff::blob::Diff,
+    input: &gix::diff::blob::InternedInput<&[u8]>,
+) -> std::io::Result<String> {
     use gix::diff::blob::{
         UnifiedDiff,
         unified_diff::{ConsumeBinaryHunk, ContextSize},
     };
-    let made = UnifiedDiff::new(d, input, ConsumeBinaryHunk::new(String::new(), "\n"), ContextSize::symmetrical(3)).consume()?;
+    let made = UnifiedDiff::new(
+        d,
+        input,
+        ConsumeBinaryHunk::new(String::new(), "\n"),
+        ContextSize::symmetrical(3),
+    )
+    .consume()?;
     Ok(git_hunks(&made))
 }
 
@@ -173,7 +272,11 @@ fn git_hunks(h: &str) -> String {
         let fixed = line.strip_prefix("@@ -").and_then(|rest| {
             let (ranges, tail) = rest.split_once(" @@")?;
             let (old, new) = ranges.split_once(" +")?;
-            Some(format!("@@ -{} +{} @@{tail}", git_range(old), git_range(new)))
+            Some(format!(
+                "@@ -{} +{} @@{tail}",
+                git_range(old),
+                git_range(new)
+            ))
         });
         out.push_str(fixed.as_deref().unwrap_or(line));
     }
@@ -195,7 +298,9 @@ fn rfc2822(seconds: i64, offset: i32) -> String {
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = yoe + era * 400 + i64::from(m <= 2);
     const WD: [&str; 7] = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
-    const MO: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const MO: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
     let sign = if offset < 0 { '-' } else { '+' };
     let o = offset.abs();
     format!(
@@ -213,7 +318,10 @@ fn rfc2822(seconds: i64, offset: i32) -> String {
 }
 
 fn too_large(cap: &Cap) -> Out {
-    Out::Json(406, json!({"error": "too_large", "files": cap.files, "maxFiles": cap.max_files, "maxBytes": cap.max_bytes}))
+    Out::Json(
+        406,
+        json!({"error": "too_large", "files": cap.files, "maxFiles": cap.max_files, "maxBytes": cap.max_bytes}),
+    )
 }
 
 /// `{head, base?, format: "diff" | "patch", maxFiles?, maxBytes?}` → the text (bytes), or 406
@@ -221,11 +329,21 @@ fn too_large(cap: &Cap) -> Out {
 /// non-merge commit in base..head, oldest first, as `git format-patch` writes it.
 pub(crate) fn rawdiff(g: &gix::Repository, o: &Value) -> Res<Out> {
     let head = oid(o, "head")?;
-    let base = if o.get("base").is_some_and(|b| !b.is_null()) { Some(oid(o, "base")?) } else { None };
+    let base = if o.get("base").is_some_and(|b| !b.is_null()) {
+        Some(oid(o, "base")?)
+    } else {
+        None
+    };
     let mut cap = Cap {
         files: 0,
-        max_files: o.get("maxFiles").and_then(Value::as_u64).map_or(MAX_FILES, |v| (v as usize).min(MAX_FILES)),
-        max_bytes: o.get("maxBytes").and_then(Value::as_u64).map_or(MAX_BYTES, |v| (v as usize).min(MAX_BYTES)),
+        max_files: o
+            .get("maxFiles")
+            .and_then(Value::as_u64)
+            .map_or(MAX_FILES, |v| (v as usize).min(MAX_FILES)),
+        max_bytes: o
+            .get("maxBytes")
+            .and_then(Value::as_u64)
+            .map_or(MAX_BYTES, |v| (v as usize).min(MAX_BYTES)),
         out: Vec::new(),
     };
     let tree_of = |c: ObjectId| -> Res<ObjectId> { Ok(g.find_commit(c)?.tree_id()?.detach()) };
@@ -245,7 +363,9 @@ pub(crate) fn rawdiff(g: &gix::Repository, o: &Value) -> Res<Out> {
     }
     let walk = g
         .rev_walk([head])
-        .sorting(gix::revision::walk::Sorting::ByCommitTime(Default::default()))
+        .sorting(gix::revision::walk::Sorting::ByCommitTime(
+            Default::default(),
+        ))
         .with_hidden(base)
         .all()?;
     let mut ids = Vec::new();
@@ -267,8 +387,14 @@ pub(crate) fn rawdiff(g: &gix::Repository, o: &Value) -> Res<Out> {
         let a = d.author()?;
         let t = a.time()?;
         let msg = d.message.to_str_lossy();
-        let (subject, body) = msg.split_once('\n').map_or((msg.trim(), ""), |(s, b)| (s.trim(), b.trim()));
-        let n = if total > 1 { format!("[PATCH {}/{total}]", i + 1) } else { "[PATCH]".to_owned() };
+        let (subject, body) = msg
+            .split_once('\n')
+            .map_or((msg.trim(), ""), |(s, b)| (s.trim(), b.trim()));
+        let n = if total > 1 {
+            format!("[PATCH {}/{total}]", i + 1)
+        } else {
+            "[PATCH]".to_owned()
+        };
         let mut head_text = format!(
             "From {id} Mon Sep 17 00:00:00 2001\nFrom: {} <{}>\nDate: {}\nSubject: {n} {subject}\n\n",
             a.name.to_str_lossy(),
@@ -285,7 +411,8 @@ pub(crate) fn rawdiff(g: &gix::Repository, o: &Value) -> Res<Out> {
         }
         let parent = d.parents().next();
         let old = parent.map(tree_of).transpose()?;
-        if tree_diff(g, old, d.tree(), &mut cap)?.is_err() || cap.push(b"-- \ngithost\n\n").is_err() {
+        if tree_diff(g, old, d.tree(), &mut cap)?.is_err() || cap.push(b"-- \ngithost\n\n").is_err()
+        {
             return Ok(too_large(&cap));
         }
     }
@@ -298,9 +425,18 @@ mod tests {
 
     #[test]
     fn hunk_headers_as_git_writes_them() {
-        assert_eq!(git_hunks("@@ -1,0 +1,2 @@\n+a\n+b\n"), "@@ -0,0 +1,2 @@\n+a\n+b\n");
-        assert_eq!(git_hunks("@@ -2,1 +2,1 @@ fn x\n-a\n+b\n"), "@@ -2 +2 @@ fn x\n-a\n+b\n");
-        assert_eq!(git_hunks("@@ -1,2 +1,0 @@ fn x\n"), "@@ -1,2 +0,0 @@ fn x\n");
+        assert_eq!(
+            git_hunks("@@ -1,0 +1,2 @@\n+a\n+b\n"),
+            "@@ -0,0 +1,2 @@\n+a\n+b\n"
+        );
+        assert_eq!(
+            git_hunks("@@ -2,1 +2,1 @@ fn x\n-a\n+b\n"),
+            "@@ -2 +2 @@ fn x\n-a\n+b\n"
+        );
+        assert_eq!(
+            git_hunks("@@ -1,2 +1,0 @@ fn x\n"),
+            "@@ -1,2 +0,0 @@ fn x\n"
+        );
         assert_eq!(git_hunks(" @@ -1,0 +1,1 @@\n"), " @@ -1,0 +1,1 @@\n");
         assert_eq!(git_hunks("@@ -1,3 +1,4 @@\n"), "@@ -1,3 +1,4 @@\n");
     }
@@ -308,7 +444,13 @@ mod tests {
     #[test]
     fn dates_as_format_patch_writes_them() {
         assert_eq!(rfc2822(0, 0), "Thu, 1 Jan 1970 00:00:00 +0000");
-        assert_eq!(rfc2822(1_700_000_000, 3600), "Tue, 14 Nov 2023 23:13:20 +0100");
-        assert_eq!(rfc2822(1_700_000_000, -5 * 3600 - 1800), "Tue, 14 Nov 2023 16:43:20 -0530");
+        assert_eq!(
+            rfc2822(1_700_000_000, 3600),
+            "Tue, 14 Nov 2023 23:13:20 +0100"
+        );
+        assert_eq!(
+            rfc2822(1_700_000_000, -5 * 3600 - 1800),
+            "Tue, 14 Nov 2023 16:43:20 -0530"
+        );
     }
 }

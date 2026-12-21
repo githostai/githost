@@ -39,7 +39,13 @@ pub(crate) struct Cut {
 /// reference (main.rs `references`), each stored; `links`, those a parent or a tag names, which
 /// alone may be commits: only they are read for their kind, so a tree's thousand unchanged entries
 /// cost no reads; `commits`, the pack's commits.
-pub(crate) fn cut<D: Find + FindHeader>(db: &D, in_pack: impl Fn(&gix::oid) -> bool, refs: &[ObjectId], links: &HashSet<ObjectId>, commits: &[ObjectId]) -> Res<Option<Cut>> {
+pub(crate) fn cut<D: Find + FindHeader>(
+    db: &D,
+    in_pack: impl Fn(&gix::oid) -> bool,
+    refs: &[ObjectId],
+    links: &HashSet<ObjectId>,
+    commits: &[ObjectId],
+) -> Res<Option<Cut>> {
     if commits.len() > MAX_COMMITS {
         return Ok(None);
     }
@@ -73,13 +79,21 @@ pub(crate) fn cut<D: Find + FindHeader>(db: &D, in_pack: impl Fn(&gix::oid) -> b
         return Ok(None);
     }
     bottom.sort_unstable();
-    Ok(Some(Cut { bottom: bottom.iter().map(ToString::to_string).collect(), heads: Vec::new() }))
+    Ok(Some(Cut {
+        bottom: bottom.iter().map(ToString::to_string).collect(),
+        heads: Vec::new(),
+    }))
 }
 
 /// Proves every tree and blob in `need` by place, walking the pack's commits parents first so a
 /// parent's trees are proved before a child leans on them, and stopping once all are. False when
 /// one can't be, or the walk would pass MAX_TREES.
-fn prove<D: Find>(db: &D, in_pack: &impl Fn(&gix::oid) -> bool, commits: &[ObjectId], need: &mut HashSet<ObjectId>) -> Res<bool> {
+fn prove<D: Find>(
+    db: &D,
+    in_pack: &impl Fn(&gix::oid) -> bool,
+    commits: &[ObjectId],
+    need: &mut HashSet<ObjectId>,
+) -> Res<bool> {
     let order = parents_first(db, in_pack, commits)?;
     let mut walked: HashSet<ObjectId> = HashSet::new();
     let mut buf = Vec::new();
@@ -87,7 +101,12 @@ fn prove<D: Find>(db: &D, in_pack: &impl Fn(&gix::oid) -> bool, commits: &[Objec
     for (_, tree, parents) in order {
         let mut bases = Vec::with_capacity(parents.len());
         for p in &parents {
-            let pc = db.try_find(p, &mut base_buf)?.ok_or("missing parent")?.decode()?.into_commit().ok_or("parent not a commit")?;
+            let pc = db
+                .try_find(p, &mut base_buf)?
+                .ok_or("missing parent")?
+                .decode()?
+                .into_commit()
+                .ok_or("parent not a commit")?;
             bases.push(pc.tree());
         }
         if !in_pack(&tree) {
@@ -111,10 +130,24 @@ fn prove<D: Find>(db: &D, in_pack: &impl Fn(&gix::oid) -> bool, commits: &[Objec
             // The base trees' entries: what this place held in each parent.
             let mut base_entries: Vec<(Vec<u8>, ObjectId, bool)> = Vec::new();
             for b in &bases {
-                let t = db.try_find(b, &mut base_buf)?.ok_or("missing tree")?.decode()?.into_tree().ok_or("not a tree")?;
-                base_entries.extend(t.entries.iter().map(|e| (e.filename.to_vec(), e.oid.to_owned(), e.mode.is_tree())));
+                let t = db
+                    .try_find(b, &mut base_buf)?
+                    .ok_or("missing tree")?
+                    .decode()?
+                    .into_tree()
+                    .ok_or("not a tree")?;
+                base_entries.extend(
+                    t.entries
+                        .iter()
+                        .map(|e| (e.filename.to_vec(), e.oid.to_owned(), e.mode.is_tree())),
+                );
             }
-            let t = db.try_find(&tree, &mut buf)?.ok_or("missing tree")?.decode()?.into_tree().ok_or("not a tree")?;
+            let t = db
+                .try_find(&tree, &mut buf)?
+                .ok_or("missing tree")?
+                .decode()?
+                .into_tree()
+                .ok_or("not a tree")?;
             for e in &t.entries {
                 if e.mode.is_commit() {
                     continue;
@@ -123,12 +156,19 @@ fn prove<D: Find>(db: &D, in_pack: &impl Fn(&gix::oid) -> bool, commits: &[Objec
                 let name: &[u8] = e.filename;
                 if !in_pack(&id) {
                     // Proved only by this place in a parent already proved (or outside the pack).
-                    if !base_entries.iter().any(|(n, o, _)| n.as_slice() == name && *o == id) {
+                    if !base_entries
+                        .iter()
+                        .any(|(n, o, _)| n.as_slice() == name && *o == id)
+                    {
                         return Ok(false);
                     }
                     need.remove(&id);
                 } else if e.mode.is_tree() {
-                    let sub: Vec<ObjectId> = base_entries.iter().filter(|(n, _, is_tree)| *is_tree && n.as_slice() == name).map(|(_, o, _)| *o).collect();
+                    let sub: Vec<ObjectId> = base_entries
+                        .iter()
+                        .filter(|(n, _, is_tree)| *is_tree && n.as_slice() == name)
+                        .map(|(_, o, _)| *o)
+                        .collect();
                     stack.push((id, sub));
                 }
             }
@@ -141,11 +181,20 @@ fn prove<D: Find>(db: &D, in_pack: &impl Fn(&gix::oid) -> bool, commits: &[Objec
 }
 
 /// The pack's commits with their trees and parents, each after its parents in the pack.
-fn parents_first<D: Find>(db: &D, in_pack: &impl Fn(&gix::oid) -> bool, commits: &[ObjectId]) -> Res<Vec<(ObjectId, ObjectId, Vec<ObjectId>)>> {
+fn parents_first<D: Find>(
+    db: &D,
+    in_pack: &impl Fn(&gix::oid) -> bool,
+    commits: &[ObjectId],
+) -> Res<Vec<(ObjectId, ObjectId, Vec<ObjectId>)>> {
     let mut info = std::collections::HashMap::with_capacity(commits.len());
     let mut buf = Vec::new();
     for c in commits {
-        let commit = db.try_find(c, &mut buf)?.ok_or("missing commit")?.decode()?.into_commit().ok_or("not a commit")?;
+        let commit = db
+            .try_find(c, &mut buf)?
+            .ok_or("missing commit")?
+            .decode()?
+            .into_commit()
+            .ok_or("not a commit")?;
         info.insert(*c, (commit.tree(), commit.parents().collect::<Vec<_>>()));
     }
     let mut out = Vec::with_capacity(commits.len());
@@ -157,7 +206,9 @@ fn parents_first<D: Find>(db: &D, in_pack: &impl Fn(&gix::oid) -> bool, commits:
             if done.contains(&id) {
                 continue;
             }
-            let Some((tree, parents)) = info.get(&id) else { continue };
+            let Some((tree, parents)) = info.get(&id) else {
+                continue;
+            };
             if expanded {
                 done.insert(id);
                 out.push((id, *tree, parents.clone()));

@@ -112,7 +112,7 @@ export function whereChoices(of: {
             value: ANY,
             label: `On any of ${whose} computers`,
             detail:
-              "The one its last conversation is on, else one that's connected and has room. With the Claude Code signed in there.",
+              "The one its last conversation is on, else one that's standing by. With the Claude Code signed in there.",
             spend:
               "At Anthropic's prices, billed to whoever that computer's Claude is signed in as. It stops there with its work saved, and you can give it more.",
           },
@@ -146,9 +146,9 @@ export function whereChoices(of: {
       label: `On ${r.name}`,
       detail:
         (r.online && r.claudeSignedIn === false
-          ? `Connected now, up to ${r.capacity} at once. githost-runner couldn't find a Claude Code sign-in there: if agents don't work there, run \`claude auth login\` on it.`
+          ? `Standing by, up to ${r.capacity} at once. githost-runner couldn't find a Claude Code sign-in there: if agents don't work there, run \`claude auth login\` on it.`
           : r.online
-            ? `With the Claude Code signed in there. Connected now, up to ${r.capacity} at once.`
+            ? `With the Claude Code signed in there. Standing by, up to ${r.capacity} at once.`
             : starting
               ? `Offline. It starts if ${r.name} connects within 15 minutes.`
               : "Offline now.") +

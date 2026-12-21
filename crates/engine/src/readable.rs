@@ -52,7 +52,9 @@ impl Readable {
     pub(crate) fn of(o: &serde_json::Value) -> Res<Option<Readable>> {
         match o.get("readable") {
             None | Some(serde_json::Value::Null) => Ok(None),
-            Some(v) => Ok(Some(serde_json::from_value(v.clone()).map_err(|e| format!("readable: {e}"))?)),
+            Some(v) => Ok(Some(
+                serde_json::from_value(v.clone()).map_err(|e| format!("readable: {e}"))?,
+            )),
         }
     }
 }
@@ -63,10 +65,16 @@ impl Readable {
     pub(crate) fn says(&self, holder: Option<&str>) -> String {
         let held = match holder {
             None => "and no listed pack holds it".to_owned(),
-            Some(k) if self.fresh.iter().any(|f| f == k) => format!("though {k} holds it, listed since the set"),
+            Some(k) if self.fresh.iter().any(|f| f == k) => {
+                format!("though {k} holds it, listed since the set")
+            }
             Some(k) => format!("though {k} holds it, which can't vouch for it"),
         };
-        format!("{held} (reachable set {}, {} packs listed since)", self.reach.as_deref().unwrap_or("none"), self.fresh.len())
+        format!(
+            "{held} (reachable set {}, {} packs listed since)",
+            self.reach.as_deref().unwrap_or("none"),
+            self.fresh.len()
+        )
     }
 }
 
@@ -81,7 +89,8 @@ pub(crate) const REACH_CHANGED: &str = "x-githost-reach-changed";
 impl SetChanged {
     /// The header, on whatever answer says so.
     pub(crate) fn header(&self) -> tiny_http::Header {
-        tiny_http::Header::from_bytes(REACH_CHANGED, self.0.as_bytes()).expect("a checked key is a header value")
+        tiny_http::Header::from_bytes(REACH_CHANGED, self.0.as_bytes())
+            .expect("a checked key is a header value")
     }
 }
 
@@ -108,19 +117,35 @@ impl Judge {
             // or a hidden pack it left out. Nothing is read from it here, so it vouches for nothing.
             fresh.extend(view.index(k)?);
         }
-        Ok(Judge { reach: reach(cfg, repo, r)?, fresh })
+        Ok(Judge {
+            reach: reach(cfg, repo, r)?,
+            fresh,
+        })
     }
 
     /// `r`'s set and packs, among `packs` (ranged.rs `open`, which opened every pack `fresh` names
     /// that's still listed).
-    pub(crate) fn of_packs(cfg: &Cfg, repo: &str, packs: &[crate::ranged::Pack], r: &Readable) -> Res<Judge> {
+    pub(crate) fn of_packs(
+        cfg: &Cfg,
+        repo: &str,
+        packs: &[crate::ranged::Pack],
+        r: &Readable,
+    ) -> Res<Judge> {
         let mut fresh = Vec::new();
         for k in &r.fresh {
             // Rewritten since the list was read: its output is listed in its place.
-            let Some(p) = packs.iter().find(|p| p.key() == k.as_str()) else { continue };
-            fresh.push(gix_pack::index::File::at(p.idx.path(), gix::hash::Kind::Sha1)?);
+            let Some(p) = packs.iter().find(|p| p.key() == k.as_str()) else {
+                continue;
+            };
+            fresh.push(gix_pack::index::File::at(
+                p.idx.path(),
+                gix::hash::Kind::Sha1,
+            )?);
         }
-        Ok(Judge { reach: reach(cfg, repo, r)?, fresh })
+        Ok(Judge {
+            reach: reach(cfg, repo, r)?,
+            fresh,
+        })
     }
 
     /// May `id` be read by its id? SetChanged when only the set could say, and it changed.
@@ -137,7 +162,9 @@ impl Judge {
     /// The first of `ids` that may not be read, if any; an id that doesn't parse is one.
     pub(crate) fn refused<'a>(&self, ids: &'a [String]) -> Result<Option<&'a str>, SetChanged> {
         for s in ids {
-            let Ok(id) = ObjectId::from_hex(s.as_bytes()) else { return Ok(Some(s)) };
+            let Ok(id) = ObjectId::from_hex(s.as_bytes()) else {
+                return Ok(Some(s));
+            };
             if !self.holds(&id)? {
                 return Ok(Some(s));
             }
@@ -155,7 +182,10 @@ impl Judge {
         std::fs::write(at, sorted.concat()).unwrap();
         let file = std::fs::File::open(at).unwrap();
         // SAFETY: written whole above and never again.
-        Judge { reach: Some(Set::Mapped(unsafe { memmap2::Mmap::map(&file).unwrap() })), fresh: Vec::new() }
+        Judge {
+            reach: Some(Set::Mapped(unsafe { memmap2::Mmap::map(&file).unwrap() })),
+            fresh: Vec::new(),
+        }
     }
 }
 
@@ -163,7 +193,9 @@ impl Judge {
 fn reach(cfg: &Cfg, repo: &str, r: &Readable) -> Res<Option<Set>> {
     Ok(match &r.reach {
         None => None,
-        Some(k) if !valid_key(k, repo) => return Err(format!("readable: {k} isn't this repository's").into()),
+        Some(k) if !valid_key(k, repo) => {
+            return Err(format!("readable: {k} isn't this repository's").into());
+        }
         Some(k) => {
             let path = match fetched(cfg, repo, k, r.reach_sha256.as_deref()) {
                 Ok(p) => p,
@@ -205,12 +237,20 @@ impl Set {
 
 /// Is the 20-byte `id` in `set`, a sorted run of 20-byte ids?
 fn in_sorted(set: &[u8], id: &[u8]) -> bool {
-    set.as_chunks::<20>().0.binary_search_by(|c| c.as_slice().cmp(id)).is_ok()
+    set.as_chunks::<20>()
+        .0
+        .binary_search_by(|c| c.as_slice().cmp(id))
+        .is_ok()
 }
 
 /// A reachable set's key: `<repo>/<id>.reach`, beside the packs (packstore.ts validReachKey).
 pub(crate) fn valid_key(key: &str, repo: &str) -> bool {
-    key.strip_prefix(repo).and_then(|k| k.strip_prefix('/')).and_then(|k| k.strip_suffix(".reach")).is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+    key.strip_prefix(repo)
+        .and_then(|k| k.strip_prefix('/'))
+        .and_then(|k| k.strip_suffix(".reach"))
+        .is_some_and(|id| {
+            !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
 }
 
 /// What a call answers for an id it may not read: what it answers for one no pack holds.
@@ -220,7 +260,10 @@ pub(crate) fn absent(id: &str) -> String {
 
 /// Where this engine keeps the set stored under `key`.
 fn local(cfg: &Cfg, repo: &str, key: &str) -> PathBuf {
-    cfg.data.join(repo).join("reach").join(key.replace('/', "_"))
+    cfg.data
+        .join(repo)
+        .join("reach")
+        .join(key.replace('/', "_"))
 }
 
 /// How long a set found changed is taken to be so before R2 is asked again. Until its scan's swap
@@ -232,7 +275,11 @@ static CHANGED: Mutex<BTreeMap<PathBuf, Instant>> = Mutex::new(BTreeMap::new());
 
 /// Whether the set kept at `path` was found changed in the last CHANGED_FOR.
 fn changed_lately(path: &Path) -> bool {
-    CHANGED.lock().unwrap_or_else(|e| e.into_inner()).get(path).is_some_and(|at| at.elapsed() < CHANGED_FOR)
+    CHANGED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(path)
+        .is_some_and(|at| at.elapsed() < CHANGED_FOR)
 }
 
 fn note_changed(path: &Path) {
@@ -277,7 +324,11 @@ fn fetched(cfg: &Cfg, repo: &str, key: &str, sha256: Option<&str>) -> Res<PathBu
             install(&tmp, &path)?;
             return Ok(path);
         }
-        eprintln!("readable {repo}: {key} read as {}, not {}", read.as_deref().unwrap_or("nothing stored"), sha256.unwrap_or("a set of ids"));
+        eprintln!(
+            "readable {repo}: {key} read as {}, not {}",
+            read.as_deref().unwrap_or("nothing stored"),
+            sha256.unwrap_or("a set of ids")
+        );
     }
     std::fs::remove_file(&tmp).ok();
     note_changed(&path);
@@ -286,7 +337,8 @@ fn fetched(cfg: &Cfg, repo: &str, key: &str, sha256: Option<&str>) -> Res<PathBu
 
 /// The set under `key`, from R2 to `tmp` → its SHA-256 as it was read; None when R2 has no such object.
 fn read_set(cfg: &Cfg, key: &str, tmp: &Path) -> Res<Option<String>> {
-    let resp = match internal_get(cfg, &format!("{}/internal/packs/{key}", cfg.gateway), key).call() {
+    let resp = match internal_get(cfg, &format!("{}/internal/packs/{key}", cfg.gateway), key).call()
+    {
         Err(ureq::Error::StatusCode(404)) => return Ok(None),
         r => r?,
     };
@@ -306,10 +358,17 @@ fn read_set(cfg: &Cfg, key: &str, tmp: &Path) -> Res<Option<String>> {
 /// a request still names is fetched again.
 fn install(tmp: &Path, path: &Path) -> Res<()> {
     std::fs::rename(tmp, path)?;
-    let Some(dir) = path.parent() else { return Ok(()) };
+    let Some(dir) = path.parent() else {
+        return Ok(());
+    };
     let stale = std::time::Duration::from_secs(3600);
     for e in std::fs::read_dir(dir)?.flatten() {
-        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > stale);
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age > stale);
         if e.path() != path && old {
             std::fs::remove_file(e.path()).ok();
         }
@@ -351,7 +410,9 @@ pub(crate) mod tests {
 
     /// A gateway that answers each read of a set with the next of `bodies` (None: a 404), and the last from then on
     /// → its address, and how many reads it has answered.
-    pub(crate) fn serving(bodies: Vec<Option<Vec<u8>>>) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    pub(crate) fn serving(
+        bodies: Vec<Option<Vec<u8>>>,
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let url = format!("http://{}", server.server_addr().to_ip().unwrap());
         let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -361,7 +422,11 @@ pub(crate) mod tests {
                 let n = counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let body = bodies[n.min(bodies.len() - 1)].clone();
                 let status = if body.is_some() { 200 } else { 404 };
-                req.respond(tiny_http::Response::from_data(body.unwrap_or_default()).with_status_code(status)).ok();
+                req.respond(
+                    tiny_http::Response::from_data(body.unwrap_or_default())
+                        .with_status_code(status),
+                )
+                .ok();
             }
         });
         (url, reads)
@@ -373,15 +438,29 @@ pub(crate) mod tests {
 
     /// What a set read from R2 as `bodies` says of ids 1, 3 and 9, when its scan stored 1, 3 and 5,
     /// asked by ten requests → what each said, the same, and the reads of R2 they made.
-    fn judged(name: &str, bodies: Vec<Option<Vec<u8>>>, sha256: bool) -> (Vec<Option<bool>>, usize) {
+    fn judged(
+        name: &str,
+        bodies: Vec<Option<Vec<u8>>>,
+        sha256: bool,
+    ) -> (Vec<Option<bool>>, usize) {
         let data = std::env::temp_dir().join(format!("reach-{name}-{}", std::process::id()));
         std::fs::remove_dir_all(&data).ok();
         let (url, reads) = serving(bodies);
-        let cfg = Cfg { data: data.clone(), ..crate::upload_tests::cfg(&url) };
+        let cfg = Cfg {
+            data: data.clone(),
+            ..crate::upload_tests::cfg(&url)
+        };
         let sha256 = sha256.then(|| hex(&Sha256::digest(set_of(&[1, 3, 5]))));
-        let r = Readable { reach: Some("r/1-s.reach".into()), reach_sha256: sha256, ..Readable::default() };
+        let r = Readable {
+            reach: Some("r/1-s.reach".into()),
+            reach_sha256: sha256,
+            ..Readable::default()
+        };
         let ask = || {
-            let judge = Judge { reach: reach(&cfg, "r", &r).unwrap(), fresh: Vec::new() };
+            let judge = Judge {
+                reach: reach(&cfg, "r", &r).unwrap(),
+                fresh: Vec::new(),
+            };
             [1, 3, 9].map(|b| judge.holds(&id(b)).ok()).to_vec()
         };
         let said = ask();
@@ -394,38 +473,59 @@ pub(crate) mod tests {
 
     #[test]
     fn a_set_read_as_it_was_stored_says_what_it_holds() {
-        assert_eq!(judged("whole", vec![Some(set_of(&[1, 3, 5]))], true), (vec![Some(true), Some(true), Some(false)], 1));
+        assert_eq!(
+            judged("whole", vec![Some(set_of(&[1, 3, 5]))], true),
+            (vec![Some(true), Some(true), Some(false)], 1)
+        );
     }
 
     /// The read went wrong, not the object: the second read is whole, and judges.
     #[test]
     fn a_set_that_arrives_changed_once_is_read_again() {
         let bodies = vec![Some(set_of(&[1, 4, 5])), Some(set_of(&[1, 3, 5]))];
-        assert_eq!(judged("once", bodies, true), (vec![Some(true), Some(true), Some(false)], 2));
+        assert_eq!(
+            judged("once", bodies, true),
+            (vec![Some(true), Some(true), Some(false)], 2)
+        );
     }
 
     #[test]
     fn a_set_with_a_part_of_it_changed_says_nothing() {
-        assert_eq!(judged("part", vec![Some(set_of(&[1, 4, 5]))], true), (vec![None; 3], 2));
-        assert_eq!(judged("short", vec![Some(b"cut".to_vec())], true), (vec![None; 3], 2));
+        assert_eq!(
+            judged("part", vec![Some(set_of(&[1, 4, 5]))], true),
+            (vec![None; 3], 2)
+        );
+        assert_eq!(
+            judged("short", vec![Some(b"cut".to_vec())], true),
+            (vec![None; 3], 2)
+        );
     }
 
     /// Gone from R2, with a hash or without one.
     #[test]
     fn a_set_that_isnt_stored_says_nothing() {
         assert_eq!(judged("gone", vec![None], true), (vec![None; 3], 2));
-        assert_eq!(judged("gone-unhashed", vec![None], false), (vec![None; 3], 2));
+        assert_eq!(
+            judged("gone-unhashed", vec![None], false),
+            (vec![None; 3], 2)
+        );
     }
 
     /// Whole and sorted, but another scan's: only the hash tells it from the one asked for.
     #[test]
     fn another_scans_whole_set_under_its_key_says_nothing() {
-        assert_eq!(judged("older", vec![Some(set_of(&[1, 9]))], true), (vec![None; 3], 2));
+        assert_eq!(
+            judged("older", vec![Some(set_of(&[1, 9]))], true),
+            (vec![None; 3], 2)
+        );
     }
 
     #[test]
     fn a_set_stored_before_scans_gave_its_hash_is_read_as_it_is() {
-        assert_eq!(judged("unhashed", vec![Some(set_of(&[1, 3, 5]))], false), (vec![Some(true), Some(true), Some(false)], 1));
+        assert_eq!(
+            judged("unhashed", vec![Some(set_of(&[1, 3, 5]))], false),
+            (vec![Some(true), Some(true), Some(false)], 1)
+        );
     }
 
     #[test]

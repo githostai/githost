@@ -37,12 +37,18 @@ pub(crate) fn carried_by(
             2
         }
     };
-    let mut order: Vec<usize> = (0..updates.len()).filter(|&i| !updates[i].1.bytes().all(|b| b == b'0')).collect();
-    order.sort_by(|&a, &b| (rank(&updates[a].0), &updates[a].0, a).cmp(&(rank(&updates[b].0), &updates[b].0, b)));
+    let mut order: Vec<usize> = (0..updates.len())
+        .filter(|&i| !updates[i].1.bytes().all(|b| b == b'0'))
+        .collect();
+    order.sort_by(|&a, &b| {
+        (rank(&updates[a].0), &updates[a].0, a).cmp(&(rank(&updates[b].0), &updates[b].0, b))
+    });
     let mut stack = Vec::new();
     for u in order {
         let Ok(index) = i32::try_from(u) else { break };
-        let Some(tip) = peel(&updates[u].1) else { continue };
+        let Some(tip) = peel(&updates[u].1) else {
+            continue;
+        };
         stack.push(tip);
         while let Some(id) = stack.pop() {
             let Some(&i) = at.get(&id) else { continue };
@@ -50,7 +56,11 @@ pub(crate) fn carried_by(
                 continue;
             }
             out[i] = index;
-            stack.extend(parents(&id).into_iter().filter(|p| at.get(p).is_some_and(|&j| out[j] == -1)));
+            stack.extend(
+                parents(&id)
+                    .into_iter()
+                    .filter(|p| at.get(p).is_some_and(|&j| out[j] == -1)),
+            );
         }
     }
     out
@@ -67,10 +77,34 @@ mod tests {
     /// A history: 1 ← 2 ← 3 (main), 2 ← 4 (topic), 4 ← 5 tagged by tag 9; 0 is outside the pack,
     /// the parent of 1.
     fn run(updates: &[(&str, u8)], default: Option<&str>) -> Vec<i32> {
-        let commits: Vec<String> = [1, 2, 3, 4, 5, 6].iter().map(|&n| id(n).to_string()).collect();
-        let parents: HashMap<ObjectId, Vec<ObjectId>> =
-            [(1, vec![0]), (2, vec![1]), (3, vec![2]), (4, vec![2]), (5, vec![4]), (6, vec![])].into_iter().map(|(c, ps)| (id(c), ps.into_iter().map(id).collect())).collect();
-        let updates: Vec<(String, String)> = updates.iter().map(|(r, n)| ((*r).to_owned(), if *n == 0 { "0".repeat(40) } else { id(*n).to_string() })).collect();
+        let commits: Vec<String> = [1, 2, 3, 4, 5, 6]
+            .iter()
+            .map(|&n| id(n).to_string())
+            .collect();
+        let parents: HashMap<ObjectId, Vec<ObjectId>> = [
+            (1, vec![0]),
+            (2, vec![1]),
+            (3, vec![2]),
+            (4, vec![2]),
+            (5, vec![4]),
+            (6, vec![]),
+        ]
+        .into_iter()
+        .map(|(c, ps)| (id(c), ps.into_iter().map(id).collect()))
+        .collect();
+        let updates: Vec<(String, String)> = updates
+            .iter()
+            .map(|(r, n)| {
+                (
+                    (*r).to_owned(),
+                    if *n == 0 {
+                        "0".repeat(40)
+                    } else {
+                        id(*n).to_string()
+                    },
+                )
+            })
+            .collect();
         let mut walked = 0;
         let out = carried_by(
             &commits,
@@ -85,17 +119,34 @@ mod tests {
                 parents.get(c).cloned().unwrap_or_default()
             },
         );
-        assert!(walked <= commits.len(), "each pack commit read once at most");
+        assert!(
+            walked <= commits.len(),
+            "each pack commit read once at most"
+        );
         out
     }
 
     #[test]
     fn the_default_branch_takes_what_it_reaches_first_then_branches_then_the_rest_by_name() {
         // Sent: tag, topic, main. main (index 2) takes 1..3; topic (1) takes 4; the tag (0), 5.
-        let out = run(&[("refs/tags/v1", 9), ("refs/heads/topic", 4), ("refs/heads/main", 3)], Some("refs/heads/main"));
+        let out = run(
+            &[
+                ("refs/tags/v1", 9),
+                ("refs/heads/topic", 4),
+                ("refs/heads/main", 3),
+            ],
+            Some("refs/heads/main"),
+        );
         assert_eq!(out, vec![2, 2, 2, 1, 0, -1], "6: no update reaches it");
         // With another default, it takes the shared history.
-        let out = run(&[("refs/tags/v1", 9), ("refs/heads/topic", 4), ("refs/heads/main", 3)], Some("refs/heads/topic"));
+        let out = run(
+            &[
+                ("refs/tags/v1", 9),
+                ("refs/heads/topic", 4),
+                ("refs/heads/main", 3),
+            ],
+            Some("refs/heads/topic"),
+        );
         assert_eq!(out, vec![1, 1, 2, 1, 0, -1]);
         // No default among the updates: branches by name (main before topic).
         let out = run(&[("refs/heads/topic", 5), ("refs/heads/main", 3)], None);
@@ -104,7 +155,10 @@ mod tests {
 
     #[test]
     fn a_deletion_carries_nothing_and_a_single_ref_push_carries_what_it_reaches() {
-        let out = run(&[("refs/heads/gone", 0), ("refs/heads/main", 5)], Some("refs/heads/main"));
+        let out = run(
+            &[("refs/heads/gone", 0), ("refs/heads/main", 5)],
+            Some("refs/heads/main"),
+        );
         assert_eq!(out, vec![1, 1, -1, 1, 1, -1]);
     }
 }

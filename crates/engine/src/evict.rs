@@ -25,7 +25,10 @@ use crate::{Cfg, in_use, jobs, unique_id, valid_repo};
 
 /// Free bytes the disk keeps before a fill: `GITHOST_ENGINE_DISK_FREE` (bytes), else a fifth of it.
 fn target(total: u64) -> u64 {
-    std::env::var("GITHOST_ENGINE_DISK_FREE").ok().and_then(|v| v.parse().ok()).unwrap_or(total / 5)
+    std::env::var("GITHOST_ENGINE_DISK_FREE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(total / 5)
 }
 
 /// The free and total bytes of the filesystem holding `path`.
@@ -52,10 +55,17 @@ pub(crate) fn used_mark(dir: &Path) -> PathBuf {
 /// Note that the repository at `dir` is in use now.
 pub(crate) fn touch(dir: &Path) {
     let mark = used_mark(dir);
-    let file = std::fs::File::options().create(true).append(true).open(&mark).or_else(|_| {
-        std::fs::create_dir_all(dir)?;
-        std::fs::File::options().create(true).append(true).open(&mark)
-    });
+    let file = std::fs::File::options()
+        .create(true)
+        .append(true)
+        .open(&mark)
+        .or_else(|_| {
+            std::fs::create_dir_all(dir)?;
+            std::fs::File::options()
+                .create(true)
+                .append(true)
+                .open(&mark)
+        });
     if let Ok(f) = file {
         f.set_modified(SystemTime::now()).ok();
     }
@@ -70,11 +80,16 @@ fn repositories(data: &Path) -> Vec<(SystemTime, String)> {
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
             let dir = e.path();
-            let cached = ["keys", "objects", "indexes", "reach"].iter().any(|d| dir.join(d).is_dir());
+            let cached = ["keys", "objects", "indexes", "reach"]
+                .iter()
+                .any(|d| dir.join(d).is_dir());
             if !valid_repo(&name) || !cached {
                 return None;
             }
-            let when = std::fs::metadata(used_mark(&dir)).or_else(|_| std::fs::metadata(&dir)).and_then(|m| m.modified()).ok()?;
+            let when = std::fs::metadata(used_mark(&dir))
+                .or_else(|_| std::fs::metadata(&dir))
+                .and_then(|m| m.modified())
+                .ok()?;
             Some((when, name))
         })
         .collect();
@@ -96,7 +111,9 @@ pub(crate) fn make_room(cfg: &Cfg, repo: &str) -> Vec<String> {
 /// `make_room` to free bytes `want`, else to `target`.
 pub(crate) fn make_room_to(cfg: &Cfg, repo: &str, want: Option<u64>) -> Vec<String> {
     let mut gone = Vec::new();
-    let Some((free, total)) = space(&cfg.data) else { return gone };
+    let Some((free, total)) = space(&cfg.data) else {
+        return gone;
+    };
     let want = want.unwrap_or_else(|| target(total));
     if free >= want {
         return gone;
@@ -109,13 +126,19 @@ pub(crate) fn make_room_to(cfg: &Cfg, repo: &str, want: Option<u64>) -> Vec<Stri
             continue;
         }
         let dir = cfg.data.join(&name);
-        let aside = cfg.data.join("tmp").join(format!("evicted-{}", unique_id()));
+        let aside = cfg
+            .data
+            .join("tmp")
+            .join(format!("evicted-{}", unique_id()));
         {
             let mut m = in_use().lock().unwrap_or_else(|e| e.into_inner());
             if m.get(&dir).is_some_and(|u| !u.live.is_empty()) || rewriting(&dir) {
                 continue;
             }
-            if std::fs::create_dir_all(cfg.data.join("tmp")).and_then(|()| std::fs::rename(&dir, &aside)).is_err() {
+            if std::fs::create_dir_all(cfg.data.join("tmp"))
+                .and_then(|()| std::fs::rename(&dir, &aside))
+                .is_err()
+            {
                 continue;
             }
             // Its retired packs went with it.
@@ -126,7 +149,13 @@ pub(crate) fn make_room_to(cfg: &Cfg, repo: &str, want: Option<u64>) -> Vec<Stri
     }
     if !gone.is_empty() {
         let left = space(&cfg.data).map_or(0, |(f, _)| f);
-        eprintln!("evict: {} left the cache to make room for {repo} ({} MB free, target {} MB): {}", gone.len(), left >> 20, want >> 20, gone.join(", "));
+        eprintln!(
+            "evict: {} left the cache to make room for {repo} ({} MB free, target {} MB): {}",
+            gone.len(),
+            left >> 20,
+            want >> 20,
+            gone.join(", ")
+        );
     }
     gone
 }
@@ -142,7 +171,12 @@ mod tests {
         std::fs::write(dir.join("keys").join("k"), "x").unwrap();
         touch(&dir);
         let when = SystemTime::now() - std::time::Duration::from_secs(age_s);
-        std::fs::File::options().append(true).open(used_mark(&dir)).unwrap().set_modified(when).unwrap();
+        std::fs::File::options()
+            .append(true)
+            .open(used_mark(&dir))
+            .unwrap()
+            .set_modified(when)
+            .unwrap();
     }
 
     /// With the disk under its target, the least recently used repositories go first, and never
@@ -151,8 +185,18 @@ mod tests {
     fn the_least_recently_used_repositories_go_first_and_never_one_in_use() {
         let data = std::env::temp_dir().join(format!("evict-{}", std::process::id()));
         std::fs::remove_dir_all(&data).ok();
-        let cfg = Cfg { data: data.clone(), ..crate::upload_tests::cfg("http://127.0.0.1:9") };
-        for (r, age) in [("oldest", 400), ("held", 300), ("rewriting", 250), ("old", 200), ("filling", 150), ("new", 10)] {
+        let cfg = Cfg {
+            data: data.clone(),
+            ..crate::upload_tests::cfg("http://127.0.0.1:9")
+        };
+        for (r, age) in [
+            ("oldest", 400),
+            ("held", 300),
+            ("rewriting", 250),
+            ("old", 200),
+            ("filling", 150),
+            ("new", 10),
+        ] {
             cached(&cfg, r, age);
         }
         std::fs::create_dir_all(data.join("rewriting/rewrites/k")).unwrap();
@@ -160,7 +204,10 @@ mod tests {
         // Using touched it: as old again.
         cached(&cfg, "held", 300);
         let order: Vec<String> = repositories(&data).into_iter().map(|(_, n)| n).collect();
-        assert_eq!(order, ["oldest", "held", "rewriting", "old", "filling", "new"]);
+        assert_eq!(
+            order,
+            ["oldest", "held", "rewriting", "old", "filling", "new"]
+        );
         // A target no disk meets: everything that may go goes.
         let gone = make_room_to(&cfg, "filling", Some(u64::MAX));
         assert_eq!(gone, ["oldest", "old", "new"]);
@@ -177,7 +224,10 @@ mod tests {
     fn a_disk_with_room_keeps_everything() {
         let data = std::env::temp_dir().join(format!("evict-room-{}", std::process::id()));
         std::fs::remove_dir_all(&data).ok();
-        let cfg = Cfg { data: data.clone(), ..crate::upload_tests::cfg("http://127.0.0.1:9") };
+        let cfg = Cfg {
+            data: data.clone(),
+            ..crate::upload_tests::cfg("http://127.0.0.1:9")
+        };
         cached(&cfg, "a", 100);
         assert!(make_room_to(&cfg, "b", Some(0)).is_empty());
         assert!(data.join("a").exists());

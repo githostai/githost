@@ -62,7 +62,17 @@ fn lex(src: &str) -> Result<Vec<Tok>, ExprError> {
         let two = |n: char| b.get(i + 1) == Some(&n);
         let operand_pos = !matches!(
             out.last(),
-            Some(Tok::Num(_) | Tok::Str(_) | Tok::Ident(_) | Tok::Null | Tok::True | Tok::False | Tok::RParen | Tok::RBracket | Tok::Star)
+            Some(
+                Tok::Num(_)
+                    | Tok::Str(_)
+                    | Tok::Ident(_)
+                    | Tok::Null
+                    | Tok::True
+                    | Tok::False
+                    | Tok::RParen
+                    | Tok::RBracket
+                    | Tok::Star
+            )
         );
         match c {
             '(' => out.push(Tok::LParen),
@@ -71,7 +81,9 @@ fn lex(src: &str) -> Result<Vec<Tok>, ExprError> {
             ']' => out.push(Tok::RBracket),
             ',' => out.push(Tok::Comma),
             '*' => out.push(Tok::Star),
-            '.' if !b.get(i + 1).is_some_and(|c| c.is_ascii_digit()) || !operand_pos => out.push(Tok::Dot),
+            '.' if !b.get(i + 1).is_some_and(|c| c.is_ascii_digit()) || !operand_pos => {
+                out.push(Tok::Dot)
+            }
             '!' if two('=') => {
                 out.push(Tok::Ne);
                 i += 1;
@@ -104,7 +116,11 @@ fn lex(src: &str) -> Result<Vec<Tok>, ExprError> {
                 i += 1;
                 loop {
                     match b.get(i) {
-                        None => return err("unterminated string literal: strings use single quotes, and '' for a quote inside"),
+                        None => {
+                            return err(
+                                "unterminated string literal: strings use single quotes, and '' for a quote inside",
+                            );
+                        }
                         Some('\'') if b.get(i + 1) == Some(&'\'') => {
                             s.push('\'');
                             i += 2;
@@ -118,15 +134,24 @@ fn lex(src: &str) -> Result<Vec<Tok>, ExprError> {
                 }
                 out.push(Tok::Str(s));
             }
-            '"' => return err("double-quoted strings aren't allowed in expressions: use single quotes"),
+            '"' => {
+                return err(
+                    "double-quoted strings aren't allowed in expressions: use single quotes",
+                );
+            }
             c if c.is_ascii_digit() || ((c == '-' || c == '+' || c == '.') && operand_pos) => {
                 let start = i;
                 i += 1;
-                while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == '.' || ((b[i] == '-' || b[i] == '+') && matches!(b[i - 1], 'e' | 'E'))) {
+                while i < b.len()
+                    && (b[i].is_ascii_alphanumeric()
+                        || b[i] == '.'
+                        || ((b[i] == '-' || b[i] == '+') && matches!(b[i - 1], 'e' | 'E')))
+                {
                     i += 1;
                 }
                 let text: String = b[start..i].iter().collect();
-                let n = parse_number(&text).ok_or_else(|| ExprError(format!("invalid number {text:?}")))?;
+                let n = parse_number(&text)
+                    .ok_or_else(|| ExprError(format!("invalid number {text:?}")))?;
                 out.push(Tok::Num(n));
                 continue;
             }
@@ -169,7 +194,10 @@ pub fn parse_number(s: &str) -> Option<f64> {
     } else if body.eq_ignore_ascii_case("infinity") {
         f64::INFINITY
     } else {
-        if !body.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'.' | b'e' | b'E' | b'-' | b'+')) {
+        if !body
+            .bytes()
+            .all(|c| c.is_ascii_digit() || matches!(c, b'.' | b'e' | b'E' | b'-' | b'+'))
+        {
             return None;
         }
         body.parse::<f64>().ok()?
@@ -251,7 +279,11 @@ impl Parser {
     /// One more operator, so that no expression's tree outgrows the stack that walks it.
     fn op(&mut self) -> Result<(), ExprError> {
         self.ops += 1;
-        if self.ops > MAX_OPS { err(format!("an expression has at most {MAX_OPS} operators")) } else { Ok(()) }
+        if self.ops > MAX_OPS {
+            err(format!("an expression has at most {MAX_OPS} operators"))
+        } else {
+            Ok(())
+        }
     }
     fn or(&mut self) -> Result<Expr, ExprError> {
         self.depth += 1;
@@ -367,12 +399,24 @@ impl Parser {
                                 break;
                             }
                             if !self.eat(&Tok::Comma) {
-                                return err(format!("expected ',' or ')' in arguments of {name}()"));
+                                return err(format!(
+                                    "expected ',' or ')' in arguments of {name}()"
+                                ));
                             }
                         }
                     }
                     if args.len() < min || args.len() > max {
-                        return err(format!("{name}() takes {} arguments, got {}", if min == max { min.to_string() } else if max == usize::MAX { format!("at least {min}") } else { format!("{min} to {max}") }, args.len()));
+                        return err(format!(
+                            "{name}() takes {} arguments, got {}",
+                            if min == max {
+                                min.to_string()
+                            } else if max == usize::MAX {
+                                format!("at least {min}")
+                            } else {
+                                format!("{min} to {max}")
+                            },
+                            args.len()
+                        ));
                     }
                     Ok(Expr::Call(lname, args))
                 } else {
@@ -393,10 +437,18 @@ pub fn parse(src: &str) -> Result<Expr, ExprError> {
     if toks.is_empty() {
         return err("empty expression");
     }
-    let mut p = Parser { toks, pos: 0, depth: 0, ops: 0 };
+    let mut p = Parser {
+        toks,
+        pos: 0,
+        depth: 0,
+        ops: 0,
+    };
     let e = p.or()?;
     if p.pos < p.toks.len() {
-        return err(format!("unexpected {:?} after the expression", p.toks[p.pos]));
+        return err(format!(
+            "unexpected {:?} after the expression",
+            p.toks[p.pos]
+        ));
     }
     Ok(e)
 }
@@ -405,7 +457,10 @@ impl Expr {
     /// Whether the expression calls a status function (success, failure, always, cancelled).
     pub fn has_status_fn(&self) -> bool {
         match self {
-            Expr::Call(n, a) => matches!(n.as_str(), "success" | "failure" | "always" | "cancelled") || a.iter().any(Expr::has_status_fn),
+            Expr::Call(n, a) => {
+                matches!(n.as_str(), "success" | "failure" | "always" | "cancelled")
+                    || a.iter().any(Expr::has_status_fn)
+            }
             Expr::Prop(e, _) | Expr::Filter(e) | Expr::Not(e) => e.has_status_fn(),
             Expr::Index(a, b) | Expr::Bin(a, _, b) => a.has_status_fn() || b.has_status_fn(),
             Expr::Lit(_) | Expr::Context(_) => false,
@@ -448,8 +503,16 @@ impl Scope {
     }
     /// The same scope with the contexts `names` lists and no others.
     pub fn only(&self, names: &[&str]) -> Scope {
-        let contexts = self.contexts.iter().filter(|(k, _)| names.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
-        Scope { contexts, ..self.clone() }
+        let contexts = self
+            .contexts
+            .iter()
+            .filter(|(k, _)| names.contains(&k.as_str()))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        Scope {
+            contexts,
+            ..self.clone()
+        }
     }
     pub fn get(&self, name: &str) -> Option<&Value> {
         self.contexts.get(&name.to_ascii_lowercase())
@@ -475,7 +538,9 @@ pub fn num(n: f64) -> Value {
     if n.fract() == 0.0 && n.abs() < 9.0e15 {
         Value::from(n as i64)
     } else {
-        serde_json::Number::from_f64(n).map(Value::Number).unwrap_or(Value::Null)
+        serde_json::Number::from_f64(n)
+            .map(Value::Number)
+            .unwrap_or(Value::Null)
     }
 }
 
@@ -483,7 +548,11 @@ fn prop(v: &Value, key: &str) -> Value {
     match v {
         Value::Object(m) => m
             .get(key)
-            .or_else(|| m.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v))
+            .or_else(|| {
+                m.iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(key))
+                    .map(|(_, v)| v)
+            })
             .cloned()
             .unwrap_or(Value::Null),
         _ => Value::Null,
@@ -529,7 +598,11 @@ pub fn fmt_number(n: f64) -> String {
     if n.is_nan() {
         "NaN".into()
     } else if n.is_infinite() {
-        if n > 0.0 { "Infinity".into() } else { "-Infinity".into() }
+        if n > 0.0 {
+            "Infinity".into()
+        } else {
+            "-Infinity".into()
+        }
     } else if n.fract() == 0.0 && n.abs() < 1e15 {
         format!("{}", n as i64)
     } else {
@@ -588,8 +661,15 @@ impl Expr {
             Expr::Context(name) => match scope.contexts.get(name) {
                 Some(v) => V::One(v.clone()),
                 None => {
-                    let known = scope.contexts.keys().cloned().collect::<Vec<_>>().join(", ");
-                    return err(format!("unrecognized named-value '{name}' (available here: {known})"));
+                    let known = scope
+                        .contexts
+                        .keys()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return err(format!(
+                        "unrecognized named-value '{name}' (available here: {known})"
+                    ));
                 }
             },
             Expr::Prop(e, p) => match e.eval_v(scope)? {
@@ -650,14 +730,27 @@ fn call(name: &str, args: &[Expr], scope: &Scope) -> Result<Value, ExprError> {
         "cancelled" => return Ok(Value::Bool(st.cancelled)),
         _ => {}
     }
-    let a: Vec<Value> = args.iter().map(|e| e.eval(scope)).collect::<Result<_, _>>()?;
+    let a: Vec<Value> = args
+        .iter()
+        .map(|e| e.eval(scope))
+        .collect::<Result<_, _>>()?;
     Ok(match name {
         "contains" => Value::Bool(match &a[0] {
             Value::Array(items) => items.iter().any(|i| loose_eq(i, &a[1])),
-            v => to_string(v).to_lowercase().contains(&to_string(&a[1]).to_lowercase()),
+            v => to_string(v)
+                .to_lowercase()
+                .contains(&to_string(&a[1]).to_lowercase()),
         }),
-        "startswith" => Value::Bool(to_string(&a[0]).to_lowercase().starts_with(&to_string(&a[1]).to_lowercase())),
-        "endswith" => Value::Bool(to_string(&a[0]).to_lowercase().ends_with(&to_string(&a[1]).to_lowercase())),
+        "startswith" => Value::Bool(
+            to_string(&a[0])
+                .to_lowercase()
+                .starts_with(&to_string(&a[1]).to_lowercase()),
+        ),
+        "endswith" => Value::Bool(
+            to_string(&a[0])
+                .to_lowercase()
+                .ends_with(&to_string(&a[1]).to_lowercase()),
+        ),
         "format" => Value::String(format(&to_string(&a[0]), &a[1..])?),
         "join" => {
             let sep = a.get(1).map(to_string).unwrap_or_else(|| ",".into());
@@ -678,14 +771,23 @@ fn call(name: &str, args: &[Expr], scope: &Scope) -> Result<Value, ExprError> {
         "tojson" => Value::String(to_json(&a[0])),
         // The job's workspace (github.workspace): where a step's hashFiles looks.
         "hashfiles" => {
-            let ws = scope.get("github").and_then(|g| g.get("workspace")).and_then(Value::as_str).filter(|w| !w.is_empty());
-            let Some(ws) = ws else { return err("hashFiles() only works in steps, once the job has a workspace") };
+            let ws = scope
+                .get("github")
+                .and_then(|g| g.get("workspace"))
+                .and_then(Value::as_str)
+                .filter(|w| !w.is_empty());
+            let Some(ws) = ws else {
+                return err("hashFiles() only works in steps, once the job has a workspace");
+            };
             let pats: Vec<String> = a.iter().map(to_string).collect();
-            Value::String(super::hashfiles::hash_files(std::path::Path::new(ws), &pats).map_err(ExprError)?)
+            Value::String(
+                super::hashfiles::hash_files(std::path::Path::new(ws), &pats).map_err(ExprError)?,
+            )
         }
         "fromjson" => {
             let s = to_string(&a[0]);
-            serde_json::from_str(&s).map_err(|e| ExprError(format!("fromJSON: invalid JSON {s:?}: {e}")))?
+            serde_json::from_str(&s)
+                .map_err(|e| ExprError(format!("fromJSON: invalid JSON {s:?}: {e}")))?
         }
         _ => return err(format!("unknown function {name}()")),
     })
@@ -694,7 +796,10 @@ fn call(name: &str, args: &[Expr], scope: &Scope) -> Result<Value, ExprError> {
 /// `more` after `out`, within MAX_TEXT: a short expression can ask for any amount.
 fn add(out: &mut String, more: &str) -> Result<(), ExprError> {
     if out.len() + more.len() > MAX_TEXT {
-        return err(format!("an expression's text is at most {} MiB", MAX_TEXT >> 20));
+        return err(format!(
+            "an expression's text is at most {} MiB",
+            MAX_TEXT >> 20
+        ));
     }
     out.push_str(more);
     Ok(())
@@ -715,10 +820,18 @@ fn format(fmt: &str, args: &[Value]) -> Result<String, ExprError> {
                 i += 2;
             }
             '{' => {
-                let end = c[i..].iter().position(|&x| x == '}').map(|p| p + i).ok_or_else(|| ExprError(format!("format: unclosed '{{' in {fmt:?}")))?;
+                let end = c[i..]
+                    .iter()
+                    .position(|&x| x == '}')
+                    .map(|p| p + i)
+                    .ok_or_else(|| ExprError(format!("format: unclosed '{{' in {fmt:?}")))?;
                 let n: String = c[i + 1..end].iter().collect();
-                let n: usize = n.trim().parse().map_err(|_| ExprError(format!("format: invalid placeholder {{{n}}} in {fmt:?}")))?;
-                let v = args.get(n).ok_or_else(|| ExprError(format!("format: {{{n}}} but only {} arguments", args.len())))?;
+                let n: usize = n.trim().parse().map_err(|_| {
+                    ExprError(format!("format: invalid placeholder {{{n}}} in {fmt:?}"))
+                })?;
+                let v = args.get(n).ok_or_else(|| {
+                    ExprError(format!("format: {{{n}}} but only {} arguments", args.len()))
+                })?;
                 add(&mut out, &to_string(v))?;
                 i = end + 1;
             }
@@ -764,7 +877,8 @@ pub fn template(s: &str) -> Result<Vec<Part>, ExprError> {
             i += 1;
         }
         let end = end.ok_or_else(|| ExprError("'${{' without a closing '}}'".into()))?;
-        let e = parse(&body[..end]).map_err(|e| ExprError(format!("in ${{{{{}}}}}: {e}", shown(&body[..end]))))?;
+        let e = parse(&body[..end])
+            .map_err(|e| ExprError(format!("in ${{{{{}}}}}: {e}", shown(&body[..end]))))?;
         parts.push(Part::Expr(e));
         rest = &body[end + 2..];
     }
@@ -815,7 +929,11 @@ pub fn eval_string(s: &str, scope: &Scope) -> Result<String, ExprError> {
 pub fn eval_deep(v: &Value, scope: &Scope) -> Result<Value, ExprError> {
     Ok(match v {
         Value::String(s) if has_template(s) => eval_template(s, scope)?,
-        Value::Array(a) => Value::Array(a.iter().map(|v| eval_deep(v, scope)).collect::<Result<_, _>>()?),
+        Value::Array(a) => Value::Array(
+            a.iter()
+                .map(|v| eval_deep(v, scope))
+                .collect::<Result<_, _>>()?,
+        ),
         Value::Object(m) => {
             let mut o = Map::new();
             for (k, v) in m {
@@ -842,18 +960,32 @@ pub fn parse_condition(s: &str) -> Result<Expr, ExprError> {
         for p in parts {
             let x = match p {
                 Part::Text(s) => Expr::Lit(Value::String(s)),
-                Part::Expr(e) => Expr::Call("format".into(), vec![Expr::Lit(Value::String("{0}".into())), e]),
+                Part::Expr(e) => Expr::Call(
+                    "format".into(),
+                    vec![Expr::Lit(Value::String("{0}".into())), e],
+                ),
             };
             e = Some(match e {
                 None => x,
-                Some(prev) => Expr::Call("format".into(), vec![Expr::Lit(Value::String("{0}{1}".into())), prev, x]),
+                Some(prev) => Expr::Call(
+                    "format".into(),
+                    vec![Expr::Lit(Value::String("{0}{1}".into())), prev, x],
+                ),
             });
         }
         e.unwrap_or(Expr::Lit(Value::Null))
     } else {
         parse(t)?
     };
-    Ok(if e.has_status_fn() { e } else { Expr::Bin(Box::new(Expr::Call("success".into(), vec![])), BinOp::And, Box::new(e)) })
+    Ok(if e.has_status_fn() {
+        e
+    } else {
+        Expr::Bin(
+            Box::new(Expr::Call("success".into(), vec![])),
+            BinOp::And,
+            Box::new(e),
+        )
+    })
 }
 
 #[cfg(test)]
@@ -863,7 +995,10 @@ mod tests {
     #[test]
     fn hostile_expressions_are_refused() {
         let refused = |src: String, why: &str| {
-            let e = parse(&src).and_then(|e| e.eval(&Scope::default())).unwrap_err().0;
+            let e = parse(&src)
+                .and_then(|e| e.eval(&Scope::default()))
+                .unwrap_err()
+                .0;
             assert!(e.contains(why), "{e}");
         };
         refused("(".repeat(20_000), "deep");
@@ -871,11 +1006,23 @@ mod tests {
         refused("1".to_string() + &"||1".repeat(5_000), "operators");
         refused("github".to_string() + &".a".repeat(5_000), "operators");
         refused("1".repeat(30_000), "characters");
-        refused("format('{0}{0}{0}{0}{0}{0}{0}{0}{0}{0}',".repeat(9) + "'xxxxxxxxxx'" + &")".repeat(9), "MiB");
-        refused("join(fromJSON('[1,2,3,4,5,6,7,8,9]'), format('{0}{0}{0}{0}{0}{0}{0}{0}{0}{0}',".to_string() + &"format('{0}{0}{0}{0}{0}{0}{0}{0}{0}{0}',".repeat(5) + "'x'" + &")".repeat(7), "MiB");
+        refused(
+            "format('{0}{0}{0}{0}{0}{0}{0}{0}{0}{0}',".repeat(9) + "'xxxxxxxxxx'" + &")".repeat(9),
+            "MiB",
+        );
+        refused(
+            "join(fromJSON('[1,2,3,4,5,6,7,8,9]'), format('{0}{0}{0}{0}{0}{0}{0}{0}{0}{0}',"
+                .to_string()
+                + &"format('{0}{0}{0}{0}{0}{0}{0}{0}{0}{0}',".repeat(5)
+                + "'x'"
+                + &")".repeat(7),
+            "MiB",
+        );
         // The most allowed is walked in the stack a thread has (2 MiB), in this build too.
         let most = "1==".repeat(MAX_OPS) + &"(".repeat(49) + "1" + &")".repeat(49);
-        let walk = std::thread::Builder::new().stack_size(2 << 20).spawn(move || parse(&most).unwrap().eval(&Scope::default()).is_ok());
+        let walk = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || parse(&most).unwrap().eval(&Scope::default()).is_ok());
         assert!(walk.unwrap().join().unwrap());
     }
     use serde_json::json;
@@ -884,12 +1031,18 @@ mod tests {
         let mut s = Scope::default();
         s.set("github", json!({"ref": "refs/heads/main", "event_name": "push", "event": {"commits": [{"id": "a", "author": {"name": "X"}}, {"id": "b", "author": {"name": "Y"}}]}}));
         s.set("matrix", json!({"os": "linux", "n": 3}));
-        s.set("steps", json!({"my-step": {"outputs": {"v": "42"}, "outcome": "success"}}));
+        s.set(
+            "steps",
+            json!({"my-step": {"outputs": {"v": "42"}, "outcome": "success"}}),
+        );
         s
     }
 
     fn ev(src: &str) -> Value {
-        parse(src).unwrap_or_else(|e| panic!("{src}: {e}")).eval(&scope()).unwrap_or_else(|e| panic!("{src}: {e}"))
+        parse(src)
+            .unwrap_or_else(|e| panic!("{src}: {e}"))
+            .eval(&scope())
+            .unwrap_or_else(|e| panic!("{src}: {e}"))
     }
 
     #[test]
@@ -930,26 +1083,51 @@ mod tests {
         assert_eq!(ev("'' || 'fallback'"), json!("fallback"));
         assert_eq!(ev("!matrix.os"), json!(false));
         assert_eq!(ev("!(1 == 2) && (2 > 1)"), json!(true));
-        assert_eq!(ev("github.event_name == 'push' || github.event_name == 'pull_request'"), json!(true));
+        assert_eq!(
+            ev("github.event_name == 'push' || github.event_name == 'pull_request'"),
+            json!(true)
+        );
     }
 
     #[test]
     fn functions() {
         assert_eq!(ev("contains('Hello world', 'LLO')"), json!(true));
-        assert_eq!(ev("contains(fromJSON('[\"push\", \"pull_request\"]'), github.event_name)"), json!(true));
-        assert_eq!(ev("contains(github.event.commits.*.author.name, 'y')"), json!(true));
+        assert_eq!(
+            ev("contains(fromJSON('[\"push\", \"pull_request\"]'), github.event_name)"),
+            json!(true)
+        );
+        assert_eq!(
+            ev("contains(github.event.commits.*.author.name, 'y')"),
+            json!(true)
+        );
         assert_eq!(ev("startsWith(github.ref, 'refs/heads/')"), json!(true));
         assert_eq!(ev("endsWith('Hello world', 'LD')"), json!(true));
-        assert_eq!(ev("format('Hello {0} {1} {2}', 'Mona', 'the', 'Octocat')"), json!("Hello Mona the Octocat"));
+        assert_eq!(
+            ev("format('Hello {0} {1} {2}', 'Mona', 'the', 'Octocat')"),
+            json!("Hello Mona the Octocat")
+        );
         assert_eq!(ev("format('{{Hello {0}}}', 'x')"), json!("{Hello x}"));
         assert_eq!(ev("join(fromJSON('[1,2]'), '-')"), json!("1-2"));
         assert_eq!(ev("join(fromJSON('[\"a\",\"b\"]'))"), json!("a,b"));
-        assert_eq!(ev("toJSON(matrix)"), json!("{\n  \"os\": \"linux\",\n  \"n\": 3\n}"));
+        assert_eq!(
+            ev("toJSON(matrix)"),
+            json!("{\n  \"os\": \"linux\",\n  \"n\": 3\n}")
+        );
         assert_eq!(ev("fromJSON('{\"a\": [1, true]}').a[1]"), json!(true));
         // hashFiles parses; outside a step (no github.workspace) it says so.
         assert!(parse("hashFiles('**/*.lock', '!x')").is_ok());
-        let no_ws = Scope { contexts: Map::new(), status: Default::default() };
-        assert!(parse("hashFiles('x')").unwrap().eval(&no_ws).unwrap_err().0.contains("workspace"));
+        let no_ws = Scope {
+            contexts: Map::new(),
+            status: Default::default(),
+        };
+        assert!(
+            parse("hashFiles('x')")
+                .unwrap()
+                .eval(&no_ws)
+                .unwrap_err()
+                .0
+                .contains("workspace")
+        );
         assert!(parse("format()").is_err());
         assert!(parse("contains('a')").is_err());
         assert!(parse("\"x\"").is_err());
@@ -964,21 +1142,42 @@ mod tests {
         assert_eq!(c.eval(&s).unwrap(), json!(true));
         s.status.failed = true;
         assert_eq!(c.eval(&s).unwrap(), json!(false));
-        assert_eq!(parse_condition("${{ failure() }}").unwrap().eval(&s).unwrap(), json!(true));
-        assert_eq!(parse_condition("always()").unwrap().eval(&s).unwrap(), json!(true));
+        assert_eq!(
+            parse_condition("${{ failure() }}")
+                .unwrap()
+                .eval(&s)
+                .unwrap(),
+            json!(true)
+        );
+        assert_eq!(
+            parse_condition("always()").unwrap().eval(&s).unwrap(),
+            json!(true)
+        );
         assert_eq!(parse_condition("").unwrap().eval(&s).unwrap(), json!(false));
         s.status.cancelled = true;
-        assert_eq!(parse_condition("failure()").unwrap().eval(&s).unwrap(), json!(false));
-        assert_eq!(parse_condition("cancelled()").unwrap().eval(&s).unwrap(), json!(true));
+        assert_eq!(
+            parse_condition("failure()").unwrap().eval(&s).unwrap(),
+            json!(false)
+        );
+        assert_eq!(
+            parse_condition("cancelled()").unwrap().eval(&s).unwrap(),
+            json!(true)
+        );
     }
 
     #[test]
     fn templates() {
         let s = scope();
-        assert_eq!(eval_template("os=${{ matrix.os }}, n=${{ matrix.n }}", &s).unwrap(), json!("os=linux, n=3"));
+        assert_eq!(
+            eval_template("os=${{ matrix.os }}, n=${{ matrix.n }}", &s).unwrap(),
+            json!("os=linux, n=3")
+        );
         assert_eq!(eval_template("${{ matrix.n }}", &s).unwrap(), json!(3));
         assert_eq!(eval_template("${{ '}}' }}", &s).unwrap(), json!("}}"));
-        assert_eq!(eval_template("${{ fromJSON('[1]') }}", &s).unwrap(), json!([1]));
+        assert_eq!(
+            eval_template("${{ fromJSON('[1]') }}", &s).unwrap(),
+            json!([1])
+        );
         assert_eq!(eval_string("plain", &s).unwrap(), "plain");
         assert!(eval_template("${{ matrix.os", &s).is_err());
         assert_eq!(to_string(&json!(1.5)), "1.5");

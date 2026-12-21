@@ -38,12 +38,24 @@ impl Filter {
 
     /// The smallest `tree:<depth>`, when there is one.
     pub(crate) fn depth(&self) -> Option<u32> {
-        self.0.iter().filter_map(|p| if let Part::Tree(d) = p { Some(*d) } else { None }).min()
+        self.0
+            .iter()
+            .filter_map(|p| {
+                if let Part::Tree(d) = p {
+                    Some(*d)
+                } else {
+                    None
+                }
+            })
+            .min()
     }
 
     /// Whether any tree or blob can pass, so the walk must open trees at all.
     pub(crate) fn opens_trees(&self) -> bool {
-        !self.0.iter().any(|p| matches!(p, Part::Tree(0) | Part::Type(Kind::Commit | Kind::Tag)))
+        !self
+            .0
+            .iter()
+            .any(|p| matches!(p, Part::Tree(0) | Part::Type(Kind::Commit | Kind::Tag)))
     }
 
     /// Whether an object of `kind` at `depth` passes (`size` is read only for `blob:limit`).
@@ -51,7 +63,10 @@ impl Filter {
         if matches!(kind, Kind::Commit | Kind::Tag) {
             // object:type is the one filter that leaves out commits and tags (the client fetches
             // the refs' own on demand, as a promisor remote's).
-            return Ok(self.0.iter().all(|p| !matches!(p, Part::Type(t) if *t != kind)));
+            return Ok(self
+                .0
+                .iter()
+                .all(|p| !matches!(p, Part::Type(t) if *t != kind)));
         }
         for p in &self.0 {
             let ok = match (*p, kind) {
@@ -107,7 +122,9 @@ fn parse_into(spec: &str, out: &mut Vec<Part>) -> Result<(), Refused> {
     } else if let Some(d) = spec.strip_prefix("tree:") {
         out.push(Part::Tree(d.parse().map_err(|_| invalid())?));
     } else if let Some(t) = spec.strip_prefix("object:type=") {
-        out.push(Part::Type(Kind::from_bytes(t.as_bytes()).map_err(|_| invalid())?));
+        out.push(Part::Type(
+            Kind::from_bytes(t.as_bytes()).map_err(|_| invalid())?,
+        ));
     } else if spec.starts_with("sparse:oid=") {
         // Served by no forge we know of, and costly to match git on exactly: refused as git's
         // own server refuses a filter it has disabled (uploadpackfilter.sparse:oid.allow=false).
@@ -141,7 +158,11 @@ pub(crate) fn parse(spec: Option<&str>) -> Result<Filter, Refused> {
 /// Trees and blobs fewer than `limit` levels below `roots` (each at depth 0), with the shallowest
 /// depth each was found at. Like git's tree:<depth> walk, a tree seen before is opened again only
 /// when it turns up shallower. Gitlinks are left out.
-pub(crate) fn within_depth(db: &impl crate::Odb, roots: &[ObjectId], limit: u32) -> Res<HashMap<ObjectId, (Kind, u32)>> {
+pub(crate) fn within_depth(
+    db: &impl crate::Odb,
+    roots: &[ObjectId],
+    limit: u32,
+) -> Res<HashMap<ObjectId, (Kind, u32)>> {
     let mut found: HashMap<ObjectId, (Kind, u32)> = HashMap::new();
     if limit == 0 {
         return Ok(found);
@@ -156,7 +177,11 @@ pub(crate) fn within_depth(db: &impl crate::Odb, roots: &[ObjectId], limit: u32)
         if depth + 1 >= limit {
             continue;
         }
-        let tree = gix::objs::Find::try_find(db, &id, &mut buf)?.ok_or("missing tree")?.decode()?.into_tree().ok_or("not a tree")?;
+        let tree = gix::objs::Find::try_find(db, &id, &mut buf)?
+            .ok_or("missing tree")?
+            .decode()?
+            .into_tree()
+            .ok_or("not a tree")?;
         for e in &tree.entries {
             let child = e.oid.to_owned();
             if e.mode.is_tree() {
@@ -177,32 +202,87 @@ mod tests {
     #[test]
     fn parses_what_git_sends() {
         assert_eq!(parse(None).unwrap(), Filter(vec![]));
-        assert_eq!(parse(Some("blob:limit=1k")).unwrap(), Filter(vec![Part::BlobLimit(1024)]));
-        assert_eq!(parse(Some("blob:limit=2M")).unwrap(), Filter(vec![Part::BlobLimit(2 << 20)]));
+        assert_eq!(
+            parse(Some("blob:limit=1k")).unwrap(),
+            Filter(vec![Part::BlobLimit(1024)])
+        );
+        assert_eq!(
+            parse(Some("blob:limit=2M")).unwrap(),
+            Filter(vec![Part::BlobLimit(2 << 20)])
+        );
         assert_eq!(parse(Some("tree:3")).unwrap(), Filter(vec![Part::Tree(3)]));
-        assert_eq!(parse(Some("object:type=blob")).unwrap(), Filter(vec![Part::Type(Kind::Blob)]));
+        assert_eq!(
+            parse(Some("object:type=blob")).unwrap(),
+            Filter(vec![Part::Type(Kind::Blob)])
+        );
         assert_eq!(
             parse(Some("combine:tree:2+blob:limit=1k+object%3atype=tree")).unwrap(),
-            Filter(vec![Part::Tree(2), Part::BlobLimit(1024), Part::Type(Kind::Tree)])
+            Filter(vec![
+                Part::Tree(2),
+                Part::BlobLimit(1024),
+                Part::Type(Kind::Tree)
+            ])
         );
-        assert_eq!(parse(Some("sparse:oid=main:.sparse")).unwrap_err().0, "filter 'sparse:oid' not supported");
-        assert_eq!(parse(Some("combine:blob:none+sparse:oid=abc")).unwrap_err().0, "filter 'sparse:oid' not supported");
-        for bad in ["tree:x", "object:type=car", "combine:", "combine:blob:none+", "blob:limit=", "sparse:path=x", "nope"] {
-            assert_eq!(parse(Some(bad)).unwrap_err().0, format!("invalid filter-spec '{bad}'"), "{bad}");
+        assert_eq!(
+            parse(Some("sparse:oid=main:.sparse")).unwrap_err().0,
+            "filter 'sparse:oid' not supported"
+        );
+        assert_eq!(
+            parse(Some("combine:blob:none+sparse:oid=abc"))
+                .unwrap_err()
+                .0,
+            "filter 'sparse:oid' not supported"
+        );
+        for bad in [
+            "tree:x",
+            "object:type=car",
+            "combine:",
+            "combine:blob:none+",
+            "blob:limit=",
+            "sparse:path=x",
+            "nope",
+        ] {
+            assert_eq!(
+                parse(Some(bad)).unwrap_err().0,
+                format!("invalid filter-spec '{bad}'"),
+                "{bad}"
+            );
         }
     }
 
     #[test]
     fn keeps_as_git_does() {
-        let k = |f: &str, kind, depth, size: u64| parse(Some(f)).unwrap().keeps(kind, depth, || Ok(size)).unwrap();
-        assert!(!k("object:type=blob", Kind::Commit, 0, 0) && !k("object:type=blob", Kind::Tag, 0, 0));
-        assert!(k("object:type=commit", Kind::Commit, 0, 0) && !k("object:type=commit", Kind::Tag, 0, 0));
+        let k = |f: &str, kind, depth, size: u64| {
+            parse(Some(f))
+                .unwrap()
+                .keeps(kind, depth, || Ok(size))
+                .unwrap()
+        };
+        assert!(
+            !k("object:type=blob", Kind::Commit, 0, 0) && !k("object:type=blob", Kind::Tag, 0, 0)
+        );
+        assert!(
+            k("object:type=commit", Kind::Commit, 0, 0)
+                && !k("object:type=commit", Kind::Tag, 0, 0)
+        );
         assert!(k("tree:0", Kind::Commit, 0, 0) && k("blob:none", Kind::Tag, 0, 0));
-        assert!(!k("object:type=blob", Kind::Tree, 0, 0) && k("object:type=blob", Kind::Blob, 3, 0));
-        assert!(k("tree:1", Kind::Tree, 0, 0) && !k("tree:1", Kind::Blob, 1, 0) && k("tree:2", Kind::Blob, 1, 0));
+        assert!(
+            !k("object:type=blob", Kind::Tree, 0, 0) && k("object:type=blob", Kind::Blob, 3, 0)
+        );
+        assert!(
+            k("tree:1", Kind::Tree, 0, 0)
+                && !k("tree:1", Kind::Blob, 1, 0)
+                && k("tree:2", Kind::Blob, 1, 0)
+        );
         assert!(k("blob:limit=10", Kind::Blob, 0, 9) && !k("blob:limit=10", Kind::Blob, 0, 10));
-        assert!(!k("combine:tree:2+blob:none", Kind::Blob, 1, 0) && k("combine:tree:2+blob:none", Kind::Tree, 1, 0));
-        assert!(!parse(Some("tree:0")).unwrap().opens_trees() && !parse(Some("object:type=tag")).unwrap().opens_trees());
+        assert!(
+            !k("combine:tree:2+blob:none", Kind::Blob, 1, 0)
+                && k("combine:tree:2+blob:none", Kind::Tree, 1, 0)
+        );
+        assert!(
+            !parse(Some("tree:0")).unwrap().opens_trees()
+                && !parse(Some("object:type=tag")).unwrap().opens_trees()
+        );
         assert!(parse(Some("object:type=tree")).unwrap().opens_trees());
     }
 }

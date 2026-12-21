@@ -51,7 +51,10 @@ use gix::ObjectId;
 use gix::objs::{Find, Kind};
 use gix_pack::data::output::count::objects::ObjectExpansion::{AsIs, TreeContents};
 
-use crate::{Cfg, Filled, Res, count, ensure_packs, ensure_packs_counted, marker, objects_dir, odb, parse_oids, store_counts, valid_key};
+use crate::{
+    Cfg, Filled, Res, count, ensure_packs, ensure_packs_counted, marker, objects_dir, odb,
+    parse_oids, store_counts, valid_key,
+};
 
 #[derive(serde::Deserialize)]
 struct ScanReq {
@@ -89,9 +92,14 @@ struct ForgetReq {
 
 pub(crate) fn forget(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value> {
     let r: ForgetReq = serde_json::from_slice(body)?;
-    let name_of = |m: &std::path::Path| std::fs::read_to_string(m).ok().map(|n| n.trim().to_owned());
+    let name_of =
+        |m: &std::path::Path| std::fs::read_to_string(m).ok().map(|n| n.trim().to_owned());
     let mut names = Vec::new();
-    for k in r.keys.iter().filter(|k| valid_key(k, repo) && !r.packs.contains(k)) {
+    for k in r
+        .keys
+        .iter()
+        .filter(|k| valid_key(k, repo) && !r.packs.contains(k))
+    {
         let t = tombstone(cfg, repo, k);
         if let Some(d) = t.parent() {
             std::fs::create_dir_all(d)?;
@@ -107,9 +115,10 @@ pub(crate) fn forget(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Valu
         };
         let m = marker(cfg, repo, k);
         if let Some(n) = name_of(&m)
-            && crate::unmark(cfg, repo, &m, &n) {
-                names.push(n);
-            }
+            && crate::unmark(cfg, repo, &m, &n)
+        {
+            names.push(n);
+        }
     }
     // A pack file another key's marker names stays (two keys can hold one pack's bytes).
     let held: HashSet<String> = std::fs::read_dir(cfg.data.join(repo).join("keys"))
@@ -125,14 +134,20 @@ pub(crate) fn forget(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Valu
         forgotten += 1;
     }
     drop_jobs(cfg, repo, &r.keys);
-    eprintln!("forget {repo}: {forgotten} of {} replaced packs were in the cache", r.keys.len());
+    eprintln!(
+        "forget {repo}: {forgotten} of {} replaced packs were in the cache",
+        r.keys.len()
+    );
     Ok(serde_json::json!({"forgotten": forgotten}))
 }
 
 /// The tombstone of a pack key a rewrite replaced (`forget`): while it exists, no fill brings the
 /// key's pack into the cache. Keys are never reused, so tombstones stay with the repository.
 pub(crate) fn tombstone(cfg: &Cfg, repo: &str, key: &str) -> std::path::PathBuf {
-    cfg.data.join(repo).join("forgotten").join(key.replace('/', "_"))
+    cfg.data
+        .join(repo)
+        .join("forgotten")
+        .join(key.replace('/', "_"))
 }
 
 #[derive(serde::Deserialize, Clone)]
@@ -178,7 +193,10 @@ fn listed(cfg: &Cfg, repo: &str, keys: &[String], hidden: &[String]) -> Res<Vec<
             let name = name.trim();
             Ok(Listed {
                 key: k.clone(),
-                index: gix_pack::index::File::at(dir.join(format!("pack-{name}.idx")), gix::hash::Kind::Sha1)?,
+                index: gix_pack::index::File::at(
+                    dir.join(format!("pack-{name}.idx")),
+                    gix::hash::Kind::Sha1,
+                )?,
                 bytes: std::fs::metadata(dir.join(format!("pack-{name}.pack")))?.len(),
                 hidden: hidden.contains(k),
             })
@@ -261,7 +279,9 @@ fn entries(p: &Listed) -> Vec<(ObjectId, u64)> {
 /// Does a pack older than `i` hold `id`, as a clone sees it: a hidden pack holds nothing for one
 /// that isn't, since no clone is given it.
 fn held_older(packs: &[Listed], i: usize, id: &ObjectId) -> bool {
-    packs[..i].iter().any(|o| (packs[i].hidden || !o.hidden) && o.index.lookup(id).is_some())
+    packs[..i]
+        .iter()
+        .any(|o| (packs[i].hidden || !o.hidden) && o.index.lookup(id).is_some())
 }
 
 /// Is entry `id` of pack `i` live: reachable, and held by no older pack?
@@ -295,7 +315,11 @@ pub(crate) fn scan(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value>
     let t = std::time::Instant::now();
     let _using = ensure_packs(cfg, repo, &r.packs)?;
     let db = odb(cfg, repo)?;
-    let Reach { all: reach, kept, missing } = reach_split(&db, &r.roots, r.split.visible)?;
+    let Reach {
+        all: reach,
+        kept,
+        missing,
+    } = reach_split(&db, &r.roots, r.split.visible)?;
     // Before the counts: a scan whose set can't be stored fails, and is started again.
     let sha256 = crate::readable::store(cfg, repo, &r.reach, &reach)?;
     let packs = listed(cfg, repo, &r.packs, &r.split.hidden)?;
@@ -310,10 +334,18 @@ pub(crate) fn scan(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value>
             serde_json::json!({"key": packs[i].key, "bytes": packs[i].bytes, "live": live_bytes, "hidden": hidden, "unreachable": unreachable, "duplicates": duplicates})
         })
         .collect();
-    eprintln!("scan {repo}: {} packs, {} reachable objects ({} only kept), {missing} roots missing, in {:?}", packs.len(), reach.len(), kept.len(), t.elapsed());
+    eprintln!(
+        "scan {repo}: {} packs, {} reachable objects ({} only kept), {missing} roots missing, in {:?}",
+        packs.len(),
+        reach.len(),
+        kept.len(),
+        t.elapsed()
+    );
     // `split`: read by a Repo from before it was always so, for a deploy's few minutes. Every scan
     // keeps apart what only kept roots reach.
-    Ok(serde_json::json!({"packs": out, "reachable": reach.len(), "missing": missing, "split": true, "reach": r.reach, "reachSha256": sha256}))
+    Ok(
+        serde_json::json!({"packs": out, "reachable": reach.len(), "missing": missing, "split": true, "reach": r.reach, "reachSha256": sha256}),
+    )
 }
 
 /// A rewrite's job, kept beside its output key (`rewrites/` in the repository's data): what the
@@ -322,7 +354,10 @@ pub(crate) fn scan(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value>
 /// roots (20 B each), which a later collect walks the moved roots against; `.error` a failure,
 /// answered once.
 fn job(cfg: &Cfg, repo: &str, key: &str) -> PathBuf {
-    cfg.data.join(repo).join("rewrites").join(key.replace('/', "_"))
+    cfg.data
+        .join(repo)
+        .join("rewrites")
+        .join(key.replace('/', "_"))
 }
 
 fn with_ext(base: &Path, ext: &str) -> PathBuf {
@@ -334,7 +369,10 @@ fn write_whole(path: &Path, bytes: &[u8]) -> Res<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = path.with_extension(format!("{}.tmp", path.extension().and_then(|e| e.to_str()).unwrap_or("")));
+    let tmp = path.with_extension(format!(
+        "{}.tmp",
+        path.extension().and_then(|e| e.to_str()).unwrap_or("")
+    ));
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path)?;
     Ok(())
@@ -357,7 +395,10 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        RUNNING.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.0);
+        RUNNING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
     }
 }
 
@@ -430,7 +471,11 @@ pub(crate) fn rewrite(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Option<serde_js
         });
     }
     // A small rewrite is answered by the call that starts it.
-    let ended = if wait { ended.recv().is_ok() } else { ended.recv_timeout(START_WAIT).is_ok() };
+    let ended = if wait {
+        ended.recv().is_ok()
+    } else {
+        ended.recv_timeout(START_WAIT).is_ok()
+    };
     if !ended {
         return Ok(None);
     }
@@ -459,30 +504,47 @@ fn finished(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<Option<se
 /// under `key`. `pack` stays in this engine's cache until the Repo DO's forget: a collect after
 /// roots moved needs its objects.
 fn run(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<()> {
-    let i = r.packs.iter().position(|k| *k == r.pack).ok_or("the pack isn't listed")?;
+    let i = r
+        .packs
+        .iter()
+        .position(|k| *k == r.pack)
+        .ok_or("the pack isn't listed")?;
     let t = std::time::Instant::now();
     let mut filled = Filled::default();
     let _using = ensure_packs_counted(cfg, repo, &r.packs, &mut filled)?;
     crate::verify_filled(cfg, repo, &r.packs)?;
     let db = odb(cfg, repo)?;
     let at = std::time::Instant::now();
-    let Reach { all: reach, kept, .. } = reach_split(&db, &r.roots, r.split.visible)?;
+    let Reach {
+        all: reach, kept, ..
+    } = reach_split(&db, &r.roots, r.split.visible)?;
     let walked = at.elapsed();
     let packs = listed(cfg, repo, &r.packs, &r.split.hidden)?;
     let all = entries(&packs[i]);
-    let live_ids: Vec<ObjectId> = all.iter().filter(|(id, _)| live(&packs, i, id, &reach)).map(|(id, _)| *id).collect();
+    let live_ids: Vec<ObjectId> = all
+        .iter()
+        .filter(|(id, _)| live(&packs, i, id, &reach))
+        .map(|(id, _)| *id)
+        .collect();
     // What only roots past `visible` reach goes into a pack of its own, listed hidden.
-    let (apart, keep): (Vec<ObjectId>, Vec<ObjectId>) = live_ids.into_iter().partition(|id| kept.contains(id));
+    let (apart, keep): (Vec<ObjectId>, Vec<ObjectId>) =
+        live_ids.into_iter().partition(|id| kept.contains(id));
     // Reachable entries left to the older pack holding them: the copy's links may then lead to
     // objects neither it nor its cut's bottom holds, so the Repo DO drops its cut (fetch/plan.ts).
-    let deduplicated = all.iter().filter(|(id, _)| reach.contains(id)).count() - keep.len() - apart.len();
+    let deduplicated =
+        all.iter().filter(|(id, _)| reach.contains(id)).count() - keep.len() - apart.len();
     let n = keep.len();
     let kept_pack = if apart.is_empty() {
         None
     } else {
         let counts = count(&db, apart.clone(), AsIs)?;
         let (o, bytes, _) = store_counts(cfg, repo, &r.kept, &db, counts)?;
-        Some(Extra { key: r.kept.clone(), objects: o.index.num_objects, bytes, hidden: false })
+        Some(Extra {
+            key: r.kept.clone(),
+            objects: o.index.num_objects,
+            bytes,
+            hidden: false,
+        })
     };
     let (objects, bytes, stored) = if keep.is_empty() {
         (0, 0, None)
@@ -496,7 +558,16 @@ fn run(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<()> {
     // so what it needs is copied where a clone is given it (`collect`).
     write_ids(&with_ext(base, "apart"), &kept)?;
     let visible = r.split.visible.min(r.roots.len());
-    let rec = Record { pack: r.pack.clone(), roots: r.roots.clone(), visible, objects, bytes, deduplicated, extras: Vec::new(), kept: kept_pack };
+    let rec = Record {
+        pack: r.pack.clone(),
+        roots: r.roots.clone(),
+        visible,
+        objects,
+        bytes,
+        deduplicated,
+        extras: Vec::new(),
+        kept: kept_pack,
+    };
     write_whole(&with_ext(base, "json"), &serde_json::to_vec(&rec)?)?;
     eprintln!(
         "rewrite {repo}: kept {n} of {} objects ({} more apart), {} → {bytes} bytes, in {:?} ({filled}; walk {walked:?}{})",
@@ -527,8 +598,16 @@ fn collect(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<serde_json
     let walked: HashSet<&str> = rec.roots.iter().map(String::as_str).collect();
     // The roots past `visible` only keep what they reach: what they newly reach goes apart, hidden.
     let visible = r.split.visible.min(r.roots.len());
-    let moved_shown: Vec<String> = r.roots[..visible].iter().filter(|x| !walked_shown.contains(x.as_str())).cloned().collect();
-    let moved_kept: Vec<String> = r.roots[visible..].iter().filter(|x| !walked.contains(x.as_str())).cloned().collect();
+    let moved_shown: Vec<String> = r.roots[..visible]
+        .iter()
+        .filter(|x| !walked_shown.contains(x.as_str()))
+        .cloned()
+        .collect();
+    let moved_kept: Vec<String> = r.roots[visible..]
+        .iter()
+        .filter(|x| !walked.contains(x.as_str()))
+        .cloned()
+        .collect();
     if !moved_shown.is_empty() || !moved_kept.is_empty() {
         let t = std::time::Instant::now();
         let mut reach = read_ids(&with_ext(base, "reach"))?;
@@ -541,9 +620,20 @@ fn collect(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<serde_json
         let db = view.odb()?;
         // A moved root that isn't stored is skipped, as `beyond` does: a ref at a missing object is
         // a fault the check reports, and one shouldn't stall reclaim. Said here, so it's seen.
-        let unstored: Vec<&String> = moved_shown.iter().chain(&moved_kept).filter(|x| ObjectId::from_hex(x.as_bytes()).map_or(true, |id| !gix::objs::Exists::exists(&db, &id))).collect();
+        let unstored: Vec<&String> = moved_shown
+            .iter()
+            .chain(&moved_kept)
+            .filter(|x| {
+                ObjectId::from_hex(x.as_bytes())
+                    .map_or(true, |id| !gix::objs::Exists::exists(&db, &id))
+            })
+            .collect();
         if !unstored.is_empty() {
-            eprintln!("rewrite {repo}: {} moved roots aren't stored in the listed packs, skipped: {:?}", unstored.len(), unstored.iter().take(5).collect::<Vec<_>>());
+            eprintln!(
+                "rewrite {repo}: {} moved roots aren't stored in the listed packs, skipped: {:?}",
+                unstored.len(),
+                unstored.iter().take(5).collect::<Vec<_>>()
+            );
         }
         // A visible root walks against what visible roots reached, not past it into what only kept
         // roots did: what it reaches there (a branch at a kept tip's parent) is a clone's now.
@@ -555,30 +645,51 @@ fn collect(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<serde_json
         reach.extend(kept.iter().copied());
         apart.extend(kept.iter().copied());
         let packs = listed(cfg, repo, &r.packs, &r.split.hidden)?;
-        let i = r.packs.iter().position(|k| *k == r.pack).ok_or("the pack isn't listed")?;
+        let i = r
+            .packs
+            .iter()
+            .position(|k| *k == r.pack)
+            .ok_or("the pack isn't listed")?;
         // Held by another listed pack, as a clone sees it: for what a visible root reaches, a hidden
         // pack holds nothing (as `held_older`); for what only kept roots reach, any pack does.
         let elsewhere = |id: &ObjectId, by_shown: bool| {
-            packs.iter().enumerate().any(|(j, p)| j != i && (!by_shown || packs[i].hidden || !p.hidden) && p.index.lookup(id).is_some())
+            packs.iter().enumerate().any(|(j, p)| {
+                j != i
+                    && (!by_shown || packs[i].hidden || !p.hidden)
+                    && p.index.lookup(id).is_some()
+            })
         };
         // Only what `pack` holds is this rewrite's to copy. A visible root reaching an object only an
         // older hidden pack holds wasn't hidden by this rewrite: the scan's mark on a hidden pack a
         // visible root reaches into, and the `apart` repair pick, answer for that (githost#28).
         let lost = |set: &HashSet<ObjectId>, by_shown: bool| -> Vec<ObjectId> {
-            set.iter().filter(|id| packs[i].index.lookup(id).is_some() && !elsewhere(id, by_shown)).copied().collect()
+            set.iter()
+                .filter(|id| packs[i].index.lookup(id).is_some() && !elsewhere(id, by_shown))
+                .copied()
+                .collect()
         };
         let (lost_shown, lost_kept) = (lost(&shown, true), lost(&kept, false));
         let (n, m) = (lost_shown.len(), lost_kept.len());
         if !lost_shown.is_empty() {
             let counts = count(&db, lost_shown, AsIs)?;
             let (o, bytes, _) = store_counts(cfg, repo, &r.extra, &db, counts)?;
-            rec.extras.push(Extra { key: r.extra.clone(), objects: o.index.num_objects, bytes, hidden: false });
+            rec.extras.push(Extra {
+                key: r.extra.clone(),
+                objects: o.index.num_objects,
+                bytes,
+                hidden: false,
+            });
         }
         if !lost_kept.is_empty() {
             let k = r.extra_kept.as_ref().ok_or("kept roots that moved reach objects only the rewritten pack holds, and the request has no extra_kept key")?;
             let counts = count(&db, lost_kept, AsIs)?;
             let (o, bytes, _) = store_counts(cfg, repo, k, &db, counts)?;
-            rec.extras.push(Extra { key: k.clone(), objects: o.index.num_objects, bytes, hidden: true });
+            rec.extras.push(Extra {
+                key: k.clone(),
+                objects: o.index.num_objects,
+                bytes,
+                hidden: true,
+            });
         }
         write_ids(&with_ext(base, "reach"), &reach)?;
         write_ids(&with_ext(base, "apart"), &apart)?;
@@ -596,22 +707,38 @@ fn collect(cfg: &Cfg, repo: &str, r: &RewriteReq, base: &Path) -> Res<serde_json
         );
     }
     // `kept` always, null when nothing was kept apart.
-    Ok(serde_json::json!({"key": r.key, "objects": rec.objects, "bytes": rec.bytes, "deduplicated": rec.deduplicated, "extras": rec.extras, "kept": rec.kept}))
+    Ok(
+        serde_json::json!({"key": r.key, "objects": rec.objects, "bytes": rec.bytes, "deduplicated": rec.deduplicated, "extras": rec.extras, "kept": rec.kept}),
+    )
 }
 
 /// A set of ids, 20 bytes each, written whole.
 fn write_ids(path: &Path, ids: &HashSet<ObjectId>) -> Res<()> {
-    write_whole(path, &ids.iter().flat_map(|id| id.as_bytes().to_vec()).collect::<Vec<u8>>())
+    write_whole(
+        path,
+        &ids.iter()
+            .flat_map(|id| id.as_bytes().to_vec())
+            .collect::<Vec<u8>>(),
+    )
 }
 
 fn read_ids(path: &Path) -> Res<HashSet<ObjectId>> {
-    Ok(std::fs::read(path)?.as_chunks::<20>().0.iter().map(|c| ObjectId::from_bytes_or_panic(c)).collect())
+    Ok(std::fs::read(path)?
+        .as_chunks::<20>()
+        .0
+        .iter()
+        .map(|c| ObjectId::from_bytes_or_panic(c))
+        .collect())
 }
 
 /// What `roots` reach that `known` doesn't: the walk stops at anything in `known` (its closure is
 /// in it too). A root that isn't stored here is skipped, as `reachable` does; a missing object
 /// below one fails.
-fn beyond(db: &gix::odb::Handle, roots: &[ObjectId], known: &HashSet<ObjectId>) -> Res<HashSet<ObjectId>> {
+fn beyond(
+    db: &gix::odb::Handle,
+    roots: &[ObjectId],
+    known: &HashSet<ObjectId>,
+) -> Res<HashSet<ObjectId>> {
     let mut buf = Vec::new();
     let mut found = HashSet::new();
     let mut todo: Vec<(ObjectId, bool)> = roots.iter().map(|r| (*r, true)).collect();
@@ -636,7 +763,12 @@ fn beyond(db: &gix::odb::Handle, roots: &[ObjectId], known: &HashSet<ObjectId>) 
             }
             Kind::Tree => {
                 let t = o.decode()?.into_tree().ok_or("bad tree")?;
-                todo.extend(t.entries.iter().filter(|e| !e.mode.is_commit()).map(|e| (e.oid.to_owned(), false)));
+                todo.extend(
+                    t.entries
+                        .iter()
+                        .filter(|e| !e.mode.is_commit())
+                        .map(|e| (e.oid.to_owned(), false)),
+                );
             }
         }
     }
@@ -658,13 +790,21 @@ pub(crate) fn check(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<serde_json::Value
     // rewrite, a fork's linked for mergeability): a check answers for what repo lists, the same on a
     // warm engine as a cold one.
     let all = crate::View::of(cfg, repo, &r.packs)?;
-    let shown_keys: Vec<String> = r.packs.iter().filter(|k| !r.split.hidden.contains(k)).cloned().collect();
+    let shown_keys: Vec<String> = r
+        .packs
+        .iter()
+        .filter(|k| !r.split.hidden.contains(k))
+        .cloned()
+        .collect();
     let shown = crate::View::of(cfg, repo, &shown_keys)?;
     let t = std::time::Instant::now();
     let v = walk_missing(&all.odb()?, &shown.odb()?, &r.roots, r.split.visible)?;
     eprintln!(
         "check {repo}: {} objects, {} missing, {} set apart, in {:?}",
-        v["objects"], v["missing_total"], v["set_apart_total"], t.elapsed()
+        v["objects"],
+        v["missing_total"],
+        v["set_apart_total"],
+        t.elapsed()
     );
     Ok(v)
 }
@@ -692,7 +832,12 @@ const CHECK_MISSING: usize = 250;
 /// The visible roots are walked first, so an object both kinds reach is judged as a visible one's.
 /// Blobs are checked by header, never read. Each named object comes with the root it hangs from
 /// (`is_root`: the root itself).
-fn walk_missing(all: &gix::odb::Handle, shown: &gix::odb::Handle, roots: &[String], visible: usize) -> Res<serde_json::Value> {
+fn walk_missing(
+    all: &gix::odb::Handle,
+    shown: &gix::odb::Handle,
+    roots: &[String],
+    visible: usize,
+) -> Res<serde_json::Value> {
     use gix::objs::FindHeader;
     let ids = parse_oids(roots);
     let visible = visible.min(ids.len());
@@ -747,7 +892,9 @@ fn walk_missing(all: &gix::odb::Handle, shown: &gix::odb::Handle, roots: &[Strin
                     let mut blobs = Vec::new();
                     for e in &t.entries {
                         // Counted before anything's skipped: a submodule's name is checked out too.
-                        if let Some(kind) = githost_commit::commit::name_fault(e.filename, e.mode.is_link()) {
+                        if let Some(kind) =
+                            githost_commit::commit::name_fault(e.filename, e.mode.is_link())
+                        {
                             names[kind as usize] += 1;
                         }
                         if e.mode.is_commit() {
@@ -800,7 +947,10 @@ fn drop_jobs(cfg: &Cfg, repo: &str, keys: &[String]) {
         if p.extension().is_none_or(|x| x != "json") {
             continue;
         }
-        let Some(rec) = std::fs::read(&p).ok().and_then(|b| serde_json::from_slice::<Record>(&b).ok()) else {
+        let Some(rec) = std::fs::read(&p)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Record>(&b).ok())
+        else {
             continue;
         };
         if keys.contains(&rec.pack) {
@@ -819,7 +969,16 @@ pub(crate) mod tests {
     fn a_record_with_nothing_kept_apart_says_null() {
         // A rewrite that found nothing to keep apart answers `kept: null`, and its record, read back
         // by every collect, says so too.
-        let rec = Record { pack: "p".into(), roots: vec![], visible: 0, objects: 0, bytes: 0, deduplicated: 0, extras: vec![], kept: None };
+        let rec = Record {
+            pack: "p".into(),
+            roots: vec![],
+            visible: 0,
+            objects: 0,
+            bytes: 0,
+            deduplicated: 0,
+            extras: vec![],
+            kept: None,
+        };
         let json = serde_json::to_string(&rec).unwrap();
         assert!(json.contains(r#""kept":null"#), "{json}");
         let back: Record = serde_json::from_str(&json).unwrap();
@@ -845,11 +1004,19 @@ pub(crate) mod tests {
 
     /// A pack of `ids` from `src`, in the cache of `repo` under `key`.
     pub(crate) fn pack(cfg: &Cfg, repo: &str, src: &Path, key: &str, ids: &[&str]) {
-        let name = git(src, &["pack-objects", "-q", "objects/pack/pack"], &format!("{}\n", ids.join("\n")));
+        let name = git(
+            src,
+            &["pack-objects", "-q", "objects/pack/pack"],
+            &format!("{}\n", ids.join("\n")),
+        );
         let dir = objects_dir(cfg, repo).join("pack");
         std::fs::create_dir_all(&dir).unwrap();
         for e in ["pack", "idx"] {
-            std::fs::copy(src.join(format!("objects/pack/pack-{name}.{e}")), dir.join(format!("pack-{name}.{e}"))).unwrap();
+            std::fs::copy(
+                src.join(format!("objects/pack/pack-{name}.{e}")),
+                dir.join(format!("pack-{name}.{e}")),
+            )
+            .unwrap();
         }
         let m = marker(cfg, repo, key);
         std::fs::create_dir_all(m.parent().unwrap()).unwrap();
@@ -876,20 +1043,33 @@ pub(crate) mod tests {
         let root = std::env::temp_dir().join(format!("check-job-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let (url, _seen) = crate::upload_tests::gateway();
-        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let cfg = Cfg {
+            data: root.join("data"),
+            ..crate::upload_tests::cfg(&url)
+        };
         let src = root.join("src");
         std::fs::create_dir_all(&src).unwrap();
         git(&src, &["init", "-q", "--bare"], "");
         let blob = |s: &str| git(&src, &["hash-object", "-w", "--stdin"], s);
         let kept = blob("kept\n");
         let lost = blob("lost\n");
-        let tree_a = git(&src, &["mktree"], &format!("100644 blob {kept}\tkept\n100644 blob {lost}\tlost\n"));
+        let tree_a = git(
+            &src,
+            &["mktree"],
+            &format!("100644 blob {kept}\tkept\n100644 blob {lost}\tlost\n"),
+        );
         let a = git(&src, &["commit-tree", &tree_a, "-m", "a"], "");
         let tree_b = git(&src, &["mktree"], &format!("100644 blob {kept}\tkept\n"));
         let b = git(&src, &["commit-tree", &tree_b, "-p", &a, "-m", "b"], "");
         let (repo, k) = ("r", |n: &str| format!("r/{n}.pack"));
         // Every object but `lost`, which the history still reaches through `a`.
-        pack(&cfg, repo, &src, &k("p"), &[&a, &tree_a, &kept, &b, &tree_b]);
+        pack(
+            &cfg,
+            repo,
+            &src,
+            &k("p"),
+            &[&a, &tree_a, &kept, &b, &tree_b],
+        );
         let gone = "1".repeat(40);
         let run = |packs: &[&str]| {
             let body = serde_json::to_vec(&serde_json::json!({"packs": packs.iter().map(|p| k(p)).collect::<Vec<_>>(), "roots": [b.clone(), gone.clone()], "visible": 2})).unwrap();
@@ -902,10 +1082,19 @@ pub(crate) mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .map(|m| (m["id"].as_str().unwrap().to_owned(), m["root"].as_str().unwrap().to_owned(), m["is_root"].as_bool().unwrap()))
+            .map(|m| {
+                (
+                    m["id"].as_str().unwrap().to_owned(),
+                    m["root"].as_str().unwrap().to_owned(),
+                    m["is_root"].as_bool().unwrap(),
+                )
+            })
             .collect();
         named.sort();
-        let mut want = vec![(gone.clone(), gone.clone(), true), (lost.clone(), b.clone(), false)];
+        let mut want = vec![
+            (gone.clone(), gone.clone(), true),
+            (lost.clone(), b.clone(), false),
+        ];
         want.sort();
         assert_eq!(named, want);
 
@@ -925,38 +1114,78 @@ pub(crate) mod tests {
         let root = std::env::temp_dir().join(format!("check-names-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let (url, _seen) = crate::upload_tests::gateway();
-        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let cfg = Cfg {
+            data: root.join("data"),
+            ..crate::upload_tests::cfg(&url)
+        };
         let src = root.join("src");
         std::fs::create_dir_all(&src).unwrap();
         git(&src, &["init", "-q", "--bare"], "");
         let blob = git(&src, &["hash-object", "-w", "--stdin"], "x\n");
         let sub = git(&src, &["mktree"], &format!("100644 blob {blob}\tconfig\n"));
         // A folder whose own tree holds a `.GIT`: reached from both commits, counted once.
-        let nested = git(&src, &["mktree"], &format!("040000 tree {sub}\t.GIT\n100644 blob {blob}\tREADME\n"));
+        let nested = git(
+            &src,
+            &["mktree"],
+            &format!("040000 tree {sub}\t.GIT\n100644 blob {blob}\tREADME\n"),
+        );
         let long = "x".repeat(256);
         let tree_a = git(
             &src,
             &["mktree"],
-            &format!("040000 tree {sub}\tgit~1\n040000 tree {nested}\tdocs\n120000 blob {blob}\t.gitmodules\n100644 blob {blob}\t{long}\n100644 blob {blob}\taux\n"),
+            &format!(
+                "040000 tree {sub}\tgit~1\n040000 tree {nested}\tdocs\n120000 blob {blob}\t.gitmodules\n100644 blob {blob}\t{long}\n100644 blob {blob}\taux\n"
+            ),
         );
         let a = git(&src, &["commit-tree", &tree_a, "-m", "a"], "");
-        let tree_b = git(&src, &["mktree"], &format!("040000 tree {nested}\tdocs\n100644 blob {blob}\tREADME\n"));
+        let tree_b = git(
+            &src,
+            &["mktree"],
+            &format!("040000 tree {nested}\tdocs\n100644 blob {blob}\tREADME\n"),
+        );
         let b = git(&src, &["commit-tree", &tree_b, "-p", &a, "-m", "b"], "");
         let (repo, key) = ("r", "r/p.pack");
-        pack(&cfg, repo, &src, key, &[&a, &tree_a, &b, &tree_b, &nested, &sub, &blob]);
-        let body = serde_json::to_vec(&serde_json::json!({"packs": [key], "roots": [b.clone()], "visible": 1})).unwrap();
+        pack(
+            &cfg,
+            repo,
+            &src,
+            key,
+            &[&a, &tree_a, &b, &tree_b, &nested, &sub, &blob],
+        );
+        let body = serde_json::to_vec(
+            &serde_json::json!({"packs": [key], "roots": [b.clone()], "visible": 1}),
+        )
+        .unwrap();
         let out = check(&cfg, repo, &body).unwrap();
         assert_eq!(out["missing_total"], 0, "{out}");
-        assert_eq!(out["names"], serde_json::json!({"dot_git": 2, "linked_gitmodules": 1, "too_long": 1, "other": 0}), "{out}");
-        assert!(!out.to_string().contains(".GIT") && !out.to_string().contains(&long[..40]), "never a name: {out}");
+        assert_eq!(
+            out["names"],
+            serde_json::json!({"dot_git": 2, "linked_gitmodules": 1, "too_long": 1, "other": 0}),
+            "{out}"
+        );
+        assert!(
+            !out.to_string().contains(".GIT") && !out.to_string().contains(&long[..40]),
+            "never a name: {out}"
+        );
 
         // A plain repository counts nothing.
-        let clean = git(&src, &["mktree"], &format!("100644 blob {blob}\tREADME\n040000 tree {sub}\t.github\n"));
+        let clean = git(
+            &src,
+            &["mktree"],
+            &format!("100644 blob {blob}\tREADME\n040000 tree {sub}\t.github\n"),
+        );
         let c = git(&src, &["commit-tree", &clean, "-m", "c"], "");
         pack(&cfg, "s", &src, "s/p.pack", &[&c, &clean, &sub, &blob]);
-        let body = serde_json::to_vec(&serde_json::json!({"packs": ["s/p.pack"], "roots": [c], "visible": 1})).unwrap();
+        let body = serde_json::to_vec(
+            &serde_json::json!({"packs": ["s/p.pack"], "roots": [c], "visible": 1}),
+        )
+        .unwrap();
         let out = check(&cfg, "s", &body).unwrap();
-        assert_eq!(out["names"], serde_json::json!({"dot_git": 0, "linked_gitmodules": 0, "too_long": 0, "other": 0}), "{out}");
+        assert_eq!(
+            out["names"],
+            serde_json::json!({"dot_git": 0, "linked_gitmodules": 0, "too_long": 0, "other": 0}),
+            "{out}"
+        );
         std::fs::remove_dir_all(&root).ok();
     }
 
@@ -970,7 +1199,10 @@ pub(crate) mod tests {
         let root = std::env::temp_dir().join(format!("check-apart-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let (url, _seen) = crate::upload_tests::gateway();
-        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let cfg = Cfg {
+            data: root.join("data"),
+            ..crate::upload_tests::cfg(&url)
+        };
         let src = root.join("src");
         std::fs::create_dir_all(&src).unwrap();
         git(&src, &["init", "-q", "--bare"], "");
@@ -978,13 +1210,23 @@ pub(crate) mod tests {
         let (keep, old) = (blob(""), blob("old\n"));
         let tree_main = git(&src, &["mktree"], &format!("100644 blob {keep}\t.keep\n"));
         let main = git(&src, &["commit-tree", &tree_main, "-m", "main"], "");
-        let tree_kept = git(&src, &["mktree"], &format!("100644 blob {keep}\t.keep\n100644 blob {old}\told\n"));
+        let tree_kept = git(
+            &src,
+            &["mktree"],
+            &format!("100644 blob {keep}\t.keep\n100644 blob {old}\told\n"),
+        );
         let kept = git(&src, &["commit-tree", &tree_kept, "-m", "kept"], "");
         let (repo, k) = ("r", |n: &str| format!("r/{n}.pack"));
         // Visible: main's commit and tree. Hidden: the kept tip's history and the empty blob, which
         // main's tree also holds.
         pack(&cfg, repo, &src, &k("shown"), &[&main, &tree_main]);
-        pack(&cfg, repo, &src, &k("hidden"), &[&kept, &tree_kept, &keep, &old]);
+        pack(
+            &cfg,
+            repo,
+            &src,
+            &k("hidden"),
+            &[&kept, &tree_kept, &keep, &old],
+        );
         let run = |packs: &[&str], hidden: &[&str]| {
             let body = serde_json::json!({
                 "packs": packs.iter().map(|p| k(p)).collect::<Vec<_>>(),
@@ -1002,12 +1244,27 @@ pub(crate) mod tests {
 
         // The same packs, none hidden: nothing to say.
         let out = run(&["shown", "hidden"], &[]);
-        assert_eq!((out["missing_total"].as_u64(), out["set_apart_total"].as_u64()), (Some(0), Some(0)), "{out}");
+        assert_eq!(
+            (
+                out["missing_total"].as_u64(),
+                out["set_apart_total"].as_u64()
+            ),
+            (Some(0), Some(0)),
+            "{out}"
+        );
 
         // The hidden pack cached here but not listed: what only it held is missing, not found in it.
         let out = run(&["shown"], &[]);
-        assert_eq!(out["missing_total"], 2, "the kept tip and the empty blob: {out}");
-        let ids: HashSet<String> = out["missing"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(
+            out["missing_total"], 2,
+            "the kept tip and the empty blob: {out}"
+        );
+        let ids: HashSet<String> = out["missing"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["id"].as_str().unwrap().to_owned())
+            .collect();
         assert!(ids.contains(&keep) && ids.contains(&kept), "{out}");
         std::fs::remove_dir_all(&root).ok();
     }
@@ -1022,20 +1279,37 @@ pub(crate) mod tests {
         let root = std::env::temp_dir().join(format!("rewrite-split-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let (url, _seen) = crate::upload_tests::gateway();
-        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let cfg = Cfg {
+            data: root.join("data"),
+            ..crate::upload_tests::cfg(&url)
+        };
         let src = root.join("src");
         std::fs::create_dir_all(&src).unwrap();
         git(&src, &["init", "-q", "--bare"], "");
         let blob = |s: &str| git(&src, &["hash-object", "-w", "--stdin"], s);
         let shared = blob("shared\n");
-        let tree_a = git(&src, &["mktree"], &format!("100644 blob {shared}\tshared\n"));
+        let tree_a = git(
+            &src,
+            &["mktree"],
+            &format!("100644 blob {shared}\tshared\n"),
+        );
         let a = git(&src, &["commit-tree", &tree_a, "-m", "a"], "");
         let secret = blob("secret\n");
-        let tree_b = git(&src, &["mktree"], &format!("100644 blob {shared}\tshared\n100644 blob {secret}\tsecret\n"));
+        let tree_b = git(
+            &src,
+            &["mktree"],
+            &format!("100644 blob {shared}\tshared\n100644 blob {secret}\tsecret\n"),
+        );
         let b = git(&src, &["commit-tree", &tree_b, "-p", &a, "-m", "b"], "");
         let gone = blob("gone\n");
         let (repo, k) = ("r", |n: &str| format!("r/{n}.pack"));
-        pack(&cfg, repo, &src, &k("old"), &[&a, &tree_a, &shared, &b, &tree_b, &secret, &gone]);
+        pack(
+            &cfg,
+            repo,
+            &src,
+            &k("old"),
+            &[&a, &tree_a, &shared, &b, &tree_b, &secret, &gone],
+        );
         // `a` a branch's, `b` only a kept tip's.
         let roots = serde_json::json!([a, b]);
         let scan_of = |packs: &[&str], hidden: &[&str]| {
@@ -1044,26 +1318,57 @@ pub(crate) mod tests {
         };
         let s = scan_of(&["old"], &[]);
         let p = &s["packs"][0];
-        assert!(p["hidden"].as_u64().unwrap() > 0 && p["unreachable"].as_u64().unwrap() > 0, "{s}");
-        assert!(p["live"].as_u64().unwrap() > p["hidden"].as_u64().unwrap(), "{s}");
+        assert!(
+            p["hidden"].as_u64().unwrap() > 0 && p["unreachable"].as_u64().unwrap() > 0,
+            "{s}"
+        );
+        assert!(
+            p["live"].as_u64().unwrap() > p["hidden"].as_u64().unwrap(),
+            "{s}"
+        );
 
         let req = serde_json::json!({"packs": [k("old")], "pack": k("old"), "roots": roots, "key": k("out"), "extra": k("x"), "kept": k("kept"), "visible": 1});
         let out = answer(&cfg, repo, &req);
-        assert_eq!(out["objects"].as_u64(), Some(3), "a, its tree and the shared blob: {out}");
+        assert_eq!(
+            out["objects"].as_u64(),
+            Some(3),
+            "a, its tree and the shared blob: {out}"
+        );
         assert_eq!(out["kept"]["key"], serde_json::json!(k("kept")), "{out}");
-        assert_eq!(out["kept"]["objects"].as_u64(), Some(3), "b, its tree and the secret: {out}");
+        assert_eq!(
+            out["kept"]["objects"].as_u64(),
+            Some(3),
+            "b, its tree and the secret: {out}"
+        );
         let idx = |key: &str| {
             let name = std::fs::read_to_string(marker(&cfg, repo, key)).unwrap();
-            gix_pack::index::File::at(objects_dir(&cfg, repo).join(format!("pack/pack-{}.idx", name.trim())), gix::hash::Kind::Sha1).unwrap()
+            gix_pack::index::File::at(
+                objects_dir(&cfg, repo).join(format!("pack/pack-{}.idx", name.trim())),
+                gix::hash::Kind::Sha1,
+            )
+            .unwrap()
         };
-        let has = |key: &str, id: &str| idx(key).lookup(ObjectId::from_hex(id.as_bytes()).unwrap()).is_some();
+        let has = |key: &str, id: &str| {
+            idx(key)
+                .lookup(ObjectId::from_hex(id.as_bytes()).unwrap())
+                .is_some()
+        };
         for id in [&a, &tree_a, &shared] {
-            assert!(has(&k("out"), id) && !has(&k("kept"), id), "{id} only in the output");
+            assert!(
+                has(&k("out"), id) && !has(&k("kept"), id),
+                "{id} only in the output"
+            );
         }
         for id in [&b, &tree_b, &secret] {
-            assert!(has(&k("kept"), id) && !has(&k("out"), id), "{id} only in the kept pack");
+            assert!(
+                has(&k("kept"), id) && !has(&k("out"), id),
+                "{id} only in the kept pack"
+            );
         }
-        assert!(!has(&k("out"), &gone) && !has(&k("kept"), &gone), "nothing reaches it");
+        assert!(
+            !has(&k("out"), &gone) && !has(&k("kept"), &gone),
+            "nothing reaches it"
+        );
 
         // After the swap: the output, then the kept pack, hidden. Nothing of the first is hidden, and
         // all the second holds is.
@@ -1072,13 +1377,20 @@ pub(crate) mod tests {
         assert_eq!(s["packs"][1]["hidden"], s["packs"][1]["live"], "{s}");
         // A push brings the secret back on a branch: its pack holds it again. That's no duplicate of
         // the hidden pack's, which no clone is given, so a clone of the visible packs is whole.
-        let tree_c = git(&src, &["mktree"], &format!("100644 blob {secret}\tsecret\n"));
+        let tree_c = git(
+            &src,
+            &["mktree"],
+            &format!("100644 blob {secret}\tsecret\n"),
+        );
         let c = git(&src, &["commit-tree", &tree_c, "-p", &a, "-m", "c"], "");
         pack(&cfg, repo, &src, &k("push"), &[&c, &tree_c, &secret]);
         let body = serde_json::json!({"packs": [k("out"), k("kept"), k("push")], "roots": [a, c, b], "visible": 2, "hidden": [k("kept")], "reach": "r/2-s.reach"});
         let s = scan(&cfg, repo, &serde_json::to_vec(&body).unwrap()).unwrap();
         assert_eq!(s["packs"][2]["duplicates"], 0, "{s}");
-        assert!(s["packs"][1]["hidden"].as_u64().unwrap() < s["packs"][1]["live"].as_u64().unwrap(), "the hidden pack holds a visible object now: {s}");
+        assert!(
+            s["packs"][1]["hidden"].as_u64().unwrap() < s["packs"][1]["live"].as_u64().unwrap(),
+            "the hidden pack holds a visible object now: {s}"
+        );
 
         std::fs::remove_dir_all(root).ok();
     }
@@ -1090,7 +1402,10 @@ pub(crate) mod tests {
         let root = std::env::temp_dir().join(format!("scan-reach-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let (url, seen) = crate::upload_tests::gateway();
-        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let cfg = Cfg {
+            data: root.join("data"),
+            ..crate::upload_tests::cfg(&url)
+        };
         let src = root.join("src");
         std::fs::create_dir_all(&src).unwrap();
         git(&src, &["init", "-q", "--bare"], "");
@@ -1102,34 +1417,86 @@ pub(crate) mod tests {
         let tree_b = git(&src, &["mktree"], &format!("100644 blob {other}\tother\n"));
         let b = git(&src, &["commit-tree", &tree_b, "-p", &a, "-m", "b"], "");
         let (repo, k) = ("r", |n: &str| format!("r/{n}.pack"));
-        pack(&cfg, repo, &src, &k("old"), &[&a, &tree_a, &kept, &b, &tree_b, &other]);
+        pack(
+            &cfg,
+            repo,
+            &src,
+            &k("old"),
+            &[&a, &tree_a, &kept, &b, &tree_b, &other],
+        );
         let set = "r/1-s.reach".to_owned();
-        let body = serde_json::json!({"packs": [k("old")], "roots": [a], "visible": 1, "reach": set});
+        let body =
+            serde_json::json!({"packs": [k("old")], "roots": [a], "visible": 1, "reach": set});
         let s = scan(&cfg, repo, &serde_json::to_vec(&body).unwrap()).unwrap();
         assert_eq!(s["reach"], serde_json::json!(set), "{s}");
-        let put = seen.lock().unwrap().iter().find(|(m, p, _)| m == "POST" && p.ends_with(&set)).map(|c| c.2.clone()).expect("the set went to R2");
+        let put = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(m, p, _)| m == "POST" && p.ends_with(&set))
+            .map(|c| c.2.clone())
+            .expect("the set went to R2");
         assert_eq!(put.len(), 3 * 20, "a, its tree and its blob, 20 bytes each");
-        assert!(put.as_chunks::<20>().0.is_sorted(), "sorted, for the binary search");
+        assert!(
+            put.as_chunks::<20>().0.is_sorted(),
+            "sorted, for the binary search"
+        );
 
         let read = |oid: &str, readable: serde_json::Value| {
             let body = serde_json::json!({"repo": repo, "packs": [k("old")], "oid": oid, "readable": readable});
             match crate::code::handle(&cfg, "commit", &serde_json::to_vec(&body).unwrap(), None) {
-                crate::api::Out::Json(status, v) => (status, v["error"].as_str().unwrap_or("").to_owned()),
+                crate::api::Out::Json(status, v) => {
+                    (status, v["error"].as_str().unwrap_or("").to_owned())
+                }
                 _ => (0, String::new()),
             }
         };
-        assert_eq!(read(&a, serde_json::json!({"reach": set, "ids": [a]})).0, 200, "what the scan reached");
+        assert_eq!(
+            read(&a, serde_json::json!({"reach": set, "ids": [a]})).0,
+            200,
+            "what the scan reached"
+        );
         let (status, error) = read(&b, serde_json::json!({"reach": set, "ids": [b]}));
-        assert_eq!((status, error), (404, crate::readable::absent(&b)), "what it didn't, as never pushed");
-        assert_eq!(read(&b, serde_json::json!({"reach": set, "fresh": [k("old")], "ids": [b]})).0, 200, "held by a fresh pack");
-        assert_eq!(read(&b, serde_json::json!({"fresh": [k("old")], "ids": [b]})).0, 200, "before any scan, the packs it counts");
-        assert_eq!(read(&b, serde_json::json!({"ids": [b]})).0, 404, "before any scan, nothing else");
-        assert_eq!(read(&b, serde_json::json!({"reach": set, "ids": []})).0, 200, "only the ids named are checked");
+        assert_eq!(
+            (status, error),
+            (404, crate::readable::absent(&b)),
+            "what it didn't, as never pushed"
+        );
+        assert_eq!(
+            read(
+                &b,
+                serde_json::json!({"reach": set, "fresh": [k("old")], "ids": [b]})
+            )
+            .0,
+            200,
+            "held by a fresh pack"
+        );
+        assert_eq!(
+            read(&b, serde_json::json!({"fresh": [k("old")], "ids": [b]})).0,
+            200,
+            "before any scan, the packs it counts"
+        );
+        assert_eq!(
+            read(&b, serde_json::json!({"ids": [b]})).0,
+            404,
+            "before any scan, nothing else"
+        );
+        assert_eq!(
+            read(&b, serde_json::json!({"reach": set, "ids": []})).0,
+            200,
+            "only the ids named are checked"
+        );
         // The scan says the hash of what it stored, and a set that isn't that (here the gateway's own
         // answer, once this engine's copy is gone) is judged by neither way: what a fresh pack holds
         // is read, and so is what the Repo DO vouched for itself (no ids).
         let sha256 = s["reachSha256"].clone();
-        assert_eq!(sha256, serde_json::json!(crate::checked::hex(&<sha2::Sha256 as sha2::Digest>::digest(&put))), "{s}");
+        assert_eq!(
+            sha256,
+            serde_json::json!(crate::checked::hex(
+                &<sha2::Sha256 as sha2::Digest>::digest(&put)
+            )),
+            "{s}"
+        );
         std::fs::remove_dir_all(cfg.data.join(repo).join("reach")).unwrap();
         let changed = |oid: &str, fresh: &[String], ids: &[&str]| {
             let readable = serde_json::json!({"reach": set, "reachSha256": sha256, "fresh": fresh, "ids": ids});
@@ -1140,15 +1507,31 @@ pub(crate) mod tests {
                 _ => 0,
             }
         };
-        assert_eq!((changed(&a, &[], &[&a]), changed(&b, &[], &[&b])), (503, 503), "held or not, it isn't said");
+        assert_eq!(
+            (changed(&a, &[], &[&a]), changed(&b, &[], &[&b])),
+            (503, 503),
+            "held or not, it isn't said"
+        );
         assert_eq!(changed(&b, &[k("old")], &[&b]), 200, "held by a fresh pack");
         assert_eq!(changed(&a, &[], &[]), 200, "a ref's own tip");
         scan(&cfg, repo, &serde_json::to_vec(&body).unwrap()).unwrap();
         let elsewhere = read(&a, serde_json::json!({"reach": "q/1-s.reach", "ids": [a]}));
-        assert_eq!(elsewhere.0, 500, "another repository's set: {}", elsewhere.1);
-        for bad in [k("old"), "q/1-s.reach".to_owned(), "r/1-s.removed".to_owned()] {
-            let body = serde_json::json!({"packs": [k("old")], "roots": [a], "visible": 1, "reach": bad});
-            assert!(scan(&cfg, repo, &serde_json::to_vec(&body).unwrap()).is_err(), "{bad}");
+        assert_eq!(
+            elsewhere.0, 500,
+            "another repository's set: {}",
+            elsewhere.1
+        );
+        for bad in [
+            k("old"),
+            "q/1-s.reach".to_owned(),
+            "r/1-s.removed".to_owned(),
+        ] {
+            let body =
+                serde_json::json!({"packs": [k("old")], "roots": [a], "visible": 1, "reach": bad});
+            assert!(
+                scan(&cfg, repo, &serde_json::to_vec(&body).unwrap()).is_err(),
+                "{bad}"
+            );
         }
         std::fs::remove_dir_all(root).ok();
     }
@@ -1163,7 +1546,10 @@ pub(crate) mod tests {
         let root = std::env::temp_dir().join(format!("rewrite-job-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let (url, seen) = crate::upload_tests::gateway();
-        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let cfg = Cfg {
+            data: root.join("data"),
+            ..crate::upload_tests::cfg(&url)
+        };
         let src = root.join("src");
         std::fs::create_dir_all(&src).unwrap();
         git(&src, &["init", "-q", "--bare"], "");
@@ -1173,36 +1559,86 @@ pub(crate) mod tests {
         let a = git(&src, &["commit-tree", &tree_a, "-m", "a"], "");
         // A branch deleted before the rewrite: only the old pack holds its objects.
         let secret = blob("secret\n");
-        let tree_b = git(&src, &["mktree"], &format!("100644 blob {kept}\tkept\n100644 blob {secret}\tsecret\n"));
+        let tree_b = git(
+            &src,
+            &["mktree"],
+            &format!("100644 blob {kept}\tkept\n100644 blob {secret}\tsecret\n"),
+        );
         let b = git(&src, &["commit-tree", &tree_b, "-p", &a, "-m", "b"], "");
         let (repo, k) = ("r", |n: &str| format!("r/{n}.pack"));
-        pack(&cfg, repo, &src, &k("old"), &[&a, &tree_a, &kept, &b, &tree_b, &secret]);
-        let req = |roots: &[&str], packs: &[&str], extra: &str| {
-            serde_json::json!({"packs": packs.iter().map(|p| k(p)).collect::<Vec<_>>(), "pack": k("old"), "roots": roots, "visible": roots.len(), "key": k("out"), "extra": k(extra), "kept": k("out-kept")})
-        };
+        pack(
+            &cfg,
+            repo,
+            &src,
+            &k("old"),
+            &[&a, &tree_a, &kept, &b, &tree_b, &secret],
+        );
+        let req = |roots: &[&str], packs: &[&str], extra: &str| serde_json::json!({"packs": packs.iter().map(|p| k(p)).collect::<Vec<_>>(), "pack": k("old"), "roots": roots, "visible": roots.len(), "key": k("out"), "extra": k(extra), "kept": k("out-kept")});
 
         // A call while the job runs (here: holds its place) starts nothing and answers running.
         let base = job(&cfg, repo, &k("out"));
         let held = Running::take(&base).unwrap();
-        assert!(rewrite(&cfg, repo, &serde_json::to_vec(&req(&[&a], &["old"], "x1")).unwrap()).unwrap().is_none());
+        assert!(
+            rewrite(
+                &cfg,
+                repo,
+                &serde_json::to_vec(&req(&[&a], &["old"], "x1")).unwrap()
+            )
+            .unwrap()
+            .is_none()
+        );
         assert!(!with_ext(&base, "json").exists(), "nothing started");
         drop(held);
 
         // The first call starts the job and returns at once; a later one collects it by key.
         let first = serde_json::to_vec(&req(&[&a], &["old"], "x1")).unwrap();
         let started = std::time::Instant::now();
-        let out = rewrite(&cfg, repo, &first).unwrap().expect("a small rewrite is answered by the call that starts it");
-        assert!(started.elapsed() < START_WAIT, "and that call returned as the job ended");
-        assert_eq!(out, answer(&cfg, repo, &req(&[&a], &["old"], "x1")), "a later call collects the same by key");
-        assert_eq!((out["objects"].as_u64(), out["extras"].as_array().map(Vec::len)), (Some(3), Some(0)), "{out}");
-        let puts = || seen.lock().unwrap().iter().filter(|c| c.0 == "PUT" || c.0 == "POST").count();
+        let out = rewrite(&cfg, repo, &first)
+            .unwrap()
+            .expect("a small rewrite is answered by the call that starts it");
+        assert!(
+            started.elapsed() < START_WAIT,
+            "and that call returned as the job ended"
+        );
+        assert_eq!(
+            out,
+            answer(&cfg, repo, &req(&[&a], &["old"], "x1")),
+            "a later call collects the same by key"
+        );
+        assert_eq!(
+            (
+                out["objects"].as_u64(),
+                out["extras"].as_array().map(Vec::len)
+            ),
+            (Some(3), Some(0)),
+            "{out}"
+        );
+        let puts = || {
+            seen.lock()
+                .unwrap()
+                .iter()
+                .filter(|c| c.0 == "PUT" || c.0 == "POST")
+                .count()
+        };
         let stored = puts();
         assert!(stored > 0, "the output went to R2");
-        assert!(objects_dir(&cfg, repo).join("pack").read_dir().unwrap().count() >= 4, "the old pack stays in the cache until the forget");
+        assert!(
+            objects_dir(&cfg, repo)
+                .join("pack")
+                .read_dir()
+                .unwrap()
+                .count()
+                >= 4,
+            "the old pack stays in the cache until the forget"
+        );
 
         // A push of new work lands meanwhile (its own pack, listed): covered, nothing copied.
         let new = blob("new\n");
-        let tree_c = git(&src, &["mktree"], &format!("100644 blob {kept}\tkept\n100644 blob {new}\tnew\n"));
+        let tree_c = git(
+            &src,
+            &["mktree"],
+            &format!("100644 blob {kept}\tkept\n100644 blob {new}\tnew\n"),
+        );
         let c = git(&src, &["commit-tree", &tree_c, "-p", &a, "-m", "c"], "");
         pack(&cfg, repo, &src, &k("pushed"), &[&c, &tree_c, &new]);
         let out = answer(&cfg, repo, &req(&[&a, &c], &["old", "pushed"], "x2"));
@@ -1211,27 +1647,51 @@ pub(crate) mod tests {
 
         // The deleted branch is pushed back: what it reaches that only the old pack held is copied.
         let out = answer(&cfg, repo, &req(&[&a, &b, &c], &["old", "pushed"], "x3"));
-        assert_eq!(out["objects"].as_u64(), Some(3), "the output is the same: never thrown away");
-        assert_eq!(out["extras"], serde_json::json!([{"key": k("x3"), "objects": 3, "bytes": out["extras"][0]["bytes"]}]), "b, its tree and the secret");
+        assert_eq!(
+            out["objects"].as_u64(),
+            Some(3),
+            "the output is the same: never thrown away"
+        );
+        assert_eq!(
+            out["extras"],
+            serde_json::json!([{"key": k("x3"), "objects": 3, "bytes": out["extras"][0]["bytes"]}]),
+            "b, its tree and the secret"
+        );
         let extra_name = std::fs::read_to_string(marker(&cfg, repo, &k("x3"))).unwrap();
-        let idx = gix_pack::index::File::at(objects_dir(&cfg, repo).join(format!("pack/pack-{}.idx", extra_name.trim())), gix::hash::Kind::Sha1).unwrap();
+        let idx = gix_pack::index::File::at(
+            objects_dir(&cfg, repo).join(format!("pack/pack-{}.idx", extra_name.trim())),
+            gix::hash::Kind::Sha1,
+        )
+        .unwrap();
         for id in [&b, &tree_b, &secret] {
-            assert!(idx.lookup(ObjectId::from_hex(id.as_bytes()).unwrap()).is_some(), "{id} in the extra pack");
+            assert!(
+                idx.lookup(ObjectId::from_hex(id.as_bytes()).unwrap())
+                    .is_some(),
+                "{id} in the extra pack"
+            );
         }
         // Asked again with the same roots: the same answer, nothing walked or copied.
         let uploads = puts();
         let again = answer(&cfg, repo, &req(&[&a, &b, &c], &["old", "pushed"], "x4"));
-        assert_eq!((again["extras"].as_array().map(Vec::len), puts()), (Some(1), uploads));
+        assert_eq!(
+            (again["extras"].as_array().map(Vec::len), puts()),
+            (Some(1), uploads)
+        );
 
         // A caller that holds its call through the job (`wait`) gets the answer from the call that starts it.
         let held = serde_json::json!({"packs": [k("old"), k("pushed")], "pack": k("old"), "roots": [&a], "visible": 1, "key": k("held"), "extra": k("x5"), "kept": k("held-kept"), "wait": true});
-        let out = rewrite(&cfg, repo, &serde_json::to_vec(&held).unwrap()).unwrap().expect("answered when it ended");
+        let out = rewrite(&cfg, repo, &serde_json::to_vec(&held).unwrap())
+            .unwrap()
+            .expect("answered when it ended");
         assert_eq!(out["key"], serde_json::json!(k("held")));
 
         // The forget of the old pack ends the job.
         let f = serde_json::json!({"keys": [k("old")], "packs": [k("out"), k("pushed"), k("x3")]});
         forget(&cfg, repo, &serde_json::to_vec(&f).unwrap()).unwrap();
-        assert!(!with_ext(&base, "json").exists() && !with_ext(&base, "reach").exists(), "the job's files go with its pack");
+        assert!(
+            !with_ext(&base, "json").exists() && !with_ext(&base, "reach").exists(),
+            "the job's files go with its pack"
+        );
         std::fs::remove_dir_all(root).ok();
     }
 
@@ -1243,7 +1703,10 @@ pub(crate) mod tests {
         let root = std::env::temp_dir().join(format!("forgotten-listed-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let (url, seen) = crate::upload_tests::gateway();
-        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let cfg = Cfg {
+            data: root.join("data"),
+            ..crate::upload_tests::cfg(&url)
+        };
         let src = root.join("src");
         std::fs::create_dir_all(&src).unwrap();
         git(&src, &["init", "-q", "--bare"], "");
@@ -1255,12 +1718,18 @@ pub(crate) mod tests {
         // No request holds the packs: the forget leaves no in-use record of the marker it drops.
         let f = serde_json::json!({"keys": [k("old")], "packs": [k("out"), k("pushed")]});
         forget(&cfg, repo, &serde_json::to_vec(&f).unwrap()).unwrap();
-        assert!(!marker(&cfg, repo, &k("old")).exists() && tombstone(&cfg, repo, &k("old")).exists());
+        assert!(
+            !marker(&cfg, repo, &k("old")).exists() && tombstone(&cfg, repo, &k("old")).exists()
+        );
         let gets = || seen.lock().unwrap().iter().filter(|c| c.0 == "GET").count();
         let before = gets();
         let _using = crate::Using::new(&cfg, repo);
-        let packs = crate::ranged::open_listed(&cfg, repo, &[k("old"), k("pushed")]).expect("the push goes on");
-        assert_eq!(packs.iter().map(|p| p.key().to_owned()).collect::<Vec<_>>(), vec![k("pushed")]);
+        let packs = crate::ranged::open_listed(&cfg, repo, &[k("old"), k("pushed")])
+            .expect("the push goes on");
+        assert_eq!(
+            packs.iter().map(|p| p.key().to_owned()).collect::<Vec<_>>(),
+            vec![k("pushed")]
+        );
         assert_eq!(gets(), before, "nothing read from R2 for it");
         // A repack or a fork's copy, which leave out what a kept pack holds or slice by position,
         // fail instead: their meaning never changes quietly.
@@ -1279,7 +1748,10 @@ pub(crate) mod tests {
         let root = std::env::temp_dir().join(format!("rewrite-collect-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let (url, _seen) = crate::upload_tests::gateway();
-        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let cfg = Cfg {
+            data: root.join("data"),
+            ..crate::upload_tests::cfg(&url)
+        };
         let src = root.join("src");
         std::fs::create_dir_all(&src).unwrap();
         git(&src, &["init", "-q", "--bare"], "");
@@ -1289,21 +1761,43 @@ pub(crate) mod tests {
         let a = git(&src, &["commit-tree", &tree_a, "-m", "a"], "");
         // Deleted before the rewrite: the old pack holds it, and a hidden pack does too.
         let secret = blob("secret\n");
-        let tree_b = git(&src, &["mktree"], &format!("100644 blob {kept}\tkept\n100644 blob {secret}\tsecret\n"));
+        let tree_b = git(
+            &src,
+            &["mktree"],
+            &format!("100644 blob {kept}\tkept\n100644 blob {secret}\tsecret\n"),
+        );
         let b = git(&src, &["commit-tree", &tree_b, "-p", &a, "-m", "b"], "");
         let (repo, k) = ("r", |n: &str| format!("r/{n}.pack"));
-        pack(&cfg, repo, &src, &k("old"), &[&a, &tree_a, &kept, &b, &tree_b, &secret]);
+        pack(
+            &cfg,
+            repo,
+            &src,
+            &k("old"),
+            &[&a, &tree_a, &kept, &b, &tree_b, &secret],
+        );
         pack(&cfg, repo, &src, &k("hid"), &[&b, &tree_b, &secret]);
-        let ids = |set: &[&str]| -> Vec<ObjectId> { set.iter().map(|i| ObjectId::from_hex(i.as_bytes()).unwrap()).collect() };
+        let ids = |set: &[&str]| -> Vec<ObjectId> {
+            set.iter()
+                .map(|i| ObjectId::from_hex(i.as_bytes()).unwrap())
+                .collect()
+        };
         let in_pack = |key: &str, set: &[&str]| {
             let name = std::fs::read_to_string(marker(&cfg, repo, &k(key))).unwrap();
-            let idx = gix_pack::index::File::at(objects_dir(&cfg, repo).join(format!("pack/pack-{}.idx", name.trim())), gix::hash::Kind::Sha1).unwrap();
+            let idx = gix_pack::index::File::at(
+                objects_dir(&cfg, repo).join(format!("pack/pack-{}.idx", name.trim())),
+                gix::hash::Kind::Sha1,
+            )
+            .unwrap();
             ids(set).iter().all(|id| idx.lookup(id).is_some())
         };
 
         // A branch is made at b, a visible root: the hidden pack holds b's objects, but no clone is
         // given it, so they're copied into the visible extra.
-        let req = |key: &str, roots: &[&str], visible: usize, extra: &str, extra_kept: Option<&str>| {
+        let req = |key: &str,
+                   roots: &[&str],
+                   visible: usize,
+                   extra: &str,
+                   extra_kept: Option<&str>| {
             let mut v = serde_json::json!({"packs": [k("old"), k("hid")], "hidden": [k("hid")], "pack": k("old"), "roots": roots, "visible": visible, "key": k(key), "extra": k(extra), "kept": k(&format!("{key}-kept"))});
             if let Some(x) = extra_kept {
                 v["extra_kept"] = serde_json::json!(k(x));
@@ -1312,7 +1806,11 @@ pub(crate) mod tests {
         };
         answer(&cfg, repo, &req("o1", &[&a], 1, "x0", None));
         let out = answer(&cfg, repo, &req("o1", &[&a, &b], 2, "x1", Some("xk1")));
-        assert_eq!(out["extras"], serde_json::json!([{"key": k("x1"), "objects": 3, "bytes": out["extras"][0]["bytes"]}]), "visible, not hidden: {out}");
+        assert_eq!(
+            out["extras"],
+            serde_json::json!([{"key": k("x1"), "objects": 3, "bytes": out["extras"][0]["bytes"]}]),
+            "visible, not hidden: {out}"
+        );
         assert!(in_pack("x1", &[&b, &tree_b, &secret]));
 
         // A kept tip is restored to b, past `visible`: what it newly reaches goes apart, hidden. The
@@ -1327,10 +1825,20 @@ pub(crate) mod tests {
         };
         answer(&cfg, repo, &only_old("o2", &[&a], "x2", None));
         let body = serde_json::to_vec(&only_old("o2", &[&a, &b], "x3", None)).unwrap();
-        let refused = rewrite(&cfg, repo, &body).err().map(|e| e.to_string()).unwrap_or_default();
-        assert!(refused.contains("no extra_kept key"), "without a hidden key it fails, never lists them for clones: {refused}");
+        let refused = rewrite(&cfg, repo, &body)
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
+        assert!(
+            refused.contains("no extra_kept key"),
+            "without a hidden key it fails, never lists them for clones: {refused}"
+        );
         let out = answer(&cfg, repo, &only_old("o2", &[&a, &b], "x3", Some("xk3")));
-        assert_eq!(out["extras"], serde_json::json!([{"key": k("xk3"), "objects": 3, "bytes": out["extras"][0]["bytes"], "hidden": true}]), "{out}");
+        assert_eq!(
+            out["extras"],
+            serde_json::json!([{"key": k("xk3"), "objects": 3, "bytes": out["extras"][0]["bytes"], "hidden": true}]),
+            "{out}"
+        );
         assert!(in_pack("xk3", &[&b, &tree_b, &secret]));
 
         // A push whose commit is listed, but whose tree only a pack this engine has cached and repo
@@ -1341,7 +1849,10 @@ pub(crate) mod tests {
         pack(&cfg, repo, &src, &k("pushed"), &[&d]);
         pack(&cfg, repo, &src, &k("unlisted"), &[&tree_d, &lone]);
         let push = serde_json::json!({"packs": [k("old"), k("pushed")], "pack": k("old"), "roots": [&a, &d], "key": k("o2"), "extra": k("x4"), "kept": k("o2-kept"), "visible": 2, "extra_kept": k("xk4")});
-        let failed = rewrite(&cfg, repo, &serde_json::to_vec(&push).unwrap()).err().map(|e| e.to_string()).unwrap_or_default();
+        let failed = rewrite(&cfg, repo, &serde_json::to_vec(&push).unwrap())
+            .err()
+            .map(|e| e.to_string())
+            .unwrap_or_default();
         assert!(failed.contains("missing object"), "{failed}");
         std::fs::remove_dir_all(root).ok();
     }
@@ -1351,34 +1862,61 @@ pub(crate) mod tests {
     /// restored as it was) walks it again, and what it needs that the pick held goes into the
     /// visible extra, so no visible ref reaches what only a hidden pack holds.
     #[test]
-    fn a_visible_root_that_reaches_into_what_only_kept_roots_did_gets_it_copied_where_clones_see_it() {
+    fn a_visible_root_that_reaches_into_what_only_kept_roots_did_gets_it_copied_where_clones_see_it()
+     {
         let root = std::env::temp_dir().join(format!("rewrite-promote-{}", std::process::id()));
         std::fs::remove_dir_all(&root).ok();
         let (url, _seen) = crate::upload_tests::gateway();
-        let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+        let cfg = Cfg {
+            data: root.join("data"),
+            ..crate::upload_tests::cfg(&url)
+        };
         let src = root.join("src");
         std::fs::create_dir_all(&src).unwrap();
         git(&src, &["init", "-q", "--bare"], "");
         let blob = |s: &str| git(&src, &["hash-object", "-w", "--stdin"], s);
         let shared = blob("shared\n");
-        let tree_a = git(&src, &["mktree"], &format!("100644 blob {shared}\tshared\n"));
+        let tree_a = git(
+            &src,
+            &["mktree"],
+            &format!("100644 blob {shared}\tshared\n"),
+        );
         let a = git(&src, &["commit-tree", &tree_a, "-m", "a"], "");
         // A force-pushed branch, kept: its tip and the tip's parent only the kept tip reaches.
         let old = blob("old work\n");
-        let tree_p = git(&src, &["mktree"], &format!("100644 blob {shared}\tshared\n100644 blob {old}\told\n"));
+        let tree_p = git(
+            &src,
+            &["mktree"],
+            &format!("100644 blob {shared}\tshared\n100644 blob {old}\told\n"),
+        );
         let p = git(&src, &["commit-tree", &tree_p, "-p", &a, "-m", "p"], "");
         let more = blob("more\n");
-        let tree_k = git(&src, &["mktree"], &format!("100644 blob {more}\tmore\n100644 blob {old}\told\n"));
+        let tree_k = git(
+            &src,
+            &["mktree"],
+            &format!("100644 blob {more}\tmore\n100644 blob {old}\told\n"),
+        );
         let kt = git(&src, &["commit-tree", &tree_k, "-p", &p, "-m", "k"], "");
         let (repo, k) = ("r", |n: &str| format!("r/{n}.pack"));
-        pack(&cfg, repo, &src, &k("old"), &[&a, &tree_a, &shared, &p, &tree_p, &old, &kt, &tree_k, &more]);
-        let req = |key: &str, roots: &[&str], visible: usize, extra: &str| {
-            serde_json::json!({"packs": [k("old")], "pack": k("old"), "roots": roots, "visible": visible, "key": k(key), "extra": k(extra), "kept": k(&format!("{key}-kept")), "extra_kept": k(&format!("{extra}-kept"))})
-        };
+        pack(
+            &cfg,
+            repo,
+            &src,
+            &k("old"),
+            &[&a, &tree_a, &shared, &p, &tree_p, &old, &kt, &tree_k, &more],
+        );
+        let req = |key: &str, roots: &[&str], visible: usize, extra: &str| serde_json::json!({"packs": [k("old")], "pack": k("old"), "roots": roots, "visible": visible, "key": k(key), "extra": k(extra), "kept": k(&format!("{key}-kept")), "extra_kept": k(&format!("{extra}-kept"))});
         let in_pack = |key: &str, set: &[&str]| {
             let name = std::fs::read_to_string(marker(&cfg, repo, &k(key))).unwrap();
-            let idx = gix_pack::index::File::at(objects_dir(&cfg, repo).join(format!("pack/pack-{}.idx", name.trim())), gix::hash::Kind::Sha1).unwrap();
-            set.iter().all(|id| idx.lookup(ObjectId::from_hex(id.as_bytes()).unwrap()).is_some())
+            let idx = gix_pack::index::File::at(
+                objects_dir(&cfg, repo).join(format!("pack/pack-{}.idx", name.trim())),
+                gix::hash::Kind::Sha1,
+            )
+            .unwrap();
+            set.iter().all(|id| {
+                idx.lookup(ObjectId::from_hex(id.as_bytes()).unwrap())
+                    .is_some()
+            })
         };
 
         // The run: a visible, the kept tip past it. p, k and what only they reach go apart.
@@ -1386,14 +1924,22 @@ pub(crate) mod tests {
         assert_eq!(out["kept"]["objects"].as_u64(), Some(6), "{out}");
         // A branch is made at the kept tip's parent: what it reaches is copied where clones see it.
         let out = answer(&cfg, repo, &req("o1", &[&a, &p, &kt], 2, "x1"));
-        assert_eq!(out["extras"], serde_json::json!([{"key": k("x1"), "objects": 3, "bytes": out["extras"][0]["bytes"]}]), "p, its tree and the old blob: {out}");
+        assert_eq!(
+            out["extras"],
+            serde_json::json!([{"key": k("x1"), "objects": 3, "bytes": out["extras"][0]["bytes"]}]),
+            "p, its tree and the old blob: {out}"
+        );
         assert!(in_pack("x1", &[&p, &tree_p, &old]));
 
         // Another rewrite of the same pack; the kept tip is restored as it was, the same root now
         // visible: everything it reaches that only kept roots did is copied too.
         answer(&cfg, repo, &req("o2", &[&a, &kt], 1, "x2"));
         let out = answer(&cfg, repo, &req("o2", &[&a, &kt], 2, "x3"));
-        assert_eq!(out["extras"], serde_json::json!([{"key": k("x3"), "objects": 6, "bytes": out["extras"][0]["bytes"]}]), "{out}");
+        assert_eq!(
+            out["extras"],
+            serde_json::json!([{"key": k("x3"), "objects": 6, "bytes": out["extras"][0]["bytes"]}]),
+            "{out}"
+        );
         assert!(in_pack("x3", &[&kt, &tree_k, &more, &p, &tree_p, &old]));
         // Asked again: nothing more to copy.
         let again = answer(&cfg, repo, &req("o2", &[&a, &kt], 2, "x4"));
@@ -1420,17 +1966,26 @@ mod reach_tests {
         let (keep, foo) = (blob(""), blob("foo\n"));
         let tree = |lines: &str| git(&dir, &["mktree"], lines);
         let entries1 = tree(&format!("100644 blob {keep}\t.keep\n"));
-        let entries2 = tree(&format!("100644 blob {keep}\t.keep\n100644 blob {foo}\tfoo\n"));
+        let entries2 = tree(&format!(
+            "100644 blob {keep}\t.keep\n100644 blob {foo}\tfoo\n"
+        ));
         let readme = blob("hi\n");
-        let root1 = tree(&format!("040000 tree {entries1}\tentries\n100644 blob {readme}\tREADME\n"));
-        let root2 = tree(&format!("040000 tree {entries2}\tentries\n100644 blob {readme}\tREADME\n"));
+        let root1 = tree(&format!(
+            "040000 tree {entries1}\tentries\n100644 blob {readme}\tREADME\n"
+        ));
+        let root2 = tree(&format!(
+            "040000 tree {entries2}\tentries\n100644 blob {readme}\tREADME\n"
+        ));
         let r = git(&dir, &["commit-tree", &root1, "-m", "r"], "");
         let a = git(&dir, &["commit-tree", &root2, "-p", &r, "-m", "a"], "");
         let b = git(&dir, &["commit-tree", &root1, "-p", &a, "-m", "b"], "");
         let db = crate::odb_at(&dir.join("objects")).unwrap();
         let (seen, _) = reachable(&db, &[ObjectId::from_hex(b.as_bytes()).unwrap()]).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(seen.contains(&ObjectId::from_hex(keep.as_bytes()).unwrap()), "the empty blob in entries/ is reached");
+        assert!(
+            seen.contains(&ObjectId::from_hex(keep.as_bytes()).unwrap()),
+            "the empty blob in entries/ is reached"
+        );
         assert_eq!(seen.len(), 3 + 4 + 3, "3 commits, 4 trees, 3 blobs");
     }
 }

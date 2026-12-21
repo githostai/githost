@@ -42,7 +42,11 @@ fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
         .env("GIT_COMMITTER_EMAIL", "t@x")
         .output()
         .expect("git");
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     out.stdout
 }
 
@@ -55,7 +59,12 @@ fn git_in(dir: &Path, args: &[&str], input: &[u8]) -> Vec<u8> {
         .stdout(Stdio::piped())
         .spawn()
         .expect("git");
-    child.stdin.take().expect("stdin").write_all(input).expect("write");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(input)
+        .expect("write");
     let out = child.wait_with_output().expect("git");
     assert!(out.status.success(), "git {args:?}");
     out.stdout
@@ -91,10 +100,18 @@ fn gateway(packs: HashMap<String, Vec<u8>>) -> String {
             let key = path.strip_prefix("/internal/packs/").unwrap_or("");
             let answer = match (req.method().as_str(), packs.get(key)) {
                 ("GET", Some(p)) => tiny_http::Response::from_data(p.clone()),
-                ("POST", _) if path.ends_with("/uploads") => tiny_http::Response::from_data(br#"{"uploadId":"u"}"#.to_vec()),
+                ("POST", _) if path.ends_with("/uploads") => {
+                    tiny_http::Response::from_data(br#"{"uploadId":"u"}"#.to_vec())
+                }
                 ("POST", _) if path.contains("/uploads/") && !path.ends_with("/complete") => {
                     let n = path.rsplit('/').next().unwrap_or("1");
-                    tiny_http::Response::from_data(format!(r#"{{"partNumber":{n},"etag":"e","md5":"{}"}}"#, "0".repeat(32)).into_bytes())
+                    tiny_http::Response::from_data(
+                        format!(
+                            r#"{{"partNumber":{n},"etag":"e","md5":"{}"}}"#,
+                            "0".repeat(32)
+                        )
+                        .into_bytes(),
+                    )
                 }
                 ("GET", None) => tiny_http::Response::from_data(Vec::new()).with_status_code(404),
                 _ => tiny_http::Response::from_data(b"{}".to_vec()),
@@ -128,15 +145,28 @@ fn engine(data: &Path, gateway: &str) -> Engine {
         .spawn()
         .expect("engine");
     let mut line = String::new();
-    BufReader::new(child.stdout.take().expect("stdout")).read_line(&mut line).expect("listening line");
-    let addr = line.trim().strip_prefix("engine listening on ").expect("listening line").to_owned();
-    Engine { child, url: format!("http://{addr}") }
+    BufReader::new(child.stdout.take().expect("stdout"))
+        .read_line(&mut line)
+        .expect("listening line");
+    let addr = line
+        .trim()
+        .strip_prefix("engine listening on ")
+        .expect("listening line")
+        .to_owned();
+    Engine {
+        child,
+        url: format!("http://{addr}"),
+    }
 }
 
 /// The engine's `anon`: bytes it holds that aren't file-backed.
 fn anon(url: &str) -> u64 {
-    let mut res = ureq::get(format!("{url}/memory")).header("x-githost-secret", SECRET).call().expect("memory");
-    let v: serde_json::Value = serde_json::from_str(&res.body_mut().read_to_string().expect("body")).expect("json");
+    let mut res = ureq::get(format!("{url}/memory"))
+        .header("x-githost-secret", SECRET)
+        .call()
+        .expect("memory");
+    let v: serde_json::Value =
+        serde_json::from_str(&res.body_mut().read_to_string().expect("body")).expect("json");
     v["anon"].as_u64().expect("anon")
 }
 
@@ -147,13 +177,19 @@ fn pkt(s: &str) -> String {
 /// A full clone of `tip`: the engine streams its pack in the response (x-githost-pack-stream), as
 /// it writes it. → the response's bytes.
 fn clone(url: &str, packs: &str, tip: &str) -> u64 {
-    let body = pkt(&format!("want {tip} multi_ack_detailed side-band-64k ofs-delta\n")) + "0000" + &pkt("done\n");
+    let body = pkt(&format!(
+        "want {tip} multi_ack_detailed side-band-64k ofs-delta\n"
+    )) + "0000"
+        + &pkt("done\n");
     let mut res = ureq::post(format!("{url}/repos/r1/upload-pack"))
         .header("x-githost-secret", SECRET)
         .header("x-githost-packs", packs)
         .send(body.as_bytes())
         .expect("upload-pack");
-    assert!(res.headers().get("x-githost-pack-stream").is_some(), "clone: not streamed");
+    assert!(
+        res.headers().get("x-githost-pack-stream").is_some(),
+        "clone: not streamed"
+    );
     // Read as it arrives, never held whole: the test's own memory isn't the engine's, but a
     // 64 MiB pack per clone would slow every round.
     let (mut bytes, mut pack, mut buf) = (0u64, false, vec![0u8; 1 << 16]);
@@ -176,8 +212,15 @@ fn push(url: &str, src: &Path, packs: &str, tip: &str, round: usize, seed: &mut 
     git(src, &["add", "-A"]);
     git(src, &["commit", "-q", "-m", &format!("push {round}")]);
     let new = text(git(src, &["rev-parse", "HEAD"]));
-    let pack = git_in(src, &["pack-objects", "--revs", "--stdout", "-q"], format!("{new}\n^{tip}\n").as_bytes());
-    let mut body = (pkt(&format!("{tip} {new} refs/heads/main\0report-status side-band-64k\n")) + "0000").into_bytes();
+    let pack = git_in(
+        src,
+        &["pack-objects", "--revs", "--stdout", "-q"],
+        format!("{new}\n^{tip}\n").as_bytes(),
+    );
+    let mut body = (pkt(&format!(
+        "{tip} {new} refs/heads/main\0report-status side-band-64k\n"
+    )) + "0000")
+        .into_bytes();
     body.extend_from_slice(&pack);
     let mut res = ureq::post(format!("{url}/repos/r1/receive-pack"))
         .header("x-githost-secret", SECRET)
@@ -186,7 +229,8 @@ fn push(url: &str, src: &Path, packs: &str, tip: &str, round: usize, seed: &mut 
         .header("x-githost-parse", "1")
         .send(&body[..])
         .expect("receive-pack");
-    let v: serde_json::Value = serde_json::from_str(&res.body_mut().read_to_string().expect("body")).expect("json");
+    let v: serde_json::Value =
+        serde_json::from_str(&res.body_mut().read_to_string().expect("body")).expect("json");
     assert!(v["error"].is_null(), "push {round}: {}", v["error"]);
     new
 }
@@ -219,7 +263,10 @@ fn concurrent_clones_hold_a_chunk_each_and_rounds_add_nothing() {
 
     // The warm-up: the first clone fetches and indexes the base pack, and sends all of it.
     let sent = clone(&engine.url, &packs.join(","), &tip);
-    assert!(sent >= pack_bytes, "the clone sent {sent} bytes of a {pack_bytes}-byte pack");
+    assert!(
+        sent >= pack_bytes,
+        "the clone sent {sent} bytes of a {pack_bytes}-byte pack"
+    );
     let baseline = anon(&engine.url);
 
     // A sampler reads `anon` throughout the rounds: the most it held.
@@ -273,6 +320,11 @@ fn concurrent_clones_hold_a_chunk_each_and_rounds_add_nothing() {
     // Rounds add nothing: what the last round leaves held is what the first did, within the
     // allocator's slack. (Before, each round of clones raised it: 324, 411, 407, 497 MiB.)
     let (first, last) = (after[0], after[after.len() - 1]);
-    assert!(last <= first + 64 * MIB, "anon grew over {ROUNDS} rounds: {} MiB, then {} MiB", mb(first), mb(last));
+    assert!(
+        last <= first + 64 * MIB,
+        "anon grew over {ROUNDS} rounds: {} MiB, then {} MiB",
+        mb(first),
+        mb(last)
+    );
     std::fs::remove_dir_all(&dir).ok();
 }

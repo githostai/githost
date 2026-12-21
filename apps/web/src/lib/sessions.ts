@@ -53,7 +53,10 @@ export interface WokenFrom {
 }
 
 /** Why an asleep session isn't between turns (@githost/auth/ending): a refused turn, a limit, no funds. */
-export type AsleepWhy = Pick<Ending.Ending, "cause" | "why" | "until" | "next">;
+export type AsleepWhy = Pick<
+  Ending.Ending,
+  "cause" | "why" | "until" | "next" | "detail"
+>;
 
 export interface AgentSession {
   id: string;
@@ -276,6 +279,12 @@ export function usageWords(
     used.reduce((a, m) => a + m[k], 0);
   return `${tokens(sum("uncached"))} tokens in, ${tokens(sum("cached"))} from the cache, ${tokens(sum("output"))} out`;
 }
+
+/** What a runner is, in a person's words. */
+export const RUNNER_KIND: Readonly<Record<string, string>> = {
+  local: "Computer",
+  container: "Machine on githost",
+};
 
 /** Runners (the owner's: a person's or an organization's). */
 export interface Runner {

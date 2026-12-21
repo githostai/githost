@@ -53,7 +53,10 @@ fn parse_inner(text: &str) -> Result<Value, String> {
             return Err(err("indent with spaces, not tabs"));
         }
         let body = line.trim();
-        if let Some(item) = body.strip_prefix("- ").or(if body == "-" { Some("") } else { None }) {
+        if let Some(item) = body
+            .strip_prefix("- ")
+            .or(if body == "-" { Some("") } else { None })
+        {
             let v = Value::String(scalar(item.trim()).map_err(|m| err(&m))?);
             let push = |slot: &mut Value| match slot {
                 Value::Array(a) => {
@@ -63,9 +66,15 @@ fn parse_inner(text: &str) -> Result<Value, String> {
                 _ => Err(err("a list item where keys were expected")),
             };
             match (&open, &open_nested) {
-                (Some(k), Some(nk)) => push(keys.get_mut(k).and_then(|m| m.get_mut(nk)).ok_or_else(|| err("a list item with no key above it"))?)?,
+                (Some(k), Some(nk)) => push(
+                    keys.get_mut(k)
+                        .and_then(|m| m.get_mut(nk))
+                        .ok_or_else(|| err("a list item with no key above it"))?,
+                )?,
                 (Some(k), None) => {
-                    let slot = keys.get_mut(k).ok_or_else(|| err("a list item with no key above it"))?;
+                    let slot = keys
+                        .get_mut(k)
+                        .ok_or_else(|| err("a list item with no key above it"))?;
                     if slot.as_object().is_some_and(|m| m.is_empty()) {
                         *slot = json!([]);
                     }
@@ -79,7 +88,11 @@ fn parse_inner(text: &str) -> Result<Value, String> {
             return Err(err("expected `key: value`"));
         };
         let k = k.trim();
-        if k.is_empty() || !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        if k.is_empty()
+            || !k
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
             return Err(err("a key is letters, digits, - and _"));
         }
         let v = v.trim();
@@ -91,7 +104,10 @@ fn parse_inner(text: &str) -> Result<Value, String> {
             if !nests(&top) {
                 return Err(err(&format!("{top}: takes no nested keys")));
             }
-            let map = keys.get_mut(&top).and_then(Value::as_object_mut).ok_or_else(|| err(&format!("{top}: a list, then keys")))?;
+            let map = keys
+                .get_mut(&top)
+                .and_then(Value::as_object_mut)
+                .ok_or_else(|| err(&format!("{top}: a list, then keys")))?;
             if map.contains_key(k) {
                 return Err(err(&format!("{top}.{k} is given twice")));
             }
@@ -129,8 +145,14 @@ fn parse_inner(text: &str) -> Result<Value, String> {
 
 fn value(v: &str) -> Result<Value, String> {
     if let Some(inner) = v.strip_prefix('[') {
-        let inner = inner.strip_suffix(']').ok_or("a list closes with ] on the same line")?;
-        let items: Result<Vec<String>, String> = if inner.trim().is_empty() { Ok(vec![]) } else { inner.split(',').map(|s| scalar(s.trim())).collect() };
+        let inner = inner
+            .strip_suffix(']')
+            .ok_or("a list closes with ] on the same line")?;
+        let items: Result<Vec<String>, String> = if inner.trim().is_empty() {
+            Ok(vec![])
+        } else {
+            inner.split(',').map(|s| scalar(s.trim())).collect()
+        };
         Ok(json!(items?))
     } else if v.starts_with('{') {
         Err("write nested keys on the lines below, not { }".into())
@@ -158,7 +180,9 @@ fn strip_comment(line: &str) -> &str {
 
 /// One string: bare, or in matching quotes. YAML's own syntax is refused rather than misread.
 fn scalar(s: &str) -> Result<String, String> {
-    if s.len() >= 2 && ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\''))) {
+    if s.len() >= 2
+        && ((s.starts_with('"') && s.ends_with('"')) || (s.starts_with('\'') && s.ends_with('\'')))
+    {
         return Ok(s[1..s.len() - 1].to_string());
     }
     if s.is_empty() {
@@ -179,37 +203,74 @@ mod tests {
 
     #[test]
     fn reads_block_lists_nested_keys_comments_and_quotes() {
-        let v = parse("# Settings\n---\nroles: team # two\nfuture: [a, \"b\"]\nlater:\n  one:\n    - a\n  other: 'x: y'\n");
+        let v = parse(
+            "# Settings\n---\nroles: team # two\nfuture: [a, \"b\"]\nlater:\n  one:\n    - a\n  other: 'x: y'\n",
+        );
         assert_eq!(v["keys"]["roles"], "team", "{v}");
         assert_eq!(v["keys"]["future"], json!(["a", "b"]));
         assert_eq!(v["keys"]["later"], json!({"one": ["a"], "other": "x: y"}));
-        assert_eq!(v["warnings"], json!(["unknown key future: ignored", "unknown key later: ignored"]));
+        assert_eq!(
+            v["warnings"],
+            json!(["unknown key future: ignored", "unknown key later: ignored"])
+        );
     }
 
     #[test]
     fn the_sessions_settings_are_known_and_every_value_is_a_string() {
         let v = parse("transcripts: off\ntranscripts_days: 30\nroles: team\n");
-        assert_eq!(v, json!({"keys": {"transcripts": "off", "transcripts_days": "30", "roles": "team"}, "warnings": []}));
+        assert_eq!(
+            v,
+            json!({"keys": {"transcripts": "off", "transcripts_days": "30", "roles": "team"}, "warnings": []})
+        );
     }
 
     #[test]
     fn a_key_githost_does_not_read_is_ignored_however_it_is_written() {
-        for other in ["color: blue\n", "size: []\n", "shape:\n  - round\n", "place:\n  near: [x]\n"] {
+        for other in [
+            "color: blue\n",
+            "size: []\n",
+            "shape:\n  - round\n",
+            "place:\n  near: [x]\n",
+        ] {
             let v = parse(&format!("{other}roles: team\n"));
             assert_eq!(v["keys"]["roles"], "team", "{other}{v}");
             let key = other.split(':').next().unwrap();
-            assert_eq!(v["warnings"], json!([format!("unknown key {key}: ignored")]));
+            assert_eq!(
+                v["warnings"],
+                json!([format!("unknown key {key}: ignored")])
+            );
         }
     }
 
     #[test]
     fn refuses_what_it_does_not_read_naming_the_line() {
-        assert_eq!(parse("roles: a\nroles: b\n")["error"], "line 2: roles is given twice");
-        assert_eq!(parse("roles: *anchor\n")["error"], "line 1: a value can't start with * (quote it)");
-        assert_eq!(parse("a: x\n---\nb: y\n")["error"], "line 2: one document only");
-        assert_eq!(parse("  nested: x\n")["error"], "line 1: an indented key needs a `key:` line above it");
-        assert_eq!(parse("roles:\n  nested: x\n")["error"], "line 2: roles: takes no nested keys");
-        assert_eq!(parse("just words\n")["error"], "line 1: expected `key: value`");
-        assert_eq!(parse("future: [a, b\n")["error"], "line 1: a list closes with ] on the same line");
+        assert_eq!(
+            parse("roles: a\nroles: b\n")["error"],
+            "line 2: roles is given twice"
+        );
+        assert_eq!(
+            parse("roles: *anchor\n")["error"],
+            "line 1: a value can't start with * (quote it)"
+        );
+        assert_eq!(
+            parse("a: x\n---\nb: y\n")["error"],
+            "line 2: one document only"
+        );
+        assert_eq!(
+            parse("  nested: x\n")["error"],
+            "line 1: an indented key needs a `key:` line above it"
+        );
+        assert_eq!(
+            parse("roles:\n  nested: x\n")["error"],
+            "line 2: roles: takes no nested keys"
+        );
+        assert_eq!(
+            parse("just words\n")["error"],
+            "line 1: expected `key: value`"
+        );
+        assert_eq!(
+            parse("future: [a, b\n")["error"],
+            "line 1: a list closes with ] on the same line"
+        );
     }
 }

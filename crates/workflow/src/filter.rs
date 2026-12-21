@@ -28,7 +28,9 @@ impl Glob {
         while i < c.len() {
             match c[i] {
                 '\\' => {
-                    let Some(&n) = c.get(i + 1) else { return Err(format!("pattern {pattern:?} ends with '\\'")) };
+                    let Some(&n) = c.get(i + 1) else {
+                        return Err(format!("pattern {pattern:?} ends with '\\'"));
+                    };
                     re.push_str(&regex::escape(&n.to_string()));
                     i += 2;
                     atom = true;
@@ -46,13 +48,18 @@ impl Glob {
                 }
                 '?' | '+' => {
                     if !atom {
-                        return Err(format!("in pattern {pattern:?}, '{}' must follow a character (it repeats the one before it); escape it as '\\{}'", c[i], c[i]));
+                        return Err(format!(
+                            "in pattern {pattern:?}, '{}' must follow a character (it repeats the one before it); escape it as '\\{}'",
+                            c[i], c[i]
+                        ));
                     }
                     re.push(c[i]);
                     atom = false;
                 }
                 '[' => {
-                    let Some(end) = c[i + 1..].iter().position(|&x| x == ']') else { return Err(format!("unclosed '[' in pattern {pattern:?}")) };
+                    let Some(end) = c[i + 1..].iter().position(|&x| x == ']') else {
+                        return Err(format!("unclosed '[' in pattern {pattern:?}"));
+                    };
                     let body: String = c[i + 1..i + 1 + end].iter().collect();
                     if body.is_empty() {
                         return Err(format!("empty [] in pattern {pattern:?}"));
@@ -77,7 +84,10 @@ impl Glob {
             i += 1;
         }
         re.push('$');
-        Ok(Glob { negated, re: Regex::new(&re).map_err(|e| format!("pattern {pattern:?}: {e}"))? })
+        Ok(Glob {
+            negated,
+            re: Regex::new(&re).map_err(|e| format!("pattern {pattern:?}: {e}"))?,
+        })
     }
 
     pub fn is_match(&self, s: &str) -> bool {
@@ -161,17 +171,28 @@ fn paths_pass(f: &RefFilter, changed: Option<&[String]>) -> bool {
 pub fn triggers(t: &Triggers, ev: &Event<'_>) -> bool {
     match ev.name {
         "push" => match &t.push {
-            Some(f) => refs_pass(f, ev.git_ref, true) && (ev.git_ref.starts_with("refs/tags/") || paths_pass(f, ev.changed)),
+            Some(f) => {
+                refs_pass(f, ev.git_ref, true)
+                    && (ev.git_ref.starts_with("refs/tags/") || paths_pass(f, ev.changed))
+            }
             None => false,
         },
-        "pull_request" | "pull_request_target" => match if ev.name == "pull_request" { &t.pull_request } else { &t.pull_request_target } {
+        "pull_request" | "pull_request_target" => match if ev.name == "pull_request" {
+            &t.pull_request
+        } else {
+            &t.pull_request_target
+        } {
             Some(PrFilter { types, refs }) => {
                 let action = ev.action.unwrap_or("synchronize");
                 let type_ok = match types {
                     Some(ts) => ts.iter().any(|t| t == action),
                     None => matches!(action, "opened" | "synchronize" | "reopened"),
                 };
-                let base = if ev.git_ref.starts_with("refs/") { ev.git_ref.to_string() } else { format!("refs/heads/{}", ev.git_ref) };
+                let base = if ev.git_ref.starts_with("refs/") {
+                    ev.git_ref.to_string()
+                } else {
+                    format!("refs/heads/{}", ev.git_ref)
+                };
                 type_ok && refs_pass(refs, &base, false) && paths_pass(refs, ev.changed)
             }
             None => false,
@@ -179,7 +200,11 @@ pub fn triggers(t: &Triggers, ev: &Event<'_>) -> bool {
         // GitHub runs workflows only for checks_requested; branch filters match the base branch.
         "merge_group" => match &t.merge_group {
             Some(PrFilter { refs, .. }) => {
-                let base = if ev.git_ref.starts_with("refs/") { ev.git_ref.to_string() } else { format!("refs/heads/{}", ev.git_ref) };
+                let base = if ev.git_ref.starts_with("refs/") {
+                    ev.git_ref.to_string()
+                } else {
+                    format!("refs/heads/{}", ev.git_ref)
+                };
                 ev.action.is_none_or(|a| a == "checks_requested") && refs_pass(refs, &base, false)
             }
             None => false,
@@ -245,10 +270,20 @@ mod tests {
 
     #[test]
     fn negation_order() {
-        let p: Vec<String> = ["releases/**", "!releases/**-alpha"].iter().map(|s| s.to_string()).collect();
+        let p: Vec<String> = ["releases/**", "!releases/**-alpha"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         assert!(matches_any(&p, "releases/10"));
         assert!(!matches_any(&p, "releases/10-alpha"));
-        let p: Vec<String> = ["sub-project/**", "!sub-project/docs/**", "sub-project/docs/keep.md"].iter().map(|s| s.to_string()).collect();
+        let p: Vec<String> = [
+            "sub-project/**",
+            "!sub-project/docs/**",
+            "sub-project/docs/keep.md",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         assert!(matches_any(&p, "sub-project/docs/keep.md"));
         assert!(!matches_any(&p, "sub-project/docs/other.md"));
     }
@@ -259,85 +294,253 @@ mod tests {
 
     #[test]
     fn push_rules() {
-        let mut t = Triggers { push: Some(RefFilter::default()), ..Default::default() };
-        let ev = |r: &'static str| Event { name: "push", git_ref: r, ..Default::default() };
+        let mut t = Triggers {
+            push: Some(RefFilter::default()),
+            ..Default::default()
+        };
+        let ev = |r: &'static str| Event {
+            name: "push",
+            git_ref: r,
+            ..Default::default()
+        };
         assert!(triggers(&t, &ev("refs/heads/main")));
         assert!(triggers(&t, &ev("refs/tags/v1")));
-        assert!(!triggers(&t, &Event { name: "pull_request", git_ref: "main", ..Default::default() }));
-        t.push = Some(RefFilter { branches: strs(&["main"]), ..Default::default() });
+        assert!(!triggers(
+            &t,
+            &Event {
+                name: "pull_request",
+                git_ref: "main",
+                ..Default::default()
+            }
+        ));
+        t.push = Some(RefFilter {
+            branches: strs(&["main"]),
+            ..Default::default()
+        });
         assert!(triggers(&t, &ev("refs/heads/main")));
         assert!(!triggers(&t, &ev("refs/heads/dev")));
-        assert!(!triggers(&t, &ev("refs/tags/v1")), "branches only: tags don't trigger");
-        t.push = Some(RefFilter { tags: strs(&["v*"]), ..Default::default() });
+        assert!(
+            !triggers(&t, &ev("refs/tags/v1")),
+            "branches only: tags don't trigger"
+        );
+        t.push = Some(RefFilter {
+            tags: strs(&["v*"]),
+            ..Default::default()
+        });
         assert!(triggers(&t, &ev("refs/tags/v1")));
-        assert!(!triggers(&t, &ev("refs/heads/main")), "tags only: branches don't trigger");
-        t.push = Some(RefFilter { branches_ignore: strs(&["wip/**"]), ..Default::default() });
+        assert!(
+            !triggers(&t, &ev("refs/heads/main")),
+            "tags only: branches don't trigger"
+        );
+        t.push = Some(RefFilter {
+            branches_ignore: strs(&["wip/**"]),
+            ..Default::default()
+        });
         assert!(triggers(&t, &ev("refs/heads/main")));
         assert!(!triggers(&t, &ev("refs/heads/wip/x/y")));
-        t.push = Some(RefFilter { paths: strs(&["src/**"]), ..Default::default() });
+        t.push = Some(RefFilter {
+            paths: strs(&["src/**"]),
+            ..Default::default()
+        });
         let files = vec!["README.md".to_string()];
-        assert!(!triggers(&t, &Event { name: "push", git_ref: "refs/heads/main", changed: Some(&files), ..Default::default() }));
-        assert!(triggers(&t, &Event { name: "push", git_ref: "refs/tags/v1", changed: Some(&files), ..Default::default() }), "paths aren't evaluated for tags");
+        assert!(!triggers(
+            &t,
+            &Event {
+                name: "push",
+                git_ref: "refs/heads/main",
+                changed: Some(&files),
+                ..Default::default()
+            }
+        ));
+        assert!(
+            triggers(
+                &t,
+                &Event {
+                    name: "push",
+                    git_ref: "refs/tags/v1",
+                    changed: Some(&files),
+                    ..Default::default()
+                }
+            ),
+            "paths aren't evaluated for tags"
+        );
         let files2 = vec!["README.md".to_string(), "src/a.rs".to_string()];
-        assert!(triggers(&t, &Event { name: "push", git_ref: "refs/heads/main", changed: Some(&files2), ..Default::default() }));
-        t.push = Some(RefFilter { paths_ignore: strs(&["docs/**", "*.md"]), ..Default::default() });
-        assert!(!triggers(&t, &Event { name: "push", git_ref: "refs/heads/main", changed: Some(&files), ..Default::default() }));
-        assert!(triggers(&t, &Event { name: "push", git_ref: "refs/heads/main", changed: Some(&files2), ..Default::default() }));
+        assert!(triggers(
+            &t,
+            &Event {
+                name: "push",
+                git_ref: "refs/heads/main",
+                changed: Some(&files2),
+                ..Default::default()
+            }
+        ));
+        t.push = Some(RefFilter {
+            paths_ignore: strs(&["docs/**", "*.md"]),
+            ..Default::default()
+        });
+        assert!(!triggers(
+            &t,
+            &Event {
+                name: "push",
+                git_ref: "refs/heads/main",
+                changed: Some(&files),
+                ..Default::default()
+            }
+        ));
+        assert!(triggers(
+            &t,
+            &Event {
+                name: "push",
+                git_ref: "refs/heads/main",
+                changed: Some(&files2),
+                ..Default::default()
+            }
+        ));
         assert!(needs_paths(&t, "push"));
         assert!(!needs_paths(&t, "pull_request"));
     }
 
     #[test]
     fn pull_request_rules() {
-        let mut t = Triggers { pull_request: Some(PrFilter::default()), ..Default::default() };
-        let ev = |base: &'static str, action: Option<&'static str>| Event { name: "pull_request", git_ref: base, action, ..Default::default() };
+        let mut t = Triggers {
+            pull_request: Some(PrFilter::default()),
+            ..Default::default()
+        };
+        let ev = |base: &'static str, action: Option<&'static str>| Event {
+            name: "pull_request",
+            git_ref: base,
+            action,
+            ..Default::default()
+        };
         assert!(triggers(&t, &ev("main", None)));
         assert!(triggers(&t, &ev("main", Some("opened"))));
         assert!(!triggers(&t, &ev("main", Some("closed"))));
-        t.pull_request = Some(PrFilter { types: strs(&["closed"]), refs: RefFilter { branches: strs(&["main"]), ..Default::default() } });
+        t.pull_request = Some(PrFilter {
+            types: strs(&["closed"]),
+            refs: RefFilter {
+                branches: strs(&["main"]),
+                ..Default::default()
+            },
+        });
         assert!(triggers(&t, &ev("refs/heads/main", Some("closed"))));
         assert!(!triggers(&t, &ev("dev", Some("closed"))));
         assert!(!triggers(&t, &ev("main", Some("opened"))));
-        let d = Triggers { workflow_dispatch: Some(Default::default()), ..Default::default() };
-        assert!(triggers(&d, &Event { name: "workflow_dispatch", ..Default::default() }));
+        let d = Triggers {
+            workflow_dispatch: Some(Default::default()),
+            ..Default::default()
+        };
+        assert!(triggers(
+            &d,
+            &Event {
+                name: "workflow_dispatch",
+                ..Default::default()
+            }
+        ));
         assert!(!triggers(&d, &ev("main", None)));
     }
 
     #[test]
     fn pull_request_target_rules() {
-        let t = Triggers { pull_request_target: Some(PrFilter { types: None, refs: RefFilter { branches: strs(&["main"]), ..Default::default() } }), ..Default::default() };
-        let ev = |name: &'static str, base: &'static str, action: Option<&'static str>| Event { name, git_ref: base, action, ..Default::default() };
-        assert!(triggers(&t, &ev("pull_request_target", "main", Some("opened"))));
-        assert!(!triggers(&t, &ev("pull_request_target", "main", Some("closed"))));
+        let t = Triggers {
+            pull_request_target: Some(PrFilter {
+                types: None,
+                refs: RefFilter {
+                    branches: strs(&["main"]),
+                    ..Default::default()
+                },
+            }),
+            ..Default::default()
+        };
+        let ev = |name: &'static str, base: &'static str, action: Option<&'static str>| Event {
+            name,
+            git_ref: base,
+            action,
+            ..Default::default()
+        };
+        assert!(triggers(
+            &t,
+            &ev("pull_request_target", "main", Some("opened"))
+        ));
+        assert!(!triggers(
+            &t,
+            &ev("pull_request_target", "main", Some("closed"))
+        ));
         assert!(!triggers(&t, &ev("pull_request_target", "dev", None)));
         // Each event answers to its own key only.
         assert!(!triggers(&t, &ev("pull_request", "main", None)));
-        let p = Triggers { pull_request: Some(PrFilter::default()), ..Default::default() };
+        let p = Triggers {
+            pull_request: Some(PrFilter::default()),
+            ..Default::default()
+        };
         assert!(!triggers(&p, &ev("pull_request_target", "main", None)));
     }
 
     #[test]
     fn merge_group_rules() {
-        let mut t = Triggers { merge_group: Some(PrFilter::default()), ..Default::default() };
-        let ev = |base: &'static str| Event { name: "merge_group", git_ref: base, ..Default::default() };
+        let mut t = Triggers {
+            merge_group: Some(PrFilter::default()),
+            ..Default::default()
+        };
+        let ev = |base: &'static str| Event {
+            name: "merge_group",
+            git_ref: base,
+            ..Default::default()
+        };
         assert!(triggers(&t, &ev("refs/heads/main")));
-        assert!(!triggers(&t, &Event { name: "merge_group", git_ref: "refs/heads/main", action: Some("destroyed"), ..Default::default() }));
-        t.merge_group = Some(PrFilter { types: None, refs: RefFilter { branches: strs(&["main"]), ..Default::default() } });
+        assert!(!triggers(
+            &t,
+            &Event {
+                name: "merge_group",
+                git_ref: "refs/heads/main",
+                action: Some("destroyed"),
+                ..Default::default()
+            }
+        ));
+        t.merge_group = Some(PrFilter {
+            types: None,
+            refs: RefFilter {
+                branches: strs(&["main"]),
+                ..Default::default()
+            },
+        });
         assert!(triggers(&t, &ev("refs/heads/main")));
         assert!(!triggers(&t, &ev("refs/heads/dev")));
-        assert!(!triggers(&Triggers { pull_request: Some(PrFilter::default()), ..Default::default() }, &ev("refs/heads/main")));
+        assert!(!triggers(
+            &Triggers {
+                pull_request: Some(PrFilter::default()),
+                ..Default::default()
+            },
+            &ev("refs/heads/main")
+        ));
     }
 
     #[test]
     fn release_rules() {
-        let ev = |action: Option<&'static str>| Event { name: "release", git_ref: "refs/tags/v1", action, ..Default::default() };
-        let every = Triggers { release: Some(None), ..Default::default() };
+        let ev = |action: Option<&'static str>| Event {
+            name: "release",
+            git_ref: "refs/tags/v1",
+            action,
+            ..Default::default()
+        };
+        let every = Triggers {
+            release: Some(None),
+            ..Default::default()
+        };
         assert!(triggers(&every, &ev(Some("published"))));
         assert!(triggers(&every, &ev(Some("deleted"))));
         assert!(!triggers(&every, &ev(None)));
-        let some = Triggers { release: Some(strs(&["released"])), ..Default::default() };
+        let some = Triggers {
+            release: Some(strs(&["released"])),
+            ..Default::default()
+        };
         assert!(triggers(&some, &ev(Some("released"))));
         assert!(!triggers(&some, &ev(Some("published"))));
-        assert!(!triggers(&Triggers { push: Some(RefFilter::default()), ..Default::default() }, &ev(Some("published"))));
+        assert!(!triggers(
+            &Triggers {
+                push: Some(RefFilter::default()),
+                ..Default::default()
+            },
+            &ev(Some("published"))
+        ));
     }
 }

@@ -33,12 +33,19 @@ pub(crate) struct Net {
 impl Net {
     fn from_env() -> Net {
         let var = |n: &str| std::env::var(n).ok().and_then(|v| v.parse::<f64>().ok());
-        Net { rtt: Duration::from_millis(var("GITHOST_BENCH_RTT_MS").unwrap_or(30.0) as u64), mbps: var("GITHOST_BENCH_MBPS").filter(|m| *m > 0.0) }
+        Net {
+            rtt: Duration::from_millis(var("GITHOST_BENCH_RTT_MS").unwrap_or(30.0) as u64),
+            mbps: var("GITHOST_BENCH_MBPS").filter(|m| *m > 0.0),
+        }
     }
 }
 
 /// A gateway serving the files in `dir` (key `a/b` as file `a_b`), each get on its own thread.
-pub(crate) fn gateway(dir: PathBuf, net: Net, gets: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> String {
+pub(crate) fn gateway(
+    dir: PathBuf,
+    net: Net,
+    gets: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) -> String {
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
     let url = format!("http://{}", server.server_addr().to_ip().unwrap());
     std::thread::spawn(move || {
@@ -52,11 +59,23 @@ pub(crate) fn gateway(dir: PathBuf, net: Net, gets: std::sync::Arc<std::sync::at
 }
 
 /// `gateway`, also saying the most gets it has had in flight at once: (now, most).
-pub(crate) fn gateway_peak(dir: PathBuf, net: Net) -> (String, std::sync::Arc<(std::sync::atomic::AtomicUsize, std::sync::atomic::AtomicUsize)>) {
+pub(crate) fn gateway_peak(
+    dir: PathBuf,
+    net: Net,
+) -> (
+    String,
+    std::sync::Arc<(
+        std::sync::atomic::AtomicUsize,
+        std::sync::atomic::AtomicUsize,
+    )>,
+) {
     use std::sync::atomic::Ordering::SeqCst;
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
     let url = format!("http://{}", server.server_addr().to_ip().unwrap());
-    let peak = std::sync::Arc::new((std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0)));
+    let peak = std::sync::Arc::new((
+        std::sync::atomic::AtomicUsize::new(0),
+        std::sync::atomic::AtomicUsize::new(0),
+    ));
     std::thread::spawn({
         let peak = peak.clone();
         move || {
@@ -75,7 +94,11 @@ pub(crate) fn gateway_peak(dir: PathBuf, net: Net) -> (String, std::sync::Arc<(s
 }
 
 fn serve(mut req: tiny_http::Request, dir: &Path, net: Net) {
-    let key = req.url().split_once("/internal/packs/").map(|(_, k)| k.replace('/', "_")).unwrap_or_default();
+    let key = req
+        .url()
+        .split_once("/internal/packs/")
+        .map(|(_, k)| k.replace('/', "_"))
+        .unwrap_or_default();
     // A single put (an index stored, `ranged::store_index`): kept as the key's file.
     if *req.method() == tiny_http::Method::Post {
         let mut body = Vec::new();
@@ -90,9 +113,20 @@ fn serve(mut req: tiny_http::Request, dir: &Path, net: Net) {
         return;
     };
     let len = f.metadata().unwrap().len();
-    let range = req.headers().iter().find(|h| h.field.equiv("range")).map(|h| h.value.as_str().to_owned());
-    let (start, end) = match range.as_deref().and_then(|r| r.strip_prefix("bytes=")).and_then(|r| r.split_once('-')) {
-        Some((s, e)) => (s.parse::<u64>().unwrap(), e.parse::<u64>().map_or(len, |e| (e + 1).min(len))),
+    let range = req
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("range"))
+        .map(|h| h.value.as_str().to_owned());
+    let (start, end) = match range
+        .as_deref()
+        .and_then(|r| r.strip_prefix("bytes="))
+        .and_then(|r| r.split_once('-'))
+    {
+        Some((s, e)) => (
+            s.parse::<u64>().unwrap(),
+            e.parse::<u64>().map_or(len, |e| (e + 1).min(len)),
+        ),
         None => (0, len),
     };
     std::thread::sleep(net.rtt);
@@ -103,13 +137,31 @@ fn serve(mut req: tiny_http::Request, dir: &Path, net: Net) {
     // fill one after another (4 of 16 in flight, no engine change).
     let mut headers = vec![tiny_http::Header::from_bytes("connection", "close").unwrap()];
     if range.is_some() {
-        headers.push(tiny_http::Header::from_bytes("content-range", format!("bytes {start}-{}/{len}", end.saturating_sub(1))).unwrap());
+        headers.push(
+            tiny_http::Header::from_bytes(
+                "content-range",
+                format!("bytes {start}-{}/{len}", end.saturating_sub(1)),
+            )
+            .unwrap(),
+        );
     }
     use std::io::Seek;
     f.seek(std::io::SeekFrom::Start(start)).unwrap();
-    let body = Throttled { inner: f.take(end - start), mbps: net.mbps, started: Instant::now(), sent: 0 };
+    let body = Throttled {
+        inner: f.take(end - start),
+        mbps: net.mbps,
+        started: Instant::now(),
+        sent: 0,
+    };
     let status = if range.is_some() { 206 } else { 200 };
-    req.respond(tiny_http::Response::new(status.into(), headers, body, Some(usize::try_from(end - start).unwrap()), None)).ok();
+    req.respond(tiny_http::Response::new(
+        status.into(),
+        headers,
+        body,
+        Some(usize::try_from(end - start).unwrap()),
+        None,
+    ))
+    .ok();
 }
 
 /// A reader that keeps to a rate.
@@ -187,13 +239,30 @@ fn store_packs(src: &Path, remote: &Path) -> Vec<String> {
 
 /// Every ref's commit (`git for-each-ref`), as a clone wants them.
 fn tips(src: &Path) -> Vec<ObjectId> {
-    let out = std::process::Command::new("git").arg("--git-dir").arg(src).args(["for-each-ref", "--format=%(objectname)"]).output().unwrap();
+    let out = std::process::Command::new("git")
+        .arg("--git-dir")
+        .arg(src)
+        .args(["for-each-ref", "--format=%(objectname)"])
+        .output()
+        .unwrap();
     let mut seen = std::collections::HashSet::new();
-    String::from_utf8(out.stdout).unwrap().lines().filter_map(|l| ObjectId::from_hex(l.as_bytes()).ok()).filter(|id| seen.insert(*id)).collect()
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|l| ObjectId::from_hex(l.as_bytes()).ok())
+        .filter(|id| seen.insert(*id))
+        .collect()
 }
 
 fn spec(wants: &[ObjectId]) -> FetchSpec {
-    FetchSpec { wants: wants.to_vec(), common: Vec::new(), client_shallow: Default::default(), deepen: None, filter: filter::Filter::default(), tags: Vec::new() }
+    FetchSpec {
+        wants: wants.to_vec(),
+        common: Vec::new(),
+        client_shallow: Default::default(),
+        deepen: None,
+        filter: filter::Filter::default(),
+        tags: Vec::new(),
+    }
 }
 
 fn report(label: &str, t: Instant, ready: Duration, built: &Built, sink: &Sink, anon: u64) {
@@ -209,7 +278,11 @@ fn report(label: &str, t: Instant, ready: Duration, built: &Built, sink: &Sink, 
 /// A field of this process's /proc/self/status, in kB (0 where there's none: not Linux).
 fn status_kb(field: &str) -> u64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    status.lines().find_map(|l| l.strip_prefix(field)).and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok()).unwrap_or(0)
+    status
+        .lines()
+        .find_map(|l| l.strip_prefix(field))
+        .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
+        .unwrap_or(0)
 }
 
 /// The most anonymous memory this process holds while `f` runs, in bytes, sampled every 5 ms.
@@ -238,7 +311,11 @@ fn clone_filled(cfg: &Cfg, keys: &[String], wants: &[ObjectId], label: &str) {
         let view = View::of(cfg, "r", keys).unwrap();
         let ready = t.elapsed();
         let db = view.odb().unwrap();
-        let mut sink = Sink { started: t, bytes: 0, first: None };
+        let mut sink = Sink {
+            started: t,
+            bytes: 0,
+            first: None,
+        };
         let mut built = Built::default();
         write_pack(&db, &spec(wants), None, &mut sink, &mut built).unwrap();
         (ready, built, sink)
@@ -253,20 +330,43 @@ fn upload_bench() {
         panic!("GITHOST_BENCH_REPO: a repository's git dir");
     };
     let net = Net::from_env();
-    let root = std::env::var_os("GITHOST_BENCH_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("upload-bench-{}", std::process::id()));
+    let root = std::env::var_os("GITHOST_BENCH_DIR")
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join(format!("upload-bench-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
     let remote = root.join("remote");
     let keys = store_packs(&src, &remote);
     let gets = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let url = gateway(remote, net, gets.clone());
-    let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
+    let cfg = Cfg {
+        data: root.join("data"),
+        ..crate::upload_tests::cfg(&url)
+    };
     let wants = tips(&src);
-    let size: u64 = keys.iter().map(|k| std::fs::metadata(root.join("remote").join(k.replace('/', "_"))).unwrap().len()).sum();
-    eprintln!("bench: {} packs, {} MB, {} tips; gets wait {:?}, at {:?} MB/s; anon {} MiB before", keys.len(), size / 1_000_000, wants.len(), net.rtt, net.mbps, status_kb("RssAnon:") >> 10);
+    let size: u64 = keys
+        .iter()
+        .map(|k| {
+            std::fs::metadata(root.join("remote").join(k.replace('/', "_")))
+                .unwrap()
+                .len()
+        })
+        .sum();
+    eprintln!(
+        "bench: {} packs, {} MB, {} tips; gets wait {:?}, at {:?} MB/s; anon {} MiB before",
+        keys.len(),
+        size / 1_000_000,
+        wants.len(),
+        net.rtt,
+        net.mbps,
+        status_kb("RssAnon:") >> 10
+    );
 
     clone_filled(&cfg, &keys, &wants, "filled, cold");
     clone_filled(&cfg, &keys, &wants, "filled, warm");
-    eprintln!("bench: {} gets in all", gets.load(std::sync::atomic::Ordering::Relaxed));
+    eprintln!(
+        "bench: {} gets in all",
+        gets.load(std::sync::atomic::Ordering::Relaxed)
+    );
     std::fs::remove_dir_all(&root).ok();
 }
 
@@ -278,18 +378,27 @@ fn code_read_bench() {
     let Some(src) = std::env::var_os("GITHOST_BENCH_REPO").map(PathBuf::from) else {
         panic!("GITHOST_BENCH_REPO: a repository's git dir");
     };
-    let path = std::env::var("GITHOST_BENCH_PATH").unwrap_or_else(|_| "crates/engine/src/main.rs".into());
+    let path =
+        std::env::var("GITHOST_BENCH_PATH").unwrap_or_else(|_| "crates/engine/src/main.rs".into());
     let net = Net::from_env();
-    let root = std::env::var_os("GITHOST_BENCH_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("code-bench-{}", std::process::id()));
+    let root = std::env::var_os("GITHOST_BENCH_DIR")
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join(format!("code-bench-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
     let remote = root.join("remote");
     let keys = store_packs(&src, &remote);
     let gets = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let url = gateway(remote, net, gets.clone());
     let tip = tips(&src)[0].to_string();
-    let body = serde_json::to_vec(&serde_json::json!({"repo": "r", "packs": keys, "commit": tip, "path": path})).unwrap();
+    let body = serde_json::to_vec(
+        &serde_json::json!({"repo": "r", "packs": keys, "commit": tip, "path": path}),
+    )
+    .unwrap();
     for (label, data) in [("by range", "ranged"), ("filled", "filled")] {
-        let cfg = Cfg { data: root.join(data), ..crate::upload_tests::cfg(&url) };
+        let cfg = Cfg {
+            data: root.join(data),
+            ..crate::upload_tests::cfg(&url)
+        };
         let before = gets.load(std::sync::atomic::Ordering::Relaxed);
         let t = Instant::now();
         if label == "filled" {
@@ -300,7 +409,13 @@ fn code_read_bench() {
             crate::api::Out::Blob { size, .. } => size,
             o => panic!("{o:?}"),
         };
-        eprintln!("bench code blob {label}: {size} bytes in {:?}, {} gets; gets wait {:?}, at {:?} MB/s", t.elapsed(), gets.load(std::sync::atomic::Ordering::Relaxed) - before, net.rtt, net.mbps);
+        eprintln!(
+            "bench code blob {label}: {size} bytes in {:?}, {} gets; gets wait {:?}, at {:?} MB/s",
+            t.elapsed(),
+            gets.load(std::sync::atomic::Ordering::Relaxed) - before,
+            net.rtt,
+            net.mbps
+        );
     }
     std::fs::remove_dir_all(&root).ok();
 }
@@ -316,7 +431,9 @@ fn commit_read_bench() {
         panic!("GITHOST_BENCH_REPO: a repository's git dir");
     };
     let net = Net::from_env();
-    let root = std::env::var_os("GITHOST_BENCH_DIR").map_or_else(std::env::temp_dir, PathBuf::from).join(format!("commit-bench-{}", std::process::id()));
+    let root = std::env::var_os("GITHOST_BENCH_DIR")
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join(format!("commit-bench-{}", std::process::id()));
     std::fs::remove_dir_all(&root).ok();
     let remote = root.join("remote");
     let keys = store_packs(&src, &remote);
@@ -326,12 +443,24 @@ fn commit_read_bench() {
     let hl = std::env::var("GITHOST_BENCH_HL").map_or(true, |v| v != "0");
     // As the engine does at start (main.rs `highlight::warm`): the grammars load before any request.
     crate::highlight::tokens("x.ts", b"let x = 1;\n");
-    let body = serde_json::to_vec(&serde_json::json!({"repo": "r", "packs": keys, "oid": oid, "hl": hl})).unwrap();
+    let body =
+        serde_json::to_vec(&serde_json::json!({"repo": "r", "packs": keys, "oid": oid, "hl": hl}))
+            .unwrap();
     let mut answers = Vec::new();
     // By range, then by range again (its indexes, blocks and highlighting kept), then filled.
-    let ranged = Cfg { data: root.join("ranged"), ..crate::upload_tests::cfg(&url) };
-    let filled = Cfg { data: root.join("filled"), ..crate::upload_tests::cfg(&url) };
-    for (label, cfg) in [("by range", &ranged), ("by range again", &ranged), ("filled", &filled)] {
+    let ranged = Cfg {
+        data: root.join("ranged"),
+        ..crate::upload_tests::cfg(&url)
+    };
+    let filled = Cfg {
+        data: root.join("filled"),
+        ..crate::upload_tests::cfg(&url)
+    };
+    for (label, cfg) in [
+        ("by range", &ranged),
+        ("by range again", &ranged),
+        ("filled", &filled),
+    ] {
         let before = gets.load(std::sync::atomic::Ordering::Relaxed);
         if label == "by range again" {
             // What the first left going on behind it.
@@ -342,12 +471,24 @@ fn commit_read_bench() {
             drop(View::of(cfg, "r", &keys).unwrap());
         }
         let out = crate::code::handle(cfg, "commit", &body, None);
-        let crate::api::Out::Json(200, v) = out else { panic!("{out:?}") };
-        eprintln!("bench code commit {label}: {} files in {:?}, {} gets; gets wait {:?}, at {:?} MB/s", v["totalFiles"], t.elapsed(), gets.load(std::sync::atomic::Ordering::Relaxed) - before, net.rtt, net.mbps);
+        let crate::api::Out::Json(200, v) = out else {
+            panic!("{out:?}")
+        };
+        eprintln!(
+            "bench code commit {label}: {} files in {:?}, {} gets; gets wait {:?}, at {:?} MB/s",
+            v["totalFiles"],
+            t.elapsed(),
+            gets.load(std::sync::atomic::Ordering::Relaxed) - before,
+            net.rtt,
+            net.mbps
+        );
         answers.push(v);
     }
     if !hl {
-        assert_eq!(answers[0], answers[2], "by range and filled answer differently");
+        assert_eq!(
+            answers[0], answers[2],
+            "by range and filled answer differently"
+        );
     }
     std::fs::remove_dir_all(&root).ok();
 }

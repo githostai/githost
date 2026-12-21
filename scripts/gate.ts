@@ -59,6 +59,7 @@ import { checkSources } from "./sources.ts";
 import { env } from "./env.ts";
 import { pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
+import { rewordedProblem } from "./listed-queries.ts";
 import { takeTurn, type Turn } from "./turns.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -588,6 +589,16 @@ if (args.includes("--plan")) {
       );
       process.exit(1);
     }
+  }
+  // Before a landing, and on this machine: GitHub's have one commit, and this compares two.
+  const reworded = rewordedProblem(
+    root,
+    gateBase,
+    changedFiles(root, gateBase) ?? [],
+  );
+  if (reworded !== undefined) {
+    console.error(reworded);
+    process.exit(1);
   }
   if (preflightOnly) {
     console.log("gate: preflight clean");

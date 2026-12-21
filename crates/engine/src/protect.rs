@@ -5,8 +5,8 @@
 //! Computed inside the receive-pack call, natively, over the accepted packs plus the staged one:
 //! no extra request. The walks share one budget per push; past it, refs go unchecked, and the
 //! gateway refuses unchecked updates of protected refs.
-use gix::objs::Exists;
 use gix::ObjectId;
+use gix::objs::Exists;
 use serde::Serialize;
 
 /// Commits walked looking for the old tip before calling the update a force push.
@@ -31,7 +31,11 @@ impl gix::objs::Find for Both<'_> {
     /// packs, 7–41 s for a 100k-commit push at 1M commits. So live is asked without a refresh,
     /// and the staged pack answers what it has; anything else (a live pack this handle hasn't
     /// loaded yet) falls through to live with its refresh.
-    fn try_find<'a>(&self, id: &gix::oid, buffer: &'a mut Vec<u8>) -> gix::Result<Option<gix::objs::Data<'a>>> {
+    fn try_find<'a>(
+        &self,
+        id: &gix::oid,
+        buffer: &'a mut Vec<u8>,
+    ) -> gix::Result<Option<gix::objs::Data<'a>>> {
         if let Some(n) = self.new
             && !self.live.holds(id)
             && n.exists(id)
@@ -71,7 +75,13 @@ pub struct Check {
 
 /// Check one update `old` → `new` (both non-zero) of `name`, spending from `budget` (commits
 /// walked); None if the budget ran out first.
-pub fn check(db: Both<'_>, name: &str, old: ObjectId, new: ObjectId, budget: &mut usize) -> Option<Check> {
+pub fn check(
+    db: Both<'_>,
+    name: &str,
+    old: ObjectId,
+    new: ObjectId,
+    budget: &mut usize,
+) -> Option<Check> {
     if *budget == 0 {
         return None;
     }
@@ -93,7 +103,12 @@ pub fn check(db: Both<'_>, name: &str, old: ObjectId, new: ObjectId, budget: &mu
         Ok(m) => (Some(m), None),
         Err(Unknown(limit)) => (None, limit),
     };
-    Some(Check { name: name.to_owned(), forced, merges, limit })
+    Some(Check {
+        name: name.to_owned(),
+        forced,
+        merges,
+        limit,
+    })
 }
 
 /// The merge scan couldn't finish: the commit cap it stopped at, if that was why.
@@ -123,7 +138,13 @@ fn parse(db: Both<'_>, id: &gix::oid, buf: &mut Vec<u8>) -> Option<(Vec<ObjectId
 /// same commit). For a force push, a walk back from `old` newest first, which stops once
 /// everything left is older than every chain commit still in question (git's date cut-off, with
 /// its five commits of slop for clock skew), and after ANCESTRY_CAP commits answers None.
-fn merges(db: Both<'_>, old: ObjectId, new: ObjectId, forced: bool, budget: &mut usize) -> Result<bool, Unknown> {
+fn merges(
+    db: Both<'_>,
+    old: ObjectId,
+    new: ObjectId,
+    forced: bool,
+    budget: &mut usize,
+) -> Result<bool, Unknown> {
     let cap = MERGES_CAP.min(*budget);
     let mut buf = Vec::new();
     // (id, time, merge); None in place of an unreadable commit, which ends the chain.
@@ -140,7 +161,11 @@ fn merges(db: Both<'_>, old: ObjectId, new: ObjectId, forced: bool, budget: &mut
             _ => break, // a merge (the walk stops at it) or a root
         }
     }
-    let hidden = if forced { first_reached(db, old, &chain, budget)? } else { chain.len() };
+    let hidden = if forced {
+        first_reached(db, old, &chain, budget)?
+    } else {
+        chain.len()
+    };
     let mut n = 0usize;
     let mut out = Ok(false);
     for c in &chain[..hidden] {
@@ -171,18 +196,36 @@ fn merges(db: Both<'_>, old: ObjectId, new: ObjectId, forced: bool, budget: &mut
 /// "no merges" into "merges" or into None (over MERGES_CAP), and never the reverse. Both
 /// refuse under required_linear_history (pulls/push.ts protectedPush refuses unless merges is
 /// exactly false), so a miss fails closed: never a false "no merges".
-fn first_reached(db: Both<'_>, old: ObjectId, chain: &[Option<(ObjectId, i64, bool)>], budget: &mut usize) -> Result<usize, Unknown> {
+fn first_reached(
+    db: Both<'_>,
+    old: ObjectId,
+    chain: &[Option<(ObjectId, i64, bool)>],
+    budget: &mut usize,
+) -> Result<usize, Unknown> {
     use std::collections::{BinaryHeap, HashMap, HashSet};
-    let index: HashMap<ObjectId, usize> = chain.iter().enumerate().filter_map(|(i, c)| c.map(|(id, ..)| (id, i))).collect();
+    let index: HashMap<ObjectId, usize> = chain
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| c.map(|(id, ..)| (id, i)))
+        .collect();
     // The oldest committer time among chain[..first]: below it, nothing in question is reachable.
-    let floor = |first: usize| chain[..first].iter().flatten().map(|&(_, t, _)| t).min().unwrap_or(i64::MIN);
+    let floor = |first: usize| {
+        chain[..first]
+            .iter()
+            .flatten()
+            .map(|&(_, t, _)| t)
+            .min()
+            .unwrap_or(i64::MIN)
+    };
     let mut first = chain.len();
     let mut below = floor(first);
     let cap = ANCESTRY_CAP.min(*budget);
     let mut buf = Vec::new();
     let mut queue = BinaryHeap::new();
     let mut seen = HashSet::new();
-    let Some((_, t)) = parse(db, &old, &mut buf) else { return Ok(first) };
+    let Some((_, t)) = parse(db, &old, &mut buf) else {
+        return Ok(first);
+    };
     queue.push((t, old));
     seen.insert(old);
     let (mut walked, mut slop) = (0usize, 5);
@@ -203,7 +246,9 @@ fn first_reached(db: Both<'_>, old: ObjectId, chain: &[Option<(ObjectId, i64, bo
         }
         // Unreadable history can't reach the chain as far as this walk can tell; the earlier
         // walk likewise stopped painting there.
-        let Some((parents, _)) = parse(db, &id, &mut buf) else { continue };
+        let Some((parents, _)) = parse(db, &id, &mut buf) else {
+            continue;
+        };
         for p in parents {
             if seen.insert(p) {
                 let t = parse(db, &p, &mut buf).map_or(i64::MIN, |(_, t)| t);
@@ -239,7 +284,10 @@ mod tests {
         r.git(&["merge", "-q", "--no-ff", "-m", "merge", "side"]);
         let merged = r.head();
         let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
-        let db = Both { live: &live, new: None };
+        let db = Both {
+            live: &live,
+            new: None,
+        };
         let b = &mut BUDGET.clone();
         let c = check(db, "refs/heads/main", base, ff, b).unwrap();
         assert_eq!((c.forced, c.merges), (false, Some(false)), "fast-forward");
@@ -247,15 +295,23 @@ mod tests {
         assert_eq!((c.forced, c.merges), (true, Some(false)), "rewrite");
         let c = check(db, "refs/heads/main", ff, merged, b).unwrap();
         assert_eq!((c.forced, c.merges), (false, Some(true)), "merge commit");
-        assert!(check(db, "refs/heads/main", base, ff, &mut 0).is_none(), "no budget: unchecked");
+        assert!(
+            check(db, "refs/heads/main", base, ff, &mut 0).is_none(),
+            "no budget: unchecked"
+        );
     }
 
     /// The check done the plain way, to compare the bounded walk with: the merge scan hides `old`.
     fn reference(db: Both<'_>, old: ObjectId, new: ObjectId) -> (bool, Option<bool>) {
-        let forced = !gix::traverse::commit::Simple::new([new], db).take(ANCESTRY_CAP).any(|i| i.is_ok_and(|i| i.id == old));
+        let forced = !gix::traverse::commit::Simple::new([new], db)
+            .take(ANCESTRY_CAP)
+            .any(|i| i.is_ok_and(|i| i.id == old));
         let mut merges = Some(false);
         let mut n = 0usize;
-        for info in gix::traverse::commit::Simple::new([new], db).hide([old]).unwrap() {
+        for info in gix::traverse::commit::Simple::new([new], db)
+            .hide([old])
+            .unwrap()
+        {
             let Ok(info) = info else {
                 merges = None;
                 break;
@@ -277,7 +333,12 @@ mod tests {
     fn dag(r: &Repo, commits: &[Vec<usize>]) -> Vec<ObjectId> {
         let mut s = String::new();
         for (i, parents) in commits.iter().enumerate() {
-            s += &format!("commit refs/heads/c{i}\nmark :{}\ncommitter c <c@x> {} +0000\ndata {}\n{i}\n", i + 1, 1_600_000_000 + i, format!("{i}").len());
+            s += &format!(
+                "commit refs/heads/c{i}\nmark :{}\ncommitter c <c@x> {} +0000\ndata {}\n{i}\n",
+                i + 1,
+                1_600_000_000 + i,
+                format!("{i}").len()
+            );
             for (k, p) in parents.iter().enumerate() {
                 s += &format!("{} :{}\n", if k == 0 { "from" } else { "merge" }, p + 1);
             }
@@ -286,7 +347,12 @@ mod tests {
         s += "done\n";
         let marks = r.dir.join("marks");
         let mut child = std::process::Command::new("git")
-            .args(["fast-import", "--quiet", "--done", &format!("--export-marks={}", marks.display())])
+            .args([
+                "fast-import",
+                "--quiet",
+                "--done",
+                &format!("--export-marks={}", marks.display()),
+            ])
             .current_dir(&r.dir)
             .stdin(std::process::Stdio::piped())
             .spawn()
@@ -313,11 +379,24 @@ mod tests {
         let ff = r.commit("a", "3", "three");
         let live = gix::odb::at(live_dir.join("objects"), gix::hash::Kind::Sha1).unwrap();
         let staged = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
-        let db = Both { live: &live, new: Some(&staged) };
+        let db = Both {
+            live: &live,
+            new: Some(&staged),
+        };
         let c = check(db, "refs/heads/main", base, ff, &mut BUDGET.clone()).unwrap();
         assert_eq!((c.forced, c.merges, c.limit), (false, Some(false), None));
         // Without the staged pack the new commits can't be read: unknown, and no cap to name.
-        let c = check(Both { live: &live, new: None }, "refs/heads/main", base, ff, &mut BUDGET.clone()).unwrap();
+        let c = check(
+            Both {
+                live: &live,
+                new: None,
+            },
+            "refs/heads/main",
+            base,
+            ff,
+            &mut BUDGET.clone(),
+        )
+        .unwrap();
         assert_eq!((c.forced, c.merges, c.limit), (true, None, None));
     }
 
@@ -352,11 +431,18 @@ mod tests {
             }
             let ids = dag(&r, &commits);
             let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
-            let db = Both { live: &live, new: None };
+            let db = Both {
+                live: &live,
+                new: None,
+            };
             for &old in &ids {
                 for &new in &ids {
                     let c = check(db, "refs/heads/x", old, new, &mut BUDGET.clone()).unwrap();
-                    assert_eq!((c.forced, c.merges), reference(db, old, new), "round {round}: {old} -> {new}");
+                    assert_eq!(
+                        (c.forced, c.merges),
+                        reference(db, old, new),
+                        "round {round}: {old} -> {new}"
+                    );
                 }
             }
         }
@@ -368,15 +454,34 @@ mod tests {
     fn long_fast_forwards_stop_at_the_cap() {
         let r = Repo::new("protect-long");
         let n = MERGES_CAP + 50;
-        let commits: Vec<Vec<usize>> = (0..n).map(|i| if i == 0 { vec![] } else { vec![i - 1] }).collect();
+        let commits: Vec<Vec<usize>> = (0..n)
+            .map(|i| if i == 0 { vec![] } else { vec![i - 1] })
+            .collect();
         let ids = dag(&r, &commits);
         let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
-        let db = Both { live: &live, new: None };
-        for (old, new) in [(0, n - 1), (n - 1 - MERGES_CAP, n - 1), (n - MERGES_CAP, n - 1), (n - 1, 0), (n - 10, 5)] {
+        let db = Both {
+            live: &live,
+            new: None,
+        };
+        for (old, new) in [
+            (0, n - 1),
+            (n - 1 - MERGES_CAP, n - 1),
+            (n - MERGES_CAP, n - 1),
+            (n - 1, 0),
+            (n - 10, 5),
+        ] {
             let mut b = BUDGET;
             let c = check(db, "refs/heads/x", ids[old], ids[new], &mut b).unwrap();
-            assert_eq!((c.forced, c.merges), reference(db, ids[old], ids[new]), "{old} -> {new}");
-            assert_eq!(c.limit, (c.merges.is_none()).then_some(MERGES_CAP), "{old} -> {new}: the cap that stopped it");
+            assert_eq!(
+                (c.forced, c.merges),
+                reference(db, ids[old], ids[new]),
+                "{old} -> {new}"
+            );
+            assert_eq!(
+                c.limit,
+                (c.merges.is_none()).then_some(MERGES_CAP),
+                "{old} -> {new}: the cap that stopped it"
+            );
             assert!(BUDGET - b <= 2 * n + 2, "walked {} commits", BUDGET - b);
         }
     }
@@ -391,10 +496,17 @@ mod bench {
         let dir = std::env::var("PROTECT_BENCH").unwrap();
         let id = |k: &str| gix::ObjectId::from_hex(std::env::var(k).unwrap().as_bytes()).unwrap();
         let live = gix::odb::at(dir, gix::hash::Kind::Sha1).unwrap();
-        let db = super::Both { live: &live, new: None };
+        let db = super::Both {
+            live: &live,
+            new: None,
+        };
         let t = std::time::Instant::now();
         let mut b = super::BUDGET;
         let c = super::check(db, "x", id("PROTECT_OLD"), id("PROTECT_NEW"), &mut b);
-        eprintln!("check {c:?} in {:?}, walked {}", t.elapsed(), super::BUDGET - b);
+        eprintln!(
+            "check {c:?} in {:?}, walked {}",
+            t.elapsed(),
+            super::BUDGET - b
+        );
     }
 }

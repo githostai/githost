@@ -10,7 +10,10 @@
 //! renderer holds no key, and HTML kept in a cache never outlives its images' URLs.
 
 use crate::highlight;
-use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, CowStr, Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd, html};
+use pulldown_cmark::{
+    BlockQuoteKind, CodeBlockKind, CowStr, Event, HeadingLevel, LinkType, Options, Parser, Tag,
+    TagEnd, html,
+};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -23,7 +26,9 @@ fn b64url(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut s = String::with_capacity(data.len().div_ceil(3) * 4);
     for ch in data.chunks(3) {
-        let n = (ch[0] as u32) << 16 | (*ch.get(1).unwrap_or(&0) as u32) << 8 | *ch.get(2).unwrap_or(&0) as u32;
+        let n = (ch[0] as u32) << 16
+            | (*ch.get(1).unwrap_or(&0) as u32) << 8
+            | *ch.get(2).unwrap_or(&0) as u32;
         let k = ch.len() + 1;
         for i in 0..k {
             s.push(T[(n >> (18 - 6 * i)) as usize & 63] as char);
@@ -42,7 +47,10 @@ pub fn proxied(url: &str) -> Option<String> {
     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none_or(str::is_empty) {
         return None;
     }
-    Some(format!("{IMAGE_MARKER}{}", b64url(parsed.as_str().as_bytes())))
+    Some(format!(
+        "{IMAGE_MARKER}{}",
+        b64url(parsed.as_str().as_bytes())
+    ))
 }
 
 /// What a relative URL in the document points at.
@@ -93,7 +101,11 @@ pub struct Refs {
 }
 
 /// [`render`], with a conversation's references linked (root-relative URLs).
-pub fn render_with(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, refs: Option<&Refs>) -> String {
+pub fn render_with(
+    src: &str,
+    resolve: &dyn Fn(&str, Target) -> Option<String>,
+    refs: Option<&Refs>,
+) -> String {
     // Front matter (a leading `---` YAML block) is the writer's metadata, not prose: it's parsed as
     // a metadata block, which push_html doesn't write. The web page shows it as Facts, from the blob.
     let opts = Options::ENABLE_TABLES
@@ -109,7 +121,13 @@ pub fn render_with(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, 
     let mut out: Vec<Event> = Vec::with_capacity(events.len());
     let mut i = 0;
     while i < events.len() {
-        if let Event::Start(Tag::Heading { level, id: None, classes, attrs }) = &events[i] {
+        if let Event::Start(Tag::Heading {
+            level,
+            id: None,
+            classes,
+            attrs,
+        }) = &events[i]
+        {
             let mut text = String::new();
             let mut j = i + 1;
             while j < events.len() && !matches!(events[j], Event::End(TagEnd::Heading(_))) {
@@ -120,10 +138,19 @@ pub fn render_with(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, 
             }
             let base = slug(&text);
             let n = seen.entry(base.clone()).or_insert(0);
-            let id = if *n == 0 { base.clone() } else { format!("{base}-{n}") };
+            let id = if *n == 0 {
+                base.clone()
+            } else {
+                format!("{base}-{n}")
+            };
             *n += 1;
             let level: HeadingLevel = *level;
-            out.push(Event::Start(Tag::Heading { level, id: (!id.is_empty()).then(|| CowStr::from(id)), classes: classes.clone(), attrs: attrs.clone() }));
+            out.push(Event::Start(Tag::Heading {
+                level,
+                id: (!id.is_empty()).then(|| CowStr::from(id)),
+                classes: classes.clone(),
+                attrs: attrs.clone(),
+            }));
         } else {
             out.push(events[i].clone());
         }
@@ -139,7 +166,15 @@ pub fn render_with(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, 
     let mut code: Option<(String, String)> = None;
     let mut highlight_left = highlight::MAX_BYTES;
     for ev in out {
-        if open && matches!(ev, Event::Start(Tag::List(_)) | Event::End(TagEnd::Item) | Event::End(TagEnd::Paragraph) | Event::Start(Tag::Paragraph)) {
+        if open
+            && matches!(
+                ev,
+                Event::Start(Tag::List(_))
+                    | Event::End(TagEnd::Item)
+                    | Event::End(TagEnd::Paragraph)
+                    | Event::Start(Tag::Paragraph)
+            )
+        {
             done.push(Event::Html("</label>".into()));
             open = false;
         }
@@ -147,7 +182,9 @@ pub fn render_with(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, 
             match ev {
                 Event::Text(t) => text.push_str(&t),
                 Event::End(TagEnd::CodeBlock) => {
-                    done.push(Event::Html(code_block(lang, text, &mut highlight_left).into()));
+                    done.push(Event::Html(
+                        code_block(lang, text, &mut highlight_left).into(),
+                    ));
                     code = None;
                 }
                 _ => {}
@@ -157,12 +194,18 @@ pub fn render_with(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, 
         match ev {
             Event::TaskListMarker(checked) => {
                 let c = if checked { " checked" } else { "" };
-                done.push(Event::Html(format!("<label><input type=\"checkbox\" disabled{c}> ").into()));
+                done.push(Event::Html(
+                    format!("<label><input type=\"checkbox\" disabled{c}> ").into(),
+                ));
                 open = true;
             }
             Event::Start(Tag::CodeBlock(kind)) => {
                 let lang = match kind {
-                    CodeBlockKind::Fenced(info) => info.split([' ', '\t', ',', '{']).next().unwrap_or("").to_owned(),
+                    CodeBlockKind::Fenced(info) => info
+                        .split([' ', '\t', ',', '{'])
+                        .next()
+                        .unwrap_or("")
+                        .to_owned(),
                     CodeBlockKind::Indented => String::new(),
                 };
                 code = Some((lang, String::new()));
@@ -186,7 +229,10 @@ pub fn render_with(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, 
                 let lower = h.to_ascii_lowercase();
                 // Text inside a raw link, or raw code, keyboard or sample text, is never linked.
                 let tag = lower.trim_start_matches('<').trim_start_matches('/');
-                let name: String = tag.chars().take_while(char::is_ascii_alphanumeric).collect();
+                let name: String = tag
+                    .chars()
+                    .take_while(char::is_ascii_alphanumeric)
+                    .collect();
                 if matches!(name.as_str(), "a" | "code" | "pre" | "kbd" | "samp") {
                     if lower.starts_with("</") {
                         in_link = in_link.saturating_sub(1);
@@ -228,9 +274,15 @@ fn money<'a>(events: Vec<Event<'a>>, opts: Options) -> Vec<Event<'a>> {
         }
         out.push(Event::Text("$".into()));
         // The span's text as inline prose: a paragraph's contents, else the text as it stands.
-        let inner: Vec<Event<'static>> = Parser::new_ext(tex, opts - Options::ENABLE_MATH).map(Event::into_static).collect();
+        let inner: Vec<Event<'static>> = Parser::new_ext(tex, opts - Options::ENABLE_MATH)
+            .map(Event::into_static)
+            .collect();
         match inner.as_slice() {
-            [Event::Start(Tag::Paragraph), body @ .., Event::End(TagEnd::Paragraph)] => out.extend(body.iter().cloned()),
+            [
+                Event::Start(Tag::Paragraph),
+                body @ ..,
+                Event::End(TagEnd::Paragraph),
+            ] => out.extend(body.iter().cloned()),
             _ => out.push(Event::Text(tex.clone().into_string().into())),
         }
         out.push(Event::Text("$".into()));
@@ -244,12 +296,13 @@ fn merge_text<'a>(events: impl Iterator<Item = Event<'a>>) -> Vec<Event<'a>> {
     let mut out: Vec<Event<'a>> = Vec::new();
     for ev in events {
         if let Event::Text(t) = &ev
-            && let Some(Event::Text(prev)) = out.last_mut() {
-                let mut s = prev.to_string();
-                s.push_str(t);
-                *prev = CowStr::from(s);
-                continue;
-            }
+            && let Some(Event::Text(prev)) = out.last_mut()
+        {
+            let mut s = prev.to_string();
+            s.push_str(t);
+            *prev = CowStr::from(s);
+            continue;
+        }
         out.push(ev);
     }
     out
@@ -282,14 +335,23 @@ fn escape(s: &str) -> String {
 
 /// A language name as it may stand in a class (`language-<lang>`).
 fn lang_ok(l: &str) -> bool {
-    !l.is_empty() && l.len() <= 40 && l.bytes().all(|c| c.is_ascii_alphanumeric() || b"+#-_.".contains(&c))
+    !l.is_empty()
+        && l.len() <= 40
+        && l.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"+#-_.".contains(&c))
 }
 
 /// A code block as `<pre><code class="language-x">`, highlighted while the document's highlight
 /// allowance (`left` bytes) lasts. Mermaid stays as written: the page draws it.
 fn code_block(lang: &str, text: &str, left: &mut usize) -> String {
-    let class = if lang_ok(lang) { format!(" class=\"language-{}\"", lang.to_ascii_lowercase()) } else { String::new() };
-    let lines = (lang != "mermaid" && text.len() <= *left).then(|| highlight::fenced(lang, text)).flatten();
+    let class = if lang_ok(lang) {
+        format!(" class=\"language-{}\"", lang.to_ascii_lowercase())
+    } else {
+        String::new()
+    };
+    let lines = (lang != "mermaid" && text.len() <= *left)
+        .then(|| highlight::fenced(lang, text))
+        .flatten();
     let body = match lines {
         Some(lines) => {
             *left -= text.len();
@@ -309,10 +371,17 @@ fn code_block(lang: &str, text: &str, left: &mut usize) -> String {
 fn math(tex: &str, display: bool) -> String {
     static CONVERTER: OnceLock<Option<math_core::LatexToMathML>> = OnceLock::new();
     let conv = CONVERTER.get_or_init(|| {
-        let cfg = math_core::MathCoreConfig { annotation: true, ..Default::default() };
+        let cfg = math_core::MathCoreConfig {
+            annotation: true,
+            ..Default::default()
+        };
         math_core::LatexToMathML::new(cfg, vec![]).ok()
     });
-    let mode = if display { math_core::MathDisplay::Block } else { math_core::MathDisplay::Inline };
+    let mode = if display {
+        math_core::MathDisplay::Block
+    } else {
+        math_core::MathDisplay::Inline
+    };
     match conv.as_ref().map(|c| c.convert_with_local_state(tex, mode)) {
         Some(Ok(r)) if display => r.mathml,
         Some(Ok(r)) => format!("<span class=\"math-inline\">{}</span>", r.mathml),
@@ -329,7 +398,10 @@ fn aligned(raw: &str) -> String {
     let mut s = raw.to_owned();
     for cell in ["th", "td"] {
         for a in ["left", "center", "right"] {
-            s = s.replace(&format!("<{cell} style=\"text-align: {a}\">"), &format!("<{cell} align=\"{a}\">"));
+            s = s.replace(
+                &format!("<{cell} style=\"text-align: {a}\">"),
+                &format!("<{cell} align=\"{a}\">"),
+            );
         }
     }
     s
@@ -344,8 +416,17 @@ fn autolink<'a>(text: CowStr<'a>, out: &mut Vec<Event<'a>>, refs: Option<&Refs>)
         if start > at {
             push_refs(&text[at..start], refs, out);
         }
-        let link_type = if email { LinkType::Email } else { LinkType::Autolink };
-        out.push(Event::Start(Tag::Link { link_type, dest_url: CowStr::from(href), title: CowStr::from(""), id: CowStr::from("") }));
+        let link_type = if email {
+            LinkType::Email
+        } else {
+            LinkType::Autolink
+        };
+        out.push(Event::Start(Tag::Link {
+            link_type,
+            dest_url: CowStr::from(href),
+            title: CowStr::from(""),
+            id: CowStr::from(""),
+        }));
         out.push(Event::Text(CowStr::from(text[start..end].to_owned())));
         out.push(Event::End(TagEnd::Link));
         at = end;
@@ -375,10 +456,23 @@ fn push_refs<'a>(text: &str, refs: Option<&Refs>, out: &mut Vec<Event<'a>>) {
         let prev = (i > 0).then(|| b[i - 1]);
         let hit = issue_ref(text, i, prev).map(|(end, repo, n)| {
             let link = match repo {
-                Some(repo) if !repo.eq_ignore_ascii_case(&r.full) => Some(format!("/{repo}/issues/{n}")),
-                _ => r.issues.get(&n).map(|pull| format!("/{}/{}/{n}", r.full, if *pull { "pull" } else { "issues" })),
+                Some(repo) if !repo.eq_ignore_ascii_case(&r.full) => {
+                    Some(format!("/{repo}/issues/{n}"))
+                }
+                _ => r.issues.get(&n).map(|pull| {
+                    format!("/{}/{}/{n}", r.full, if *pull { "pull" } else { "issues" })
+                }),
             };
-            (end, link.map(|h| format!("<a href=\"{}\" class=\"issue-link\">{}</a>", escape(&h), escape(&text[i..end]))))
+            (
+                end,
+                link.map(|h| {
+                    format!(
+                        "<a href=\"{}\" class=\"issue-link\">{}</a>",
+                        escape(&h),
+                        escape(&text[i..end])
+                    )
+                }),
+            )
         });
         let hit = hit.or_else(|| {
             commit_id(text, i, prev).map(|end| {
@@ -391,15 +485,32 @@ fn push_refs<'a>(text: &str, refs: Option<&Refs>, out: &mut Vec<Event<'a>>) {
                 // `@owner/name`: an agent of that owner, when there is one.
                 if let Some((e2, name)) = scoped_name(text, i + 1 + login.len()) {
                     let full = format!("{login}/{name}");
-                    if r.accounts.get(&full.to_ascii_lowercase()).is_some_and(|k| k == "Bot") {
-                        return (e2, Some(format!("<a href=\"/agents/{full}\" class=\"user-mention\">@{full}</a>")));
+                    if r.accounts
+                        .get(&full.to_ascii_lowercase())
+                        .is_some_and(|k| k == "Bot")
+                    {
+                        return (
+                            e2,
+                            Some(format!(
+                                "<a href=\"/agents/{full}\" class=\"user-mention\">@{full}</a>"
+                            )),
+                        );
                     }
                 }
                 // A bare name in its owner's repositories: the owner's agent of that name wins.
                 let owner = r.full.split('/').next().unwrap_or("");
                 let mine = format!("{owner}/{login}");
-                if !owner.is_empty() && r.accounts.get(&mine.to_ascii_lowercase()).is_some_and(|k| k == "Bot") {
-                    return (i + 1 + login.len(), Some(format!("<a href=\"/agents/{mine}\" class=\"user-mention\">@{login}</a>")));
+                if !owner.is_empty()
+                    && r.accounts
+                        .get(&mine.to_ascii_lowercase())
+                        .is_some_and(|k| k == "Bot")
+                {
+                    return (
+                        i + 1 + login.len(),
+                        Some(format!(
+                            "<a href=\"/agents/{mine}\" class=\"user-mention\">@{login}</a>"
+                        )),
+                    );
                 }
                 let kind = r.accounts.get(&login.to_ascii_lowercase());
                 let link = kind.map(|k| {
@@ -409,7 +520,14 @@ fn push_refs<'a>(text: &str, refs: Option<&Refs>, out: &mut Vec<Event<'a>>) {
                     format!("<a href=\"/{dir}{login}\" class=\"user-mention\">@{login}</a>")
                 });
                 // The mention's trailing `.`, `_` or `-` is the sentence's, not the login's.
-                (if link.is_some() { i + 1 + login.len() } else { end }, link)
+                (
+                    if link.is_some() {
+                        i + 1 + login.len()
+                    } else {
+                        end
+                    },
+                    link,
+                )
             })
         });
         match hit {
@@ -450,7 +568,8 @@ fn issue_ref(t: &str, i: usize, prev: Option<u8>) -> Option<(usize, Option<Strin
         }
         let k = j + 1;
         j = k;
-        while j < b.len() && j - k < 100 && (b[j].is_ascii_alphanumeric() || b"._-".contains(&b[j])) {
+        while j < b.len() && j - k < 100 && (b[j].is_ascii_alphanumeric() || b"._-".contains(&b[j]))
+        {
             j += 1;
         }
         if j == k || j >= b.len() || b[j] != b'#' {
@@ -522,7 +641,11 @@ pub(crate) fn autolinks(t: &str) -> Vec<(usize, usize, String, bool)> {
     let mut i = 0;
     while i < b.len() {
         // A link starts at the text's start, after whitespace, or after `*`, `_`, `~` or `(`.
-        let boundary = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'*' | b'_' | b'~' | b'(');
+        let boundary = i == 0
+            || matches!(
+                b[i - 1],
+                b' ' | b'\t' | b'\n' | b'\r' | b'*' | b'_' | b'~' | b'('
+            );
         if boundary {
             let rest = &t[i..];
             let lower = rest.get(..8).unwrap_or(rest).to_ascii_lowercase();
@@ -536,21 +659,27 @@ pub(crate) fn autolinks(t: &str) -> Vec<(usize, usize, String, bool)> {
                 None
             };
             if let Some(skip) = scheme
-                && let Some(end) = url_end(rest, skip) {
-                    let shown = &rest[..end];
-                    let href = if skip == 0 { format!("http://{shown}") } else { shown.to_owned() };
-                    found.push((i, i + end, href, false));
-                    i += end;
-                    continue;
-                }
+                && let Some(end) = url_end(rest, skip)
+            {
+                let shown = &rest[..end];
+                let href = if skip == 0 {
+                    format!("http://{shown}")
+                } else {
+                    shown.to_owned()
+                };
+                found.push((i, i + end, href, false));
+                i += end;
+                continue;
+            }
         }
         if b[i] == b'@'
             && let Some((start, end)) = email_at(t, i)
-                && found.last().is_none_or(|f| f.1 <= start) {
-                    found.push((start, end, t[start..end].to_owned(), true));
-                    i = end;
-                    continue;
-                }
+            && found.last().is_none_or(|f| f.1 <= start)
+        {
+            found.push((start, end, t[start..end].to_owned(), true));
+            i = end;
+            continue;
+        }
         i += 1;
     }
     found
@@ -562,13 +691,18 @@ pub(crate) fn autolinks(t: &str) -> Vec<(usize, usize, String, bool)> {
 fn url_end(s: &str, skip: usize) -> Option<usize> {
     let b = s.as_bytes();
     let mut d = skip;
-    while d < b.len() && (b[d].is_ascii_alphanumeric() || matches!(b[d], b'.' | b'-' | b'_') || b[d] >= 0x80) {
+    while d < b.len()
+        && (b[d].is_ascii_alphanumeric() || matches!(b[d], b'.' | b'-' | b'_') || b[d] >= 0x80)
+    {
         d += 1;
     }
     // The domain, without the sentence's period after it.
     let domain = s[skip..d].trim_end_matches('.');
     let parts: Vec<&str> = domain.split('.').collect();
-    if domain.is_empty() || parts.iter().any(|p| p.is_empty()) || parts.iter().rev().take(2).any(|p| p.contains('_')) {
+    if domain.is_empty()
+        || parts.iter().any(|p| p.is_empty())
+        || parts.iter().rev().take(2).any(|p| p.contains('_'))
+    {
         return None;
     }
     if skip == 0 && parts.len() < 2 {
@@ -582,13 +716,22 @@ fn url_end(s: &str, skip: usize) -> Option<usize> {
     while end > skip {
         let tail = &s[skip..end];
         let last = tail.as_bytes()[tail.len() - 1];
-        if matches!(last, b'?' | b'!' | b'.' | b',' | b':' | b'*' | b'_' | b'~' | b'\'' | b'"')
-            || (last == b')' && tail.matches(')').count() > tail.matches('(').count())
+        if matches!(
+            last,
+            b'?' | b'!' | b'.' | b',' | b':' | b'*' | b'_' | b'~' | b'\'' | b'"'
+        ) || (last == b')' && tail.matches(')').count() > tail.matches('(').count())
         {
             end -= 1;
         } else if last == b';' {
             match tail.rfind('&') {
-                Some(amp) if amp + 2 < tail.len() && tail[amp + 1..tail.len() - 1].bytes().all(|c| c.is_ascii_alphanumeric()) => end = skip + amp,
+                Some(amp)
+                    if amp + 2 < tail.len()
+                        && tail[amp + 1..tail.len() - 1]
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric()) =>
+                {
+                    end = skip + amp
+                }
                 _ => break,
             }
         } else {
@@ -603,14 +746,18 @@ fn url_end(s: &str, skip: usize) -> Option<usize> {
 fn email_at(t: &str, at: usize) -> Option<(usize, usize)> {
     let b = t.as_bytes();
     let mut start = at;
-    while start > 0 && (b[start - 1].is_ascii_alphanumeric() || matches!(b[start - 1], b'.' | b'+' | b'-' | b'_')) {
+    while start > 0
+        && (b[start - 1].is_ascii_alphanumeric()
+            || matches!(b[start - 1], b'.' | b'+' | b'-' | b'_'))
+    {
         start -= 1;
     }
     if start == at {
         return None;
     }
     let mut end = at + 1;
-    while end < b.len() && (b[end].is_ascii_alphanumeric() || matches!(b[end], b'.' | b'-' | b'_')) {
+    while end < b.len() && (b[end].is_ascii_alphanumeric() || matches!(b[end], b'.' | b'-' | b'_'))
+    {
         end += 1;
     }
     while end > at + 1 && b[end - 1] == b'.' {
@@ -666,23 +813,85 @@ fn sanitize(raw: &str, resolve: &dyn Fn(&str, Target) -> Option<String>) -> Stri
     let map: HashMap<UrlKey, Rewrite> = keys
         .into_iter()
         .map(|k| {
-            let to = rewrite(&k.1, if k.0 { Target::Image } else { Target::Link }, resolve);
+            let to = rewrite(
+                &k.1,
+                if k.0 { Target::Image } else { Target::Link },
+                resolve,
+            );
             (k, to)
         })
         .collect();
-    builder(move |key| map.get(key).cloned().unwrap_or(if key.0 { Rewrite::Drop } else { Rewrite::Keep })).clean(raw).to_string()
+    builder(move |key| {
+        map.get(key)
+            .cloned()
+            .unwrap_or(if key.0 { Rewrite::Drop } else { Rewrite::Keep })
+    })
+    .clean(raw)
+    .to_string()
 }
 
 /// MathML Core elements math-core writes, and their attributes.
 const MATH_TAGS: &[&str] = &[
-    "math", "semantics", "annotation", "mrow", "mi", "mn", "mo", "ms", "mtext", "mspace", "mfrac", "msqrt", "mroot", "msub", "msup",
-    "msubsup", "munder", "mover", "munderover", "mmultiscripts", "mprescripts", "mtable", "mtr", "mtd", "mstyle", "mpadded", "mphantom",
-    "menclose", "merror",
+    "math",
+    "semantics",
+    "annotation",
+    "mrow",
+    "mi",
+    "mn",
+    "mo",
+    "ms",
+    "mtext",
+    "mspace",
+    "mfrac",
+    "msqrt",
+    "mroot",
+    "msub",
+    "msup",
+    "msubsup",
+    "munder",
+    "mover",
+    "munderover",
+    "mmultiscripts",
+    "mprescripts",
+    "mtable",
+    "mtr",
+    "mtd",
+    "mstyle",
+    "mpadded",
+    "mphantom",
+    "menclose",
+    "merror",
 ];
 const MATH_ATTRS: &[&str] = &[
-    "display", "encoding", "mathvariant", "stretchy", "fence", "separator", "form", "lspace", "rspace", "largeop", "movablelimits",
-    "minsize", "maxsize", "symmetric", "accent", "accentunder", "linethickness", "displaystyle", "scriptlevel", "columnspan", "rowspan",
-    "width", "height", "depth", "voffset", "notation", "columnalign", "rowalign", "class",
+    "display",
+    "encoding",
+    "mathvariant",
+    "stretchy",
+    "fence",
+    "separator",
+    "form",
+    "lspace",
+    "rspace",
+    "largeop",
+    "movablelimits",
+    "minsize",
+    "maxsize",
+    "symmetric",
+    "accent",
+    "accentunder",
+    "linethickness",
+    "displaystyle",
+    "scriptlevel",
+    "columnspan",
+    "rowspan",
+    "width",
+    "height",
+    "depth",
+    "voffset",
+    "notation",
+    "columnalign",
+    "rowalign",
+    "class",
 ];
 
 /// The sanitizer: GitHub's allowlist (html-pipeline's current defaults, which GitHub's own
@@ -697,7 +906,19 @@ fn builder(url: impl Fn(&UrlKey) -> Rewrite + Send + Sync + 'static) -> ammonia:
         .add_tags(["input", "label", "picture", "source"])
         .add_tags(MATH_TAGS.iter().copied())
         // On every element, as html-pipeline's `all`; values are checked below.
-        .add_generic_attributes(["align", "valign", "width", "height", "dir", "id", "aria-label", "aria-hidden", "aria-describedby", "aria-labelledby", "itemprop"])
+        .add_generic_attributes([
+            "align",
+            "valign",
+            "width",
+            "height",
+            "dir",
+            "id",
+            "aria-label",
+            "aria-hidden",
+            "aria-describedby",
+            "aria-labelledby",
+            "itemprop",
+        ])
         .add_tag_attributes("input", ["type", "checked", "disabled"])
         .add_tag_attributes("code", ["class"])
         .add_tag_attributes("span", ["class"])
@@ -732,8 +953,14 @@ fn builder(url: impl Fn(&UrlKey) -> Rewrite + Send + Sync + 'static) -> ammonia:
                     .split(',')
                     .filter_map(|c| {
                         let c = c.trim();
-                        let (u, d) = c.split_once(char::is_whitespace).map_or((c, ""), |(u, d)| (u, d.trim()));
-                        if u.is_empty() || !d.bytes().all(|x| x.is_ascii_digit() || matches!(x, b'.' | b'w' | b'x')) {
+                        let (u, d) = c
+                            .split_once(char::is_whitespace)
+                            .map_or((c, ""), |(u, d)| (u, d.trim()));
+                        if u.is_empty()
+                            || !d
+                                .bytes()
+                                .all(|x| x.is_ascii_digit() || matches!(x, b'.' | b'w' | b'x'))
+                        {
                             return None;
                         }
                         let to = match url(&(true, u.to_owned())) {
@@ -741,7 +968,11 @@ fn builder(url: impl Fn(&UrlKey) -> Rewrite + Send + Sync + 'static) -> ammonia:
                             Rewrite::To(to) => to,
                             Rewrite::Drop => return None,
                         };
-                        Some(if d.is_empty() { to } else { format!("{to} {d}") })
+                        Some(if d.is_empty() {
+                            to
+                        } else {
+                            format!("{to} {d}")
+                        })
                     })
                     .collect();
                 return (!kept.is_empty()).then(|| Cow::Owned(kept.join(", ")));
@@ -750,26 +981,54 @@ fn builder(url: impl Fn(&UrlKey) -> Rewrite + Send + Sync + 'static) -> ammonia:
             ("a", "name") => return Some(Cow::Owned(format!("user-content-{value}"))),
             ("input", "type") => value == "checkbox",
             ("input", "disabled") | ("input", "checked") => true,
-            ("code", "class") => value.strip_prefix("language-").is_some_and(lang_ok) || value == "math-error",
-            ("span", "class") => value == "math-inline" || value.strip_prefix("t-").is_some_and(|k| k.len() == 1 && k.as_bytes()[0].is_ascii_lowercase()),
+            ("code", "class") => {
+                value.strip_prefix("language-").is_some_and(lang_ok) || value == "math-error"
+            }
+            ("span", "class") => {
+                value == "math-inline"
+                    || value
+                        .strip_prefix("t-")
+                        .is_some_and(|k| k.len() == 1 && k.as_bytes()[0].is_ascii_lowercase())
+            }
             ("sup", "class") => value == "footnote-reference",
             ("div", "class") => {
                 value == "footnote-definition"
-                    || value.strip_prefix("markdown-alert markdown-alert-").is_some_and(|k| matches!(k, "note" | "tip" | "important" | "warning" | "caution"))
+                    || value
+                        .strip_prefix("markdown-alert markdown-alert-")
+                        .is_some_and(|k| {
+                            matches!(k, "note" | "tip" | "important" | "warning" | "caution")
+                        })
             }
             ("p", "class") => value == "markdown-alert-title",
             ("a", "class") => matches!(value, "issue-link" | "commit-link" | "user-mention"),
-            (_, "align") => matches!(value, "left" | "center" | "right" | "justify" | "top" | "middle" | "bottom"),
+            (_, "align") => matches!(
+                value,
+                "left" | "center" | "right" | "justify" | "top" | "middle" | "bottom"
+            ),
             (_, "valign") => matches!(value, "top" | "middle" | "bottom" | "baseline"),
-            (t, "width" | "height") if !MATH_TAGS.contains(&t) => value.len() <= 6 && value.bytes().all(|c| c.is_ascii_digit() || c == b'%') && !value.is_empty(),
+            (t, "width" | "height") if !MATH_TAGS.contains(&t) => {
+                value.len() <= 6
+                    && value.bytes().all(|c| c.is_ascii_digit() || c == b'%')
+                    && !value.is_empty()
+            }
             (_, "dir") => matches!(value, "ltr" | "rtl" | "auto"),
             ("source", "media") => value.len() <= 200 && !value.contains("url("),
-            ("source", "type") => value.strip_prefix("image/").is_some_and(|t| !t.is_empty() && t.bytes().all(|c| c.is_ascii_alphanumeric() || b"+.-".contains(&c))),
+            ("source", "type") => value.strip_prefix("image/").is_some_and(|t| {
+                !t.is_empty()
+                    && t.bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"+.-".contains(&c))
+            }),
             ("ol", "type") => matches!(value, "1" | "a" | "A" | "i" | "I"),
             ("li", "value") => value.len() <= 9 && value.bytes().all(|c| c.is_ascii_digit()),
             ("img", "loading") => matches!(value, "lazy" | "eager"),
             // MathML's own attributes: words, numbers and lengths, never URLs or styles.
-            (t, a) if MATH_TAGS.contains(&t) && a != "id" => value.len() <= 64 && value.bytes().all(|c| c.is_ascii_alphanumeric() || b" .-+#%/_".contains(&c)) || (a == "encoding" && value == "application/x-tex"),
+            (t, a) if MATH_TAGS.contains(&t) && a != "id" => {
+                value.len() <= 64
+                    && value
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b" .-+#%/_".contains(&c))
+                    || (a == "encoding" && value == "application/x-tex")
+            }
             _ => true,
         };
         ok.then_some(Cow::Borrowed(value))
@@ -779,7 +1038,12 @@ fn builder(url: impl Fn(&UrlKey) -> Rewrite + Send + Sync + 'static) -> ammonia:
 
 /// Whether a URL is relative to the document (no scheme, not protocol-relative).
 fn is_relative(url: &str) -> bool {
-    !url.starts_with("//") && !url.split(['/', '?', '#']).next().unwrap_or("").contains(':')
+    !url.starts_with("//")
+        && !url
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or("")
+            .contains(':')
 }
 
 fn rewrite(url: &str, kind: Target, resolve: &dyn Fn(&str, Target) -> Option<String>) -> Rewrite {
@@ -796,7 +1060,9 @@ fn rewrite(url: &str, kind: Target, resolve: &dyn Fn(&str, Target) -> Option<Str
         Some((p, f)) => (p, Some(f)),
         None => (url, None),
     };
-    let Some(to) = resolve(path, kind) else { return Rewrite::Keep };
+    let Some(to) = resolve(path, kind) else {
+        return Rewrite::Keep;
+    };
     Rewrite::To(match frag {
         Some(f) if !f.is_empty() => format!("{to}#user-content-{f}"),
         _ => to,
@@ -808,7 +1074,11 @@ fn rewrite(url: &str, kind: Target, resolve: &dyn Fn(&str, Target) -> Option<Str
 pub fn join(dir: &str, url: &str) -> String {
     let url = url.split('?').next().unwrap_or("");
     let url = percent_decode(url);
-    let mut parts: Vec<&str> = if url.starts_with('/') { vec![] } else { dir.split('/').filter(|p| !p.is_empty()).collect() };
+    let mut parts: Vec<&str> = if url.starts_with('/') {
+        vec![]
+    } else {
+        dir.split('/').filter(|p| !p.is_empty()).collect()
+    };
     for p in url.split('/') {
         match p {
             "" | "." => {}
@@ -826,12 +1096,14 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len()
-            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+            continue;
+        }
         out.push(b[i]);
         i += 1;
     }
@@ -865,71 +1137,167 @@ mod tests {
 
     #[test]
     fn renders_and_sanitizes() {
-        let html = render("# Hello, World!\n\n## Hello, World!\n\n[a](guide.md#setup) [b](#hello-world) [c](https://x.org/) [d](javascript:alert(1))\n\n![i](<../img/a b.png>)\n\n<script>alert(1)</script><img src=x onerror=alert(1)>\n\n- [x] done\n\n| a |\n|:-:|\n| 1 |\n\n```rust\nfn main() {}\n```\n", &res);
-        assert!(html.contains(r#"<h1 id="user-content-hello-world">"#), "{html}");
-        assert!(html.contains(r#"<h2 id="user-content-hello-world-1">"#), "{html}");
-        assert!(html.contains(r#"href="/blob?path=docs/guide.md#user-content-setup""#), "{html}");
-        assert!(html.contains(r##"href="#user-content-hello-world""##), "{html}");
+        let html = render(
+            "# Hello, World!\n\n## Hello, World!\n\n[a](guide.md#setup) [b](#hello-world) [c](https://x.org/) [d](javascript:alert(1))\n\n![i](<../img/a b.png>)\n\n<script>alert(1)</script><img src=x onerror=alert(1)>\n\n- [x] done\n\n| a |\n|:-:|\n| 1 |\n\n```rust\nfn main() {}\n```\n",
+            &res,
+        );
+        assert!(
+            html.contains(r#"<h1 id="user-content-hello-world">"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<h2 id="user-content-hello-world-1">"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"href="/blob?path=docs/guide.md#user-content-setup""#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r##"href="#user-content-hello-world""##),
+            "{html}"
+        );
         assert!(html.contains(r#"href="https://x.org/""#), "{html}");
         assert!(!html.contains("javascript"), "{html}");
         assert!(html.contains(r#"src="/raw?path=img/a%20b.png""#), "{html}");
-        assert!(!html.contains("<script") && !html.contains("onerror"), "{html}");
-        assert!(html.contains(r#"<li><label><input type="checkbox" disabled="" checked=""> done</label></li>"#), "{html}");
-        assert!(html.contains(r#"<th align="center">"#) && !html.contains("style="), "{html}");
-        assert!(html.contains(r#"<code class="language-rust"><span class="t-t">fn</span>"#), "{html}");
+        assert!(
+            !html.contains("<script") && !html.contains("onerror"),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                r#"<li><label><input type="checkbox" disabled="" checked=""> done</label></li>"#
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<th align="center">"#) && !html.contains("style="),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<code class="language-rust"><span class="t-t">fn</span>"#),
+            "{html}"
+        );
     }
 
     #[test]
     fn external_images_go_through_the_proxy() {
-        let html = render("![a](https://img.example/a.png?x=1) ![b](//img.example/b.svg) ![c](ftp://img.example/c.png) ![d](local.png)\n\n<img src=\"http://img.example/d.gif\" width=\"20\">\n\n[l](https://x.org/)\n", &res);
-        assert!(!html.contains("img.example/"), "no external image URL reaches the page: {html}");
+        let html = render(
+            "![a](https://img.example/a.png?x=1) ![b](//img.example/b.svg) ![c](ftp://img.example/c.png) ![d](local.png)\n\n<img src=\"http://img.example/d.gif\" width=\"20\">\n\n[l](https://x.org/)\n",
+            &res,
+        );
+        assert!(
+            !html.contains("img.example/"),
+            "no external image URL reaches the page: {html}"
+        );
         let a = proxied("https://img.example/a.png?x=1").unwrap();
         assert!(a.starts_with(IMAGE_MARKER), "{a}");
         assert!(html.contains(&format!(r#"src="{a}""#)), "{html}");
-        assert!(html.contains(&format!(r#"src="{}""#, proxied("https://img.example/b.svg").unwrap())), "protocol-relative is https: {html}");
-        assert!(html.contains(r#"<img alt="c">"#), "a scheme the proxy can't fetch loses its src: {html}");
+        assert!(
+            html.contains(&format!(
+                r#"src="{}""#,
+                proxied("https://img.example/b.svg").unwrap()
+            )),
+            "protocol-relative is https: {html}"
+        );
+        assert!(
+            html.contains(r#"<img alt="c">"#),
+            "a scheme the proxy can't fetch loses its src: {html}"
+        );
         assert!(html.contains(r#"src="/raw?path=docs/local.png""#), "{html}");
         assert!(html.contains(r#"width="20""#), "{html}");
-        assert!(html.contains(r#"<a href="https://x.org/" rel="nofollow ugc noopener">"#), "{html}");
+        assert!(
+            html.contains(r#"<a href="https://x.org/" rel="nofollow ugc noopener">"#),
+            "{html}"
+        );
         // What web signs: apps/web/test/image-proxy.test.ts holds the same vector.
-        assert_eq!(proxied("https://img.example/a.png").unwrap(), "/-/img/-/aHR0cHM6Ly9pbWcuZXhhbXBsZS9hLnBuZw");
+        assert_eq!(
+            proxied("https://img.example/a.png").unwrap(),
+            "/-/img/-/aHR0cHM6Ly9pbWcuZXhhbXBsZS9hLnBuZw"
+        );
         assert_eq!(b64url(b"ab"), "YWI");
         assert_eq!(b64url(b"abc"), "YWJj");
     }
 
     #[test]
     fn alerts_take_githubs_shape() {
-        for (kind, title) in [("NOTE", "Note"), ("TIP", "Tip"), ("IMPORTANT", "Important"), ("WARNING", "Warning"), ("CAUTION", "Caution")] {
+        for (kind, title) in [
+            ("NOTE", "Note"),
+            ("TIP", "Tip"),
+            ("IMPORTANT", "Important"),
+            ("WARNING", "Warning"),
+            ("CAUTION", "Caution"),
+        ] {
             let html = render(&format!("> [!{kind}]\n> Body *text*.\n"), &res);
             let name = kind.to_ascii_lowercase();
             assert!(html.starts_with(&format!(r#"<div class="markdown-alert markdown-alert-{name}"><p class="markdown-alert-title">{title}</p>"#)), "{html}");
-            assert!(html.contains("<p>Body <em>text</em>.</p>") && html.trim_end().ends_with("</div>"), "{html}");
+            assert!(
+                html.contains("<p>Body <em>text</em>.</p>") && html.trim_end().ends_with("</div>"),
+                "{html}"
+            );
         }
         // Not an alert: an ordinary quote, and a class a writer types is dropped.
         assert!(render("> [!NOPE]\n> x\n", &res).starts_with("<blockquote>"));
-        assert!(!render(r#"<div class="markdown-alert markdown-alert-evil">x</div>"#, &res).contains("markdown-alert-evil"));
+        assert!(
+            !render(
+                r#"<div class="markdown-alert markdown-alert-evil">x</div>"#,
+                &res
+            )
+            .contains("markdown-alert-evil")
+        );
     }
 
     #[test]
     fn bare_urls_and_emails_are_links() {
-        let html = render("See https://example.com/a_(b)). and www.example.org, or me@example.com.\n\n`https://no.link` [x](https://x.org) <a href=\"https://y.org\">https://y.org</a> http://localhost:3000/x?y=1.\n", &res);
+        let html = render(
+            "See https://example.com/a_(b)). and www.example.org, or me@example.com.\n\n`https://no.link` [x](https://x.org) <a href=\"https://y.org\">https://y.org</a> http://localhost:3000/x?y=1.\n",
+            &res,
+        );
         assert!(html.contains(r#"<a href="https://example.com/a_(b)" rel="nofollow ugc noopener">https://example.com/a_(b)</a>). and"#), "{html}");
         assert!(html.contains(r#"<a href="http://www.example.org" rel="nofollow ugc noopener">www.example.org</a>,"#), "{html}");
-        assert!(html.contains(r#"<a href="mailto:me@example.com" rel="nofollow ugc noopener">me@example.com</a>."#), "{html}");
-        assert!(html.contains("<code>https://no.link</code>"), "code is never linked: {html}");
-        assert_eq!(html.matches("https://y.org").count(), 2, "a link's text isn't linked again: {html}");
-        assert!(html.contains(r#"href="http://localhost:3000/x?y=1""#), "{html}");
-        assert!(autolinks("www. and a@b and http:// and x@y_.z-").is_empty(), "{:?}", autolinks("www. and a@b and http:// and x@y_.z-"));
+        assert!(
+            html.contains(
+                r#"<a href="mailto:me@example.com" rel="nofollow ugc noopener">me@example.com</a>."#
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains("<code>https://no.link</code>"),
+            "code is never linked: {html}"
+        );
+        assert_eq!(
+            html.matches("https://y.org").count(),
+            2,
+            "a link's text isn't linked again: {html}"
+        );
+        assert!(
+            html.contains(r#"href="http://localhost:3000/x?y=1""#),
+            "{html}"
+        );
+        assert!(
+            autolinks("www. and a@b and http:// and x@y_.z-").is_empty(),
+            "{:?}",
+            autolinks("www. and a@b and http:// and x@y_.z-")
+        );
     }
 
     #[test]
     fn dollar_amounts_are_prose_not_math() {
-        let html = render(r#"It reads "$18.77" on the heading line and "$0.84" at 390."#, &res);
+        let html = render(
+            r#"It reads "$18.77" on the heading line and "$0.84" at 390."#,
+            &res,
+        );
         assert!(!html.contains("<math"), "{html}");
         assert!(html.contains("$18.77") && html.contains("$0.84"), "{html}");
         // What lies between stays Markdown.
         let html = render(r#""$5 for **all** of it" or "$10""#, &res);
-        assert!(!html.contains("<math") && html.contains("<strong>all</strong>") && html.contains("$5") && html.contains("$10"), "{html}");
+        assert!(
+            !html.contains("<math")
+                && html.contains("<strong>all</strong>")
+                && html.contains("$5")
+                && html.contains("$10"),
+            "{html}"
+        );
         // Math is still math.
         let html = render("where $x^2$ grows", &res);
         assert!(html.contains("<math"), "{html}");
@@ -937,50 +1305,129 @@ mod tests {
 
     #[test]
     fn math_is_mathml_with_its_source() {
-        let html = render("Inline $x^2$ and\n\n$$\\frac{1}{2}$$\n\nBroken $\\nosuchcommand x$ stays.\n", &res);
+        let html = render(
+            "Inline $x^2$ and\n\n$$\\frac{1}{2}$$\n\nBroken $\\nosuchcommand x$ stays.\n",
+            &res,
+        );
         assert!(html.contains(r#"<span class="math-inline"><math><semantics><mrow><msup><mi>x</mi><mn>2</mn></msup>"#) || html.contains(r#"<span class="math-inline"><math><semantics><msup>"#), "{html}");
-        assert!(!html.contains(r#"<span class="math-inline"><math display="block">"#), "{html}");
-        assert!(html.contains(r#"<math display="block">"#) && html.contains("<mfrac>"), "{html}");
-        assert!(html.contains(r#"<annotation encoding="application/x-tex">x^2</annotation>"#), "{html}");
-        assert!(html.contains(r#"<code class="math-error">$\nosuchcommand x$</code>"#), "{html}");
+        assert!(
+            !html.contains(r#"<span class="math-inline"><math display="block">"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<math display="block">"#) && html.contains("<mfrac>"),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<annotation encoding="application/x-tex">x^2</annotation>"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<code class="math-error">$\nosuchcommand x$</code>"#),
+            "{html}"
+        );
         // MathML can't carry a link or script through the sanitizer.
-        let evil = render(r#"<math><mi href="javascript:alert(1)" xlink:href="https://x.org">x</mi><maction actiontype="statusline">y</maction><mtext><script>alert(1)</script></mtext></math>"#, &res);
-        assert!(!evil.contains("href") && !evil.contains("script") && !evil.contains("maction"), "{evil}");
+        let evil = render(
+            r#"<math><mi href="javascript:alert(1)" xlink:href="https://x.org">x</mi><maction actiontype="statusline">y</maction><mtext><script>alert(1)</script></mtext></math>"#,
+            &res,
+        );
+        assert!(
+            !evil.contains("href") && !evil.contains("script") && !evil.contains("maction"),
+            "{evil}"
+        );
     }
 
     #[test]
     fn githubs_allowlist() {
-        let html = render("<picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://img.example/d.png 2x, dark.png\"><img src=\"light.png\" alt=\"logo\" width=\"200\"></picture>\n\n<div align=\"center\"><h1 align=\"center\">T</h1><p align=\"right\">r</p></div>\n\n<table><tr><td width=\"50%\" valign=\"top\" style=\"color:red\">c</td></tr></table>\n\n<a name=\"top\"></a><details open><summary>S</summary>D</details>\n\n<ol start=\"3\" type=\"a\"><li value=\"7\">x</li></ol><kbd>K</kbd><sub>s</sub><ins>i</ins><abbr title=\"t\">a</abbr><ruby>r<rt>t</rt></ruby>\n\n<div align=\"evil\" onclick=\"x()\" style=\"x\" class=\"y\">z</div>\n", &res);
+        let html = render(
+            "<picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://img.example/d.png 2x, dark.png\"><img src=\"light.png\" alt=\"logo\" width=\"200\"></picture>\n\n<div align=\"center\"><h1 align=\"center\">T</h1><p align=\"right\">r</p></div>\n\n<table><tr><td width=\"50%\" valign=\"top\" style=\"color:red\">c</td></tr></table>\n\n<a name=\"top\"></a><details open><summary>S</summary>D</details>\n\n<ol start=\"3\" type=\"a\"><li value=\"7\">x</li></ol><kbd>K</kbd><sub>s</sub><ins>i</ins><abbr title=\"t\">a</abbr><ruby>r<rt>t</rt></ruby>\n\n<div align=\"evil\" onclick=\"x()\" style=\"x\" class=\"y\">z</div>\n",
+            &res,
+        );
         let dark = proxied("https://img.example/d.png").unwrap();
         assert!(html.contains(&format!(r#"<source media="(prefers-color-scheme: dark)" srcset="{dark} 2x, /raw?path=docs/dark.png">"#)), "{html}");
-        assert!(html.contains(r#"<img src="/raw?path=docs/light.png" alt="logo" width="200">"#), "{html}");
-        assert!(html.contains(r#"<div align="center"><h1 align="center">T</h1><p align="right">r</p></div>"#), "{html}");
-        assert!(html.contains(r#"<td width="50%" valign="top">c</td>"#), "{html}");
+        assert!(
+            html.contains(r#"<img src="/raw?path=docs/light.png" alt="logo" width="200">"#),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                r#"<div align="center"><h1 align="center">T</h1><p align="right">r</p></div>"#
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains(r#"<td width="50%" valign="top">c</td>"#),
+            "{html}"
+        );
         assert!(html.contains(r#"<a name="user-content-top""#), "{html}");
-        assert!(html.contains("<details open=\"\"><summary>S</summary>D</details>"), "{html}");
+        assert!(
+            html.contains("<details open=\"\"><summary>S</summary>D</details>"),
+            "{html}"
+        );
         assert!(html.contains(r#"<ol start="3" type="a"><li value="7">x</li></ol><kbd>K</kbd><sub>s</sub><ins>i</ins><abbr title="t">a</abbr><ruby>r<rt>t</rt></ruby>"#), "{html}");
-        assert!(html.contains("<div>z</div>"), "bad values, handlers, styles and classes go: {html}");
+        assert!(
+            html.contains("<div>z</div>"),
+            "bad values, handlers, styles and classes go: {html}"
+        );
         // A srcset candidate the proxy can't carry is dropped, and an empty srcset goes.
-        assert!(render(r#"<picture><source srcset="javascript:alert(1) 1x"></picture>"#, &res).contains("<source>"));
+        assert!(
+            render(
+                r#"<picture><source srcset="javascript:alert(1) 1x"></picture>"#,
+                &res
+            )
+            .contains("<source>")
+        );
     }
 
     #[test]
     fn code_is_highlighted_as_files_are() {
-        let html = render("```ts\nconst x: number = 1; // n\n```\n\n```mermaid\ngraph TD; A-->B\n```\n\n```nosuchlang\n<b>\n```\n\n    indented <i>\n", &res);
-        assert!(html.contains(r#"<code class="language-ts"><span class="t-t">const</span>"#), "{html}");
+        let html = render(
+            "```ts\nconst x: number = 1; // n\n```\n\n```mermaid\ngraph TD; A-->B\n```\n\n```nosuchlang\n<b>\n```\n\n    indented <i>\n",
+            &res,
+        );
+        assert!(
+            html.contains(r#"<code class="language-ts"><span class="t-t">const</span>"#),
+            "{html}"
+        );
         assert!(html.contains(r#"<span class="t-c"> n</span>"#), "{html}");
-        assert!(html.contains("<code class=\"language-mermaid\">graph TD; A--&gt;B\n</code>"), "mermaid is left for the page: {html}");
-        assert!(html.contains("<code class=\"language-nosuchlang\">&lt;b&gt;\n</code>"), "{html}");
-        assert!(html.contains("<pre><code>indented &lt;i&gt;\n</code></pre>"), "{html}");
-        assert!(!render(r#"<span class="t-evil">x</span><span class="t-k">k</span>"#, &res).contains("t-evil"));
+        assert!(
+            html.contains("<code class=\"language-mermaid\">graph TD; A--&gt;B\n</code>"),
+            "mermaid is left for the page: {html}"
+        );
+        assert!(
+            html.contains("<code class=\"language-nosuchlang\">&lt;b&gt;\n</code>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<pre><code>indented &lt;i&gt;\n</code></pre>"),
+            "{html}"
+        );
+        assert!(
+            !render(
+                r#"<span class="t-evil">x</span><span class="t-k">k</span>"#,
+                &res
+            )
+            .contains("t-evil")
+        );
     }
 
     fn atlas() -> Refs {
         Refs {
             full: "acme/atlas".into(),
             issues: [(12, false), (14, true)].into_iter().collect(),
-            accounts: [("rhea".to_owned(), "User".to_owned()), ("acme".to_owned(), "Organization".to_owned()), ("builder".to_owned(), "Bot".to_owned())].into_iter().collect(),
-            commits: [("abcdef1".to_owned(), "abcdef1234567890abcdef1234567890abcdef12".to_owned())].into_iter().collect(),
+            accounts: [
+                ("rhea".to_owned(), "User".to_owned()),
+                ("acme".to_owned(), "Organization".to_owned()),
+                ("builder".to_owned(), "Bot".to_owned()),
+            ]
+            .into_iter()
+            .collect(),
+            commits: [(
+                "abcdef1".to_owned(),
+                "abcdef1234567890abcdef1234567890abcdef12".to_owned(),
+            )]
+            .into_iter()
+            .collect(),
         }
     }
 
@@ -988,23 +1435,41 @@ mod tests {
     fn references_link_in_conversations() {
         let r = atlas();
         let none = |_: &str, _: Target| None;
-        let html = render_with("Fixes #12 and #14, see abcdef1, thanks @rhea. Ask @acme.\n", &none, Some(&r));
+        let html = render_with(
+            "Fixes #12 and #14, see abcdef1, thanks @rhea. Ask @acme.\n",
+            &none,
+            Some(&r),
+        );
         assert!(html.contains(r#"Fixes <a href="/acme/atlas/issues/12" class="issue-link" rel="nofollow ugc noopener">#12</a> and <a href="/acme/atlas/pull/14" class="issue-link" rel="nofollow ugc noopener">#14</a>"#), "{html}");
         assert!(html.contains(r#"see <a href="/acme/atlas/commit/abcdef1234567890abcdef1234567890abcdef12" class="commit-link" rel="nofollow ugc noopener"><code>abcdef1</code></a>"#), "{html}");
         assert!(html.contains(r#"thanks <a href="/rhea" class="user-mention" rel="nofollow ugc noopener">@rhea</a>. Ask <a href="/acme" class="user-mention" rel="nofollow ugc noopener">@acme</a>."#), "{html}");
         let html = render_with("cc @builder\n", &none, Some(&r));
         assert!(html.contains(r#"cc <a href="/agents/builder" class="user-mention" rel="nofollow ugc noopener">@builder</a>"#), "{html}");
         // Unknown numbers and logins stay text; a foreign reference is linked unchecked.
-        let html = render_with("#99 @nobody other/repo#3 acme/atlas#12 me@rhea.example\n", &none, Some(&r));
+        let html = render_with(
+            "#99 @nobody other/repo#3 acme/atlas#12 me@rhea.example\n",
+            &none,
+            Some(&r),
+        );
         assert!(html.contains(r##"<p>#99 @nobody <a href="/other/repo/issues/3" class="issue-link" rel="nofollow ugc noopener">other/repo#3</a> <a href="/acme/atlas/issues/12""##), "{html}");
-        assert!(html.contains(r#"<a href="mailto:me@rhea.example""#) && !html.contains("user-mention"), "an email isn't a mention: {html}");
+        assert!(
+            html.contains(r#"<a href="mailto:me@rhea.example""#) && !html.contains("user-mention"),
+            "an email isn't a mention: {html}"
+        );
         // Never in code, links, kbd or samp, nor in attributes.
         let quiet = "```\n#12 @rhea abcdef1\n```\n\n`#12` [#14](/y) <kbd>#12</kbd> <samp>@rhea</samp> <img alt=\"#12 @rhea\" src=\"i.png\">\n";
-        assert!(!render_with(quiet, &none, Some(&r)).contains("class=\"issue-link\"") && !render_with(quiet, &none, Some(&r)).contains("user-mention"));
+        assert!(
+            !render_with(quiet, &none, Some(&r)).contains("class=\"issue-link\"")
+                && !render_with(quiet, &none, Some(&r)).contains("user-mention")
+        );
         // Files aren't conversations: without refs nothing is linked.
         assert!(!render("Fixes #12 @rhea abcdef1\n", &res).contains("<a "));
         // A word's own # or @ isn't a reference; nor are 10 digits or 41 hex.
-        let html = render_with("C#12 x@rhea #1234567890 abcdef1234567890abcdef1234567890abcdef123\n", &none, Some(&r));
+        let html = render_with(
+            "C#12 x@rhea #1234567890 abcdef1234567890abcdef1234567890abcdef123\n",
+            &none,
+            Some(&r),
+        );
         assert!(!html.contains("<a "), "{html}");
     }
 
@@ -1015,7 +1480,11 @@ mod tests {
         r.accounts.insert("rhea/helper".into(), "Bot".into());
         r.accounts.insert("reviewer".into(), "User".into());
         let none = |_: &str, _: Target| None;
-        let html = render_with("Ask @acme/reviewer, @rhea/helper. and @reviewer; @acme/devs too.\n", &none, Some(&r));
+        let html = render_with(
+            "Ask @acme/reviewer, @rhea/helper. and @reviewer; @acme/devs too.\n",
+            &none,
+            Some(&r),
+        );
         assert!(html.contains(r#"Ask <a href="/agents/acme/reviewer" class="user-mention" rel="nofollow ugc noopener">@acme/reviewer</a>, <a href="/agents/rhea/helper" class="user-mention" rel="nofollow ugc noopener">@rhea/helper</a>. and "#), "{html}");
         // A bare name in acme's repository is acme's agent, before a user of that name.
         assert!(html.contains(r#"and <a href="/agents/acme/reviewer" class="user-mention" rel="nofollow ugc noopener">@reviewer</a>;"#), "{html}");
@@ -1034,7 +1503,10 @@ mod tests {
 
     #[test]
     fn front_matter_is_not_prose() {
-        let out = render("---\nstatus: draft\nowner: planner\n---\n\n# Plan\n\nText.\n", &res);
+        let out = render(
+            "---\nstatus: draft\nowner: planner\n---\n\n# Plan\n\nText.\n",
+            &res,
+        );
         assert!(!out.contains("status"), "{out}");
         assert!(!out.contains("<hr"), "{out}");
         assert!(out.contains("<h1") && out.contains("Text."), "{out}");

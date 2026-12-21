@@ -102,7 +102,9 @@ struct TailReq {
 fn oids(hex: &[String], what: &str) -> Res<Vec<ObjectId>> {
     let mut ids = Vec::with_capacity(hex.len());
     for id in hex {
-        ids.push(ObjectId::from_hex(id.as_bytes()).map_err(|_| format!("{what} isn't an object id"))?);
+        ids.push(
+            ObjectId::from_hex(id.as_bytes()).map_err(|_| format!("{what} isn't an object id"))?,
+        );
     }
     ids.sort();
     ids.dedup();
@@ -129,17 +131,26 @@ pub(crate) fn tail(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<std::fs::File> {
     let covers = r
         .exclude
         .iter()
-        .map(|k| ranged::index(cfg, repo, k)?.ok_or_else(|| format!("the cover {k} has no index").into()))
+        .map(|k| {
+            ranged::index(cfg, repo, k)?.ok_or_else(|| format!("the cover {k} has no index").into())
+        })
         .collect::<Res<Vec<gix_pack::index::File>>>()?;
     let held = |id: &ObjectId| covers.iter().any(|idx| idx.lookup(id).is_some());
     // A fetch with haves, in the fetches' lane at its fixed weight, topped up by its count.
     let _permit = flight::fetches().admit(flight::FETCH_WEIGHT, cfg.wait)?;
-    let mut built = crate::Built { admitted: Some((flight::FETCH_WEIGHT, cfg.wait)), ..Default::default() };
+    let mut built = crate::Built {
+        admitted: Some((flight::FETCH_WEIGHT, cfg.wait)),
+        ..Default::default()
+    };
     // Only the packs listed, either way: the view and the store hold nothing else this engine has.
     let tmp = cfg.data.join("tmp");
     std::fs::create_dir_all(&tmp)?;
     static SEQ: AtomicU64 = AtomicU64::new(0);
-    let path = tmp.join(format!("tail-{}-{}.pack", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+    let path = tmp.join(format!(
+        "tail-{}-{}.pack",
+        std::process::id(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
     // Removed on every way out; the answer reads it through the handle opened below.
     let _cleanup = crate::RemoveOnDrop(path.clone());
     let most = r.most.unwrap_or(MAX_TAIL_BYTES).min(MAX_TAIL_BYTES);
@@ -157,16 +168,24 @@ pub(crate) fn tail(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<std::fs::File> {
             let view = View::of(cfg, repo, &r.packs)?;
             let out = tail_pack(&view.odb()?, wants, haves, &held, &mut file, &mut built);
             if let Some(why) = file.over.take() {
-                return Err(Box::new(TooLarge(format!("the tail is {why} ({most} bytes) in {:?}", t.elapsed()))));
+                return Err(Box::new(TooLarge(format!(
+                    "the tail is {why} ({most} bytes) in {:?}",
+                    t.elapsed()
+                ))));
             }
             out?;
             "from the cache".to_owned()
         } else {
             let gateway = ranged::Gateway(cfg);
-            let store = ranged::Store::new(ranged::open(cfg, repo, &r.packs)?, &gateway, &cfg.fill.1).most_gets(MOST_GETS);
+            let store =
+                ranged::Store::new(ranged::open(cfg, repo, &r.packs)?, &gateway, &cfg.fill.1)
+                    .most_gets(MOST_GETS);
             let out = tail_pack(&&store, wants, haves, &held, &mut file, &mut built);
             if let Some(why) = file.over.take() {
-                return Err(Box::new(TooLarge(format!("the tail is {why} ({most} bytes) in {:?}", t.elapsed()))));
+                return Err(Box::new(TooLarge(format!(
+                    "the tail is {why} ({most} bytes) in {:?}",
+                    t.elapsed()
+                ))));
             }
             // A read that failed is never taken for an answer: the walk would hide less, or count less.
             if let Some(f) = store.failure() {
@@ -230,22 +249,49 @@ mod tests {
     #[test]
     fn a_tail_stops_past_its_bound_or_its_deadline_and_says_which() {
         let now = std::time::Instant::now();
-        let mut w = super::Bounded { inner: Vec::new(), left: 10, until: now + super::TAIL_DEADLINE, over: None };
+        let mut w = super::Bounded {
+            inner: Vec::new(),
+            left: 10,
+            until: now + super::TAIL_DEADLINE,
+            over: None,
+        };
         w.write_all(b"PACK\0\0\0\x02").unwrap();
         assert!(w.write_all(b"more than two").is_err());
         assert_eq!(w.over.as_deref(), Some("past its bound"));
         assert_eq!(w.inner.len(), 8);
-        let mut late = super::Bounded { inner: Vec::new(), left: 1 << 20, until: now, over: None };
+        let mut late = super::Bounded {
+            inner: Vec::new(),
+            left: 1 << 20,
+            until: now,
+            over: None,
+        };
         std::thread::sleep(std::time::Duration::from_millis(2));
         assert!(late.write_all(b"PACK").is_err());
-        assert!(late.over.as_deref().is_some_and(|w| w.starts_with("not written in")));
+        assert!(
+            late.over
+                .as_deref()
+                .is_some_and(|w| w.starts_with("not written in"))
+        );
         assert!(late.inner.is_empty());
     }
 
     /// The tail's pack, written into memory.
-    fn tail_of(db: &impl crate::Odb, wants: Vec<ObjectId>, haves: Vec<ObjectId>, held: &dyn Fn(&ObjectId) -> bool) -> Vec<u8> {
+    fn tail_of(
+        db: &impl crate::Odb,
+        wants: Vec<ObjectId>,
+        haves: Vec<ObjectId>,
+        held: &dyn Fn(&ObjectId) -> bool,
+    ) -> Vec<u8> {
         let mut out = Vec::new();
-        tail_pack(db, wants, haves, held, &mut out, &mut crate::Built::default()).unwrap();
+        tail_pack(
+            db,
+            wants,
+            haves,
+            held,
+            &mut out,
+            &mut crate::Built::default(),
+        )
+        .unwrap();
         out
     }
 
@@ -281,7 +327,11 @@ mod tests {
             .unwrap();
         c.stdin.take().unwrap().write_all(pack).unwrap();
         let out = c.wait_with_output().unwrap();
-        if out.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&out.stderr).into_owned()) }
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).into_owned())
+        }
     }
 
     /// A cover's pack of `wants` beyond `haves`, less `skip`'s, and its index at `idx_path`.
@@ -311,8 +361,16 @@ mod tests {
             &mut crate::Built::default(),
         )
         .unwrap();
-        write_idx(&mut std::fs::File::create(idx_path).unwrap(), &mut entries, &sum).unwrap();
-        (pack, gix_pack::index::File::at(idx_path, gix::hash::Kind::Sha1).unwrap())
+        write_idx(
+            &mut std::fs::File::create(idx_path).unwrap(),
+            &mut entries,
+            &sum,
+        )
+        .unwrap();
+        (
+            pack,
+            gix_pack::index::File::at(idx_path, gix::hash::Kind::Sha1).unwrap(),
+        )
     }
 
     /// A base of main's first tip, a rest of a branch, then main moves on to a commit that brings back
@@ -337,32 +395,69 @@ mod tests {
         };
         // main: a file the base will hold, then removed.
         let (old, readme) = (blob("in the base only\n"), blob("hi\n"));
-        let main1 = commit(&tree(&format!("100644 blob {old}\told\n100644 blob {readme}\tREADME\n")), &[], "main 1");
-        let main2 = commit(&tree(&format!("100644 blob {readme}\tREADME\n")), &[&main1], "main 2");
+        let main1 = commit(
+            &tree(&format!(
+                "100644 blob {old}\told\n100644 blob {readme}\tREADME\n"
+            )),
+            &[],
+            "main 1",
+        );
+        let main2 = commit(
+            &tree(&format!("100644 blob {readme}\tREADME\n")),
+            &[&main1],
+            "main 2",
+        );
         // A branch with a file of its own: the rest's.
         let own = blob("the branch's own\n");
-        let branch = commit(&tree(&format!("100644 blob {own}\town\n100644 blob {readme}\tREADME\n")), &[&main2], "branch");
+        let branch = commit(
+            &tree(&format!(
+                "100644 blob {own}\town\n100644 blob {readme}\tREADME\n"
+            )),
+            &[&main2],
+            "branch",
+        );
         let db = odb_at(&src.join("objects")).unwrap();
 
         let (base, base_idx) = cover(&db, &[&main2], &[], None, &dir.join("base.idx"));
         let in_base = |o: &ObjectId| base_idx.lookup(o).is_some();
-        let (rest, rest_idx) = cover(&db, &[&branch], &[&main2], Some(&in_base), &dir.join("rest.idx"));
-        assert!(base_idx.lookup(id(&old)).is_some(), "the base holds main 1's file");
-        assert!(rest_idx.lookup(id(&own)).is_some(), "the rest holds the branch's file");
+        let (rest, rest_idx) = cover(
+            &db,
+            &[&branch],
+            &[&main2],
+            Some(&in_base),
+            &dir.join("rest.idx"),
+        );
+        assert!(
+            base_idx.lookup(id(&old)).is_some(),
+            "the base holds main 1's file"
+        );
+        assert!(
+            rest_idx.lookup(id(&own)).is_some(),
+            "the rest holds the branch's file"
+        );
 
         // main 3 brings both back, and a file of its own. The branch is deleted: its tip isn't a have.
         let new = blob("main 3's own\n");
         let main3 = commit(
-            &tree(&format!("100644 blob {old}\told\n100644 blob {own}\town\n100644 blob {new}\tnew\n100644 blob {readme}\tREADME\n")),
+            &tree(&format!(
+                "100644 blob {old}\told\n100644 blob {own}\town\n100644 blob {new}\tnew\n100644 blob {readme}\tREADME\n"
+            )),
             &[&main2],
             "main 3",
         );
         let missing = "1234567890123456789012345678901234567890";
         let held = |o: &ObjectId| base_idx.lookup(o).is_some() || rest_idx.lookup(o).is_some();
         let tail = tail_of(&db, vec![id(&main3)], vec![id(&main2), id(missing)], &held);
-        assert_eq!(count(&tail), 3, "main 3's commit, its tree and its own file");
+        assert_eq!(
+            count(&tail),
+            3,
+            "main 3's commit, its tree and its own file"
+        );
         let unskipped = tail_of(&db, vec![id(&main3)], vec![id(&main2)], &|_| false);
-        assert!(count(&unskipped) > 3, "by reachability alone, old and own come again");
+        assert!(
+            count(&unskipped) > 3,
+            "by reachability alone, old and own come again"
+        );
         assert!(
             index_pack_strict(&dir.join("twice"), &joined(&[&base, &rest, &unskipped])).is_err(),
             "without the indexes, a blob is in two"
@@ -371,19 +466,36 @@ mod tests {
         let into = dir.join("clone");
         index_pack_strict(&into, &joined(&[&base, &rest, &tail])).unwrap();
         let all = git(&into, &["rev-list", "--objects", &main3, &branch], "");
-        assert_eq!(all.lines().count(), 4 + 3 + 3 + 2, "main 1, 2 and 3, and the branch");
+        assert_eq!(
+            all.lines().count(),
+            4 + 3 + 3 + 2,
+            "main 1, 2 and 3, and the branch"
+        );
 
         // Read by range, as a cold engine reads it: the same tail.
         git(&src, &["update-ref", "refs/heads/main", &main3], "");
         git(&src, &["update-ref", "refs/heads/branch", &branch], "");
         git(&src, &["repack", "-a", "-d", "-q"], "");
         let packs = std::fs::read_dir(src.join("objects/pack")).unwrap();
-        let pack = packs.map(|e| e.unwrap().path()).find(|p| p.extension().is_some_and(|x| x == "pack")).unwrap();
-        let idx = gix_pack::index::File::at(pack.with_extension("idx"), gix::hash::Kind::Sha1).unwrap();
+        let pack = packs
+            .map(|e| e.unwrap().path())
+            .find(|p| p.extension().is_some_and(|x| x == "pack"))
+            .unwrap();
+        let idx =
+            gix_pack::index::File::at(pack.with_extension("idx"), gix::hash::Kind::Sha1).unwrap();
         let ranges = FileRanges(pack);
         let cache = crate::ranged::Cache::default();
-        let store = crate::ranged::Store::new(vec![crate::ranged::Pack::new("r/p.pack", idx, None)], &ranges, &cache);
-        let ranged = tail_of(&&store, vec![id(&main3)], vec![id(&main2), id(missing)], &held);
+        let store = crate::ranged::Store::new(
+            vec![crate::ranged::Pack::new("r/p.pack", idx, None)],
+            &ranges,
+            &cache,
+        );
+        let ranged = tail_of(
+            &&store,
+            vec![id(&main3)],
+            vec![id(&main2), id(missing)],
+            &held,
+        );
         assert!(store.failure().is_none());
         assert!(store.cost().0 > 0, "read by range");
         // The same objects; a delta git's repack wrote may be copied as it is, so not the same bytes.

@@ -258,7 +258,11 @@ pub fn start(i: &StartIn) -> StartOut {
         let wf = match crate::parse(&f.path, &f.content) {
             Ok(wf) => wf,
             Err(e) => {
-                out.runs.push(failed(&f.path, &f.path, format!("Invalid workflow file: {}\n{e}", f.path)));
+                out.runs.push(failed(
+                    &f.path,
+                    &f.path,
+                    format!("Invalid workflow file: {}\n{e}", f.path),
+                ));
                 continue;
             }
         };
@@ -266,7 +270,10 @@ pub fn start(i: &StartIn) -> StartOut {
             if !i.changed_read && filter::needs_paths(&wf.on, &i.event.event) {
                 // Whether its other filters already rule it out, the changed files can't change that.
                 if fires(&wf, &i.event, None) {
-                    return StartOut { needs_changed: true, ..Default::default() };
+                    return StartOut {
+                        needs_changed: true,
+                        ..Default::default()
+                    };
                 }
                 out.others.push(other(&wf));
                 continue;
@@ -285,23 +292,50 @@ pub fn start(i: &StartIn) -> StartOut {
 }
 
 fn other(wf: &Workflow) -> Other {
-    Other { path: wf.path.clone(), name: wf.display_name() }
+    Other {
+        path: wf.path.clone(),
+        name: wf.display_name(),
+    }
 }
 
 fn failed(path: &str, name: &str, error: String) -> Run {
-    Run { path: path.into(), name: name.into(), error: Some(error), ..Default::default() }
+    Run {
+        path: path.into(),
+        name: name.into(),
+        error: Some(error),
+        ..Default::default()
+    }
 }
 
 fn fires(wf: &Workflow, e: &Event, changed: Option<&[String]>) -> bool {
     let git_ref = match e.event.as_str() {
         // Both match their branch filters against the pull request's base.
-        "pull_request" | "pull_request_target" => e.pr.as_ref().map(|p| p.base_ref.as_str()).unwrap_or_default(),
+        "pull_request" | "pull_request_target" => {
+            e.pr.as_ref()
+                .map(|p| p.base_ref.as_str())
+                .unwrap_or_default()
+        }
         // As on GitHub: a merge group's branch filters match the branch it merges into.
-        "merge_group" => e.merge_group.as_ref().map(|m| m.base_ref.as_str()).unwrap_or_default(),
+        "merge_group" => e
+            .merge_group
+            .as_ref()
+            .map(|m| m.base_ref.as_str())
+            .unwrap_or_default(),
         _ => &e.git_ref,
     };
-    let action = e.pr.as_ref().and_then(|p| p.action.as_deref()).or(e.action.as_deref());
-    filter::triggers(&wf.on, &filter::Event { name: &e.event, git_ref, changed, action })
+    let action =
+        e.pr.as_ref()
+            .and_then(|p| p.action.as_deref())
+            .or(e.action.as_deref());
+    filter::triggers(
+        &wf.on,
+        &filter::Event {
+            name: &e.event,
+            git_ref,
+            changed,
+            action,
+        },
+    )
 }
 
 fn run(wf: &Workflow, e: &Event, commit: &Value) -> Result<Run, String> {
@@ -315,21 +349,45 @@ fn run(wf: &Workflow, e: &Event, commit: &Value) -> Result<Run, String> {
         match combinations(wf, j, &scope) {
             Ok(js) if !reads_needs(j) => jobs.extend(js),
             // Its matrix waits for an earlier job, or is wrong, which its turn says.
-            _ => jobs.push(NewJob { late: true, ..job_of(wf, j, j.id.clone(), j.name.clone().unwrap_or_else(|| j.id.clone())) }),
+            _ => jobs.push(NewJob {
+                late: true,
+                ..job_of(
+                    wf,
+                    j,
+                    j.id.clone(),
+                    j.name.clone().unwrap_or_else(|| j.id.clone()),
+                )
+            }),
         }
     }
     if jobs.len() > MAX_JOBS {
-        return Err(format!("{} makes {} jobs; a run has at most {MAX_JOBS}", wf.path, jobs.len()));
+        return Err(format!(
+            "{} makes {} jobs; a run has at most {MAX_JOBS}",
+            wf.path,
+            jobs.len()
+        ));
     }
     let title = title(wf, &scope).or_else(|| subject(commit));
-    Ok(Run { path: wf.path.clone(), name: wf.display_name(), error: None, title, concurrency, github, inputs, jobs })
+    Ok(Run {
+        path: wf.path.clone(),
+        name: wf.display_name(),
+        error: None,
+        title,
+        concurrency,
+        github,
+        inputs,
+        jobs,
+    })
 }
 
 /// The run's `run-name`, as GitHub evaluates it: with `github`, `inputs` and `vars`. One that fails
 /// or comes out empty leaves the run its usual title, as on GitHub.
 fn title(wf: &Workflow, scope: &Scope) -> Option<String> {
     let n = wf.run_name.as_ref()?;
-    expr::eval_string(n, scope).ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty())
+    expr::eval_string(n, scope)
+        .ok()
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty())
 }
 
 fn base_scope(github: &Value, inputs: &Value, vars: &Map<String, Value>) -> Scope {
@@ -341,14 +399,28 @@ fn base_scope(github: &Value, inputs: &Value, vars: &Map<String, Value>) -> Scop
 }
 
 fn group(c: &Option<crate::Concurrency>, scope: &Scope) -> Result<Option<Group>, String> {
-    Ok(c.as_ref().map(|c| c.eval(scope)).transpose()?.flatten().map(|(group, cancel_in_progress)| Group { group, cancel_in_progress }))
+    Ok(c.as_ref()
+        .map(|c| c.eval(scope))
+        .transpose()?
+        .flatten()
+        .map(|(group, cancel_in_progress)| Group {
+            group,
+            cancel_in_progress,
+        }))
 }
 
 /// Whether the job's matrix is made from an earlier job's outputs.
 fn reads_needs(j: &Job) -> bool {
     let mut reads = false;
     if let Some(s) = &j.strategy {
-        for v in [Some(&s.matrix), s.fail_fast.as_ref(), s.max_parallel.as_ref()].into_iter().flatten() {
+        for v in [
+            Some(&s.matrix),
+            s.fail_fast.as_ref(),
+            s.max_parallel.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
             each_expr(v, &mut |e| {
                 let mut names = Vec::new();
                 e.contexts(&mut names);
@@ -360,15 +432,31 @@ fn reads_needs(j: &Job) -> bool {
 }
 
 fn job_of(wf: &Workflow, j: &Job, key: String, name: String) -> NewJob {
-    NewJob { id: j.id.clone(), key, name, needs: j.needs.clone(), permissions: crate::job_permissions(wf, j), matrix: Map::new(), strategy: json!({}), late: false }
+    NewJob {
+        id: j.id.clone(),
+        key,
+        name,
+        needs: j.needs.clone(),
+        permissions: crate::job_permissions(wf, j),
+        matrix: Map::new(),
+        strategy: json!({}),
+        late: false,
+    }
 }
 
 /// The job's matrix expanded, keyed and named as on GitHub; itself when it has none.
 fn combinations(wf: &Workflow, j: &Job, scope: &Scope) -> Result<Vec<NewJob>, String> {
     let Some(st) = &j.strategy else {
-        let name = j.name.as_ref().map_or_else(|| j.id.clone(), |n| expr::eval_string(n, scope).unwrap_or_else(|_| n.clone()));
-        let strategy = json!({"fail-fast": true, "job-index": 0, "job-total": 1, "max-parallel": 1});
-        return Ok(vec![NewJob { strategy, ..job_of(wf, j, j.id.clone(), name) }]);
+        let name = j.name.as_ref().map_or_else(
+            || j.id.clone(),
+            |n| expr::eval_string(n, scope).unwrap_or_else(|_| n.clone()),
+        );
+        let strategy =
+            json!({"fail-fast": true, "job-index": 0, "job-total": 1, "max-parallel": 1});
+        return Ok(vec![NewJob {
+            strategy,
+            ..job_of(wf, j, j.id.clone(), name)
+        }]);
     };
     let combos = matrix::expand(&st.matrix, scope).map_err(|e| format!("jobs.{}: {e}", j.id))?;
     let total = combos.len();
@@ -398,7 +486,11 @@ fn combinations(wf: &Workflow, j: &Job, scope: &Scope) -> Result<Vec<NewJob>, St
             None => key.clone(),
         };
         let strategy = json!({"fail-fast": fail_fast, "job-index": i, "job-total": total, "max-parallel": max_parallel});
-        out.push(NewJob { matrix: m, strategy, ..job_of(wf, j, key, name) });
+        out.push(NewJob {
+            matrix: m,
+            strategy,
+            ..job_of(wf, j, key, name)
+        });
     }
     Ok(out)
 }
@@ -416,7 +508,13 @@ impl JobNow {
         self.strategy["fail-fast"].as_bool().unwrap_or(true)
     }
     fn of(n: &NewJob) -> JobNow {
-        JobNow { id: n.id.clone(), key: n.key.clone(), matrix: n.matrix.clone(), strategy: n.strategy.clone(), ..Default::default() }
+        JobNow {
+            id: n.id.clone(),
+            key: n.key.clone(),
+            matrix: n.matrix.clone(),
+            strategy: n.strategy.clone(),
+            ..Default::default()
+        }
     }
 }
 
@@ -447,7 +545,11 @@ pub fn step(i: &StepIn) -> Result<StepOut, String> {
                     let j = &mut jobs[n];
                     j.state = State::Done;
                     j.conclusion = Some(conclusion.into());
-                    out.end.push(End { key: j.key.clone(), conclusion, error });
+                    out.end.push(End {
+                        key: j.key.clone(),
+                        conclusion,
+                        error,
+                    });
                     changed = true;
                     n += 1;
                 }
@@ -467,13 +569,20 @@ pub fn step(i: &StepIn) -> Result<StepOut, String> {
         }
         // One said to be ready before a job of its matrix ended failed here doesn't start after all.
         for n in 0..jobs.len() {
-            if jobs[n].state == State::Active && jobs[n].fail_fast() && sibling_failed(&wf, &base, &jobs, &jobs[n]) {
+            if jobs[n].state == State::Active
+                && jobs[n].fail_fast()
+                && sibling_failed(&wf, &base, &jobs, &jobs[n])
+            {
                 let key = jobs[n].key.clone();
                 if let Some(at) = out.ready.iter().position(|r| r.key == key) {
                     out.ready.remove(at);
                     jobs[n].state = State::Done;
                     jobs[n].conclusion = Some("cancelled".into());
-                    out.end.push(End { key, conclusion: "cancelled", error: None });
+                    out.end.push(End {
+                        key,
+                        conclusion: "cancelled",
+                        error: None,
+                    });
                     changed = true;
                 }
             }
@@ -482,7 +591,13 @@ pub fn step(i: &StepIn) -> Result<StepOut, String> {
             break;
         }
     }
-    out.cancel = jobs.iter().filter(|j| j.state == State::Active && j.fail_fast() && sibling_failed(&wf, &base, &jobs, j)).map(|j| j.key.clone()).collect();
+    out.cancel = jobs
+        .iter()
+        .filter(|j| {
+            j.state == State::Active && j.fail_fast() && sibling_failed(&wf, &base, &jobs, j)
+        })
+        .map(|j| j.key.clone())
+        .collect();
     Ok(out)
 }
 
@@ -496,9 +611,15 @@ enum Turn {
 /// Another of the job's matrix failed, and wasn't allowed to. One that only asked for a machine githost
 /// doesn't have says nothing about the code, so it stops the others only where the file says fail-fast.
 fn sibling_failed(wf: &Workflow, base: &Scope, jobs: &[JobNow], j: &JobNow) -> bool {
-    let Some(job) = wf.job(&j.id) else { return false };
+    let Some(job) = wf.job(&j.id) else {
+        return false;
+    };
     let written = job.strategy.as_ref().is_some_and(|s| s.fail_fast.is_some());
-    jobs.iter().filter(|q| q.id == j.id && q.key != j.key && q.state == State::Done && q.result() == "failure").any(|q| written || !matches!(machine(job, &job_scope(base, job, jobs, q)), Err((true, _))))
+    jobs.iter()
+        .filter(|q| {
+            q.id == j.id && q.key != j.key && q.state == State::Done && q.result() == "failure"
+        })
+        .any(|q| written || !matches!(machine(job, &job_scope(base, job, jobs, q)), Err((true, _))))
 }
 
 /// The size of the machine the job's `runs-on` asks for (none: the default), if githost has it. If
@@ -525,7 +646,9 @@ fn job_scope(base: &Scope, job: &Job, jobs: &[JobNow], now: &JobNow) -> Scope {
 
 fn turn(wf: &Workflow, i: &StepIn, base: &Scope, jobs: &[JobNow], n: usize) -> Turn {
     let now = &jobs[n];
-    let Some(job) = wf.job(&now.id) else { return Turn::Wait };
+    let Some(job) = wf.job(&now.id) else {
+        return Turn::Wait;
+    };
     if i.cancelled || (now.fail_fast() && sibling_failed(wf, base, jobs, now)) {
         return Turn::End("cancelled", None);
     }
@@ -551,7 +674,11 @@ fn turn(wf: &Workflow, i: &StepIn, base: &Scope, jobs: &[JobNow], n: usize) -> T
         }
         return match combinations(wf, job, &scope) {
             Err(e) => wrong(e),
-            Ok(new) if jobs.len() - 1 + new.len() > MAX_JOBS => wrong(format!("jobs.{}: its matrix makes {} jobs, and a run has at most {MAX_JOBS}", job.id, new.len())),
+            Ok(new) if jobs.len() - 1 + new.len() > MAX_JOBS => wrong(format!(
+                "jobs.{}: its matrix makes {} jobs, and a run has at most {MAX_JOBS}",
+                job.id,
+                new.len()
+            )),
             Ok(new) => Turn::Expand(new),
         };
     }
@@ -570,7 +697,10 @@ fn turn(wf: &Workflow, i: &StepIn, base: &Scope, jobs: &[JobNow], n: usize) -> T
         Err((_, why)) => return wrong(why),
     };
     let most = expr::to_number(&now.strategy["max-parallel"]);
-    let active = jobs.iter().filter(|q| q.id == now.id && q.state == State::Active).count();
+    let active = jobs
+        .iter()
+        .filter(|q| q.id == now.id && q.state == State::Active)
+        .count();
     if job.strategy.is_some() && most.is_finite() && most >= 1.0 && active as f64 >= most {
         return Turn::Wait;
     }
@@ -578,12 +708,25 @@ fn turn(wf: &Workflow, i: &StepIn, base: &Scope, jobs: &[JobNow], n: usize) -> T
         Ok(c) => c,
         Err(e) => return wrong(format!("jobs.{}.{e}", job.id)),
     };
-    let continues = match job.continue_on_error.as_ref().map(|v| expr::eval_deep(v, &scope)).transpose() {
+    let continues = match job
+        .continue_on_error
+        .as_ref()
+        .map(|v| expr::eval_deep(v, &scope))
+        .transpose()
+    {
         Ok(v) => v.is_some_and(|v| expr::truthy(&v)),
         Err(e) => return wrong(format!("jobs.{}.continue-on-error: {e}", job.id)),
     };
     let (names, all_secrets) = secrets(wf, job, &scope);
-    Turn::Ready(Box::new(Ready { key: now.key.clone(), needs, concurrency, continues, secrets: names.into_iter().collect(), all_secrets, instance }))
+    Turn::Ready(Box::new(Ready {
+        key: now.key.clone(),
+        needs,
+        concurrency,
+        continues,
+        secrets: names.into_iter().collect(),
+        all_secrets,
+        instance,
+    }))
 }
 
 fn holds(job: &Job, scope: &Scope) -> Result<bool, String> {
@@ -599,7 +742,10 @@ fn needs_context(job: &Job, jobs: &[JobNow]) -> Value {
     let mut out = Map::new();
     for id in &job.needs {
         let of = || jobs.iter().filter(|q| &q.id == id);
-        let result = ["failure", "cancelled", "skipped"].into_iter().find(|r| of().any(|q| q.result() == *r)).unwrap_or("success");
+        let result = ["failure", "cancelled", "skipped"]
+            .into_iter()
+            .find(|r| of().any(|q| q.result() == *r))
+            .unwrap_or("success");
         let outputs: Map<String, Value> = of().flat_map(|q| q.outputs.clone()).collect();
         out.insert(id.clone(), json!({"result": result, "outputs": outputs}));
     }
@@ -622,10 +768,17 @@ fn secrets(wf: &Workflow, job: &Job, scope: &Scope) -> (BTreeSet<String>, bool) 
         for (_, v) in &job.outputs {
             each_in(Some(v), &mut see);
         }
-        for v in job.container.iter().chain(job.services.iter().map(|(_, v)| v)) {
+        for v in job
+            .container
+            .iter()
+            .chain(job.services.iter().map(|(_, v)| v))
+        {
             each_expr(v, &mut see);
         }
-        for v in [&job.timeout_minutes, &job.continue_on_error].into_iter().flatten() {
+        for v in [&job.timeout_minutes, &job.continue_on_error]
+            .into_iter()
+            .flatten()
+        {
             each_expr(v, &mut see);
         }
         for s in &job.steps {
@@ -634,11 +787,18 @@ fn secrets(wf: &Workflow, job: &Job, scope: &Scope) -> (BTreeSet<String>, bool) 
             if let Some(Ok(e)) = s.cond.as_deref().map(expr::parse_condition) {
                 see(&e);
             }
-            for v in [&s.timeout_minutes, &s.continue_on_error].into_iter().flatten() {
+            for v in [&s.timeout_minutes, &s.continue_on_error]
+                .into_iter()
+                .flatten()
+            {
                 each_expr(v, &mut see);
             }
             match &s.kind {
-                StepKind::Run { script, shell, working_directory } => {
+                StepKind::Run {
+                    script,
+                    shell,
+                    working_directory,
+                } => {
                     each_in(Some(script), &mut see);
                     each_in(shell.as_deref(), &mut see);
                     each_in(working_directory.as_deref(), &mut see);
@@ -667,7 +827,9 @@ fn named(e: &Expr, scope: &Scope, names: &mut BTreeSet<String>) -> bool {
             // What its step alone knows (env, steps, another secret) can't be worked out here.
             let mut reads = Vec::new();
             at.contexts(&mut reads);
-            let known = reads.iter().all(|c| scope.contexts.contains_key(c)) && !at.has_status_fn() && !calls_hash_files(at);
+            let known = reads.iter().all(|c| scope.contexts.contains_key(c))
+                && !at.has_status_fn()
+                && !calls_hash_files(at);
             match at.eval(scope) {
                 Ok(Value::String(name)) if known => {
                     names.insert(name.to_ascii_uppercase());
@@ -720,7 +882,9 @@ fn each_expr(v: &Value, see: &mut dyn FnMut(&Expr)) {
 }
 
 fn each_in(s: Option<&str>, see: &mut dyn FnMut(&Expr)) {
-    let Some(s) = s.filter(|s| expr::has_template(s)) else { return };
+    let Some(s) = s.filter(|s| expr::has_template(s)) else {
+        return;
+    };
     // One that doesn't parse was refused with its file.
     for p in expr::template(s).unwrap_or_default() {
         if let Part::Expr(e) = p {
@@ -732,37 +896,63 @@ fn each_in(s: Option<&str>, see: &mut dyn FnMut(&Expr)) {
 /// `inputs` for a workflow_dispatch: given values typed, defaults filled, required checked.
 fn inputs(wf: &Workflow, e: &Event) -> Result<Value, String> {
     let mut out = Map::new();
-    let Some(disp) = wf.on.workflow_dispatch.as_ref().filter(|_| e.event == "workflow_dispatch") else {
+    let Some(disp) = wf
+        .on
+        .workflow_dispatch
+        .as_ref()
+        .filter(|_| e.event == "workflow_dispatch")
+    else {
         return Ok(Value::Object(out));
     };
     let given = e.inputs.clone().unwrap_or_default();
     for i in &disp.inputs {
-        let v = given.get(&i.name).cloned().filter(|v| !v.is_null()).or_else(|| i.default.clone());
+        let v = given
+            .get(&i.name)
+            .cloned()
+            .filter(|v| !v.is_null())
+            .or_else(|| i.default.clone());
         let v = match (v, i.kind.as_str()) {
-            (None, _) if i.required => return Err(format!("Input '{}' is required by {}", i.name, wf.path)),
+            (None, _) if i.required => {
+                return Err(format!("Input '{}' is required by {}", i.name, wf.path));
+            }
             (None, "boolean") => json!(false),
             (None, _) => json!(""),
             (Some(v), "boolean") => json!(v == json!(true) || expr::to_string(&v) == "true"),
             (Some(v), "number") => {
                 let n = expr::to_number(&v);
                 if n.is_nan() {
-                    return Err(format!("Input '{}' must be a number, got {}", i.name, expr::to_string(&v)));
+                    return Err(format!(
+                        "Input '{}' must be a number, got {}",
+                        i.name,
+                        expr::to_string(&v)
+                    ));
                 }
                 expr::num(n)
             }
             (Some(v), kind) => {
                 let s = expr::to_string(&v);
                 if kind == "choice" && !i.options.contains(&s) {
-                    return Err(format!("Input '{}' must be one of {}, got {s:?}", i.name, i.options.join(", ")));
+                    return Err(format!(
+                        "Input '{}' must be one of {}, got {s:?}",
+                        i.name,
+                        i.options.join(", ")
+                    ));
                 }
                 json!(s)
             }
         };
         out.insert(i.name.clone(), v);
     }
-    if let Some(k) = given.keys().find(|k| !disp.inputs.iter().any(|i| &&i.name == k)) {
+    if let Some(k) = given
+        .keys()
+        .find(|k| !disp.inputs.iter().any(|i| &&i.name == k))
+    {
         let names: Vec<&str> = disp.inputs.iter().map(|i| i.name.as_str()).collect();
-        return Err(format!("Unexpected input '{k}': {} defines {}", wf.path, names.join(", ")));
+        return Err(format!(
+            "Unexpected input '{k}': {} defines {}",
+            wf.path,
+            names.join(", ")
+        ));
     }
     Ok(Value::Object(out))
 }
@@ -776,8 +966,16 @@ fn subject(commit: &Value) -> Option<String> {
 /// The `github` context, without what only the run (its id, number, attempt) and the job know.
 fn github_context(e: &Event, wf: &Workflow, commit: &Value, inputs: &Value) -> Value {
     let (owner, name) = e.repo.split_once('/').unwrap_or(("", &e.repo));
-    let ref_name = e.git_ref.strip_prefix("refs/heads/").or_else(|| e.git_ref.strip_prefix("refs/tags/")).unwrap_or(&e.git_ref);
-    let ref_type = if e.git_ref.starts_with("refs/tags/") { "tag" } else { "branch" };
+    let ref_name = e
+        .git_ref
+        .strip_prefix("refs/heads/")
+        .or_else(|| e.git_ref.strip_prefix("refs/tags/"))
+        .unwrap_or(&e.git_ref);
+    let ref_type = if e.git_ref.starts_with("refs/tags/") {
+        "tag"
+    } else {
+        "branch"
+    };
     let mut repository = json!({"full_name": e.repo, "name": name, "owner": {"login": owner}});
     // What actions read of the repository beyond its name: where it is, and its default branch
     // (paths-filter compares a push with it, for one).
@@ -829,7 +1027,12 @@ fn github_context(e: &Event, wf: &Workflow, commit: &Value, inputs: &Value) -> V
             })
         }
         "workflow_dispatch" => {
-            let given: Map<String, Value> = inputs.as_object().into_iter().flatten().map(|(k, v)| (k.clone(), json!(expr::to_string(v)))).collect();
+            let given: Map<String, Value> = inputs
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(k, v)| (k.clone(), json!(expr::to_string(v))))
+                .collect();
             json!({"inputs": given, "ref": e.git_ref, "workflow": wf.path})
         }
         _ => json!({}),
@@ -840,10 +1043,18 @@ fn github_context(e: &Event, wf: &Workflow, commit: &Value, inputs: &Value) -> V
         o.extend(e.payload.clone().unwrap_or_default());
     }
     let (head_ref, base_ref) = match &e.pr {
-        Some(p) if e.event == "pull_request" || e.event == "pull_request_target" => (p.head_ref.as_str(), p.base_ref.as_str()),
+        Some(p) if e.event == "pull_request" || e.event == "pull_request_target" => {
+            (p.head_ref.as_str(), p.base_ref.as_str())
+        }
         _ => ("", ""),
     };
-    let url = |path: &str| if e.server_url.is_empty() { String::new() } else { format!("{}{path}", e.server_url) };
+    let url = |path: &str| {
+        if e.server_url.is_empty() {
+            String::new()
+        } else {
+            format!("{}{path}", e.server_url)
+        }
+    };
     json!({
         "event_name": e.event,
         "event": event,

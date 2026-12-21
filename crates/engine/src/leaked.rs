@@ -42,7 +42,10 @@ fn token_at(hay: &[u8], at: usize) -> Option<(u64, &[u8])> {
     if s.len() < PREFIX + SECRET + 4 || !b"pourcanwb".contains(&s[2]) || s[3] != b'_' {
         return None;
     }
-    if !s[PREFIX..PREFIX + SECRET].iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+    if !s[PREFIX..PREFIX + SECRET]
+        .iter()
+        .all(|&b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
         return None;
     }
     let mut i = PREFIX + SECRET;
@@ -74,7 +77,10 @@ pub fn tokens(hay: &[u8]) -> impl Iterator<Item = (u64, &[u8])> {
 
 /// A token's hash as auth keeps it: SHA-256 of its text, lowercase hex.
 pub fn hash(token: &[u8]) -> String {
-    Sha256::digest(token).iter().map(|b| format!("{b:02x}")).collect()
+    Sha256::digest(token)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// The tokens a write holds, by hash: whose each is and the first object it was seen in. At most
@@ -120,9 +126,16 @@ impl Seen {
         if report {
             return None;
         }
-        let by_hash: BTreeMap<_, _> =
-            self.by_hash.iter().filter(|(h, _)| !allow.contains(h)).map(|(h, v)| (h.clone(), *v)).collect();
-        (!by_hash.is_empty()).then_some(Seen { by_hash, more: false })
+        let by_hash: BTreeMap<_, _> = self
+            .by_hash
+            .iter()
+            .filter(|(h, _)| !allow.contains(h))
+            .map(|(h, v)| (h.clone(), *v))
+            .collect();
+        (!by_hash.is_empty()).then_some(Seen {
+            by_hash,
+            more: false,
+        })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -154,7 +167,12 @@ pub struct TokensFound {
 
 impl std::fmt::Display for TokensFound {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "this write holds githost credentials ({}{} found)", self.found.len(), if self.more { "+" } else { "" })
+        write!(
+            f,
+            "this write holds githost credentials ({}{} found)",
+            self.found.len(),
+            if self.more { "+" } else { "" }
+        )
     }
 }
 
@@ -167,11 +185,20 @@ impl Seen {
         db: &D,
         commits: &[gix::ObjectId],
     ) -> Result<Vec<Found>, Box<dyn std::error::Error + Send + Sync>> {
-        let commits_here: std::collections::HashSet<gix::ObjectId> = commits.iter().copied().collect();
-        let traced: std::collections::HashSet<gix::ObjectId> =
-            self.by_hash.values().map(|(_, o, _)| *o).filter(|o| !commits_here.contains(o)).collect();
+        let commits_here: std::collections::HashSet<gix::ObjectId> =
+            commits.iter().copied().collect();
+        let traced: std::collections::HashSet<gix::ObjectId> = self
+            .by_hash
+            .values()
+            .map(|(_, o, _)| *o)
+            .filter(|o| !commits_here.contains(o))
+            .collect();
         // One walk for every token's object, bounded (bringing), never one a token.
-        let brought = if traced.is_empty() { std::collections::HashMap::new() } else { bringing(db, commits, &traced)? };
+        let brought = if traced.is_empty() {
+            std::collections::HashMap::new()
+        } else {
+            bringing(db, commits, &traced)?
+        };
         let mut out = Vec::with_capacity(self.by_hash.len());
         for (h, (account, object, line)) in &self.by_hash {
             let (commit, path) = if commits_here.contains(object) {
@@ -182,7 +209,14 @@ impl Seen {
                     None => (None, None),
                 }
             };
-            out.push(Found { account: *account, hash: h.clone(), object: object.to_string(), commit, path, line: *line });
+            out.push(Found {
+                account: *account,
+                hash: h.clone(),
+                object: object.to_string(),
+                commit,
+                path,
+                line: *line,
+            });
         }
         Ok(out)
     }
@@ -200,7 +234,10 @@ fn bringing<D: gix::objs::Find>(
     db: &D,
     commits: &[gix::ObjectId],
     targets: &std::collections::HashSet<gix::ObjectId>,
-) -> Result<std::collections::HashMap<gix::ObjectId, (gix::ObjectId, String)>, Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<
+    std::collections::HashMap<gix::ObjectId, (gix::ObjectId, String)>,
+    Box<dyn std::error::Error + Send + Sync>,
+> {
     let mut met = std::collections::HashMap::new();
     let mut seen = std::collections::HashSet::new();
     let mut buf = Vec::new();
@@ -209,8 +246,12 @@ fn bringing<D: gix::objs::Find>(
             break;
         }
         let root = {
-            let Some(o) = db.try_find(&c, &mut buf)? else { continue };
-            let Ok(commit) = gix::objs::CommitRef::from_bytes(o.data, c.kind()) else { continue };
+            let Some(o) = db.try_find(&c, &mut buf)? else {
+                continue;
+            };
+            let Ok(commit) = gix::objs::CommitRef::from_bytes(o.data, c.kind()) else {
+                continue;
+            };
             commit.tree()
         };
         if targets.contains(&root) {
@@ -228,15 +269,23 @@ fn bringing<D: gix::objs::Find>(
             if seen.len() > MAX_TRACE_TREES {
                 break 'commits;
             }
-            let Some(t) = db.try_find(&tree, &mut buf)? else { continue };
-            let Ok(t) = gix::objs::TreeRef::from_bytes(t.data, tree.kind()) else { continue };
+            let Some(t) = db.try_find(&tree, &mut buf)? else {
+                continue;
+            };
+            let Ok(t) = gix::objs::TreeRef::from_bytes(t.data, tree.kind()) else {
+                continue;
+            };
             for e in &t.entries {
                 let oid = e.oid.to_owned();
                 let hit = targets.contains(&oid) && !met.contains_key(&oid);
                 if !hit && !e.mode.is_tree() {
                     continue;
                 }
-                let path = if prefix.is_empty() { e.filename.to_string() } else { format!("{prefix}/{}", e.filename) };
+                let path = if prefix.is_empty() {
+                    e.filename.to_string()
+                } else {
+                    format!("{prefix}/{}", e.filename)
+                };
                 if hit {
                     met.insert(oid, (c, path.clone()));
                 }
@@ -272,10 +321,10 @@ mod tests {
     fn leaves_look_alikes() {
         let t = token('p', "101");
         for hay in [
-            token('z', "101"),                                // a kind auth never mints
-            format!("ghp_{}.1.101", "A".repeat(SECRET - 1)),  // a short secret
-            format!("ghp_{}.0.101", "A".repeat(SECRET)),      // a version from 0
-            format!("ghp_{}.1.0101", "A".repeat(SECRET)),     // an account from 0
+            token('z', "101"),                               // a kind auth never mints
+            format!("ghp_{}.1.101", "A".repeat(SECRET - 1)), // a short secret
+            format!("ghp_{}.0.101", "A".repeat(SECRET)),     // a version from 0
+            format!("ghp_{}.1.0101", "A".repeat(SECRET)),    // an account from 0
             format!("ghp_{}.1.{}", "A".repeat(SECRET), "1".repeat(17)), // 17 digits
             format!("ghp_{}.1234567.101", "A".repeat(SECRET)), // a 7-digit version
             format!("ghp_{}!.1.101", "A".repeat(SECRET)),
@@ -284,7 +333,11 @@ mod tests {
         }
         // Whatever comes before it: an escape's last letter, a word, an underscore.
         for before in ["\x1b[32m", "\\n", "x", "_", "9"] {
-            assert_eq!(tokens(format!("{before}{t}").as_bytes()).count(), 1, "{before}");
+            assert_eq!(
+                tokens(format!("{before}{t}").as_bytes()).count(),
+                1,
+                "{before}"
+            );
         }
         // Ended by anything but a digit, or by the end.
         assert_eq!(tokens(format!("{t}.").as_bytes()).count(), 1);
@@ -298,13 +351,19 @@ mod tests {
         let real = token('p', "101");
         assert_eq!(tokens(last.as_bytes()).count(), 1);
         let hay = format!("{past}\n{real}\n");
-        assert_eq!(tokens(hay.as_bytes()).collect::<Vec<_>>(), vec![(101, real.as_bytes())]);
+        assert_eq!(
+            tokens(hay.as_bytes()).collect::<Vec<_>>(),
+            vec![(101, real.as_bytes())]
+        );
     }
 
     #[test]
     fn hashes_as_auth_does() {
         // SHA-256 of "abc", as crypto.subtle gives it in hex.
-        assert_eq!(hash(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            hash(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 
     #[test]
@@ -315,22 +374,38 @@ mod tests {
         seen.look(format!("{same} {same}").as_bytes(), id);
         assert_eq!(seen.by_hash.len(), 1, "the same token once");
         let mut many = Seen::default();
-        let text: String = (0..=MAX_TOKENS).map(|i| format!("ghp_{:A>43}.1.7 ", i)).collect();
+        let text: String = (0..=MAX_TOKENS)
+            .map(|i| format!("ghp_{:A>43}.1.7 ", i))
+            .collect();
         many.look(text.as_bytes(), id);
         assert_eq!(many.by_hash.len(), MAX_TOKENS);
         assert!(many.more);
-        let refused = TokensFound { found: vec![], more: true };
+        let refused = TokensFound {
+            found: vec![],
+            more: true,
+        };
         let mut lined = Seen::default();
         lined.look(format!("a\nb\nKEY={same}\n").as_bytes(), id);
-        assert_eq!(lined.by_hash.values().next().map(|v| v.2), Some(3), "on its line");
+        assert_eq!(
+            lined.by_hash.values().next().map(|v| v.2),
+            Some(3),
+            "on its line"
+        );
         let h = hash(same.as_bytes());
         assert!(lined.refusing(&[], false).is_some(), "refuses by itself");
-        assert!(lined.refusing(std::slice::from_ref(&h), false).is_none(), "bypassed");
+        assert!(
+            lined.refusing(std::slice::from_ref(&h), false).is_none(),
+            "bypassed"
+        );
         assert!(lined.refusing(&[], true).is_none(), "push protection off");
         let other = token('p', "8");
         lined.look(other.as_bytes(), id);
         let refusing = lined.refusing(&[h], false).expect("one isn't bypassed");
-        assert_eq!(refusing.by_hash.keys().collect::<Vec<_>>(), vec![&hash(other.as_bytes())], "that one alone");
+        assert_eq!(
+            refusing.by_hash.keys().collect::<Vec<_>>(),
+            vec![&hash(other.as_bytes())],
+            "that one alone"
+        );
         // Past the bound some can't be named, so nothing lets it through.
         let all: Vec<String> = many.by_hash.keys().cloned().collect();
         assert!(many.refusing(&all, false).is_some() && many.refusing(&[], true).is_some());

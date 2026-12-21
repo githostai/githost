@@ -63,7 +63,8 @@ pub fn decode(buf: &[u8]) -> Result<(Pkt<'_>, usize), Error> {
         return Err(Error::Incomplete);
     }
     let hex = std::str::from_utf8(&buf[..4]).map_err(|_| Error::Invalid("length".into()))?;
-    let len = usize::from_str_radix(hex, 16).map_err(|_| Error::Invalid(format!("length {hex:?}")))?;
+    let len =
+        usize::from_str_radix(hex, 16).map_err(|_| Error::Invalid(format!("length {hex:?}")))?;
     match len {
         0 => Ok((Pkt::Flush, 4)),
         1 => Ok((Pkt::Delim, 4)),
@@ -81,7 +82,9 @@ pub fn chomp(line: &[u8]) -> &[u8] {
 }
 
 pub fn is_oid(s: &str) -> bool {
-    s.len() == 40 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    s.len() == 40
+        && s.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 /// A conservative subset of `git check-ref-format` for refs a client may update.
@@ -95,7 +98,9 @@ pub fn valid_ref_name(name: &str) -> bool {
         && !name.contains("//")
         && !name.contains("@{")
         && !name.split('/').any(|c| c.is_empty() || c.starts_with('.'))
-        && name.bytes().all(|b| b > 0x20 && b != 0x7f && !b"~^:?*[\\".contains(&b))
+        && name
+            .bytes()
+            .all(|b| b > 0x20 && b != 0x7f && !b"~^:?*[\\".contains(&b))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -141,7 +146,11 @@ pub fn receive_commands(buf: &[u8]) -> Result<Commands, Error> {
             match line.iter().position(|&b| b == 0) {
                 Some(nul) => {
                     let caps = String::from_utf8_lossy(&line[nul + 1..]);
-                    capabilities = caps.split(' ').filter(|c| !c.is_empty()).map(str::to_owned).collect();
+                    capabilities = caps
+                        .split(' ')
+                        .filter(|c| !c.is_empty())
+                        .map(str::to_owned)
+                        .collect();
                     &line[..nul]
                 }
                 None => line,
@@ -149,7 +158,8 @@ pub fn receive_commands(buf: &[u8]) -> Result<Commands, Error> {
         } else {
             line
         };
-        let line = std::str::from_utf8(line).map_err(|_| Error::Invalid("command not UTF-8".into()))?;
+        let line =
+            std::str::from_utf8(line).map_err(|_| Error::Invalid("command not UTF-8".into()))?;
         if let Some(oid) = line.strip_prefix("shallow ") {
             if !is_oid(oid) {
                 return Err(Error::Invalid(format!("bad shallow line {line:?}")));
@@ -165,7 +175,11 @@ pub fn receive_commands(buf: &[u8]) -> Result<Commands, Error> {
             (Some(o), Some(n), Some(r)) if is_oid(o) && is_oid(n) => (o, n, r),
             _ => return Err(Error::Invalid(format!("bad command {line:?}"))),
         };
-        commands.push(Command { old: old.into(), new: new.into(), name: name.into() });
+        commands.push(Command {
+            old: old.into(),
+            new: new.into(),
+            name: name.into(),
+        });
     }
     let mut options = Vec::new();
     if capabilities.iter().any(|c| c == "push-options") {
@@ -179,7 +193,13 @@ pub fn receive_commands(buf: &[u8]) -> Result<Commands, Error> {
             }
         }
     }
-    Ok(Commands { commands, capabilities, options, shallow, consumed: pos })
+    Ok(Commands {
+        commands,
+        capabilities,
+        options,
+        shallow,
+        consumed: pos,
+    })
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -204,7 +224,10 @@ pub struct Advertisement {
 
 /// The body of `GET info/refs?service=...` for the smart HTTP protocol (v0).
 pub fn advertise(a: &Advertisement) -> Vec<u8> {
-    let head = a.head.as_ref().and_then(|h| a.refs.iter().find(|r| &r.name == h));
+    let head = a
+        .head
+        .as_ref()
+        .and_then(|h| a.refs.iter().find(|r| &r.name == h));
     advertise_page(&a.service, &a.capabilities, head, &a.refs, true, true)
 }
 
@@ -224,7 +247,14 @@ pub struct AdvertisePage {
     pub last: bool,
 }
 
-pub fn advertise_page(service: &str, capabilities: &[String], head: Option<&AdvertisedRef>, refs: &[AdvertisedRef], first: bool, last: bool) -> Vec<u8> {
+pub fn advertise_page(
+    service: &str,
+    capabilities: &[String],
+    head: Option<&AdvertisedRef>,
+    refs: &[AdvertisedRef],
+    first: bool,
+    last: bool,
+) -> Vec<u8> {
     let upload = service == "git-upload-pack";
     let mut out = Vec::new();
     let mut caps = None;
@@ -251,7 +281,10 @@ pub fn advertise_page(service: &str, capabilities: &[String], head: Option<&Adve
         }
     }
     if let Some(c) = caps.take() {
-        push_pkt(&mut out, format!("{ZERO_ID} capabilities^{{}}\0{c}\n").as_bytes());
+        push_pkt(
+            &mut out,
+            format!("{ZERO_ID} capabilities^{{}}\0{c}\n").as_bytes(),
+        );
     }
     if last {
         out.extend_from_slice(FLUSH);
@@ -289,7 +322,10 @@ pub fn report_status(r: &ReportStatus) -> Vec<u8> {
     for res in &r.results {
         match &res.error {
             None => push_pkt(&mut body, format!("ok {}\n", res.name).as_bytes()),
-            Some(e) => push_pkt(&mut body, format!("ng {} {}\n", res.name, one_line(e)).as_bytes()),
+            Some(e) => push_pkt(
+                &mut body,
+                format!("ng {} {}\n", res.name, one_line(e)).as_bytes(),
+            ),
         }
     }
     body.extend_from_slice(FLUSH);
@@ -350,7 +386,11 @@ pub fn upload_request(buf: &[u8]) -> Result<UploadRequest, Error> {
                 return Err(Error::Invalid(format!("bad want {oid:?}")));
             }
             if req.wants.is_empty() {
-                req.capabilities = caps.split(' ').filter(|c| !c.is_empty()).map(str::to_owned).collect();
+                req.capabilities = caps
+                    .split(' ')
+                    .filter(|c| !c.is_empty())
+                    .map(str::to_owned)
+                    .collect();
             }
             req.wants.push(oid.into());
         } else if let Some(oid) = line.strip_prefix("have ") {
@@ -414,7 +454,10 @@ pub fn v2_request(buf: &[u8]) -> Result<V2Request, Error> {
 /// The arguments of a v2 `fetch`, in the same shape as a v0 request. Flag arguments
 /// (`ofs-delta`, `include-tag`, `no-progress`, `thin-pack`, ...) land in `capabilities`.
 pub fn upload_request_v2(args: &[String]) -> Result<UploadRequest, Error> {
-    let mut req = UploadRequest { negotiating: true, ..Default::default() };
+    let mut req = UploadRequest {
+        negotiating: true,
+        ..Default::default()
+    };
     for line in args {
         let line = line.as_str();
         if let Some(oid) = line.strip_prefix("want ") {
@@ -458,7 +501,10 @@ pub struct LsRefs {
 
 /// The response to a v2 `ls-refs`.
 pub fn ls_refs(r: &LsRefs) -> Vec<u8> {
-    let head = r.head.as_ref().and_then(|h| r.refs.iter().find(|x| &x.name == h));
+    let head = r
+        .head
+        .as_ref()
+        .and_then(|h| r.refs.iter().find(|x| &x.name == h));
     ls_refs_page(&r.args, head, &r.refs, true, true)
 }
 
@@ -474,10 +520,19 @@ pub struct LsRefsPage {
     pub last: bool,
 }
 
-pub fn ls_refs_page(args: &[String], head: Option<&AdvertisedRef>, refs: &[AdvertisedRef], first: bool, last: bool) -> Vec<u8> {
+pub fn ls_refs_page(
+    args: &[String],
+    head: Option<&AdvertisedRef>,
+    refs: &[AdvertisedRef],
+    first: bool,
+    last: bool,
+) -> Vec<u8> {
     let peel = args.iter().any(|a| a == "peel");
     let symrefs = args.iter().any(|a| a == "symrefs");
-    let prefixes: Vec<&str> = args.iter().filter_map(|a| a.strip_prefix("ref-prefix ")).collect();
+    let prefixes: Vec<&str> = args
+        .iter()
+        .filter_map(|a| a.strip_prefix("ref-prefix "))
+        .collect();
     let wanted = |name: &str| prefixes.is_empty() || prefixes.iter().any(|p| name.starts_with(p));
     let mut out = Vec::new();
     if let (true, Some(target)) = (first && wanted("HEAD"), head) {
@@ -505,7 +560,14 @@ pub fn ls_refs_page(args: &[String], head: Option<&AdvertisedRef>, refs: &[Adver
 /// The v2 capability advertisement (body of `GET info/refs` with `Git-Protocol: version=2`).
 pub fn advertise_v2(agent: &str) -> Vec<u8> {
     let mut out = Vec::new();
-    for line in ["version 2", agent, "ls-refs", "fetch=shallow filter", "server-option", "object-format=sha1"] {
+    for line in [
+        "version 2",
+        agent,
+        "ls-refs",
+        "fetch=shallow filter",
+        "server-option",
+        "object-format=sha1",
+    ] {
         push_pkt(&mut out, format!("{line}\n").as_bytes());
     }
     out.extend_from_slice(FLUSH);
@@ -601,7 +663,9 @@ pub mod wasm {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn wire_advertise(ptr: *const u8, len: usize) -> u64 {
         let buf = unsafe { input(ptr, len) };
-        ret(serde_json::from_slice::<Advertisement>(buf).map(|a| advertise(&a)).unwrap_or_default())
+        ret(serde_json::from_slice::<Advertisement>(buf)
+            .map(|a| advertise(&a))
+            .unwrap_or_default())
     }
 
     /// JSON `AdvertisePage` in; pkt-line bytes out (empty on bad input).
@@ -609,7 +673,16 @@ pub mod wasm {
     pub unsafe extern "C" fn wire_advertise_page(ptr: *const u8, len: usize) -> u64 {
         let buf = unsafe { input(ptr, len) };
         ret(serde_json::from_slice::<AdvertisePage>(buf)
-            .map(|a| advertise_page(&a.service, &a.capabilities, a.head.as_ref(), &a.refs, a.first, a.last))
+            .map(|a| {
+                advertise_page(
+                    &a.service,
+                    &a.capabilities,
+                    a.head.as_ref(),
+                    &a.refs,
+                    a.first,
+                    a.last,
+                )
+            })
             .unwrap_or_default())
     }
 
@@ -617,21 +690,27 @@ pub mod wasm {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn wire_ls_refs_page(ptr: *const u8, len: usize) -> u64 {
         let buf = unsafe { input(ptr, len) };
-        ret(serde_json::from_slice::<LsRefsPage>(buf).map(|r| ls_refs_page(&r.args, r.head.as_ref(), &r.refs, r.first, r.last)).unwrap_or_default())
+        ret(serde_json::from_slice::<LsRefsPage>(buf)
+            .map(|r| ls_refs_page(&r.args, r.head.as_ref(), &r.refs, r.first, r.last))
+            .unwrap_or_default())
     }
 
     /// JSON `ReportStatus` in; pkt-line bytes out (empty on bad input).
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn wire_report_status(ptr: *const u8, len: usize) -> u64 {
         let buf = unsafe { input(ptr, len) };
-        ret(serde_json::from_slice::<ReportStatus>(buf).map(|r| report_status(&r)).unwrap_or_default())
+        ret(serde_json::from_slice::<ReportStatus>(buf)
+            .map(|r| report_status(&r))
+            .unwrap_or_default())
     }
 
     /// Ref name in (UTF-8); 1 if a client may update it, else 0.
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn wire_valid_ref_name(ptr: *const u8, len: usize) -> u32 {
         let buf = unsafe { input(ptr, len) };
-        std::str::from_utf8(buf).map(valid_ref_name).unwrap_or(false) as u32
+        std::str::from_utf8(buf)
+            .map(valid_ref_name)
+            .unwrap_or(false) as u32
     }
 
     /// Upload-pack request bytes in; JSON `{ok: UploadRequest}` or `{error}` out.
@@ -652,14 +731,20 @@ pub mod wasm {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn wire_upload_request_v2(ptr: *const u8, len: usize) -> u64 {
         let buf = unsafe { input(ptr, len) };
-        ret(json(v2_request(buf).and_then(|r| upload_request_v2(&r.args)).map_err(|e| e.to_string())))
+        ret(json(
+            v2_request(buf)
+                .and_then(|r| upload_request_v2(&r.args))
+                .map_err(|e| e.to_string()),
+        ))
     }
 
     /// JSON `LsRefs` in; pkt-line bytes out (empty on bad input).
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn wire_ls_refs(ptr: *const u8, len: usize) -> u64 {
         let buf = unsafe { input(ptr, len) };
-        ret(serde_json::from_slice::<LsRefs>(buf).map(|r| ls_refs(&r)).unwrap_or_default())
+        ret(serde_json::from_slice::<LsRefs>(buf)
+            .map(|r| ls_refs(&r))
+            .unwrap_or_default())
     }
 
     /// Agent string in (e.g. `agent=githost/0.1`); v2 capability advertisement out.
@@ -708,7 +793,10 @@ mod tests {
     fn pack_trailer_is_sha1_of_the_bytes_sent() {
         let hex = |b: [u8; 20]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
         let (empty, _) = PackConcat::new(0);
-        assert_eq!(hex(empty.finish()), "029d08823bd8a8eab510ad6ac75c823cfd3ed31e");
+        assert_eq!(
+            hex(empty.finish()),
+            "029d08823bd8a8eab510ad6ac75c823cfd3ed31e"
+        );
         let (mut p, header) = PackConcat::new(3);
         assert_eq!(&header, b"PACK\0\0\0\x02\0\0\0\x03");
         p.update(b"a");
@@ -718,27 +806,61 @@ mod tests {
 
     fn refs(n: usize) -> Vec<AdvertisedRef> {
         (0..n)
-            .map(|i| AdvertisedRef { name: format!("refs/heads/b{i:05}"), oid: format!("{:040x}", i + 1), peeled: (i % 7 == 0).then(|| "e".repeat(40)) })
+            .map(|i| AdvertisedRef {
+                name: format!("refs/heads/b{i:05}"),
+                oid: format!("{:040x}", i + 1),
+                peeled: (i % 7 == 0).then(|| "e".repeat(40)),
+            })
             .collect()
     }
 
     #[test]
     fn advertisement_pages_concatenate_to_the_whole() {
         let caps = vec!["ofs-delta".to_string(), "agent=x".to_string()];
-        for (service, n) in [("git-upload-pack", 0), ("git-upload-pack", 1), ("git-upload-pack", 10), ("git-receive-pack", 10), ("git-receive-pack", 0)] {
+        for (service, n) in [
+            ("git-upload-pack", 0),
+            ("git-upload-pack", 1),
+            ("git-upload-pack", 10),
+            ("git-receive-pack", 10),
+            ("git-receive-pack", 0),
+        ] {
             let rs = refs(n);
-            let head = if n > 0 { Some(rs[n / 2].name.clone()) } else { None };
-            let whole = advertise(&Advertisement { service: service.into(), refs: refs(n), head: head.clone(), capabilities: caps.clone() });
+            let head = if n > 0 {
+                Some(rs[n / 2].name.clone())
+            } else {
+                None
+            };
+            let whole = advertise(&Advertisement {
+                service: service.into(),
+                refs: refs(n),
+                head: head.clone(),
+                capabilities: caps.clone(),
+            });
             let h = head.as_ref().and_then(|h| rs.iter().find(|r| &r.name == h));
             for size in [1, 3, 4, 100] {
-                let chunks: Vec<&[AdvertisedRef]> = if rs.is_empty() { vec![&rs[..]] } else { rs.chunks(size).collect() };
+                let chunks: Vec<&[AdvertisedRef]> = if rs.is_empty() {
+                    vec![&rs[..]]
+                } else {
+                    rs.chunks(size).collect()
+                };
                 // A last page may also be empty (the list ended exactly on a page boundary).
                 let mut paged: Vec<u8> = Vec::new();
                 for (i, c) in chunks.iter().enumerate() {
                     paged.extend(advertise_page(service, &caps, h, c, i == 0, false));
                 }
-                paged.extend(advertise_page(service, &caps, h, &[], chunks.is_empty(), true));
-                assert_eq!(String::from_utf8_lossy(&paged), String::from_utf8_lossy(&whole), "{service} n={n} size={size}");
+                paged.extend(advertise_page(
+                    service,
+                    &caps,
+                    h,
+                    &[],
+                    chunks.is_empty(),
+                    true,
+                ));
+                assert_eq!(
+                    String::from_utf8_lossy(&paged),
+                    String::from_utf8_lossy(&whole),
+                    "{service} n={n} size={size}"
+                );
             }
         }
     }
@@ -746,8 +868,20 @@ mod tests {
     #[test]
     fn ls_refs_pages_concatenate_to_the_whole() {
         let rs = refs(9);
-        for args in [vec![], vec!["peel".to_string(), "symrefs".to_string(), "ref-prefix HEAD".to_string(), "ref-prefix refs/heads/b0000".to_string()]] {
-            let whole = ls_refs(&LsRefs { refs: refs(9), head: Some(rs[3].name.clone()), args: args.clone() });
+        for args in [
+            vec![],
+            vec![
+                "peel".to_string(),
+                "symrefs".to_string(),
+                "ref-prefix HEAD".to_string(),
+                "ref-prefix refs/heads/b0000".to_string(),
+            ],
+        ] {
+            let whole = ls_refs(&LsRefs {
+                refs: refs(9),
+                head: Some(rs[3].name.clone()),
+                args: args.clone(),
+            });
             let mut paged = Vec::new();
             for (i, c) in rs.chunks(4).enumerate() {
                 paged.extend(ls_refs_page(&args, Some(&rs[3]), c, i == 0, false));
@@ -760,8 +894,18 @@ mod tests {
     #[test]
     fn commands_roundtrip() {
         let mut b = Vec::new();
-        push_pkt(&mut b, format!("{ZERO_ID} {} refs/heads/main\0report-status side-band-64k\n", "a".repeat(40)).as_bytes());
-        push_pkt(&mut b, format!("{} {ZERO_ID} refs/heads/x\n", "b".repeat(40)).as_bytes());
+        push_pkt(
+            &mut b,
+            format!(
+                "{ZERO_ID} {} refs/heads/main\0report-status side-band-64k\n",
+                "a".repeat(40)
+            )
+            .as_bytes(),
+        );
+        push_pkt(
+            &mut b,
+            format!("{} {ZERO_ID} refs/heads/x\n", "b".repeat(40)).as_bytes(),
+        );
         b.extend_from_slice(FLUSH);
         b.extend_from_slice(b"PACK");
         let c = receive_commands(&b).unwrap();
@@ -778,12 +922,22 @@ mod tests {
         for c in ["c", "d"] {
             push_pkt(&mut b, format!("shallow {}", c.repeat(40)).as_bytes());
         }
-        push_pkt(&mut b, format!("{ZERO_ID} {} refs/heads/main\0report-status\n", "a".repeat(40)).as_bytes());
+        push_pkt(
+            &mut b,
+            format!(
+                "{ZERO_ID} {} refs/heads/main\0report-status\n",
+                "a".repeat(40)
+            )
+            .as_bytes(),
+        );
         b.extend_from_slice(FLUSH);
         b.extend_from_slice(b"PACK");
         let c = receive_commands(&b).unwrap();
         assert_eq!(c.shallow, ["c".repeat(40), "d".repeat(40)]);
-        assert_eq!((c.commands.len(), &c.capabilities[..]), (1, &["report-status".to_owned()][..]));
+        assert_eq!(
+            (c.commands.len(), &c.capabilities[..]),
+            (1, &["report-status".to_owned()][..])
+        );
         assert_eq!(&b[c.consumed..], b"PACK");
         let mut bad = pkt(b"shallow main");
         bad.extend_from_slice(FLUSH);
@@ -839,7 +993,14 @@ mod tests {
     #[test]
     fn ref_names() {
         assert!(valid_ref_name("refs/heads/feature/x-1"));
-        for bad in ["HEAD", "refs/heads/a..b", "refs/heads/.x", "refs/heads/x.lock", "refs/heads/a b", "refs/heads/"] {
+        for bad in [
+            "HEAD",
+            "refs/heads/a..b",
+            "refs/heads/.x",
+            "refs/heads/x.lock",
+            "refs/heads/a b",
+            "refs/heads/",
+        ] {
             assert!(!valid_ref_name(bad), "{bad}");
         }
     }

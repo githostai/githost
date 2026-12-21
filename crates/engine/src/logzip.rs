@@ -49,7 +49,11 @@ struct Job {
 
 /// `ci/<repo>/<rest>` where `rest` is `rest_ok`'s: the repository's own key of that kind.
 fn ci_key(key: &str, repo: &str, rest_ok: impl Fn(&[&str]) -> bool) -> bool {
-    let Some(rest) = key.strip_prefix("ci/").and_then(|k| k.strip_prefix(repo)).and_then(|k| k.strip_prefix('/')) else {
+    let Some(rest) = key
+        .strip_prefix("ci/")
+        .and_then(|k| k.strip_prefix(repo))
+        .and_then(|k| k.strip_prefix('/'))
+    else {
         return false;
     };
     rest_ok(&rest.split('/').collect::<Vec<_>>())
@@ -64,14 +68,26 @@ fn id(s: &str) -> bool {
 /// R2 (the bucket's lifecycle rule ran between repo's read and this one) is left out.
 pub(crate) fn build(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
     let r: Req = serde_json::from_slice(body)?;
-    if !ci_key(&r.key, repo, |p| matches!(p, ["logs-zip", run, attempt] if id(run) && id(attempt))) {
+    if !ci_key(
+        &r.key,
+        repo,
+        |p| matches!(p, ["logs-zip", run, attempt] if id(run) && id(attempt)),
+    ) {
         return Err(format!("logs-zip: {} isn't this repository's logs ZIP", r.key).into());
     }
     if r.jobs.len() > MAX_JOBS {
         return Err(format!("logs-zip: {} jobs, past {MAX_JOBS}", r.jobs.len()).into());
     }
-    if let Some(j) = r.jobs.iter().find(|j| !ci_key(&j.key, repo, |p| matches!(p, ["logs", job] if id(job)))) {
-        return Err(format!("logs-zip: {} isn't one of this repository's job logs", j.key).into());
+    if let Some(j) = r
+        .jobs
+        .iter()
+        .find(|j| !ci_key(&j.key, repo, |p| matches!(p, ["logs", job] if id(job))))
+    {
+        return Err(format!(
+            "logs-zip: {} isn't one of this repository's job logs",
+            j.key
+        )
+        .into());
     }
     let mut up = Upload::new(cfg, &format!("{}/internal/{}", cfg.gateway, r.key), &r.key);
     if let Some(g) = cfg.grants.get(&r.key) {
@@ -79,7 +95,13 @@ pub(crate) fn build(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
     }
     let mut zip = LogZip::new(up);
     for (n, job) in r.jobs.iter().enumerate() {
-        let log = match internal_get(cfg, &format!("{}/internal/{}", cfg.gateway, job.key), &job.key).call() {
+        let log = match internal_get(
+            cfg,
+            &format!("{}/internal/{}", cfg.gateway, job.key),
+            &job.key,
+        )
+        .call()
+        {
             Ok(res) => res,
             Err(ureq::Error::StatusCode(404)) => {
                 eprintln!("logs-zip {}: {} isn't stored; left out", r.key, job.key);
@@ -87,7 +109,11 @@ pub(crate) fn build(cfg: &Cfg, repo: &str, body: &[u8]) -> Res<Value> {
             }
             Err(e) => return Err(format!("logs-zip: reading {}: {e}", job.key).into()),
         };
-        zip.add(&entry_name(n, &job.name), job.at.map_or(0, |ms| ms.div_euclid(1000)), &mut log.into_body().into_reader())?;
+        zip.add(
+            &entry_name(n, &job.name),
+            job.at.map_or(0, |ms| ms.div_euclid(1000)),
+            &mut log.into_body().into_reader(),
+        )?;
     }
     let entries = zip.entries;
     let bytes = zip.finish()?.finish()?;
@@ -124,7 +150,11 @@ pub(crate) struct LogZip<W: Write> {
 
 impl<W: Write> LogZip<W> {
     pub(crate) fn new(out: W) -> Self {
-        LogZip { ar: rawzip::ZipArchiveWriter::new(out), names: HashSet::new(), entries: 0 }
+        LogZip {
+            ar: rawzip::ZipArchiveWriter::new(out),
+            names: HashSet::new(),
+            entries: 0,
+        }
     }
 
     /// One entry, `name`, modified at `at` (seconds since the epoch), its bytes read from `data` to
@@ -141,7 +171,8 @@ impl<W: Write> LogZip<W> {
             .last_modified(rawzip::time::UtcDateTime::from_unix(at))
             .unix_permissions(0o644)
             .start()?;
-        let encoder = flate2::write::DeflateEncoder::new(&mut entry, flate2::Compression::default());
+        let encoder =
+            flate2::write::DeflateEncoder::new(&mut entry, flate2::Compression::default());
         let mut writer = config.wrap(encoder);
         let size = std::io::copy(data, &mut writer)?;
         let (encoder, descriptor) = writer.finish()?;
@@ -176,13 +207,27 @@ mod tests {
     #[test]
     fn streams_a_zip_rawzip_reads_back_whole() {
         let big = "step\n".repeat(50_000);
-        let logs: [(&str, &str); 3] = [("build", "compiling...\nok\n"), ("test (ubuntu, 22)", &big), ("lint/check: all", "")];
+        let logs: [(&str, &str); 3] = [
+            ("build", "compiling...\nok\n"),
+            ("test (ubuntu, 22)", &big),
+            ("lint/check: all", ""),
+        ];
         let mut zip = LogZip::new(Vec::new());
         for (n, (name, text)) in logs.iter().enumerate() {
-            let size = zip.add(&entry_name(n, name), 1_765_000_000, &mut Trickle(text.as_bytes())).unwrap();
+            let size = zip
+                .add(
+                    &entry_name(n, name),
+                    1_765_000_000,
+                    &mut Trickle(text.as_bytes()),
+                )
+                .unwrap();
             assert_eq!(size, text.len() as u64);
         }
-        assert!(zip.add(&entry_name(0, "build"), 0, &mut Trickle(b"")).is_err(), "a repeated name is refused");
+        assert!(
+            zip.add(&entry_name(0, "build"), 0, &mut Trickle(b""))
+                .is_err(),
+            "a repeated name is refused"
+        );
         let out = zip.finish().unwrap();
         assert!(out.len() < big.len() / 10, "deflated: {} bytes", out.len());
 
@@ -196,7 +241,10 @@ mod tests {
             // Written forward only: every entry's sizes and CRC follow its data.
             let descriptor = local.data_descriptor().unwrap().expect("a data descriptor");
             let mut text = String::new();
-            local.verifying_reader(flate2::bufread::DeflateDecoder::new(local.data())).read_to_string(&mut text).unwrap();
+            local
+                .verifying_reader(flate2::bufread::DeflateDecoder::new(local.data()))
+                .read_to_string(&mut text)
+                .unwrap();
             assert_eq!(descriptor.uncompressed_size(), text.len() as u64);
             got.push((name, text));
         }
@@ -217,15 +265,35 @@ mod tests {
         assert_eq!(entry_name(6, " . "), "6_job.txt");
         assert_eq!(entry_name(7, "ünïcødé ✓"), "7_ünïcødé ✓.txt");
         let long = entry_name(8, &"é".repeat(300));
-        assert!(long.len() <= MAX_NAME + "8_.txt".len() && long.starts_with("8_é") && long.ends_with("é.txt"));
+        assert!(
+            long.len() <= MAX_NAME + "8_.txt".len()
+                && long.starts_with("8_é")
+                && long.ends_with("é.txt")
+        );
     }
 
     #[test]
     fn only_the_repositorys_own_keys() {
-        let zip = |k: &str| ci_key(k, "r7", |p| matches!(p, ["logs-zip", run, attempt] if id(run) && id(attempt)));
+        let zip = |k: &str| {
+            ci_key(
+                k,
+                "r7",
+                |p| matches!(p, ["logs-zip", run, attempt] if id(run) && id(attempt)),
+            )
+        };
         assert!(zip("ci/r7/logs-zip/5/1"));
-        assert!(!zip("ci/r8/logs-zip/5/1") && !zip("ci/r7/logs-zip/5/0") && !zip("ci/r7/logs-zip/5/1/x") && !zip("ci/r7/logs/5"));
+        assert!(
+            !zip("ci/r8/logs-zip/5/1")
+                && !zip("ci/r7/logs-zip/5/0")
+                && !zip("ci/r7/logs-zip/5/1/x")
+                && !zip("ci/r7/logs/5")
+        );
         let log = |k: &str| ci_key(k, "r7", |p| matches!(p, ["logs", job] if id(job)));
-        assert!(log("ci/r7/logs/42") && !log("ci/r7/logs/../42") && !log("ci/r70/logs/42") && !log("packs/r7/logs/42"));
+        assert!(
+            log("ci/r7/logs/42")
+                && !log("ci/r7/logs/../42")
+                && !log("ci/r70/logs/42")
+                && !log("packs/r7/logs/42")
+        );
     }
 }

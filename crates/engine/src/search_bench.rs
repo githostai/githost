@@ -33,12 +33,23 @@ impl Rng {
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let o = std::process::Command::new("git")
-        .args(["-c", "user.name=b", "-c", "user.email=b@example.com", "-c", "commit.gpgsign=false"])
+        .args([
+            "-c",
+            "user.name=b",
+            "-c",
+            "user.email=b@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
         .args(args)
         .current_dir(dir)
         .output()
         .unwrap();
-    assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        o.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
     String::from_utf8(o.stdout).unwrap().trim().to_owned()
 }
 
@@ -46,14 +57,19 @@ fn vocab(rng: &mut Rng) -> Vec<String> {
     (0..2000)
         .map(|_| {
             let len = 3 + rng.next() % 7;
-            (0..len).map(|_| (b'a' + (rng.next() % 26) as u8) as char).collect()
+            (0..len)
+                .map(|_| (b'a' + (rng.next() % 26) as u8) as char)
+                .collect()
         })
         .collect()
 }
 
 fn line(rng: &mut Rng, vocab: &[String]) -> String {
     let n = 6 + rng.next() % 10;
-    (0..n).map(|_| vocab[(rng.next() % 2000) as usize].as_str()).collect::<Vec<_>>().join(" ")
+    (0..n)
+        .map(|_| vocab[(rng.next() % 2000) as usize].as_str())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn random_buf(rng: &mut Rng, size: usize) -> Vec<u8> {
@@ -85,7 +101,9 @@ fn edit6(dir: &Path, files: &[String], rng: &mut Rng, vocab: &[String], extra: O
 }
 
 fn text_files(scale: usize) -> Vec<String> {
-    (0..1200 * scale).map(|i| format!("docs/d{:02}/f{:05}.txt", i % 40, i)).collect()
+    (0..1200 * scale)
+        .map(|i| format!("docs/d{:02}/f{:05}.txt", i % 40, i))
+        .collect()
 }
 
 fn generate(dir: &Path, scale: usize) {
@@ -117,18 +135,30 @@ fn generate(dir: &Path, scale: usize) {
             use std::io::Write;
             let rel = &bins[(rng.next() as usize) % bins.len()];
             let extra = random_buf(&mut rng, 131072);
-            std::fs::OpenOptions::new().append(true).open(dir.join(rel)).unwrap().write_all(&extra).unwrap();
+            std::fs::OpenOptions::new()
+                .append(true)
+                .open(dir.join(rel))
+                .unwrap()
+                .write_all(&extra)
+                .unwrap();
         }
         if c % 20 == 0 {
             let rel = format!("docs/extra/x{c:04}.txt");
             std::fs::create_dir_all(dir.join("docs/extra")).unwrap();
-            std::fs::write(dir.join(&rel), format!("{}\n{}\n", line(&mut rng, &vocab), line(&mut rng, &vocab))).unwrap();
+            std::fs::write(
+                dir.join(&rel),
+                format!("{}\n{}\n", line(&mut rng, &vocab), line(&mut rng, &vocab)),
+            )
+            .unwrap();
             files.push(rel);
         }
         git(dir, &["add", "-A"]);
         git(dir, &["commit", "-q", "-m", &format!("history {c}")]);
     }
-    git(dir, &["repack", "-a", "-d", "-q", "--depth=50", "--window=10"]);
+    git(
+        dir,
+        &["repack", "-a", "-d", "-q", "--depth=50", "--window=10"],
+    );
     std::fs::write(dir.join(".git/bench-scale"), scale.to_string()).unwrap();
 }
 
@@ -156,7 +186,9 @@ unsafe impl std::alloc::GlobalAlloc for Counting {
         let q = unsafe { std::alloc::System.realloc(p, l, new) };
         if !q.is_null() {
             if new >= l.size() {
-                let now = LIVE.fetch_add(new - l.size(), std::sync::atomic::Ordering::Relaxed) + new - l.size();
+                let now = LIVE.fetch_add(new - l.size(), std::sync::atomic::Ordering::Relaxed)
+                    + new
+                    - l.size();
                 PEAK.fetch_max(now, std::sync::atomic::Ordering::Relaxed);
             } else {
                 LIVE.fetch_sub(l.size() - new, std::sync::atomic::Ordering::Relaxed);
@@ -180,7 +212,11 @@ fn rss_mb() -> f64 {
     let mut u: libc::rusage = unsafe { std::mem::zeroed() };
     // SAFETY: writes into `u`.
     unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) };
-    let unit = if cfg!(target_os = "macos") { 1.0 } else { 1024.0 };
+    let unit = if cfg!(target_os = "macos") {
+        1.0
+    } else {
+        1024.0
+    };
     u.ru_maxrss as f64 * unit / 1048576.0
 }
 
@@ -198,18 +234,33 @@ fn mb(b: u64) -> f64 {
 fn search_bench() {
     let dir = PathBuf::from(std::env::var("SEARCH_BENCH_DIR").expect("SEARCH_BENCH_DIR"));
     if std::env::var("SEARCH_BENCH_GEN").is_ok() {
-        let scale = std::env::var("SEARCH_BENCH_SCALE").ok().and_then(|s| s.parse().ok()).unwrap_or(1);
+        let scale = std::env::var("SEARCH_BENCH_SCALE")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(1);
         let t = Instant::now();
         generate(&dir, scale);
-        println!("generated scale {scale} at {} in {:?}", dir.display(), t.elapsed());
+        println!(
+            "generated scale {scale} at {} in {:?}",
+            dir.display(),
+            t.elapsed()
+        );
         return;
     }
-    let scale: usize = std::fs::read_to_string(dir.join(".git/bench-scale")).unwrap().trim().parse().unwrap();
+    let scale: usize = std::fs::read_to_string(dir.join(".git/bench-scale"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
     let scratch = dir.join(".git/bench-scratch");
     std::fs::create_dir_all(&scratch).unwrap();
     let head = ObjectId::from_hex(git(&dir, &["rev-parse", "HEAD"]).as_bytes()).unwrap();
     let db = gix::odb::at(dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
-    println!("scale {scale}; peak rss at start: {:.0} MB, heap {:.0} MB", rss_mb(), heap_peak_mb());
+    println!(
+        "scale {scale}; peak rss at start: {:.0} MB, heap {:.0} MB",
+        rss_mb(),
+        heap_peak_mb()
+    );
 
     // Full build.
     let full_path = scratch.join("full.seg");
@@ -232,7 +283,13 @@ fn search_bench() {
     // Incremental: one more 6-file push, with a rare word.
     let mut rng = Rng(0x1234567);
     let vocab = vocab(&mut Rng(0x9e3779b9));
-    edit6(&dir, &text_files(scale), &mut rng, &vocab, Some("zebracornflux42"));
+    edit6(
+        &dir,
+        &text_files(scale),
+        &mut rng,
+        &vocab,
+        Some("zebracornflux42"),
+    );
     git(&dir, &["add", "-A"]);
     git(&dir, &["commit", "-q", "-m", "bench edit"]);
     let tip = ObjectId::from_hex(git(&dir, &["rev-parse", "HEAD"]).as_bytes()).unwrap();
@@ -243,13 +300,26 @@ fn search_bench() {
     let t_incr = t.elapsed();
     git(&dir, &["reset", "-q", "--hard", &head.to_string()]);
     let k = merge_count(&[b.bytes, bi.bytes]);
-    println!("incremental (6-file push): {} docs, {} bytes, {t_incr:?}, merge count {k}; peak rss {:.0} MB, peak heap {:.1} MB", bi.docs, bi.bytes, rss_mb(), heap_peak_mb());
+    println!(
+        "incremental (6-file push): {} docs, {} bytes, {t_incr:?}, merge count {k}; peak rss {:.0} MB, peak heap {:.1} MB",
+        bi.docs,
+        bi.bytes,
+        rss_mb(),
+        heap_peak_mb()
+    );
     let incr = Arc::new(Segment::open(&incr_path).unwrap());
     let segs = vec![full.clone(), incr.clone()];
 
     let common = vocab[0].clone();
     let first = std::fs::read_to_string(dir.join(&text_files(scale)[0])).unwrap();
-    let w1 = first.lines().next().unwrap().split(' ').take(2).collect::<Vec<_>>().join(" ");
+    let w1 = first
+        .lines()
+        .next()
+        .unwrap()
+        .split(' ')
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(" ");
     let queries = [
         ("rare word", "zebracornflux42".to_string()),
         ("common word", common.clone()),
@@ -271,16 +341,28 @@ fn search_bench() {
         }
         println!(
             "query {label:<20} {q:<40} total {:>6} incomplete {} median {:?}",
-            last["total_count"], last["incomplete_results"], median(times)
+            last["total_count"],
+            last["incomplete_results"],
+            median(times)
         );
     }
-    println!("peak rss after queries: {:.0} MB, peak heap during queries {:.1} MB", rss_mb(), heap_peak_mb());
+    println!(
+        "peak rss after queries: {:.0} MB, peak heap during queries {:.1} MB",
+        rss_mb(),
+        heap_peak_mb()
+    );
 
     // Merge the two (postings merged, content copied through).
     let merged_path = scratch.join("merged.seg");
     let t = Instant::now();
     let bytes = merge_to(&segs, false, &scratch, &merged_path).unwrap();
-    println!("merge of both: {:.1} MB in {:?}; peak rss {:.0} MB, peak heap {:.1} MB", mb(bytes), t.elapsed(), rss_mb(), heap_peak_mb());
+    println!(
+        "merge of both: {:.1} MB in {:?}; peak rss {:.0} MB, peak heap {:.1} MB",
+        mb(bytes),
+        t.elapsed(),
+        rss_mb(),
+        heap_peak_mb()
+    );
     drop(repos);
     drop(segs);
     std::fs::remove_dir_all(&scratch).ok();

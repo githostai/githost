@@ -97,11 +97,15 @@ fn grant(p: &mut Permissions, scope: &str, level: &str) {
 /// A job's token permissions: the job's `permissions:`, else the workflow's, else GitHub's
 /// restricted default (contents and metadata read); metadata is always readable.
 pub fn job_permissions(wf: &Workflow, job: &Job) -> Permissions {
-    let mut p = job.permissions.clone().or_else(|| wf.permissions.clone()).unwrap_or_else(|| {
-        let mut d = Permissions::new();
-        grant(&mut d, "contents", "read");
-        d
-    });
+    let mut p = job
+        .permissions
+        .clone()
+        .or_else(|| wf.permissions.clone())
+        .unwrap_or_else(|| {
+            let mut d = Permissions::new();
+            grant(&mut d, "contents", "read");
+            d
+        });
     p.entry("metadata".into()).or_insert_with(|| "read".into());
     p
 }
@@ -208,8 +212,15 @@ pub struct Strategy {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum StepKind {
-    Run { script: String, shell: Option<String>, working_directory: Option<String> },
-    Uses { action: String, with: Map<String, Value> },
+    Run {
+        script: String,
+        shell: Option<String>,
+        working_directory: Option<String>,
+    },
+    Uses {
+        action: String,
+        with: Map<String, Value>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -237,7 +248,8 @@ impl Concurrency {
     /// The group (trimmed) and cancel-in-progress, evaluated in `scope`. An empty group means
     /// no concurrency, as on GitHub when the expression comes out empty.
     pub fn eval(&self, scope: &expr::Scope) -> Result<Option<(String, bool)>, String> {
-        let group = expr::eval_string(&self.group, scope).map_err(|e| format!("concurrency.group: {e}"))?;
+        let group =
+            expr::eval_string(&self.group, scope).map_err(|e| format!("concurrency.group: {e}"))?;
         let group = group.trim().to_string();
         if group.is_empty() {
             return Ok(None);
@@ -247,7 +259,10 @@ impl Concurrency {
         }
         let cancel = match &self.cancel_in_progress {
             None => false,
-            Some(v) => expr::truthy(&expr::eval_deep(v, scope).map_err(|e| format!("concurrency.cancel-in-progress: {e}"))?),
+            Some(v) => expr::truthy(
+                &expr::eval_deep(v, scope)
+                    .map_err(|e| format!("concurrency.cancel-in-progress: {e}"))?,
+            ),
         };
         Ok(Some((group, cancel)))
     }
@@ -257,24 +272,61 @@ impl Step {
     /// The step's name as GitHub shows it when none is given.
     pub fn default_name(&self) -> String {
         match &self.kind {
-            StepKind::Run { script, .. } => format!("Run {}", script.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim()),
+            StepKind::Run { script, .. } => format!(
+                "Run {}",
+                script
+                    .lines()
+                    .find(|l| !l.trim().is_empty())
+                    .unwrap_or("")
+                    .trim()
+            ),
             StepKind::Uses { action, .. } => format!("Run {action}"),
         }
     }
 }
 
 /// GitHub's `release` activity types.
-pub const RELEASE_TYPES: &[&str] = &["published", "unpublished", "created", "edited", "deleted", "prereleased", "released"];
+pub const RELEASE_TYPES: &[&str] = &[
+    "published",
+    "unpublished",
+    "created",
+    "edited",
+    "deleted",
+    "prereleased",
+    "released",
+];
 
 /// Events GitHub defines besides the ones judged here (push, pull_request, pull_request_target,
 /// merge_group, release and workflow_dispatch), accepted so existing workflows parse. githost starts schedule, issues and
 /// issue_comment itself; the rest never fire.
 const GITHUB_EVENTS: &[&str] = &[
-    "branch_protection_rule", "check_run", "check_suite", "create", "delete", "deployment", "deployment_status",
-    "discussion", "discussion_comment", "fork", "gollum", "image_version", "issue_comment", "issues", "label",
-    "milestone", "page_build", "public", "pull_request_review", "pull_request_review_comment",
-    "registry_package", "repository_dispatch", "schedule", "status", "watch",
-    "workflow_call", "workflow_run",
+    "branch_protection_rule",
+    "check_run",
+    "check_suite",
+    "create",
+    "delete",
+    "deployment",
+    "deployment_status",
+    "discussion",
+    "discussion_comment",
+    "fork",
+    "gollum",
+    "image_version",
+    "issue_comment",
+    "issues",
+    "label",
+    "milestone",
+    "page_build",
+    "public",
+    "pull_request_review",
+    "pull_request_review_comment",
+    "registry_package",
+    "repository_dispatch",
+    "schedule",
+    "status",
+    "watch",
+    "workflow_call",
+    "workflow_run",
 ];
 
 struct P {
@@ -284,7 +336,11 @@ struct P {
 
 impl P {
     fn err(&mut self, line: usize, msg: impl Into<String>) {
-        self.errors.push(ParseError { file: self.file.clone(), line, message: msg.into() });
+        self.errors.push(ParseError {
+            file: self.file.clone(),
+            line,
+            message: msg.into(),
+        });
     }
 
     fn map<'a>(&mut self, n: &'a Node, what: &str) -> &'a [(Node, Node)] {
@@ -292,7 +348,10 @@ impl P {
             N::Map(m) => m,
             N::Null => &[],
             _ => {
-                self.err(n.line, format!("{what} must be a mapping, not {}", n.kind()));
+                self.err(
+                    n.line,
+                    format!("{what} must be a mapping, not {}", n.kind()),
+                );
                 &[]
             }
         }
@@ -339,13 +398,22 @@ impl P {
                     let scope = k.key();
                     if !SCOPES.iter().any(|(g, _)| *g == scope) {
                         let all: Vec<&str> = SCOPES.iter().map(|(g, _)| *g).collect();
-                        self.err(k.line, format!("unknown permission {what}.{scope} (one of {})", all.join(", ")));
+                        self.err(
+                            k.line,
+                            format!(
+                                "unknown permission {what}.{scope} (one of {})",
+                                all.join(", ")
+                            ),
+                        );
                         continue;
                     }
                     match self.string(v, &format!("{what}.{scope}")).as_deref() {
                         Some(l @ ("read" | "write")) => grant(&mut p, &scope, l),
                         Some("none") | None => {}
-                        Some(other) => self.err(v.line, format!("{what}.{scope} must be read, write or none, not {other:?}")),
+                        Some(other) => self.err(
+                            v.line,
+                            format!("{what}.{scope} must be read, write or none, not {other:?}"),
+                        ),
                     }
                 }
             }
@@ -374,8 +442,16 @@ impl P {
                             have_group = true;
                             c.group = self.string(v, &format!("{what}.group")).unwrap_or_default();
                         }
-                        "cancel-in-progress" => c.cancel_in_progress = self.scalar_value(v, &format!("{what}.cancel-in-progress")),
-                        other => self.err(k.line, format!("unknown key {what}.{other} (allowed: group, cancel-in-progress)")),
+                        "cancel-in-progress" => {
+                            c.cancel_in_progress =
+                                self.scalar_value(v, &format!("{what}.cancel-in-progress"))
+                        }
+                        other => self.err(
+                            k.line,
+                            format!(
+                                "unknown key {what}.{other} (allowed: group, cancel-in-progress)"
+                            ),
+                        ),
                     }
                 }
                 if !have_group {
@@ -384,10 +460,18 @@ impl P {
                 Some(c)
             }
             N::Seq(_) | N::Null => {
-                self.err(n.line, format!("{what} must be a group name or a mapping with group and cancel-in-progress"));
+                self.err(
+                    n.line,
+                    format!(
+                        "{what} must be a group name or a mapping with group and cancel-in-progress"
+                    ),
+                );
                 None
             }
-            _ => self.string(n, what).map(|group| Concurrency { group, cancel_in_progress: None }),
+            _ => self.string(n, what).map(|group| Concurrency {
+                group,
+                cancel_in_progress: None,
+            }),
         }
     }
 
@@ -395,7 +479,10 @@ impl P {
     fn scalar_value(&mut self, n: &Node, what: &str) -> Option<Value> {
         match &n.v {
             N::Seq(_) | N::Map(_) => {
-                self.err(n.line, format!("{what} must be a single value, not {}", n.kind()));
+                self.err(
+                    n.line,
+                    format!("{what} must be a single value, not {}", n.kind()),
+                );
                 None
             }
             N::Str(s) => {
@@ -448,7 +535,13 @@ impl P {
         for (k, v) in self.map(n, what) {
             let key = k.key();
             match &v.v {
-                N::Seq(_) | N::Map(_) => self.err(v.line, format!("{what}.{key} must be a string, number or boolean, not {}", v.kind())),
+                N::Seq(_) | N::Map(_) => self.err(
+                    v.line,
+                    format!(
+                        "{what}.{key} must be a string, number or boolean, not {}",
+                        v.kind()
+                    ),
+                ),
                 N::Null => {
                     out.insert(key, Value::String(String::new()));
                 }
@@ -503,14 +596,25 @@ impl P {
 
     fn patterns(&mut self, v: &Node, what: &str) -> Vec<String> {
         let pats: Vec<String> = match &v.v {
-            N::Seq(items) => items.iter().filter_map(|i| i.text().or_else(|| {
-                self.err(i.line, format!("{what}: each pattern must be a string"));
-                None
-            })).collect(),
+            N::Seq(items) => items
+                .iter()
+                .filter_map(|i| {
+                    i.text().or_else(|| {
+                        self.err(i.line, format!("{what}: each pattern must be a string"));
+                        None
+                    })
+                })
+                .collect(),
             _ => match v.text() {
                 Some(s) => vec![s],
                 None => {
-                    self.err(v.line, format!("{what} must be a pattern or a list of patterns, not {}", v.kind()));
+                    self.err(
+                        v.line,
+                        format!(
+                            "{what} must be a pattern or a list of patterns, not {}",
+                            v.kind()
+                        ),
+                    );
                     vec![]
                 }
             },
@@ -528,10 +632,16 @@ impl P {
             self.err(line, format!("on.{event}: use branches or branches-ignore, not both (negate with '!' inside branches)"));
         }
         if f.tags.is_some() && f.tags_ignore.is_some() {
-            self.err(line, format!("on.{event}: use tags or tags-ignore, not both"));
+            self.err(
+                line,
+                format!("on.{event}: use tags or tags-ignore, not both"),
+            );
         }
         if f.paths.is_some() && f.paths_ignore.is_some() {
-            self.err(line, format!("on.{event}: use paths or paths-ignore, not both"));
+            self.err(
+                line,
+                format!("on.{event}: use paths or paths-ignore, not both"),
+            );
         }
     }
 
@@ -636,7 +746,14 @@ impl P {
     }
 
     fn input(&mut self, k: &Node, v: &Node) -> Option<Input> {
-        let mut i = Input { name: k.key(), description: None, required: false, default: None, kind: "string".into(), options: vec![] };
+        let mut i = Input {
+            name: k.key(),
+            description: None,
+            required: false,
+            default: None,
+            kind: "string".into(),
+            options: vec![],
+        };
         for (ak, av) in self.map(v, &format!("inputs.{}", i.name)) {
             match ak.key().as_str() {
                 "description" => i.description = av.text(),
@@ -646,8 +763,13 @@ impl P {
                 },
                 "default" => i.default = Some(av.to_json()),
                 "type" => match av.text().as_deref() {
-                    Some(t @ ("string" | "boolean" | "number" | "choice" | "environment")) => i.kind = t.into(),
-                    _ => self.err(av.line, "inputs.*.type must be string, boolean, number, choice or environment"),
+                    Some(t @ ("string" | "boolean" | "number" | "choice" | "environment")) => {
+                        i.kind = t.into()
+                    }
+                    _ => self.err(
+                        av.line,
+                        "inputs.*.type must be string, boolean, number, choice or environment",
+                    ),
                 },
                 "options" => i.options = self.strings(av, "inputs.*.options"),
                 "deprecationMessage" => {}
@@ -655,7 +777,10 @@ impl P {
             }
         }
         if i.kind == "choice" && i.options.is_empty() {
-            self.err(v.line, format!("input {} has type choice but no options", i.name));
+            self.err(
+                v.line,
+                format!("input {} has type choice but no options", i.name),
+            );
         }
         Some(i)
     }
@@ -677,7 +802,10 @@ impl P {
                     self.event(&k.key(), k.line, Some(v), &mut t);
                 }
             }
-            _ => self.err(n.line, "on: must be an event name, a list of them, or a mapping"),
+            _ => self.err(
+                n.line,
+                "on: must be an event name, a list of them, or a mapping",
+            ),
         }
         t
     }
@@ -691,7 +819,20 @@ impl P {
                 return None;
             }
         };
-        let mut s = Step { line: n.line, id: None, name: None, kind: StepKind::Run { script: String::new(), shell: None, working_directory: None }, env: Map::new(), cond: None, continue_on_error: None, timeout_minutes: None };
+        let mut s = Step {
+            line: n.line,
+            id: None,
+            name: None,
+            kind: StepKind::Run {
+                script: String::new(),
+                shell: None,
+                working_directory: None,
+            },
+            env: Map::new(),
+            cond: None,
+            continue_on_error: None,
+            timeout_minutes: None,
+        };
         let (mut run, mut uses, mut shell, mut wd, mut with) = (None, None, None, None, Map::new());
         let mut with_line = 0;
         for (k, v) in m {
@@ -733,18 +874,31 @@ impl P {
         s.kind = match (run, uses) {
             (Some(script), None) => {
                 if with_line > 0 {
-                    self.err(with_line, format!("{what}: 'with' goes with 'uses', not 'run'"));
+                    self.err(
+                        with_line,
+                        format!("{what}: 'with' goes with 'uses', not 'run'"),
+                    );
                 }
-                StepKind::Run { script, shell, working_directory: wd }
+                StepKind::Run {
+                    script,
+                    shell,
+                    working_directory: wd,
+                }
             }
             (None, Some(action)) => {
                 if shell.is_some() || wd.is_some() {
-                    self.err(n.line, format!("{what}: shell and working-directory go with 'run', not 'uses'"));
+                    self.err(
+                        n.line,
+                        format!("{what}: shell and working-directory go with 'run', not 'uses'"),
+                    );
                 }
                 StepKind::Uses { action, with }
             }
             (Some(_), Some(_)) => {
-                self.err(n.line, format!("{what} has both run and uses; a step does one"));
+                self.err(
+                    n.line,
+                    format!("{what} has both run and uses; a step does one"),
+                );
                 return None;
             }
             (None, None) => {
@@ -760,7 +914,11 @@ impl P {
         if !valid_id(&id) {
             self.err(k.line, format!("job id {id:?} must start with a letter or '_' and hold only letters, digits, '-' and '_'"));
         }
-        let mut j = Job { id: id.clone(), line: k.line, ..Default::default() };
+        let mut j = Job {
+            id: id.clone(),
+            line: k.line,
+            ..Default::default()
+        };
         let m = match &n.v {
             N::Map(m) => m,
             _ => {
@@ -864,19 +1022,31 @@ impl P {
                 other => self.err(k.line, format!("unknown key jobs.{id}.{other} (allowed: name, runs-on, needs, if, strategy, timeout-minutes, continue-on-error, outputs, env, defaults, concurrency, permissions, container, services, steps)")),
             }
         }
-        let reusable = j.unsupported.as_deref().is_some_and(|u| u.contains("reusable"));
+        let reusable = j
+            .unsupported
+            .as_deref()
+            .is_some_and(|u| u.contains("reusable"));
         if !have_runs_on && !reusable {
-            self.err(k.line, format!("jobs.{id} needs runs-on (ubuntu-latest, for githost's runner)"));
+            self.err(
+                k.line,
+                format!("jobs.{id} needs runs-on (ubuntu-latest, for githost's runner)"),
+            );
         }
         if j.steps.is_empty() && !reusable && self.errors.is_empty() {
-            self.err(steps_line.unwrap_or(k.line), format!("jobs.{id} needs at least one step"));
+            self.err(
+                steps_line.unwrap_or(k.line),
+                format!("jobs.{id} needs at least one step"),
+            );
         }
         let mut seen = BTreeSet::new();
         for s in &j.steps {
             if let Some(sid) = &s.id
                 && !seen.insert(sid.clone())
             {
-                self.err(s.line, format!("step id {sid:?} is used twice in jobs.{id}"));
+                self.err(
+                    s.line,
+                    format!("step id {sid:?} is used twice in jobs.{id}"),
+                );
             }
         }
         Some(j)
@@ -885,12 +1055,17 @@ impl P {
 
 fn valid_id(s: &str) -> bool {
     let mut c = s.chars();
-    c.next().is_some_and(|f| f.is_ascii_alphabetic() || f == '_') && c.all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    c.next()
+        .is_some_and(|f| f.is_ascii_alphabetic() || f == '_')
+        && c.all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
 }
 
 /// Parse one workflow file. `path` is its path in the repository, used in errors.
 pub fn parse(path: &str, src: &str) -> Result<Workflow, Errors> {
-    let mut p = P { file: path.to_string(), errors: Vec::new() };
+    let mut p = P {
+        file: path.to_string(),
+        errors: Vec::new(),
+    };
     let root = match yaml::load(src) {
         Ok(n) => n,
         Err((line, msg)) => {
@@ -898,7 +1073,10 @@ pub fn parse(path: &str, src: &str) -> Result<Workflow, Errors> {
             return Err(Errors(p.errors));
         }
     };
-    let mut w = Workflow { path: path.to_string(), ..Default::default() };
+    let mut w = Workflow {
+        path: path.to_string(),
+        ..Default::default()
+    };
     let top = match &root.v {
         N::Map(m) => m.clone(),
         _ => {
@@ -944,19 +1122,40 @@ pub fn parse(path: &str, src: &str) -> Result<Workflow, Errors> {
     for j in &w.jobs {
         for n in &j.needs {
             if !ids.contains_key(n.as_str()) {
-                p.err(j.line, format!("jobs.{} needs {n:?}, which isn't a job in this workflow", j.id));
+                p.err(
+                    j.line,
+                    format!(
+                        "jobs.{} needs {n:?}, which isn't a job in this workflow",
+                        j.id
+                    ),
+                );
             }
         }
     }
     if let Some(cycle) = find_cycle(&w) {
-        p.err(w.job(&cycle[0]).map_or(1, |j| j.line), format!("jobs depend on each other in a cycle: {}", cycle.join(" -> ")));
+        p.err(
+            w.job(&cycle[0]).map_or(1, |j| j.line),
+            format!(
+                "jobs depend on each other in a cycle: {}",
+                cycle.join(" -> ")
+            ),
+        );
     }
-    if p.errors.is_empty() { Ok(w) } else { Err(Errors(p.errors)) }
+    if p.errors.is_empty() {
+        Ok(w)
+    } else {
+        Err(Errors(p.errors))
+    }
 }
 
 fn find_cycle(w: &Workflow) -> Option<Vec<String>> {
     // 0 = unvisited, 1 = on stack, 2 = done
-    fn visit<'a>(w: &'a Workflow, id: &'a str, state: &mut HashMap<&'a str, u8>, stack: &mut Vec<&'a str>) -> Option<Vec<String>> {
+    fn visit<'a>(
+        w: &'a Workflow,
+        id: &'a str,
+        state: &mut HashMap<&'a str, u8>,
+        stack: &mut Vec<&'a str>,
+    ) -> Option<Vec<String>> {
         match state.get(id) {
             Some(1) => {
                 let start = stack.iter().position(|s| *s == id).unwrap_or(0);
@@ -1040,7 +1239,11 @@ mod abi {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn wf_start(ptr: *const u8, len: usize) -> u64 {
         let input = serde_json::from_slice(unsafe { std::slice::from_raw_parts(ptr, len) });
-        answer(input.map_err(|e| e.to_string()).map(|i| json!(plan::start(&i))))
+        answer(
+            input
+                .map_err(|e| e.to_string())
+                .map(|i| json!(plan::start(&i))),
+        )
     }
 
     /// # Safety
@@ -1048,7 +1251,12 @@ mod abi {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn wf_step(ptr: *const u8, len: usize) -> u64 {
         let input = serde_json::from_slice(unsafe { std::slice::from_raw_parts(ptr, len) });
-        answer(input.map_err(|e| e.to_string()).and_then(|i| plan::step(&i)).map(|o| json!(o)))
+        answer(
+            input
+                .map_err(|e| e.to_string())
+                .and_then(|i| plan::step(&i))
+                .map(|o| json!(o)),
+        )
     }
 
     fn answer(r: Result<Value, String>) -> u64 {

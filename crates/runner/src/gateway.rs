@@ -73,12 +73,24 @@ impl Annotation {
     /// Why a job couldn't run, shown with it as GitHub shows what isn't about a file.
     pub fn failure(why: &str) -> Annotation {
         let message = why.chars().take(1000).collect();
-        Annotation { path: ".github".into(), start_line: 1, end_line: 1, start_column: None, end_column: None, annotation_level: "failure".into(), title: None, message }
+        Annotation {
+            path: ".github".into(),
+            start_line: 1,
+            end_line: 1,
+            start_column: None,
+            end_column: None,
+            annotation_level: "failure".into(),
+            title: None,
+            message,
+        }
     }
 
     /// What the job's reader should know that isn't about a file, as a warning.
     pub fn warning(what: &str) -> Annotation {
-        Annotation { annotation_level: "warning".into(), ..Annotation::failure(what) }
+        Annotation {
+            annotation_level: "warning".into(),
+            ..Annotation::failure(what)
+        }
     }
 }
 
@@ -132,7 +144,13 @@ pub struct PartHash {
 impl PartHash {
     fn of(b: &[u8]) -> PartHash {
         use sha2::{Digest, Sha256};
-        PartHash { size: b.len() as u64, sha256: Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect() }
+        PartHash {
+            size: b.len() as u64,
+            sha256: Sha256::digest(b)
+                .iter()
+                .map(|x| format!("{x:02x}"))
+                .collect(),
+        }
     }
 }
 
@@ -195,7 +213,10 @@ pub struct Gateway {
 
 /// Milliseconds for githost's report, from the runner's timestamps (left out when unreadable).
 fn millis(t: &Option<String>) -> Value {
-    t.as_deref().and_then(crate::log::iso_millis).map(Value::from).unwrap_or(Value::Null)
+    t.as_deref()
+        .and_then(crate::log::iso_millis)
+        .map(Value::from)
+        .unwrap_or(Value::Null)
 }
 
 /// A job's status as githost's report reads it: times in milliseconds, and annotations in its
@@ -259,14 +280,26 @@ fn content_digest(b: &[u8]) -> String {
 /// Why a call was refused, when the answer says.
 fn reason(resp: &mut Answer) -> Option<String> {
     let v = resp.body_mut().read_json::<Value>().ok()?;
-    v["error"].as_str().or(v["message"].as_str()).map(str::to_string)
+    v["error"]
+        .as_str()
+        .or(v["message"].as_str())
+        .map(str::to_string)
 }
 
 impl Gateway {
     pub fn new(base: &str, secret: &str, repo_id: &str, job_id: u64) -> Gateway {
-        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(120))).build().into();
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(120)))
+            .build()
+            .into();
         let base = base.trim_end_matches('/').to_string();
-        Gateway { url: format!("{base}/api/runner/ci/jobs/{repo_id}/{job_id}"), base, secret: secret.to_string(), agent, pulse: Default::default() }
+        Gateway {
+            url: format!("{base}/api/runner/ci/jobs/{repo_id}/{job_id}"),
+            base,
+            secret: secret.to_string(),
+            agent,
+            pulse: Default::default(),
+        }
     }
 
     fn at(&self, rest: &str) -> String {
@@ -280,7 +313,12 @@ impl Gateway {
     /// A call home with a body, stating its sha256: the way there checks it, and answers 502 when it
     /// arrived changed (githost/githost#423), having passed on less than the whole. A 5xx that says why
     /// is an error that says it.
-    fn send(&self, call: ureq::RequestBuilder<ureq::typestate::WithBody>, content_type: &str, bytes: &[u8]) -> Result<Answer, ureq::Error> {
+    fn send(
+        &self,
+        call: ureq::RequestBuilder<ureq::typestate::WithBody>,
+        content_type: &str,
+        bytes: &[u8],
+    ) -> Result<Answer, ureq::Error> {
         let mut resp = self.send_once(call, content_type, bytes)?;
         let status = resp.status().as_u16();
         if status < 400 {
@@ -289,13 +327,20 @@ impl Gateway {
         if status >= 500
             && let Some(why) = reason(&mut resp)
         {
-            return Err(ureq::Error::Other(format!("githost answered {status}: {why}").into()));
+            return Err(ureq::Error::Other(
+                format!("githost answered {status}: {why}").into(),
+            ));
         }
         Err(ureq::Error::StatusCode(status))
     }
 
     /// The same, with whatever githost answers.
-    fn send_once(&self, call: ureq::RequestBuilder<ureq::typestate::WithBody>, content_type: &str, bytes: &[u8]) -> Result<Answer, ureq::Error> {
+    fn send_once(
+        &self,
+        call: ureq::RequestBuilder<ureq::typestate::WithBody>,
+        content_type: &str,
+        bytes: &[u8],
+    ) -> Result<Answer, ureq::Error> {
         call.config()
             .http_status_as_error(false)
             .build()
@@ -306,7 +351,11 @@ impl Gateway {
     }
 
     fn send_json(&self, url: &str, body: &impl Serialize) -> Result<Answer, ureq::Error> {
-        self.send(self.agent.post(url), "application/json", &serde_json::to_vec(body)?)
+        self.send(
+            self.agent.post(url),
+            "application/json",
+            &serde_json::to_vec(body)?,
+        )
     }
 
     /// A few tries with backoff for transient failures (connection errors, 5xx, 429).
@@ -315,7 +364,9 @@ impl Gateway {
         for attempt in 0..4 {
             match f() {
                 Ok(v) => return Ok(v),
-                Err(ureq::Error::StatusCode(s)) if s < 500 && s != 429 => return Err(format!("{what}: githost answered {s}").into()),
+                Err(ureq::Error::StatusCode(s)) if s < 500 && s != 429 => {
+                    return Err(format!("{what}: githost answered {s}").into());
+                }
                 Err(e) if attempt == 3 => return Err(format!("{what}: {e}").into()),
                 Err(_) => {
                     std::thread::sleep(delay);
@@ -341,7 +392,9 @@ impl Gateway {
         let url = self.url.clone();
         let body = report_of(s);
         self.retry("reporting job status", || {
-            self.send_json(&url, &body)?.body_mut().read_json::<JobReply>()
+            self.send_json(&url, &body)?
+                .body_mut()
+                .read_json::<JobReply>()
         })
     }
 
@@ -349,14 +402,16 @@ impl Gateway {
         let url = self.at(&format!("log/parts/{seq}"));
         // 204; whether to stop comes with the job's next report.
         self.retry("posting a log part", || {
-            self.send(self.agent.post(&url), "text/plain; charset=utf-8", bytes).map(|_| ())
+            self.send(self.agent.post(&url), "text/plain; charset=utf-8", bytes)
+                .map(|_| ())
         })
     }
 
     pub fn log_whole(&self, bytes: &[u8]) -> Res<()> {
         let url = self.at("log");
         self.retry("storing the job log", || {
-            self.send(self.agent.post(&url), "text/plain; charset=utf-8", bytes).map(|_| ())
+            self.send(self.agent.post(&url), "text/plain; charset=utf-8", bytes)
+                .map(|_| ())
         })
     }
 
@@ -364,41 +419,76 @@ impl Gateway {
         let url = self.at("artifacts");
         // 4xx answers carry a reason the job log should show.
         let mut resp = self
-            .send_once(self.agent.post(&url), "application/json", &serde_json::to_vec(a)?)
+            .send_once(
+                self.agent.post(&url),
+                "application/json",
+                &serde_json::to_vec(a)?,
+            )
             .map_err(|e| format!("starting the artifact upload: {e}"))?;
         if resp.status().is_success() {
             return Ok(resp.body_mut().read_json::<ArtifactCreated>()?);
         }
         let msg = reason(&mut resp);
-        Err(format!("githost refused the artifact ({}): {}", resp.status().as_u16(), msg.unwrap_or_default()).into())
+        Err(format!(
+            "githost refused the artifact ({}): {}",
+            resp.status().as_u16(),
+            msg.unwrap_or_default()
+        )
+        .into())
     }
 
-    pub fn artifact_part(&self, artifact_id: u64, upload_id: &str, part: u32, bytes: &[u8]) -> Res<UploadedPart> {
+    pub fn artifact_part(
+        &self,
+        artifact_id: u64,
+        upload_id: &str,
+        part: u32,
+        bytes: &[u8],
+    ) -> Res<UploadedPart> {
         let url = self.at(&format!("artifacts/{artifact_id}/parts/{part}"));
         self.retry("uploading an artifact part", || {
-            self.send(self.agent.put(&url).header("x-githost-upload-id", upload_id), "application/octet-stream", bytes)?
-                .body_mut()
-                .read_json::<UploadedPart>()
+            self.send(
+                self.agent
+                    .put(&url)
+                    .header("x-githost-upload-id", upload_id),
+                "application/octet-stream",
+                bytes,
+            )?
+            .body_mut()
+            .read_json::<UploadedPart>()
         })
     }
 
-    pub fn artifact_complete(&self, artifact_id: u64, upload_id: &str, parts: &[UploadedPart]) -> Res<()> {
+    pub fn artifact_complete(
+        &self,
+        artifact_id: u64,
+        upload_id: &str,
+        parts: &[UploadedPart],
+    ) -> Res<()> {
         let url = self.at(&format!("artifacts/{artifact_id}/complete"));
         let body = serde_json::json!({"uploadId": upload_id, "parts": parts});
-        self.retry("completing the artifact", || self.send_json(&url, &body).map(|_| ()))
+        self.retry("completing the artifact", || {
+            self.send_json(&url, &body).map(|_| ())
+        })
     }
 
     pub fn artifact_abort(&self, artifact_id: u64, upload_id: &str) -> Res<()> {
         let url = self.at(&format!("artifacts/{artifact_id}/abort"));
         let body = serde_json::json!({"uploadId": upload_id});
-        self.retry("abandoning the artifact", || self.send_json(&url, &body).map(|_| ()))
+        self.retry("abandoning the artifact", || {
+            self.send_json(&url, &body).map(|_| ())
+        })
     }
 
     /// The run's artifacts (every attempt's), newest first.
     pub fn artifacts(&self, run_id: u64) -> Res<Vec<ArtifactInfo>> {
         let url = self.at(&format!("runs/{run_id}/artifacts"));
         let l: ArtifactList = self.retry("listing the run's artifacts", || {
-            self.agent.get(&url).header("authorization", &self.bearer()).call()?.body_mut().read_json::<ArtifactList>()
+            self.agent
+                .get(&url)
+                .header("authorization", &self.bearer())
+                .call()?
+                .body_mut()
+                .read_json::<ArtifactList>()
         })?;
         Ok(l.artifacts)
     }
@@ -407,9 +497,17 @@ impl Gateway {
     pub fn artifact_download(&self, id: u64, dest: &std::path::Path) -> Res<u64> {
         let url = self.at(&format!("artifacts/{id}/zip"));
         self.retry("downloading the artifact", || {
-            let resp = self.agent.get(&url).header("authorization", &self.bearer()).call()?;
+            let resp = self
+                .agent
+                .get(&url)
+                .header("authorization", &self.bearer())
+                .call()?;
             let mut f = std::fs::File::create(dest).map_err(ureq::Error::Io)?;
-            let n = std::io::copy(&mut self.pulse.reading(resp.into_body().into_reader()), &mut f).map_err(ureq::Error::Io)?;
+            let n = std::io::copy(
+                &mut self.pulse.reading(resp.into_body().into_reader()),
+                &mut f,
+            )
+            .map_err(ureq::Error::Io)?;
             Ok(n)
         })
     }
@@ -419,7 +517,9 @@ impl Gateway {
         let url = self.at("caches/lookup");
         let body = serde_json::json!({"keys": keys, "version": version});
         let l: CacheLookup = self.retry("looking up the cache", || {
-            self.send_json(&url, &body)?.body_mut().read_json::<CacheLookup>()
+            self.send_json(&url, &body)?
+                .body_mut()
+                .read_json::<CacheLookup>()
         })?;
         Ok(l.hit)
     }
@@ -430,7 +530,14 @@ impl Gateway {
     pub fn cache_read(self: &std::sync::Arc<Self>, hit: &CacheHit) -> Res<Box<dyn Read + Send>> {
         if hit.parts.is_empty() {
             let url = self.at(&format!("caches/{}", hit.id));
-            let body = self.retry("reading the cache", || Ok(self.agent.get(&url).header("authorization", &self.bearer()).call()?.into_body()))?;
+            let body = self.retry("reading the cache", || {
+                Ok(self
+                    .agent
+                    .get(&url)
+                    .header("authorization", &self.bearer())
+                    .call()?
+                    .into_body())
+            })?;
             return Ok(Box::new(self.pulse.reading(body.into_reader())));
         }
         let (gw, id, parts) = (self.clone(), hit.id, hit.parts.clone());
@@ -467,42 +574,75 @@ impl Gateway {
         let url = self.at("caches");
         let body = serde_json::json!({"key": key, "version": version, "size": size});
         let mut resp = self
-            .send_once(self.agent.post(&url), "application/json", &serde_json::to_vec(&body)?)
+            .send_once(
+                self.agent.post(&url),
+                "application/json",
+                &serde_json::to_vec(&body)?,
+            )
             .map_err(|e| format!("reserving the cache entry: {e}"))?;
         if resp.status().is_success() {
             return Ok(resp.body_mut().read_json::<CacheReserved>()?);
         }
         let msg = reason(&mut resp);
-        Err(format!("githost refused the cache entry ({}): {}", resp.status().as_u16(), msg.unwrap_or_default()).into())
+        Err(format!(
+            "githost refused the cache entry ({}): {}",
+            resp.status().as_u16(),
+            msg.unwrap_or_default()
+        )
+        .into())
     }
 
-    pub fn cache_part(&self, id: u64, upload_id: &str, part: u32, bytes: &[u8]) -> Res<UploadedPart> {
+    pub fn cache_part(
+        &self,
+        id: u64,
+        upload_id: &str,
+        part: u32,
+        bytes: &[u8],
+    ) -> Res<UploadedPart> {
         let url = self.at(&format!("caches/{id}/parts/{part}"));
         let sent = self.retry("uploading a cache part", || {
-            self.send(self.agent.put(&url).header("x-githost-upload-id", upload_id), "application/octet-stream", bytes)?
-                .body_mut()
-                .read_json::<UploadedPart>()
+            self.send(
+                self.agent
+                    .put(&url)
+                    .header("x-githost-upload-id", upload_id),
+                "application/octet-stream",
+                bytes,
+            )?
+            .body_mut()
+            .read_json::<UploadedPart>()
         })?;
-        Ok(UploadedPart { sent: Some(PartHash::of(bytes)), ..sent })
+        Ok(UploadedPart {
+            sent: Some(PartHash::of(bytes)),
+            ..sent
+        })
     }
 
     pub fn cache_complete(&self, id: u64, upload_id: &str, parts: &[UploadedPart]) -> Res<()> {
         let url = self.at(&format!("caches/{id}/complete"));
         let body = serde_json::json!({"uploadId": upload_id, "parts": parts});
-        self.retry("completing the cache entry", || self.send_json(&url, &body).map(|_| ()))
+        self.retry("completing the cache entry", || {
+            self.send_json(&url, &body).map(|_| ())
+        })
     }
 
     pub fn cache_abort(&self, id: u64, upload_id: &str) -> Res<()> {
         let url = self.at(&format!("caches/{id}/abort"));
         let body = serde_json::json!({"uploadId": upload_id});
-        self.retry("abandoning the cache entry", || self.send_json(&url, &body).map(|_| ()))
+        self.retry("abandoning the cache entry", || {
+            self.send_json(&url, &body).map(|_| ())
+        })
     }
 
     /// Store the job's step summary (markdown, already masked, ≤ 1 MiB).
     pub fn summary(&self, markdown: &[u8]) -> Res<()> {
         let url = self.at("summary");
         self.retry("storing the job summary", || {
-            self.send(self.agent.put(&url), "text/markdown; charset=utf-8", markdown).map(|_| ())
+            self.send(
+                self.agent.put(&url),
+                "text/markdown; charset=utf-8",
+                markdown,
+            )
+            .map(|_| ())
         })
     }
 }
@@ -539,7 +679,12 @@ impl Parts {
                 }
             }
         });
-        Ok(Parts { left: count - 1, next, here, then: None })
+        Ok(Parts {
+            left: count - 1,
+            next,
+            here,
+            then: None,
+        })
     }
 }
 
@@ -568,7 +713,9 @@ impl Read for Parts {
                         }
                         Err(Timeout) if here == 0 => continue,
                         Err(Timeout) => most = most.min(A_LITTLE),
-                        Err(Disconnected) => return Err(std::io::Error::other("the cache's next part never came")),
+                        Err(Disconnected) => {
+                            return Err(std::io::Error::other("the cache's next part never came"));
+                        }
                     }
                 }
             }
@@ -587,38 +734,69 @@ mod tests {
     fn gives_a_cache_entrys_parts_only_once_each_is_what_was_saved() {
         let whole: Vec<u8> = (0..1000u32).map(|i| (i % 251) as u8).collect();
         let parts: Vec<PartHash> = whole.chunks(400).map(PartHash::of).collect();
-        let hit = |parts| CacheHit { id: 9, key: "k".into(), scope: "s".into(), size: 1000, exact: true, parts };
+        let hit = |parts| CacheHit {
+            id: 9,
+            key: "k".into(),
+            scope: "s".into(),
+            size: 1000,
+            exact: true,
+            parts,
+        };
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let base = format!("http://{}", server.server_addr().to_ip().unwrap());
         let bytes = whole.clone();
         std::thread::spawn(move || {
             let mut changed = 0;
             for r in server.incoming_requests() {
-                let range = r.headers().iter().find(|h| h.field.equiv("range")).map(|h| h.value.to_string()).unwrap();
-                let (a, b) = range.strip_prefix("bytes=").unwrap().split_once('-').unwrap();
+                let range = r
+                    .headers()
+                    .iter()
+                    .find(|h| h.field.equiv("range"))
+                    .map(|h| h.value.to_string())
+                    .unwrap();
+                let (a, b) = range
+                    .strip_prefix("bytes=")
+                    .unwrap()
+                    .split_once('-')
+                    .unwrap();
                 let mut part = bytes[a.parse().unwrap()..=b.parse().unwrap()].to_vec();
                 // The second part, the first time each entry's is asked for, with two bytes swapped.
                 if a == "400" && changed == 0 {
                     changed += 1;
                     part.swap(0, 1);
                 }
-                r.respond(tiny_http::Response::from_data(part).with_status_code(206)).ok();
+                r.respond(tiny_http::Response::from_data(part).with_status_code(206))
+                    .ok();
             }
         });
         let gw = std::sync::Arc::new(Gateway::new(&base, "s", "501", 12));
         let mut got = Vec::new();
-        gw.cache_read(&hit(parts.clone())).unwrap().read_to_end(&mut got).unwrap();
+        gw.cache_read(&hit(parts.clone()))
+            .unwrap()
+            .read_to_end(&mut got)
+            .unwrap();
         assert_eq!(got, whole);
         // Kept as something else than what's there: no try can make it whole.
         let mut wrong = parts.clone();
         wrong[1].sha256 = "0".repeat(64);
         let mut got = Vec::new();
-        let e = gw.cache_read(&hit(wrong)).unwrap().read_to_end(&mut got).unwrap_err().to_string();
-        assert!(e.contains("arrived changed") && e.contains(&parts[1].sha256), "{e}");
+        let e = gw
+            .cache_read(&hit(wrong))
+            .unwrap()
+            .read_to_end(&mut got)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            e.contains("arrived changed") && e.contains(&parts[1].sha256),
+            "{e}"
+        );
         assert!(got.len() <= 400 && whole.starts_with(&got));
         let mut wrong = parts;
         wrong[0].size = 399;
-        assert!(gw.cache_read(&hit(wrong)).is_err(), "nothing is given when the first part is wrong");
+        assert!(
+            gw.cache_read(&hit(wrong)).is_err(),
+            "nothing is given when the first part is wrong"
+        );
     }
 
     #[test]
@@ -639,7 +817,12 @@ mod tests {
             if n == 0 {
                 break;
             }
-            assert!(buf[..n].iter().enumerate().all(|(i, b)| *b == ((got + i) / len) as u8));
+            assert!(
+                buf[..n]
+                    .iter()
+                    .enumerate()
+                    .all(|(i, b)| *b == ((got + i) / len) as u8)
+            );
             got += n;
             longest = longest.max(t.elapsed());
         }
@@ -660,10 +843,19 @@ mod tests {
                 let mut r = server.recv().unwrap();
                 let mut body = Vec::new();
                 r.as_reader().read_to_end(&mut body).unwrap();
-                let digest = r.headers().iter().find(|h| h.field.equiv("content-digest")).map(|h| h.value.to_string());
+                let digest = r
+                    .headers()
+                    .iter()
+                    .find(|h| h.field.equiv("content-digest"))
+                    .map(|h| h.value.to_string());
                 heard.push((body, digest));
-                let (status, answer) = if n == 1 { (200, r#"{"partNumber":1,"etag":"e"}"#) } else { (502, changed) };
-                r.respond(tiny_http::Response::from_string(answer).with_status_code(status)).unwrap();
+                let (status, answer) = if n == 1 {
+                    (200, r#"{"partNumber":1,"etag":"e"}"#)
+                } else {
+                    (502, changed)
+                };
+                r.respond(tiny_http::Response::from_string(answer).with_status_code(status))
+                    .unwrap();
             }
             heard
         });
@@ -674,7 +866,10 @@ mod tests {
         for (body, digest) in heard.join().unwrap() {
             assert_eq!(body, b"abc");
             // `printf abc | openssl dgst -sha256 -binary | base64`
-            assert_eq!(digest.as_deref(), Some("sha-256=:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=:"));
+            assert_eq!(
+                digest.as_deref(),
+                Some("sha-256=:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=:")
+            );
         }
     }
 }

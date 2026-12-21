@@ -44,6 +44,15 @@ const offered = (
   });
 
 void describe("what a form offers", () => {
+  void it("says which computers are standing by, and that an offline one starts it later", () => {
+    const by = offered([laptop], kept).find((c) => c.value === "r2");
+    assert.match(by?.detail ?? "", /Standing by, up to \d+ at once\./);
+    const off = offered([{ ...laptop, online: false }], kept).find(
+      (c) => c.value === "r2",
+    );
+    assert.match(off?.detail ?? "", /^Offline/);
+    assert.doesNotMatch(off?.detail ?? "", /Standing by/);
+  });
   void it("says that a computer's agents run without Claude Code's sandbox, before anyone starts one there", () => {
     const bare: WhereRunner = {
       ...laptop,

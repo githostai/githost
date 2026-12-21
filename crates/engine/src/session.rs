@@ -16,7 +16,19 @@ pub const TRAILER: &str = "Agent-Session";
 
 /// Query and fragment parameter names (lowercased, `-` and `_` removed) that carry secrets, also
 /// as a suffix (`api_key`, `x-amz-signature`, `clientSecret`).
-const SECRET_KEYS: &[&str] = &["token", "key", "secret", "sig", "signature", "password", "passwd", "auth", "accesstoken", "credential", "credentials"];
+const SECRET_KEYS: &[&str] = &[
+    "token",
+    "key",
+    "secret",
+    "sig",
+    "signature",
+    "password",
+    "passwd",
+    "auth",
+    "accesstoken",
+    "credential",
+    "credentials",
+];
 
 /// Why a URL is refused; the same codes as session.ts.
 pub fn validate(input: &str) -> Result<String, &'static str> {
@@ -53,11 +65,21 @@ fn bad_char(c: char) -> bool {
 
 fn secret_in(part: &str) -> Result<(), &'static str> {
     if !part.contains('=') {
-        let v: String = url::form_urlencoded::parse(format!("={part}").as_bytes()).map(|(_, v)| v.into_owned()).collect();
-        return if secret_value(&v) { Err("secret-value") } else { Ok(()) };
+        let v: String = url::form_urlencoded::parse(format!("={part}").as_bytes())
+            .map(|(_, v)| v.into_owned())
+            .collect();
+        return if secret_value(&v) {
+            Err("secret-value")
+        } else {
+            Ok(())
+        };
     }
     for (k, v) in url::form_urlencoded::parse(part.as_bytes()) {
-        let key: String = k.chars().filter(|c| *c != '-' && *c != '_').flat_map(char::to_lowercase).collect();
+        let key: String = k
+            .chars()
+            .filter(|c| *c != '-' && *c != '_')
+            .flat_map(char::to_lowercase)
+            .collect();
         if !key.is_empty() && SECRET_KEYS.iter().any(|s| key.ends_with(s)) {
             return Err("secret-key");
         }
@@ -75,7 +97,11 @@ fn secret_value(v: &str) -> bool {
     if b.len() >= 40 && b.iter().all(u8::is_ascii_hexdigit) {
         return true;
     }
-    if b.len() < 32 || !b.iter().all(|c| c.is_ascii_alphanumeric() || b"+/=_.-".contains(c)) {
+    if b.len() < 32
+        || !b
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || b"+/=_.-".contains(c))
+    {
         return false;
     }
     if is_uuid(v) {
@@ -92,7 +118,14 @@ fn secret_value(v: &str) -> bool {
 
 fn is_uuid(v: &str) -> bool {
     let b = v.as_bytes();
-    b.len() == 36 && b.iter().enumerate().all(|(i, c)| if [8, 13, 18, 23].contains(&i) { *c == b'-' } else { c.is_ascii_hexdigit() })
+    b.len() == 36
+        && b.iter().enumerate().all(|(i, c)| {
+            if [8, 13, 18, 23].contains(&i) {
+                *c == b'-'
+            } else {
+                c.is_ascii_hexdigit()
+            }
+        })
 }
 
 /// The `Agent-Session` trailers of a message, under git's trailer rules: the last paragraph,
@@ -150,7 +183,9 @@ pub fn trailer_block(text: &str) -> Vec<(String, String)> {
             continue;
         }
         match line.split_once(':') {
-            Some((k, v)) if !k.is_empty() && k.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') => {
+            Some((k, v))
+                if !k.is_empty() && k.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') =>
+            {
                 if k.eq_ignore_ascii_case("Signed-off-by") {
                     gits += 1;
                 }
@@ -161,7 +196,11 @@ pub fn trailer_block(text: &str) -> Vec<(String, String)> {
         }
     }
     let whole = trailers + others;
-    if trailers > 0 && (others == 0 || (gits > 0 && trailers * 4 >= whole)) { out } else { Vec::new() }
+    if trailers > 0 && (others == 0 || (gits > 0 && trailers * 4 >= whole)) {
+        out
+    } else {
+        Vec::new()
+    }
 }
 
 /// Append one `Agent-Session:` trailer per session not already in the message's trailer block
@@ -195,7 +234,11 @@ pub fn append_trailers(message: &str, sessions: &[String], truncated: bool) -> S
     for s in add {
         out.push_str(&format!("{TRAILER}: {s}\n"));
     }
-    if over && !body.lines().any(|l| l.eq_ignore_ascii_case("Agent-Session-Truncated: true")) {
+    if over
+        && !body
+            .lines()
+            .any(|l| l.eq_ignore_ascii_case("Agent-Session-Truncated: true"))
+    {
         out.push_str("Agent-Session-Truncated: true\n");
     }
     out
@@ -264,10 +307,15 @@ mod tests {
 
     #[test]
     fn shared_vectors() {
-        let v: Vectors = serde_json::from_str(include_str!("../../../tests/vectors/session-urls.json")).unwrap();
+        let v: Vectors =
+            serde_json::from_str(include_str!("../../../tests/vectors/session-urls.json")).unwrap();
         for c in &v.valid {
             let i = input(&c.input);
-            let want = if c.href.is_empty() { i.as_str() } else { c.href.as_str() };
+            let want = if c.href.is_empty() {
+                i.as_str()
+            } else {
+                c.href.as_str()
+            };
             assert_eq!(validate(&i).as_deref(), Ok(want), "{i}");
         }
         for c in &v.invalid {
@@ -280,42 +328,87 @@ mod tests {
 
     #[test]
     fn trailers_follow_gits_rules() {
-        let m = format!("subject\n\nbody\n\nAgent-Session: {S}\nagent-session: https://agents.example/s/2\n");
-        assert_eq!(trailers(m.as_bytes()), (vec![S.to_owned(), "https://agents.example/s/2".to_owned()], 0));
+        let m = format!(
+            "subject\n\nbody\n\nAgent-Session: {S}\nagent-session: https://agents.example/s/2\n"
+        );
+        assert_eq!(
+            trailers(m.as_bytes()),
+            (
+                vec![S.to_owned(), "https://agents.example/s/2".to_owned()],
+                0
+            )
+        );
         // Not the last paragraph, or the subject itself, or mixed with prose: no trailers.
-        assert_eq!(trailers(format!("subject\n\nAgent-Session: {S}\n\nmore prose\n").as_bytes()).0.len(), 0);
-        assert_eq!(trailers(format!("Agent-Session: {S}\n").as_bytes()).0.len(), 0);
-        assert_eq!(trailers(format!("s\n\nsome prose\nAgent-Session: {S}\n").as_bytes()).0.len(), 0);
+        assert_eq!(
+            trailers(format!("subject\n\nAgent-Session: {S}\n\nmore prose\n").as_bytes())
+                .0
+                .len(),
+            0
+        );
+        assert_eq!(
+            trailers(format!("Agent-Session: {S}\n").as_bytes()).0.len(),
+            0
+        );
+        assert_eq!(
+            trailers(format!("s\n\nsome prose\nAgent-Session: {S}\n").as_bytes())
+                .0
+                .len(),
+            0
+        );
         // A quarter are trailers and one is git's own: a block.
         let m = format!("s\n\nprose\nprose\nprose\nSigned-off-by: a <a@b>\nAgent-Session: {S}\n");
         assert_eq!(trailers(m.as_bytes()).0, vec![S.to_owned()]);
         // Invalid ones are ignored and counted.
-        let m = format!("s\n\nAgent-Session: ftp://x/y\nAgent-Session: https://u:p@x/\nAgent-Session: {S}\n");
+        let m = format!(
+            "s\n\nAgent-Session: ftp://x/y\nAgent-Session: https://u:p@x/\nAgent-Session: {S}\n"
+        );
         assert_eq!(trailers(m.as_bytes()), (vec![S.to_owned()], 2));
     }
 
     #[test]
     fn at_most_eight_per_commit() {
-        let lines = |n: usize| (0..n).map(|i| format!("Agent-Session: https://a.example/{i}\n")).collect::<String>();
+        let lines = |n: usize| {
+            (0..n)
+                .map(|i| format!("Agent-Session: https://a.example/{i}\n"))
+                .collect::<String>()
+        };
         let (s, ignored) = trailers(format!("s\n\n{}", lines(MAX_PER_COMMIT)).as_bytes());
         assert_eq!((s.len(), ignored), (8, 0));
         let (s, ignored) = trailers(format!("s\n\n{}", lines(MAX_PER_COMMIT + 1)).as_bytes());
         assert_eq!((s.len(), ignored), (8, 1));
         // Repeats count once.
-        let (s, ignored) = trailers(format!("s\n\nAgent-Session: {S}\nAgent-Session: {S}\n").as_bytes());
+        let (s, ignored) =
+            trailers(format!("s\n\nAgent-Session: {S}\nAgent-Session: {S}\n").as_bytes());
         assert_eq!((s.len(), ignored), (1, 0));
     }
 
     #[test]
     fn squash_appends_distinct_sessions_up_to_twenty() {
-        let ss = |n: usize| (0..n).map(|i| format!("https://a.example/{i}")).collect::<Vec<_>>();
-        assert_eq!(append_trailers("Title (#1)\n\nbody", &[], false), "Title (#1)\n\nbody");
+        let ss = |n: usize| {
+            (0..n)
+                .map(|i| format!("https://a.example/{i}"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            append_trailers("Title (#1)\n\nbody", &[], false),
+            "Title (#1)\n\nbody"
+        );
         let m = append_trailers("Title (#1)\n\nbody\n", &ss(2), false);
-        assert_eq!(m, "Title (#1)\n\nbody\n\nAgent-Session: https://a.example/0\nAgent-Session: https://a.example/1\n");
+        assert_eq!(
+            m,
+            "Title (#1)\n\nbody\n\nAgent-Session: https://a.example/0\nAgent-Session: https://a.example/1\n"
+        );
         assert_eq!(trailers(m.as_bytes()).0, ss(2)[..].to_vec());
         // Into an existing block, without repeating what it has.
-        let m = append_trailers("T\n\nCo-authored-by: x <x@y>\nAgent-Session: https://a.example/0\n", &ss(2), false);
-        assert_eq!(m, "T\n\nCo-authored-by: x <x@y>\nAgent-Session: https://a.example/0\nAgent-Session: https://a.example/1\n");
+        let m = append_trailers(
+            "T\n\nCo-authored-by: x <x@y>\nAgent-Session: https://a.example/0\n",
+            &ss(2),
+            false,
+        );
+        assert_eq!(
+            m,
+            "T\n\nCo-authored-by: x <x@y>\nAgent-Session: https://a.example/0\nAgent-Session: https://a.example/1\n"
+        );
         let m = append_trailers("T", &ss(MAX_DISTINCT), false);
         assert!(!m.contains("Truncated"));
         assert_eq!(m.matches("Agent-Session:").count(), 20);
@@ -343,7 +436,11 @@ mod tests {
             assert!(d.len() <= MAX_DISTINCT);
         }
         assert!(d.truncated);
-        assert_eq!(d.into_vec(), (0..20).map(|i| format!("https://a.example/{i:05}")).collect::<Vec<_>>());
+        assert_eq!(
+            d.into_vec(),
+            (0..20)
+                .map(|i| format!("https://a.example/{i:05}"))
+                .collect::<Vec<_>>()
+        );
     }
-
 }
