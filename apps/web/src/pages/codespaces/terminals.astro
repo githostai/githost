@@ -200,7 +200,7 @@ const moving = shown.some((c) => MOVING.has(c.standing));
   .tt-grid { list-style: none; margin: 0; padding: 0; display: grid; align-items: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 34rem), 1fr)); gap: var(--space-parts); }
   .tt-tile { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; scroll-margin-top: var(--space-parts); }
   .tt-tile:target, .tt-q-row:target { outline: var(--focus-width) solid var(--focus-color); outline-offset: var(--focus-offset); }
-  .tt-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-pair) var(--space-inline); }
+  .tt-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--space-pair) var(--space-inline); }
   .tt-q-head form { display: contents; }
   /* spacing: a terminal of about 24 rows at 13px, whatever the tile's width */
   .tt-term { display: flex; flex-direction: column; height: 26rem; min-height: 0; }
