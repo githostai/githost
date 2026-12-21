@@ -1461,7 +1461,14 @@ function nextPlace(
 } {
   const holds = Place.holds(PlaceSql.selectUp(context.sql, agentId));
   const ran = ranOn(context, agentId, last);
-  const computers = startLoads(context).loads.length > 0;
+  const { every, loads } = startLoads(context);
+  // A chosen codespace of theirs is a computer while they have it, standing by or not: a start goes
+  // there and waits, or brings it up when its person asks (program#474).
+  const computers =
+    loads.length > 0 ||
+    (holds !== null &&
+      holds.runner !== null &&
+      every.some((load) => load.runner.id === holds.runner));
   return { holds, ran, next: Place.nextOf({ holds, ran, computers }) };
 }
 
