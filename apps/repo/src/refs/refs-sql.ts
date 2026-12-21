@@ -638,6 +638,30 @@ function selectLastReplaced(sql: SqlStorage, ref: string): number {
   );
 }
 
+/** The most updates `hasHeld` reads: the first that set the commit, which a branch cut from it follows. */
+const HELD_READ = 50;
+
+/**
+ * Whether `ref`'s history holds `oid` by its log alone: the ref was set to it, and has only moved
+ * forward since. Never wrongly true. False when the log can't say: the commit came in under another
+ * tip, or before the log began. Two index probes and at most HELD_READ rows, whatever the
+ * repository's size (ref_log_new named, since the planner could walk all of `ref`'s updates).
+ */
+function hasHeld(sql: SqlStorage, ref: string, oid: string): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM (SELECT ref FROM ref_log INDEXED BY ref_log_new " +
+          "WHERE new = ? AND seq >= ? ORDER BY seq LIMIT ?) WHERE ref = ? LIMIT 1",
+        oid,
+        selectLastReplaced(sql, ref),
+        HELD_READ,
+        ref,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** Whether a ref points at `oid` now: any ref's target (refs_peeled, refs_oid), or `ref`'s own tag object. */
 function isTip(sql: SqlStorage, ref: string, oid: string): boolean {
   return (
@@ -1351,6 +1375,7 @@ export {
   keeps,
   insertKeptRemoval,
   selectKeptRemovals,
+  hasHeld,
   selectLastReplaced,
   isTip,
   selectLastTip,
