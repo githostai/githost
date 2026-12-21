@@ -633,7 +633,7 @@ const ADDER_GONE_PAGE = 8;
 /** runner/adder-gone's subrequests at most. */
 const ADDER_GONE_COST = 1 + ADDER_GONE_PAGE;
 
-/** After a failed step, it's tried again this much later: 30 s. */
+/** After a failed step, it's tried again this much later: 30 s. An organization that failed alone backs off from here. */
 const ADDER_GONE_RETRY_MS = 30_000;
 
 /**
@@ -670,11 +670,56 @@ function adderGoneLater(
   });
 }
 
+/** Tell organization `orgId` that this person was revoked at `at` (1). One with no such object (404) has nothing to end. */
+async function tellAdderGone(
+  context: Account.Context,
+  orgId: number,
+  at: number,
+  token: string,
+): Promise<void> {
+  try {
+    await RunnerClient.adderGone(
+      { AccountDomain: context.env.AccountDomain, token },
+      { accountId: orgId },
+      { at },
+    );
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status === 404)) throw error;
+  }
+}
+
+const adderGoneSeal = (context: Account.Context): Promise<string> =>
+  signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "runners-adder-gone",
+    aud: ["auth"],
+    acting: { for: context.entity.accountId },
+    rid: crypto.randomUUID(),
+  });
+
+/** Organization `orgId` is told again by itself, `attempt` failures in, so it holds up no other. */
+function adderGoneOrgLater(
+  context: Account.Context,
+  message: Omit<RunnerActor.AdderGoneOrgMessage, "type">,
+): void {
+  QueueSql.enqueue<RunnerActor.AdderGoneOrgMessage>(
+    context.sql,
+    { type: "runner/adder-gone-org", ...message },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled:
+        Date.now() +
+        Math.max(ADDER_GONE_RETRY_MS, Runner.removedRetryMs(message.attempt)),
+    },
+  );
+}
+
 /**
  * The runner/adder-gone message: the directory's next page of the organizations this person owns (1),
- * and each told (1 each), on a service seal from auth (`runners-adder-gone`) acting for them. One with
- * no such object (404) has nothing to end. Never throws: on any other failure the rest of the page is
- * tried again later, from the last organization told.
+ * and each told (1 each), on a service seal from auth (`runners-adder-gone`) acting for them. Never
+ * throws. An organization that can't be told now is gone past, and told by itself later
+ * (runner/adder-gone-org), so the ones after it aren't held up. Where the page itself can't be read,
+ * it's read again later.
  */
 async function adderGoneStep(
   context: Account.Context,
@@ -689,22 +734,15 @@ async function adderGoneStep(
       after,
       ADDER_GONE_PAGE,
     );
-    const token = await signService({
-      keys: context.env.SERVICE_KEYS,
-      purpose: "runners-adder-gone",
-      aud: ["auth"],
-      acting: { for: personId },
-      rid: crypto.randomUUID(),
-    });
+    const token = await adderGoneSeal(context);
     for (const orgId of page.ids) {
       try {
-        await RunnerClient.adderGone(
-          { AccountDomain: context.env.AccountDomain, token },
-          { accountId: orgId },
-          { at },
-        );
+        await tellAdderGone(context, orgId, at, token);
       } catch (error) {
-        if (!(error instanceof HttpError && error.status === 404)) throw error;
+        console.error("runner/adder-gone: an organization", orgId, error);
+        context.storage.transactionSync(() =>
+          adderGoneOrgLater(context, { at, orgId, attempt: 0 }),
+        );
       }
       told = orgId;
     }
@@ -730,6 +768,21 @@ async function adderGoneStep(
         { after: told, again },
         Date.now() + ADDER_GONE_RETRY_MS,
       ),
+    );
+  }
+}
+
+/** The runner/adder-gone-org message: the one organization told again (1). Never throws: a failure queues the next try. */
+async function adderGoneOrgStep(
+  context: Account.Context,
+  { at, orgId, attempt }: RunnerActor.AdderGoneOrgMessage,
+): Promise<void> {
+  try {
+    await tellAdderGone(context, orgId, at, await adderGoneSeal(context));
+  } catch (error) {
+    console.error("runner/adder-gone-org: failed", orgId, error);
+    context.storage.transactionSync(() =>
+      adderGoneOrgLater(context, { at, orgId, attempt: attempt + 1 }),
     );
   }
 }
@@ -1329,8 +1382,10 @@ async function changeAllowed(
 export {
   applyEnd,
   ADDER_GONE_COST,
+  ADDER_GONE_PAGE,
   adderGone,
   adderGoneLater,
+  adderGoneOrgStep,
   adderGoneStep,
   changeAllowed,
   closeQueue,
