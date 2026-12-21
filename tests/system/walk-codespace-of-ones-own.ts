@@ -79,6 +79,12 @@ await new Promise<void>((r) => {
 });
 const modelPort = String((model.address() as AddressInfo).port);
 
+/** This machine, from a container: on Linux it shares this one's network (agent-container-host.ts). */
+const MACHINE =
+  process.platform === "linux" ? "127.0.0.1" : "host.docker.internal";
+/** What the woken container's githostd said, kept though the container may be gone by the time it's read. */
+const wokenSaid: string[] = [];
+
 const idp = await claimIdp(BASE, [PERSON]);
 const code = randomBytes(24).toString("base64url");
 const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
@@ -236,21 +242,29 @@ try {
   container = ids[0] ?? "";
   made.push(...ids);
   check("one container for it", ids.length === 1 && container !== "", ids);
-  const inside = (script: string, user?: string): string =>
-    docker(
-      "exec",
-      ...(user === undefined ? [] : ["-u", user]),
-      container,
-      "sh",
-      "-c",
-      script,
-    );
+  /** Run in the container, waiting while it's paused: it is for a moment whenever its disk is saved. */
+  const inside = (script: string, user?: string): string => {
+    for (let tries = 0; ; tries++)
+      try {
+        return docker(
+          "exec",
+          ...(user === undefined ? [] : ["-u", user]),
+          container,
+          "sh",
+          "-c",
+          script,
+        );
+      } catch (e) {
+        if (tries === 240 || !String(e).includes("is paused")) throw e;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+      }
+  };
 
   // Claude Code goes to the made-up model, by the machine's settings, as it would to Anthropic. Anthropic
   // itself can't be reached: the made-up sign-in never goes there, and its refusal of it isn't read as the
   // person's sign-in ending.
   const settings = JSON.stringify({
-    env: { ANTHROPIC_BASE_URL: `http://host.docker.internal:${modelPort}` },
+    env: { ANTHROPIC_BASE_URL: `http://${MACHINE}:${modelPort}` },
   });
   /** The made-up model, and Anthropic out of reach, on whichever container the codespace is in now. */
   const toModel = (): void => {
@@ -490,6 +504,11 @@ try {
   );
   container = next;
   made.push(next);
+  const log = spawn("docker", ["logs", "-f", next], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  for (const out of [log.stdout, log.stderr])
+    createInterface({ input: out }).on("line", (l) => wokenSaid.push(l));
   toModel();
   const back = await until(
     "the codespace Available again",
@@ -546,6 +565,7 @@ try {
   console.log(
     "model answered: " + JSON.stringify(standIn.answers).slice(0, 1500),
   );
+  console.log("the woken container said:\n" + wokenSaid.slice(-80).join("\n"));
   if (container !== "")
     try {
       console.log(docker("logs", "--tail", "40", container));
