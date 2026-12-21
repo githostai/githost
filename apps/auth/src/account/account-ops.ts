@@ -591,7 +591,17 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         throw invalid("a person has no owner");
       if (grant !== undefined || creatorId !== undefined || chain !== undefined)
         throw invalid("grant, creatorId, chain: agents only");
-      return { accountId, login, type, name, bio, createdAt };
+      if (body["madeBy"] !== undefined && !isId(body["madeBy"]))
+        throw invalid("madeBy: the administrator who made it, by id");
+      return {
+        accountId,
+        login,
+        type,
+        name,
+        bio,
+        createdAt,
+        madeBy: body["madeBy"],
+      };
     case "Organization":
       // No owner: the acceptance org (directory id 1), or a site administrator's (auth checked).
       if (!(isId(firstOwner) || firstOwner === null))
