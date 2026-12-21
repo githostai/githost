@@ -150,7 +150,7 @@ export function transform(html: string, ctx: TransformContext): Transformed {
   html = html.replace(
     /<td([^>]*)>((?:(?!<\/td>)[\s\S])*)<\/td>(?=\s*<\/tr>)/g,
     (cell, attrs: string, inner: string) =>
-      [...text(inner)].length > SHORT_CELL && !inner.includes("<img")
+      text(inner).length > SHORT_CELL && !inner.includes("<img")
         ? `<td${attrs} class="prose">${inner}</td>`
         : cell,
   );
