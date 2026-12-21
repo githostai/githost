@@ -8934,6 +8934,35 @@ describe("an agent's machine (program#394)", () => {
     // Asleep, its machine may be up for a visit: the door answers whether it is.
     expect((await open("person")).status).toBe(204);
   });
+
+  it("says there's no machine where there's no session, and lets a start that's on its way be (program#474, 1452)", async () => {
+    await world();
+    // No session at all: nothing to wake, so not "asleep", which a page would offer to wake.
+    expect(await open("person")).toMatchObject({
+      status: 409,
+      type: "no-machine",
+    });
+    const id = await started();
+    // Starting (opening its page may have woken it): Wake leaves it be, and the page says it's starting.
+    expect(
+      (await call(AGENT, await seal("person"), "POST", "/machine/wake", null))
+        .status,
+    ).toBe(202);
+    expect(
+      (await jobs()).filter((j) => JSON.stringify(j).includes('"kind":"open"')),
+    ).toHaveLength(0);
+    expect(await open("person")).toMatchObject({
+      status: 409,
+      type: "starting",
+    });
+    // Ended: no machine again.
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "ended", { why: "stopped" }));
+    expect(await open("person")).toMatchObject({
+      status: 409,
+      type: "no-machine",
+    });
+  });
 });
 
 describe("a session on a person's own machine, beside the runners' (its plugin began it)", () => {

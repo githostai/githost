@@ -4308,9 +4308,11 @@ async function wakeFor(
 ): Promise<void> {
   const { context } = access;
   const live = SessionSql.selectLive(context.sql, agent.accountId);
+  // Already starting (opening its page may have woken it): its machine is on its way, and the page, asking
+  // again, says it's starting.
+  if (live?.state === "starting") return;
   if (
     live === undefined ||
-    live.state === "starting" ||
     live.state === "stopping" ||
     Machine.onMachine(live.runner)
   )
@@ -4587,11 +4589,18 @@ async function carryMachine(
   // Starting, or held until it may stand by: not asleep, so a page mustn't offer to wake it.
   if (live?.state === "starting")
     return await startingIn(access, by, agent, live);
+  // No session at all, or one ending: there's no machine to wake, and a page that offered Wake would wake
+  // nothing (program#474, 1452). Its machine comes with a session.
   if (
     live === undefined ||
-    (live.state !== "running" && live.state !== "asleep") ||
-    Machine.onMachine(live.runner)
+    (live.state !== "running" && live.state !== "asleep")
   )
+    throw new HttpError({
+      status: 409,
+      type: "no-machine",
+      message: "It has no machine: start it first",
+    });
+  if (Machine.onMachine(live.runner))
     throw new HttpError({
       status: 409,
       type: "not-running",
@@ -4851,7 +4860,11 @@ async function portsOpen(
       () => Promise.resolve(),
     );
   } catch (error) {
-    if (error instanceof HttpError && error.type === "not-running") return [];
+    if (
+      error instanceof HttpError &&
+      (error.type === "not-running" || error.type === "no-machine")
+    )
+      return [];
     throw error;
   }
   return await portsAnswered(res, agent.accountId);
