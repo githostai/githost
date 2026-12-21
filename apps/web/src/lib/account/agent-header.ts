@@ -104,20 +104,24 @@ function waking(
   live: AgentSession | undefined,
   budget: Budget | null,
   now: number,
+  sentAt: number | null,
 ): AgentState | null {
+  if (live === undefined || live.state !== "asleep") return null;
+  // A message sent to it since it fell asleep wakes it, whether or not the wake is recorded yet: right
+  // after you've written to it, it never reads as done for now.
+  const wokenAt =
+    live.wokenAt ?? (sentAt !== null && sentAt >= live.since ? sentAt : null);
   if (
-    live === undefined ||
-    live.state !== "asleep" ||
-    live.wokenAt === null ||
+    wokenAt === null ||
     budget?.exhausted === true ||
-    wokenWhen(live) !== "waking" ||
-    now - live.wokenAt >= WAKING_MS
+    wokenWhen({ ...live, wokenAt }) !== "waking" ||
+    now - wokenAt >= WAKING_MS
   )
     return null;
   return {
     state: "starting",
     label: "Waking",
-    at: live.wokenAt,
+    at: wokenAt,
     live: true,
     by: null,
     why: null,
@@ -142,6 +146,8 @@ export function headerOf(
   at: {
     readonly fundedAt: number | null;
     readonly now: number;
+    /** When the newest message to it that it hasn't read was sent: a wake the page knows of itself. */
+    readonly sentAt?: number | null | undefined;
   },
   /** Its owner's runners, as the page already read them (none where it didn't): whether its computer is off,
    * or full, and whose it is. */
@@ -157,7 +163,10 @@ export function headerOf(
   const live = sessions?.live;
   const budget = sessions?.budget ?? null;
   const newest = sessions?.sessions[0];
-  const state = !gone && halt === null ? waking(live, budget, at.now) : null;
+  const state =
+    !gone && halt === null
+      ? waking(live, budget, at.now, at.sentAt ?? null)
+      : null;
   const acts = sessions !== null && !isSelf && !retired;
   const own = agentState({
     compact: sessions?.compact ?? {

@@ -137,6 +137,36 @@ const ended = () =>
     [],
   );
 
+void test("written to while asleep, it reads Waking from the message's own time, before any wake is recorded", () => {
+  const asleep: AgentSession = {
+    ...endedSession,
+    state: "asleep",
+    since: 1_000,
+    endedAt: null,
+    endedWhy: null,
+    wokenAt: null,
+  };
+  const at = (sentAt: number | null) =>
+    headerOf(
+      facts({
+        sessions: {
+          sessions: [asleep],
+          compact: { state: "asleep", since: 1_000, session: "s1" },
+          live: asleep,
+          budget: null,
+          yourLogin: false,
+        },
+      }),
+      { id: 1, login: "ada", signedIn: true },
+      { fundedAt: null, now: 3_000, sentAt },
+      [],
+    ).state;
+  assert.deepEqual([at(2_000).label, at(2_000).at], ["Waking", 2_000]);
+  // A message from before it fell asleep woke nothing, and none at all leaves it done for now.
+  assert.equal(at(900).state, "done");
+  assert.equal(at(null).state, "done");
+});
+
 void test("Fund… is offered only to someone signed in themselves: a browser a token opened is refused it (githost#677)", () => {
   const funds = (signedIn: boolean) =>
     headerOf(
