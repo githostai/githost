@@ -21,7 +21,6 @@ pub mod runner;
 #[cfg(unix)]
 pub mod screen;
 pub mod secrets;
-pub mod service;
 pub mod session_env;
 pub mod socket;
 pub mod sweep;

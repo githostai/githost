@@ -32,8 +32,8 @@ interface Props {
   viewer: string;
   /** The viewer may change its goal (they may start and fund it). */
   mayChange: boolean;
-  /** Its session, which says when it reads a goal set now: running, asleep, or none live. */
-  session: "working" | "asleep" | "none";
+  /** Its session, which says when it reads a goal set now: running, waiting for a place, asleep, or none live. */
+  session: "working" | "waiting" | "asleep" | "none";
   /** Where its forms post: the page, as it's open. */
   action: string;
   /** What came of an act on this goal just now; null where there was none. */
