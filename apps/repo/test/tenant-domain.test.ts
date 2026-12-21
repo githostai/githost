@@ -5540,6 +5540,13 @@ describe("lists", () => {
     const repo = String(REPOS.orgRepo);
     // An agent of another organization, as the directory has it: this Tenant holds no row for it, nor its chain.
     await addAccount(env.directory, { id: A.stranger, login: "elsewhere" });
+    // The directory is the file's: the stranger is a person again for the tests after this one.
+    onTestFinished(async () => {
+      await env.directory
+        .prepare("UPDATE accounts SET type = 'User' WHERE id = ?")
+        .bind(A.stranger)
+        .run();
+    });
     await env.directory.batch([
       env.directory
         .prepare("UPDATE accounts SET type = 'Organization' WHERE id = ?")
