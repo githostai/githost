@@ -255,6 +255,7 @@ function sessions(): Record<
     goalSetAt: at - 7_200_000,
     endedAt: at - 3_600_000,
     endedWhy: "renewed",
+    stopCause: null,
     endedBy: 101,
     renewedBy: { id: "s2", startedAt: at - 3_600_000, startedBy: 101 },
     kept: [
@@ -363,6 +364,7 @@ function sessions(): Record<
     message: "Say hello, then wait.\nNothing else.",
     endedAt: at - 1_700_000,
     endedWhy: `failed: claude --bg exited 1: Workspace not trusted. Run \`claude\` in /srv/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`,
+    stopCause: null,
   });
   // Another conversation ada started on her machine, after s8's.
   const s12 = waiting("s12", {
