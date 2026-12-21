@@ -787,11 +787,19 @@ tr.ch-del {
   min-height: 0;
   overflow: hidden;
 }
+/* The box decides the terminal's size, never its rows: one last used in a taller window would otherwise
+   push a phone's page past its screen, and be measured at that. At another window's size it scrolls. */
 .mc-xterm {
   position: relative;
+  overflow: auto;
 }
 .mc-xterm-in {
-  height: 100%;
+  position: absolute;
+  inset: var(--space-inline) var(--space-parts);
+}
+/* Where typing goes, unseen: without a text box's own least height, which would give the box a scroll. */
+.mc-xterm .xterm-helper-textarea {
+  min-height: 0;
 }
 /* The address under the pointer, where a browser shows a page's. */
 .mc-link {
