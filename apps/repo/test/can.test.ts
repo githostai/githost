@@ -2402,3 +2402,60 @@ describe("can: a wiki (program#395)", () => {
     }
   });
 });
+
+describe("can: blocked by whoever owns it (githost#363)", () => {
+  const blocked: Partial<Reach.RoleAnswer> = { blocked: true };
+  it("reads a public repository and changes nothing there, by can() and allows() alike, asking the owner's Tenant for the write", async () => {
+    for (const by of ["can", "allows"] as const) {
+      const read = await decideCounted(
+        { action: "contents:read", claims: person(PERSON), reach: blocked },
+        by,
+      );
+      expect(read.outcome, by).toMatchObject({ ok: true });
+      for (const action of ["issues:write", "pulls:write"] as const) {
+        const wrote = await decideCounted(
+          { action, claims: person(PERSON), reach: blocked },
+          by,
+        );
+        expect([by, action, wrote.outcome, wrote.role]).toEqual([
+          by,
+          action,
+          refused(403, "forbidden"),
+          1,
+        ]);
+      }
+      // Unblocked, the same write goes through at once: the answer is all it reads.
+      const after = await decideCounted(
+        { action: "issues:write", claims: person(PERSON), reach: {} },
+        by,
+      );
+      expect(after.outcome, by).toMatchObject({ ok: true });
+    }
+  });
+
+  it("refuses even a role it was given, and an agent acting for someone blocked, for every write", async () => {
+    expect(
+      await decide({
+        action: "contents:write",
+        claims: person(PERSON),
+        params: push("refs/heads/main"),
+        reach: { ...writer, blocked: true },
+      }),
+    ).toEqual(refused(403, "forbidden"));
+    expect(
+      await decide({
+        action: "contents:write",
+        claims: agent(grant()),
+        params: push("topic"),
+        reach: { ...writer, inside: true, grantVersion: 1, blocked: true },
+      }),
+    ).toEqual(refused(403, "forbidden"));
+    expect(
+      await decide({
+        action: "contents:read",
+        claims: agent(grant()),
+        reach: { ...writer, inside: true, grantVersion: 1, blocked: true },
+      }),
+    ).toMatchObject({ ok: true });
+  });
+});
