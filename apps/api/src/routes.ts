@@ -4734,6 +4734,33 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "GET",
+    path: "/api/v3/user/runners/:runner_id/workflows",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 1,
+    summary:
+      "The repositories whose self-hosted workflow jobs a computer takes (githost#463): its queue's list (1), the names (1).",
+  },
+  {
+    aspect: "principals",
+    method: "PUT",
+    path: "/api/v3/user/runners/:runner_id/workflows/:owner/:repo",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "Offer a computer for a repository's self-hosted workflow jobs, as whoever added it and an admin of the repository: auth's list for who added it and the queue's list together (2), the repository from the directory (1), the repository's list (1), then the queue's (1). 404 for a repository they can't see.",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/user/runners/:runner_id/workflows/:owner/:repo",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Take a repository off a computer: the queue's list (1), the repository from the directory when the list doesn't name it (1), the queue's (1), then the repository's list (1). 204.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
     path: "/api/v3/orgs/:org/runners",
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
@@ -4947,6 +4974,33 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     summary:
       "Let a person or an agent (owner/name) start agents on a computer, or take them off its list: the account's id from the directory (1), an org's id (1), auth's change (1), the names (1).",
   })),
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/runners/:runner_id/workflows",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "The repositories whose self-hosted workflow jobs a computer takes (githost#463): its queue's list (1), an org's id from the directory (1), the names (1).",
+  },
+  {
+    aspect: "principals",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/runners/:runner_id/workflows/:owner/:repo",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 5,
+    summary:
+      "Offer a computer for a repository's self-hosted workflow jobs, as whoever added it and an admin of the repository: auth's list for who added it and the queue's list together (2), an org's id from the directory (1), the repository from the directory (1), the repository's list (1), then the queue's (1). 404 for a repository they can't see.",
+  },
+  {
+    aspect: "principals",
+    method: "DELETE",
+    path: "/api/v3/orgs/:org/runners/:runner_id/workflows/:owner/:repo",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "Take a repository off a computer: the queue's list (1), an org's id from the directory (1), the repository from the directory when the list doesn't name it (1), the queue's (1), then the repository's list (1). 204.",
+  },
   {
     aspect: "principals",
     method: "GET",

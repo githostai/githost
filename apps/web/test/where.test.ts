@@ -14,6 +14,8 @@ import {
   whereChoices,
   whereOf,
   type ClaudeHere,
+  STOPS,
+  type WhereCodespace,
   type WhereRunner,
 } from "../src/lib/where.ts";
 
@@ -28,6 +30,15 @@ const runner = (id: string, name: string, online: boolean): WhereRunner => ({
 });
 const studio = runner("r1", "studio", false);
 const laptop = runner("r2", "laptop", true);
+const wren: WhereCodespace = {
+  id: "cs1",
+  displayName: "wren",
+  capacity: 2,
+  standingBy: true,
+  state: "Available",
+  signedIn: true,
+  sandboxRefused: null,
+};
 const claude = (
   credential: NonNullable<ClaudeHere["credential"]>,
 ): ClaudeHere => ({ containers: true, credential });
@@ -37,9 +48,11 @@ const offered = (
   runners: readonly WhereRunner[],
   here: ClaudeHere | null,
   maySet = true,
+  codespaces: readonly WhereCodespace[] = [],
 ) =>
   whereChoices({
     runners,
+    codespaces,
     claude: here,
     maySet,
     whose: "your",
@@ -47,6 +60,42 @@ const offered = (
   });
 
 void describe("what a form offers", () => {
+  void it("offers a person's own codespace after their computers, saying what a start does there and that agents there act as themselves", () => {
+    const names = " Agents there work under their own names.";
+    const line = (c: Partial<WhereCodespace>) =>
+      offered([studio], null, true, [{ ...wren, ...c }]).at(-1);
+    assert.deepEqual(line({}), {
+      value: "cs1",
+      label: "On wren, your codespace",
+      detail: `With the Claude signed in there. Standing by, up to 2 at once.${names}`,
+      spend: STOPS,
+    });
+    assert.equal(
+      line({ standingBy: false, state: "Shutdown" })?.detail,
+      `A start brings it up and runs githost-runner there.${names}`,
+    );
+    assert.equal(
+      line({ standingBy: false })?.detail,
+      `A start runs githost-runner there.${names}`,
+    );
+    assert.equal(
+      line({ standingBy: false, state: "Shutdown", signedIn: false })?.detail,
+      `A start brings it up and runs githost-runner there, then waits for you to sign in to Claude.${names}`,
+    );
+    assert.equal(
+      line({ signedIn: false })?.detail,
+      `Nobody is signed in to Claude there, so a start waits for you to sign in from its terminal.${names}`,
+    );
+    assert.equal(
+      line({ sandboxRefused: "bubblewrap can't make a namespace." })?.detail,
+      `With the Claude signed in there. Standing by, up to 2 at once.${names} Without Claude Code's sandbox, which can't start there.`,
+    );
+    assert.deepEqual(
+      offered([studio], null).map((c) => c.value),
+      ["r1"],
+    );
+  });
+
   void it("says which computers are standing by, and that an offline one starts it later", () => {
     const by = offered([laptop], kept).find((c) => c.value === "r2");
     assert.match(by?.detail ?? "", /Standing by, up to \d+ at once\./);
@@ -193,13 +242,20 @@ void describe("a choice", () => {
     const words = (where: string): string => {
       const choice = choiceOf(where);
       assert.ok(choice !== null);
-      return placeWords(choice, [studio], "your");
+      return placeWords(choice, [studio], [wren], "your");
     };
     assert.equal(words("r1"), "on studio");
     assert.equal(words("githost"), "on githost");
     assert.equal(words("computer"), "on studio");
+    // A person's own codespace is named as itself, never as the one computer.
+    assert.equal(words("cs1"), "on wren, your codespace");
     assert.equal(
-      placeWords({ place: "computer", runner: null }, [studio, laptop], "your"),
+      placeWords(
+        { place: "computer", runner: null },
+        [studio, laptop],
+        [],
+        "your",
+      ),
       "on any of your computers",
     );
     assert.equal(
@@ -216,7 +272,6 @@ void describe("heldWords", () => {
     name: "wren",
     waking: false,
     standingBy: true,
-    sandboxRefused: null,
     signedIn: true,
   } as const;
   void it("says what a held start waits for, and that it starts by itself", () => {
@@ -257,14 +312,6 @@ void describe("heldWords", () => {
     assert.match(
       heldWords({ ...cs, standingBy: false, signedIn: false }).line,
       /^Waiting for you to run githost-runner in wren\. Type githost-runner in its terminal/,
-    );
-    assert.equal(
-      heldWords({
-        ...cs,
-        sandboxRefused: "bubblewrap isn't installed.",
-        signedIn: false,
-      }).line,
-      "Waiting in wren: Claude Code's sandbox can't start there (bubblewrap isn't installed). It starts by itself once it can.",
     );
     assert.equal(
       heldWords({ ...cs, signedIn: false }).head,
