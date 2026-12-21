@@ -499,10 +499,21 @@ describe("opening its machine", () => {
     for (const op of ["down", "tunnel"])
       expect(await enter(c.name, op, mine), op).toBe(404);
     expect(await by(c.id)).toHaveLength(1);
+    // Once its person's access to its repository has ended, it doesn't open, until it's given back.
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = 5 WHERE id = ?", c.id);
+    });
+    expect(await enter(c.name, "ls", mine)).toBe(404);
+    expect(await by(c.id)).toHaveLength(1);
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = NULL WHERE id = ?", c.id);
+    });
+    expect(await enter(c.name, "ls", mine)).toBe(204);
+    expect(await by(c.id)).toHaveLength(2);
     // Deleted, it's nobody's.
     await send("POST", "/codespaces/delete", { names: [c.name] });
     expect(await enter(c.name, "ls", mine)).toBe(404);
-    expect(await by(c.id)).toHaveLength(1);
+    expect(await by(c.id)).toHaveLength(2);
   });
 
   it("is let in on web's claim for its person", async () => {

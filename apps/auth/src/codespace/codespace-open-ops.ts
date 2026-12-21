@@ -9,6 +9,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import { signService } from "../sign.ts";
 import * as CodespaceOps from "./codespace-ops.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
+import type * as Codespace from "./codespace.ts";
 
 const notFound = (): HttpError =>
   new HttpError({ status: 404, type: "not-found", message: "Not Found" });
@@ -20,9 +21,36 @@ const notFound = (): HttpError =>
 const REFUSED = new Set(["down", "tunnel"]);
 
 /**
+ * Who may be in a codespace of a person's own, by any way in (its page, its apps' ports): its person alone,
+ * live, and a full credential of theirs or a front's for them; and not once their access to its repository
+ * has ended, whoever pays for it, since its owner took the code back (program#474, 1296). 404 to anyone
+ * else, as for one that isn't there. Answers the codespace.
+ */
+function requireOpener(
+  access: Account.ContextAccess,
+  name: string,
+): Codespace.Val {
+  const c = CodespaceOps.requireOwn(access, name);
+  CodespaceOps.requireLivePerson(access.context);
+  if (c.accessEndedAt !== null) throw notFound();
+  return c;
+}
+
+/**
+ * Whether codespace `id` is still its person's to be in, as requireOpener decides: it isn't deleted,
+ * their access to its repository hasn't ended, and their account hasn't.
+ */
+function stillOpens(context: Account.Context, id: string): boolean {
+  return (
+    CodespaceSql.selectById(context.sql, id)?.accessEndedAt === null &&
+    CodespaceOps.livePerson(context) !== undefined
+  );
+}
+
+/**
  * GET /codespaces/:name/machine/:op, PUT /codespaces/:name/machine/file: carried through its queue (1),
- * the answer returned as it is. A shell's WebSocket is relayed here, and ends once it isn't theirs to be
- * in: the codespace deleted, or their account ended.
+ * the answer returned as it is. Every WebSocket (a shell, and what follows or watches it) is relayed
+ * here, and ends once it isn't theirs to be in (stillOpens).
  */
 async function open(
   access: Account.ContextAccess,
@@ -31,9 +59,9 @@ async function open(
   request: Request,
 ): Promise<Response> {
   if (REFUSED.has(op)) throw notFound();
-  const c = CodespaceOps.requireOwn(access, name);
+  const c = requireOpener(access, name);
   const { context } = access;
-  const person = CodespaceOps.requireLivePerson(context).accountId;
+  const person = context.entity.accountId;
   const answer = await RunnerQueueClient.machine(
     {
       RunnerQueueDomain: context.env.RunnerQueueDomain,
@@ -50,14 +78,13 @@ async function open(
     request,
     person,
   );
-  if (op !== "shell" || answer.status !== 101 || answer.webSocket === null)
-    return answer;
-  const stillMay = (): Promise<boolean> =>
-    Promise.resolve(
-      CodespaceSql.selectById(context.sql, c.id) !== undefined &&
-        CodespaceOps.livePerson(context) !== undefined,
-    );
-  return SessionOps.relayShell(answer.webSocket, stillMay, () => undefined);
+  if (answer.status !== 101 || answer.webSocket === null) return answer;
+  return SessionOps.relayShell(
+    answer.webSocket,
+    () => Promise.resolve(stillOpens(context, c.id)),
+    () => undefined,
+    answer.headers.get("sec-websocket-protocol") ?? undefined,
+  );
 }
 
-export { open };
+export { open, requireOpener, stillOpens };

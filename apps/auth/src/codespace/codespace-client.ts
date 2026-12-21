@@ -50,6 +50,7 @@ async function machine(
   const headers = new Headers({ authorization: "Bearer " + access.token });
   for (const header of [
     "upgrade",
+    "sec-websocket-protocol",
     "content-type",
     "content-length",
     "content-digest",
