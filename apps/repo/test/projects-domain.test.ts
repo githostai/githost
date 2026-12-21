@@ -3196,6 +3196,7 @@ describe("its items follow their issues", () => {
     const told = {
       repoId: repo.id,
       repo: repo.name,
+      ownerId: OWNER,
       extras: {
         parentTitle: null,
         draft: false,
@@ -3544,6 +3545,7 @@ describe("its items follow their issues", () => {
         {
           repoId: repo.id,
           repo: repo.name,
+          ownerId: OWNER,
           issue: asClosed,
           extras: {
             parentTitle: null,
@@ -3795,6 +3797,17 @@ describe("its items follow their issues", () => {
         autoAdds: autoAdds.map((a) => `${a.owner}/${a.repo}`),
       };
     };
+    /** The address each item's stored copy has, which a workflow's filter reads with no reader to ask. */
+    const stored = () =>
+      runInDurableObject(P as never, (_i: unknown, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ facts: string }>("SELECT facts FROM items ORDER BY item_id")
+          .toArray()
+          .map((r) => {
+            const f = JSON.parse(r.facts) as { owner: string; repo: string };
+            return `${f.owner}/${f.repo}`;
+          }),
+      );
     const all = (address: string) => ({
       card: address,
       groups: [[address, 2]],
@@ -3813,6 +3826,7 @@ describe("its items follow their issues", () => {
     );
     for (let i = 0; i < 10 && (await runDurableObjectAlarm(R)); i++);
     expect(await says("p4801/" + name)).toEqual(all("p4801/" + name));
+    expect(await stored()).toEqual(["p4801/" + name, "p4801/" + name]);
 
     await ok(
       call(R, owner, "POST", "/transfer", {
@@ -3824,6 +3838,7 @@ describe("its items follow their issues", () => {
     );
     for (let i = 0; i < 10 && (await runDurableObjectAlarm(R)); i++);
     expect(await says("projorg/" + name)).toEqual(all("projorg/" + name));
+    expect(await stored()).toEqual(["projorg/" + name, "projorg/" + name]);
   });
 
   it("records the membership at the add, and a change reaches the item through the Repo's queue, closed → Done", async () => {

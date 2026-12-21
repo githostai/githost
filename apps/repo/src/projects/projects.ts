@@ -557,8 +557,10 @@ interface ItemAdd {
  */
 interface FactsTold {
   readonly repoId: number;
-  /** The repository's name now: the item keeps its owner's login as it had it. */
+  /** The repository's name now. */
   readonly repo: string;
+  /** Its owner now, whose login the item keeps (named with the issue's people, in the same call). */
+  readonly ownerId: number;
   readonly issue: Issues.Val;
   readonly extras: ContentExtras;
 }
