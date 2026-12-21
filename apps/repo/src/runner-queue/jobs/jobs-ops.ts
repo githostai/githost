@@ -9,6 +9,7 @@ import { MAX_KEPT } from "../runner-queue-parse.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as ForgetActor from "../boot/forget-actor.ts";
+import { isHeld } from "../codespace/standing-by.ts";
 import * as AnswerActor from "./answer-actor.ts";
 import * as JobsSql from "./jobs-sql.ts";
 import { idleTimeoutOf } from "./idle-timeout.ts";
@@ -360,7 +361,9 @@ function hand(
   const room =
     context.entity.capacity -
     (mode.kind === "push" ? mode.busy : JobsSql.busy(sql));
-  let next = JobsSql.selectNext(sql, now, room);
+  // A codespace that isn't standing by, or where nobody is signed in: nothing starts there yet.
+  const endsOnly = isHeld(context);
+  let next = JobsSql.selectNext(sql, now, room, endsOnly);
   while (
     next !== undefined &&
     OPENS.has(next.kind) &&
@@ -372,7 +375,7 @@ function hand(
       { ok: false, error: "its session ended before a runner ran it" },
       now,
     );
-    next = JobsSql.selectNext(sql, now, room);
+    next = JobsSql.selectNext(sql, now, room, endsOnly);
   }
   if (next === undefined) return undefined;
   if (mode.kind === "take" && resizing(context, next, now, mode.size))
@@ -690,7 +693,10 @@ function failWaiting(
   /** Leave the wakes queued: their sessions sleep, and say why. */
   wakesWait = false,
 ): void {
+  const held = isHeld(context);
   for (const job of JobsSql.selectTakeable(context.sql, now)) {
+    // Held, it waits for its person and not for the container that didn't come.
+    if (held && RUNS.has(job.kind)) continue;
     if (wakesWait && job.kind === "wake") {
       SessionsOps.saySleepsWhy(context, job.session, "failed: " + why, now);
       continue;

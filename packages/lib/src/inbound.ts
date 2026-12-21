@@ -293,6 +293,8 @@ interface InboundRunnerCodespaceMessage {
   readonly why: string | null;
   /** Null: its machine hasn't said. */
   readonly signedIn: boolean | null;
+  /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
+  readonly standing: { readonly on: boolean; readonly choice: number };
   readonly at: number;
 }
 
@@ -718,6 +720,9 @@ function isRunnerCodespaceMessage(
     isMachineState(v["state"]) &&
     (v["why"] === null || typeof v["why"] === "string") &&
     (v["signedIn"] === null || typeof v["signedIn"] === "boolean") &&
+    isRecord(v["standing"]) &&
+    typeof v["standing"]["on"] === "boolean" &&
+    isBytes(v["standing"]["choice"]) &&
     isBytes(v["at"])
   );
 }

@@ -26,6 +26,7 @@ import {
   REPORT_MAX_FOLDERS,
   REPORT_MAX_SESSIONS,
   isRemoteControlUrl,
+  type StandingBy,
   type CodespaceBody,
   type ContainerDef,
   type Def,
@@ -122,7 +123,34 @@ function parseCodespace(body: Json): CodespaceBody {
     size: body.size,
     idleMinutes: body.idleMinutes,
     start: body.start,
+    standing: standingOf(body.standing),
+    press: optBool(body.press, "press"),
   };
+}
+
+/** A codespace's choice, as its person's record has it. */
+function standingOf(value: unknown): StandingBy {
+  if (
+    !isObject(value) ||
+    typeof value.on !== "boolean" ||
+    !isCount(value.choice)
+  )
+    return contract("standing must be {on, choice}");
+  return { on: value.on, choice: value.choice };
+}
+
+function optBool(value: unknown, name: string): boolean | undefined {
+  if (value !== undefined && typeof value !== "boolean")
+    return contract(name + " must be true or false");
+  return value;
+}
+
+/** A report's choice: what its person chose there, and the number it saw. */
+function choiceSaid(value: unknown): Report["standing_by"] {
+  if (value === undefined) return undefined;
+  if (!isObject(value) || typeof value.on !== "boolean" || !isCount(value.saw))
+    return contract("standing_by must be {on, saw}");
+  return { on: value.on, saw: value.saw };
 }
 
 /** `POST /`: the runner as its owner registers it. */
@@ -520,6 +548,7 @@ function parseReport(body: Json): Report {
       typeof body.claude_signed_in === "boolean"
         ? body.claude_signed_in
         : undefined,
+    standing_by: choiceSaid(body.standing_by),
   };
 }
 

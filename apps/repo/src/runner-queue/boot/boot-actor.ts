@@ -26,6 +26,7 @@ import * as JobsSql from "../jobs/jobs-sql.ts";
 import * as MachineOps from "../machine-ops.ts";
 import type * as Ctx from "../runner-queue-context.ts";
 import type * as MachineTime from "../../tenant/machine-time/machine-time.ts";
+import { isHeld } from "../codespace/standing-by.ts";
 import { unwant, userOf, wanted } from "../codespace/wanted.ts";
 import * as RunnerQueue from "../runner-queue.ts";
 import * as BootSql from "./boot-sql.ts";
@@ -105,8 +106,11 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   const asked = storage.transactionSync((): BootSql.Row | undefined => {
     BootSql.clearAsk(sql);
     if (revokedAt !== null) return undefined;
-    if (JobsSql.anyQueued(sql, now) || wanted(context))
-      return BootSql.countAsk(sql, now);
+    // What's held (codespace/standing-by.ts) starts no container: only its person's wanting it does, or an end.
+    const waits = isHeld(context)
+      ? JobsSql.anyQueuedEnd(sql, now)
+      : JobsSql.anyQueued(sql, now);
+    if (waits || wanted(context)) return BootSql.countAsk(sql, now);
     // None to take: the container holds what's open, and is asked for again if its lease lapses.
     BootSql.settle(sql);
     const lapses = JobsSql.selectNextLapse(sql);

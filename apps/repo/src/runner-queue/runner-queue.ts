@@ -42,7 +42,20 @@ interface CodespaceBody extends RunnerQueueRef {
   readonly size: AgentSize;
   readonly idleMinutes: number;
   readonly start: boolean;
+  /** Whether it stands by for their agents, as their record of it has it: taken when it's the newer. */
+  readonly standing: StandingBy;
+  /** What they just pressed about that; left out, nothing. */
+  readonly press?: boolean | undefined;
 }
+
+/** Whether a codespace is standing by for its person's agents, and the number of that choice, 0 as made. */
+interface StandingBy {
+  readonly on: boolean;
+  readonly choice: number;
+}
+
+/** Why a start waits in its codespace: its person hasn't had it stand by, or isn't signed in to Claude there. */
+type Wait = "not-standing-by" | "sign-in";
 
 /** Most sessions a runner runs at once. */
 const MAX_CAPACITY = 64;
@@ -264,6 +277,10 @@ type EnqueueRefusal =
 /** 201 `{ jobId }`; a refusal is 409 with its type. */
 interface EnqueueAnswer {
   readonly jobId: string;
+  /** A codespace's: what holds the job, every reason that does; none, nothing does. */
+  readonly waits?: readonly Wait[] | undefined;
+  /** A codespace's, as it stands. */
+  readonly standing?: StandingBy | undefined;
 }
 
 /** `POST /sessions/stop`: how many sessions it stopped, each now stopping (githost#245). */
@@ -274,6 +291,8 @@ interface StopSessionsAnswer {
 /** `POST /jobs/take`: the next job, leased, or null. No wait: the channel says when to take. */
 interface TakeAnswer {
   readonly job: Job | null;
+  /** A codespace's, as it stands: a press on its page reaches a githostd that's waiting for work. */
+  readonly standing_by?: StandingBy | undefined;
 }
 
 /** The runner's answer to a job (the runner's wire). */
@@ -421,6 +440,13 @@ interface Report {
     | undefined;
   /** A codespace's: whether Claude Code is signed in there. Absent: githostd can't say. */
   readonly claude_signed_in?: boolean | undefined;
+  /**
+   * A codespace's: what its person chose in its terminal, which githost hasn't answered for yet, and the
+   * number of the choice before it as githostd knew it.
+   */
+  readonly standing_by?:
+    | { readonly on: boolean; readonly saw: number }
+    | undefined;
 }
 
 /**
@@ -469,6 +495,8 @@ const REPORT_MAX_FOLDERS = 500;
 interface ReportAnswer {
   readonly stop: readonly string[];
   readonly unknown: readonly string[];
+  /** A codespace's, as it stands with this report's own choice taken or not. */
+  readonly standing_by?: StandingBy | undefined;
 }
 
 /** An agent's folder on the runner, as it last reported it: its size, and when it said so (ms). */
@@ -538,6 +566,8 @@ export type {
   RunnerQueueDef as Def,
   RunnerQueueVal as Val,
   CodespaceBody,
+  StandingBy,
+  Wait,
   RunnerKind,
   JobKind,
   Goal,
