@@ -578,7 +578,7 @@ void describe("what a credential reaches of a private repository", () => {
       ada,
       "PUT",
       `/api/admin/accounts/${encodeURIComponent(agent)}`,
-      { restore: { creator: OWNER, grant: "empty" } },
+      { restore: { creator: OWNER, grant: "empty", may_start: false } },
     );
     // A role on both while its grant has both (a role outside a grant is refused), then its owner
     // narrows the grant to the other alone: its grant is what keeps it out of the den.
