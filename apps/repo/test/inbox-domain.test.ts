@@ -171,6 +171,8 @@ interface Fake {
   recorded: { homeId: number; body: Timeline.RecordBody }[];
   /** What the Inbox told repositories their comments' mentions were heard. */
   mentionsHeard: { repoId: number; heard: readonly unknown[] }[];
+  /** Each session's state on its runner's queue, by session (githost#229); "fails" throws. */
+  runnerStates: Map<string, string>;
   /** recordMessages fails: as a home that's down (500) or refuses (404); null answers. */
   recordFails: number | null;
   /** The agent's home holds no grant for it (403 `no-grant`). */
@@ -201,6 +203,7 @@ const freshFake = (): Fake => ({
   calls: [],
   recorded: [],
   mentionsHeard: [],
+  runnerStates: new Map(),
   recordFails: null,
   noGrant: false,
 });
@@ -296,6 +299,14 @@ const ports: Ctx.Ports = {
   repo: {
     async mentionsHeard(repoId, heard) {
       fake.mentionsHeard.push({ repoId, heard });
+    },
+  },
+  runner: {
+    async sessionState(runner, session) {
+      fake.calls.push("sessionState " + runner);
+      const state = fake.runnerStates.get(session);
+      if (state === "fails") throw new Error("the runner's queue is down");
+      return state;
     },
   },
   tenant: {
@@ -1166,6 +1177,65 @@ describe("the Inbox's edge", () => {
         session: "s-7",
       },
     ]);
+  });
+
+  it("refuses the session githost calls asleep until its runner's queue says it runs again (githost#229)", async () => {
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'helper', 'helper')",
+      )
+      .bind(A.agent, A.person)
+      .run();
+    const name = await fresh("agent");
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...principal("agent"), session: "s-9" },
+    });
+    const take = async (): Promise<{ status: number; body: unknown }> => {
+      const res = await stubOf(name).fetch(
+        "https://inbox.local/deliveries/take",
+        { method: "POST", headers: { Authorization: "Bearer " + seal } },
+      );
+      const text = await res.text();
+      return {
+        status: res.status,
+        body: text === "" ? null : JSON.parse(text),
+      };
+    };
+    await ok(name, "POST", "/messages", as("person"), {
+      text: "Look at the build.",
+      repoId: null,
+    });
+    await settle(name, 2 * 60_000);
+    const asleep = () =>
+      ok(name, "POST", "/asleep", auth("asleep"), {
+        sessionId: "s-9",
+        at: 0,
+        runner: "r-1",
+      });
+    // Asleep, its runner gone and the session still acting on its own: an orphan, handed nothing.
+    await asleep();
+    fake.runnerStates.set("s-9", "asleep");
+    expect((await take()).body).toMatchObject({ delivery: null, moved: true });
+    expect(fake.calls).toContain("sessionState r-1");
+    // The queue can't be asked: try again, never "moved".
+    fake.runnerStates.set("s-9", "fails");
+    expect((await take()).status).toBe(503);
+    // Woken, it's running on its queue before its runner resumes it: served, and asked no more.
+    fake.runnerStates.set("s-9", "running");
+    const woken = (await take()).body as {
+      delivery: { threads: { text: string | null }[] } | null;
+    };
+    expect(woken.delivery?.threads[0]?.text).toBe("Look at the build.");
+    fake.calls.length = 0;
+    await take();
+    expect(fake.calls).not.toContain("sessionState r-1");
+    // A late word that it slept, after its wake, asks once and still serves a session that runs.
+    await asleep();
+    expect((await take()).status).toBe(200);
+    expect(fake.calls).toContain("sessionState r-1");
   });
 
   it("refuses a session that ended, and puts back what it took in after its end for the next (githost#279)", async () => {

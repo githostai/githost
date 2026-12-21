@@ -6,6 +6,7 @@ import migration0003 from "../../../migrations/wake/0003-live-window.sql";
 import migration0004 from "../../../migrations/wake/0004-ended-sessions.sql";
 import migration0005 from "../../../migrations/wake/0005-acks-by-slot.sql";
 import migration0006 from "../../../migrations/wake/0006-lost-wake.sql";
+import migration0007 from "../../../migrations/wake/0007-asleep-session.sql";
 import type { Migration } from "@githost/lib/migrate";
 
 const wakeMigrations: readonly Migration[] = [
@@ -15,6 +16,12 @@ const wakeMigrations: readonly Migration[] = [
   { aspect: "wake", version: 4, name: "ended-sessions", sql: migration0004 },
   { aspect: "wake", version: 5, name: "acks-by-slot", sql: migration0005 },
   { aspect: "wake", version: 6, name: "lost-wake", sql: migration0006 },
+  {
+    aspect: "wake",
+    version: 7,
+    name: "asleep-session",
+    sql: migration0007,
+  },
 ];
 
 type WakeRow = {
@@ -222,6 +229,38 @@ function insertEnded(sql: SqlStorage, session: string, at: number): void {
   );
 }
 
+/** The session githost last called asleep, and its runner (githost#229). */
+type AsleepSession = { readonly session: string; readonly runner: string };
+
+/** The session githost last called asleep (githost#229), or undefined (1 R). */
+function selectAsleep(sql: SqlStorage): AsleepSession | undefined {
+  return sql
+    .exec<AsleepSession>(
+      "SELECT session, runner FROM asleep_session WHERE id = 1",
+    )
+    .toArray()[0];
+}
+
+/** `session` went asleep at `at` on `runner`, in place of any before it (1 W). */
+function setAsleep(
+  sql: SqlStorage,
+  session: string,
+  runner: string,
+  at: number,
+): void {
+  sql.exec(
+    "INSERT INTO asleep_session (id, session, runner, at) VALUES (1, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET session = excluded.session, runner = excluded.runner, at = excluded.at",
+    session,
+    runner,
+    at,
+  );
+}
+
+/** `session` isn't asleep now: woken, or ended (1 W when it was the asleep one). */
+function clearAsleep(sql: SqlStorage, session: string): void {
+  sql.exec("DELETE FROM asleep_session WHERE id = 1 AND session = ?", session);
+}
+
 /** What a slot was before a session's acknowledgment changed it (slots-ops.ts ack). */
 type Before = {
   readonly delivered: string | null;
@@ -343,7 +382,9 @@ function pruneEnded(sql: SqlStorage, before: number): void {
 }
 
 export type { Before, SessionAck, WakeRow };
+export type { AsleepSession };
 export {
+  clearAsleep,
   clearPutBack,
   insertAck,
   insertEnded,
@@ -352,6 +393,7 @@ export {
   forgetAcks,
   pruneEnded,
   putBack,
+  selectAsleep,
   selectEnded,
   selectPutBack,
   takeAcks,
@@ -359,6 +401,7 @@ export {
   selectLiveWindow,
   selectWake as select,
   setLiveWindow,
+  setAsleep,
   setGone,
   setLost,
   setTookPending,
