@@ -8,7 +8,7 @@ import {
   waitsFor,
   type HeaderFacts,
 } from "../src/lib/account/agent-header.ts";
-import type { AgentSession, Budget } from "../src/lib/sessions.ts";
+import type { AgentSession } from "../src/lib/sessions.ts";
 
 const may = {} as HeaderFacts["may"];
 
@@ -115,48 +115,29 @@ const endedSession: AgentSession = {
   remoteControlUrl: null,
 };
 
-const spentBudget: Budget = {
-  budget: 5,
-  spent: 5,
-  allotted: 0,
-  headroom: 0,
-  exhausted: true,
-  exhaustedAt: 900,
-  unpriced: [],
-};
-
-/** That agent as ada sees it at `now`, having written to it at `toldAt`. */
-const ended = (toldAt: number | null, now: number, spent = false) =>
+/** That agent as ada sees it. */
+const ended = () =>
   headerOf(
     facts({
       sessions: {
         sessions: [endedSession],
         compact: { state: "none", since: null, session: null },
         live: undefined,
-        budget: spent ? spentBudget : null,
+        budget: null,
         yourLogin: false,
       },
     }),
     { id: 1, login: "ada" },
-    { fundedAt: null, toldAt, now },
+    { fundedAt: null, now: 3_000 },
     [],
   );
 
-void test("a message to an agent whose session she ended starts it again: Starting, for as long as that takes", () => {
-  assert.equal(ended(null, 2_000).state.label, "Session ended");
-  const head = ended(2_000, 3_000);
+void test("an agent whose session she ended reads Session ended, and promises nothing more", () => {
+  const head = ended();
   assert.deepEqual(
-    [head.state.label, head.state.state, head.state.next, head.until],
-    ["Starting", "starting", "none", 62_000],
+    [head.state.label, head.state.live, head.until],
+    ["Session ended", false, null],
   );
-  // It didn't start in time: the truth again, with its way out.
-  assert.deepEqual(
-    [ended(2_000, 62_000).state.label, ended(2_000, 62_000).until],
-    ["Session ended", null],
-  );
-  // Written before it ended, or with its budget spent, it isn't started.
-  assert.equal(ended(900, 3_000).state.label, "Session ended");
-  assert.equal(ended(2_000, 3_000, true).state.label, "Session ended");
 });
 
 void test("its box says when it reads what's written: working, done for now, and nothing it can't know", () => {

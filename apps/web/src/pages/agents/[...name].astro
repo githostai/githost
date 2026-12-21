@@ -424,14 +424,7 @@ const may = a?.may ?? { goal: false, bio: false, start: false, wake: false, stop
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
 const now = Date.now();
-// When someone it answers to last wrote to it what it hasn't heard, in a message or (the viewer) a comment:
-// with its session ended by a person, that starts it again.
-const answersTo = (l: string): boolean => a !== null && (a.chain.includes(l) || a.agent.owner === l);
-const told = [
-  ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null && answersTo(e.from) ? [e.at] : [])),
-  ...(me.name !== null && answersTo(me.name) ? (a?.saidTo ?? []).flatMap((x) => (x.heard === null ? [x.at] : [])) : []),
-];
-const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, toldAt: told.length === 0 ? null : Math.max(...told), now }, a.runners);
+const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name }, { fundedAt, now }, a.runners);
 const canAct = head?.canAct === true;
 const runners = a?.runners ?? [];
 const owner = a?.agent.owner ?? null;

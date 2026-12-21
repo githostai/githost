@@ -176,20 +176,25 @@ export default async function walk(w: Walk): Promise<void> {
   check("it offers to start it again", (await again.count()) === 1);
   await four("keeps-up-3-ended");
 
-  // 4. She writes to it: it's starting, and there's nothing to press.
+  // 4. She writes to it: the page promises nothing it can't see, and keeps Start it again.
   await box.fill("One more: please look at the headings in the API guide too.");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await page.waitForURL(/done=/);
   await page.evaluate("window.sameLoad = true");
-  await says("once she's written, it's starting", /Starting|Working/, 5_000);
-  check("and nothing asks her to start it", (await again.count()) === 0);
-  await four("keeps-up-4-starting");
+  await says(
+    "once she's written, it still says what's so",
+    /Session ended|Working/,
+    5_000,
+  );
+  await four("keeps-up-4-written");
 
-  // 5. Its computer starts it: the page says it's working, unasked.
-  await ack(await job("start"), {
+  // 5. Her message starts it again (auth's wakeCanceled resumes its conversation): the page says it's
+  // working, unasked.
+  await ack(await job("resume"), {
     native_id: native,
     workdir: "/srv/githostd/agents/tidewater",
   });
   await says("it's working again", /Working/, 60_000);
+  check("on the same load", (await page.evaluate("window.sameLoad")) === true);
   await four("keeps-up-5-working");
 }

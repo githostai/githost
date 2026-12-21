@@ -6,7 +6,6 @@ import type { AgentSession, Budget } from "../sessions";
 import {
   agentState,
   offOf,
-  REACH,
   restingSince,
   type AgentState,
 } from "./agent-state.ts";
@@ -116,51 +115,15 @@ function waking(
 }
 
 /**
- * Its session was ended by someone, and one of those it answers to has written to it since: auth
- * starts it again for that (session-ops.ts wakeCanceled), so it reads Starting, with nothing to press,
- * for as long as being reached takes at worst. Past that it didn't start, and the state says so again.
- */
-function starting(
-  ended: AgentState,
-  budget: Budget | null,
-  toldAt: number | null,
-  now: number,
-): AgentState | null {
-  if (
-    ended.label !== "Session ended" ||
-    ended.live ||
-    ended.by === null ||
-    ended.at === null ||
-    budget?.exhausted === true ||
-    toldAt === null ||
-    toldAt <= ended.at ||
-    now - toldAt >= REACH.worstMs
-  )
-    return null;
-  return {
-    state: "starting",
-    label: "Starting",
-    at: toldAt,
-    live: true,
-    by: null,
-    why: null,
-    session: null,
-    next: "none",
-  };
-}
-
-/**
  * The header of the agent `a` for `viewer`. What the viewer may do is auth's to say (`may`, each act's
  * own check); whether there's anything to do it to is weighed here. `fundedAt`: the viewer just funded
- * it, and its session was resumed (agent-state.ts). `toldAt`: when someone it answers to last wrote to
- * it what it hasn't heard, where the page reads that.
+ * it, and its session was resumed (agent-state.ts).
  */
 export function headerOf(
   a: HeaderFacts,
   viewer: { readonly id: number | null; readonly login: string },
   at: {
     readonly fundedAt: number | null;
-    readonly toldAt?: number | null;
     readonly now: number;
   },
   /** Its owner's runners, as the page already read them (none where it didn't): whether its computer is off. */
@@ -191,7 +154,6 @@ export function headerOf(
     now: at.now,
     off: offOf(live, runners),
   });
-  const standing = starting(own, budget, at.toldAt ?? null, at.now) ?? own;
   const head = {
     login,
     short,
@@ -223,7 +185,7 @@ export function headerOf(
               session: null,
               next: "none",
             }
-          : standing),
+          : own),
     viewer: viewer.login,
     creator: a.creator,
     person: a.chain.at(-1) ?? a.creator,
@@ -267,9 +229,7 @@ export function headerOf(
       ? null
       : head.state === state
         ? head.state.at + WAKING_MS
-        : head.state === standing && standing !== own
-          ? head.state.at + REACH.worstMs
-          : null;
+        : null;
   if (!between) return { ...head, resting: null, until };
   // It said whose answer it can't go on without: that, never "Done for now".
   const asking = a.resting?.kind === "waiting" ? a.resting.asking : null;

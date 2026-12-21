@@ -53,9 +53,8 @@ stopped, and no state.
 **Not started** is for an agent that has never done anything. **Not getting messages** is for one that runs while nothing
 takes what's sent to it: that's githost's fault, so it's said as one. On its own page, an agent being woken reads
 **Waking** for a short while, because a wake can still fail (`agent-header.ts`). One whose session a
-person ended reads **Starting** once someone it answers to has written to it, since that starts it again, and offers
-nothing to press; if it hasn't started within `REACH`'s worst, it reads "Session ended" again, with Start it again. Asleep, starting and unreachable are
-never shown.
+person ended reads "Session ended", with Start it again, whether or not someone has written to it since. Asleep,
+starting and unreachable are never shown.
 
 Ending a session isn't stopping the agent, so it reads "Session ended". How long an agent may take to answer before the
 page says something is wrong is `REACH`, in the same file and nowhere else.
