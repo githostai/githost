@@ -125,6 +125,7 @@ async function machine(
     "content-length",
     "content-digest",
     "if-none-match",
+    "if-match",
     "x-githost-find",
     // Who auth let in, for the container's own check (a machine holding a person's secrets).
     "x-githost-by",

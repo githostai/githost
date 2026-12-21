@@ -101,10 +101,33 @@ function reworded(before: string, after: string): string {
     end += 1;
   const cut = (all: readonly string[]): string =>
     clip(all.slice(start, all.length - end).join(" "), 28);
-  const [old, now] = [cut(was), cut(is)];
+  // A full stop both end in says nothing of the change: "eight" is now "nine", not "eight." is now "nine.".
+  const [a, b] = [cut(was), cut(is)];
+  const mark = /[.,;:!?]$/.exec(a)?.[0];
+  const both =
+    mark !== undefined && a.length > 1 && b.length > 1 && b.endsWith(mark);
+  const [old, now] = both ? [a.slice(0, -1), b.slice(0, -1)] : [a, b];
   if (old === "" && now === "") return "";
   if (old === "") return `added “${now}”`;
   return now === "" ? `removed “${old}”` : `“${old}” is now “${now}”`;
+}
+
+/**
+ * The message of an edit that takes out `said`, an edit to the page `title` that made `before` into
+ * `after`. Where githost wrote it ("Update <title>…"), it says what the undo does, from `after` back to
+ * `before`, so nobody reads it as the edit it takes out: "Undo: “nine” is now “eight”". Any other is
+ * quoted whole.
+ */
+export function undoMessage(
+  title: string,
+  said: string,
+  before: string,
+  after: string,
+): string {
+  const own = `Update ${title}`;
+  if (said !== own && !said.startsWith(own + ": ")) return `Revert "${said}"`;
+  const does = touched(after, before);
+  return does === "" ? `Undo an edit to ${title}` : `Undo: ${does}`;
 }
 
 /**

@@ -5,6 +5,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0005 from "../../../migrations/usage/0005-tables.sql";
 import migration0006 from "../../../migrations/usage/0006-image-reservations.sql";
 import migration0007 from "../../../migrations/usage/0007-images.sql";
+import migration0008 from "../../../migrations/usage/0008-totals.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Usage from "./usage.ts";
 
@@ -17,6 +18,7 @@ const migrations: readonly Migration[] = [
     sql: migration0006,
   },
   { aspect: "usage", version: 7, name: "images", sql: migration0007 },
+  { aspect: "usage", version: 8, name: "totals", sql: migration0008 },
 ];
 
 // ---- the instance's caps ----
@@ -256,51 +258,30 @@ type RepoBytesRow = {
   readonly bytes: number;
 };
 
-/** Add `delta` (which may be negative) to a repository's bytes, never below 0. */
-function addRepoBytes(
+/**
+ * Set a repository's bytes to the total it told, unless one told later is here already. → how much
+ * they changed by.
+ */
+function setRepoBytes(
   sql: SqlStorage,
   repoId: number,
-  delta: number,
-): RepoBytesRow {
-  return sql
-    .exec<RepoBytesRow>(
-      "INSERT INTO usage_repos (repo_id, bytes) VALUES (?, MAX(0, ?)) " +
-        "ON CONFLICT (repo_id) DO UPDATE SET bytes = MAX(0, bytes + ?) RETURNING repo_id AS repoId, bytes",
+  stored: Usage.Stored,
+): number {
+  const had = sql
+    .exec<{ bytes: number; at: number }>(
+      "SELECT bytes, told_at AS at FROM usage_repos WHERE repo_id = ?",
       repoId,
-      delta,
-      delta,
     )
-    .one();
-}
-
-/** The last count of pushed bytes heard from a repository; 0 before the first. */
-function selectHeard(sql: SqlStorage, repoId: number): number {
-  return (
-    sql
-      .exec<{ heard: number }>(
-        "SELECT heard FROM usage_repos WHERE repo_id = ?",
-        repoId,
-      )
-      .toArray()[0]?.heard ?? 0
+    .toArray()[0];
+  if (had !== undefined && stored.at <= had.at) return 0;
+  sql.exec(
+    "INSERT INTO usage_repos (repo_id, bytes, told_at) VALUES (?1, ?2, ?3) " +
+      "ON CONFLICT (repo_id) DO UPDATE SET bytes = ?2, told_at = ?3",
+    repoId,
+    stored.bytes,
+    stored.at,
   );
-}
-
-/** Keep the count heard, and add what's new in it to the repository's bytes. */
-function addHeard(
-  sql: SqlStorage,
-  repoId: number,
-  heard: number,
-  delta: number,
-): void {
-  sql
-    .exec(
-      "INSERT INTO usage_repos (repo_id, bytes, heard) VALUES (?1, ?2, ?3) " +
-        "ON CONFLICT (repo_id) DO UPDATE SET bytes = bytes + ?2, heard = ?3 RETURNING repo_id",
-      repoId,
-      delta,
-      heard,
-    )
-    .toArray();
+  return stored.bytes - (had?.bytes ?? 0);
 }
 
 /** Forget a repository (a purge, a transfer out). → the bytes it counted. */
@@ -519,9 +500,7 @@ export {
   selectPeriod,
   addCiSeconds,
   addEngineSeconds,
-  addRepoBytes,
-  selectHeard,
-  addHeard,
+  setRepoBytes,
   deleteRepoBytes,
   selectLargest,
   selectReserved,

@@ -837,6 +837,8 @@ pub struct Runner {
     stopped_elsewhere: AtomicBool,
     /// Its whole disk, saved as soon as its person has signed in.
     pub(crate) disk: crate::disk_save::DiskSave,
+    /// The terminals a githost-runner is in front in, as the door names them (`GITHOST_TERMINAL`).
+    in_front: Mutex<Vec<String>>,
     /// Who is told what agents do here, besides this process's own output: each githost-runner in front.
     told: Mutex<Vec<std::sync::mpsc::Sender<String>>>,
     /// Set while githost saves this codespace's disk before stopping it (`rest`).
@@ -1122,6 +1124,9 @@ const OWN_TERMINAL: &str = "GITHOST_OWN_TERMINAL";
 struct OnDoor(Arc<Runner>);
 
 impl crate::machine_door::Machine for OnDoor {
+    fn keeps(&self) -> Option<PathBuf> {
+        Some(self.0.home.join("unsaved"))
+    }
     fn folder(&self, session: Option<&str>) -> Res<PathBuf> {
         self.0.door_folder(session)
     }
@@ -1129,7 +1134,25 @@ impl crate::machine_door::Machine for OnDoor {
         self.0.door_env(session)
     }
     fn greeting(&self) -> Option<String> {
-        self.0.cfg.codespace().then(|| GREETING.into())
+        self.0.cfg.codespace().then(|| {
+            if self.0.stands_by() {
+                format!(
+                    "{}\n{}\n\n",
+                    crate::sign_in::STANDS_BY,
+                    crate::standing_by::GOES_ON
+                )
+            } else {
+                GREETING.into()
+            }
+        })
+    }
+    fn ended(&self, id: &str) {
+        // The last one a githost-runner is in front in: with nowhere left to show itself, going on would be
+        // hard to notice and hard to stop.
+        if self.0.front_gone(id) {
+            let r = self.0.clone();
+            std::thread::spawn(move || r.stand_by(false));
+        }
     }
     fn asked(&self, ask: crate::machine_door::OfCodespace) -> Option<Res<serde_json::Value>> {
         use crate::machine_door::OfCodespace;
@@ -1944,6 +1967,7 @@ impl Runner {
             saying: Mutex::default(),
             stopped_elsewhere: AtomicBool::new(false),
             disk,
+            in_front: Mutex::default(),
             told: Mutex::default(),
             resting: AtomicBool::new(false),
             at_work: AtomicUsize::new(0),
@@ -3481,6 +3505,21 @@ impl Runner {
     /// its person last chose. False until githost has answered.
     fn choice_known(&self) -> bool {
         self.known.load(Ordering::SeqCst) || self.report().is_ok()
+    }
+
+    /// A githost-runner is in front in `terminal`: ending that one on its page stops it, as Ctrl-C does.
+    pub fn front_in(&self, terminal: &str) {
+        self.in_front.lock().unwrap().push(terminal.to_string());
+    }
+
+    /// It's no longer in front there. True when it was, and it's in front nowhere now.
+    pub fn front_gone(&self, terminal: &str) -> bool {
+        let mut front = self.in_front.lock().unwrap();
+        let Some(i) = front.iter().position(|t| t == terminal) else {
+            return false;
+        };
+        front.remove(i);
+        front.is_empty()
     }
 
     /// What agents do here from now on, a line each, for a githost-runner in front.
@@ -9093,6 +9132,24 @@ mod tests {
         *has.lock().unwrap() = (false, 5);
         assert_eq!(woken.stand_by(true), Ok(()));
         assert_eq!(*has.lock().unwrap(), (true, 6));
+        // Its terminal ended on its page stops it, once it's in front in no other.
+        let door = OnDoor(woken.clone());
+        use crate::machine_door::Machine;
+        woken.front_in("a");
+        woken.front_in("b");
+        door.ended("shell");
+        door.ended("a");
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(woken.stands_by());
+        door.ended("b");
+        assert!(wait_until(Duration::from_secs(5), || !woken.stands_by()));
+        // One whose githost-runner has gone is only a terminal.
+        assert_eq!(woken.stand_by(true), Ok(()));
+        woken.front_in("c");
+        woken.front_gone("c");
+        door.ended("c");
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(woken.stands_by());
         // A person's computer stands by for as long as it runs.
         assert!(Runner::new(d.join("laptop"), Config::default(), "t", None).stands_by());
         let _ = std::fs::remove_dir_all(&d);

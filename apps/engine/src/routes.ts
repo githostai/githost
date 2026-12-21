@@ -340,11 +340,11 @@ const CONTAINER_ROUTES: readonly Route[] = [
   {
     aspect: "container",
     method: "PUT",
-    path: "/machine/file",
+    path: "/machine/:op",
     accepts: [service(["repo"], "container.machine")],
     subrequests: 1,
     summary:
-      "A file put into an agent's machine: its body streamed to githostd's door in one call.",
+      "A file put into an agent's machine, or unsaved words kept there: its body streamed to githostd's door in one call.",
   },
   {
     aspect: "container",
