@@ -15,6 +15,9 @@ import * as Claude from "./claude.ts";
 const invalid = (message: string): HttpError =>
   new HttpError({ status: 422, type: "invalid", message });
 
+/** An id no agent is ever given: a credential's for it when it's for every agent, one made next included. */
+const NOBODY = Number.MAX_SAFE_INTEGER;
+
 /** GET /claude: a member's read (whichMembers, 1), and with an agent of the account's, its owner's keys object (1). */
 async function here(
   access: Account.ContextAccess,
@@ -24,10 +27,11 @@ async function here(
   const { context } = access;
   const containers = Claude.containersOn(context.env.AGENT_CONTAINERS);
   if (agent === null) return { containers, credential: null };
-  const agentId = Number(agent);
+  const agentId = agent === Claude.NEW_AGENT ? NOBODY : Number(agent);
   if (
     !Number.isSafeInteger(agentId) ||
-    AgentsSql.selectOwned(context.sql, agentId) === undefined
+    (agentId !== NOBODY &&
+      AgentsSql.selectOwned(context.sql, agentId) === undefined)
   )
     throw new HttpError({
       status: 404,
