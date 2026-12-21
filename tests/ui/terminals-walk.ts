@@ -483,11 +483,20 @@ try {
           SIGNED,
         )) {
           await tile.scrollIntoViewIfNeeded();
-          // The terminal's prompt names its machine: the container's hostname, the start of its id.
-          const host =
-            /agent@([0-9a-f]{12})/.exec(
-              await tile.locator(".xterm-rows").innerText(),
-            )?.[1] ?? "";
+          // The terminal's prompt names its machine: the container's hostname, the start of its id. A page just
+          // opened joins each terminal again, so it's there once that has drawn.
+          let host = "";
+          for (const end = Date.now() + 90_000; Date.now() < end;) {
+            host =
+              /agent@([0-9a-f]{12})/.exec(
+                await tile
+                  .locator(".xterm-rows")
+                  .innerText()
+                  .catch(() => ""),
+              )?.[1] ?? "";
+            if (host !== "") break;
+            await p.waitForTimeout(1000);
+          }
           if (host === "" || before.has(host))
             throw new Error("no container of this walk's in the prompt");
           docker(
@@ -612,7 +621,7 @@ try {
               for (const screen of screens) {
                 const r = screen.getBoundingClientRect();
                 const inView = r.bottom > 0 && r.top < window.innerHeight;
-                if (inView) seen++;
+                let links = 0;
                 const rows = screen.querySelector(".xterm-rows");
                 const term = screen.closest(".xterm");
                 if (
@@ -635,12 +644,17 @@ try {
                   // Opaque, in the terminal's own surface: a box that lets the link through hides nothing.
                   box.style.cssText = `position:absolute;left:0;right:0;top:${String(row.offsetTop)}px;height:${String(row.offsetHeight)}px;background:var(--bg-inset);font:inherit;font-style:italic;opacity:1;z-index:10;color:var(--fg-muted)`;
                   screen.append(box);
-                  if (!starts || !inView) continue;
-                  // Counted only where the box is what's drawn on top, at the link's own row.
+                  links++;
+                  // Each of the link's rows that's in view is counted, and covered only where the box is what's
+                  // drawn on top of it, at the middle of what shows of it.
                   const at = row.getBoundingClientRect();
+                  const from = Math.max(0, at.top);
+                  const to = Math.min(window.innerHeight, at.bottom);
+                  if (to <= from) continue;
+                  seen++;
                   const top = document.elementFromPoint(
                     at.left + at.width / 2,
-                    at.top + at.height / 2,
+                    (from + to) / 2,
                   );
                   const solid =
                     /^rgba?\([^)]*\)$/.test(
@@ -651,10 +665,12 @@ try {
                     );
                   if (top === box && solid) n++;
                 }
+                // One in view with no link drawn may draw it before the picture's taken: never safe.
+                if (inView && links === 0) seen++;
               }
               return { n, seen };
             });
-          // With containers every terminal in the picture shows its link; one not covered keeps it from being kept.
+          // One row of a link not covered, or a terminal yet to draw its link, keeps the picture from being kept.
           const safe = !CONTAINERS || covered.n === covered.seen;
           check(
             `terminals ${String(w)} ${scheme}: every link left out of the picture`,
