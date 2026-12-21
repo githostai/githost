@@ -26,8 +26,8 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright-core";
 import { sealValue } from "../../apps/repo/src/ci/secret-seal.ts";
-import { COUNT_QUERY } from "../../scripts/workers.ts";
 import { servePort } from "../port.ts";
+import { countSubrequests } from "./subrequests.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
@@ -113,16 +113,19 @@ async function rest(
   };
 }
 
-/** What the trace holds, by invocation: how many, of which Worker, since `from`. */
-async function invocations(from: number): Promise<string> {
-  const res = await fetch(BASE + COUNT_QUERY, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      sql: "SELECT name FROM sqlite_master WHERE type = 'table'",
-    }),
-  });
-  return `${String(res.status)} ${(await res.text()).slice(0, 600)} (since ${String(from)})`;
+/** Each start form sent so far: its trace's own calls, and every invocation below it, by Worker. */
+async function presses(): Promise<void> {
+  const { invocations } = await countSubrequests(BASE);
+  for (const web of invocations) {
+    if (web.worker !== "githost-web" || web.name !== "POST") continue;
+    if (web.url === null || new URL(web.url).pathname !== "/new/program")
+      continue;
+    const below = invocations.filter((i) => i.trace === web.trace);
+    const by = Map.groupBy(below, (i) => i.worker);
+    say(
+      `  POST /new/program: web's own ${String(web.subrequests)}, ${String(below.length)} invocations in all (${[...by].map(([w, l]) => `${w.replace("githost-", "")} ${String(l.length)}`).join(", ")}), ${String(Math.round((web.end ?? 0) - web.start))} ms`,
+    );
+  }
 }
 
 let session = "";
@@ -342,7 +345,6 @@ try {
   strictEqual(get(issues[0], "body"), WORDS, "their words, unchanged");
   const agents = (await rest("GET", "/api/v3/user/agents", token)).body;
   say(`agents: ${JSON.stringify(agents).slice(0, 900)}`);
-  say(`count: ${await invocations(at)}`);
 
   await shoot("3-starting", started);
   // ---- the lead's first words, as it would write them ----
@@ -468,6 +470,7 @@ try {
     await sleep(2000);
   }
   await shoot("8-later", started);
+  await presses();
   say("done");
   if (process.env.WALK_KEEP === "1") {
     say(`serving ${BASE}`);
