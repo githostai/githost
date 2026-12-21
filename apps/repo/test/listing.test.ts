@@ -2110,6 +2110,8 @@ describe("the owner's listing row", () => {
       repoId: null,
       thing: null,
     });
+    // Asking is saying something: a list by who spoke last has it at when it asked (githost#681).
+    expect((await row())?.saidAt).toBe(22);
     await deliver(AGENT, [run(4, "asleep", null, A.person)]);
     expect((await row())?.asks).toEqual({
       account: A.person,
