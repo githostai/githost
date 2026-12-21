@@ -19,7 +19,13 @@ const create = {
   path: "/agents",
   account: "person",
   caller: { kind: "seal", as: "person", token: "session" },
-  body: { name: "builder", displayName: null, budget: null, grant: null },
+  body: {
+    name: "builder",
+    displayName: null,
+    budget: null,
+    grant: null,
+    mayStart: true,
+  },
   status: 201,
   answer: {
     agent: {
@@ -63,7 +69,13 @@ const createTaken = {
   path: "/agents",
   account: "person",
   caller: { kind: "seal", as: "person", token: "session" },
-  body: { name: "scout", displayName: null, budget: null, grant: null },
+  body: {
+    name: "scout",
+    displayName: null,
+    budget: null,
+    grant: null,
+    mayStart: true,
+  },
   status: 422,
   answer: { type: "already_exists", message: "mona/scout already exists" },
   match: ["type"],
@@ -76,7 +88,13 @@ const createElsewhere = {
   path: "/agents",
   account: "person",
   caller: { kind: "seal", as: "stranger", token: "session" },
-  body: { name: "spy", displayName: null, budget: null, grant: null },
+  body: {
+    name: "spy",
+    displayName: null,
+    budget: null,
+    grant: null,
+    mayStart: true,
+  },
   status: 403,
   answer: { message: "Forbidden" },
   match: ["message"],
@@ -427,6 +445,22 @@ const adopt = {
   match: ["accountId", "creatorId", "chain", "tokens"],
 } satisfies Fixture<Agents.CreatorBody, Agents.Adopted>;
 
+const mayStartOff = {
+  name: "its owner turns off whether an agent may start agents (githost#530)",
+  method: "PUT",
+  route: "/may-start",
+  path: "/may-start",
+  account: "agent",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: { mayStart: false },
+  status: 200,
+  answer: { mayStart: false },
+  match: ["mayStart"],
+} satisfies Fixture<
+  { readonly mayStart: boolean },
+  { readonly mayStart: boolean }
+>;
+
 const memberLeft = {
   name: "a member left the organization: its walk of their tokens starts",
   method: "POST",
@@ -466,6 +500,7 @@ const rebuild = {
     grant: "pending",
     token: false,
     stopped: null,
+    mayStart: true,
     // When it was made on the instance the backup came from: what its page and lists show.
     createdAt: 1_700_000_000_000,
   },
@@ -509,6 +544,7 @@ const placeholder = {
 const AGENTS_FIXTURES = {
   replaceTokens,
   adopt,
+  mayStartOff,
   memberLeft,
   ownerDemoted,
   treeNear,

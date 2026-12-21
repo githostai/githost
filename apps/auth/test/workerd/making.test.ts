@@ -21,7 +21,7 @@ import { makeWorld, principalSeal, serviceSeal } from "./replay.ts";
 const CHILD = ACCOUNTS.agent + 100;
 
 const OWN: Agents.Grant = {
-  scopes: { contents: "write", issues: "read", agents: "write" },
+  scopes: { contents: "write", issues: "read" },
   repos: [501, 502],
   refs: ["refs/heads/work/*"],
   paths: ["src/"],
@@ -181,7 +181,7 @@ describe("POST /tree/making", () => {
     // Its own grant narrowed by an agent since its person chose OWN: the choice is what holds.
     const narrowed: Agents.Grant = {
       ...NARROWER,
-      scopes: { contents: "read", agents: "write" },
+      scopes: { contents: "read" },
     };
     await maker(narrowed, null, CHOSEN);
     expect(await making(OWN)).toMatchObject({

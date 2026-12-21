@@ -895,8 +895,7 @@ const fundable = {
   body: { id: "fund:1" },
   status: 403,
   answer: {
-    message:
-      "An agent funds the agents it made, and, with agents: write on their organization, its other agents not above it",
+    message: "An agent funds the agents it made",
   },
   match: ["message"],
 } satisfies Fixture<Budget.FundableBody, Budget.Fundable>;
