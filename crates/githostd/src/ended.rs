@@ -20,6 +20,10 @@
 //! git bundle in the agent's folder, [`KEPT_DIR`], saved with it and named in the answer and the
 //! next session's first words. A clone whose history githost no longer has (a rewritten remote)
 //! has nothing githost holds to build on, so that bundle holds all of it; its size says so.
+//!
+//! A closed codespace's keep (program#474) is the same save with what githost gives it: the whole
+//! ref, a credential for that push alone and the person as author, and no bundle, since githost
+//! keeps the codespace's disk when a push is refused.
 
 use crate::util::Real;
 use githost_commit::{Obj, encode_tree, pack};
@@ -74,6 +78,12 @@ pub struct Ctx<'a> {
     /// Until when a refusal that names a wait ("ask again in 2 s") is waited out and asked again.
     /// One for all the session's repositories, so many of them can't add up.
     pub until: Instant,
+    /// Whether a refused push is kept as a bundle in the folder. Not for a codespace's keep, whose
+    /// disk githost keeps instead.
+    pub bundle: bool,
+    /// The branches already pushed to in each repository, one for all of it: a second clone of the
+    /// same repository gets a branch of its own, named for its folder, and doesn't replace the first.
+    pub taken: &'a std::sync::Mutex<HashSet<String>>,
 }
 
 /// What happened to one repository.
@@ -99,6 +109,10 @@ pub struct Kept {
     pub bundle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bundle_bytes: Option<u64>,
+    /// Not this credential's to push: no remote on this githost, or githost won't let it read the
+    /// repository's refs. A codespace's keep says so apart from a failure, since it never can be kept.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub elsewhere: bool,
 }
 
 /// Where in an agent's folder an end keeps, as git bundles, what githost wouldn't take.
@@ -171,8 +185,16 @@ fn file_name(s: &str) -> String {
 /// Every git repository in an agent's folder: the folder itself or directories up to three deep
 /// holding a `.git`, without following symlinks and without looking inside a repository.
 pub fn find_repos(workdir: &Path) -> Vec<PathBuf> {
+    find_repos_except(workdir, &[])
+}
+
+/// [`find_repos`], leaving out the folders in `except` and all that's in them.
+pub fn find_repos_except(workdir: &Path, except: &[PathBuf]) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    fn walk(d: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    fn walk(d: &Path, depth: usize, except: &[PathBuf], out: &mut Vec<PathBuf>) {
+        if except.iter().any(|x| x == d) {
+            return;
+        }
         if std::fs::symlink_metadata(d.join(".git")).is_ok() {
             out.push(d.to_path_buf());
             return;
@@ -195,10 +217,10 @@ pub fn find_repos(workdir: &Path) -> Vec<PathBuf> {
             .collect();
         dirs.sort();
         for c in dirs {
-            walk(&c, depth - 1, out);
+            walk(&c, depth - 1, except, out);
         }
     }
-    walk(workdir, 3, &mut out);
+    walk(workdir, 3, except, &mut out);
     // Linked worktrees are found from the repository they share: an agent makes them beside its
     // clone or inside it (where the walk doesn't look). Each names its own folder in
     // `.git/worktrees/<name>/gitdir`; those outside the agent's folder are left alone.
@@ -220,7 +242,10 @@ pub fn find_repos(workdir: &Path) -> Vec<PathBuf> {
                 && std::fs::symlink_metadata(dir.join(".git")).is_ok_and(|m| m.is_file())
             {
                 let dir = workdir.join(dir.strip_prefix(&root).unwrap_or(&dir));
-                if !out.contains(&dir) && !linked.contains(&dir) {
+                if !out.contains(&dir)
+                    && !linked.contains(&dir)
+                    && !except.iter().any(|x| dir.starts_with(x))
+                {
                     linked.push(dir);
                 }
             }
@@ -249,6 +274,7 @@ pub fn keep(workdir: &Path, repo_dir: &Path, ctx: &Ctx, http: &ureq::Agent) -> K
         notes: Vec::new(),
         bundle: None,
         bundle_bytes: None,
+        elsewhere: false,
     };
     match keep_inner(workdir, repo_dir, ctx, http, &mut k) {
         Ok(()) => {}
@@ -399,6 +425,7 @@ fn keep_inner(
     let repo = gix::open_opts(repo_dir, gix::open::Options::isolated())
         .map_err(|x| format!("not readable as a git repository: {x}"))?;
     let Some(url) = githost_url(&repo, ctx.host) else {
+        k.elsewhere = true;
         return Err(format!("no remote on {}; left on disk", ctx.host));
     };
     k.url = Some(url.clone());
@@ -417,6 +444,7 @@ fn keep_inner(
             ..
         }) => {
             let why = format!("githost won't take a push to {url} from this agent ({why})");
+            k.elsewhere = true;
             let fetched = fetched(&repo);
             if fetched.is_empty() {
                 k.result = "skipped";
@@ -603,25 +631,35 @@ fn keep_inner(
         id
     };
 
-    // A linked worktree shares its repository's remote, and so would its ended branch: it gets
-    // one of its own, named for its folder.
-    let branch = if linked(repo_dir) {
-        let name: String = repo_dir
+    // A linked worktree shares its repository's remote, and so would its ended branch, as does
+    // another clone of the same repository: each gets one of its own, named for its folder.
+    let folder = file_name(
+        &repo_dir
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default()
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                    c
-                } else {
-                    '-'
-                }
-            })
-            .collect();
-        format!("{}-{}", ctx.branch, name.trim_matches('-'))
-    } else {
-        ctx.branch.to_string()
+            .unwrap_or_default(),
+    );
+    let branch = {
+        let mut taken = ctx
+            .taken
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut branch = if linked(repo_dir) {
+            format!("{}-{folder}", ctx.branch)
+        } else {
+            ctx.branch.to_string()
+        };
+        if taken.contains(&format!("{url} {branch}")) {
+            branch = format!("{}-{folder}", ctx.branch);
+        }
+        let first = branch.clone();
+        let mut n = 2;
+        while taken.contains(&format!("{url} {branch}")) {
+            branch = format!("{first}-{n}");
+            n += 1;
+        }
+        taken.insert(format!("{url} {branch}"));
+        branch
     };
     let refname = format!("refs/heads/{branch}");
     let (p, _) = pack(&objects)?;
@@ -633,6 +671,16 @@ fn keep_inner(
             patiently(ctx.until, || push(http, &url, ctx, &refname, target, &p)).map_err(|r| r.why)
         }
     };
+    if let Err(why) = &pushed
+        && !ctx.bundle
+    {
+        k.ref_name = Some(branch);
+        k.sha = Some(target.to_string());
+        return Err(format!(
+            "{why}; its work is still in {} on the disk, which is kept",
+            k.repo
+        ));
+    }
     if let Err(why) = pushed {
         let name = file_name(&format!(
             "{}-{}",

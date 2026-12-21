@@ -132,8 +132,16 @@ async function presses(): Promise<void> {
       continue;
     const below = invocations.filter((i) => i.trace === web.trace);
     const by = Map.groupBy(below, (i) => i.worker);
+    // Cloudflare's 32 invocations a request counts calls to another Worker, and not a Durable Object's (named with `@`;
+    // live-ops measured it on Cloudflare, githost/program#191). The rest are an upper bound on those: D1's, R2's and KV's
+    // are among them, and named.
+    const others = below
+      .flatMap((i) => i.calls)
+      .filter((c) => !c.includes("@"));
+    const bound = others.length;
+    say(`    not to an object: ${[...new Set(others)].join(", ")}`);
     say(
-      `  POST ${new URL(web.url).pathname}: web's own ${String(web.subrequests)}, ${String(below.length)} invocations in all (${[...by].map(([w, l]) => `${w.replace("githost-", "")} ${String(l.length)}`).join(", ")}), ${String(Math.round((web.end ?? 0) - web.start))} ms`,
+      `  POST ${new URL(web.url).pathname}: web's own ${String(web.subrequests)}, ${String(below.length)} invocations in all, ${String(bound)} calls not to an object (${[...by].map(([w, l]) => `${w.replace("githost-", "")} ${String(l.length)}`).join(", ")}), ${String(Math.round((web.end ?? 0) - web.start))} ms`,
     );
   }
 }
