@@ -5505,7 +5505,7 @@ void describe("server rendering", () => {
     // The codespaces on them: whose, where, and what an owner would look for. Stop asks first, and only what's up has it.
     assert.match(
       kept,
-      /Access ended[\s\S]*?3 d ago[\s\S]*?It doesn(?:'|&#39;)t open for grace and its agents stop\. Given access again before [\s\S]*?, they(?:'|&#39;)ll find it as they left it/,
+      /Access ended[\s\S]*?3(?:\s|&nbsp;|\u00a0)days ago[\s\S]*?It doesn(?:'|&#39;)t open for grace and its agents stop\. Given access again before [\s\S]*?, they(?:'|&#39;)ll find it as they left it/,
     );
     assert.match(
       kept,
