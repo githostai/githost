@@ -666,7 +666,8 @@ const recordEnd = (state: "success" | "failure", description: string) => {
 recordFailure = (msg) =>
   recordEnd(
     "failure",
-    `failed at ${stepNow === "" ? "the start" : stepNow}: ${msg.replace(/\s+/g, " ")}`,
+    // The message's first line: what follows is often a tool's output, which reads as noise there.
+    `failed at ${stepNow === "" ? "the start" : stepNow}: ${(msg.split("\n")[0] ?? "").trim().replace(/:$/, "")}`,
   );
 
 // ---- 1. Account ----
