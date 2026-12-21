@@ -28,7 +28,7 @@ import {
 import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
 import { randomToken, sha256b64url } from "./seal.ts";
-import * as SignInChanges from "./signin-changes.ts";
+import * as SignInActs from "./signin-acts.ts";
 import * as SignInOps from "./signin-ops.ts";
 import * as Providers from "./providers.ts";
 
@@ -75,8 +75,8 @@ const adminAct = (
   access: SignInAccess,
   now: number,
   why: Audit.Why | null = null,
-): SignInChanges.SignInAct =>
-  SignInChanges.byAdmin(
+): SignInActs.SignInAct =>
+  SignInActs.byAdmin(
     access.caller.kind === "claims"
       ? Audit.actorOf(access.caller.opened)
       : Audit.NOBODY,

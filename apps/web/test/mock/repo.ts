@@ -5954,6 +5954,7 @@ function auditPage(now: number): Audit.Page {
   ): Audit.Listed => ({
     seq,
     origin: null,
+    signIn: null,
     names: [
       { id: 101, name: "ada" },
       { id: 103, name: "hopper" },

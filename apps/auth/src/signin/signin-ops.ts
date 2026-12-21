@@ -12,7 +12,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { isUpgrading } from "../error-response.ts";
 import type * as Service from "../service/service.ts";
 import { PROVIDERS } from "./providers.ts";
-import * as SignInChanges from "./signin-changes.ts";
+import * as SignInActs from "./signin-acts.ts";
 import * as SignInD1 from "./signin-d1.ts";
 
 /** A fresh instance lets nobody join until its administrator says otherwise (the claim aside). */
@@ -417,7 +417,7 @@ async function link(
   return await linkAs(
     reads,
     identityOf(external, accountId, now),
-    SignInChanges.byPerson(accountId, now),
+    SignInActs.byPerson(accountId, now),
   );
 }
 
@@ -428,7 +428,7 @@ async function link(
 async function linkAs(
   reads: Reads,
   identity: SignInD1.IdentityVal,
-  act: SignInChanges.SignInAct,
+  act: SignInActs.SignInAct,
 ): Promise<LinkRefusal | null> {
   try {
     const [, , inserted, [owner]] = await SignInD1.write(
@@ -461,7 +461,7 @@ async function joinIdentity(
 ): Promise<"linked" | null> {
   try {
     await SignInD1.write(SignInD1.writer(reads), [
-      SignInD1.beginActQuery(SignInChanges.byPerson(accountId, now, "joined")),
+      SignInD1.beginActQuery(SignInActs.byPerson(accountId, now, "joined")),
       ...SignInD1.insertIdentityQuery(identityOf(external, accountId, now)),
       SignInD1.endActQuery(),
       SignInD1.deleteJoinQuery(external),
@@ -561,7 +561,7 @@ function parseIdentityRestoreBody(body: unknown): Service.IdentityRestoreBody {
 async function issueLink(
   reads: Reads,
   link: Omit<SignInD1.LinkRow, "act">,
-  act: SignInChanges.SignInAct,
+  act: SignInActs.SignInAct,
 ): Promise<SignInD1.LinkRow> {
   const [, , [row]] = await SignInD1.write(SignInD1.writer(reads), [
     SignInD1.beginActQuery(act),
@@ -576,7 +576,7 @@ async function issueLink(
 async function revokeLink(
   reads: Reads,
   accountId: number,
-  act: SignInChanges.SignInAct,
+  act: SignInActs.SignInAct,
 ): Promise<boolean> {
   const [, gone] = await SignInD1.write(SignInD1.writer(reads), [
     SignInD1.beginActQuery(act),
@@ -614,7 +614,7 @@ async function useLink(
 ): Promise<LinkUsed> {
   try {
     // Whoever opened the link: an administrator chose the account, and nobody is known to have followed it.
-    const act: SignInChanges.SignInAct = {
+    const act: SignInActs.SignInAct = {
       act: crypto.randomUUID(),
       at: now,
       by: null,
@@ -707,18 +707,23 @@ async function unlink(
       message: "This is the only way to sign in to this account",
     });
   await SignInD1.write(SignInD1.writer(reads), [
-    SignInD1.beginActQuery(SignInChanges.byPerson(accountId, now)),
+    SignInD1.beginActQuery(SignInActs.byPerson(accountId, now)),
     ...SignInD1.deleteIdentityQuery(it, accountId, mine.length),
     SignInD1.endActQuery(),
   ]);
 }
 
-/** Nobody signs in as `accountId` again: what did so is gone. Again, it changes nothing. One subrequest. */
-async function forget(reads: Reads, accountId: number): Promise<void> {
-  await SignInD1.write(
-    SignInD1.writer(reads),
-    SignInD1.forgetQueries(accountId),
-  );
+/** Nobody signs in as `accountId` again, by `act`: what did so is gone. Again, it changes nothing. One subrequest. */
+async function forget(
+  reads: Reads,
+  accountId: number,
+  act: SignInActs.SignInAct,
+): Promise<void> {
+  await SignInD1.write(SignInD1.writer(reads), [
+    SignInD1.beginActQuery(act),
+    ...SignInD1.forgetQueries(accountId),
+    SignInD1.endActQuery(),
+  ]);
 }
 
 export type { Admission, External, LinkRefusal, LinkUsed, Refusal, Settings };

@@ -11,7 +11,7 @@ import {
   type Writer,
 } from "@githost/directory/d1";
 import type * as Service from "../service/service.ts";
-import type { SignInAct } from "./signin-changes.ts";
+import type { SignInAct } from "./signin-acts.ts";
 
 /**
  * The migrations this code was written against: the schema guard looks for the last. The first makes

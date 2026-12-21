@@ -9,47 +9,16 @@
 // hold up the rest; none is ever dropped.
 import type { Reads } from "@githost/directory/d1";
 import { query } from "@githost/directory/d1";
-import type * as Audit from "@githost/lib/audit";
 import * as AuditClient from "../audit/audit-client.ts";
 import type * as AuditSignIns from "../audit/audit-sign-ins.ts";
 import type { Env } from "../cloudflare.ts";
 import { signService } from "../sign.ts";
 import { sha256b64url } from "./seal.ts";
 import * as SignInD1 from "./signin-d1.ts";
+import type { SignInAct } from "./signin-acts.ts";
 
-/** The most changes one run takes: 3,000 an hour, and a setting. */
-const CHANGES_BATCH = 50;
-
-/** Who makes a change, as the statements that make it carry it: an audit act, but for its version. */
-type SignInAct = Omit<Audit.Act, "v">;
-
-/** An act by a person signed in themselves, on their own account. */
-const byPerson = (
-  accountId: number,
-  now: number,
-  why: Audit.Why | null = null,
-): SignInAct => ({
-  act: crypto.randomUUID(),
-  at: now,
-  by: { kind: "user", id: accountId, owner: null, chain: [] },
-  admin: false,
-  through: { kind: "signed-in", id: null, session: null },
-  from: why === null ? null : { act: null, why },
-});
-
-/** An act by a site administrator, `actor` as their request's seal has them. */
-const byAdmin = (
-  actor: Audit.Actor,
-  now: number,
-  why: Audit.Why | null = null,
-): SignInAct => ({
-  act: crypto.randomUUID(),
-  at: now,
-  by: actor.by,
-  admin: true,
-  through: actor.through,
-  from: why === null ? null : { act: null, why },
-});
+/** The most changes one run takes, 720 an hour: with the rest of the cron, the subrequests one of auth's may make (resources.ts). */
+const CHANGES_BATCH = 12;
 
 /**
  * An identity's id in the log: a digest, since what a provider of the operator's own sends as its
@@ -130,5 +99,4 @@ async function deliverChanges(
   return { delivered: delivered.length, failed: failed.length };
 }
 
-export type { SignInAct };
-export { CHANGES_BATCH, byAdmin, byPerson, deliverChanges, identityId };
+export { CHANGES_BATCH, deliverChanges, identityId };
