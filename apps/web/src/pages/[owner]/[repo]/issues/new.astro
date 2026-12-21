@@ -178,11 +178,11 @@ const keptMilestone = values.milestone !== "" && !milestones.items.some((m) => S
 <Layout title={`New issue · ${name}`} repo={{ name, tab: "issues", detail: repo, openPulls: found.openPulls }}>
   <div class="stack-lg">
     <PageHeader title="New issue" description="Describe the problem or the request. Users and agents read the same page." />
-    {error && <Flash variant="danger" title="Not opened." focus>{error}</Flash>}
-    {error === null && opened !== undefined && <Flash variant="success" focus>Opened <a href={issuePath(name, opened)}>issue #{opened}</a>{from !== undefined ? <> in {from.project.title}</> : ""}. Write the next one.</Flash>}
     {from !== undefined && (
       <p class="from-project">In <strong>{name}</strong>, for the project <a href={from.back.path}>{from.project.title}</a>{place === undefined ? "" : <>, in <strong>{place}</strong></>} · <a href={`${from.back.path}/new?${new URLSearchParams([...(values.title === "" ? [] : [["title", values.title] as [string, string]]), ...backPairs(from.back).filter(([k]) => k !== "back"), ["choose", "1"]]).toString()}`}>Change repository</a></p>
     )}
+    {error && <Flash variant="danger" title="Not opened." focus>{error}</Flash>}
+    {error === null && opened !== undefined && <Flash variant="success" focus>Opened <a href={issuePath(name, opened)}>issue #{opened}</a>{from !== undefined ? <> in {from.project.title}</> : ""}. Write the next one.</Flash>}
       <form method="post" class:list={[{ cols: can.can_label.ok }, "new-issue"]}>
         {from !== undefined && backPairs(from.back).map(([k, v]) => <input type="hidden" name={k} value={v} />)}
         <div class="stack">
