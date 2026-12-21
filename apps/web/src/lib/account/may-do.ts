@@ -53,6 +53,8 @@ export type MayDo = {
   readonly starts: (MayPart & { readonly may: boolean }) | null;
   /** Everything it can and can't do; empty where `works` says it all. */
   readonly all: readonly MaySentence[];
+  /** Whether a repository can be added to the list its grant keeps it to (githost#665): it has a list, set by someone. */
+  readonly adds: boolean;
   /** The grant's version as read, which a change sends back (grant-change.ts). */
   readonly version: number;
 } | null;
@@ -137,6 +139,7 @@ export function mayDo(
       named,
       starts: null,
       all: [],
+      adds: false,
       version,
     };
   const may = read.mayStart;
@@ -177,6 +180,7 @@ export function mayDo(
       limits: on === null ? [] : [said(on.replace(/\.$/, ""))],
     },
     all,
+    adds: g !== null && read.grant !== null && g.repos !== "all",
     version,
   };
 }
@@ -278,13 +282,15 @@ function worksIn(
   }
   if (g.scopes["contents"] === "write") limits.push(...kept(g));
   limits.push(ROLE_IN_EACH);
-  // The list in its grant is changed through the API.
+  // A repository is added to the list in its grant from this page (githost#665); the rest is changed through the API.
   if (org || g.repos !== "all")
     limits.push(
       said(
-        org
+        g.repos === "all"
           ? "The most it can do is changed through the API"
-          : "Which repositories it's kept to is changed through the API",
+          : org
+            ? "The most it can do, and taking a repository away, are changed through the API"
+            : "Taking a repository away is changed through the API",
         { api: true },
       ),
     );
