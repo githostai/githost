@@ -343,12 +343,14 @@ function Row({
           );
       } else if (e.action === "closed" && e.merged === true) {
         const base = e.pull_request?.base?.ref;
+        // Its commits reached the base by a push: nobody merged it here.
+        const pushed = e.merge_method === "push";
         what = (
           <>
-            merged {pr(e)}
+            {pushed ? "pushed the commits of" : "merged"} {pr(e)}
             {base !== undefined && base !== "" && (
               <>
-                {" into "}
+                {pushed ? " to " : " into "}
                 <Chip name={refWords(base).name} full={base} />
               </>
             )}
@@ -369,9 +371,11 @@ function Row({
         if (e.merge_commit_sha !== undefined && e.merge_commit_sha !== "")
           meta.push(
             <span key="m">
-              {e.merge_method === "fast-forward"
-                ? "fast-forward to"
-                : `${e.merge_method ?? "merge"} as`}{" "}
+              {pushed
+                ? "at"
+                : e.merge_method === "fast-forward"
+                  ? "fast-forward to"
+                  : `${e.merge_method ?? "merge"} as`}{" "}
               <Oid repo={e.repo} oid={e.merge_commit_sha} />
             </span>,
           );

@@ -13,17 +13,22 @@ const ORIGIN = /^[a-z]\d{1,16}$/;
 const isNamed = (v: unknown): v is Audit.NamedAccount =>
   isObject(v) && isInt(v["id"]) && isStr(v["name"]);
 
+/** An identity's email, by its digest: only an Account's copies have one. */
+const isSignIn = (v: unknown): v is Audit.NamedSignIn =>
+  isObject(v) && isStr(v["id"]) && isStr(v["name"]);
+
 function parseCopy(v: unknown): Audit.CopiesBody["copies"][number] {
   if (!isObject(v)) return contract("A copy is {seq, entry, names}");
-  const { seq, entry, names } = v;
+  const { seq, entry, names, signIn } = v;
   if (
     !isInt(seq) ||
     !isStr(entry) ||
     !Array.isArray(names) ||
-    !names.every(isNamed)
+    !names.every(isNamed) ||
+    !(signIn === undefined || isSignIn(signIn))
   )
     return contract("A copy is {seq, entry, names}");
-  return { seq, entry, names };
+  return { seq, entry, names, signIn };
 }
 
 const forbidden = (message: string): never => {
@@ -83,6 +88,8 @@ function keep(access: Tenant.ContextAccess, body: Json, now: number): void {
     );
   const parsed = copies.map(parseCopy);
   countItems(parsed.length);
+  // An email of how somebody signs in is looked up and named as an account is.
+  countItems(parsed.filter((c) => c.signIn !== undefined).length);
   context.storage.transactionSync(() => {
     countItems(AuditSql.insertCopies(context.sql, origin, parsed, now));
   });

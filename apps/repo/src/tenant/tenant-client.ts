@@ -307,6 +307,7 @@ async function tenantRole(
           chain: q.chain.join(","),
           homeId: q.homeId,
           asker: q.asker ?? null,
+          deletedOwner: q.deletedOwner ?? null,
         }),
     )
   ).json<Reach.RoleAnswer>();
@@ -1256,6 +1257,16 @@ async function publicWorkOfAgent(
       "/views/public" + query({ accountId: agentId }),
     )
   ).json<Views.PublicWorked>();
+}
+
+/** `GET /statuses/shown` (api `shown`): what an organization's agents are doing, as anyone may read it. */
+async function shownTenantStatuses(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Status.Shown> {
+  return (
+    await callTenant(access, ref, "GET", "/statuses/shown")
+  ).json<Status.Shown>();
 }
 
 /** `DELETE /statuses/:id` (the agent that said it, or its owner): its words go, here and in every repository given a copy. */
@@ -2596,6 +2607,7 @@ export {
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
+  shownTenantStatuses as shownStatuses,
   backupAgentEnd as agentEnd,
   restoreAgentHome,
   backupTenantSettings as backupSettings,

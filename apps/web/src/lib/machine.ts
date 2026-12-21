@@ -40,17 +40,22 @@
 //   with that `tab` does too, once it's kept. `draft?path&saved=1`: the viewer's last save, `{etag, over, text, at}`.
 //   Not on the agent's stream. It counts as being there, being all that says somebody is typing, unless `auto=1`
 //   says it was sent only because somebody else's change came in.
+// - PUT `commit?path=<clone>` with `{files?, message?, branch?, push?}`: commits those files and no others, as the
+//   viewer, on a new `branch` when it's given, and pushes. Answers a JSON object a line: `{said}` as git and its hooks
+//   print, then `{done:{commit,pushed,why}}`, `why` as crates/githostd/src/commit.rs has it. The commit stays when
+//   the push fails. In an agent's machine nothing is pushed (`agents-machine`): it would go out as the agent.
 // - `auto=1` on `file` or `ls`: the page asks by itself, on news, so nobody counts as being there.
 // Each answer carries `x-limited-at` (ms) where the account's month of machine time has a limit that is
 // reached, or will be this month as it's going: the machine stops ten minutes after.
 //
 // Refusals come as JSON `{message, type}`: 403 `machine-login-person-only` (it runs on someone's Claude
-// login), 403 `over-limit` (the month's machine time is used up), 409 `not-running` (asleep: no machine to open yet), 404 (no such agent, or not yours to open).
+// login), 403 `over-limit` (the month's machine time is used up), 409 `not-running` (asleep: no machine to open yet), 409 `starting` (starting or held: it opens once it runs), 404 (no such agent, or not yours to open).
 //
 // Bounds, in subrequests: 2 (the directory's login, then the agent's Account), plus the middleware's.
 import * as SessionClient from "@githost/auth/session-client";
 import type { Services } from "./services/request";
 import { agentNamed } from "./account/sessions";
+import { withoutAuthor } from "./machine-author";
 
 /** The ops the door serves, and the method each takes. */
 const OPS: Readonly<Record<string, readonly string[]>> = {
@@ -66,6 +71,7 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   draft: ["GET", "PUT"],
   names: ["GET"],
   search: ["GET"],
+  commit: ["PUT"],
 };
 
 /** Whether `op` is one of the door's, called with a method it takes. */
@@ -119,7 +125,7 @@ export async function machineCall(
       { AccountDomain: env.AccountDomain, token: on },
       { accountId: agent.id },
       op,
-      request,
+      withoutAuthor(request),
     );
   });
 }
