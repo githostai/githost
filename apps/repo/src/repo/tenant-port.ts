@@ -19,6 +19,8 @@ type TenantReserved =
       readonly ok: true;
       /** Empty: nothing is held, only for a push whose bytes are counted (Usage.ReserveBody.counted). */
       readonly reservationId: string;
+      /** What's held: what was asked, or for a guess (Usage.ReserveBody.guess) what was left. */
+      readonly bytes: number;
       /** What a push says when the payer's storage is past 80% of its plan. */
       readonly notice?: string | undefined;
     }
