@@ -37,7 +37,6 @@ const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
     PORT: new URL(BASE).port,
     ADMIN_CLAIM: CODE,
     GITHOST_AGENT_CONTAINERS: "1",
-    PEOPLES_CODESPACES: "open",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -167,7 +166,7 @@ const keepRecord = (): string => {
       "--entrypoint",
       "cat",
       disk,
-      "/home/agent/.githostd/records.jsonl",
+      "/home/agent/.githost-runner/records.jsonl",
     ],
     { encoding: "utf8" },
   );
