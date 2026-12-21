@@ -234,9 +234,7 @@ export async function tokenRepositories(
 
 /** How long a token lasts (null: never), as auth takes it: cut to the end of the token that opened this session. */
 const expiryOf = (days: number | null): Credential.Expiry =>
-  days === null
-    ? { kind: "never" }
-    : { kind: "in", ms: days * 86_400_000 };
+  days === null ? { kind: "never" } : { kind: "in", ms: days * 86_400_000 };
 
 /** A token just made or renewed: its secret is shown this once. */
 export interface MadeToken {
@@ -249,7 +247,7 @@ export interface MadeToken {
 }
 
 function madeToken(
-  made: { readonly view: Credential.TokenView; readonly token: string },
+  made: { readonly view: Credential.View; readonly token: string },
   days: number | null,
 ): MadeToken {
   const { name, expiresAt, createdAt } = made.view;
