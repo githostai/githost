@@ -237,4 +237,4 @@ there. A repository has to be public to be mirrored, and only a person sets one 
 - [Markdown](markdown.md): how READMEs, comments and release notes render.
 - [Overview](overview.md): what a repository's first tab shows.
 - [Search](search.md): find code without cloning.
-- [Backups and restores](../selfhost/backup.md), for whoever runs the instance.
+- [Your data](../selfhost/data.md), for whoever runs the instance: exporting a repository, and what to do on a bad day.
