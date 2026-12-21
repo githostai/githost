@@ -113,6 +113,7 @@ const ports: Repo.Ports = {
     roles: () => Promise.reject(new Error("no roles batch here")),
     grant: () => Promise.reject(new Error("no grant reads here")),
     reserve: () => Promise.reject(new Error("collab ops never reserve")),
+    countImages: () => Promise.resolve(),
     chargeCi: () => Promise.resolve(),
     places: () => Promise.reject(new Error("no places here")),
     admitCi: () => Promise.resolve({ ok: true as const }),
