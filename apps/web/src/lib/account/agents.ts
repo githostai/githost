@@ -329,7 +329,8 @@ export async function agentsAction(
       // and the step after says which and why, as the form would have.
       const notGiven = [...made.notGiven];
       const takesPart = [...made.takesPart];
-      const refusedLater: { readonly name: string; readonly why: string }[] = [];
+      const refusedLater: { readonly name: string; readonly why: string }[] =
+        [];
       for (let o = MOST_OWNERS; o < owners.length; o += 1) {
         const ks = typed.flatMap((_, k) => (ownerAt(k) === o ? [k] : []));
         const theirs = ks.map((k) => typed[k] ?? "");
@@ -349,10 +350,23 @@ export async function agentsAction(
           if (!(e instanceof HttpError) || e.status >= 500) throw e;
           const whys =
             e.type === "repositories-not-given"
-              ? whyNotGiven(theirs, theirIds, e.errors ?? [], at.org ? at.owner.login : null)
-              : theirs.map((typedName) => ({ typed: typedName, why: `${e.message}.` }));
+              ? whyNotGiven(
+                  theirs,
+                  theirIds,
+                  e.errors ?? [],
+                  at.org ? at.owner.login : null,
+                )
+              : theirs.map((typedName) => ({
+                  typed: typedName,
+                  why: `${e.message}.`,
+                }));
           for (const w of whys)
-            refusedLater.push({ name: w.typed, why: w.why ?? "It wasn't given, because another repository of the same owner couldn't be." });
+            refusedLater.push({
+              name: w.typed,
+              why:
+                w.why ??
+                "It wasn't given, because another repository of the same owner couldn't be.",
+            });
         }
       }
       // What it wasn't given after all, what it only takes part in, and what couldn't be named go with it, for the

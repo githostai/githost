@@ -124,7 +124,10 @@ void test("what couldn't be named once it was made is said with why; anything wi
   const f = ask({
     has: ["ada/site", "harbor/host"],
     made: "1",
-    refused: ["nobody/plans:There's no nobody/plans that you can see.", "no-colon"],
+    refused: [
+      "nobody/plans:There's no nobody/plans that you can see.",
+      "no-colon",
+    ],
   });
   assert.deepEqual(f.notNamed, [
     { name: "nobody/plans", why: "There's no nobody/plans that you can see." },
