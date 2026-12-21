@@ -705,20 +705,23 @@
     grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   }
   .ws-one {
+    order: -1;
     display: flex;
-    margin: var(--space-inline) var(--gap-rows);
+    margin: var(--space-inline);
   }
   .ws-one button {
     flex: 1;
-    min-height: 2.25rem;
+    min-height: 2.5rem;
+    padding-inline: 0;
+    white-space: nowrap;
   }
-  .ws-wide,
+  .ws-side-h .mc-fseg,
   .ws-dockbar,
   .ws:not(.ws-reading, .ws-terminal) .ws-main {
     display: none;
   }
-  /* The changes have the whole page, with nothing else at the side to go to. */
-  .ws-side:has(> .ws-changes:not([hidden])) .ws-side-h {
+  /* Its row of buttons is the page's here, and only the files have more. */
+  .ws-side:not(:has(> .ws-tree:not([hidden]))) .ws-side-h {
     display: none;
   }
   .ws-changes button {

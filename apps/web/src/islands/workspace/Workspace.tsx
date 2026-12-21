@@ -127,6 +127,13 @@ function readmeIn(
 
 const DOCK_MIN = 120;
 
+const ONE = {
+  files: "Files",
+  search: "Search",
+  changes: "Changes",
+  terminal: "Terminal",
+} as const;
+
 /** One thing shows at a time (workspace.css). */
 const narrow = (): boolean =>
   window.matchMedia("(max-width: 47.99rem)").matches;
@@ -181,6 +188,7 @@ export default function Workspace({
   const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
   const putInput = useRef<HTMLInputElement>(null);
   const files = useRef(new Map<string, OpenFile>());
+  const folders = useRef<readonly string[]>([]);
   const watch = useRef<Watch | undefined>(undefined);
   const count = useRef(0);
   const arrived = useRef(false);
@@ -421,7 +429,11 @@ export default function Workspace({
         if ("file" in news) files.current.get(news.file)?.changed(news.etag);
         else void refresh(news.folder);
       },
-      () => undefined,
+      // Back after being away: files are answered for by their ETags, and folders have none, so they're read again.
+      () => {
+        changedHere();
+        for (const dir of folders.current) void refresh(dir);
+      },
     );
     watch.current = w;
     return () => w.close();
@@ -436,7 +448,10 @@ export default function Workspace({
     }),
     [tabs, states, open, listings],
   );
-  useEffect(() => watch.current?.want(watched), [watched]);
+  useEffect(() => {
+    folders.current = watched.folders;
+    watch.current?.want(watched);
+  }, [watched]);
 
   const askNames = useCallback(async (): Promise<void> => {
     const got = await fileNames(agent, names);
@@ -622,6 +637,7 @@ export default function Workspace({
     );
 
   const terminalShows = onlyTerminal || dock;
+  const shows = onlyTerminal ? "terminal" : side;
   return (
     <div
       ref={root}
@@ -633,15 +649,11 @@ export default function Workspace({
     >
       {/* On a phone one thing shows at a time, and this says which. */}
       <div className="mc-seg ws-one" role="group" aria-label="What shows">
-        {(["files", "changes", "terminal"] as const).map((v) => (
+        {(["files", "search", "changes", "terminal"] as const).map((v) => (
           <button
             key={v}
             type="button"
-            aria-pressed={
-              v === "terminal"
-                ? onlyTerminal
-                : !onlyTerminal && (side === "changes") === (v === "changes")
-            }
+            aria-pressed={v === shows}
             onClick={() => {
               void saveAll();
               if (v === "terminal") {
@@ -650,15 +662,12 @@ export default function Workspace({
               }
               onOnlyTerminal(false);
               setSide(v);
-              // From one to the other, to its list. Pressed while it's the one, back to its list too.
-              if (
-                !onlyTerminal ||
-                v !== (side === "changes" ? "changes" : "files")
-              )
-                setOn(undefined);
+              // To its list, except from a terminal back to what was there before it.
+              if (!onlyTerminal || v !== side) setOn(undefined);
+              if (v === "search") setSearchFocus((n) => n + 1);
             }}
           >
-            {v === "files" ? "Files" : v === "changes" ? "Changes" : "Terminal"}
+            {ONE[v]}
             {v === "changes" && loose > 0 && (
               <span className="ws-count">{loose}</span>
             )}
@@ -685,7 +694,6 @@ export default function Workspace({
             </button>
             <button
               type="button"
-              className="ws-wide"
               aria-pressed={side === "changes"}
               onClick={() => {
                 void saveAll();
@@ -824,7 +832,7 @@ export default function Workspace({
             }}
           >
             <Ico name="chevron-left" />
-            {side === "changes" ? "Changes" : "Files"}
+            {ONE[side]}
           </button>
           <ul aria-label="Open files">
             {tabs.map((t) => {
