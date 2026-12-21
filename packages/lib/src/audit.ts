@@ -191,7 +191,7 @@ function parseCause(v: unknown): AuditCause | null {
 type AuditWhat =
   /** The repository itself: made (whose, and who could see it then), deleted, restored, purged. */
   | "repository"
-  /** An account itself: revoked, retired or restored, at its own object. */
+  /** An account itself: made, revoked, retired or restored, at its own object; or removed, never used, in the log of the site administrator who removed it. */
   | "account"
   | "role"
   | "shut-out"
@@ -260,7 +260,8 @@ type AuditWhat =
    */
   | "run"
   /**
-   * A web sign-in link a person's full personal token made for them, `on` their account (`link:
+   * A sign-in, `on` the account: the web session it opened, and the token that opened it if one did.
+   * And a web sign-in link a person's full personal token made for them, `on` their account (`link:
    * "made"`, when it expires), and its use (`link: "used"`, the web session it opened). Names the
    * token by its id, never the link or its code.
    */

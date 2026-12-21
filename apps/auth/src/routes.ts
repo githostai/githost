@@ -70,6 +70,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 130, written: 100 },
   },
   {
+    aspect: "removal",
+    method: "DELETE",
+    path: "/",
+    accepts: [principal],
+    subrequests: 5,
+    summary:
+      "Remove a person nobody ever used, so its login can be claimed again: a site administrator, on a full credential (their own Account says so, 1); anyone else 404. Marked and queued in one transaction, then what it holds is read at its home Tenant (1) and the directory lets it go (1), its ways to sign in go (1) and the administrator's audit log hears (1). 200 {removed: true}; 202 {removed: false} when a step failed, which the `removal/step` queue finishes, with the invitations waiting for it; 422 `account_in_use`, the account as it was, when it was ever used, can't be shown not to have been, or holds anything.",
+    rows: { read: 60, written: 40 },
+  },
+  {
+    aspect: "removal",
+    method: "POST",
+    path: "/removed",
+    accepts: [service(["auth"], "removed")],
+    subrequests: 0,
+    summary:
+      "At a site administrator's own Account: {accountId, login, cause}, an account they removed, kept in their audit log. 204, and the same again changes nothing.",
+    rows: { read: 15, written: 12 },
+  },
+  {
     aspect: "account",
     method: "GET",
     path: "/",

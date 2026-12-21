@@ -35,6 +35,7 @@
     "./ratelimit-client": "./src/ratelimit/ratelimit-client.ts",
     "./caps": "./src/caps/caps.ts",
     "./caps-client": "./src/caps/caps-client.ts",
+    "./removal-client": "./src/removal/removal-client.ts",
     "./agents-client": "./src/agents/agents-client.ts",
     "./place": "./src/place/place.ts",
     "./place-client": "./src/place/place-client.ts",

@@ -2052,6 +2052,11 @@ class TenantDomain extends DurableObject<Env> {
           ),
         );
       }
+      case "GET /views/held":
+        return TenantAuth.removedId(access) === context.entity.tenantId &&
+          context.entity.kind === "User"
+          ? json(ViewsOps.held(context, Date.now()))
+          : notFound();
       case "GET /views/sources":
         return json(
           ViewsOps.sources(context, TenantAuth.principalOf(access).id),

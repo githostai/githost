@@ -682,6 +682,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       : Promise.resolve(notAllowed());
   if (s.length === 2 && a === "admin" && b === "users")
     return await post(() => PrincipalsOps.postAdminUser(call));
+  if (s.length === 3 && a === "admin" && b === "users" && c !== undefined)
+    return routing.request.method === "DELETE"
+      ? await PrincipalsOps.deleteAdminUser(call, c)
+      : notAllowed();
   if (
     s.length === 4 &&
     a === "admin" &&

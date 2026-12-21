@@ -430,6 +430,30 @@ describe("managing an organization's agents", () => {
   });
 });
 
+describe("DELETE /api/v3/admin/users/:username", () => {
+  it("asks the account's own object on the caller's seal, and answers 204", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "DELETE", "/api/v3/admin/users/mona", {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(r.status).toBe(204);
+    const sent = w.sent.find((s) => s.method === "DELETE" && s.path === "/");
+    expect(sent?.name).toBe("a101");
+  });
+
+  it("answers 404 for no such login and 401 for a stranger, asking no account", async () => {
+    const w = fakeWorld();
+    const none = await call(w, "DELETE", "/api/v3/admin/users/nobody", {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(none.status).toBe(404);
+    expect(
+      (await call(w, "DELETE", "/api/v3/admin/users/mona", {})).status,
+    ).toBe(401);
+    expect(w.sent.filter((s) => s.method === "DELETE")).toEqual([]);
+  });
+});
+
 describe("POST /api/v3/admin/users/:username/authorizations", () => {
   it("makes the caller's own full token at their Account object, on the bearer's own text", async () => {
     const w = fakeWorld();
