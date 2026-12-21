@@ -7284,6 +7284,23 @@ describe("the owner's list", () => {
       asksMachine: "fuzzy-garden-7x9",
       asksMachineName: "garden",
     });
+    // Its sessions' list says so too: which codespace to its person, only whose to anyone else.
+    const heldIn = async (as: FixtureAccount): Promise<unknown> =>
+      field(
+        (await call(AGENT, await seal(as), "GET", "/session/list", null)).body,
+        "held",
+      );
+    expect(await heldIn("person")).toEqual({
+      person: ACCOUNTS.person,
+      on: "codespace",
+      reason: "sign-in",
+      machine: { name: "fuzzy-garden-7x9", displayName: "garden" },
+      since: ask.at,
+    });
+    expect(await heldIn("agent")).toMatchObject({
+      person: ACCOUNTS.person,
+      machine: null,
+    });
     const told = (await runsTold()).length;
     // The same ask again, a moment later, tells nothing.
     await held({ ...ask, at: ask.at + 5 });
@@ -7305,6 +7322,7 @@ describe("the owner's list", () => {
     await held(ask);
     await move(moveOf(id, 1, "running"));
     expect(await lastRun()).toMatchObject({ state: "running", asks: null });
+    expect(await heldIn("person")).toBeNull();
   });
 
   it("is told why its run isn't working: a refused wake's cause, and with none live, the run that ended and its cause (#209)", async () => {

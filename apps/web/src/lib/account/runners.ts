@@ -28,6 +28,7 @@ import { repoByName } from "@githost/directory/read";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import { onRepo } from "../repo/collab";
 import type { Runner } from "../sessions";
+import type { WhereCodespace } from "../where";
 import type { Services } from "../services/request";
 import { makeJoin, type JoinMade } from "./join";
 
@@ -148,6 +149,21 @@ export async function listRunners(
   return (await runnersAndRemoved(s, owner)).runners;
 }
 
+/**
+ * Where the owner's agents can start: their runners, and the viewer's own codespaces when the owner is the viewer
+ * (auth lists those to nobody else). The same one call as listRunners.
+ */
+export async function listPlaces(
+  s: Services,
+  owner: Pick<RunnersOwner, "id" | "login">,
+): Promise<{
+  readonly runners: Runner[];
+  readonly codespaces: readonly WhereCodespace[];
+}> {
+  const { runners, codespaces } = await runnersAndRemoved(s, owner);
+  return { runners, codespaces };
+}
+
 /** A computer removed lately, and who removed it: its owner, or the computer itself. */
 export interface RemovedRunner {
   readonly id: string;
@@ -170,6 +186,7 @@ export async function runnersAndRemoved(
 ): Promise<{
   readonly runners: Runner[];
   readonly removed: readonly RemovedRunner[];
+  readonly codespaces: readonly WhereCodespace[];
 }> {
   const list = await s.withSeal(async (on) => {
     s.budget.spend("auth runners");
@@ -194,6 +211,15 @@ export async function runnersAndRemoved(
             },
           ],
     ),
+    codespaces: list.codespaces.map((c) => ({
+      id: c.id,
+      displayName: c.displayName,
+      capacity: c.capacity,
+      standingBy: c.standingBy,
+      state: c.state,
+      signedIn: c.signedIn,
+      sandboxRefused: c.sandboxRefused,
+    })),
   };
 }
 

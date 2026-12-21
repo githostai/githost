@@ -807,6 +807,22 @@ function aboutOf(
 const CLOCKS_APART_MS = 5_000;
 
 /**
+ * A start held on its person stands for its ask while its live session is starting: it can't run to ask.
+ * One kept from an earlier start, held before this one began, isn't about it (1 R).
+ */
+function heldAskOf(
+  context: Account.Context,
+  live: Session.Val | undefined,
+): Session.MachineAsk | null {
+  if (live?.state !== "starting") return null;
+  const kept = SessionSql.selectMachineAsk(
+    context.sql,
+    context.entity.accountId,
+  );
+  return kept !== null && kept.at >= live.since - CLOCKS_APART_MS ? kept : null;
+}
+
+/**
  * Tell the agent's home Tenant its run (account/run): its compact state and what its live session
  * is on, where either changes. The listing row's run until step 5's run transitions replace it.
  */
@@ -827,18 +843,7 @@ function recordRun(
   const now = Date.now();
   const rest =
     live === undefined ? null : GoalSql.selectRest(context.sql, live);
-  // A start held on its person stands for its ask while its live session is starting: it can't run to ask.
-  // One kept from an earlier start, held before this one began, isn't about it.
-  const kept =
-    live?.state === "starting"
-      ? SessionSql.selectMachineAsk(context.sql, agent.accountId)
-      : null;
-  const held =
-    kept !== null &&
-    live !== undefined &&
-    kept.at >= live.since - CLOCKS_APART_MS
-      ? kept
-      : null;
+  const held = heldAskOf(context, live);
   const asks = held === null ? asksOf(rest) : null;
   StreamOps.record(
     context,
@@ -5318,10 +5323,35 @@ async function listSessions(
     }),
     chosen: SessionSql.selectModelChoice(context.sql, context.entity.accountId),
     yourLogin: nextOnTheirLogin(access),
+    held: heldOf(access, open),
     next,
     prunedBefore:
       SessionSql.selectState(context.sql, context.entity.accountId)
         ?.prunedBefore ?? null,
+  };
+}
+
+/**
+ * What its starting session waits on its person for (program#474), as a reader of its sessions may see
+ * it: which codespace or computer only to that person, whose machine it is to anyone else (1 R).
+ */
+function heldOf(
+  access: Account.ContextAccess,
+  open: Session.Val | undefined,
+): Session.ListHeld | null {
+  if (access.context.entity.type !== "Bot") return null;
+  const ask = heldAskOf(access.context, open);
+  if (ask === null) return null;
+  const principal = AccountOps.principalOf(access);
+  const theirs = principal?.kind === "user" && principal.id === ask.account;
+  return {
+    person: ask.account,
+    on: ask.on,
+    reason: ask.reason,
+    machine: theirs
+      ? { name: ask.runner.name, displayName: ask.runner.displayName }
+      : null,
+    since: ask.at,
   };
 }
 
