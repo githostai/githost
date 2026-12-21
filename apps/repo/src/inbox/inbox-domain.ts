@@ -1079,6 +1079,13 @@ class InboxDomain extends DurableObject<Env> {
         });
         return noContent();
       }
+      case "POST /answered":
+        ThreadsOps.answered(
+          context,
+          ThreadsOps.answeredOf(await readObject(request)),
+          now,
+        );
+        return noContent();
       case "POST /subjects/read":
         ThreadsOps.readKeys(
           context,

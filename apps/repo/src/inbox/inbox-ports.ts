@@ -63,6 +63,15 @@ function inboxPortsFromEnv(env: Env): Ctx.Ports {
         await InboxClient.held(await forwardAccess(env), { accountId: agent });
       },
     },
+    asker: {
+      async answered(personId, body) {
+        await InboxClient.answered(
+          await forwardAccess(env),
+          { accountId: personId },
+          body,
+        );
+      },
+    },
     heir: {
       async of(r, accountId) {
         const found = await standIns(r, [accountId]);

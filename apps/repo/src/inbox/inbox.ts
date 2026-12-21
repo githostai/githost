@@ -784,6 +784,12 @@ interface ForwardedMessage {
   readonly id: string | null;
 }
 
+/** `POST /answered`: this Inbox's owner wrote to `from`, an agent that answers to them, at `at`. */
+interface AnsweredBody {
+  readonly from: number;
+  readonly at: number;
+}
+
 /** `PUT /retired`. */
 interface RetiredBody {
   readonly at: number;
@@ -885,6 +891,7 @@ export type {
   MessageState,
   Sender,
   ForwardedDeliveries,
+  AnsweredBody,
   ForwardedMessage,
   RetiredBody,
   InboxDomainAccess as DomainAccess,
