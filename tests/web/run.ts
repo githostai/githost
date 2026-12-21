@@ -5145,26 +5145,26 @@ jobs:
         if (i > 0) await new Promise((done) => setTimeout(done, 500));
         seen = (await b.get(page)).html;
       }
-      const delivery = /id="delivery-(\d+)"/.exec(seen)?.[1];
+      const delivery = /id="delivery-(\d+)"/.exec(seen)?.[1] ?? "";
       expect(
-        delivery !== undefined &&
+        delivery !== "" &&
           text(seen).includes("Recent deliveries") &&
           text(seen).includes("ping") &&
           text(seen).includes("No answer"),
         `${page}: no ping delivery listed`,
       );
-      const opened = await b.get(`${page}?delivery=${delivery ?? ""}`);
+      const opened = await b.get(`${page}?delivery=${delivery}`);
       expect(
         opened.status === 200 &&
           /X-GitHub-Event/i.test(opened.html) &&
           text(opened.html).includes("Request") &&
           text(opened.html).includes("Response") &&
           opened.html.includes('aria-label="Request body"'),
-        `${page}?delivery=${delivery ?? ""}: ${String(opened.status)}`,
+        `${page}?delivery=${delivery}: ${String(opened.status)}`,
       );
       const again = await b.post(page, {
         action: "redeliver",
-        delivery: delivery ?? "",
+        delivery,
       });
       expect(
         again.status === 303 &&
@@ -5182,7 +5182,7 @@ jobs:
       );
       for (const [at, html] of [
         [list, listed.html],
-        [`${page}?delivery=${delivery ?? ""}`, opened.html],
+        [`${page}?delivery=${delivery}`, opened.html],
       ] as const) {
         const v = await audit(at, html);
         expect(v.length === 0, v.join("\n    "));
