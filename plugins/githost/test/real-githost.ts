@@ -413,20 +413,12 @@ function tokensOf(turns: ReadonlyMap<string, unknown>): number {
 
 // ---- the checks ----
 
-// Under load, miniflare has been seen to fail an assertion while migrating D1 (1 run in 3 on a busy
-// Mac), where the same SQL applies cleanly to plain SQLite: one more try rides over it.
-const serve = async (tmp: string) =>
-  startSystem({
-    tmp,
-    port: await servePort(),
-    token: randomUUID(),
-    // An inbox settles in a hundredth of the time it waits to gather a burst.
-    env: { GITHOST_NOTIFY_SETTLE: "0.01" },
-  });
-const system = await serve(join(out, "serve")).catch(async (error: unknown) => {
-  if (!/migrating/i.test(String(error))) throw error;
-  console.log(`serve failed, trying once more: ${String(error).slice(0, 200)}`);
-  return await serve(join(out, "serve-again"));
+const system = await startSystem({
+  tmp: out,
+  port: await servePort(),
+  token: randomUUID(),
+  // An inbox settles in a hundredth of the time it waits to gather a burst.
+  env: { GITHOST_NOTIFY_SETTLE: "0.01" },
 });
 const pia = await system.person("pia");
 const sam = await system.person("sam");
