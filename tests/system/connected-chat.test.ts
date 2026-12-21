@@ -475,7 +475,16 @@ void describe("a connected chat on serve:system", () => {
       reason: "Enough for today.",
     });
     ok(!stopped.refused, stopped.text);
-    ok((await words(chat, "start_agent", { agent })).refused);
+    match(
+      stopped.text,
+      /^Stopped\. scout can change nothing on githost until you start it again from its page/,
+    );
+    const again = await words(chat, "start_agent", { agent });
+    ok(again.refused);
+    match(
+      again.text,
+      /^You stopped scout just now\. Start it again from its page: /,
+    );
     const stands = await words(chat, "agent", { agent });
     match(JSON.stringify(field(stands.data, "suspended")), /Enough for today/);
   });

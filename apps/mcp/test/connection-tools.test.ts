@@ -60,3 +60,57 @@ describe("what a person's connection can call", () => {
     expect(w.repoCalls()).toEqual([]);
   });
 });
+
+describe("what a person's connection says of stopping, in their words", () => {
+  const at0 = Date.now() - 3 * 60_000;
+  const stopped = {
+    stopped: { by: "mona", at: at0, why: "Enough" },
+    session: { id: "0123456789abcdef0123", state: "stopping" },
+  };
+
+  it("says Stopped, that only they start it again, and on which page", async () => {
+    const w = fakeWorld({
+      account: (s) =>
+        s.path === "/stop" && s.method === "PUT"
+          ? { status: 200, body: stopped }
+          : { status: 404, body: { type: "not-found", message: "no" } },
+    });
+    const r = await callTool(w, w.accounts.connector.token, "suspend_agent", {
+      agent: "scout",
+      reason: "Enough",
+    });
+    const text = String(at(r.body, "result", "content", 0, "text"));
+    expect(text).toMatch(
+      /^Stopped\. scout can change nothing on githost until you start it again from its page: \S+\/agents\/mona\/scout/,
+    );
+    expect(text).toContain("What it was doing ends shortly.");
+    expect(text).not.toMatch(/suspend|runner/i);
+  });
+
+  it("answers a start of a stopped one with who stopped it, when, and the page, not a status", async () => {
+    const w = fakeWorld({
+      account: (s) =>
+        s.path === "/session" && s.method === "POST"
+          ? {
+              status: 409,
+              body: {
+                type: "suspended",
+                message:
+                  "Suspended by mona at " +
+                  new Date(at0).toISOString() +
+                  ": lift it first, then start it",
+              },
+            }
+          : { status: 404, body: { type: "not-found", message: "no" } },
+    });
+    const r = await callTool(w, w.accounts.connector.token, "start_agent", {
+      agent: "scout",
+    });
+    expect(at(r.body, "result", "isError")).toBe(true);
+    const text = String(at(r.body, "result", "content", 0, "text"));
+    expect(text).toMatch(
+      /^You stopped scout 3 minutes ago\. Start it again from its page: \S+\/agents\/mona\/scout$/,
+    );
+    expect(text).not.toMatch(/409|lift|Z:/);
+  });
+});
