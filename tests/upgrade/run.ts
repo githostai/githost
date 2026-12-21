@@ -29,10 +29,12 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { makeKeys, type KeySet } from "../../config/keys.ts";
 import { WORKERS } from "../../config/workers.ts";
 import { client, told } from "./client.ts";
 import { deployOrder } from "../../scripts/selfhost/order.ts";
@@ -166,6 +168,36 @@ function partway(older: string, newer: string): string {
   return dir;
 }
 
+/**
+ * The state's keys, with what this version needs that the older one had none of (a new Worker's signing
+ * key, a new secret) made as a deploy makes them. What the older version made is kept: it opens what's stored.
+ */
+function withNewKeys(file: string): void {
+  const kept = JSON.parse(readFileSync(file, "utf8")) as KeySet;
+  const fresh = makeKeys();
+  const publics = JSON.parse(kept.servicePublic) as Record<string, unknown>;
+  const freshPublics = JSON.parse(fresh.servicePublic) as Record<
+    string,
+    unknown
+  >;
+  const service = { ...kept.service };
+  for (const [role, ring] of Object.entries(fresh.service))
+    if (!(role in service)) {
+      Object.assign(service, { [role]: ring });
+      publics[role] = freshPublics[role];
+    }
+  writeFileSync(
+    file,
+    JSON.stringify({
+      ...kept,
+      service,
+      servicePublic: JSON.stringify(publics),
+      shared: { ...fresh.shared, ...kept.shared },
+    }),
+    { mode: 0o600 },
+  );
+}
+
 const here = instances({ work, root, log, acceptance: TOKEN });
 let stopFrom = (): Promise<void> => Promise.resolve();
 
@@ -256,6 +288,7 @@ async function main(): Promise<void> {
   for (const [part, v] of Object.entries(wasMore))
     log(`it had ${part}: ${String(JSON.stringify(v)).slice(0, 300)}`);
   await before.stop();
+  withNewKeys(join(state, "keys.json"));
   images?.stopped();
   const wasShaped = shapes(state);
   log(`seeded, read and stopped after ${since(t0)}`);
