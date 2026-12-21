@@ -39,7 +39,12 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
 });
 
 const seen = (over: Partial<HeaderFacts>) =>
-  headerOf(facts(over), { id: 2, login: "ines" }, { fundedAt: null, now: 9 });
+  headerOf(
+    facts(over),
+    { id: 2, login: "ines" },
+    { fundedAt: null, now: 9 },
+    [],
+  );
 
 void test("says nothing of an agent whose sessions the viewer can't read, unless it's stopped", () => {
   assert.equal(seen({}).stateKnown, false);
@@ -63,4 +68,25 @@ void test("says who stopped it and when to whoever is told", () => {
 
 void test("a retired agent reads Retired, stopped or not", () => {
   assert.equal(seen({ unavailable: true, retired: {} }).state.label, "Retired");
+});
+
+void test("its box says when it reads what's written: working, done for now, and nothing it can't know", () => {
+  const head = seen({});
+  const at = (state: string, over: Partial<typeof head.state> = {}) =>
+    waitsFor({
+      ...head,
+      stateKnown: true,
+      state: { ...head.state, state, why: null, ...over },
+    });
+  assert.equal(at("running"), "scout reads this after the step it's on.");
+  assert.equal(at("done"), "scout is done for now. This brings it back.");
+  assert.equal(at("starting"), "scout is waking. It reads this as it starts.");
+  // Nothing taking its messages, though it runs.
+  assert.equal(
+    at("running", { unheard: 5 }),
+    "scout isn't getting messages now, so it waits.",
+  );
+  // Claude Code isn't open on its machine: the page says so, and nothing brings it back.
+  assert.equal(at("done", { why: "Claude Code isn't open" }), null);
+  assert.equal(waitsFor({ ...head, stateKnown: false }), null);
 });

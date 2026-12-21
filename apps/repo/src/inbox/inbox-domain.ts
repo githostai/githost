@@ -58,7 +58,7 @@ import {
   readObject,
   type Json,
 } from "../tenant/tenant-parse.ts";
-import type { AgentGrant } from "../tenant/reach/reach.ts";
+import type { ServedGrant } from "../tenant/reach/reach.ts";
 import * as ChainSql from "./chain/chain-sql.ts";
 import * as HandoffOps from "./heir/handoff-ops.ts";
 import * as HeirOps from "./heir/heir-ops.ts";
@@ -326,7 +326,12 @@ function threadsCursor(
 function asleepOf(body: Json): Inbox.AsleepBody {
   if (!isStr(body.sessionId) || !isInt(body.at))
     return contract("asleep takes {sessionId, at}");
-  return { sessionId: body.sessionId, at: body.at };
+  return {
+    sessionId: body.sessionId,
+    at: body.at,
+    ...(body["again"] === true ? { again: true } : {}),
+    ...(body["ended"] === true ? { ended: true } : {}),
+  };
 }
 
 function markOf(body: Json): Inbox.MarkBody {
@@ -629,7 +634,7 @@ class InboxDomain extends DurableObject<Env> {
       isMessage && principal?.stopped !== undefined
         ? stoppedRefusal(principal.login, principal.stopped)
         : undefined;
-    let grant: AgentGrant | null = null;
+    let grant: ServedGrant | null = null;
     try {
       grant = await this.freshGrant(opened);
     } catch (error) {
@@ -793,9 +798,11 @@ class InboxDomain extends DurableObject<Env> {
           await SlotsOps.offer(context, at);
           return noContent();
         }
-        asleepOf(await readObject(request));
+        const { again } = asleepOf(await readObject(request));
         const now = context.ports.now();
-        context.storage.transactionSync(() => WakeOps.asleep(context, now));
+        context.storage.transactionSync(() =>
+          WakeOps.asleep(context, now, again === true),
+        );
         // The session's sockets belonged to it: closed, and the plugin reconnects if it lives.
         for (const ws of this.ctx.getWebSockets())
           try {
@@ -831,7 +838,7 @@ class InboxDomain extends DurableObject<Env> {
    */
   async freshGrant(
     opened: OpenedClaims | undefined,
-  ): Promise<AgentGrant | null> {
+  ): Promise<ServedGrant | null> {
     const context = this.context;
     const c = actingAgent(opened);
     if (context === undefined || opened === undefined || c === undefined)

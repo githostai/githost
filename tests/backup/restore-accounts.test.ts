@@ -29,13 +29,8 @@ function recording(): { c: Client; calls: string[] } {
         : Response.json(
             path.endsWith("/invitations")
               ? { restored: 1, unresolved: [] }
-              : path.endsWith("/settings")
-                ? { notChosen: path.includes("/acme/") ? ["gone"] : [] }
-                : {},
-            {
-              status:
-                method === "GET" || path.endsWith("/settings") ? 200 : 201,
-            },
+              : {},
+            { status: method === "GET" ? 200 : 201 },
           ),
     );
   };
@@ -127,7 +122,6 @@ void test("the administrator who starts a restore keeps their id and site role",
     assert.deepEqual(
       out.failed.map((f) => [f.login, f.step]),
       [
-        ["acme", "codespaces for gone"],
         ["bob/torn", "may_start"],
         ["acme", `invitation to ${STARTER}`],
       ],
@@ -139,7 +133,7 @@ void test("the administrator who starts a restore keeps their id and site role",
     assert.doesNotMatch(again[0] ?? "", /"login":"(bob|ada)"/);
     // The limits before the agents are made, which they count against (#197).
     const set = calls.indexOf(
-      `POST /api/admin/accounts/bob/settings ${JSON.stringify({ limits, issueTypes: null, codespaces: null })}`,
+      `POST /api/admin/accounts/bob/settings ${JSON.stringify({ limits, issueTypes: null })}`,
     );
     const scout = calls.findIndex((l) => l.includes("bob%2Fscout"));
     assert.ok(set !== -1 && set < scout, calls.join("\n"));

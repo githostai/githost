@@ -15,7 +15,7 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
 import * as TenantClient from "@githost/repo/tenant";
-import { signInRequired } from "../route-guard.ts";
+import { isSignedInOrRestore, signInRequired } from "../route-guard.ts";
 import { signService } from "../sign.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as SignInD1 from "../signin/signin-d1.ts";
@@ -591,7 +591,17 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         throw invalid("a person has no owner");
       if (grant !== undefined || creatorId !== undefined || chain !== undefined)
         throw invalid("grant, creatorId, chain: agents only");
-      return { accountId, login, type, name, bio, createdAt };
+      if (body["madeBy"] !== undefined && !isId(body["madeBy"]))
+        throw invalid("madeBy: the administrator who made it, by id");
+      return {
+        accountId,
+        login,
+        type,
+        name,
+        bio,
+        createdAt,
+        madeBy: body["madeBy"],
+      };
     case "Organization":
       // No owner: the acceptance org (directory id 1), or a site administrator's (auth checked).
       if (!(isId(firstOwner) || firstOwner === null))
@@ -932,8 +942,9 @@ function isClaim(access: Account.ContextAccess): boolean {
 
 /**
  * Make or unmake this person a site administrator: auth's first-administrator claim, or an
- * administrator on a session or a full token (never a fine-grained one), read from their own
- * Account (1 subrequest). The row first, then signin's list of administrators (1), then the
+ * administrator in a session they signed in to or through the instance's own restore (never a token,
+ * which would otherwise outlive its revoke as another administrator), read from their own Account
+ * (1 subrequest). The row first, then signin's list of administrators (1), then the
  * directory's display copy (1), which every Users list shows: a repeat brings both in line if it
  * stopped between them.
  */
@@ -946,13 +957,13 @@ async function putSiteAdmin(
   const claimed = isClaim(access);
   if (!claimed) {
     const principal = principalOf(access);
-    if (
-      principal === undefined ||
-      principal.kind !== "user" ||
-      principal.token !== null ||
-      !(await isSiteAdmin(access))
-    )
-      throw FORBIDDEN();
+    if (principal === undefined || principal.kind !== "user") throw FORBIDDEN();
+    // Any token, full or fine-grained, is told to sign in, as the route says.
+    if (principal.token !== null || !isSignedInOrRestore(principal.credential))
+      throw signInRequired(
+        "A site administrator is made or unmade by another, signed in to githost themselves.",
+      );
+    if (!(await isSiteAdmin(access))) throw FORBIDDEN();
   }
   if (context.entity.type !== "User")
     throw invalid("Only a person can be a site administrator");

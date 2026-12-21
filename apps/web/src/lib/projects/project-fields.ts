@@ -29,6 +29,7 @@ import {
   type ProjectView,
 } from "@githost/repo/projects";
 import { formText } from "../form";
+import { dateValue } from "../format";
 import type { Services } from "../services/request";
 import { outcomeParam, OUTCOME_KEY } from "./moves";
 import { onProject } from "./on-project";
@@ -424,7 +425,7 @@ function iterationChange(op: string, field: FieldVal, form: FormData): Change {
   ): Change => ({
     patch: {
       iteration: {
-        startDate: iterations[0]?.startDate ?? dayOf(Date.now()),
+        startDate: iterations[0]?.startDate ?? dateValue(Date.now()),
         duration,
         iterations,
       },
@@ -456,7 +457,7 @@ function iterationChange(op: string, field: FieldVal, form: FormData): Change {
         {
           id: null,
           title,
-          startDate: last === undefined ? dayOf(Date.now()) : endOf(last),
+          startDate: last === undefined ? dateValue(Date.now()) : endOf(last),
           duration: now.duration,
         },
       ],

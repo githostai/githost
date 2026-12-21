@@ -262,7 +262,12 @@ describe("the owner's listing row", () => {
         accountId: CHILD,
         version: 1,
         grant: null,
-        stopped: { at: 22, by: "mona", why: "wait for review" },
+        stopped: {
+          at: 22,
+          by: "mona",
+          why: "wait for review",
+          top: "mona/mona-bot",
+        },
       },
     ]);
     const seal = await personSeal();
@@ -294,7 +299,12 @@ describe("the owner's listing row", () => {
           login: "helper",
           depth: 1,
           creatorId: AGENT,
-          stop: { at: 22, by: "mona", why: "wait for review" },
+          stop: {
+            at: 22,
+            by: "mona",
+            why: "wait for review",
+            top: "mona/mona-bot",
+          },
           readyForYou: true,
         },
       ],
@@ -606,7 +616,12 @@ describe("the owner's listing row", () => {
     ]);
     // A stop with no reason is kept as "", and read as none: there's one form for "no reason".
     const stop = await within((sql) => ListingSql.select(sql, AGENT)?.stop);
-    expect(stop).toStrictEqual({ at: 3, by: "mona", why: undefined });
+    expect(stop).toStrictEqual({
+      at: 3,
+      by: "mona",
+      why: undefined,
+      top: undefined,
+    });
     await deliver(AGENT + 1, [
       { type: "account/revoked", seq: 3, at: 3, accountId: AGENT + 1 },
       runOf(AGENT + 1, 4, {
@@ -1754,6 +1769,7 @@ describe("the owner's listing row", () => {
         const { id } = StatusSql.insert(sql, {
           text,
           copies: [],
+          shownRepos: null,
           issue: null,
           at,
           agentId,
@@ -2523,6 +2539,84 @@ describe("the owner's listing row", () => {
       expect(await seen(goal, A.person), goal).toEqual(
         goal === "octo-org/gone#1" ? [null, true] : [goal, false],
       );
+    }
+    // What holds it: the owner reads which, and a member only that it isn't available, the same
+    // whatever it is.
+    const row = async (id: number): Promise<Listing.Listed> => {
+      const { agents } = (await send(
+        "GET",
+        "/agents/listing/rows?ids=" + String(AGENT),
+        await person(id),
+      )) as Listing.Rows;
+      const [one] = agents;
+      if (one === undefined) throw new Error("no row");
+      return one;
+    };
+    const held = async (sets: string): Promise<Listing.Listed> => {
+      await inOrg((sql) => {
+        sql.exec(
+          "UPDATE agent_listing SET " + sets + " WHERE account_id = ?",
+          AGENT,
+        );
+      });
+      return await row(A.member);
+    };
+    expect(await row(A.member)).toMatchObject({ unavailable: false });
+    const spent = await held(
+      "spent = 5, budget = 5, allotted = 0, exhausted_at = 7, run_state = 'asleep', run_since = 6",
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      spend: { exhaustedAt: 7 },
+      run: { state: "asleep" },
+    });
+    expect(spent).toMatchObject({
+      unavailable: true,
+      spend: null,
+      run: { state: "none", since: null, session: null },
+    });
+    const stopped = await held(
+      "exhausted_at = NULL, run_state = 'none', stopped_at = 8, stopped_by = 'mona', stopped_why = 'on hold'",
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      stop: { by: "mona", why: "on hold" },
+    });
+    const faulted = await held(
+      "stopped_at = NULL, stopped_by = NULL, stopped_why = NULL, incident_cause = 'limit', incident_about = 'account:1', incident_since = 9",
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      incident: { cause: "limit" },
+    });
+    const left = await held(
+      "incident_cause = NULL, incident_about = NULL, incident_since = NULL, head_id = " +
+        String(A.stranger),
+    );
+    expect(await row(A.person)).toMatchObject({
+      unavailable: false,
+      incident: null,
+      creatorLeft: true,
+    });
+    // Whole answers, so a field added later can't tell one from another. Whose agent it is, whoever
+    // that is, is on every row.
+    expect(stopped).toEqual(spent);
+    expect(faulted).toEqual(spent);
+    expect({ ...left, headId: spent.headId }).toEqual(spent);
+    // Nor which agents one cause stopped, which would say it another way.
+    for (const path of [
+      "/agents/incidents",
+      "/agents/listing?sort=incident&cause=budget&about=account%3A1",
+    ]) {
+      const ask = async (id: number): Promise<number> => {
+        const res = await org.fetch("https://tenant.local" + path, {
+          headers: { Authorization: "Bearer " + (await person(id)) },
+        });
+        await res.text();
+        return res.status;
+      };
+      expect(await ask(A.member), path).toBe(404);
+      expect(await ask(A.person), path).toBe(200);
     }
   });
 

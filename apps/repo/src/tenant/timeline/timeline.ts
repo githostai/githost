@@ -48,6 +48,8 @@ interface TimelineRecorded {
    * (the stream's notes). False for one sent.
    */
   readonly steering: boolean;
+  /** For one sent: the agent said it can't go on without an answer. Absent: it didn't say. */
+  readonly asks?: true | undefined;
 }
 
 /** That the agent heard a message it received: its session acknowledged the delivery carrying it. */
@@ -175,6 +177,8 @@ interface TimelineVisit extends TimelineBase {
   readonly shell: number;
   readonly took: number;
   readonly put: number;
+  /** Whether it changed what was there: a save, a folder made, something moved or deleted. */
+  readonly changed: boolean;
 }
 
 /** A gap with nothing done that ends a visit: the design's ten minutes. */

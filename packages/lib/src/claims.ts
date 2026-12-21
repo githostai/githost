@@ -467,7 +467,7 @@ function newTokenAppId(): number {
  * X-Githost-Token-Permissions, mcp's whoami).
  */
 function permissionsOfToken(
-  token: ClaimsToken,
+  token: Pick<ClaimsToken, "scopes" | "agentsOrg">,
 ): readonly (readonly [string, "read" | "write"])[] {
   const out: (readonly [string, "read" | "write"])[] = [];
   for (const name of TOKEN_PERMISSIONS) {
@@ -481,6 +481,24 @@ function permissionsOfToken(
     if (level !== undefined) out.push([name, level]);
   }
   return out;
+}
+
+/**
+ * What an agent may do with `token` (null: a full one) inside its grant's permissions: what both allow, at the
+ * lower level. Named and ordered as permissionsOfToken has it.
+ */
+function permissionsWithin(
+  token: Pick<ClaimsToken, "scopes" | "agentsOrg"> | null,
+  grantScopes: ClaimsToken["scopes"],
+): readonly (readonly [string, "read" | "write"])[] {
+  const granted = permissionsOfToken({ scopes: grantScopes, agentsOrg: null });
+  if (token === null) return granted;
+  const held = new Map(permissionsOfToken(token));
+  return granted.flatMap(([name, level]) => {
+    const own = held.get(name);
+    if (own === undefined) return [];
+    return [[name, own === "read" ? own : level] as const];
+  });
 }
 
 /** The kinds of principal with an account: a person, an agent, or a connector acting for its owner. */
@@ -528,8 +546,16 @@ type ClaimsCredential =
    * names the session), for pages only. Never git's, the API's or MCP's.
    */
   | { readonly kind: "browser" }
-  /** A connected app's access token. */
-  | { readonly kind: "connector"; readonly app: string }
+  /**
+   * A connected app's access token. `acts` is what its person approved it to do by name, beyond what
+   * every connection may (auth's ConnectorOpen): the object that owns an act judges it, and a name it
+   * doesn't know allows nothing. Absent where they approved none.
+   */
+  | {
+      readonly kind: "connector";
+      readonly app: string;
+      readonly acts?: readonly string[];
+    }
   /**
    * A site administrator's restore of the instance from a backup (`restore` names it: the engine's
    * RestoreDomain's id for the run), which api asks auth for on each of the restore Container's calls
@@ -576,8 +602,8 @@ interface ClaimsPrincipal {
    */
   readonly grantVersion: number | null;
   /**
-   * Set while an agent is stopped, whichever of its tokens was presented: it may read, and save
-   * its work, and nothing else (getAuthClaims, repo's can()). Absent: not stopped. auth alone says
+   * Set while an agent is stopped, whichever of its tokens was presented: it may save its
+   * work, and nothing else (getAuthClaims, repo's can()). Absent: not stopped. auth alone says
    * it, in the one function that signs a principal.
    */
   readonly stopped?: ClaimsStopped;
@@ -810,12 +836,18 @@ interface ClaimsAuthParams {
   readonly self: IssuerName;
   readonly now?: number | undefined;
   /**
-   * Whether this request is one a stopped principal may still make, beside a GET or HEAD: one that
-   * only reads, or saves its work (a route's `whileStopped`, route-table.ts). Undefined: none is.
+   * Whether this request is one a stopped principal may still make (a route's `whileStopped`,
+   * route-table.ts). Undefined: none is.
    */
   readonly whileStopped?:
     | ((method: string, path: string) => boolean)
     | undefined;
+  /**
+   * This door refuses a stopped principal's every GET and HEAD itself, once it has asked repo's can()
+   * whether they may see the repository (404 where they can't), so one opens here. Unless a door says
+   * so, opening refuses it.
+   */
+  readonly canDecidesReads?: boolean | undefined;
 }
 
 /**
@@ -1073,6 +1105,7 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set<string>([
   ...PAYLOAD_KEYS,
   // A credential's and a chain link's (parseCredential, parseChain).
   "app",
+  "acts",
   "via",
   "viaApp",
   "expiresAt",
@@ -1147,6 +1180,20 @@ function isOwnAgentToken(p: ClaimsPrincipal): boolean {
   );
 }
 
+/**
+ * The most acts a connection's seal names, and each one's form. A connection has no token, so its
+ * seal stays far below one at a token's caps (MAX_PRINCIPAL_JSON).
+ */
+const MAX_CLAIMS_ACTS = 16;
+const ACT_NAME = /^[a-z][a-z-]{0,31}$/;
+
+/** Names of acts: some, and few. */
+const isActs = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.length <= MAX_CLAIMS_ACTS &&
+  value.every((v) => typeof v === "string" && ACT_NAME.test(v));
+
 /** A principal's credential, or undefined: an absent or unknown one never reads as signed in. */
 function parseCredential(value: unknown): ClaimsCredential | undefined {
   if (!isRecord(value)) return undefined;
@@ -1156,8 +1203,14 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
     case "browser":
       return hasOnly(value, ["kind"]) ? { kind: value.kind } : undefined;
     case "connector":
-      return hasOnly(value, ["kind", "app"]) && isName(value.app)
-        ? { kind: "connector", app: value.app }
+      return hasOnly(value, ["kind", "app", "acts"]) &&
+        isName(value.app) &&
+        (value.acts === undefined || isActs(value.acts))
+        ? {
+            kind: "connector",
+            app: value.app,
+            ...(value.acts === undefined ? {} : { acts: value.acts }),
+          }
         : undefined;
     case "instance-restore":
       return hasOnly(value, ["kind", "restore"]) && isName(value.restore)
@@ -1803,9 +1856,9 @@ async function openClaims(
  * auth reads raw tokens, and an edge reading one as no claims would turn a forgotten seal into a
  * signed-out read.
  *
- * A stopped principal's, bare or on a front's service claim, opens only for a GET or HEAD, or a
- * request `params.whileStopped` lets through: HttpError 403 `agent-stopped` otherwise. Here, so a
- * new route or Worker refuses it until its table says otherwise.
+ * A stopped principal's, bare or on a front's service claim, opens only for a request
+ * `params.whileStopped` lets through, or a GET or HEAD where `params.canDecidesReads`: HttpError 403
+ * `agent-stopped` otherwise. Here, so a new route or Worker refuses it until it says otherwise.
  */
 async function getAuthClaims(
   request: Request,
@@ -1830,8 +1883,10 @@ async function getAuthClaims(
   const stopped = stoppedPrincipal(opened.claims);
   if (
     stopped?.stopped !== undefined &&
-    request.method !== "GET" &&
-    request.method !== "HEAD" &&
+    !(
+      params.canDecidesReads === true &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) &&
     params.whileStopped?.(request.method, new URL(request.url).pathname) !==
       true
   )
@@ -2234,7 +2289,9 @@ export {
   INSTANCE_PERMISSIONS,
   TOKEN_PERMISSIONS,
   permissionsOfToken,
+  permissionsWithin,
   viaOf,
+  isActs,
   viaAppOf,
   newTokenAppId,
   TOKEN_SCOPES,
@@ -2244,6 +2301,7 @@ export {
   GRANT_PENDING_RETRY_S,
   formatSeal,
   getAuthClaims,
+  stoppedPrincipal,
   stoppedRefusal,
   parsePrincipalClaims,
   importIssuerKeys,

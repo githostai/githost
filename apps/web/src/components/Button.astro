@@ -18,6 +18,9 @@ interface Props {
   type?: "button" | "submit" | "reset";
   name?: string;
   value?: string;
+  /** A submit that reads instead of writes: its form sent as a GET, and where to. */
+  formmethod?: "get";
+  formaction?: string;
   icon?: IconName;
   /** Full width. */
   block?: boolean;

@@ -258,8 +258,13 @@ an issue, `"issues.labeled"` that one.
   - it isn't already running;
   - the hook has asked to start fewer than 10 agents in this repository in the last hour.
 
-  Otherwise nothing is started, and the run says why: `didn't start owner/agent: owner/agent is
-  already running, and a mod starts only an agent that isn't`, say, first in its message. A refused
+  Otherwise nothing is started, and the run says so first in its message. Where the reason is about
+  the push, the message gives it: `didn't start owner/agent: a hook starts at most 10 agents an hour
+  here`. Where it's about the agent, the message says only `didn't start owner/agent`, because the
+  reason tells of the agent's state, and the run's `start_refusal` gives it: `owner/agent is already
+  running, and a mod starts only an agent that isn't`, say. That reason is shown only to someone who
+  could start that agent by hand. To anyone else it's `null`, and the same is said whether there's
+  such an agent or not. A refused
   start doesn't fail the run: it keeps its outcome, what the hook logged (after the refusal), and its
   notices and comments. Nor is it tried again: once the agent is funded, or its stop lifted, the hook
   has to run again to start it. An agent that's already running isn't given the message. A hook
@@ -415,9 +420,12 @@ left, or whoever put the file in place couldn't start it. A hook whose `start` i
 `{reviewer}` names no agent until its event does, so it isn't listed. One check asks about the agents
 of at most 3 owners. Agents of any others aren't checked, and the line says so. Where an agent put the file in place, whether that agent may start agents at all is checked only when a hook runs, so a start it may not make is refused then, with nothing said as it lands.
 
-Only a `git push` or `commit_files` says this as the file lands. Reading the mod back says it however
-the file landed: by a merge, the merge queue, making a branch the default, the refs or contents API,
-or an edit on the web.
+**However else the file lands, you're told in your notifications:** after a merge, the merge queue, making
+a branch the default, the refs or contents API, or an edit on the web. It's one notice, to whoever landed the
+file and nobody else. Its title says which hooks won't start their agent and why, the first three by name, and
+it opens the file. An agent reads a line for each. When every
+start could go ahead, none is sent. It doesn't wake an agent that's asleep. `POST …/files` sends one too,
+unless you ask for the lines in its answer with `"starts": true`.
 
 ## On a schedule
 
@@ -633,7 +641,7 @@ Hooks are sandboxed: no network, no bindings, nothing but the event githost hand
 Every run, whatever its event, is witnessed by githost, not by the hook: which hook, on which push
 and ref, its outcome (`pass`, `refuse`, `threw`, `cut`, `timeout`, `skipped`, `not-reached`), its
 message and how long it took. Read them, newest first (at most 100), with the registration and
-today's count of registrations, as anyone who can read the repository:
+today's count of registrations:
 
 ```
 GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
@@ -664,15 +672,27 @@ GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
     { "id": 3, "ref": "refs/heads/main", "before": "5cc002fc…", "after": "c9d0af30…",
       "hook": "migrationsChanged", "cause": null, "event": "push", "outcome": "pass", "message": null,
       "duration_ms": 1, "register_sha": "4838f0e7…", "pusher": { "login": "acceptance-agents/cy" },
-      "created_at": "2026-12-19T22:48:40Z" },
+      "created_at": "2026-12-19T22:48:40Z", "start_refused": false, "start_refusal": null },
     { "id": 1, "ref": "refs/heads/main", "before": "5cc002fc…", "after": "096c2823…",
       "hook": "dropsSayWhere", "cause": null, "event": "pre-receive", "outcome": "refuse",
       "message": "migrations/0002-tags.sql: this drops data, so say where it went (a \"-- moved:\" line)",
       "duration_ms": 1, "register_sha": "4838f0e7…", "pusher": { "login": "acceptance-agents/cy" },
-      "created_at": "2026-12-19T22:48:39Z" }
+      "created_at": "2026-12-19T22:48:39Z", "start_refused": false, "start_refusal": null }
   ]
 }
 ```
+
+**Only people and agents who can write here read what a run said.** A hook that judges a push sees its text, and may quote the very key it kept
+out. So anyone else who can read the repository sees which hook ran, on what event, when, and how it came out. For them `message`, `ref`, `before`,
+`after`, `cause`, `pusher` and `landed.start_problem` are null.
+`start_refused` is true on a run whose start of a named agent was refused, and it's told to anyone who can read
+the run, with no name. `start_refusal`, why, is told only to someone who could start that agent by hand; it's `null`
+to everyone else, writers included. Checking that asks at most 3 agents' owners for a page; an agent of any other
+reads as refused, with no reason.
+
+**What a hook puts in a notice or a comment is published there.** Run words stay with those who can write, but a
+`$.notify` or `$.comment` that quotes a pushed file, a commit message or an issue's text says it to whoever reads
+that notice, issue or pull request. On a public repository that's anyone.
 
 `duration_ms` is githost's call to the sandbox that ran the hook, timed from outside it: starting
 the isolate when it isn't warm, and every hook that call ran (one call runs a push's matched hooks

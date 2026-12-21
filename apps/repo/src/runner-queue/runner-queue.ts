@@ -107,6 +107,10 @@ interface RunnerQueueVal extends RunnerQueueDef {
   readonly runnerInstalledVersion: string | null;
   /** Claude Code's version on it; null: not said. */
   readonly claudeCodeVersion: string | null;
+  /** Whether Claude Code is signed in on it, as githostd last said; null: not said. */
+  readonly claudeSignedIn: boolean | null;
+  /** What its owner's Account was last told it says of itself (said-actor.ts); null: nothing yet. */
+  readonly saidTold: string | null;
 }
 
 /** Whether a computer can take a start now (`GET /placement`). */
@@ -374,7 +378,11 @@ interface AckAnswer {
 }
 
 /** What cut a session's turn off, as its runner says: githost wakes it to carry on (cut-ops.ts). */
-type CutCause = "machine-stopped" | "harness-failed";
+type CutCause =
+  | "machine-stopped"
+  | "harness-failed"
+  /** Claude refused its turn for want of a sign-in. Only in a codespace, whose person signs in there again. */
+  | "credential";
 
 /** `PUT /sessions/:id/state`. */
 interface StateBody {
@@ -441,7 +449,7 @@ interface Report {
         readonly idle_timeout_minutes: number | null;
       }
     | undefined;
-  /** A codespace's: whether Claude Code is signed in there. Absent: githostd can't say. */
+  /** Whether Claude Code is signed in there. Absent: githostd can't say. */
   readonly claude_signed_in?: boolean | undefined;
   /** A codespace's: why Claude Code's sandbox can't start there, in its own words. Absent: it runs. */
   readonly sandbox_refused?: string | undefined;
@@ -452,6 +460,11 @@ interface Report {
   readonly standing_by?:
     | { readonly on: boolean; readonly saw: number }
     | undefined;
+  /**
+   * How many sessions it runs at once, as its own config file says: a person's computer is sized there and
+   * nowhere else. Absent, or out of range: it stays as it is.
+   */
+  readonly capacity?: number | undefined;
 }
 
 /**
@@ -529,10 +542,6 @@ interface ViewAnswer {
   readonly online: boolean;
 }
 
-interface CapacityBody {
-  readonly capacity: number;
-}
-
 /** A frame on `GET /channel`'s WebSocket: there's something to take. */
 /**
  * What the queue says down a socket. `ready`: api's take channel, which then takes over HTTP. `job`: a
@@ -602,7 +611,6 @@ export type {
   Report,
   ReportAnswer,
   ViewAnswer,
-  CapacityBody,
   ChannelFrame,
   LeftHow,
 };

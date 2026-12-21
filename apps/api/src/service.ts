@@ -100,6 +100,7 @@ import type { Bindings, Env } from "./cloudflare.ts";
 import { Budget, budgeted } from "@githost/lib/subrequest-budget";
 import { exportReader } from "./admin/instance-export.ts";
 import { restoreWriter } from "./admin/instance-restore.ts";
+import { answerSeen } from "./rest/unseen.ts";
 import { apiMaxSubrequests } from "./routes.ts";
 import { mediaTypeFor, planLimitResponse } from "./rest/rest-http.ts";
 import { stampCredential } from "./rest/credential-http.ts";
@@ -465,6 +466,17 @@ async function routeAdmin(routing: ApiRouting): Promise<Response> {
     s.length === 3 &&
     area === "repos" &&
     repo !== undefined &&
+    kept === "retell"
+  )
+    return get
+      ? await AdminRepos.getRetell(call, repo)
+      : routing.request.method === "POST"
+        ? await AdminRepos.postRetell(call, repo)
+        : notAllowed();
+  if (
+    s.length === 3 &&
+    area === "repos" &&
+    repo !== undefined &&
     kept === "check"
   )
     // A GET only: it may start a check, which a HEAD mustn't.
@@ -685,6 +697,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       : Promise.resolve(notAllowed());
   if (s.length === 2 && a === "admin" && b === "users")
     return await post(() => PrincipalsOps.postAdminUser(call));
+  if (s.length === 3 && a === "admin" && b === "users" && c !== undefined)
+    return routing.request.method === "DELETE"
+      ? await PrincipalsOps.deleteAdminUser(call, c)
+      : notAllowed();
   if (
     s.length === 4 &&
     a === "admin" &&
@@ -714,6 +730,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "POST"
       ? await PrincipalsOps.postAgent(call, undefined)
       : await get(() => UserAgents.getAgents(call));
+  if (s.length === 2 && a === "user" && b === "suspended_agents")
+    return await SessionsOps.ownSuspendedRoute(call);
   if (s.length === 3 && a === "user" && b === "home" && s[2] === "stops")
     return await get(() => UserAgents.getHomeStops(call));
   if (s.length === 3 && a === "user" && b === "home" && s[2] === "spend")
@@ -1147,7 +1165,11 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     if (s.length === 2)
       return method === "PATCH"
         ? await OrgV3Ops.patchOrg(call, b)
-        : await get(() => RestOps.getOrg(call, b));
+        : method === "DELETE"
+          ? await OrgV3Ops.deleteOrg(call, b)
+          : await get(() => RestOps.getOrg(call, b));
+    if (s.length === 3 && c === "restore")
+      return await post(() => OrgV3Ops.restoreOrg(call, b));
     if (s.length === 3 && c === "invitations")
       return await get(() => OrgV3Ops.getOrgInvitations(call, b));
     if (s.length === 4 && c === "invitations" && s[3] !== undefined) {
@@ -1200,6 +1222,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return routing.request.method === "POST"
         ? await ReposOps.postOrgRepo(call, b)
         : await get(() => RestOps.getOrgRepos(call, b));
+    if (s.length === 4 && c === "agents" && s[3] === "now")
+      return await get(() => RepoAgentsOps.getOrgAgentsNow(call, b));
     if (s.length === 3 && c === "members")
       return await get(() => RestOps.getOrgMembers(call, b));
     if (s.length === 3 && c === "public_members")
@@ -1336,6 +1360,10 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
       return routing.request.method === "POST"
         ? await ImagesOps.postImage(call, b, c)
         : notAllowed();
+    if (tail[0] === "images" && tail[1] !== undefined && tail.length === 2)
+      return routing.request.method === "DELETE"
+        ? await ImagesOps.deleteImage(call, b, c, tail[1])
+        : notAllowed();
     if (tail[0] === "deployments" || tail[0] === "environments")
       return await routeDeployments(call, routing.request.method, b, c, tail);
     if (tail[0] === "hooks")
@@ -1359,6 +1387,8 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
         : notAllowed();
     if (tail.length === 1 && tail[0] === "merge-upstream")
       return await post(() => ReposOps.postMergeUpstream(call, b, c));
+    if (tail.length === 1 && tail[0] === "restore")
+      return await post(() => DeletedRepos.postRestoreNamed(call, b, c));
     if (tail.length === 1 && tail[0] === "transfer")
       return await post(() => ReposOps.postTransfer(call, b, c));
     if (tail.length === 1 && tail[0] === "forks") {
@@ -2314,6 +2344,10 @@ async function routeReleases(
     return method === "GET"
       ? await ReleasesOps.getRelease(call, owner, name, { kind: "latest" })
       : notAllowed();
+  if (s.length === 2 && b === "generate-notes")
+    return method === "POST"
+      ? await ReleasesOps.postReleaseNotes(call, owner, name)
+      : notAllowed();
   // A tag with slashes is one segment (%2F) or several, as GitHub's clients send it.
   if (b === "tags" && s.length >= 3)
     return method === "GET"
@@ -2878,13 +2912,15 @@ async function answerApiRequest(
         await answerStranger(
           request,
           url,
-          await routeApiService({
-            env,
-            directory,
-            url,
-            path: url.pathname,
-            request,
-          }),
+          await answerSeen({ env, directory, url, request }, () =>
+            routeApiService({
+              env,
+              directory,
+              url,
+              path: url.pathname,
+              request,
+            }),
+          ),
         ),
       ),
       after,

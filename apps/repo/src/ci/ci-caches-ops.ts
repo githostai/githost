@@ -21,6 +21,8 @@
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as PacksActor from "../packs/packs-actor.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import * as ReleasesActor from "../releases/releases-actor.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Ci from "./ci.ts";
@@ -59,19 +61,12 @@ interface AbandonCacheMessage {
 async function receiveAbandon(
   context: Repo.Context,
   message: AbandonCacheMessage,
-  now: number,
 ): Promise<void> {
   const open = context.storage.transactionSync(() => {
     const c = CiCachesSql.select(context.sql, message.cacheId);
     if (c === undefined || c.status !== "uploading") return undefined;
     CiCachesSql.setStatus(context.sql, c.id, "failed");
-    ReleasesActor.enqueueSettle(
-      context,
-      "cache:" + String(c.id),
-      0,
-      c.reservationId ?? undefined,
-      now,
-    );
+    PacksActor.enqueueSettleOf(context.sql, c.reservationId ?? "");
     return c.uploadId === null
       ? undefined
       : { key: cacheKey(context.entity.repoId, c.id), uploadId: c.uploadId };
@@ -325,13 +320,7 @@ async function reserve(
   if ("refused" in made) {
     // The plan's hold goes back.
     context.storage.transactionSync(() =>
-      ReleasesActor.enqueueSettle(
-        context,
-        "cache-refused:" + held.reservationId,
-        0,
-        held.reservationId,
-        now,
-      ),
+      PacksActor.enqueueSettleOf(context.sql, held.reservationId),
     );
     return fail(
       made.refused,
@@ -350,13 +339,7 @@ function gone(
 ): void {
   for (const c of rows) {
     CiCachesSql.setStatus(context.sql, c.id, "deleted");
-    ReleasesActor.enqueueSettle(
-      context,
-      "cache-gone:" + String(c.id),
-      -c.size,
-      undefined,
-      now,
-    );
+    StoredSql.addStoredBytes(context.sql, -c.size);
   }
   ReleasesActor.enqueueDelete(
     context,
@@ -434,7 +417,6 @@ function complete(
   jobId: number,
   id: number,
   body: unknown,
-  now: number,
 ): Ci.CacheDone {
   const c = ownUpload(context, jobId, id);
   if (c.uploadId === null || field(body, "uploadId") !== c.uploadId)
@@ -445,13 +427,7 @@ function complete(
   return context.storage.transactionSync(() => {
     if (size !== c.size || said !== c.size) {
       CiCachesSql.setStatus(context.sql, id, "failed");
-      ReleasesActor.enqueueSettle(
-        context,
-        "cache:" + String(id),
-        0,
-        c.reservationId ?? undefined,
-        now,
-      );
+      PacksActor.enqueueSettleOf(context.sql, c.reservationId ?? "");
       return {
         id,
         remove: true,
@@ -468,13 +444,7 @@ function complete(
       id,
       parts === null ? null : JSON.stringify(parts),
     );
-    ReleasesActor.enqueueSettle(
-      context,
-      "cache:" + String(id),
-      c.size,
-      c.reservationId ?? undefined,
-      now,
-    );
+    PacksActor.enqueueStored(context.sql, c.size, c.reservationId ?? "");
     return { id, size: c.size };
   });
 }
@@ -484,18 +454,11 @@ function abort(
   context: Repo.Context,
   jobId: number,
   id: number,
-  now: number,
 ): Ci.CacheObject {
   const c = ownUpload(context, jobId, id);
   context.storage.transactionSync(() => {
     CiCachesSql.setStatus(context.sql, id, "failed");
-    ReleasesActor.enqueueSettle(
-      context,
-      "cache:" + String(id),
-      0,
-      c.reservationId ?? undefined,
-      now,
-    );
+    PacksActor.enqueueSettleOf(context.sql, c.reservationId ?? "");
   });
   return { id, key: cacheKey(context.entity.repoId, id), size: c.size };
 }

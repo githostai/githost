@@ -63,6 +63,7 @@ import { unwant } from "./codespace/wanted.ts";
 import * as CodespaceSql from "./codespace/codespace-sql.ts";
 import * as LinkActor from "./link/link-actor.ts";
 import * as ToldActor from "./link/told-actor.ts";
+import * as SaidActor from "./said/said-actor.ts";
 import * as LinkOps from "./link/link-ops.ts";
 import * as OutboxActor from "./outbox/outbox-actor.ts";
 import * as OutboxSql from "./outbox/outbox-sql.ts";
@@ -100,7 +101,8 @@ type RunnerQueueMessage =
   | MachineOps.Message
   | UnansweredActor.Message
   | LinkActor.Message
-  | ToldActor.Message;
+  | ToldActor.Message
+  | SaidActor.Message;
 
 async function receive(
   access: Queue.ReceiveAccess<Ctx.Context>,
@@ -126,6 +128,8 @@ async function receive(
       return LinkActor.receive(access, message);
     case "link/told":
       return ToldActor.receive(access, message);
+    case "said/tell":
+      return SaidActor.receive(access, message);
     default:
       return Queue.unknownMessage(message);
   }
@@ -141,6 +145,7 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
   ...UnansweredActor.policies,
   ...LinkActor.policies,
   ...ToldActor.policies,
+  ...SaidActor.policies,
 };
 
 /** `size` raised to `least`, when either is said. */
@@ -335,16 +340,6 @@ class RunnerQueueDomain extends DurableObject<Env> {
         });
         return noContent();
       }
-      case "PUT /capacity": {
-        const capacity = Parse.parseCapacity(await readObject(request));
-        const entity = storage.transactionSync(() =>
-          RunnerSql.setCapacity(context.sql, capacity),
-        );
-        if (entity !== undefined)
-          context.entity = SessionsOps.withHeard(entity, context.heard);
-        LinkOps.offer(context, Date.now());
-        return json(context.entity);
-      }
       case "POST /jobs": {
         if (enqueued === undefined) return notFound();
         // A person is waiting for it to open, so a limit that keeps it shut is said now, not at its boot.
@@ -393,17 +388,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return json(answer);
       }
       case "GET /machine/:op":
-      case "PUT /machine/file":
+      case "PUT /machine/:op":
       case "POST /machine/down":
         return await this.machine(
           request,
           context,
           opened,
-          key === "PUT /machine/file"
-            ? "file"
-            : key === "POST /machine/down"
-              ? "down"
-              : (params.op ?? ""),
+          key === "POST /machine/down" ? "down" : (params.op ?? ""),
         );
       case "GET /channel":
         return this.channel(request, context);
@@ -465,7 +456,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
         const body = Parse.parseState(await readObject(request));
         const sessionId = params.sessionId ?? "";
         const out = storage.transactionSync(() =>
-          body.cut !== undefined
+          body.cut !== undefined &&
+          (body.cut !== "credential" || context.entity.kind === "codespace")
             ? CutOps.stopped(context, sessionId, body.cut, now)
             : SessionsOps.sessionState(context, sessionId, body, now),
         );
@@ -482,13 +474,16 @@ class RunnerQueueDomain extends DurableObject<Env> {
       }
       case "POST /report": {
         const report = Parse.parseReport(await readObject(request));
+        const room = context.entity.capacity;
         const out = storage.transactionSync(() =>
           SessionsOps.reconcile(context, report, now),
         );
         const chose =
           report.standing_by !== undefined &&
           StandingBy.choose(context, report.standing_by);
-        if (out.moved.length > 0) LinkOps.offer(context, Date.now());
+        // A session that moved, or more room (the computer's own number went up), may let a job go.
+        if (out.moved.length > 0 || context.entity.capacity > room)
+          LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
           if (await MachineOps.noteReport(context, report, now, chose)) {
             storage.transactionSync(() => CodespaceOps.letGo(context, now));

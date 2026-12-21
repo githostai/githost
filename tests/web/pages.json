@@ -35,9 +35,7 @@
   "-/read/transcript.ts": [
     "subrequests: every page under a fixed ceiling, the shell's calls included, and no page's count grows with data"
   ],
-  "-/ui.astro": [
-    "page /-/ui renders real data and is axe-clean"
-  ],
+  "-/ui.astro": ["page /-/ui renders real data and is axe-clean"],
   "../components/collab/SideProjects.astro": [
     "projects v2: settings save, close and delete; a draft opened, edited and converted in the item panel"
   ],
@@ -148,8 +146,8 @@
   "[owner]/[repo]/commit/[oid].astro": [
     "URLs: every html_url the API gives (repo, pull, issue, commit, run, job, workflow) opens a page",
     "compare highlights a diff as escaped text: markup in a blob stays text",
-    "page /acceptance/atlas/commit/bcb023d098af6268a56b87220f7a1aac35a624d2 renders CI and is axe-clean",
-    "page /acceptance/atlas/commit/bcb023d098af6268a56b87220f7a1aac35a624d2 renders real data and is axe-clean",
+    "page /acceptance/atlas/commit/c2206d7d066dec324756875b68fb9781bd866468 renders CI and is axe-clean",
+    "page /acceptance/atlas/commit/c2206d7d066dec324756875b68fb9781bd866468 renders real data and is axe-clean",
     "search: Repositories, Commits and Issues tabs show results, axe-clean",
     "signed out: a public repository's pages read, with nothing about the viewer or its people; private reads as missing; writes and people sign in; page views are limited per client"
   ],
@@ -785,6 +783,9 @@
     "settings: sign-in methods and the instance's sign-in settings, axe-clean"
   ],
   "settings/instance/sign-in.astro": [
+    "settings: sign-in methods and the instance's sign-in settings, axe-clean"
+  ],
+  "settings/instance/version.astro": [
     "settings: sign-in methods and the instance's sign-in settings, axe-clean"
   ],
   "settings/notifications.astro": [

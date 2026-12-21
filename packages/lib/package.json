@@ -15,6 +15,7 @@
     "./content-digest": "./src/content-digest.ts",
     "./since-last-release": "./src/since-last-release.ts",
     "./leaked": "./src/leaked.ts",
+    "./outside-tokens": "./src/outside-tokens.ts",
     "./mentions": "./src/mentions.ts",
     "./failed-turn": "./src/failed-turn.ts",
     "./sealed-box": "./src/sealed-box.ts",

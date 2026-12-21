@@ -142,6 +142,23 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       await this.ctx.storage.put(key, last);
       return Response.json({ acked: last, refused: [] });
     }
+    // What the person whose home this is holds at other Tenants (GET /views/held): what a test stored
+    // (`held`), else nothing; 503 while `heldFails`.
+    if (request.method === "GET" && url.pathname === "/views/held") {
+      if ((await this.ctx.storage.get<boolean>("heldFails")) === true)
+        return Response.json(
+          { type: "unavailable", message: "The Tenant is down" },
+          { status: 503 },
+        );
+      return Response.json(
+        (await this.ctx.storage.get("held")) ?? { tenants: 0, invitations: [] },
+      );
+    }
+    if (
+      request.method === "DELETE" &&
+      url.pathname.startsWith("/reach/invitations/")
+    )
+      return new Response(null, { status: 204 });
     // The listing rows auth's lists read each agent's state from, as the home Tenant answers them: of
     // the ids asked, those a test stored (`listing`, by id), in the order asked; none stored, none.
     if (request.method === "GET" && url.pathname === "/agents/listing/rows") {
@@ -577,18 +594,61 @@ class FakeRepoDomainBase extends DurableObject<Env> {
   }
 }
 
-class FakeTenantDomain extends FakeRepoDomainBase {}
+/**
+ * An owner's Tenant: which of the repositories a new agent's grant names it can't be given, as a test set
+ * (`refusedNamed`; none), or once the agent is there (`refusedLater`), or `namedDown` then; and which of them
+ * are public (`openNamed`; none).
+ */
+class FakeTenantDomain extends FakeRepoDomainBase {
+  override async fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname !== "/reach/named")
+      return super.fetch(request);
+    const body: unknown = await request.clone().json();
+    const asked: unknown = Reflect.get(Object(body), "repos");
+    // Kept as sent, like every call.
+    await super.fetch(request);
+    const giving =
+      typeof body === "object" &&
+      body !== null &&
+      Reflect.get(body, "agentId") !== null;
+    if (giving && (await this.ctx.storage.get<boolean>("namedDown")) === true)
+      return Response.json(
+        { type: "unavailable", message: "The Tenant is down" },
+        { status: 503 },
+      );
+    return Response.json({
+      refused:
+        (await this.ctx.storage.get(
+          giving ? "refusedLater" : "refusedNamed",
+        )) ?? [],
+      open: ((await this.ctx.storage.get<number[]>("openNamed")) ?? []).filter(
+        (id) => Array.isArray(asked) && asked.includes(id),
+      ),
+    });
+  }
+}
 class FakeInboxDomain extends FakeRepoDomainBase {}
 class FakeRepoDomain extends FakeRepoDomainBase {}
 class FakeRunnerQueueDomain extends FakeRepoDomainBase {}
 
-/** An account's keys object: whether it keeps a model credential, as a test set (`kept`; none), or `down`. */
+/**
+ * An account's keys object: whether it keeps a model credential, as a test set (`kept`; none), or `down`; and
+ * an agent given secrets as it's made, or refused them where a test set `refuseSecrets`.
+ */
 class FakeKeysDomain extends FakeRepoDomainBase {
   override async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (pathname === "/codespaces/claude/login/holder")
       return Response.json(
         (await this.ctx.storage.get("login")) ?? { kept: false, holder: null },
+      );
+    if (
+      pathname.endsWith("/select") &&
+      (await this.ctx.storage.get<boolean>("refuseSecrets")) === true
+    )
+      return Response.json(
+        { type: "secret-not-yours", message: "You don't use that secret" },
+        { status: 403 },
       );
     if (pathname !== "/codespaces/claude/kept") return super.fetch(request);
     if ((await this.ctx.storage.get<boolean>("down")) === true)

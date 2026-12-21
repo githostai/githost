@@ -62,24 +62,6 @@ const noSuchRunner = (): HttpError =>
 const badCredentials = (): HttpError =>
   new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
 
-function isCapacity(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value >= 1 &&
-    value <= Runner.MAX_CAPACITY
-  );
-}
-
-const CAPACITY = "capacity is 1 to " + String(Runner.MAX_CAPACITY);
-
-/** PUT /runners/:id/capacity's body. */
-function parseCapacityBody(body: unknown): Runner.Capacity {
-  if (!AccountOps.isRecord(body) || !isCapacity(body.capacity))
-    throw invalid(CAPACITY);
-  return { capacity: body.capacity };
-}
-
 /** A runner id, as a body names one: at most this long. */
 const MAX_RUNNER_ID = 128;
 
@@ -309,6 +291,16 @@ function linkRunner(
   });
 }
 
+/** POST /runner/said: what a computer says of itself, as its RunnerQueue tells it. None removed since. */
+function runnerSaid(
+  access: Account.ContextAccess,
+  message: Inbound.RunnerSaidMessage,
+): void {
+  const { context } = access;
+  const ref = { accountId: context.entity.accountId, id: message.runner };
+  RunnerSql.said(context.sql, ref, message);
+}
+
 /**
  * A container is its agent's, and a codespace is made, sized and deleted as one (codespace/): neither is
  * sized or removed as a computer is.
@@ -321,24 +313,6 @@ function requireComputer(context: Account.Context, ref: Runner.Ref): void {
     throw invalid(
       "This is the container githost runs an agent in: it's kept with its agent",
     );
-}
-
-/** PUT /runners/:id/capacity: size a runner. Its RunnerQueue is sized by its own route. */
-async function setRunnerCapacity(
-  access: Account.ContextAccess,
-  id: string,
-  body: Runner.Capacity,
-): Promise<Runner.View> {
-  await requireRunnerRole(access, "owner");
-  const entity = requireLiveOwner(access.context);
-  requireComputer(access.context, { accountId: entity.accountId, id });
-  const runner = RunnerSql.setCapacity(
-    access.context.sql,
-    { accountId: entity.accountId, id },
-    body.capacity,
-  );
-  if (runner === undefined) throw noSuchRunner();
-  return Runner.viewOf(runner, Date.now());
 }
 
 /** DELETE /runners/:id: remove a runner; its credential stops at once. */
@@ -629,7 +603,7 @@ const ADDER_GONE_PAGE = 8;
 /** runner/adder-gone's subrequests at most. */
 const ADDER_GONE_COST = 1 + ADDER_GONE_PAGE;
 
-/** After a failed step, it's tried again this much later: 30 s. */
+/** After a failed step, it's tried again this much later: 30 s. An organization that failed alone backs off from here. */
 const ADDER_GONE_RETRY_MS = 30_000;
 
 /**
@@ -666,11 +640,56 @@ function adderGoneLater(
   });
 }
 
+/** Tell organization `orgId` that this person was revoked at `at` (1). One with no such object (404) has nothing to end. */
+async function tellAdderGone(
+  context: Account.Context,
+  orgId: number,
+  at: number,
+  token: string,
+): Promise<void> {
+  try {
+    await RunnerClient.adderGone(
+      { AccountDomain: context.env.AccountDomain, token },
+      { accountId: orgId },
+      { at },
+    );
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status === 404)) throw error;
+  }
+}
+
+const adderGoneSeal = (context: Account.Context): Promise<string> =>
+  signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "runners-adder-gone",
+    aud: ["auth"],
+    acting: { for: context.entity.accountId },
+    rid: crypto.randomUUID(),
+  });
+
+/** Organization `orgId` is told again by itself, `attempt` failures in, so it holds up no other. */
+function adderGoneOrgLater(
+  context: Account.Context,
+  message: Omit<RunnerActor.AdderGoneOrgMessage, "type">,
+): void {
+  QueueSql.enqueue<RunnerActor.AdderGoneOrgMessage>(
+    context.sql,
+    { type: "runner/adder-gone-org", ...message },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled:
+        Date.now() +
+        Math.max(ADDER_GONE_RETRY_MS, Runner.removedRetryMs(message.attempt)),
+    },
+  );
+}
+
 /**
  * The runner/adder-gone message: the directory's next page of the organizations this person owns (1),
- * and each told (1 each), on a service seal from auth (`runners-adder-gone`) acting for them. One with
- * no such object (404) has nothing to end. Never throws: on any other failure the rest of the page is
- * tried again later, from the last organization told.
+ * and each told (1 each), on a service seal from auth (`runners-adder-gone`) acting for them. Never
+ * throws. An organization that can't be told now is gone past, and told by itself later
+ * (runner/adder-gone-org), so the ones after it aren't held up. Where the page itself can't be read,
+ * it's read again later.
  */
 async function adderGoneStep(
   context: Account.Context,
@@ -685,22 +704,15 @@ async function adderGoneStep(
       after,
       ADDER_GONE_PAGE,
     );
-    const token = await signService({
-      keys: context.env.SERVICE_KEYS,
-      purpose: "runners-adder-gone",
-      aud: ["auth"],
-      acting: { for: personId },
-      rid: crypto.randomUUID(),
-    });
+    const token = await adderGoneSeal(context);
     for (const orgId of page.ids) {
       try {
-        await RunnerClient.adderGone(
-          { AccountDomain: context.env.AccountDomain, token },
-          { accountId: orgId },
-          { at },
-        );
+        await tellAdderGone(context, orgId, at, token);
       } catch (error) {
-        if (!(error instanceof HttpError && error.status === 404)) throw error;
+        console.error("runner/adder-gone: an organization", orgId, error);
+        context.storage.transactionSync(() =>
+          adderGoneOrgLater(context, { at, orgId, attempt: 0 }),
+        );
       }
       told = orgId;
     }
@@ -726,6 +738,21 @@ async function adderGoneStep(
         { after: told, again },
         Date.now() + ADDER_GONE_RETRY_MS,
       ),
+    );
+  }
+}
+
+/** The runner/adder-gone-org message: the one organization told again (1). Never throws: a failure queues the next try. */
+async function adderGoneOrgStep(
+  context: Account.Context,
+  { at, orgId, attempt }: RunnerActor.AdderGoneOrgMessage,
+): Promise<void> {
+  try {
+    await tellAdderGone(context, orgId, at, await adderGoneSeal(context));
+  } catch (error) {
+    console.error("runner/adder-gone-org: failed", orgId, error);
+    context.storage.transactionSync(() =>
+      adderGoneOrgLater(context, { at, orgId, attempt: attempt + 1 }),
     );
   }
 }
@@ -1325,8 +1352,10 @@ async function changeAllowed(
 export {
   applyEnd,
   ADDER_GONE_COST,
+  ADDER_GONE_PAGE,
   adderGone,
   adderGoneLater,
+  adderGoneOrgStep,
   adderGoneStep,
   changeAllowed,
   closeQueue,
@@ -1341,7 +1370,6 @@ export {
   getRunner,
   leaveRunner,
   listRunners,
-  parseCapacityBody,
   parsePickBody,
   nextPlace,
   newRunnerId,
@@ -1353,8 +1381,8 @@ export {
   removeRunner,
   requireRunnerRole as requireRole,
   requireLiveComputer as requireComputer,
-  setRunnerCapacity,
   verifyContainer,
   linkRunner,
+  runnerSaid,
   verifyRunner,
 };

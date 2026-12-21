@@ -37,12 +37,6 @@ interface AccessSet {
   readonly chosen?: readonly number[] | undefined;
 }
 
-/** The whole of it, as a backup carries it. */
-interface AccessKept {
-  readonly visibility: AccessVisibility;
-  readonly chosen: readonly number[];
-}
-
 /**
  * GET /codespaces/use: whether a person may use codespaces on a repository.
  *
@@ -62,7 +56,6 @@ type UseAnswer =
     };
 
 export type {
-  AccessKept as Kept,
   AccessPage as Page,
   AccessSet as Set,
   AccessVisibility as Visibility,

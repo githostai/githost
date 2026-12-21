@@ -23,6 +23,8 @@ import { testSeal } from "./seal.ts";
 import { overDeclared, ownRowsOf, type Use } from "./rows-of.ts";
 import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 import * as PacksActor from "../src/packs/packs-actor.ts";
+import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as SwapHold from "../src/packs/swap-hold.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
@@ -151,7 +153,9 @@ function fakes(
         places: () => Promise.reject(new Error("no places here")),
         admitCi: () => Promise.resolve({ ok: true as const }),
         settle: async (_t, s) => {
-          calls.push(`settle ${s.id}`);
+          calls.push(
+            `settle ${s.id ?? s.reservationId ?? (s.gone === true ? "gone" : "total")}`,
+          );
         },
         // The payer is past 80% of its storage; while the Tenant is down, the read fails.
         usage: async () => {
@@ -946,6 +950,90 @@ describe("Repo shell", () => {
     }
   });
 
+  it("ends a removal's hold when it's made private, transferred or deleted, so the queue tells everyone at once", async () => {
+    const owner = await as(OWNER);
+    const retire = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { kind: "service", purpose: "retire", for: OWNER },
+    });
+    const transfer: Repo.Transfer = {
+      from: OWNER,
+      to: 88,
+      toTenant: OWNER,
+      reason: "retire",
+    };
+    const changes: (readonly [
+      string,
+      string,
+      Record<string, string>,
+      string | undefined,
+      boolean,
+    ])[] = [
+      ["PATCH", "/", owner, JSON.stringify({ visibility: "private" }), true],
+      ["DELETE", "/", owner, undefined, true],
+      // A public repository stays public where it goes: nothing to purge.
+      [
+        "POST",
+        "/transfer",
+        { Authorization: "Bearer " + retire },
+        JSON.stringify(transfer),
+        false,
+      ],
+    ];
+    for (const [method, path, headers, body, purges] of changes) {
+      const f = fakes();
+      const { stub, repoId } = await repo("public", f);
+      // A rewrite under way, which the hold waits for: without one the next request ends it.
+      const until = await runInDurableObject(
+        stub,
+        (_i: RepoDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const now = Date.now();
+          const key = `r${String(repoId)}/new.pack`;
+          PacksSql.setCollect(sql, {
+            pick: `r${String(repoId)}/old.pack`,
+            key,
+            extras: [],
+            older: [],
+          });
+          PacksSql.insertJob(sql, {
+            jobId: crypto.randomUUID(),
+            kind: "rewrite",
+            inputs: [],
+            outputKey: key,
+            startedAt: now,
+            deadline: now + 3_600_000,
+            reach: null,
+          });
+          SwapHold.begin(sql, now);
+          return SwapHold.until(sql, now);
+        },
+      );
+      expect(until).toBeGreaterThan(Date.now());
+      const res = await stub.fetch("https://repo" + path, {
+        method,
+        headers: { ...headers, "Content-Type": "application/json" },
+        ...(body === undefined ? {} : { body }),
+      });
+      expect(res.ok).toBe(true);
+      await runInDurableObject(
+        stub,
+        (_i: RepoDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const now = Date.now();
+          expect(SwapHold.until(sql, now), "over").toBeUndefined();
+          expect(
+            SwapHold.begin(sql, now + SwapHold.GIVE_WAY_MS - 5_000),
+            "and none until the queue has told of it",
+          ).toBe(false);
+        },
+      );
+      await drain(stub);
+      expect(f.beacon.purged).toEqual(purges ? [repoId] : []);
+    }
+  });
+
   it("retries a refused purge, and stops once the beacon's max-age has done its work", async () => {
     const f = fakes();
     const { stub, repoId } = await repo("public", f);
@@ -1078,7 +1166,7 @@ describe("Repo shell", () => {
     await drain(stub);
     expect(f.calls.slice(-2)).toEqual([
       `restore ${String(repoId)}`,
-      "settle restore:res-1",
+      "settle res-1",
     ]);
     expect(
       (await stub.fetch("https://repo/", { headers: await as(OWNER) })).status,
@@ -1119,6 +1207,86 @@ describe("Repo shell", () => {
     // The packs were never listed for deletion: only a purge does that, and none began.
     expect(f.packCalls).toEqual([]);
     expect(f.stored.size).toBe(6);
+  });
+
+  it("lets whoever deleted it restore it while they could still delete it, and tells nobody else it's there", async () => {
+    const [ANOTHER, AGENT] = [44, 2 ** 30 + 5];
+    const roles = new Map<number, Reach.RoleAnswer["role"]>([
+      [OTHER, "admin"],
+      [ANOTHER, "admin"],
+      [AGENT, "admin"],
+    ]);
+    // What an id nothing has answers: every refusal below is the same.
+    const missing = await (
+      env.RepoDomain.getByName("r987655") as DurableObjectStub<RepoDomain>
+    ).fetch("https://repo/restore", {
+      method: "POST",
+      headers: await as(OTHER),
+    });
+    const NOTHING = { status: 404, body: await missing.json() };
+    const agent = async (
+      grantVersion: number,
+      token: Principal["token"] = null,
+    ): Promise<Record<string, string>> => ({
+      Authorization:
+        "Bearer " +
+        (await testSeal({
+          iss: "auth",
+          key: TEST_KEYS.authPrivate,
+          sub: {
+            ...user(AGENT),
+            kind: "agent",
+            owner: OTHER,
+            chain: [OTHER],
+            grantVersion,
+            token,
+            credential: { kind: "token", id: "t1", expiresAt: null },
+          },
+        })),
+    });
+    for (const [deleter, others] of [
+      [await as(OTHER), [await as(ANOTHER), await agent(0)]],
+      // An agent, and the person it answers to, who didn't delete it.
+      [await agent(0), [await as(ANOTHER), await as(OTHER)]],
+    ] as const) {
+      const f = fakes(roles);
+      const { stub } = await repo("private", f);
+      const restore = async (
+        headers: Record<string, string>,
+      ): Promise<{ status: number; body: unknown }> => {
+        const res = await stub.fetch("https://repo/restore", {
+          method: "POST",
+          headers,
+        });
+        return { status: res.status, body: await res.json() };
+      };
+      const gone = await stub.fetch("https://repo/", {
+        method: "DELETE",
+        headers: deleter,
+      });
+      expect(gone.status).toBe(204);
+      // While it settles too: only who may restore it hears that it's there.
+      for (const other of others) expect(await restore(other)).toEqual(NOTHING);
+      expect((await restore(deleter)).status).toBe(409);
+      await drain(stub);
+      for (const other of others) expect(await restore(other)).toEqual(NOTHING);
+      // No longer its administrator, they're anyone else.
+      for (const lowered of ["maintain", null] as const) {
+        for (const id of [OTHER, AGENT]) roles.set(id, lowered);
+        expect(await restore(deleter)).toEqual(NOTHING);
+      }
+      for (const id of [OTHER, AGENT]) roles.set(id, "admin");
+      // Deleting it for good stays its owner's.
+      const purge = await stub.fetch("https://repo/purge", {
+        method: "POST",
+        headers: deleter,
+      });
+      expect(purge.status).toBe(403);
+      expect(await restore(deleter)).toMatchObject({
+        status: 200,
+        body: { state: "live" },
+      });
+    }
   });
 
   it("ends a purged repository's open imports: an upload aborted, a completed object deleted", async () => {
@@ -1309,7 +1477,7 @@ describe("Repo shell", () => {
         );
       await drain(stub);
       expect(f.calls.slice(-3), how).toEqual([
-        expect.stringMatching(new RegExp(`^settle purge:${String(repoId)}:`)),
+        "settle gone",
         `unlist ${String(repoId)}`,
         `release ${String(repoId)}`,
       ]);
@@ -2104,6 +2272,69 @@ describe("the record of who changed whether a repository can be reached", () => 
       why: "repository-transferred",
       cause: { act: f.audited[1]?.act, by: { id: OWNER } },
     });
+  });
+
+  it("tells its owner's search all of itself again for an administrator, through api's seal alone, and changes nothing else", async () => {
+    const f = fakes();
+    const { stub } = await repo("private", f);
+    await runInDurableObject(stub, (_i, state: DurableObjectState) => {
+      const { sql } = state.storage;
+      sql.exec(
+        "INSERT INTO issue_numbers (number, kind, at) VALUES (1, 'issue', 1), (2, 'issue', 1)",
+      );
+      sql.exec(
+        "INSERT INTO issues (number, is_pull, title, author_id, author_relation, state, created_at, updated_at, blocked_by_open, blocked_by_total) " +
+          "VALUES (1, 0, 'one', 11, 'owner', 'open', 1, 7, 1, 1), (2, 0, 'two', 11, 'owner', 'open', 1, 9, 0, 0)",
+      );
+    });
+    await drain(stub);
+    const kept = (): Promise<unknown> =>
+      runInDurableObject(stub, (_i, state: DurableObjectState) => ({
+        issues: state.storage.sql.exec("SELECT * FROM issues").toArray(),
+        repo: state.storage.sql.exec("SELECT * FROM repo").toArray(),
+      }));
+    const ask = async (purpose: string): Promise<number> =>
+      send(stub, "POST", "/retell", {
+        Authorization:
+          "Bearer " +
+          (await testSeal({
+            iss: "api",
+            key: TEST_KEYS.apiPrivate,
+            sub: { kind: "service", purpose, anonymous: true },
+          })),
+      });
+    const telling = async (): Promise<unknown> => {
+      const r = await stub.fetch("https://repo/retell", {
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await testSeal({
+              iss: "api",
+              key: TEST_KEYS.apiPrivate,
+              sub: { kind: "service", purpose: "retell", anonymous: true },
+            })),
+        },
+      });
+      return r.json();
+    };
+    const before = await kept();
+    const from = f.sent.length;
+    expect(await telling()).toEqual({ telling: false });
+    expect(await ask("reclaim-due"), "only its own seal").toBe(401);
+    expect(await ask("retell")).toBe(202);
+    expect(await ask("retell")).toBe(202);
+    expect(await telling()).toEqual({ telling: true });
+    await drain(stub);
+    await drain(stub);
+    expect(await telling()).toEqual({ telling: false });
+    const told = f.sent.slice(from);
+    // Each once, though it was asked twice, and nothing that a feed, an inbox or a webhook hears.
+    expect(told.map((e) => e.type)).toEqual(["review/upsert", "review/upsert"]);
+    expect(told).toMatchObject([
+      { entry: { number: 1, updatedAt: 7, blocked: true, blocking: false } },
+      { entry: { number: 2, updatedAt: 9, blocked: false, blocking: false } },
+    ]);
+    expect(await kept()).toEqual(before);
   });
 
   it("gives the new owner its issues, pull requests and labels on a transfer, and the old one again when it's handed back", async () => {

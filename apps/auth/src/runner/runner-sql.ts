@@ -8,6 +8,7 @@ import migration0004 from "../../migrations/runner/0004-tables.sql";
 import migration0005 from "../../migrations/runner/0005-revoked-by.sql";
 import migration0006 from "../../migrations/runner/0006-ends.sql";
 import back0001 from "../../migrations/runner-back/0001-by-agents.sql";
+import said0001 from "../../migrations/runner-said/0001-columns.sql";
 import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
 import * as Runner from "./runner.ts";
 
@@ -31,13 +32,15 @@ const runnerMigrations: readonly Migration[] = [
     name: "by-agents",
     sql: back0001,
   },
+  // What a computer says of itself: columns of Runner, an aspect of its own for the same reason.
+  { aspect: "runner-said", version: 1, name: "columns", sql: said0001 },
 ];
 
 /** The same finding of a runner's credential is recorded again after this long. */
 const KEY_FOUND_AGAIN_MS = 24 * 3600_000;
 
 const RUNNER_COLUMNS =
-  "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy, linked, linkedAt, madeWith, endsAt";
+  "accountId, id, name, kind, capacity, hash, agentId, createdBy, createdAt, lastUsedAt, revokedAt, revokedBy, linked, linkedAt, madeWith, endsAt, claudeSignedIn, conditions";
 const PLACEMENT_COLUMNS = "accountId, agentId, runnerId, since";
 
 function selectRunner(
@@ -139,7 +142,7 @@ function insertRunner(
     .exec<Runner.Row>(
       "INSERT INTO Runner (" +
         RUNNER_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, NULL, NULL) RETURNING " +
         RUNNER_COLUMNS,
       params.accountId,
       params.id,
@@ -179,24 +182,6 @@ function replaceUnusedHash(
       )
       .toArray().length === 1
   );
-}
-
-/** Size a live runner; undefined when there's no such live runner. */
-function setRunnerCapacity(
-  sql: SqlStorage,
-  ref: Runner.Ref,
-  capacity: number,
-): Runner.Val | undefined {
-  const row = sql
-    .exec<Runner.Row>(
-      "UPDATE Runner SET capacity = ? WHERE accountId = ? AND id = ? AND revokedAt IS NULL RETURNING " +
-        RUNNER_COLUMNS,
-      capacity,
-      ref.accountId,
-      ref.id,
-    )
-    .toArray()[0];
-  return row === undefined ? undefined : Runner.fromRow(row);
 }
 
 /**
@@ -271,6 +256,27 @@ function linkRunner(
     link.online ? 1 : 0,
   );
   return cursor.rowsWritten > 0;
+}
+
+/** What it says of itself, told at `said.at`: kept unless what's kept is as new. */
+function saidRunner(
+  sql: SqlStorage,
+  ref: Runner.Ref,
+  said: Pick<Runner.Val, "claudeSignedIn" | "conditions" | "capacity"> & {
+    readonly at: number;
+  },
+): void {
+  sql.exec(
+    "UPDATE Runner SET claudeSignedIn = ?, conditions = ?, capacity = ?, saidAt = ? WHERE accountId = ? " +
+      "AND id = ? AND kind = 'local' AND (saidAt IS NULL OR saidAt < ?)",
+    said.claudeSignedIn === null ? null : said.claudeSignedIn ? 1 : 0,
+    JSON.stringify(said.conditions),
+    said.capacity,
+    said.at,
+    ref.accountId,
+    ref.id,
+    said.at,
+  );
 }
 
 /**
@@ -532,11 +538,11 @@ export {
   listRemovedRunners as listRemoved,
   countLiveRunners as countLive,
   insertRunner as insert,
-  setRunnerCapacity as setCapacity,
   setRunnerEnd as setEnd,
   listAddedBy,
   revokeRunner as revoke,
   linkRunner as link,
+  saidRunner as said,
   setKeyFound,
   selectKeyFound,
   dropKeyFound,

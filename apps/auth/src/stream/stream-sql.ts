@@ -88,6 +88,7 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<Ingest.AccountEvent["type"]>([
   "account/renamed",
   "account/profile",
   "account/deleted",
+  "account/deletion",
   "account/plan",
   "account/caps",
   "account/revoked",

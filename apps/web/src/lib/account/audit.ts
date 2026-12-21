@@ -94,6 +94,7 @@ const WHAT: Readonly<Record<string, string>> = {
 const WHY: Readonly<Record<string, string>> = {
   "already-there": "already there when recording began",
   restored: "restored from a backup",
+  "during-upgrade": "while githost was being upgraded",
   "no-owner": "as no owner could act",
   "organization-made": "as the organization was made",
   "repository-made": "as the repository was made",
@@ -110,6 +111,8 @@ const WHY: Readonly<Record<string, string>> = {
   "token-ended": "as the token it was added with ended",
   "adder-gone": "as whoever added it can no longer add one there",
   "adopted-above": "as an agent above it was adopted",
+  "stopped-above": "with everyone it works with",
+  "started-above": "with everyone it works with",
   "team-deleted": "as its team was deleted",
   retired: "as the agent was retired",
   "agent-retired": "as the agent was retired",

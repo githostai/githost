@@ -1569,6 +1569,7 @@ describe("the Inbox's edge", () => {
     const sent = (await ok(bot, "POST", "/messages", as("agent"), {
       text: "Rebased on main.\nReady for you.",
       repoId: null,
+      asks: true,
     })) as Inbox.MessageAnswer;
     const waiting = async (): Promise<number> =>
       runInDurableObject(
@@ -1599,7 +1600,9 @@ describe("the Inbox's edge", () => {
     };
     expect(
       fake.recorded.find((r) => r.homeId === A.person)?.body.messages,
-    ).toMatchObject([{ ...base, accountId: A.agent, direction: "sent" }]);
+    ).toMatchObject([
+      { ...base, accountId: A.agent, direction: "sent", asks: true },
+    ]);
     expect(
       fake.recorded.find((r) => r.homeId === A.org)?.body.messages,
     ).toMatchObject([
@@ -5126,6 +5129,34 @@ describe("the agents' channel and the wake", () => {
     expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(1);
   });
 
+  it("wakes one started again after a stop for what came meanwhile, though every try had failed (#428)", async () => {
+    const name = await fresh("agent");
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-1",
+      at: 0,
+    });
+    await deliver(name, delivery(1, { event: "s1" }));
+    // Stopped, it hears none of its wakes, until no more are tried.
+    for (let i = 0; i < 80; i++) await settle(name, 60_000);
+    const before = fake.wakes.filter((m) => m.kind === "wake").length;
+    expect(before).toBe(6);
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-1",
+      at: 0,
+    });
+    await settle(name, 35_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(before);
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-1",
+      at: 0,
+      again: true,
+    });
+    await settle(name, 35_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(
+      before + 1,
+    );
+  });
+
   it("wakes at once one that listened, then slept with something new waiting", async () => {
     const name = await fresh("agent");
     const first = await openChannel(name);
@@ -7934,7 +7965,7 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
 
   it("holds nothing for any other call, nor for a seal the front refreshes", async () => {
     const suspended = await agentSeal("suspended");
-    // Its own Inbox's writes stay refused while it's suspended; its reads don't.
+    // Its own Inbox stays refused while it's suspended, reads too: they quote what it could read.
     const mark = await stubOf(inboxName("agent")).fetch(
       "https://inbox.local/marks/feed",
       {
@@ -7952,8 +7983,8 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
       "https://inbox.local/threads/count",
       { headers: { Authorization: "Bearer " + suspended } },
     );
-    expect(read.status).toBe(200);
-    await read.text();
+    expect(read.status).toBe(403);
+    expect(await read.json()).toMatchObject({ type: "agent-stopped" });
     // An older seal than the home's grant is refused for the front to fetch a fresh one.
     fake.grantVersion = AGENT_GRANT + 1;
     const stale = await send("i" + String(A.person), await agentSeal("well"));
@@ -8390,15 +8421,36 @@ describe("what's ready (GET /ready)", () => {
     await deliver(name, turn(12, "0"));
     expect(kinds(await ready(name))).toEqual([]);
     await settle(name);
-    expect(await threadsOf(name, "person", "?all=true")).toEqual(before);
+    // Its thread changes only in saying so, and isn't listed as ready.
+    expect(await threadsOf(name, "person", "?all=true")).toEqual({
+      ...before,
+      threads: before.threads.map((t) => ({ ...t, waits: true })),
+    });
+    expect((await threadsOf(name, "person", "?ready=true")).threads).toEqual(
+      [],
+    );
     // Asked again, whose move it was for the last request says nothing of this one.
     await deliver(name, ask(20));
     expect(kinds(await ready(name))).toEqual(["review:1"]);
     await deliver(name, turn(20, "0"));
     expect(kinds(await ready(name))).toEqual([]);
+    // Asked on a draft: they hear of it, and it isn't theirs to do until it's ready.
+    await settle(name);
+    expect(
+      (await threadsOf(name, "person", "")).threads.map((t) => [
+        t.reason,
+        t.unread,
+        t.waits,
+      ]),
+    ).toEqual([["review_requested", true, true]]);
     // Put away, the author's answer doesn't bring it back: only asking again does.
     await deliver(name, turn(21, "1"));
     expect(kinds(await ready(name))).toEqual(["review:1"]);
+    expect(
+      (await threadsOf(name, "person", "?ready=true")).threads.map(
+        (t) => t.waits,
+      ),
+    ).toEqual([undefined]);
     const id = (await threadsOf(name, "person", "?all=true")).threads[0]
       ?.threadId;
     await ok(name, "POST", "/threads/" + String(id) + "/done", as("person"));

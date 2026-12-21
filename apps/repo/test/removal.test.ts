@@ -14,6 +14,7 @@ import type {
 } from "@githost/engine/contract";
 import * as GitSql from "../src/git/git-sql.ts";
 import * as JobsOps from "../src/packs/jobs-ops.ts";
+import * as PacksActor from "../src/packs/packs-actor.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
 import * as RemovalOps from "../src/packs/removal-ops.ts";
@@ -23,6 +24,7 @@ import { listPack } from "./fixtures/packs.ts";
 import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
 import { moveRef } from "./fixtures/ref-moves.ts";
 import { TEST_KEYS } from "./keys.ts";
+import { rowsOf } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 /** A reachable set no job here asked for: a scan that reports it leaves the set in force as it was. */
@@ -188,11 +190,97 @@ const unqueue = (c: Repo.Context): number =>
     .exec("DELETE FROM actor_queue WHERE type = 'packs/removal' RETURNING 1")
     .toArray().length;
 
-/** Run the queued packs/removal for `id`. */
+/** The job starts a step sent once its roots were all copied, taken off the queue and run. */
+async function startQueued(c: Repo.Context): Promise<void> {
+  const sent = c.sql
+    .exec<{ payload: string }>(
+      "DELETE FROM actor_queue WHERE type = 'packs/removal-start' RETURNING payload",
+    )
+    .toArray();
+  for (const { payload } of sent)
+    await RemovalOps.start(
+      c,
+      JSON.parse(payload) as RemovalOps.RemovalStartMessage,
+    );
+}
+
+/** Run the queued packs/removal for `id`, and the start it sends. */
 const look = (repoId: number, id: number): Promise<void> =>
-  inRepo(repoId, (c) => RemovalOps.look(c, { type: "packs/removal", id }));
+  inRepo(repoId, async (c) => {
+    await RemovalOps.look(c, { type: "packs/removal", id });
+    await startQueued(c);
+  });
 
 describe("removing a commit for good: the look", () => {
+  it("copies a page of roots a message, and starts its look only once every root is copied", async () => {
+    const started: JobRequest[] = [];
+    await repository(9419, started);
+    const branches = ReclaimOps.COPY_PAGE + 10;
+    await inRepo(9419, (c) => {
+      c.storage.transactionSync(() => {
+        for (let i = 0; i < branches; i++)
+          c.sql.exec(
+            "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, NULL)",
+            `refs/heads/b${String(i)}`,
+            oid(100_000 + i),
+          );
+      });
+    });
+    const id = await ask(9419, oid(9));
+    // One visit a step, with the object's own alarm off: this test is the queue's consumer.
+    const stepOnce = (): Promise<number> =>
+      inRepo(9419, async (c) => {
+        await c.storage.deleteAlarm();
+        await RemovalOps.look(c, { type: "packs/removal", id });
+        const again = unqueue(c);
+        await startQueued(c);
+        return again;
+      });
+    const used = await rowsOf(stub(9419), async () => {
+      // A page copied, and the step sent again; nothing started from part of the roots.
+      expect(await stepOnce()).toBe(1);
+    });
+    expect(started).toEqual([]);
+    const ceiling = PacksActor.policies["packs/removal"].rows;
+    const each = ceiling?.each;
+    if (ceiling === undefined || each === undefined)
+      throw new Error("packs/removal declares no rows a root");
+    expect(used.read).toBeLessThanOrEqual(
+      ceiling.read + each.read * ReclaimOps.COPY_PAGE,
+    );
+    expect(used.written).toBeLessThanOrEqual(
+      ceiling.written + each.written * ReclaimOps.COPY_PAGE,
+    );
+    // Another removal can't be asked meanwhile, and the rest is copied before the job starts.
+    await inRepo(9419, (c) => {
+      expect(() => RemovalOps.ask(c, oid(8), ADMIN, Date.now())).toThrow(
+        /Another removal/,
+      );
+    });
+    // The rest copied, then the job started: each priced as its own message declares.
+    const last = await rowsOf(stub(9419), async () => {
+      expect(await stepOnce()).toBe(0);
+    });
+    const begin = PacksActor.policies["packs/removal-start"].rows;
+    const perRoot = begin?.each;
+    if (begin === undefined || perRoot === undefined)
+      throw new Error("packs/removal-start declares no rows a root");
+    const rest = branches + 1 - ReclaimOps.COPY_PAGE;
+    expect(last.read).toBeLessThanOrEqual(
+      ceiling.read +
+        each.read * rest +
+        begin.read +
+        perRoot.read * (branches + 1),
+    );
+    expect(last.written).toBeLessThanOrEqual(
+      ceiling.written + each.written * rest + begin.written,
+    );
+    const req = started[0];
+    if (started.length !== 1 || req?.job.kind !== "reaches")
+      throw new Error("no look started once the copy was done");
+    expect(stored.get(req.job.rootsKey)).toHaveLength(branches + 1);
+  });
+
   it("looks only at what can be in the way, and shows it; one looks at a time", async () => {
     const started: JobRequest[] = [];
     await repository(9401, started);
@@ -754,7 +842,7 @@ describe("removing a commit for good: confirming", () => {
       expect(now).toMatchObject({ state: "stopped", letGo: 0 });
       if (now?.state !== "stopped") throw new Error("not stopped");
       expect(now.reason).toBe(
-        "In the way since the look: refs/heads/main. Clear it and ask again.",
+        "Somebody gave it to the branch main after this began",
       );
       expect(
         c.sql.exec("SELECT seq FROM kept_tips").toArray(),
