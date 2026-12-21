@@ -869,8 +869,9 @@ async function walk(
 
   // Killed where it can't say goodbye, githost-runner leaves the agent's Claude Code going: it may act
   // only while githost-runner runs, so what it tries after the kill is refused, and it's told why.
-  await ask("POST", `/api/v3/users/${agent}/sessions`, ines.token, {
-    message: `Wait, then make another file. ${WORKS} ${KILLED}`,
+  // A message to the agent, which wakes its session: a new session would be refused beside it.
+  await ask("POST", `/api/v3/users/${agent}/messages`, ines.token, {
+    text: `Wait, then make another file. ${WORKS} ${KILLED}`,
   });
   await until("the agent is waiting", 240, () =>
     existsSync(join(folder, "waiting")),
