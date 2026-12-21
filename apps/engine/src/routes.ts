@@ -51,6 +51,9 @@ const SEND = 1 + 3 + HEALTH_TRIES;
 /** A forwarded call (engine-domain.ts forward): the packs to forget, when any, then the call. */
 const FORWARD = 2 * SEND;
 
+/** Most reusable workflows a run may call in other repositories: what one POST /plan/called reads. */
+const MAX_CALLED = 10;
+
 const SERVICE_ROUTES: readonly Route[] = [
   {
     aspect: "instance",
@@ -78,6 +81,15 @@ const SERVICE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "What a run does next, from its workflow file and its jobs as they stand: {path, source, github, inputs, vars, cancelled, jobs} (plan.ts). {ok} or {error}, which is final.",
+  },
+  {
+    aspect: "plan",
+    method: "POST",
+    path: "/plan/called",
+    accepts: [service(["repo"], "ci.plan")],
+    subrequests: MAX_CALLED * 2,
+    summary:
+      "The reusable workflows a run calls in repositories on github.com: {uses}, at most MAX_CALLED (called-files.ts). {files}: each at the commit its ref names now, or why it can't be had. For each, github.com's refs and then the file, with no sign-in. 502 when github.com doesn't answer, to try again.",
   },
   {
     aspect: "packs",
@@ -508,6 +520,7 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
 };
 
 export {
+  MAX_CALLED,
   DOMAIN_ROUTES,
   EGRESS_ROUTES,
   ENGINE_ROUTES,
