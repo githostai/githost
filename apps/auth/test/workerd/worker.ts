@@ -334,8 +334,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
     if (request.method === "GET" && url.pathname === "/starts/devcontainer") {
       await this.ctx.storage.put("devcontainerFor", {
         owner: url.searchParams.get("owner"),
-        agent: url.searchParams.get("agent"),
-        agentOwner: url.searchParams.get("agentOwner"),
+        chain: url.searchParams.get("chain"),
       });
       return Response.json(
         (await this.ctx.storage.get<unknown>("devcontainer")) ?? null,

@@ -420,14 +420,13 @@ describe("a start's pick", () => {
         },
       },
     ]);
-    // Read as the starter may (a person, so no owner), for the agent that starts.
+    // Read as the agent that starts may, with its owner and its chain as auth's tree has them.
     await runInDurableObject(
       env.RepoDomain.getByName("r" + String(SITE)),
       async (_instance, state) =>
         expect(await state.storage.get("devcontainerFor")).toEqual({
-          owner: null,
-          agent: String(ACCOUNTS.agent),
-          agentOwner: String(ACCOUNTS.person),
+          owner: String(ACCOUNTS.person),
+          chain: expect.any(String) as string,
         }),
     );
   });

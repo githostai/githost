@@ -599,9 +599,11 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
     ownerId: number,
     role: "read" | "write" | null,
     parentId: number | null = null,
+    chain: readonly number[] = [],
   ) =>
     await withCollab(async (plain) => {
       const calls: string[] = [];
+      const chains: (readonly number[])[] = [];
       push(plain, ZERO, A, T0);
       const text =
         '{"postCreateCommand": "make", "containerEnv": {"A": "1"}, "hostRequirements": {"cpus": 4}}';
@@ -615,8 +617,9 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
             ...held.context.ports,
             tenant: {
               ...held.context.ports.tenant,
-              role: () =>
-                Promise.resolve({
+              role: (_tenantId, q) => {
+                chains.push(q.chain);
+                return Promise.resolve({
                   role,
                   inside: role !== null,
                   epoch: 1,
@@ -628,7 +631,8 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
                   stopped: null,
                   teams: [],
                   grant: null,
-                }),
+                });
+              },
               grant: (_home, accountId) =>
                 Promise.resolve({
                   accountId,
@@ -646,15 +650,16 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
       try {
         const got = await StartsDevcontainer.devcontainerFor(
           access,
-          OWNER,
           { accountId: 44, ownerId },
+          chain,
           null,
         );
-        return { got, calls };
+        return { got, calls, chains };
       } catch (error) {
         return {
           got: error instanceof HttpError ? error.status : String(error),
           calls,
+          chains,
         };
       }
     });
@@ -697,7 +702,13 @@ describe("a repository's devcontainer.json (GET /starts/devcontainer)", () => {
     },
   );
 
-  it("isn't read at all for an agent that can't read the repository, though its starter can", async () => {
+  it("asks the Tenant for the agent with its chain, so an organization's own agent is judged as its seal would be", async () => {
+    const { got, chains } = await readFor(OWNER, "read", null, [7, 8]);
+    expect(got).toMatchObject({ devcontainer: { postCreateCommand: "make" } });
+    expect(chains).toEqual([[7, 8]]);
+  });
+
+  it("isn't read at all for an agent that can't read the repository", async () => {
     // The agent of another owner, with no role: the repository is private, so it isn't there for it.
     const { got, calls } = await readFor(OWNER + 1, null);
     expect(got).toBe(404);
@@ -798,10 +809,7 @@ describe("rows a start's reads cost (#220)", () => {
     "/starts/transcripts",
     "/starts/guide?role=worker&owner=" + String(OWNER),
     "/starts/guide/check?role=worker",
-    "/starts/devcontainer?agent=" +
-      String(OWNER) +
-      "&agentOwner=" +
-      String(OWNER),
+    "/starts/devcontainer?owner=" + String(OWNER) + "&chain=",
   ];
   const measured = (branches: number) =>
     withCollab(async (plain) => {

@@ -1,6 +1,6 @@
 // A repository's devcontainer.json, for a codespace's start (lib's devcontainer.ts): where Codespaces looks,
-// at the default branch's tip, read as the starter may read it, and what a start takes from it. auth asks
-// as it prepares an agent's start whose goal is here; the Codespaces REST create may ask too.
+// at the default branch's tip, read as the agent that starts may read it, and what a start takes from it.
+// auth asks as it prepares an agent's start.
 //
 // Read only at a start, never per wake: a change applies at the next start, as GitHub applies one at the
 // next rebuild (docs/contributing/runners.md).
@@ -134,8 +134,9 @@ async function devcontainer(
 }
 
 /**
- * The same for the agent that starts, which must be able to read the repository itself (contents:read,
- * 1; the starter's own read is the route's): what the starter can read is no reason to hand it over.
+ * The same for the agent that starts, as it may read the repository now, with its chain (contents:read, 1). Only its
+ * read: the file goes into its machine alone, which clones the repository anyway, and who may start it was judged at
+ * the start with the starter's own claims.
  *
  * Applied only where the agent's owner owns the repository and it isn't a fork; anywhere else it's withheld, with a note
  * (lib's withheld). The file's commands run as the agent before it has read anything, and its login
@@ -150,22 +151,12 @@ async function devcontainer(
  */
 async function devcontainerFor(
   access: Repo.ContextAccess,
-  forId: number | null,
   agent: Repo.Actor,
+  chain: readonly number[],
   asked: string | null,
 ): Promise<DevcontainerStart | null> {
-  if (agent.accountId !== forId)
-    await canNow(access, agent, "contents:read").catch((error: unknown) => {
-      // Said apart from the starter's refusal (the route's), so auth's log says whose read it was.
-      if (error instanceof HttpError && error.status === 404)
-        throw new HttpError({
-          status: 404,
-          type: "agent-not-found",
-          message: "The agent that starts can't read this repository",
-        });
-      throw error;
-    });
-  const start = await devcontainer(access, forId, asked);
+  await canNow(access, agent, "contents:read", {}, chain);
+  const start = await devcontainer(access, agent.accountId, asked);
   if (start === null) return null;
   const { ownerId, parentId } = access.context.entity;
   if (agent.ownerId !== ownerId) return withheld(start, "other");

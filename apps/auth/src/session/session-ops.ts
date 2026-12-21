@@ -2025,7 +2025,6 @@ async function tellPrepare(
     const job = await withDevcontainer(
       context,
       access.rid,
-      p,
       JSON.parse(next.job) as PrepareJob,
     );
     // After both awaits: the session as it stands now.
@@ -2312,22 +2311,17 @@ function onlyRepo(
 
 /**
  * A start's job with its goal repository's devcontainer.json (lib's devcontainer.ts), read now as the
- * starter may read it (2: the repository's id, then its Repo's GET /starts/devcontainer). A goal that names
+ * agent may read it, with its chain (2: the repository's id, then its Repo's GET /starts/devcontainer). A goal that names
  * no repository reads the one repository the start clones, as a codespace is always of one; with several
  * there's no one to choose, and it starts on the default image. githostd
  * applies it in the container, and its hostRequirements raise the container's size, never lower it.
  * Only for githost's own container, whose machine it configures, and only as a session begins: a wake
- * keeps what its start read, as a codespace keeps its config until it's rebuilt. A goal repository the
- * starter or the agent can't read (gone, or not theirs) starts without one, as its clone will fail and
- * say so. For another owner's repository, or a fork, the Repo answers one that applies nothing.
+ * keeps what its start read, as a codespace keeps its config until it's rebuilt. A repository the agent
+ * can't read (gone, or not its own) starts without one, as its clone will fail and say so. For another owner's repository, or a fork, the Repo answers one that applies nothing.
  */
 async function withDevcontainer(
   context: Account.Context,
   rid: string,
-  starter: {
-    readonly byId: number;
-    readonly byOwner: number | null;
-  },
   job: PrepareJob,
 ): Promise<PrepareJob> {
   const { spec, container } = job;
@@ -2352,11 +2346,14 @@ async function withDevcontainer(
   // What its codespace is of, as GitHub's is of one repository: the one this start is for.
   noteMachineRepo(context, repo?.id ?? null);
   if (repo === undefined) return job;
+  // Read as the agent alone, with its chain: the file goes only into its machine, which clones the repository anyway,
+  // and who may start it was judged at the start with the starter's own claims. A read as the starter guards nothing
+  // more (#477), and a starter's chain is gone by now.
   const token = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "session",
     aud: ["repo"],
-    acting: { for: starter.byId },
+    acting: { for: agent.accountId },
     rid,
   });
   let read: Awaited<ReturnType<typeof StartsClient.readDevcontainer>>;
@@ -2365,12 +2362,10 @@ async function withDevcontainer(
       { RepoDomain: context.env.RepoDomain, token },
       repo.id,
       null,
-      starter.byOwner,
-      { accountId: agent.accountId, ownerId: agent.ownerId },
+      { ownerId: agent.ownerId, chain: chainOf(context) },
     );
   } catch (error) {
     if (error instanceof HttpError && error.status < 500) {
-      // Which refusal it was: the starter's read, or the agent's (repo's starts-devcontainer.ts).
       console.error(
         "session/prepare: no devcontainer read",
         repo.id,
