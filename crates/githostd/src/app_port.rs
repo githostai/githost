@@ -352,7 +352,8 @@ mod tests {
         ] {
             let h = head(&headers);
             assert_eq!(body_of(&h), body);
-            let mut r = BufReader::new(format!("{sent}{next}").into_bytes().as_slice());
+            let input = format!("{sent}{next}");
+            let mut r = BufReader::new(input.as_bytes());
             let mut to_app = Vec::new();
             send_body(&mut r, &mut to_app, body).unwrap();
             assert_eq!(String::from_utf8(to_app).unwrap(), sent);
