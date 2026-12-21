@@ -391,7 +391,10 @@ void test("a mod that calls githost's API says so, and what it can do then", () 
     [true, false],
   );
   const both = canOf({ issues: "write", pull_requests: "write" }, true);
-  assert.match(both, /open, close, reopen, label and assign issues/);
+  assert.equal(
+    both,
+    "It can comment on issues and pull requests here, and notify people. A mod that calls its API can also open, close, reopen, label and assign issues and set their milestones, close and reopen pull requests and ask for reviews, but can't merge or change what anyone wrote.",
+  );
   assert.match(both, /ask for reviews/);
   assert.match(both, /can't merge/);
   assert.doesNotMatch(canOf({ issues: "write" }, true), /reviews/);

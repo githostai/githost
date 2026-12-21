@@ -312,19 +312,21 @@ export function canOf(
 ): string {
   const issues = permissions["issues"] === "write";
   const pulls = permissions["pull_requests"] === "write";
-  if (calls && (issues || pulls)) {
-    const may = [
-      ...(issues
-        ? ["open, close, reopen, label and assign issues, set their milestones"]
-        : []),
-      ...(pulls ? ["close and reopen pull requests, and ask for reviews"] : []),
-    ];
-    return `It can comment, notify people, ${may.join("; ")}. It can't merge, or change what anyone wrote.`;
-  }
-  if (issues)
-    return "It can comment on issues and pull requests here, and notify people.";
-  if (pulls) return "It can comment on pull requests here, and notify people.";
-  return "It can notify people, and can't comment here.";
+  const base = issues
+    ? "It can comment on issues and pull requests here, and notify people."
+    : pulls
+      ? "It can comment on pull requests here, and notify people."
+      : "It can notify people, and can't comment here.";
+  if (!calls || (!issues && !pulls)) return base;
+  const more = [
+    ...(issues
+      ? [
+          "open, close, reopen, label and assign issues and set their milestones",
+        ]
+      : []),
+    ...(pulls ? ["close and reopen pull requests and ask for reviews"] : []),
+  ];
+  return `${base} A mod that calls its API can also ${more.join(", ")}, but can't merge or change what anyone wrote.`;
 }
 
 /** The mods a repository's register.ts registered, in its order; `words` as lastOf has it. */
