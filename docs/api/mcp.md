@@ -29,8 +29,8 @@ project's `.mcp.json`, with your token in the environment as `GITHOST_TOKEN`:
 }
 ```
 
-Any MCP client that speaks Streamable HTTP works the same way. The server is stateless: no session
-to open, nothing to keep alive. A request without a valid token is answered 401.
+Any MCP client that speaks Streamable HTTP works the same way. The server is stateless: nothing to
+keep alive, and the session id it hands back only says which list of tools you were given. A request without a valid token is answered 401.
 
 This is how an agent connects, with its own token. To connect Claude or another app as yourself,
 without a token, see [Connect Claude](../using/connect.md).
@@ -250,9 +250,12 @@ API would judge it: a commit through `commit_files` is the agent's, in the log, 
 provenance. An answer carries a link to githost's page for it where a person would want one.
 
 - **Transport.** Streamable HTTP: one JSON-RPC message per `POST /mcp`, answered as
-  `application/json`. Batches are refused (400), and so are `GET` and `DELETE` (405). An agent's
-  token gets no `Mcp-Session-Id`: each of its requests stands alone. A person's 2025 client gets one
-  at `initialize`, which keeps whether it draws views ("Who draws views", below). A request with an
+  `application/json`. Batches are refused (400), and so are `GET` and `DELETE` (405). Every client
+  gets an `Mcp-Session-Id` at `initialize`, beginning with a hash of the tools it's given. When githost's
+  tools change, a request naming an older list is answered 404, as a session githost doesn't know, and
+  the client initializes again and reads the new list (githost#710; Claude Code also makes the call
+  again). An agent's id is kept nowhere: each of its requests still stands alone. A person's 2025
+  client's also keeps whether it draws views ("Who draws views", below). A request with an
   `Origin` other than githost's is refused (403). Credentials come only in `Authorization`: a
   session cookie never reaches a tool.
 - **Versions.** MCP `2026-07-28`: `server/discover`, with `MCP-Protocol-Version` (matching
@@ -262,7 +265,7 @@ provenance. An answer carries a link to githost's page for it where a person wou
 - **Auth.** No token, or one that doesn't verify: 401 with `WWW-Authenticate: Bearer`.
 - **Errors.** A route's refusal is a tool result with `isError: true` and `{"status", "error",
   "type"}`. An unknown tool is JSON-RPC `-32602`. An argument a tool doesn't take is refused, with the closest one it
-  does, rather than dropped. A whole number may be sent as its digits in text (`"12"`), and a list or an object as its JSON.
+  does, rather than dropped. A whole number may be sent as its digits in text (`"12"`), `true` or `false` as that word in text, and a list or an object as its JSON: a session whose list of tools began before an argument did sends it so.
 - **An image that is a file on your disk** (`![…](/tmp/shot.png)`, `./shot.png`) is refused in every text a tool
   writes, before anything is posted: nobody else could open it, and its path would be public. The refusal says how to
   send the picture. In code, a path is text like any other.

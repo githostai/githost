@@ -1,39 +1,38 @@
 // The shed in front of the Durable Objects, at the front that serves the
-// request: api, mcp and git, once per request. A credential earns a bucket of its own only once it
-// verifies. A request whose credential hasn't verified (no cached seal: a new token, a fresh random
-// one each time, or none) is charged to its address on the AnonLimiter, before auth is asked, so
-// random credentials never escape shedding and never cost auth a verify once the address is over. A
-// credential is charged to the address's verify key, apart from anonymous requests: git probes
-// anonymously before every credentialed command, and those probes mustn't spend the bucket that
-// lets the address's credentials be checked; they go on VerifyLimiter, a binding of their own whose
-// limit fits a fleet of agents behind one address. Only a credential with a cached seal is charged
-// to its own key on the CredentialLimiter. Both ceilings are far above any rate GitHub's limits
-// allow; the exact limits are counted behind them.
+// request: api, mcp and git, at most once per request, each limit counted on its key's own object
+// (limits.ts). A request with no credential is charged to its address on AnonLimiter (git's on
+// GitLimiter and GitStartLimiter), before auth is asked. A credential that hasn't verified (no
+// cached seal: a new token, a fresh random one each time) is charged to the address on
+// VerifyLimiter, apart from anonymous requests: git probes anonymously before every credentialed
+// command, and those probes mustn't spend what lets the address's credentials be checked, and its
+// limit fits a fleet of agents behind one address. So random credentials never escape shedding and
+// never cost auth a verify once the address is over. A credential with a cached seal isn't shed
+// here: auth charges its account exactly on every request. CredentialLimiter keeps what has nothing
+// exact behind it: a CI job's seal at git, and the instance's backup and restore calls.
 import { addressKey } from "./client-ip.ts";
+import { LIMITS, type Limiter } from "./limits.ts";
 
-/** A rate-limit binding, as the shed calls it. */
-export interface Limiter {
-  limit(options: { key: string }): Promise<{ success: boolean }>;
-}
+/** A limit as the shed calls it: each key's own object (limits.ts limitOn). */
+export type { Limiter };
 
-/** The limiters' periods, seconds (config/resources.ts): a refusal's Retry-After. */
-export const ANON_PERIOD_S = 60;
-export const CREDENTIAL_PERIOD_S = 10;
-/** VerifyLimiter's period: credentials checked from one address (config/resources.ts verifyLimiter). */
-export const VERIFY_PERIOD_S = 60;
-/** Signed-out reads of Agents pages a minute from one address (NowLimiter's `limit`, config/resources.ts). */
-export const NOW_LIMIT = 600;
-export const GIT_PERIOD_S = 10;
-/** Anonymous git's POSTs a period from one address (GitLimiter's `limit`, config/resources.ts). */
-export const GIT_LIMIT = 900;
+/** The limits' periods, seconds (limits.ts): a refusal's Retry-After. */
+export const ANON_PERIOD_S = LIMITS.AnonLimiter.periodMs / 1000;
+export const CREDENTIAL_PERIOD_S = LIMITS.CredentialLimiter.periodMs / 1000;
+/** VerifyLimiter's period: credentials checked from one address. */
+export const VERIFY_PERIOD_S = LIMITS.VerifyLimiter.periodMs / 1000;
+/** Signed-out reads of Agents pages a minute from one address (NowLimiter's limit). */
+export const NOW_LIMIT = LIMITS.NowLimiter.limit;
+export const GIT_PERIOD_S = LIMITS.GitLimiter.periodMs / 1000;
+/** Anonymous git's POSTs a period from one address (GitLimiter's limit). */
+export const GIT_LIMIT = LIMITS.GitLimiter.limit;
 /** Anonymous git's conversations begun (GET info/refs) a period from one address (GitStartLimiter's). */
-export const GIT_STARTS = 300;
+export const GIT_STARTS = LIMITS.GitStartLimiter.limit;
 
 /**
- * Charge `key` once on `limiter`: whether it's still under. A limiter that fails lets the request
- * through: it protects the objects, and the exact limits are counted behind it (auth's meter). A
- * binding the deploy left out refuses everything instead: a missing limiter would otherwise serve
- * strangers without limit, and nothing would say so.
+ * Charge `key` once on `limiter`: whether it's still under. Each key is counted on its own object,
+ * so one that fails refuses that key alone, and nobody else. One the deploy left out refuses
+ * everything: a missing limiter would otherwise serve strangers without limit, and nothing would
+ * say so.
  */
 async function charge(
   limiter: Limiter | undefined,
@@ -43,7 +42,7 @@ async function charge(
   try {
     return (await limiter.limit({ key })).success;
   } catch {
-    return true;
+    return false;
   }
 }
 

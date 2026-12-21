@@ -728,6 +728,8 @@ const CALLS = {
       after: null,
       limit: 30,
     }),
+  "GET /codespaces/use": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.mayUse(account(f, sent), refOf(f), 31),
   "GET /codespaces/:name": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.get(account(f, sent), refOf(f), arg(f, 0)),
   "POST /codespaces": (f: Fixture<Codespace.Make, unknown>, sent: Sent[]) =>
@@ -760,6 +762,8 @@ const CALLS = {
     f: Fixture<Inbound.RunnerCodespaceMessage, unknown>,
     sent: Sent[],
   ) => CodespaceClient.told(account(f, sent), refOf(f), f.body),
+  "POST /codespaces/credential": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.credential(account(f, sent), refOf(f)),
   "POST /codespaces/machine": (
     f: Fixture<{ readonly codespace: string }, unknown>,
     sent: Sent[],

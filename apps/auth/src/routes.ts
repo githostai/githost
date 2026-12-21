@@ -1204,6 +1204,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "codespace",
     method: "GET",
+    path: "/codespaces/use",
+    accepts: [principal],
+    subrequests: 2,
+    summary:
+      "?repo=: whether this person may make a codespace on a repository now, as POST /codespaces asks it: the repository as them (1), then its owner's GET /codespaces/use (1), whose answer this is, or `no-access`. 404 to anyone but the person.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
     path: "/codespaces/:name",
     accepts: [principal],
     subrequests: 0,
@@ -1302,6 +1312,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 25, written: 16 },
     summary:
       "One of this person's codespaces changed (githost-session-moved's runner/codespace): its state, sign-in and whether it stands by, each kept unless what's kept is newer. 204, for one that's gone too.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/credential",
+    accepts: [runner],
+    subrequests: 2,
+    rows: { read: 40, written: 14 },
+    summary:
+      "What `git` and `gh` use in a codespace's terminal, for that codespace's own runner alone: its person's, limited to its one repository, an hour. Asked first, and kept: the repository, as them (1), then its owner's rule (1). {token, expiresAt, login}, or {token: null, why}: `no-repository`, `no-access`, or `not-allowed` with who decided. A failure when it can't be asked. 404 for any other runner.",
   },
   {
     aspect: "codespace",
