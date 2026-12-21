@@ -787,12 +787,53 @@ describe("the next use is refused once", () => {
         await call(keysOf(repoId), token, "PUT", "/owner", {
           tenantId: ORG,
           generation: 1,
+          from: OWNER,
         })
       ).status,
     ).toBe(204);
     expect((await asPerson(repoId, "GET", "/keys")).body).toMatchObject({
       keys: [],
     });
+  });
+
+  it("a repository with Codespaces secrets and no saved key changes hands: they go too, once", async () => {
+    const repoId = await makeRepo();
+    const put = async (name: string): Promise<void> => {
+      const box = await ok(
+        asPerson<{ keyId: string; key: string }>(
+          repoId,
+          "GET",
+          "/codespaces/public-key",
+        ),
+      );
+      await ok(
+        asPerson(repoId, "PUT", "/codespaces/secrets/" + name, {
+          encrypted_value: sealValue("made-up-value", box.key),
+          key_id: box.keyId,
+        }),
+      );
+    };
+    const statusOf = async (name: string): Promise<number> =>
+      (await asPerson(repoId, "GET", "/codespaces/secrets/" + name)).status;
+    await put("MY_TOKEN");
+    await transfer(repoId, OWNER, ORG);
+    expect(await statusOf("MY_TOKEN")).toBe(404);
+    // What its new owner sets stays, when the same move is heard again.
+    await put("THEIR_TOKEN");
+    const token = await testSeal({
+      iss: "repo",
+      key: TEST_KEYS.repoPrivate,
+      sub: { kind: "service", purpose: "keys", anonymous: true },
+    });
+    await ok(
+      call(keysOf(repoId), token, "PUT", "/owner", {
+        tenantId: ORG,
+        generation: 1,
+        from: OWNER,
+        cause: null,
+      }),
+    );
+    expect(await statusOf("THEIR_TOKEN")).toBe(200);
   });
 
   it("the repository is deleted; purged, its keys are gone", async () => {
@@ -4136,6 +4177,7 @@ describe("rows at two sizes", () => {
           call(keysOf(moved.repoId), owner, "PUT", "/owner", {
             tenantId: OWNER + 1,
             generation: 1,
+            from: OWNER,
           }),
         ),
       ),

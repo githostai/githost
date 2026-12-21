@@ -308,7 +308,11 @@ function write<T>(
   });
 }
 
-/** PUT /owner, from Repo at each transfer. One that has no keys has nothing to end. */
+/**
+ * PUT /owner, from Repo at each transfer. A repository that never saved a key has heard of no owner, so Repo
+ * says who had it: with a new payer, the Codespaces secrets its last people set go here too. Its owner is kept
+ * from then on, so the same move said again takes nothing the new one set.
+ */
 function moved(
   access: Keys.ContextAccess,
   body: Keys.MovedBody,
@@ -316,8 +320,13 @@ function moved(
 ): void {
   const { context } = access;
   context.storage.transactionSync(() => {
-    if (KeysSql.selectOwner(context.sql) !== undefined)
-      settled(context, body, now, body.cause);
+    if (KeysSql.selectOwner(context.sql) === undefined)
+      KeysSql.putOwner(
+        context.sql,
+        { tenantId: body.from, generation: body.generation - 1 },
+        Keys.keysName(context.ref),
+      );
+    settled(context, body, now, body.cause);
   });
 }
 

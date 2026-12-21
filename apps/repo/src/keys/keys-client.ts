@@ -42,10 +42,9 @@ async function call(
 async function moved(
   access: KeysAccess,
   home: Keys.Home,
-  owner: Keys.Owner,
-  cause: Audit.Cause | null,
+  body: Keys.MovedBody,
 ): Promise<void> {
-  await call(access, home, "PUT", "/owner", { ...owner, cause });
+  await call(access, home, "PUT", "/owner", body);
 }
 
 /** As a trusted plan's job starts: what it may use, by the names its workflow uses. */
