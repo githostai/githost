@@ -53,7 +53,7 @@ other than 200, on a 200 that isn't the expected answer (such as an error page o
 on no answer within 20 seconds.
 
 Then, if the instance is serving, it asks `GET /api/instance/backup` when the newest backup that
-[read back whole](backup.md#scheduled-backups) was made. More than 13 hours ago is too old: that's two runs of
+read back whole was made. More than 13 hours ago is too old: that's two runs of
 the six-hourly schedule missed. One failed run is tried again by itself and isn't told. No good backup at all,
 or no answer, counts as too old. Anyone can ask that of an instance, and it answers only the time.
 
