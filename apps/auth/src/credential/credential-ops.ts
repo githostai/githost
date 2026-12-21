@@ -376,7 +376,11 @@ async function verify(
       token.kind === "s"
         ? // A person's web session is the person, whether they signed in or their full-access token
           // opened it (lib's actsAsPerson); an agent's never is.
-          { siteAdmin: entity.siteAdmin, signedIn: entity.type === "User" }
+          {
+            siteAdmin: entity.siteAdmin,
+            signedIn: entity.type === "User",
+            openedBy: token.openedBy,
+          }
         : null,
     ...grantSaid(context),
   };

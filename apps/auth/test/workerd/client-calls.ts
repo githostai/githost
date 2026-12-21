@@ -284,6 +284,8 @@ const CALLS = {
       limit: 30,
     });
   },
+  "GET /tokens/:tokenId/line": (f: AnyFixture, sent: Sent[]) =>
+    CredentialClient.readTokenLine(account(f, sent), refOf(f), arg(f, 0)),
   "POST /tokens/:tokenId/agents": (
     f: Fixture<Credential.TokenAgentBody, unknown>,
     sent: Sent[],

@@ -351,7 +351,7 @@ describe("signing in with GitHub", () => {
     expect(theirs.location).toBe("/settings/sign-in?error=linked_other");
   });
 
-  it("starts a link from a session the person's full-access token opened, which is them", async () => {
+  it("links from a session the person's full-access token opened, which is them, and keeps the token's line", async () => {
     const account = env.AccountDomain.getByName(
       Account.objectName({ accountId: ACCOUNTS.person }),
     );
@@ -364,12 +364,35 @@ describe("signing in with GitHub", () => {
     const { session } = await opened.json<{ session: string }>();
     const jar = new Jar();
     jar.cookies.set("githost_session", session);
-    const started = await browse(jar, "POST", "/signin/github", {
-      intent: "link",
+    // What the token came from: one that's gone, whose id is all that's left of it.
+    await runInDurableObject(account, (_instance, state) => {
+      AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+        state.storage.sql.exec(
+          "UPDATE Token SET madeWithId = 't-above' WHERE tokenId = 't-personal'",
+        );
+      });
     });
-    // On to the provider, not refused.
-    expect(started.location).not.toContain("error=");
-    expect(started.location).toContain("state=");
+    const someone = newcomer();
+    const code = fixtureCode(someone.id, someone.login, someone.email);
+    expect(await signIn(jar, code, { intent: "link" })).toEqual({
+      status: 303,
+      location: "/settings/sign-in?linked=github",
+    });
+    const made = await env.signin
+      .prepare(
+        "SELECT i.made_with, c.head FROM identities i JOIN sign_in_changes c " +
+          "ON json_extract(c.detail, '$.subject') = i.subject WHERE i.subject = ?",
+      )
+      .bind(String(someone.id))
+      .first<{ made_with: string; head: string }>();
+    expect(JSON.parse(made?.made_with ?? "null")).toEqual({
+      account: ACCOUNTS.person,
+      tokens: ["t-personal", "t-above"],
+    });
+    expect(JSON.parse(made?.head ?? "null")).toMatchObject({
+      by: { kind: "user", id: ACCOUNTS.person },
+      through: { kind: "token", id: "t-personal" },
+    });
   });
 
   it("sends a link without a session to sign in first", async () => {

@@ -551,6 +551,27 @@ function deleteTokenRunner(
   );
 }
 
+/** The most of a token's line kept with what it made. */
+const LINE_MAX = 100;
+
+/**
+ * A token's line at this account: itself, what made it (madeWithId), and so on up, at most LINE_MAX. By
+ * primary key, a row a step.
+ */
+function selectLine(sql: SqlStorage, ref: Credential.Ref): readonly string[] {
+  return sql
+    .exec<{ id: string }>(
+      "WITH RECURSIVE up(id, n) AS (SELECT ?2, 1 UNION ALL " +
+        "SELECT t.madeWithId, up.n + 1 FROM up CROSS JOIN Token t ON t.accountId = ?1 AND t.tokenId = up.id " +
+        "WHERE t.madeWithId IS NOT NULL AND up.n < ?3) SELECT id FROM up ORDER BY n",
+      ref.accountId,
+      ref.tokenId,
+      LINE_MAX,
+    )
+    .toArray()
+    .map((r) => r.id);
+}
+
 /** Delete the web session with this hash, if there is one. */
 function deleteTokenSession(
   sql: SqlStorage,
@@ -902,6 +923,7 @@ export {
   pageTokenRunners,
   deleteTokenRunner,
   pageTokenAgents,
+  selectLine,
   deleteTokenSession as deleteSession,
   deleteSessionTokenByHash,
   deleteSessionsOpenedBy,
