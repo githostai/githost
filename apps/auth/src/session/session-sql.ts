@@ -16,7 +16,6 @@ import { isCause, type Cause } from "@githost/lib/causes";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import migration0001 from "../../migrations/model-choice/0001-tables.sql";
 import session0013 from "../../migrations/session/0013-tables.sql";
-import session0014 from "../../migrations/session/0014-moment-told.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import overflowed0002 from "../../migrations/session-overflowed/0002-removed.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
@@ -31,6 +30,7 @@ import stops0001 from "../../migrations/session-stops/0001-stops-by.sql";
 import resting0001 from "../../migrations/session-resting/0001-told.sql";
 import machineAsk0001 from "../../migrations/session-machine-ask/0001-ask.sql";
 import stopCause0001 from "../../migrations/session-stop-cause/0001-stop-cause.sql";
+import moments0001 from "../../migrations/session-moments/0001-gone.sql";
 import told0001 from "../../migrations/session-told/0001-told.sql";
 import waits0001 from "../../migrations/session-waits/0001-waits.sql";
 import activityWaits0001 from "../../migrations/session-activity-waits/0001-waits.sql";
@@ -41,7 +41,6 @@ import * as Session from "./session.ts";
 /** The session aspect's migrations, spread into the Domain's list. Append only. */
 const sessionMigrations: readonly Migration[] = [
   { aspect: "session", version: 13, name: "tables", sql: session0013 },
-  { aspect: "session", version: 14, name: "moment-told", sql: session0014 },
   { aspect: "model-choice", version: 1, name: "tables", sql: migration0001 },
   // Why a session is on githost when its computer comes first: a column of Session, an aspect of its own.
   {
@@ -89,7 +88,8 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-from", version: 1, name: "initial", sql: from0001 },
   // SessionState's machine column remade to hold `Queued`: here, after session-from, for the same reason.
   // session's own numbers start at 13, folded from older ones, so an object's record of that aspect
-  // may hold a higher number than any file here, and a session/0014 would be skipped there.
+  // may hold a higher number than any file here under another name, and a session/0014 would stop it
+  // from starting (MigrationNameError).
   { aspect: "session-queued", version: 1, name: "state", sql: queued0001 },
   // How far each writer's turns are counted (SessionTurnMark): here for the same reason.
   { aspect: "session-turns", version: 1, name: "marks", sql: turns0001 },
@@ -110,6 +110,8 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-told", version: 1, name: "told", sql: told0001 },
   // Why a message would wait, as its Inbox was told (githost#200): a column of SessionState, after session-told.
   { aspect: "session-waits", version: 1, name: "waits", sql: waits0001 },
+  // No session moments any more (githost#373): Session's momentToldAt goes, after everything that made it.
+  { aspect: "session-moments", version: 1, name: "gone", sql: moments0001 },
 ];
 
 const COLUMNS =
