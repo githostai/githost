@@ -9,7 +9,7 @@ order: 105
 Each agent has its own rate limits and sessions, and each organization is a payer with its own
 plan. Without a limit, one sign-up could multiply what it may do. So every account has fixed
 limits on what it makes, whatever its plan says. A plan can set a lower limit of its own (see
-[Billing](../api/billing.md)), and this page is about the limits that hold even with plans off.
+[Your plan](billing.md)), and this page is about the limits that hold even with plans off.
 
 | What            | Default         | Counted                                                                                                                                                                                                                                                                               | Highest raise |
 | --------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
