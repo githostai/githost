@@ -178,6 +178,8 @@ COPY plugins/githost /opt/githost/plugin
 COPY --chmod=0755 crates/githostd/trust-intercept.sh /usr/local/bin/githost-trust-intercept
 # githost-runner's glibc is the base's: a symbol it lacks fails the build here, not the codespace's start.
 RUN ! ldd /usr/local/bin/githost-runner 2>&1 | grep 'not found'
+# The entrypoint clears capabilities with it: a base without util-linux fails here, not at every start.
+RUN /usr/bin/setpriv --version >/dev/null
 USER vscode
 ENV HOME=/home/agent USER=vscode LOGNAME=vscode SHELL=/bin/bash LANG=C.UTF-8 GITHOSTD_PLUGIN_DIR=/opt/githost/plugin
 WORKDIR /home/agent
