@@ -72,11 +72,6 @@ const log = (s: string): void => {
  */
 const CHANGED = [
   {
-    re: /^tokens\..+\.unlisted_repositories$/,
-    kind: "ignore" as const,
-    why: "a token's list no longer counts what it leaves out (githost/githost#548)",
-  },
-  {
     re: /^project\.views\.\d+\.field_sums\.count$/,
     kind: "ignore" as const,
     why: "every view kept so far shows its counts, as it did whatever this said (projects/0030)",
