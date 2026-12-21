@@ -45,7 +45,7 @@ export default async function walk(w: Walk): Promise<void> {
     /The most it can do is changed through the API/,
   );
   const open = page.getByRole("link", {
-    name: "Add a repository to where wren works",
+    name: "Add a repository… to where wren works",
   });
   check("it offers to add a repository", (await open.count()) === 1);
   await four("offered");
@@ -89,7 +89,7 @@ export default async function walk(w: Walk): Promise<void> {
     /The most it can do is changed through the API/,
   );
   const away = page.getByRole("link", {
-    name: "Take harbor/books away from wren",
+    name: "Take away… harbor/books from wren",
   });
   check("it offers to take harbor/books away", (await away.count()) === 1);
   await away.click();
@@ -108,7 +108,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "harbor/books isn't offered any more",
     (await page
-      .getByRole("link", { name: "Take harbor/books away from wren" })
+      .getByRole("link", { name: "Take away… harbor/books from wren" })
       .count()) === 0,
   );
   await four("taken-away");
@@ -182,7 +182,7 @@ export default async function walk(w: Walk): Promise<void> {
   await page.waitForLoadState("load");
   await page.goto(`${base}/agents/ines/kit`);
   const hers = page.getByRole("link", {
-    name: "Take harbor/trials away from kit",
+    name: "Take away… harbor/trials from kit",
   });
   check(
     "ines is offered to take harbor/trials away from kit",
