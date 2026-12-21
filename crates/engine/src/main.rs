@@ -454,6 +454,11 @@ fn respond_json<T: Serialize>(req: tiny_http::Request, status: u16, body: &T) {
 fn respond_api(req: tiny_http::Request, out: api::Out) {
     match out {
         api::Out::Json(status, v) => respond_json(req, status, &v),
+        api::Out::ReachChanged(changed) => {
+            let body = serde_json::json!({"type": "reach-changed", "error": changed.to_string()}).to_string();
+            let h = tiny_http::Header::from_bytes("content-type", "application/json").unwrap();
+            answer(req, tiny_http::Response::from_data(body).with_status_code(503).with_header(h).with_header(changed.header()));
+        }
         api::Out::Bytes(data, oid) => {
             let h = tiny_http::Header::from_bytes("x-githost-oid", oid).unwrap();
             answer(req, tiny_http::Response::from_data(data).with_header(h));
@@ -4604,8 +4609,15 @@ pub(crate) fn upload_pack_from(cfg: &Cfg, db: impl Odb, objects: &Objects, repo:
     if let Some(id) = wants.iter().find(|id| !db.exists(id)) {
         return refuse(req, &format!("upload-pack: not our ref {id}"));
     }
-    if let Some(id) = judge.and_then(|(j, ids)| j.refused(ids)) {
-        return refuse(req, &format!("upload-pack: not our ref {id}"));
+    match judge.map_or(Ok(None), |(j, ids)| j.refused(ids)) {
+        Ok(None) => {}
+        Ok(Some(id)) => return refuse(req, &format!("upload-pack: not our ref {id}")),
+        Err(changed) => {
+            let ctype = tiny_http::Header::from_bytes("content-type", "application/x-git-upload-pack-result").unwrap();
+            let line = githost_wire::pkt(format!("ERR {changed}\n").as_bytes());
+            answer(req, tiny_http::Response::from_data(line).with_header(ctype).with_header(changed.header()));
+            return None;
+        }
     }
     let spec = FetchSpec {
         wants,
@@ -5623,10 +5635,10 @@ mod drop_merged_tests {
         put_real(&cfg, "r", "r/first.pack", "as read\n");
         let view = View::of(&cfg, "r", &["r/first.pack".into()]).unwrap();
         put_real(&cfg, "r", "r/later.pack", "pushed since\n");
-        let readable = readable::Readable { reach: None, fresh: vec!["r/first.pack".into(), "r/later.pack".into()], ids: Vec::new() };
+        let readable = readable::Readable { reach: None, reach_sha256: None, fresh: vec!["r/first.pack".into(), "r/later.pack".into()], ids: Vec::new() };
         let judge = readable::Judge::of(&cfg, "r", &view, &readable).unwrap();
-        assert!(judge.holds(&id("as read\n")));
-        assert!(!judge.holds(&id("pushed since\n")));
+        assert!(judge.holds(&id("as read\n")).unwrap());
+        assert!(!judge.holds(&id("pushed since\n")).unwrap());
         drop(view);
         std::fs::remove_dir_all(data).ok();
     }
@@ -5643,70 +5655,133 @@ mod drop_merged_tests {
         let view = View::of(&cfg, "r", &["r/saved.pack".into()]).unwrap();
         // As `unmark` leaves it between its two steps.
         std::fs::remove_file(marker(&cfg, "r", "r/saved.pack")).unwrap();
-        let readable = readable::Readable { reach: None, fresh: vec!["r/saved.pack".into()], ids: Vec::new() };
+        let readable = readable::Readable { fresh: vec!["r/saved.pack".into()], ..readable::Readable::default() };
         let judge = readable::Judge::of(&cfg, "r", &view, &readable).unwrap();
-        assert!(judge.holds(&page));
+        assert!(judge.holds(&page).unwrap());
         drop(view);
         std::fs::remove_dir_all(data).ok();
+    }
+
+    /// A wiki in one listed pack, `r/all.pack`, that nothing vouches for: Home.md saved twice on main
+    /// beside another page, then once more on a branch nobody may read.
+    struct Wiki {
+        cfg: Cfg,
+        /// Home.md at main's tip.
+        home: serde_json::Value,
+        /// Home.md as first saved, and as main has it.
+        base: String,
+        theirs: String,
+        /// The other page as first saved.
+        other: String,
+        /// Home.md on the hidden branch.
+        hidden: String,
+    }
+
+    impl Wiki {
+        fn made(name: &str, gateway: String) -> Wiki {
+            let data = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+            let cfg = Cfg { data: data.clone(), gateway, inbound: String::new(), egress: String::new(), grants: Arc::default(), fill: Arc::default(), wait: crate::flight::WAIT_CAP };
+            let src = data.join("src");
+            std::fs::create_dir_all(&src).unwrap();
+            let git = |args: &[&str]| {
+                let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+                let out = std::process::Command::new("git").arg("-C").arg(&src).args(who).args(args).output().unwrap();
+                assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+                String::from_utf8(out.stdout).unwrap().trim().to_owned()
+            };
+            let save = |files: &[(&str, &str)], message: &str| {
+                for (f, text) in files {
+                    std::fs::write(src.join(f), text).unwrap();
+                }
+                git(&["add", "-A"]);
+                git(&["commit", "-qm", message]);
+                git(&["rev-parse", "HEAD"])
+            };
+            git(&["init", "-q", "-b", "main"]);
+            save(&[("Home.md", "one\ntwo\nthree\n"), ("Other.md", "another page\n")], "first");
+            let base = git(&["rev-parse", "HEAD:Home.md"]);
+            let tip = save(&[("Home.md", "ONE\ntwo\nthree\n"), ("Other.md", "another page, changed\n")], "second");
+            let theirs = git(&["rev-parse", "HEAD:Home.md"]);
+            let other = git(&["rev-parse", "HEAD~1:Other.md"]);
+            git(&["checkout", "-q", "-b", "hidden"]);
+            save(&[("Home.md", "what nobody may read\n")], "hidden");
+            let hidden = git(&["rev-parse", "HEAD:Home.md"]);
+            git(&["repack", "-adq"]);
+            let from = src.join(".git/objects/pack");
+            let name = std::fs::read_dir(&from).unwrap().flatten().find_map(|e| e.file_name().to_str()?.strip_prefix("pack-")?.strip_suffix(".idx").map(str::to_owned)).unwrap();
+            let to = objects_dir(&cfg, "r").join("pack");
+            std::fs::create_dir_all(&to).unwrap();
+            for e in ["pack", "idx"] {
+                std::fs::copy(from.join(format!("pack-{name}.{e}")), to.join(format!("pack-{name}.{e}"))).unwrap();
+            }
+            let m = marker(&cfg, "r", "r/all.pack");
+            std::fs::create_dir_all(m.parent().unwrap()).unwrap();
+            write_marker(&cfg, "r", &m, &name).unwrap();
+            Wiki { cfg, home: serde_json::json!({"commit": tip, "path": "Home.md"}), base, theirs, other, hidden }
+        }
+
+        /// A save's merge from `base`, judged by the set `reach` names, a key and its hash.
+        fn save(&self, base: &str, at: &serde_json::Value, reach: Option<(&str, &str)>) -> api::Out {
+            let ours = code::base64(b"one\ntwo\nTHREE\n");
+            let readable = serde_json::json!({"reach": reach.map(|r| r.0), "reachSha256": reach.map(|r| r.1), "fresh": [], "ids": [base]});
+            let body = serde_json::json!({"repo": "r", "packs": ["r/all.pack"], "base": base, "theirs": self.theirs, "ours": ours, "at": at, "readable": readable});
+            code::handle(&self.cfg, "merge3", &serde_json::to_vec(&body).unwrap(), None)
+        }
+    }
+
+    impl Drop for Wiki {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.cfg.data).ok();
+        }
+    }
+
+    fn json_of(out: api::Out) -> (u16, serde_json::Value) {
+        match out {
+            api::Out::Json(status, v) => (status, v),
+            _ => panic!("not a JSON answer"),
+        }
+    }
+
+    /// Both saves' changes, merged.
+    fn assert_merged(out: api::Out) {
+        let (status, v) = json_of(out);
+        assert_eq!((status, &v["merged"]), (200, &serde_json::json!(code::base64(b"ONE\ntwo\nTHREE\n"))), "{v}");
     }
 
     /// A save's base is merged when it's the page's own text in its branch's history, though nothing
     /// vouches for the pack that holds it; another file's text, and what only a hidden branch had, aren't.
     #[test]
     fn a_save_reads_its_pages_own_history_and_nothing_else_unvouched_for() {
-        let data = std::env::temp_dir().join(format!("page-history-{}", std::process::id()));
-        let cfg = Cfg { data: data.clone(), gateway: String::new(), inbound: String::new(), egress: String::new(), grants: Arc::default(), fill: Arc::default(), wait: crate::flight::WAIT_CAP };
-        let src = data.join("src");
-        std::fs::create_dir_all(&src).unwrap();
-        let git = |args: &[&str]| {
-            let who = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-            let out = std::process::Command::new("git").arg("-C").arg(&src).args(who).args(args).output().unwrap();
-            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
-            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        let w = Wiki::made("page-history", String::new());
+        assert_merged(w.save(&w.base, &w.home, None));
+        assert_eq!(json_of(w.save(&w.base, &serde_json::Value::Null, None)).0, 404, "no page said");
+        assert_eq!(json_of(w.save(&w.other, &w.home, None)).0, 404, "another page's text");
+        assert_eq!(json_of(w.save(&w.hidden, &w.home, None)).0, 404, "a branch this one doesn't reach");
+    }
+
+    /// While the reachable set isn't what its scan stored, a save it would judge hears to try again,
+    /// its page's own history or not. Judged by the next scan's set, each is answered: one the set
+    /// holds, one only its page's history has, and one neither does.
+    #[test]
+    fn a_save_waits_while_the_set_differs_and_goes_through_by_the_next_one() {
+        use sha2::Digest;
+        let hash = |set: &[u8]| checked::hex(&sha2::Sha256::digest(set));
+        let set = |id: &str| gix::ObjectId::from_hex(id.as_bytes()).unwrap().as_bytes().to_vec();
+        // The next scan's set holds the other page's text and nothing else.
+        let next = {
+            let w = Wiki::made("page-set-ids", String::new());
+            set(&w.other)
         };
-        let save = |files: &[(&str, &str)], message: &str| {
-            for (f, text) in files {
-                std::fs::write(src.join(f), text).unwrap();
-            }
-            git(&["add", "-A"]);
-            git(&["commit", "-qm", message]);
-            git(&["rev-parse", "HEAD"])
-        };
-        git(&["init", "-q", "-b", "main"]);
-        save(&[("Home.md", "one\ntwo\nthree\n"), ("Other.md", "another page\n")], "first");
-        let base = git(&["rev-parse", "HEAD:Home.md"]);
-        let tip = save(&[("Home.md", "ONE\ntwo\nthree\n"), ("Other.md", "another page, changed\n")], "second");
-        let theirs = git(&["rev-parse", "HEAD:Home.md"]);
-        let other = git(&["rev-parse", "HEAD~1:Other.md"]);
-        git(&["checkout", "-q", "-b", "hidden"]);
-        save(&[("Home.md", "what nobody may read\n")], "hidden");
-        let hidden = git(&["rev-parse", "HEAD:Home.md"]);
-        git(&["repack", "-adq"]);
-        let from = src.join(".git/objects/pack");
-        let name = std::fs::read_dir(&from).unwrap().flatten().find_map(|e| e.file_name().to_str()?.strip_prefix("pack-")?.strip_suffix(".idx").map(str::to_owned)).unwrap();
-        let to = objects_dir(&cfg, "r").join("pack");
-        std::fs::create_dir_all(&to).unwrap();
-        for e in ["pack", "idx"] {
-            std::fs::copy(from.join(format!("pack-{name}.{e}")), to.join(format!("pack-{name}.{e}"))).unwrap();
+        let (url, _) = readable::tests::serving(vec![Some(vec![7; 20]), Some(vec![7; 20]), Some(next.clone())]);
+        let w = Wiki::made("page-set", url);
+        let stored = hash(&next);
+        for base in [&w.base, &w.other, &w.hidden] {
+            assert!(matches!(w.save(base, &w.home, Some(("r/1-s.reach", &stored))), api::Out::ReachChanged(_)), "{base}");
         }
-        let m = marker(&cfg, "r", "r/all.pack");
-        std::fs::create_dir_all(m.parent().unwrap()).unwrap();
-        write_marker(&cfg, "r", &m, &name).unwrap();
-        let ask = |base: &str, at: serde_json::Value| {
-            let ours = code::base64(b"one\ntwo\nTHREE\n");
-            let body = serde_json::json!({"repo": "r", "packs": ["r/all.pack"], "base": base, "theirs": theirs, "ours": ours, "at": at, "readable": {"reach": null, "fresh": [], "ids": [base]}});
-            match code::handle(&cfg, "merge3", &serde_json::to_vec(&body).unwrap(), None) {
-                api::Out::Json(status, v) => (status, v),
-                _ => panic!("merge3 answers JSON"),
-            }
-        };
-        let home = serde_json::json!({"commit": tip, "path": "Home.md"});
-        let (status, v) = ask(&base, home.clone());
-        assert_eq!((status, &v["merged"]), (200, &serde_json::json!(code::base64(b"ONE\ntwo\nTHREE\n"))), "{v}");
-        assert_eq!(ask(&base, serde_json::Value::Null).0, 404, "no page said");
-        assert_eq!(ask(&other, home.clone()).0, 404, "another page's text");
-        assert_eq!(ask(&hidden, home).0, 404, "a branch this one doesn't reach");
-        std::fs::remove_dir_all(data).ok();
+        let after = Some(("r/2-s.reach", stored.as_str()));
+        assert_merged(w.save(&w.base, &w.home, after));
+        assert_eq!(json_of(w.save(&w.other, &w.home, after)).0, 200, "the set holds it");
+        assert_eq!(json_of(w.save(&w.hidden, &w.home, after)).0, 404, "neither the set nor the history has it");
     }
 
     /// A fork pull's head fetched from its base, with the fork's packs lent for the call: what the
@@ -5725,7 +5800,7 @@ mod drop_merged_tests {
         let (head, other) = (id("the pull's head\n"), id("another fork branch\n"));
         let keys: Vec<String> = ["r/own.pack", "r/lent-head.pack", "r/lent-other.pack"].map(String::from).to_vec();
         // As the Repo DO grants it: the base's packs fresh, the lent ones in the view alone.
-        let readable = readable::Readable { reach: None, fresh: vec!["r/own.pack".into()], ids: Vec::new() };
+        let readable = readable::Readable { reach: None, reach_sha256: None, fresh: vec!["r/own.pack".into()], ids: Vec::new() };
         let fetch = |wants: &[ObjectId], ids: Vec<String>| {
             let body = wants.iter().map(|w| format!("0032want {w}\n")).collect::<String>() + "00000009done\n";
             let (cfg, keys, readable) = (cfg.clone(), keys.clone(), readable.clone());
@@ -7404,7 +7479,8 @@ mod fill_tests {
             std::fs::copy(pack.with_extension("pack"), remote.join(format!("r_p{i}.pack"))).unwrap();
             std::fs::copy(pack.with_extension("idx"), remote.join(format!("r_p{i}.idx"))).unwrap();
         }
-        let rtt = std::time::Duration::from_millis(200);
+        // Long enough that a loaded machine starts the packs' threads within one.
+        let rtt = std::time::Duration::from_secs(1);
         let (url, peak) = crate::upload_bench::gateway_peak(remote, Net { rtt, mbps: None });
         let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
         let keys: Vec<String> = (0..n).map(|i| format!("r/p{i}.pack")).collect();
@@ -7413,9 +7489,8 @@ mod fill_tests {
         assert_eq!(filled.fetched, n, "{filled}");
         // Every pack at once, its index beside its first range: up to 2n. Four packs at a time,
         // index then range, was 4. The ranges share the process's FILL_STREAMS with whatever else
-        // runs, so only the indexes are sure to be in flight together, and not all n of them: on
-        // CI's one loaded core the packs' threads start more than a round trip apart (12 of 16,
-        // run 674). Half of them is still twice what the waves allowed.
+        // runs, so only the indexes are sure to be in flight together, and not all n of them where the
+        // machine is slow to start their threads. Half of them is still twice what the waves allowed.
         let most = peak.1.load(std::sync::atomic::Ordering::SeqCst);
         assert!(n / 2 > 4, "too few packs for half of them to tell a wide fill from waves of 4");
         assert!(most >= n / 2, "{most} gets in flight at once for {n} packs");

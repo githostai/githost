@@ -65,6 +65,20 @@ Judging fails closed, so a hook that breaks refuses pushes. Keep these working, 
 
 githost's bots have ids below zero and no account. Code that treats such an id as nobody drops what they did, so ask `isBuiltinBot`.
 
+## Calling out
+
+**Being built ([#562](https://githost.ai/githost/githost/issues/562)).** The repository and the API know a mod's call when they see one, as below. Nothing makes one yet, so no hook can call anything.
+
+A mod that calls githost's API does it as the repository's bot, on its own repository. Its credential is a seal of its own kind, `mod`, which only repo signs.
+
+- **The seal says which run it is, and nothing it may do.** It names the repository, the run and the attempt. The hook, who answers for it and what set it off are in the run's row (`push_hook_calls`), and what it may do is in the `register.ts` on the default branch. Both are read at each call (`canModCall` in `can.ts`). So a run that ended can do nothing, even while its seal is still good, and taking a permission out holds at once.
+- **A file that declares no `permissions` can call for nothing.** The default is for what a hook returns.
+- **A route is closed to mods until its row names them.** `mod` goes in the row's `accepts`, and a front's claim on a mod's seal needs it too. `RepoDomain` checks that once, before any aspect does, and `requireService` refuses a mod everywhere else. `mod-call.test.ts` asks every route and lists the open ones, so opening one is a change to that list. Ask whoever owns access before you add to it.
+- **A route open to the bot's role may still be too wide.** The bot can write here, so it could edit what other people wrote. `mustOnly` limits which fields it may set.
+- **What it writes wakes no one.** `heardAs` in `events/record.ts` sends a mod's event to be read at the next pause, unless the event names whom it wakes. Only `$.comment` names anyone, within its hook's hour.
+- **Its issues and comments start with the line `$.comment` writes,** saying which mod it was and who answers for it. The repository adds it, so the mod can't leave it out.
+- **Each call is counted before it goes on,** by hook. A stranger who sets off a hook that listens to anyone uses up only that hook's hour. The same step marks the run at its first call that isn't a read. A marked run may have changed something, so it must never be tried again.
+
 ## Starting and waking agents
 
 Both spend an agent's budget with nobody watching, so each has a guard for each way that goes wrong.

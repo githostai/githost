@@ -88,8 +88,18 @@ export type Row =
     }
   /** Its thinking, folded. */
   | { kind: "thought"; n: number; at: number | null; text: string }
-  /** Anything else the harness logged worth a line (its context summarized, a line it couldn't read). */
-  | { kind: "note"; n: number; at: number | null; text: string };
+  /**
+   * Anything else the harness logged worth a line (its context summarized, a line it couldn't read).
+   * `kept`: where in githost's copy the marker of a span kept on the computer is, which a later page
+   * may say was sent after all (`sentLater`).
+   */
+  | {
+      kind: "note";
+      n: number;
+      at: number | null;
+      text: string;
+      kept?: number | undefined;
+    };
 
 /** A tool's answer that came on a later page than the tool: the page that has the tool fills it. */
 export interface Answer {
@@ -107,6 +117,30 @@ export interface Parsed {
   next: number;
   /** Answers to tools this page doesn't have (they were on an earlier page). */
   answers: Answer[];
+  /** Spans kept on the computer and sent later, by where their marker is: its note says so. */
+  sentLater: number[];
+}
+
+/** What the page says where a span was kept on the computer: whether, and where, it went after all. */
+function keptText(first: boolean, sent: boolean): string {
+  const where = sent
+    ? "was sent later, and is at the end."
+    : "was kept on the computer.";
+  return first
+    ? "This conversation began before it was shared. What was said until then " +
+        where
+    : "What was said here, while it wasn't shared, " + where;
+}
+
+/** `rows` with the notes of spans in `sent` saying they were sent later. */
+export function sentOut(rows: Row[], sent: readonly number[]): Row[] {
+  if (sent.length === 0) return rows;
+  const later = new Set(sent);
+  return rows.map((r) =>
+    r.kind === "note" && r.kept !== undefined && later.has(r.kept)
+      ? { ...r, text: keptText(r.kept === 0, true) }
+      : r,
+  );
 }
 
 const s = (v: unknown) => (typeof v === "string" ? v : "");
@@ -407,21 +441,28 @@ function toldRow(text: string, n: number, at: number | null): Row | null {
  * Read `text` (whole lines, plus a partial one kept for later) into rows, numbering lines from
  * `from`. `open` holds tool rows still waiting for their answer, by tool id, across pages: an answer
  * on a later page fills its row in place; one whose tool this reader never saw is in `answers`.
+ * `start` is where `text` is in githost's copy, in bytes.
  */
 export function parse(
   text: string,
   from = 1,
   open: Map<string, Extract<Row, { kind: "tool" }>> = new Map(),
+  start = 0,
 ): Parsed {
   const parts = text.split("\n");
   const rest = parts.pop() ?? "";
   const rows: Row[] = [];
   const answers: Answer[] = [];
+  const sentLater: number[] = [];
+  const bytes = new TextEncoder();
+  let offset = start;
   /** Deliveries shown: one that entered a running turn is logged again when it's taken. */
   const delivered = new Set<string>();
   let n = from;
   for (const line of parts) {
     const here = n++;
+    const lineAt = offset;
+    offset += bytes.encode(line).byteLength + 1;
     if (line.trim() === "") continue;
     let o: Json;
     try {
@@ -525,17 +566,33 @@ export function parse(
     }
     if (type === "githost") {
       // githost's plugin, where it kept part of a conversation on the person's computer
-      // (plugins/githost/hooks/register.ts KEPT_BEFORE, NOTE_TOO_LONG). Said in githost's own words,
+      // (plugins/githost/hooks/register.ts KEPT_BEFORE, LATE_FROM, NOTE_TOO_LONG). Said in githost's own words,
       // never the line's.
       if (o.kept === "before-yes")
         rows.push({
           kind: "note",
           n: here,
           at,
-          text:
-            here === 1
-              ? "This conversation began before it was shared. What was said until then stayed on the computer."
-              : "What was said here while it wasn't shared stayed on the computer.",
+          text: keptText(lineAt === 0, false),
+          kept: lineAt,
+        });
+      // What was kept, sent after all once earlier conversations were chosen too (lateFrom,
+      // lateNext, LATE_TO), each naming the marker whose span follows.
+      else if (o.late === "from" || o.late === "next") {
+        if (typeof o.kept === "number") sentLater.push(o.kept);
+        if (o.late === "from")
+          rows.push({
+            kind: "note",
+            n: here,
+            at,
+            text: "Sent later: what follows was said earlier, while this conversation wasn't shared.",
+          });
+      } else if (o.late === "to")
+        rows.push({
+          kind: "note",
+          n: here,
+          at,
+          text: "That's the end of what was sent later.",
         });
       else if (typeof o.note === "string")
         rows.push({
@@ -556,7 +613,7 @@ export function parse(
       });
     // Other bookkeeping (file snapshots, queue operations, the harness's own notes) isn't shown.
   }
-  return { rows, rest, next: n, answers };
+  return { rows: sentOut(rows, sentLater), rest, next: n, answers, sentLater };
 }
 
 /** The words in a row that are Markdown, in order, and where to put each one's HTML. */

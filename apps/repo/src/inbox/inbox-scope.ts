@@ -139,28 +139,37 @@ const hiddenTypes = (scope: Inbox.Scope): string[] =>
 
 /**
  * The scope as a term on a row with `repo_id`, `repo` and `subject` columns (`alias` names its
- * table). Its visibility is the one the line was told with.
+ * table). Its visibility is the one the line was told with. `repoId`: the one repository every row is
+ * of, where the caller knows it, so the term reads nothing of a list as long as the grant.
  */
-function scopeTerm(scope: Inbox.Scope | null, alias = ""): ScopeTerm {
+function scopeTerm(
+  scope: Inbox.Scope | null,
+  alias = "",
+  repoId?: number | null,
+): ScopeTerm {
   if (scope === null) return { sql: "1", args: [] };
   const c = alias === "" ? "" : alias + ".";
-  const among = " IN (SELECT value FROM json_each(?))";
   const args: string[] = [];
+  const isOneOf = (ids: readonly number[]): string => {
+    if (repoId !== undefined)
+      return repoId !== null && ids.includes(repoId) ? "1" : "0";
+    args.push(JSON.stringify(ids));
+    return c + "repo_id IN (SELECT value FROM json_each(?))";
+  };
   const and: string[] = [];
-  if (scope.repos !== null) {
-    and.push(c + "repo_id" + among);
-    args.push(JSON.stringify(scope.repos));
-  }
+  if (scope.repos !== null) and.push(isOneOf(scope.repos));
   const held: string[] = [];
-  if (scope.granted !== null) {
-    held.push(c + "repo_id" + among);
-    args.push(JSON.stringify(scope.granted));
-  }
+  if (scope.granted !== null) held.push(isOneOf(scope.granted));
   const hidden = hiddenTypes(scope);
-  if (hidden.length > 0) {
-    held.push("json_extract(" + c + "subject, '$.type') NOT" + among);
-    args.push(JSON.stringify(hidden));
-  }
+  // Names of this file's own (AREAS), at most a dozen: written out, they're no rows to read.
+  if (hidden.length > 0)
+    held.push(
+      "json_extract(" +
+        c +
+        "subject, '$.type') NOT IN (" +
+        hidden.map((type) => "'" + type + "'").join(", ") +
+        ")",
+    );
   if (held.length > 0)
     and.push(
       "(json_extract(" +
