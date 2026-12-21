@@ -35,7 +35,8 @@ const KEPT_LEAST_MS = 7 * 24 * 60 * 60_000;
 
 /** Where a clone's remote is: `repository` "owner/name" on githost, else `url`, the remote without credentials. */
 type CodespaceKeepWhere =
-  | { readonly repository: string }
+  /** `own`: the codespace's own repository, whose owners hear when its work there couldn't be kept. */
+  | { readonly repository: string; readonly own?: true }
   | { readonly url: string }
   | Record<never, never>;
 
@@ -102,21 +103,23 @@ function unkeptOf(stored: string | null): readonly string[] {
 /** What its repository's owners are told of a codespace whose work couldn't be kept: as it first couldn't, soon before it goes, as it goes. */
 type CodespaceSaveKind = "failed" | "soon" | "deleted";
 
-/** POST /notices/codespace-save at the repository's owner: whose work, where it was to go, why not, and when its disk goes. */
+/**
+ * POST /notices/codespace-save at the repository's owner: whose work, where it was to go, and when its disk
+ * goes. Never why: githostd's reason may name the person's other repositories, which aren't the owner's to see.
+ */
 interface CodespaceSaveNotice {
   readonly kind: CodespaceSaveKind;
   /** The codespace's person. */
   readonly login: string;
   /** Where it's kept, `refs/heads/ended/…`. */
   readonly ref: string;
-  readonly why: string;
   /** When it's deleted, with that work; for "deleted", when it was. */
   readonly at: number;
 }
 
 const SAVE_KINDS: readonly CodespaceSaveKind[] = ["failed", "soon", "deleted"];
 
-/** The longest a reason given to owners is, in their notice. */
+/** The longest reason kept for a keep that failed, in its githostd's words. */
 const SAVE_WHY_MAX = 300;
 
 /** A notice's body as it came, or undefined. */
@@ -125,7 +128,6 @@ function saveNoticeOf(body: unknown): CodespaceSaveNotice | undefined {
   const kind: unknown = Reflect.get(body, "kind");
   const login: unknown = Reflect.get(body, "login");
   const ref: unknown = Reflect.get(body, "ref");
-  const why: unknown = Reflect.get(body, "why");
   const at: unknown = Reflect.get(body, "at");
   const known = SAVE_KINDS.find((k) => k === kind);
   if (
@@ -136,13 +138,11 @@ function saveNoticeOf(body: unknown): CodespaceSaveNotice | undefined {
     typeof ref !== "string" ||
     !ref.startsWith("refs/heads/ended/") ||
     ref.length > 512 ||
-    typeof why !== "string" ||
-    why.length > SAVE_WHY_MAX ||
     typeof at !== "number" ||
     !Number.isSafeInteger(at)
   )
     return undefined;
-  return { kind: known, login, ref, why, at };
+  return { kind: known, login, ref, at };
 }
 
 /** How long it's kept once its person's access to its repository ended, as GitHub keeps one: after its work is saved. */

@@ -5,7 +5,9 @@ import {
   env,
   runDurableObjectAlarm,
   runInDurableObject,
+  SELF,
 } from "cloudflare:test";
+import * as Credential from "../../src/credential/credential.ts";
 import { describe, expect, it } from "vitest";
 import * as CodespaceActor from "../../src/codespace/codespace-actor.ts";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
@@ -262,6 +264,27 @@ describe("keeping its work once its person's access ended", () => {
       paths: null,
     });
     expect(field(front.body, "seal")).toEqual(expect.any(String));
+    // git charges each later request of its push on that seal, at auth: it stands while it's good.
+    const charge = async (): Promise<number> => {
+      const response = await SELF.fetch("https://auth/service/rate/charge", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await serviceSeal("git", "rate", {
+              on: String(field(front.body, "seal")),
+            })),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          meter: { resource: "core", cost: 1, write: true, conditional: false },
+          credential: await Credential.hash(token),
+        }),
+      });
+      await response.body?.cancel();
+      return response.status;
+    };
+    expect(await charge()).toBe(200);
     for (const via of ["api", "mcp", "web"])
       expect((await verifyFor(token, via)).status, via).toBe(401);
     expect((await verify(token)).status).toBe(401);
@@ -291,20 +314,59 @@ describe("keeping its work once its person's access ended", () => {
         clones: [{ path: "/w", kept: { ref: "refs/heads/main", sha: "a" } }],
       }),
     ).toBe(422);
-    // One that failed keeps it, its disk too, and its credential is good no more.
+    // One that failed keeps it, its disk too, and its credential is good no more. This one is of the
+    // person's own other repository: they hear it, by name and in githost's words, and the owners don't.
     expect(
-      await kept(id, { clones: [{ path: "/w", failed: "refused" }] }),
+      await kept(id, {
+        clones: [
+          {
+            path: "/home/agent/notes",
+            repository: "mona/notes",
+            failed: "http status 401 at http://127.0.0.1:1/mona/notes.git",
+          },
+        ],
+      }),
     ).toBe(204);
     expect(await row(id)).toEqual({ keptAt: null, hash: null });
     expect((await verifyFor(token, "git")).status).toBe(401);
+    expect(await charge()).toBe(401);
     expect((await read())?.expiresAt).toBe(ended + Codespace.KEPT_MS);
+    const unsaved = await noticed("person", "codespace-unsaved:" + id);
+    expect(unsaved).toHaveLength(1);
+    expect(unsaved[0]?.title).toContain("couldn't be saved to mona/notes yet");
+    expect(unsaved[0]?.title).not.toContain("401");
+    await settle();
+    expect(
+      await noticed("org", "codespace-save:" + ref + ":failed"),
+    ).toHaveLength(0);
+    // Its own repository's work not kept: the owners hear, once, of their repository alone, with no reason.
+    expect(
+      await kept(id, {
+        clones: [
+          {
+            path: "/workspaces/harbor",
+            repository: "acme/harbor",
+            own: true,
+            failed: "refused",
+          },
+          {
+            path: "/home/agent/notes",
+            repository: "mona/notes",
+            failed: "refused too",
+          },
+        ],
+      }),
+    ).toBe(204);
     expect((await read())?.save).toEqual({ failed: "refused", unkept: [] });
-    // Its person hears it couldn't be kept yet, once, and so does the repository's owner.
-    expect(await noticed("person", "codespace-unsaved:" + id)).toHaveLength(1);
     await settle();
     const owners = await noticed("org", "codespace-save:" + ref + ":failed");
     expect(owners).toHaveLength(1);
-    expect(owners[0]?.title).toContain("refused");
+    expect(owners[0]?.title).not.toContain("refused");
+    expect(owners[0]?.title).not.toContain("mona/notes");
+    // `own` is said only beside its repository.
+    expect(
+      await kept(id, { clones: [{ path: "/w", own: true, failed: "x" }] }),
+    ).toBe(422);
     // Nor does a job it couldn't do at all; neither is told twice.
     expect(await kept(id, { clones: [], failed: "no token" })).toBe(204);
     expect((await row(id))?.keptAt).toBeNull();

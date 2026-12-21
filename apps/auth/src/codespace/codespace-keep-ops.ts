@@ -75,7 +75,8 @@ async function ask(
   // Its last credential ran out with no answer: that's a failure to keep it, told as one.
   if (keep.tokenEndsAt !== null && keep.tokenEndsAt <= now)
     context.storage.transactionSync(() => {
-      failed(context, keep, c, "its codespace didn't answer", now);
+      // Nothing of it was kept, its own repository's work included: its owners hear.
+      failed(context, keep, c, "its codespace didn't answer", [], true, now);
     });
   const token = Credential.mint("m", entity.accountId);
   const hash = await Credential.hash(token);
@@ -114,52 +115,66 @@ function inDays(at: number, now: number): string {
 }
 
 /**
- * In the caller's transaction: `keep` of `c` couldn't be kept, `why`. Kept with it; the first time, its
- * person and its repository's owners are told, while its disk is there to keep.
+ * In the caller's transaction: `keep` of `c` couldn't be kept, `why` (its githostd's words, kept for the logs
+ * and never shown), with `repositories` the clones that couldn't be by name, if it said. Kept with it. Its
+ * person is told the first time, in githost's words. Its repository's owners are told the first time `owners`
+ * says a clone of their own repository couldn't be kept, and never of another's.
  */
 function failed(
   context: Account.Context,
   keep: CodespaceSql.Keep,
   c: Codespace.Val,
   why: string,
+  repositories: readonly string[],
+  owners: boolean,
   now: number,
 ): void {
   const { sql } = context;
-  const reason = why.slice(0, Codespace.SAVE_WHY_MAX);
-  CodespaceSql.failKeep(sql, keep.id, reason, now);
-  if (keep.failedAt !== null) return;
-  const at = c.expiresAt ?? now;
-  NoticeOps.record(
-    context,
-    "codespace-unsaved:" + keep.id,
-    "Your access to the repository of your codespace " +
-      c.displayName +
-      " ended, and what you hadn't pushed couldn't be saved to the repository yet (" +
-      reason +
-      "). githost tries again until the codespace is deleted, " +
-      inDays(at, now) +
-      ", and the repository's owners have been told.",
-    "/codespaces",
+  CodespaceSql.failKeep(
+    sql,
+    keep.id,
+    why.slice(0, Codespace.SAVE_WHY_MAX),
+    owners,
     now,
   );
-  tellOwners(context, c, { ...keep, failed: reason }, "failed", at, now);
+  const at = c.expiresAt ?? now;
+  if (keep.failedAt === null)
+    NoticeOps.record(
+      context,
+      "codespace-unsaved:" + keep.id,
+      "Your access to the repository of your codespace " +
+        c.displayName +
+        " ended, and what you hadn't pushed couldn't be saved " +
+        (repositories.length === 0
+          ? "yet"
+          : "to " + listed(repositories) + " yet") +
+        ". githost tries again until the codespace is deleted, " +
+        inDays(at, now) +
+        ".",
+      "/codespaces",
+      now,
+    );
+  if (owners && keep.ownersTold === null)
+    tellOwners(context, c, { ...keep, ownersTold: now }, "failed", at, now);
 }
 
 /** In the caller's transaction: its repository's owner is told of `keep` (a message, 1 call). */
 function tellOwners(
   context: Account.Context,
   c: Codespace.Val,
-  keep: Pick<CodespaceSql.Keep, "ref" | "failed">,
+  keep: Pick<CodespaceSql.Keep, "ref" | "ownersTold">,
   kind: Codespace.SaveKind,
   at: number,
   now: number,
 ): void {
   const { entity } = context;
+  // Told only once a clone of their own repository couldn't be kept (failed), and of nothing else.
+  if (keep.ownersTold === null) return;
   if (c.on === null || c.on.ownerId === entity.accountId) return;
   CodespaceActor.queueSaveNotice(
     context.sql,
     c.on.ownerId,
-    { kind, login: entity.login, ref: keep.ref, why: keep.failed ?? "", at },
+    { kind, login: entity.login, ref: keep.ref, at },
     now,
   );
 }
@@ -239,8 +254,13 @@ function clonesOf(clones: unknown, ref: string): readonly Clone[] {
       throw invalid("repository is owner/name");
     if (url !== undefined && (!isField(url) || repository !== undefined))
       throw invalid("url is a remote's, without a repository");
+    const own: unknown = Reflect.get(one, "own");
+    if (own !== undefined && (own !== true || !isRepository(repository)))
+      throw invalid("own is true, beside its repository");
     const where: Codespace.KeepWhere = isRepository(repository)
-      ? { repository }
+      ? own === true
+        ? { repository, own }
+        : { repository }
       : isField(url)
         ? { url }
         : {};
@@ -308,7 +328,21 @@ function answer(
     const c = CodespaceSql.selectById(sql, keep.codespaceId);
     if (why !== undefined) {
       CodespaceSql.answerKeep(sql, id, JSON.stringify(said));
-      if (c !== undefined) failed(context, keep, c, why, now);
+      const unsaved = clones.filter((one) => "failed" in one);
+      // Its owners hear only when the work in their own repository is what wasn't kept, or nothing was.
+      const owners =
+        said.failed !== undefined ||
+        unsaved.some((one) => "own" in one && one.own === true);
+      if (c !== undefined)
+        failed(
+          context,
+          keep,
+          c,
+          why,
+          [...new Set(unsaved.map(nameOf))],
+          owners,
+          now,
+        );
       return;
     }
     CodespaceSql.answerKeep(sql, id, JSON.stringify(said), now);

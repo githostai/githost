@@ -214,7 +214,6 @@ function codespaceSave(
     "'s access to a repository of " +
     entity.login +
     " ended, and the work they hadn't pushed from a codespace on it ";
-  const why = n.why === "" ? "" : " (" + n.why + ")";
   record(
     context,
     "codespace-save:" + n.ref + ":" + n.kind,
@@ -222,13 +221,11 @@ function codespaceSave(
       ? lead +
           "couldn't be saved to it at " +
           branch +
-          why +
           ". The codespace was deleted with it."
       : lead +
           (n.kind === "soon" ? "still can't" : "couldn't") +
           " be saved to it at " +
           branch +
-          why +
           ". githost tries again until the codespace is deleted with that work, " +
           inDays(n.at, now) +
           ". Letting the push through, or giving " +

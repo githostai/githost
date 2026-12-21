@@ -8,6 +8,7 @@ import migration0002 from "../../migrations/codespace/0002-told.sql";
 import migration0003 from "../../migrations/codespace/0003-ask.sql";
 import migration0004 from "../../migrations/codespace/0004-setup.sql";
 import migration0005 from "../../migrations/codespace/0005-credential.sql";
+import migration0006 from "../../migrations/codespace/0006-keep.sql";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import * as Codespace from "./codespace.ts";
 
@@ -22,6 +23,7 @@ const migrations: readonly Migration[] = [
     name: "credential",
     sql: migration0005,
   },
+  { aspect: "codespace", version: 6, name: "keep", sql: migration0006 },
 ];
 
 const COLUMNS =
@@ -576,10 +578,11 @@ type Keep = {
   readonly keptAt: number | null;
   readonly failed: string | null;
   readonly failedAt: number | null;
+  readonly ownersTold: number | null;
 };
 
 const KEEP_COLUMNS =
-  "id, codespaceId, ref, tokenEndsAt, keptAt, failed, failedAt";
+  "id, codespaceId, ref, tokenEndsAt, keptAt, failed, failedAt, ownersTold";
 
 /** Codespace `codespaceId`'s keep, if it has one. */
 function selectKeepOf(sql: SqlStorage, codespaceId: string): Keep | undefined {
@@ -657,12 +660,23 @@ function answerKeep(
   );
 }
 
-/** It couldn't be kept, `why`; when it first couldn't stays. */
-function failKeep(sql: SqlStorage, id: string, why: string, now: number): void {
+/**
+ * It couldn't be kept, `why`; when it first couldn't stays, and so does when its owners were first told,
+ * which is now if `owners` (a clone of their own repository couldn't be kept) and they weren't yet.
+ */
+function failKeep(
+  sql: SqlStorage,
+  id: string,
+  why: string,
+  owners: boolean,
+  now: number,
+): void {
   sql.exec(
-    "UPDATE CodespaceKeep SET failed = ?, failedAt = coalesce(failedAt, ?) WHERE id = ? AND keptAt IS NULL",
+    "UPDATE CodespaceKeep SET failed = ?, failedAt = coalesce(failedAt, ?), " +
+      "ownersTold = coalesce(ownersTold, ?) WHERE id = ? AND keptAt IS NULL",
     why,
     now,
+    owners ? now : null,
     id,
   );
 }

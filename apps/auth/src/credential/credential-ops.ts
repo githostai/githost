@@ -664,7 +664,8 @@ async function verifyKeepToken(
       },
       session: null,
     },
-    { ...params, aud: ["repo"] },
+    // repo's, and auth's for git's charge on the cached seal (POST /service/rate/charge), as git asks.
+    { ...params, aud: params.aud.filter((a) => a === "repo" || a === "auth") },
     expiresAt,
   );
   return {
@@ -2820,7 +2821,7 @@ function endCredentials(
  * Whether the credential whose hash is `hash` (Credential.hash: SHA-256, hex) still stands for
  * this account: the account live, and the hash a live token of its own (a personal token or a web
  * session), an agent's session token whose session may still hold one (a retired agent's while its
- * runner stops it: Session.mayHoldToken), a codespace's terminal's, or a connector's standing grant. A front asks this on each request it serves from a cached seal (POST /rate/charge), so a
+ * runner stops it: Session.mayHoldToken), a codespace's terminal's or keep's, or a connector's standing grant. A front asks this on each request it serves from a cached seal (POST /rate/charge), so a
  * credential revoked or expired stops on its next request, as main's verify did, not when the
  * cached seal ends. Reads only.
  */
@@ -2852,6 +2853,15 @@ function standsByHash(
         }),
         now,
       )
+    );
+  // A closed codespace's keep's (codespace-keep-ops.ts): while its window lasts, as verifyKeepToken.
+  const keep = CodespaceSql.selectKeepToken(context.sql, hash);
+  if (keep !== undefined)
+    return (
+      !retired &&
+      keep.keep.tokenEndsAt !== null &&
+      keep.keep.tokenEndsAt > now &&
+      keep.codespace.on !== null
     );
   // A codespace's terminal's (codespace-credential-ops.ts): while its hour lasts and its access stands.
   const codespace = CodespaceSql.selectToken(context.sql, hash);
