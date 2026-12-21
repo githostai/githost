@@ -155,7 +155,7 @@ function parseReview(v: unknown): Reviews.Entry | null {
     return null;
   const queue = v.kind === "pull" ? queueOf(v.queue) : null;
   if (queue === undefined) return null;
-  // `comments`, `pull`, `milestone` and `authorRelation` came later: an entry sent without them is still one.
+  // `comments`, `pull`, `milestone`, `authorRelation`, `blocked` and `blocking` came later: an entry sent without them is still one.
   const pull = v.kind === "pull" ? ReviewsOps.parsePull(v.pull) : null;
   return {
     repoId: v.repoId,
@@ -170,6 +170,8 @@ function parseReview(v: unknown): Reviews.Entry | null {
     requested: v.requested,
     labelIds: v.labelIds,
     parent: v.parent,
+    blocked: typeof v.blocked === "boolean" ? v.blocked : null,
+    blocking: typeof v.blocking === "boolean" ? v.blocking : null,
     typeId: v.typeId,
     createdAt: v.createdAt,
     updatedAt: v.updatedAt,
@@ -180,6 +182,23 @@ function parseReview(v: unknown): Reviews.Entry | null {
     pull,
     queue,
   };
+}
+
+/** What a review/blocks says of each issue; null when it doesn't read. */
+function blocksOf(v: unknown): readonly Reviews.Blocks[] | null {
+  if (!Array.isArray(v) || v.length > Reviews.MAX_BLOCKS) return null;
+  const out: Reviews.Blocks[] = [];
+  for (const i of v as readonly unknown[]) {
+    if (
+      !isObject(i) ||
+      !isInt(i.number) ||
+      typeof i.blocked !== "boolean" ||
+      typeof i.blocking !== "boolean"
+    )
+      return null;
+    out.push({ number: i.number, blocked: i.blocked, blocking: i.blocking });
+  }
+  return out;
 }
 
 /** A pull's queue entry, or null for none; undefined when it doesn't read. */
@@ -764,6 +783,12 @@ function parseEvent(v: unknown): StreamEvent | null {
             commenters: v.commenters,
           }
         : null;
+    case "review/blocks": {
+      const issues = blocksOf(v.issues);
+      return isInt(v.repoId) && issues !== null
+        ? { ...base, type: v.type, repoId: v.repoId, issues }
+        : null;
+    }
     case "review/removed":
       return isInt(v.repoId) && isInt(v.number)
         ? { ...base, type: v.type, repoId: v.repoId, number: v.number }
@@ -892,6 +917,7 @@ function applyEvent(
     case "feed/event":
     case "feed/reworded":
     case "review/people":
+    case "review/blocks":
     case "review/removed":
     case "wiki/page":
     case "wiki/page-removed":
@@ -1281,6 +1307,9 @@ function applyEvent(
     case "review/people":
       ReviewsSql.keptPeople(sql, e.repoId, e.number, e.mentioned, e.commenters);
       return true;
+    case "review/blocks":
+      ReviewsSql.putBlocks(sql, e.repoId, e.issues);
+      return true;
     case "review/removed":
       ReviewsSql.removeReview(sql, e.repoId, e.number);
       WaitingOps.closed(context, e.repoId, e.number);
@@ -1388,6 +1417,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "feed/reworded",
   "review/upsert",
   "review/people",
+  "review/blocks",
   "review/removed",
   "wiki/page",
   "wiki/page-removed",
