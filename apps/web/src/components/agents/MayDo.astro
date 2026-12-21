@@ -12,7 +12,7 @@
  *
  * @example <MayDo short="builder-7" labelledby="may-h" may={a.mayDo} narrowed={a.narrowed} repositories="/agents/ines/builder-7?tab=repositories" hasBelow change={{ page: "/agents/ines/builder-7", open: false, running: true }} />
  */
-import type { MayDo, MaySentence } from "../../lib/account/may-do";
+import { MAY_REPOS, type MayDo, type MaySentence } from "../../lib/account/may-do";
 import { MOST_NAMED, type NamedRepo } from "../../lib/new-agent";
 import Icon from "../Icon.astro";
 import Confirm from "../Confirm.astro";
@@ -50,6 +50,10 @@ interface Props {
 const { short, may, narrowed, labelledby, repositories, hasBelow, change, adding, org, kept } = Astro.props;
 const asked = Astro.url.searchParams;
 const away = asked.get("confirm") === "take-away" ? asked.get("repo") : null;
+/** The one just taken away, said at the list's place with a way to add it back. */
+const took = asked.get("took");
+/** The repositories it has a role in, each its own row; past MAY_REPOS, its Repositories tab has the rest. */
+const rows = change === null ? [] : kept.slice(0, MAY_REPOS);
 const starts = may?.starts ?? null;
 const form = change !== null && change.open && starts !== null;
 const adds = change !== null && may !== null && may.adds;
@@ -64,28 +68,30 @@ const shown = (xs: readonly MaySentence[]) => xs.filter((m) => !m.roles || repos
       <div class="set-row-main">
         <p class="may-says"><Sentence of={may.works.says} {repositories} /></p>
         {shown(may.works.limits).map((m) => <p class="set-row-d"><Sentence of={m} {repositories} />.</p>)}
-        {change !== null && kept.length > 0 && (
-          <ul class="may-kept" aria-label={`Repositories ${short} has a role in`}>
-            {kept.map((r) => (
-              <li>
-                {r.toLowerCase() === away?.toLowerCase() ? (
-                  <Confirm id="take-away" neutral={!hasBelow} title={`Take ${r} away from ${short}?`} action={change.page} value="take-away" confirm={`Take ${r} away`} cancel={`${change.page}#may-h`}>
-                    <input slot="fields" type="hidden" name="repo" value={r} />
-                    {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} If it's public, {hasBelow ? "they" : "it"} can still read it, as anyone can.{hasBelow ? ` Adding it again gives it back to ${short} alone.` : ` You can add it again here.`}
-                  </Confirm>
-                ) : (
-                  <>
-                    <a class="mono" href={repoPath(r)}>{r}</a>
-                    <Button size="sm" variant="invisible" href={`${change.page}?${new URLSearchParams({ confirm: "take-away", repo: r })}#take-away`} aria-label={`Take ${r} away from ${short}`}>Take away…</Button>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
       </div>
       {adds && !addForm && <div class="set-row-side"><Button size="sm" href={`${change.page}?add=1`} aria-label={`Add a repository to where ${short} works`}>Add a repository…</Button></div>}
     </li>
+  )}
+  {change !== null && took !== null && (
+    <li class="set-row may-took" role="status">
+      <p class="may-says">{short} can't work in {took} now. <a href={`${change.page}?${new URLSearchParams({ add: "1", repo: took })}`}>Add it again</a></p>
+    </li>
+  )}
+  {change !== null && rows.map((r) => r.toLowerCase() === away?.toLowerCase() ? (
+    <li>
+      <Confirm id="take-away" neutral={!hasBelow} title={`Take ${r} away from ${short}?`} action={change.page} value="take-away" confirm={`Take ${r} away`} cancel={`${change.page}#may-h`}>
+        <input slot="fields" type="hidden" name="repo" value={r} />
+        {hasBelow ? `${short}, and every agent below it, can't work there from their next request.` : `${short} can't work there from its next request.`} If it's public, {hasBelow ? "they" : "it"} can still read it, as anyone can.{hasBelow ? ` Adding it again gives it back to ${short} alone.` : ` You can add it again here.`}
+      </Confirm>
+    </li>
+  ) : (
+    <li class="set-row may-row">
+      <div class="set-row-main"><a class="mono may-repo" href={repoPath(r)}>{r}</a></div>
+      <div class="set-row-side"><Button size="sm" href={`${change.page}?${new URLSearchParams({ confirm: "take-away", repo: r })}#take-away`} aria-label={`Take ${r} away from ${short}`}>Take away…</Button></div>
+    </li>
+  ))}
+  {change !== null && kept.length > rows.length && repositories !== null && (
+    <li class="set-row"><p class="set-row-d">The rest are on <a href={repositories}>its Repositories tab</a>, where an administrator of each can remove it.</p></li>
   )}
   {addForm && (
     <li>
@@ -162,10 +168,7 @@ const shown = (xs: readonly MaySentence[]) => xs.filter((m) => !m.roles || repos
   .may-add input { width: 100%; }
   .may-add > p, .may-added { margin: 0; }
   .may-added { margin-bottom: var(--space-parts); }
-  .may-kept { list-style: none; margin: var(--space-inline) 0 0; padding: 0; display: grid; gap: var(--space-pair); font-size: var(--text-sm); }
-  .may-kept > li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-inline); min-width: 0; }
-  .may-kept > li > a { overflow-wrap: anywhere; min-width: 0; }
-  .may-kept > li:has(.confirm) { display: block; }
+  .may-repo { overflow-wrap: anywhere; font-size: var(--text-sm); }
   .may-why { display: flex; gap: var(--space-inline); align-items: flex-start; margin: var(--space-pair) 0 0; color: var(--fg-danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
   .may-why > :global(svg) { flex: none; }
   .may-choice:has(input:checked) .may-lost { display: block; }
