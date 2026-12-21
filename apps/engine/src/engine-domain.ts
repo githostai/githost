@@ -390,11 +390,13 @@ function jobOf(raw: unknown, v: Verified): Job {
       )
         return bad("A repack's reach isn't a set of this repository");
       const sha256: unknown = Reflect.get(given, "reachSha256");
+      // A set is read only with its hash, so one goes with the other.
       if (
-        sha256 !== undefined &&
-        (typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256))
+        reach === null
+          ? sha256 !== undefined
+          : typeof sha256 !== "string" || !/^[0-9a-f]{64}$/.test(sha256)
       )
-        return bad("A repack's reachSha256 is a SHA-256 in hex");
+        return bad("A repack's reachSha256 is its set's SHA-256 in hex");
       if (!strings(fresh) || !fresh.every((k) => live.has(k)))
         return bad("A repack's fresh packs are live packs");
       return {

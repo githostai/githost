@@ -1123,10 +1123,15 @@ interface Reach {
 
 /**
  * The reachable set in force: with the SHA-256 (hex) its scan computed, which the engine checks
- * what it reads against; undefined for one stored before scans reported it.
+ * what it reads against. The column allows null, and the engine reads nothing from a set without one.
  */
 interface ReachInForce extends Reach {
   readonly sha256: string | undefined;
+}
+
+/** A reachable set as a scan's swap stores it: always with its hash. */
+interface ReachScanned extends Reach {
+  readonly sha256: string;
 }
 
 /** A Container job, as its swap reads it. */
@@ -1174,13 +1179,13 @@ function selectReach(sql: SqlStorage): ReachInForce | undefined {
     : { key: row.key, seq: row.seq, sha256: row.sha256 ?? undefined };
 }
 
-function setReach(sql: SqlStorage, reach: ReachInForce, now: number): void {
+function setReach(sql: SqlStorage, reach: ReachScanned, now: number): void {
   sql.exec(
     "INSERT INTO pack_reach (id, key, seq, at, sha256) VALUES (1, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET key = excluded.key, seq = excluded.seq, at = excluded.at, sha256 = excluded.sha256",
     reach.key,
     reach.seq,
     now,
-    reach.sha256 ?? null,
+    reach.sha256,
   );
 }
 

@@ -36,7 +36,7 @@ pub(crate) struct Readable {
     /// first, when every pack in `fresh` is all there is to go by.
     #[serde(default)]
     pub(crate) reach: Option<String>,
-    /// The SHA-256 (hex) its scan computed; none for a set stored before scans said.
+    /// The SHA-256 (hex) its scan computed. Nothing is read from a set without one.
     #[serde(default, rename = "reachSha256")]
     pub(crate) reach_sha256: Option<String>,
     /// Listed packs whose every object may be read: those listed since the scan that aren't stray.
@@ -270,8 +270,8 @@ fn fetched(cfg: &Cfg, repo: &str, key: &str, sha256: Option<&str>) -> Res<PathBu
         let whole = match (&read, sha256) {
             (None, _) => false,
             (Some(read), Some(want)) => read == want,
-            // Stored before scans gave a hash: its length is all there is to go by.
-            (Some(_), None) => std::fs::metadata(&tmp)?.len() % 20 == 0,
+            // Without its hash, nothing says the set read is the one its scan stored.
+            (Some(_), None) => false,
         };
         if whole {
             install(&tmp, &path)?;
@@ -424,8 +424,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_set_stored_before_scans_gave_its_hash_is_read_as_it_is() {
-        assert_eq!(judged("unhashed", vec![Some(set_of(&[1, 3, 5]))], false), (vec![Some(true), Some(true), Some(false)], 1));
+    fn a_set_without_its_hash_says_nothing() {
+        assert_eq!(judged("unhashed", vec![Some(set_of(&[1, 3, 5]))], false), (vec![None; 3], 2));
     }
 
     #[test]

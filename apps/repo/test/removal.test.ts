@@ -345,7 +345,13 @@ describe("removing a commit for good: the look", () => {
         result: {
           ok: true,
           kind: "scan",
-          value: { packs: [], reachable: 1, missing: 0, reach: UNASKED_REACH },
+          value: {
+            packs: [],
+            reachable: 1,
+            missing: 0,
+            reach: UNASKED_REACH,
+            reachSha256: "c".repeat(64),
+          },
         },
       });
       await JobsOps.swap(c, { type: "packs/swap", jobId: scan.job_id });

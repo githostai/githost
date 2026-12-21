@@ -646,6 +646,7 @@ describe("reclaim", () => {
           reachable: 25,
           missing: 0,
           reach,
+          reachSha256: "c".repeat(64),
         },
       },
       true,
@@ -695,6 +696,7 @@ describe("reclaim", () => {
         reachable: 26,
         missing: 0,
         reach: UNASKED_REACH,
+        reachSha256: "c".repeat(64),
       },
     });
     await inRepo(9250, (c) => {
@@ -821,6 +823,7 @@ describe("reclaim", () => {
         reachable: 25,
         missing: 0,
         reach,
+        reachSha256: "c".repeat(64),
       },
     });
     const blob = oid(9);
@@ -1062,6 +1065,7 @@ describe("reclaim", () => {
         reachable: 10,
         missing: 0,
         reach,
+        reachSha256: "c".repeat(64),
       },
     });
     // A merge lands on main and a branch is pushed beside it, in a pack listed since the scan; then
@@ -1235,6 +1239,7 @@ describe("reclaim", () => {
         reachable: 25,
         missing: 0,
         reach: scan.job.reach,
+        reachSha256: "c".repeat(64),
       },
     });
     await inRepo(9264, (c) => ReclaimOps.reclaim(c));
@@ -1320,6 +1325,7 @@ describe("reclaim", () => {
         reachable: 27,
         missing: 0,
         reach: secondReach,
+        reachSha256: "c".repeat(64),
       },
     });
     await inRepo(9264, async (c) => {
@@ -1380,6 +1386,7 @@ describe("reclaim", () => {
         reachable: 25,
         missing: 0,
         reach: UNASKED_REACH,
+        reachSha256: "c".repeat(64),
       },
     });
     await inRepo(9201, async (c) => {
@@ -2132,6 +2139,7 @@ describe("reclaim", () => {
         reachable: 1,
         missing: 0,
         reach: UNASKED_REACH,
+        reachSha256: "c".repeat(64),
       },
     };
     // A scan that settles: the stray cadence now runs from it.
@@ -2233,6 +2241,7 @@ describe("reclaim", () => {
         reachable: 1,
         missing: 0,
         reach: UNASKED_REACH,
+        reachSha256: "c".repeat(64),
       },
     });
     const done = (req: JobRequest | undefined) => {
@@ -2316,6 +2325,7 @@ describe("reclaim", () => {
           reachable: 1,
           missing: 0,
           reach: UNASKED_REACH,
+          reachSha256: "c".repeat(64),
         },
       });
     } finally {
@@ -2354,6 +2364,7 @@ describe("reclaim", () => {
         reachable: 1,
         missing: 0,
         reach: UNASKED_REACH,
+        reachSha256: "c".repeat(64),
       },
     });
     // A push between the list stored for the scan and the rewrite: the rewrite has it only in its
@@ -2707,6 +2718,7 @@ describe("reclaim", () => {
         reachable: 10,
         missing: 0,
         reach: UNASKED_REACH,
+        reachSha256: "c".repeat(64),
       },
     });
     await runInDurableObject(stub(9221), async (instance: RepoDomain) => {
@@ -2810,6 +2822,7 @@ describe("reclaim", () => {
           reachable: 9,
           missing: 0,
           reach: UNASKED_REACH,
+          reachSha256: "c".repeat(64),
         },
       });
       expect(await ahead()).toEqual(["packs/swap", "packs/reclaim"]);
@@ -2875,6 +2888,7 @@ describe("reclaim", () => {
       reachable: 9,
       missing: 0,
       reach: UNASKED_REACH,
+      reachSha256: "c".repeat(64),
     },
   });
 
