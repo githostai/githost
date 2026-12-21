@@ -2271,8 +2271,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "credential",
     method: "POST",
     path: "/tokens/made-with",
-    // At most 200 agents, each with those above it, by TokenAgentByAgent and the token's key.
-    rows: { read: 2500, written: 0 },
+    // At most 200 agents, each with at most 8 above it, by TokenAgentByAgent and the token's key: about 4.7 rows read an id, 2,798 R at 3 ids each.
+    rows: { read: 9000, written: 0 },
     accepts: [service(["auth"], "tree")],
     subrequests: 0,
     summary:

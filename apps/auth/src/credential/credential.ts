@@ -634,8 +634,8 @@ const MAX_ENDING = 200;
 /** Other owners one GET /tokens/ending asks of their tokens. An agent given one by any past these is `unknown`. */
 const MAX_GIVERS = 10;
 
-/** Ids one agent's list holds in POST /tokens/made-with: itself and those above it. */
-const MAX_MADE_WITH_IDS = 64;
+/** Ids one agent's list holds in POST /tokens/made-with: itself and those above it (lib's MAX_CLAIMS_CHAIN). */
+const MAX_MADE_WITH_IDS = 9;
 
 /** PUT /tokens/ending: the person carries these agents of their list on until `expiresAt`. */
 interface CredentialCarryBody {

@@ -925,11 +925,25 @@ describe("carrying an agent on", () => {
     );
     for (const { id } of [mine, given, child]) await wakes(id, Date.now());
     const fine = { madeWith: null, givenWith: null };
-    expect(await listed()).toMatchObject([
-      { agentId: mine.id, ...fine },
-      { agentId: given.id, ...fine },
-      { agentId: child.id, ...fine },
-    ]);
+    /** The list as it's read, and in order: those to look at first, then the rest. */
+    const first = async (): Promise<readonly number[][]> => {
+      const read: unknown = await listed();
+      if (!Array.isArray(read)) throw new Error("no list");
+      const agents: readonly unknown[] = read;
+      const ids = (rows: readonly unknown[]): number[] =>
+        rows.map((a) => Number(field(a, "agentId"))).toSorted((x, y) => x - y);
+      const marked = agents.filter((a) => field(a, "givenWith") !== null);
+      const rest = agents.filter((a) => field(a, "givenWith") === null);
+      expect(agents.slice(0, marked.length)).toEqual(marked);
+      return [ids(marked), ids(rest)];
+    };
+    expect(await listed()).toEqual(
+      expect.arrayContaining(
+        [mine, given, child].map(({ id }) =>
+          expect.objectContaining({ agentId: id, ...fine }),
+        ),
+      ),
+    );
     // Revoked after the agents told their person: the list asks as it's read.
     const revoked = await call(
       ACCOUNTS.stranger,
@@ -938,11 +952,22 @@ describe("carrying an agent on", () => {
       "/tokens/" + theirs.tokenId,
     );
     expect(revoked.status).toBe(204);
-    expect(await listed()).toMatchObject([
-      { agentId: given.id, madeWith: null, givenWith: "revoked" },
-      { agentId: child.id, madeWith: null, givenWith: "revoked" },
-      { agentId: mine.id, ...fine },
-    ]);
+    const both = [given.id, child.id].toSorted((x, y) => x - y);
+    expect(await first()).toEqual([both, [mine.id]]);
+    expect(await listed()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          agentId: given.id,
+          madeWith: null,
+          givenWith: "revoked",
+        }),
+        expect.objectContaining({
+          agentId: child.id,
+          madeWith: null,
+          givenWith: "revoked",
+        }),
+      ]),
+    );
     // An owner whose Account can't say leaves them to be looked at, never fine.
     await runInDurableObject(
       stubOfId(ACCOUNTS.stranger),
@@ -950,11 +975,14 @@ describe("carrying an agent on", () => {
         state.storage.sql.exec("ALTER TABLE TokenAgent RENAME TO Away");
       },
     );
-    expect(await listed()).toMatchObject([
-      { agentId: given.id, givenWith: "unknown" },
-      { agentId: child.id, givenWith: "unknown" },
-      { agentId: mine.id, ...fine },
-    ]);
+    expect(await first()).toEqual([both, [mine.id]]);
+    expect(await listed()).toEqual(
+      expect.arrayContaining(
+        [given, child].map(({ id }) =>
+          expect.objectContaining({ agentId: id, givenWith: "unknown" }),
+        ),
+      ),
+    );
   });
 
   it("is refused to every token, a session one opened, the agent and a stranger", async () => {

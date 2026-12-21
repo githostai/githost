@@ -267,10 +267,13 @@ const MEASURED: readonly {
   {
     f: {
       ...CREDENTIAL_FIXTURES.anotherOwnersTokensAreAskedAfter,
-      name: "an owner's account says it of 200 agents, each with two above it",
+      name: "an owner's account says it of 200 agents, each with the most above it",
       body: {
         agents: Array.from({ length: 200 }, (_, i) =>
-          [i, i + 1, i + 2].map((n) => 1_000_000 + (n % MANY.agents)),
+          Array.from(
+            { length: 9 },
+            (_, n) => 1_000_000 + ((i + n) % MANY.agents),
+          ),
         ),
       },
     },
