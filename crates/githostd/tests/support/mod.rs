@@ -100,6 +100,9 @@ pub struct State {
     pub disk: BTreeMap<String, (Vec<u8>, u64)>,
     /// While this folder is there, a pack's read waits: a clone half way back (`hold_disk`).
     pub disk_hold: Option<PathBuf>,
+    /// Whether a codespace stands by for its person's agents, as githost's record has it (choice.rs
+    /// `Stands`): said with each take and report, when set.
+    pub standing_by: Option<serde_json::Value>,
 }
 
 pub struct Fake {
@@ -534,15 +537,25 @@ fn handle(
                         .insert(j["id"].as_str().unwrap_or("").to_string(), j.clone());
                     g.taking -= 1;
                     cv.notify_all();
+                    let stands = g.standing_by.clone();
                     drop(g);
-                    return json(rq, 200, serde_json::json!({"job": j}));
+                    return json(
+                        rq,
+                        200,
+                        serde_json::json!({"job": j, "standing_by": stands}),
+                    );
                 }
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
                 if left.is_zero() {
                     g.taking -= 1;
                     cv.notify_all();
+                    let stands = g.standing_by.clone();
                     drop(g);
-                    return json(rq, 200, serde_json::json!({"job": null}));
+                    return json(
+                        rq,
+                        200,
+                        serde_json::json!({"job": null, "standing_by": stands}),
+                    );
                 }
                 g = cv
                     .wait_timeout(g, left)
@@ -660,7 +673,16 @@ fn handle(
             return json(rq, 200, serde_json::json!({}));
         }
         if rest == "report" {
-            return json(rq, 200, serde_json::json!({"stop": [], "unknown": []}));
+            let stands = m
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .standing_by
+                .clone();
+            return json(
+                rq,
+                200,
+                serde_json::json!({"stop": [], "unknown": [], "standing_by": stands}),
+            );
         }
         return json(rq, 200, serde_json::json!({}));
     }

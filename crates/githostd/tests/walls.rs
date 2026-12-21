@@ -2281,8 +2281,9 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
     // Something else of theirs no list names: their home is hidden whole, not by a list of sign-ins.
     let notes = word("the-persons-own-notes");
     write(&person.join("notes/plans.txt"), &notes);
-    // Standing by for their agents, as they chose (`githost-runner` in their terminal).
-    write(&home.join("standing-by"), "yes");
+    // Standing by for their agents, as they chose (`githost-runner` in their terminal), and as githost
+    // says with every answer.
+    fake.state.0.lock().unwrap().standing_by = Some(json!({ "on": true, "choice": 1 }));
     // githost's tools, from the plugin's own stand-in.
     let mcp = std::net::TcpListener::bind("127.0.0.1:0")
         .and_then(|l| l.local_addr())
