@@ -22,7 +22,11 @@ function parseQuery(url: URL): Codespace.Query {
   const cursor = get("after");
   const after = cursor === undefined ? null : Codespace.parseCursor(cursor);
   if (after === undefined) throw invalid("after: a page's `next`");
-  return { repoId, waiting: get("waiting") === "1", after, limit };
+  const waiting = get("waiting") === "1";
+  // Each has an index of its own; together, one would read past rows without end.
+  if (waiting && repoId !== null)
+    throw invalid("waiting: not with repo; ask for one of them");
+  return { repoId, waiting, after, limit };
 }
 
 /** GET /codespaces. */

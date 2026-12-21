@@ -7,7 +7,8 @@ CREATE TABLE Codespace (
   -- Its address, for as long as it lives; and what its person calls it, which they can change.
   name TEXT NOT NULL UNIQUE,
   displayName TEXT NOT NULL,
-  -- What it was opened on, and whose repository that was when its access was last asked; null: none.
+  -- What it was opened on, whose repository that was when its access was last asked, and always a branch
+  -- by name, so a default branch that changes later doesn't change what's cloned; null: no repository.
   repoId INTEGER,
   repoOwnerId INTEGER,
   ref TEXT,
@@ -15,10 +16,12 @@ CREATE TABLE Codespace (
   -- The commit whose setup (devcontainer.json) its person said to run when they made it; null: none.
   setupCommit TEXT,
   size TEXT NOT NULL,
-  -- Idle this long, it sleeps; asleep this long, it's deleted (its disk outlasts 30 days nowhere).
+  -- Idle this long, it sleeps; asleep this long, it's deleted, 0 being as it falls asleep. One that failed,
+  -- or that somebody else stopped, is kept some days whatever this says (codespace-sql.ts).
   idleMinutes INTEGER NOT NULL CHECK (idleMinutes > 0),
   retentionMinutes INTEGER NOT NULL CHECK (retentionMinutes >= 0),
   createdAt INTEGER NOT NULL,
+  -- When it last came up; stopping or falling asleep is no use of it.
   lastUsedAt INTEGER NOT NULL,
   -- When it's deleted for age, while it's asleep; null while it's up.
   expiresAt INTEGER,
@@ -37,6 +40,8 @@ CREATE TABLE Codespace (
   -- lets other owners' agents in.
   usedFor INTEGER,
   shared INTEGER NOT NULL DEFAULT 0 CHECK (shared IN (0, 1)),
+  -- How many agents are placed there now.
+  agents INTEGER NOT NULL DEFAULT 0 CHECK (agents >= 0),
   -- What git said of its clone when it last looked, at gitAt; null: it hasn't.
   gitRef TEXT,
   gitAhead INTEGER,
@@ -50,10 +55,9 @@ CREATE TABLE Codespace (
   CHECK (stateWhy IS NULL OR state = 'Failed'),
   CHECK (signedIn IS NOT 1 OR everSignedIn = 1),
   CHECK ((gitAt IS NULL) = (gitUncommitted IS NULL)),
-  CHECK (
-    repoId IS NOT NULL
-    OR (repoOwnerId IS NULL AND ref IS NULL AND devcontainerPath IS NULL AND setupCommit IS NULL)
-  )
+  CHECK ((repoId IS NULL) = (repoOwnerId IS NULL)),
+  CHECK ((repoId IS NULL) = (ref IS NULL)),
+  CHECK (repoId IS NOT NULL OR (devcontainerPath IS NULL AND setupCommit IS NULL))
 ) STRICT;
 
 -- The list, last used first; one repository's; those waiting for a sign-in; those up; and the next to go.

@@ -23,6 +23,11 @@ const RETENTION_MINUTES = { default: 43_200, max: 43_200 } as const;
  * saved or woken (Cloudflare's snapshots), so githost deletes it, and says so, half a day before that.
  */
 const KEPT_MS = 29.5 * 24 * 60 * 60_000;
+/**
+ * The least one is kept when it failed, or when an organization's owner stopped it, whatever it's set to:
+ * its person didn't choose that moment, and may want what's on it.
+ */
+const KEPT_LEAST_MS = 7 * 24 * 60 * 60_000;
 
 /** Random characters a name ends with. An agent's machine ends with 12 at most, so neither reads as the other. */
 const NAME_RANDOM = 16;
@@ -45,7 +50,8 @@ interface CodespaceOn {
   readonly repoId: number;
   /** Whose the repository was when its access was last asked. */
   readonly ownerId: number;
-  readonly ref: string | null;
+  /** A branch by name: the default's as it was then, when they chose none. */
+  readonly ref: string;
   readonly devcontainerPath: string | null;
   /** The commit whose setup its person said to run when they made it; null: they said none. */
   readonly setupCommit: string | null;
@@ -71,6 +77,7 @@ interface CodespaceVal extends CodespaceSettings {
   /** Null: made with no repository. */
   readonly on: CodespaceOn | null;
   readonly createdAt: number;
+  /** When it last came up. */
   readonly lastUsedAt: number;
   /** When it's deleted for age; null while it's up. */
   readonly expiresAt: number | null;
@@ -84,6 +91,8 @@ interface CodespaceVal extends CodespaceSettings {
   readonly everSignedIn: boolean;
   /** Whose agents it's used for; null: none have started there. */
   readonly usedFor: number | null;
+  /** How many agents are placed there now. */
+  readonly agents: number;
   /** Counts its changes, so the owner of its repository never takes an older word for a newer one. */
   readonly seq: number;
   /** Null: nobody has looked, so there may be work that was never pushed. */
@@ -111,7 +120,7 @@ interface CodespaceAfter {
   readonly number: number;
 }
 
-/** What a page of them asks. */
+/** What a page of them asks: one repository's or those waiting, never both, as each has an index alone. */
 interface CodespaceQuery {
   readonly repoId: number | null;
   /** Only those waiting for a sign-in. */
@@ -153,6 +162,7 @@ type CodespaceRow = {
   readonly everSignedIn: number;
   readonly usedFor: number | null;
   readonly shared: number;
+  readonly agents: number;
   readonly gitRef: string | null;
   readonly gitAhead: number | null;
   readonly gitBehind: number | null;
@@ -163,8 +173,8 @@ type CodespaceRow = {
 
 function onOfRow(row: CodespaceRow): CodespaceOn | null {
   if (row.repoId === null) return null;
-  if (row.repoOwnerId === null)
-    throw new Error("codespace row: a repository with no owner");
+  if (row.repoOwnerId === null || row.ref === null)
+    throw new Error("codespace row: a repository with no owner or branch");
   return {
     repoId: row.repoId,
     ownerId: row.repoOwnerId,
@@ -199,6 +209,7 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     everSignedIn: row.everSignedIn === 1,
     usedFor: row.usedFor,
     shared: row.shared === 1,
+    agents: row.agents,
     seq: row.seq,
     git:
       row.gitAt === null
@@ -286,6 +297,7 @@ export {
   COUNTED,
   FIRST_NUMBER,
   IDLE_MINUTES,
+  KEPT_LEAST_MS,
   KEPT_MS,
   MAX_AT_ONCE,
   MAX_DISPLAY_NAME,

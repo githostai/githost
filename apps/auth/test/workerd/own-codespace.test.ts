@@ -228,6 +228,76 @@ describe("whose a codespace is", () => {
     ]);
   });
 
+  it("is kept some days when it fails or somebody else stops it, however short it's set to", async () => {
+    await world();
+    const name = await made();
+    const seen = await inPerson((context) => {
+      const { sql } = context;
+      const one = CodespaceSql.select(sql, name);
+      if (one === undefined) throw new Error("no such codespace");
+      CodespaceSql.setSettings(sql, one.id, { ...one, retentionMinutes: 0 });
+      const kept = (
+        state: "Shutdown" | "Failed",
+        at: number,
+        stoppedBy: number | null,
+      ): unknown => {
+        CodespaceSql.setState(sql, one.id, { state, at, why: null, stoppedBy });
+        const after = CodespaceSql.select(sql, name)?.expiresAt ?? 0;
+        // Saving the same settings again moves nothing.
+        CodespaceSql.setSettings(sql, one.id, { ...one, retentionMinutes: 0 });
+        expect(CodespaceSql.select(sql, name)?.expiresAt).toBe(after);
+        CodespaceSql.setState(sql, one.id, {
+          state: "Available",
+          at: at + 1,
+          why: null,
+          stoppedBy: null,
+        });
+        return after - at;
+      };
+      return [
+        kept("Shutdown", 5000, null),
+        kept("Failed", 6000, null),
+        kept("Shutdown", 7000, ACCOUNTS.org),
+        kept("Shutdown", 8000, null),
+      ];
+    });
+    expect(seen).toEqual([
+      0,
+      Codespace.KEPT_LEAST_MS,
+      Codespace.KEPT_LEAST_MS,
+      0,
+    ]);
+  });
+
+  it("is last used when it came up, not when it stopped", async () => {
+    await world();
+    const name = await made();
+    const seen = await inPerson((context) => {
+      const { sql } = context;
+      const id = CodespaceSql.select(sql, name)?.id ?? "";
+      return (
+        [
+          ["Starting", 2000],
+          ["Available", 3000],
+          ["Available", 4000],
+          ["ShuttingDown", 5000],
+          ["Shutdown", 6000],
+          ["Failed", 7000],
+          ["Available", 8000],
+        ] as const
+      ).map(([state, at]) => {
+        CodespaceSql.setState(sql, id, {
+          state,
+          at,
+          why: null,
+          stoppedBy: null,
+        });
+        return CodespaceSql.select(sql, name)?.lastUsedAt;
+      });
+    });
+    expect(seen).toEqual([1000, 3000, 3000, 3000, 3000, 3000, 8000]);
+  });
+
   it("lists them last used first, a page at a time, with counts of all", async () => {
     await world();
     const names: string[] = [];
@@ -251,7 +321,10 @@ describe("whose a codespace is", () => {
     expect(field(second.body, "next")).toBeNull();
     const ofRepo = await get(bearer, "/codespaces?repo=" + String(REPO));
     expect(listed(ofRepo.body)).toEqual([names[0], names[2]]);
-    expect((await get(bearer, "/codespaces?after=x")).status).toBe(422);
+    for (const wrong of ["after=x", "waiting=1&repo=" + String(REPO)])
+      expect((await get(bearer, "/codespaces?" + wrong)).status, wrong).toBe(
+        422,
+      );
   });
 });
 

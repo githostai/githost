@@ -13,7 +13,7 @@ const migrations: readonly Migration[] = [
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, usedFor, shared, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq";
+  "stoppedBy, signedIn, everSignedIn, usedFor, shared, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq";
 
 const one = (rows: readonly Codespace.Row[]): Codespace.Val | undefined =>
   rows[0] === undefined ? undefined : Codespace.fromRow(rows[0]);
@@ -146,6 +146,13 @@ function insert(
   );
 }
 
+/**
+ * How long one is kept from when it went down: the minutes it's set to, never under KEPT_LEAST_MS when its
+ * person didn't choose that moment, and never past KEPT_MS. Binds the two limits, in that order.
+ */
+const keptMs = (minutes: string, notTheirs: string): string =>
+  `min(max(${minutes} * 60000, CASE WHEN ${notTheirs} THEN ? ELSE 0 END), ?)`;
+
 /** What its person changed. */
 function setSettings(
   sql: SqlStorage,
@@ -155,20 +162,24 @@ function setSettings(
   sql.exec(
     "UPDATE Codespace SET seq = seq + 1, displayName = ?, size = ?, idleMinutes = ?, retentionMinutes = ?, shared = ?, " +
       // One asleep goes when the new time says, counted from when it fell asleep.
-      "expiresAt = CASE WHEN expiresAt IS NULL THEN NULL ELSE stateAt + ? END WHERE id = ?",
+      "expiresAt = CASE WHEN expiresAt IS NOT NULL THEN stateAt + " +
+      keptMs("?", "state = 'Failed' OR stoppedBy IS NOT NULL") +
+      " END WHERE id = ?",
     settings.displayName,
     settings.size,
     settings.idleMinutes,
     settings.retentionMinutes,
     settings.shared ? 1 : 0,
-    Math.min(settings.retentionMinutes * 60_000, Codespace.KEPT_MS),
+    settings.retentionMinutes,
+    Codespace.KEPT_LEAST_MS,
+    Codespace.KEPT_MS,
     id,
   );
 }
 
 /**
  * Its machine's state as told at `at`; an older word than the one kept changes nothing. Asleep or failed,
- * the time it's kept runs from here; anything else ends that and is a use of it.
+ * the time it's kept runs from here; anything else ends that. Only coming up is a use of it.
  */
 function setState(
   sql: SqlStorage,
@@ -185,8 +196,11 @@ function setState(
     sql.exec(
       "UPDATE Codespace SET seq = seq + 1, state = ?, stateAt = ?, stateWhy = ?, " +
         "stoppedBy = CASE WHEN ? THEN coalesce(?, stoppedBy) END, " +
-        "expiresAt = CASE WHEN ? THEN ? + min(retentionMinutes * 60000, ?) END, " +
-        "lastUsedAt = max(lastUsedAt, ?) WHERE id = ? AND stateAt <= ?",
+        "expiresAt = CASE WHEN ? THEN ? + " +
+        keptMs("retentionMinutes", "? OR coalesce(?, stoppedBy) IS NOT NULL") +
+        " END, " +
+        "lastUsedAt = CASE WHEN ? AND state <> 'Available' THEN max(lastUsedAt, ?) ELSE lastUsedAt END " +
+        "WHERE id = ? AND stateAt <= ?",
       told.state,
       told.at,
       told.state === "Failed" ? told.why : null,
@@ -194,7 +208,11 @@ function setState(
       told.stoppedBy,
       down ? 1 : 0,
       told.at,
+      told.state === "Failed" ? 1 : 0,
+      told.stoppedBy,
+      Codespace.KEPT_LEAST_MS,
       Codespace.KEPT_MS,
+      told.state === "Available" ? 1 : 0,
       told.at,
       id,
       told.at,
