@@ -161,7 +161,7 @@ const stoppedOf = async (ids: readonly number[]): Promise<boolean[]> => {
 async function team() {
   await world();
   const lead = await make("lead");
-  const scout = await make("scout");
+  const scout = await make("scouting");
   const relay = await make("relay");
   const deep = await make("deep");
   const beside = await make("beside");
@@ -202,7 +202,7 @@ describe("stopping an agent with everyone under it", () => {
       counts: { agents: 4, waiting: 0, stopped: 4 },
       agents: [
         { stands: { login: "mona/lead" } },
-        { stands: { login: "mona/scout" } },
+        { stands: { login: "mona/scouting" } },
         { stands: { login: "mona/relay" } },
         { stands: { login: "mona/deep" } },
       ],
@@ -316,14 +316,14 @@ describe("stopping an agent with everyone under it", () => {
     // Of two agents' stops, the lower agent may lift its own and not the higher's: so not both.
     await within(deep, (c) => {
       StopSql.putTree(c.sql, deep, {
-        ...mark(scout, "mona/scout"),
-        root: { id: scout, login: "mona/scout" },
+        ...mark(scout, "mona/scouting"),
+        root: { id: scout, login: "mona/scouting" },
       });
       StopSql.putTree(c.sql, deep, {
         ...mark(lead, "mona/lead"),
         root: { id: lead, login: "mona/lead" },
       });
-      const lower = { id: scout, login: "mona/scout", rank: "agent" as const };
+      const lower = { id: scout, login: "mona/scouting", rank: "agent" as const };
       const may = StopSql.selectTrees(c.sql, deep).map(
         (m) => StopOps.compare(c, lower, m.by) >= 0,
       );
@@ -422,7 +422,7 @@ describe("stopping an agent with everyone under it", () => {
       agents: [
         {
           stands: {
-            login: "mona/scout",
+            login: "mona/scouting",
             state: "stopping",
             ending: { place: "computer" },
             working: true,
