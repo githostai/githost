@@ -82,6 +82,18 @@ void describe("getUser", () => {
     assert.equal("narrowed_truncated" in a, false);
     within(counts, BOUNDS.getUser, 4);
   });
+  void it("says only that a stopped agent is unavailable where auth says no more", async () => {
+    const { deps } = world(mona, {
+      nearTree: {
+        ...AGENTS_FIXTURES.treeNear.answer,
+        stopped: { reason: "unavailable" },
+      },
+    });
+    const a = await getUser(deps, "mona/helper");
+    assert.deepEqual("stopped" in a ? a.stopped : undefined, {
+      reason: "unavailable",
+    });
+  });
   void it("names a near tree's repositories, agents and limiters in the one batch", async () => {
     const near = AGENTS_FIXTURES.treeNear.answer;
     const at = Date.UTC(2026, 0, 3);

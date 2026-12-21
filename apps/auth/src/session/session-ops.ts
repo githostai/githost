@@ -1110,6 +1110,8 @@ async function enqueueWake(
   // A session on a person's own machine has no runner githost can ask: it wakes when they resume it.
   if (Machine.onMachine(session.runner)) return;
   const agent = refreshAgent(context);
+  // What its runner had last said of it before this wake is asked.
+  const heard = SessionSql.select(context.sql, session)?.lastMoveSeq;
   const queue = await runnerQueueAccess(access, "session");
   await RunnerQueueClient.enqueue(
     queue,
@@ -1126,9 +1128,14 @@ async function enqueueWake(
       ownerId: agent.ownerId,
     },
   );
-  // Queued: the session says who woke it ("Woken by …").
+  // Queued: the session says who woke it ("Woken by …"). Unless it was refused already, which can come
+  // back while the queue is still answering: nothing woke it, and the mark would read as a wake still
+  // on its way (the page's Waking).
   const now = Date.now();
   context.storage.transactionSync(() => {
+    const s = SessionSql.select(context.sql, session);
+    if (s === undefined || (s.state === "asleep" && s.lastMoveSeq !== heard))
+      return;
     SessionSql.markWoken(context.sql, session, by.id, now);
   });
 }
@@ -4454,12 +4461,13 @@ async function tunnelTokens(
  * The agent's tunnel, for the Dev Tunnels management routes (api's `/tunnels/{id}`, program#394): `token`
  * must be a `ports` tunnel token for this agent (tunnel-token.ts), and the person it names must pass the
  * machine rule now (requireMachineOpenerFor). 404 otherwise, whatever was wrong. Answers the agent and
- * the person, for the management call to go on.
+ * the person, for the management call to go on, and what listens in the machine where the call asks for it.
  */
 async function tunnelOf(
   access: Account.ContextAccess,
   token: string,
-): Promise<{ readonly agentId: number; readonly by: number }> {
+  ports: boolean,
+): Promise<Session.OpenedTunnel> {
   const { context } = access;
   const opened = await TunnelToken.verifyTunnelToken(
     context.env.SERVICE_KEYS,
@@ -4469,7 +4477,76 @@ async function tunnelOf(
   );
   if (opened === undefined) throw notFound();
   const agent = await requireMachineOpenerFor(access, opened.by);
-  return { agentId: agent.accountId, by: opened.by };
+  return {
+    agentId: agent.accountId,
+    by: opened.by,
+    ports: ports ? await portsOpen(access, opened.by, agent) : null,
+  };
+}
+
+/** Most ports a machine's answer is read for: more than anyone would look through. */
+const MAX_PORTS = 1000;
+
+/**
+ * What listens in the agent's machine now, for person `by`, whom the machine rule let in: asked of its
+ * door through its runner's queue (1). None while its machine isn't up, since nothing listens there then.
+ */
+async function portsOpen(
+  access: Account.ContextAccess,
+  by: number,
+  agent: ReturnType<typeof refreshAgent>,
+): Promise<readonly Session.OpenPort[]> {
+  let res: Response;
+  try {
+    res = await carryMachine(
+      access,
+      by,
+      agent,
+      "ports",
+      new Request("https://account.local/machine/ports"),
+      Date.now(),
+      () => Promise.resolve(),
+    );
+  } catch (error) {
+    if (error instanceof HttpError && error.type === "not-running") return [];
+    throw error;
+  }
+  const body: unknown = await res.json().catch(() => null);
+  const said = Session.isRecord(body) ? body : {};
+  if (res.ok && Array.isArray(said.ports))
+    return said.ports.slice(0, MAX_PORTS).flatMap(openPortOf);
+  if (said.type === "not-running") return [];
+  if (res.status === 403 && typeof said.message === "string")
+    throw new HttpError({
+      status: 403,
+      type: typeof said.type === "string" ? said.type : "forbidden",
+      message: said.message,
+    });
+  throw new HttpError({
+    status: 502,
+    type: "machine-unanswered",
+    message: "Its machine didn't say which ports are open: try again",
+  });
+}
+
+/** One port as the door says it; none for anything else. */
+function openPortOf(value: unknown): Session.OpenPort[] {
+  if (!Session.isRecord(value)) return [];
+  const { port, program, since } = value;
+  if (
+    typeof port !== "number" ||
+    !Number.isInteger(port) ||
+    port < 1 ||
+    port > 65535
+  )
+    return [];
+  return [
+    {
+      port,
+      program: typeof program === "string" ? program.slice(0, 64) : null,
+      since: typeof since === "number" ? since : null,
+    },
+  ];
 }
 
 /**
@@ -6179,16 +6256,19 @@ async function sessionMoved(
     if (after === undefined)
       SessionSql.advanceMoveSeq(context.sql, ref, body.seq);
     // Asleep already, and now refused a wake: the sleep hasn't changed, but why it goes on has.
+    // The wake it was asked is over, refused as before or not: nothing woke it, so nothing says so.
     if (
       after === undefined &&
       !notRenewed &&
       session.state === "asleep" &&
       body.state === "asleep" &&
-      body.why !== null &&
-      body.why !== session.wakeRefused
+      body.why !== null
     ) {
-      SessionSql.setWakeRefused(context.sql, ref, body.why);
-      caught.resaid = true;
+      SessionSql.clearWoken(context.sql, ref);
+      if (body.why !== session.wakeRefused) {
+        SessionSql.setWakeRefused(context.sql, ref, body.why);
+        caught.resaid = true;
+      }
     }
     // Put back to work: whoever made it, told its renewal didn't start, hears this one goes on. One
     // put back to sleep did no work, so nobody's told it's back at it. The revert already moved it,
