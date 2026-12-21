@@ -466,13 +466,15 @@ async function pushed(
 
 /**
  * A pull from another repository's `fix`, by `author`, as `over` says they stood then, opened, and
- * planned; or, `proposal`, one proposed here by a push to refs/for/main.
+ * planned; or, `proposal`, one proposed here by a push to refs/for/main; or, `branch`, one from that
+ * branch of this repository.
  */
 async function forkPull(
   w: World,
   author: Repo.Actor,
   over: Partial<Acts.Def> = {},
   proposal = false,
+  branch?: string,
 ): Promise<void> {
   const act = actBy(author, over);
   await runInDurableObject(
@@ -498,9 +500,12 @@ async function forkPull(
         });
         PullsSql.insert(sql, {
           number,
-          head: proposal
-            ? { ref: "", oid: B, repoId: w.repoId }
-            : { ref: "refs/heads/fix", oid: B, repoId: w.repoId + 1000 },
+          head:
+            branch !== undefined
+              ? { ref: branch, oid: B, repoId: w.repoId }
+              : proposal
+                ? { ref: "", oid: B, repoId: w.repoId }
+                : { ref: "refs/heads/fix", oid: B, repoId: w.repoId + 1000 },
           base: { ref: "refs/heads/main", oid: A, repoId: w.repoId },
           draft: false,
           maintainerCanModify: false,
