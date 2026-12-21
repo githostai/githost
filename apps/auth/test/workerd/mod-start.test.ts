@@ -303,7 +303,7 @@ describe("a mod's start", () => {
       {
         key: "r977.5",
         session: null,
-        why: "mona/scout is stopped, and a mod doesn't lift a stop: whoever may can start it by hand",
+        why: "mona/scout is stopped, and a mod doesn't lift a stop: whoever could start it by hand can",
       },
     ]);
     expect(await jobs()).toEqual([]);

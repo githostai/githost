@@ -153,7 +153,9 @@ function fakes(
         places: () => Promise.reject(new Error("no places here")),
         admitCi: () => Promise.resolve({ ok: true as const }),
         settle: async (_t, s) => {
-          calls.push(`settle ${s.id}`);
+          calls.push(
+            `settle ${s.id ?? s.reservationId ?? (s.gone === true ? "gone" : "total")}`,
+          );
         },
         // The payer is past 80% of its storage; while the Tenant is down, the read fails.
         usage: async () => {
@@ -1164,7 +1166,7 @@ describe("Repo shell", () => {
     await drain(stub);
     expect(f.calls.slice(-2)).toEqual([
       `restore ${String(repoId)}`,
-      "settle restore:res-1",
+      "settle res-1",
     ]);
     expect(
       (await stub.fetch("https://repo/", { headers: await as(OWNER) })).status,
@@ -1395,7 +1397,7 @@ describe("Repo shell", () => {
         );
       await drain(stub);
       expect(f.calls.slice(-3), how).toEqual([
-        expect.stringMatching(new RegExp(`^settle purge:${String(repoId)}:`)),
+        "settle gone",
         `unlist ${String(repoId)}`,
         `release ${String(repoId)}`,
       ]);

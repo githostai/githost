@@ -20,8 +20,10 @@ export interface Spoke {
     readonly at: number;
     readonly issue: SpokeIssue | null;
   } | null;
-  /** The viewer may not read this agent's statuses. */
+  /** The viewer may not read its newest status here. */
   readonly withheld: boolean;
+  /** Withheld only because it names another owner's repository, which its own page asks about and may show. */
+  readonly elsewhere: boolean;
   /** Null where that isn't recorded, as for a retired agent. */
   readonly madeAt: number | null;
   /** Who made it, by login: an agent has an owner in its. Null where that's unknown. */
@@ -82,6 +84,8 @@ export const unheardYet = (w: WithMe): boolean =>
 
 /** When it reads what's written to it now, a sentence. */
 export function whenRead(a: Spoke, viewer: string | null): string {
+  // Retiring is for good: nothing starts it again to read it.
+  if (a.retired) return "It was retired before it read this.";
   const t = a.trouble;
   if (t?.kind === "chosen")
     return `Stopped by ${whoDid(t.by, viewer)}. It reads this when it's started again.`;

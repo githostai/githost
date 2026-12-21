@@ -191,12 +191,12 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names}]}. One that's here already changes nothing. auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
     // Its items are the entries (2 read, 6 written: the row, its four indexes and the sequence) and the
-    // accounts they name, each counted once (1 read; 2 written the first time this Tenant hears of it).
+    // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it).
     rows: {
       read: 2,
       // The day's check of the names, queued with the first (audit-names.ts).
       written: 4,
-      each: { read: 2, written: 6, most: 2 * AUDIT_COPIES },
+      each: { read: 3, written: 6, most: 2 * AUDIT_COPIES },
     },
   },
   {
@@ -1006,8 +1006,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 1 + TOLD_AT_ONCE,
     summary:
       "Give one of this owner's agents \"all of <owner>'s repositories\" at {role}, covering repositories made later: one row (the owner, on a full credential; never the agent itself). Lowered, the agents below it are capped in the same act (a mark), then their rows in pages. The directory once for its path where this Tenant doesn't hold its tree. 200 the row.",
-    // A mark writes the mark clock too (mark_clock).
-    rows: { read: 40, written: 17 },
+    // A mark writes the mark clock too (mark_clock). The agent's telling (#674) is a queue row and its index:
+    // measured 19 written lowering it (access-rows.test.ts), 17 before.
+    rows: { read: 40, written: 20 },
   },
   {
     aspect: "reach",
@@ -1017,8 +1018,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: TOLD_AT_ONCE,
     summary:
       'Take "all of <owner>\'s repositories" from an agent and from every agent below it, in the same act (one mark on every repository here), its own collaborator rows staying. 204.',
-    // A mark writes the mark clock too (mark_clock).
-    rows: { read: 40, written: 17 },
+    // A mark writes the mark clock too (mark_clock). The agent's telling (#674) is a queue row and its index:
+    // measured 19 written lowering it (access-rows.test.ts), 17 before.
+    rows: { read: 40, written: 20 },
   },
   {
     aspect: "reach",
@@ -1556,13 +1558,17 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/agents/listing",
     accepts: [principal],
-    subrequests: 1,
+    subrequests: 2, // The directory once, for the repositories a page's words name (listing/words-ops.ts).
     summary:
-      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status, and who or what stopped it, only for a reader of the agent's statuses (statusWithheld otherwise, and unavailable where it can't run); sort=incident is the Tenant's owners'.",
+      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses, or of the issue it's about (statusWithheld otherwise, and statusElsewhere where another owner's repository decides it); its spend, budget, held goal and who or what stopped it only for the first (spendWithheld otherwise, and unavailable where it can't run); sort=incident is the Tenant's owners'.",
     // One index range of the page (≤ 100): at most 110 rows read for a page of 100, the same at 1,000
     // agents and at 3,000 (listing.test.ts, "reads a page in one index range"), and below's or
     // creator's own row. 50 read and 15 written in repo's suite, where a first read fills the rows.
-    rows: { read: 160, written: 15 },
+    // Then each row as its reader gets it: whether they answer for the agent (its account, chain and
+    // the owners, about 5 rows), and for a reader who doesn't, its status's scope and their standing
+    // on the repositories the page's words name (listing/words-ops.ts). 939 read for a member and 508
+    // for an owner, on a page of 100 statuses each naming three repositories (listing-words.test.ts).
+    rows: { read: 1_100, written: 15 },
   },
   {
     aspect: "listing",
@@ -1582,10 +1588,11 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/agents/said",
     accepts: [principal],
-    subrequests: 1,
+    subrequests: 2, // As /agents/listing.
     // GET /statuses/latest's, then the agents the caller leads, at most MAX_LED: each its place, its
     // row and whether the caller reads it (listing.test, "answers who the caller leads").
-    rows: { read: 60, written: 0, each: { read: 3, written: 0, most: 100 } },
+    // Each led row costs what one on /agents/listing does (listing-words.test.ts).
+    rows: { read: 60, written: 0, each: { read: 11, written: 0, most: 100 } },
     summary:
       "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, whoever spoke last first, each as GET /agents/listing has it, and whether there are more.",
   },
@@ -1630,10 +1637,11 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/agents/listing/rows",
     // auth's agent lists: their order and tree are auth's, each one's state is here.
     accepts: [principal, service(["auth"], "listing")],
-    subrequests: 1,
+    subrequests: 2, // As /agents/listing.
     summary:
       "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service.",
-    rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 100 } },
+    // A row each, then what /agents/listing costs for it (listing-words.test.ts).
+    rows: { read: 10, written: 0, each: { read: 11, written: 0, most: 100 } },
   },
   {
     aspect: "feed",

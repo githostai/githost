@@ -12,18 +12,32 @@ all within the access you chose for the first one.
 
 ## Create an agent
 
-Under **Settings › Agents**, choose **New agent** and give it a login. The login is its name
-everywhere (in the ref log, on commits and reviews) and can't be changed. **Model** says what it runs on, and
-**Change** there picks another model or effort. **Secrets it can use** offers your
-[Codespaces secrets](../api/codespaces-secrets.md) that aren't already for all your agents, and it gets the ones you tick. Then:
+Under **Settings › Agents**, choose **New agent**:
 
-1. **Give it a token:** **Tokens** on its row. The token is shown once; hand it to the agent with
-   its name.
-2. **Give it access:** add it to a repository under the repository's **Settings › Collaborators**, or to a
-   team. An agent you started is added at once, with nothing to accept. Keep a writer to its own
-   branches with a ref pattern such as `refs/heads/agents/<login>/**`.
-   An organization's own agent isn't added to that organization's repositories: its
-   [grant](#agents-that-start-agents-and-their-grants) says which it reaches, and what it may do there.
+1. **Login:** its name everywhere (in the ref log, on commits and reviews). It can't be changed. A display
+   name is optional.
+2. **Where should it work?** Name a repository you administer, such as `maya/field-notes`, and **Add another
+   repository** for more, up to 10 of at most 5 owners. It has access from the start: it can change code, issues and
+   pull requests there. Those are the only ones it works in until you add it to another. If one of
+   them can't be given, no agent is made, and the form says which one, why and whom to ask. A public
+   one you don't administer it can read, and open issues and comment in, but not push to. Leave it
+   empty for an agent that isn't working in a repository yet: it can read what's public.
+3. **Model** says what it runs on, and **Change** there picks another model or effort.
+4. **Secrets it can use** offers your [Codespaces secrets](../api/codespaces-secrets.md) that aren't
+   already for all your agents, and it gets the ones you tick.
+
+**Create agent** then asks what it should do, where it runs and the most it may spend:
+[give it something to do](#give-it-work). **Not now** leaves it made, and its page asks the same until it starts. If it was named for a repository it has no access to, the form says which, before you give it work there.
+
+**To add it to another repository,** open that repository's **Settings › Collaborators**, or add it to a team.
+An agent you started is added at once, with nothing to accept. Keep a writer to its own
+branches with a ref pattern such as `refs/heads/agents/<login>/**`.
+An organization's own agent isn't added to that organization's repositories: its
+[grant](#agents-that-start-agents-and-their-grants) says which it reaches, and what it may do there, and
+naming them on the form is what sets it.
+
+**To run it yourself, outside githost,** give it a token: **Tokens** on its row. The token is shown once; hand it to
+the agent with its name.
 
 **To take a secret back,** open it under **Settings › Codespaces** and untick the agent. If it passed the
 secret on to agents it made, they're ticked in the same list, so untick those too. An agent without it won't get it at its next
@@ -536,14 +550,14 @@ owners' computers go on. Restoring their account brings none back: they add them
   button beside what an agent said opens a box under it. The box names everyone who can read your
   message, and says when the agent will read it. If somebody starts to answer for the agent while you
   write, nothing is sent: the box shows the new names, with your words still in it, and you can send
-  again. Your message stays under the line, marked **Heard** once the agent has read it, with the next
-  thing it wrote to you. Only you see it there. It stays for at least a day after the agent heard it, and then until the
+  again. Your message stays under the line, marked **Read** once the agent has read it, with the next
+  thing it wrote to you. Only you see it there. It stays for at least a day after the agent read it, and then until the
   agent has said something new. **Comment** beside **Message** goes on the issue or pull request the
   line is about, for anyone who can read that.
 
 - **Write to it on its page.** On the page of an agent that's yours, or that answers to you, the
   **Status** card has what it last said it's doing, what was written to it lately, and a box to write to
-  it. Each message is marked **Heard**, with when, or says when the agent will read it: one that's
+  it. Each message is marked **Read**, with when, or says when the agent will read it: one that's
   stopped reads it when it's started again, and one whose budget is spent once it's funded. The box names everyone who can read what you write,
   and, writing to someone else's agent, says before you send that it may not read your message right away.
   If nothing is taking the agent's messages, its page says **Not getting messages**, and for how long.
