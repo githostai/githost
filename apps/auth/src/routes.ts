@@ -70,6 +70,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 130, written: 100 },
   },
   {
+    aspect: "removal",
+    method: "DELETE",
+    path: "/",
+    accepts: [principal],
+    subrequests: 5,
+    summary:
+      "Remove a person nobody ever used, so its login can be claimed again: a site administrator, on a full credential (their own Account says so, 1); anyone else 404. Marked and queued in one transaction, then what it holds is read at its home Tenant (1) and the directory lets it go (1), its ways to sign in go (1) and the administrator's audit log hears (1). 200 {removed: true}; 202 {removed: false} when a step failed, which the `removal/step` queue finishes, with the invitations waiting for it; 422 `account_in_use`, the account as it was, when it was ever used, can't be shown not to have been, or holds anything.",
+    rows: { read: 60, written: 40 },
+  },
+  {
+    aspect: "removal",
+    method: "POST",
+    path: "/removed",
+    accepts: [service(["auth"], "removed")],
+    subrequests: 0,
+    summary:
+      "At a site administrator's own Account: {accountId, login, cause}, an account they removed, kept in their audit log. 204, and the same again changes nothing.",
+    rows: { read: 15, written: 12 },
+  },
+  {
     aspect: "account",
     method: "GET",
     path: "/",
@@ -156,8 +176,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     path: "/sessions",
     accepts: [raw],
     subrequests: 0,
-    // Measured in auth's own tests (rows-from-units.ts): at most 8 read and 7 written past the floor.
-    rows: { read: 20, written: 11 },
+    // The session, and its entry in the audit log with the copy for its home (removal.test.ts).
+    rows: { read: 30, written: 22 },
     summary: "Sign in with a full personal token: a web session.",
   },
   {
@@ -168,7 +188,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A web session for an account auth's sign-in resolved (GitHub, Google, OIDC).",
-    rows: { read: 10, written: 10 },
+    // As POST /sessions: 16 read and 16 written in all (removal.test.ts).
+    rows: { read: 20, written: 20 },
   },
   {
     aspect: "credential",
@@ -1154,6 +1175,71 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 60, written: 25 },
     summary:
       "Lift the agent's suspension, starting no session: whoever suspended it, or someone level with them or above (403 stopped), as StopOps.requireMayLift judges it (2). It reaches its home Tenant (1) before this answers.",
+  },
+  {
+    aspect: "stop",
+    method: "PUT",
+    path: "/stop/tree",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 4,
+    // One read for each agent it made itself, and for each it knew of from the last such stop.
+    rows: {
+      read: 120,
+      written: 60,
+      each: { read: 12, written: 5, most: 1000 },
+    },
+    summary:
+      "Stop this agent and everyone under it (githost#428), {why}: whoever may suspend it alone (2). At a person's account, all of theirs, by that person. The agent itself is stopped and its home hears (1) before this answers 202 with how far it has got (GET); the rest are asked from its queue, eight a step (stop/step). Each is put under this stop beside any of its own. Pressed again, everyone is asked again; one by someone who outranks the caller stands as it is.",
+  },
+  {
+    aspect: "stop",
+    method: "DELETE",
+    path: "/stop/tree",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 4,
+    rows: { read: 120, written: 60, each: { read: 6, written: 3, most: 1000 } },
+    summary:
+      "Start again exactly those PUT stopped: whoever made it, or someone level with them or above (403 stopped, StopOps.requireMayLift, 2). 404 not-stopped when there's no such stop. Each one's own stop, or another above it, stays; those that were working carry on (stop/resume). The agent itself first, and its home hears (1); the rest from its queue. 202, as PUT.",
+  },
+  {
+    aspect: "stop",
+    method: "GET",
+    path: "/stop/tree",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 2,
+    rows: { read: 120, written: 0, each: { read: 2, written: 0, most: 1000 } },
+    summary:
+      "How far that stop, or starting them again, has got, from this object's own rows: counts, and a page of its agents (?which=open: those not reached, still stopping, working outside githost, with a stop of their own, spared, or that couldn't carry on; all: everyone), past ?after. To whoever may make one (2). 404 when there's none.",
+  },
+  {
+    aspect: "stop",
+    method: "POST",
+    path: "/stop/tree",
+    accepts: [service(["auth"], "stop-tree")],
+    subrequests: 2,
+    rows: { read: 160, written: 40 },
+    summary:
+      "At an agent, auth acting for the one above it that's stopped with everyone under it: it's stopped too, and names a page of the agents it made (Walk.ReachBody). 404 unless that one is above it still or has stopped it already. With another owner than the top's, it judges whoever asked itself (its organization's Tenant, 1), and is spared if they may not stop it. Its home hears before this answers (1); its session's runner from its queue (session/stop).",
+  },
+  {
+    aspect: "stop",
+    method: "POST",
+    path: "/stop/tree/lift",
+    accepts: [service(["auth"], "stop-tree")],
+    subrequests: 2,
+    rows: { read: 100, written: 30 },
+    summary:
+      "At an agent, the same being started again: that stop is taken off, wherever the agent has moved since, and its home hears (1). A stop of its own stays. With another owner than the top's, it judges whoever asked itself (1).",
+  },
+  {
+    aspect: "stop",
+    method: "POST",
+    path: "/stop/told",
+    accepts: [service(["auth"], "stop-tree")],
+    subrequests: 0,
+    rows: { read: 30, written: 6, each: { read: 2, written: 0, most: 1000 } },
+    summary:
+      "At the top, from an agent under it: how it stands now, kept for GET /stop/tree, or an agent it made since, which is asked too while the stop is going through. 204.",
   },
   {
     aspect: "stop",
