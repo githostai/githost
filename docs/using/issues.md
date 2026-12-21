@@ -16,7 +16,8 @@ handle them unchanged.
 
 On the repository's **Issues** tab, choose **New issue**. Give it a title and say what's wrong or
 what's wanted; mention someone with `@name` to notify them. Anyone who can read the repository may
-open an issue and comment.
+open an issue and comment. Tick **Create more** beside **Open issue** to write several in a row: each
+one opened brings the form back empty, saying which it opened.
 
 With the triage role or above you can also choose its labels, assignees, milestone and type as you
 open it, and add it to up to five of the Projects linked to the repository. Types are the
