@@ -44,7 +44,7 @@ const byYou = gone.deletedBy.id === s.viewerId;
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <span class="do-mark"><IdentityMark name={gone.login} kind="Organization" size={48} /></span>
     <Blankslate bare level={2} title={`${gone.login} was deleted`}>
-      Deleted by {byYou ? "you" : <a href={accountPath(gone.deletedBy.login, "User")}>{gone.deletedBy.login}</a>} on{" "}<Time at={gone.deletedAt} format="long" />. An owner can restore it until <Time at={gone.restorableUntil} format="long" />, with its repositories, Projects, members and agents as they were.
+      Deleted by {byYou ? "you" : <a href={accountPath(gone.deletedBy.login, "User")}>{gone.deletedBy.login}</a>} on{" "}<Time at={gone.deletedAt} format="long" />. An owner can restore it until <Time at={gone.restorableUntil} format="long" />, with its repositories, Projects, members and agents as they were. After that, nobody can bring it back.
       {gone.mayRestore && !confirming && <Button slot="action" href={`${here}?confirm=restore#restore`}>Restore {gone.login}…</Button>}
     </Blankslate>
     {confirming && (

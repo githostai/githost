@@ -106,7 +106,7 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
           <div class="set-row-main">
             <p class="set-row-h">Delete {o.login}</p>
             <p class="set-row-d">{mayDelete
-              ? `Its agents stop and everything in it is gone for everyone at once. For 90 days an owner can restore it, and its name stays taken.`
+              ? `Its agents stop and everything in it is gone for everyone at once. For 90 days an owner can restore it, and its name stays taken. After that, nobody can bring it back.`
               : `Only an owner signed in themselves can delete ${o.login}: sign in to githost, not with a token.`}</p>
           </div>
           {mayDelete && !confirming && (
@@ -120,7 +120,7 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
                 <button class="btn btn-primary" type="submit" name="action" value="stop-agents">{facts.working === 1 ? "Stop its working agent first" : `Stop its ${facts.working} working agents first`}</button>
               </form>
             )}
-            Everything in {o.login} stops now. An owner can restore it until {until}.
+            Everything in {o.login} stops now. An owner can restore it until {until}. After that, nobody can bring it back.
             <Fragment slot="facts">
               <li><strong>Stopped now:</strong> {facts.agents === 0 ? "nothing of it is working." : facts.working > 0
                 ? <>its {plural(facts.agents, "agent")}, and their tokens. Its {plural(facts.working, "working agent")} stop{facts.working === 1 ? "s" : ""} now, and work {facts.working === 1 ? "it hasn't" : "they haven't"} pushed is lost.</>
