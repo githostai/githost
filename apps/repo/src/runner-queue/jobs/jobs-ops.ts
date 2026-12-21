@@ -11,6 +11,7 @@ import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as ForgetActor from "../boot/forget-actor.ts";
 import { isHeld } from "../codespace/standing-by.ts";
+import * as HeldOps from "../held/held-ops.ts";
 import * as AnswerActor from "./answer-actor.ts";
 import * as JobsSql from "./jobs-sql.ts";
 import { idleTimeoutOf } from "./idle-timeout.ts";
@@ -157,6 +158,7 @@ function enqueue(
         { ok: false, error: "renewed before a runner took it" },
         now,
       );
+      HeldOps.left(context, untaken.id);
       SessionsOps.moveSession(context, mine.id, "ended", now, {
         why: "renewed",
         cause: "renewed",
@@ -212,6 +214,7 @@ function enqueue(
         { ok: false, error: "stopped before a runner took it" },
         now,
       );
+      HeldOps.left(context, untaken.id);
       const was = JobsSql.stored(untaken).spec;
       if (was.kind !== "wake") {
         // A resume's conversation is still there to resume.
@@ -236,6 +239,11 @@ function enqueue(
   }
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
   JobsSql.insertJob(sql, { id, agentId: body.agentId, spec }, now);
+  HeldOps.enqueued(
+    context,
+    { id, agentId: body.agentId, kind: spec.kind },
+    now,
+  );
   // A container's session asleep, with nothing under way for it: nothing runs, and its home is as last
   // saved, so it's stopped now. Booting a container to stop it could only fail where its home no
   // longer fits its disk (keys-lead's). This rests on `asleep` meaning saved: githostd tells githost a
@@ -388,6 +396,7 @@ function hand(
       { ok: false, error: "its session ended before a runner ran it" },
       now,
     );
+    HeldOps.left(context, next.id);
     next = JobsSql.selectNext(sql, now, room, endsOnly);
   }
   if (next === undefined) return undefined;
@@ -395,6 +404,7 @@ function hand(
     return undefined;
   const until = now + (held ? JobsSql.SILENT_MS : JobsSql.LEASE_MS);
   const leased = JobsSql.lease(sql, next.seq, until);
+  HeldOps.left(context, leased.id);
   // A wake takes its place now: the runner is starting it.
   if (
     leased.kind === "wake" &&
@@ -630,6 +640,7 @@ function finish(
 ): RunnerQueue.QueueSession[] {
   const sql = context.sql;
   JobsSql.markDone(sql, j.id, result, now);
+  HeldOps.left(context, j.id);
   const spec = JobsSql.stored(j).spec;
   const move = SessionsOps.moveSession;
   const opts = {

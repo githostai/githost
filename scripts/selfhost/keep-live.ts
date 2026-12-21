@@ -18,7 +18,6 @@ export interface LiveBinding {
   name: string;
   text?: string | undefined;
   queue_name?: string | undefined;
-  namespace_id?: string | undefined;
 }
 
 /** A version's Container application, as Cloudflare lists it: each image by its key. */
@@ -39,8 +38,6 @@ export interface Live {
   images: Record<string, string>;
   /** The queues it sends to, by name: each one exists. */
   queues: Set<string>;
-  /** Its rate limiters' namespaces, by binding. */
-  limiters: Record<string, string>;
 }
 
 /** The version a Worker serves wholly, or why there's none to keep. */
@@ -94,7 +91,6 @@ export function liveOf(
     secrets: new Set(),
     images: {},
     queues: new Set(),
-    limiters: {},
   };
   for (const b of bindings) {
     if (b.type === "plain_text" && b.text !== undefined)
@@ -102,8 +98,6 @@ export function liveOf(
     else if (b.type === "secret_text") live.secrets.add(b.name);
     else if (b.type === "queue" && b.queue_name !== undefined)
       live.queues.add(b.queue_name);
-    else if (b.type === "ratelimit" && b.namespace_id !== undefined)
-      live.limiters[b.name] = b.namespace_id;
   }
   for (const c of containers)
     for (const [key, ref] of Object.entries(c.images ?? {}))

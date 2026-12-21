@@ -24,6 +24,7 @@ import { HttpError, fromHttpErrorResponse } from "@githost/lib/http-error";
 import { ANON_PERIOD_S, chargeAddress } from "@githost/lib/shed";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** What a client reads of the instance: main's /api/instance. */
 interface InstanceInfo {
@@ -40,7 +41,7 @@ interface InstanceInfo {
 async function charge(env: Bindings, request: Request): Promise<void> {
   if (
     !(await chargeAddress(
-      env.AnonLimiter,
+      limitOn(env.LimitDomain, "AnonLimiter"),
       request.headers.get("cf-connecting-ip"),
     ))
   )

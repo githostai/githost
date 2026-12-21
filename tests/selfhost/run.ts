@@ -144,7 +144,7 @@ const GITHUB =
 // 1. Refusals before the account.
 
 await check(
-  "flags: no host, a bad prefix, an unknown environment or a bad namespace is refused before cf runs",
+  "flags: no host, a bad prefix or an unknown environment is refused before cf runs",
   () => {
     const s = secretsFolder("flags", { "githost-auth.prod.env": GITHUB });
     const cfg = configFile("flags");
@@ -162,7 +162,6 @@ await check(
       selfhost([...base(s, cfg), "--env", "dev"]),
       /--env is prod or staging/,
     );
-    refused(selfhost([...base(s, cfg), "--namespace", "0"]), /--namespace/);
   },
 );
 
