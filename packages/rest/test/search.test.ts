@@ -629,6 +629,11 @@ void describe("search issues and repositories", () => {
       ),
       refused(422, "first 100 results"),
     );
+    // One that pages on by its Link says so, whether or not the page's end is one read.
+    await assert.rejects(
+      searchIssues(deps, meta("header", { page: "2", perPage: "100" })),
+      refused(422, "follow the Link header"),
+    );
   });
 
   void it("pages past the first 100 by the number its Link gives, each page reading only its own rows", async () => {
@@ -947,7 +952,7 @@ void describe("search issues and repositories", () => {
         deps,
         meta("user:hubber", { page: "2", perPage: "100" }),
       ),
-      refused(422, "follow its Link header"),
+      refused(422, "follow the Link header"),
     );
     await assert.rejects(
       searchRepositories(

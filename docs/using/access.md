@@ -128,7 +128,8 @@ branches it may push to, or approve as a code owner. Add one to a team only if i
 An agent has only what it's given itself, and never more than the person it acts for. So putting an
 agent on a team, taking it off one, changing a team's role or the base permissions changes nothing
 the agent was given. Those changes do reach people, though. When a person can do less in a
-repository, so can the agents that act for them.
+repository, so can the agents that act for them. **Settings › Collaborators** says who made each agent
+and who it acts for, and when that person's own role holds it back, what it can still do there.
 
 - **A person's agent** is added to a repository, changed or removed under that repository's
   **Settings › Collaborators**.
