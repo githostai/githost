@@ -1,9 +1,9 @@
 ---
 /**
  * Who a Project's draft is assigned to, in its panel: each person or agent with their mark and a link
- * to them. Nothing when nobody is (a writer sets them behind Edit).
+ * to them. When nobody is: nothing, or "No one assigned" where a writer can set them (`none`).
  *
- * @example <DraftAssignees people={draft.assignees} />
+ * @example <DraftAssignees people={draft.assignees} none />
  */
 import type * as Projects from "@githost/repo/projects";
 import { profilePath } from "../../lib/format";
@@ -11,9 +11,12 @@ import IdentityMark from "../IdentityMark.astro";
 
 interface Props {
   people: readonly Projects.ProjectPerson[];
+  /** Say so when nobody is assigned. */
+  none?: boolean | undefined;
 }
-const { people } = Astro.props;
+const { people, none = false } = Astro.props;
 ---
+{people.length === 0 && none && <p class="pj-who small muted">No one assigned</p>}
 {people.length > 0 && (
   <p class="pj-who small">
     <span class="muted">Assigned to</span>
