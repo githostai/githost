@@ -193,7 +193,7 @@ const Fold = t.resolved !== undefined ? "details" : "div";
             <span class="hint">Commits the change to the pull request's branch, as you.</span>
           </form>
         ) : Astro.locals.me !== null && <p class="hint">{t.outdated ? "The suggestion is on an earlier head; it can't be applied." : canApply.why}</p>)}
-        <Reactions reactions={c.reactions} target={`review-comment:${c.id}`} can={canReply.ok} anchor={`discussion_r${c.id}`} />
+        {!(mayChange(c) && change !== undefined && change.editing === String(c.id)) && <Reactions reactions={c.reactions} target={`review-comment:${c.id}`} can={canReply.ok} anchor={`discussion_r${c.id}`} />}
         </>}
       </li>
     ))}
