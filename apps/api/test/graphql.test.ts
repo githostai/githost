@@ -2675,6 +2675,28 @@ describe("labels, milestones and assignees (gh issue create and edit)", () => {
     ]);
   });
 
+  it("deletes an issue by its node id, as GitHub's deleteIssue, and answers its repository", async () => {
+    const w = world();
+    const del = await gql(
+      w,
+      'mutation($id:ID!){ deleteIssue(input:{issueId:$id,clientMutationId:"x"}){ clientMutationId repository{ nameWithOwner } } }',
+      { id: ISSUE_ID },
+    );
+    expect(answerOf(del)).toEqual({
+      data: {
+        deleteIssue: {
+          clientMutationId: "x",
+          repository: { nameWithOwner: "acceptance/pin" },
+        },
+      },
+      errors: [],
+    });
+    bounded(del);
+    expect(repoCalls(w).filter((c) => c.startsWith("DELETE"))).toEqual([
+      "DELETE /issues/" + String(ISSUE.number),
+    ]);
+  });
+
   it("locks with a reason and unlocks as gh does, the record's locked and activeLockReason after; a reason GitHub lacks is refused unwritten", async () => {
     const w = world();
     const lock = await gql(
@@ -4251,6 +4273,30 @@ describe("projectsV2: an owner's and a repository's Projects (listedProjects)", 
     // hubot asked mona's Tenant, which said outside.
     expect(w.sent.filter((s) => s.to === "tenant").length).toBe(1);
     expect((await listed(w, "first: 10")).numbers).toEqual([4, 3, 2, 1]);
+  });
+
+  it("answers an agent's own as none, so gh's --project goes on to the repository's and organization's (#204)", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      "{ viewer{ projectsV2(first: 100, orderBy: {field: TITLE, direction: ASC}){ totalCount nodes{ id title } pageInfo{ hasNextPage endCursor } } } }",
+      {},
+      { auth: "Bearer " + w.accounts.agent.token },
+    );
+    bounded(r);
+    expect(answerOf(r)).toEqual({
+      data: {
+        viewer: {
+          projectsV2: {
+            totalCount: 0,
+            nodes: [],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        },
+      },
+      errors: [],
+    });
+    expect(w.sent.filter((s) => s.to === "tenant")).toEqual([]);
   });
 
   it("lists a repository's linked Projects: another owner's private one to that owner alone", async () => {

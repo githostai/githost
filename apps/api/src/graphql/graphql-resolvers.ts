@@ -439,9 +439,11 @@ class ActorNode {
   }
   /**
    * Its Projects, open and closed, those the caller may see, in `orderBy`'s order (newest number
-   * first by default): its Tenant, then the directory's page.
+   * first by default): its Tenant, then the directory's page. An agent owns none, and `gh issue
+   * create --project` asks the caller for its own before it looks at the repository's.
    */
-  projectsV2(a: GraphqlProjects.ProjectsArgs) {
+  async projectsV2(a: GraphqlProjects.ProjectsArgs) {
+    if (this.a.type === "Bot") return emptyConnection<never>();
     return GraphqlProjects.ownerProjects(this.ctx, this.a.id, a);
   }
   /**
@@ -4187,6 +4189,20 @@ const rootValue = {
       .deleteComment(scope, commentId)
       .catch(mutationFail("delete the comment"));
     return { clientMutationId: mutationId(i) };
+  },
+  /** GitHub's deleteIssue: an admin's, the issue hidden at once and restorable on githost for a while. */
+  async deleteIssue(
+    { input: i }: Input<{ readonly issueId: string }>,
+    ctx: GraphqlContext,
+  ) {
+    const s = conversationOf(ctx, i.issueId, ["Issue"]);
+    await ctx.data
+      .deleteIssue(s.scope, s.number)
+      .catch(mutationFail("delete the issue"));
+    return {
+      clientMutationId: mutationId(i),
+      repository: new RepositoryNode(ctx, s.scope, factsOf(s.scope)),
+    };
   },
   /** GitHub's lockLockable: the issue or pull request locked, with a reason or none. */
   async lockLockable(
