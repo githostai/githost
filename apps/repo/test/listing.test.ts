@@ -173,6 +173,15 @@ async function freshTenant(): Promise<void> {
   ]);
 }
 
+/** The table a Tenant kept session moments in, which timeline/0009 drops once its rows are carried. */
+const momentsTable = (sql: SqlStorage): void => {
+  sql.exec(
+    "CREATE TABLE timeline_session (seq INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL, " +
+      "session TEXT NOT NULL, moment TEXT NOT NULL, why TEXT, until INTEGER, detail TEXT, " +
+      "at INTEGER NOT NULL, by_id INTEGER)",
+  );
+};
+
 describe("the owner's listing row", () => {
   beforeEach(freshTenant);
 
@@ -2376,6 +2385,7 @@ describe("the owner's listing row", () => {
       sql.exec(
         "DELETE FROM _migrations WHERE aspect = 'timeline' AND version = 8",
       );
+      momentsTable(sql);
       sql.exec("DROP TABLE timeline_run");
       const moment = (
         session: string,
@@ -2729,6 +2739,7 @@ describe("the owner's listing row", () => {
       sql.exec(
         "DELETE FROM _migrations WHERE aspect = 'listing-run-cause' AND version = 2",
       );
+      momentsTable(sql);
       sql.exec("DELETE FROM agent_listing");
       for (const [id, run] of [
         [AGENT + 1, "none"],

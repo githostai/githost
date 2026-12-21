@@ -44,8 +44,9 @@ const PIECE: usize = 256 << 10;
 const REDRAWING: Duration = Duration::from_secs(1);
 /// How long a shell's last words are waited for once it has ended.
 const LAST_WORDS: Duration = Duration::from_millis(500);
-/// How long the first command waits for the shell to be ready for it.
-const READY: Duration = Duration::from_secs(5);
+/// How long the first command waits for a prompt while what's in front is `Setup::before`, which a line typed
+/// has become the shell.
+const WAITING: Duration = Duration::from_secs(1);
 
 fn hold<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -56,13 +57,15 @@ pub struct Setup<'a> {
     pub shell: &'a str,
     /// Run in place of a shell, found as a login shell finds it.
     pub run: Option<Vec<String>>,
+    /// Started in the shell's place, and becomes it (first_shell.rs).
+    pub before: Option<Vec<String>>,
     pub folder: &'a Path,
     pub env: &'a [(String, String)],
     pub cols: u16,
     pub rows: u16,
     /// What its screen says before the shell does.
     pub greeting: Option<String>,
-    /// What to type into the shell once it's ready, as its person would. Asked off the caller's
+    /// What to type into the shell once it's ready, as its person would, unless they've typed already. Asked off the caller's
     /// thread, since finding out may run a program.
     pub first: Option<Box<dyn FnOnce() -> Option<String> + Send>>,
 }
@@ -97,6 +100,8 @@ struct State {
     resized: Option<Instant>,
     /// When someone last typed here, or it was opened.
     typed: Instant,
+    /// Whether anyone has typed here at all.
+    typed_in: bool,
     /// Its shell has ended, so its process id may be another's by now.
     ended: bool,
 }
@@ -235,24 +240,21 @@ impl Terminals {
         setup: Setup,
     ) -> std::io::Result<Arc<Terminal>> {
         // `"$@"`, so nothing in what's run is read as shell.
-        let args = setup.run.as_ref().map_or(Vec::new(), |run| {
-            let how = ["-c", "exec \"$@\"", "terminal"].map(String::from);
-            [&how[..], run].concat()
-        });
+        let (program, args) = match (&setup.run, setup.before.as_deref()) {
+            (Some(run), _) => {
+                let how = ["-c", "exec \"$@\"", "terminal"].map(String::from);
+                (setup.shell, [&how[..], run].concat())
+            }
+            (None, Some([program, args @ ..])) => (program.as_str(), args.to_vec()),
+            (None, _) => (setup.shell, Vec::new()),
+        };
         let id = format!(
             "{}-{}",
             self.start,
             self.next.fetch_add(1, Ordering::SeqCst)
         );
         let env = [setup.env, &[(ID_ENV.into(), id.clone())]].concat();
-        let pty = Pty::spawn(
-            setup.shell,
-            &args,
-            setup.folder,
-            &env,
-            setup.cols,
-            setup.rows,
-        )?;
+        let pty = Pty::spawn(program, &args, setup.folder, &env, setup.cols, setup.rows)?;
         let (reads, mut writes) = (pty.master.try_clone()?, pty.master.try_clone()?);
         let (input, typed) = std::sync::mpsc::sync_channel::<Vec<u8>>(64);
         let mut screen = Screen::new(setup.cols, setup.rows);
@@ -274,6 +276,7 @@ impl Terminals {
                 windows: Vec::new(),
                 resized: None,
                 typed: Instant::now(),
+                typed_in: false,
                 ended: false,
             }),
         });
@@ -306,13 +309,24 @@ impl Terminals {
         }
         if let Some(first) = setup.first.filter(|_| setup.run.is_none()) {
             let t = t.clone();
+            let waits = setup.before.is_some();
             std::thread::spawn(move || {
                 let Some(line) = first() else { return };
                 let since = Instant::now();
-                while !t.pty.editing() && since.elapsed() < READY {
+                // With no prompt, what's reading is some program's question, such as one their shell's own
+                // setup asks, so it waits for one however long that takes.
+                while !t.pty.editing() && !(waits && since.elapsed() > WAITING) {
+                    if hold(&t.state).ended {
+                        return;
+                    }
                     std::thread::sleep(Duration::from_millis(20));
                 }
-                let _ = t.input.send(format!("{line}\r").into_bytes());
+                // Whoever typed first has the terminal: this would land in the middle of theirs, or answer
+                // what a program of theirs is asking. Held, so nothing is typed between looking and typing.
+                let state = hold(&t.state);
+                if !state.typed_in {
+                    let _ = t.input.try_send(format!("{line}\r").into_bytes());
+                }
             });
         }
         Ok(t)
@@ -502,7 +516,11 @@ impl Terminals {
     /// Send what someone typed: false once the terminal has ended.
     pub fn typed(&self, t: &Terminal, bytes: Vec<u8>) -> bool {
         (self.used)(Use::Act);
-        hold(&t.state).typed = Instant::now();
+        {
+            let mut state = hold(&t.state);
+            state.typed = Instant::now();
+            state.typed_in = true;
+        }
         t.input.send(bytes).is_ok()
     }
 
@@ -586,5 +604,52 @@ fn end(t: &Arc<Terminal>) {
             std::thread::sleep(Duration::from_secs(1));
             signal(&t, libc::SIGKILL);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a terminal shows of `cat`, which reads and never edits as a shell's prompt does: as what's in
+    /// front, or (`waits`) as what waits to become the shell.
+    fn shown(waits: bool, typed: Option<&str>) -> String {
+        let terminals = Arc::new(Terminals::new(|_| {}));
+        let t = terminals
+            .open("7", &Which::First, None, |_| Setup {
+                shell: "/bin/cat",
+                run: None,
+                before: waits.then(|| vec!["/bin/cat".into()]),
+                folder: Path::new("/"),
+                env: &[],
+                cols: 80,
+                rows: 24,
+                greeting: None,
+                first: Some(Box::new(|| Some("githosts".into()))),
+            })
+            .unwrap()
+            .unwrap();
+        let (_, frames) = terminals.join(&t);
+        if let Some(line) = typed {
+            terminals.typed(&t, format!("{line}\r").into_bytes());
+        }
+        let mut seen = Vec::new();
+        let since = Instant::now();
+        while since.elapsed() < WAITING + Duration::from_secs(2) {
+            if let Ok(f) = frames.recv_timeout(Duration::from_millis(100)) {
+                seen.extend(f);
+            }
+        }
+        terminals.asked(&t, 0, Ask::End);
+        String::from_utf8_lossy(&seen).into_owned()
+    }
+
+    #[test]
+    fn the_first_line_never_answers_a_program_or_joins_its_persons_own() {
+        assert!(shown(true, None).contains("githosts"));
+        assert!(!shown(false, None).contains("githosts"));
+        let theirs = shown(true, Some("mine"));
+        assert!(theirs.contains("mine"), "{theirs}");
+        assert!(!theirs.contains("githosts"), "{theirs}");
     }
 }

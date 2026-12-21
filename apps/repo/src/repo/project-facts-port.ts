@@ -16,6 +16,15 @@ interface ProjectFactsPort {
     told: ProjectFactsTold,
   ): Promise<Projects.FactsAnswer | "gone">;
   /**
+   * Tell Project `projectId` its item's issue was deleted (PUT /items/deleted, the same claim): one
+   * call. The item is kept out of sight there until it's restored (`tell`) or purged. "gone": the
+   * Project is no more.
+   */
+  deleted(
+    projectId: number,
+    told: Projects.DeletedTold,
+  ): Promise<"told" | "gone">;
+  /**
    * Offer Project `projectId` an issue it hasn't, as it adds from here by itself: one call (PUT
    * /items/offer, S(repo, project-facts)): its item, or null where no filter takes it. "gone": the
    * Project is no more.
