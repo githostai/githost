@@ -146,6 +146,7 @@ import {
   root,
 } from "./selfhost/images.ts";
 import { prepareImages, type ToPrepare } from "./selfhost/prepare-images.ts";
+import { removeForgotten } from "./selfhost/remove-disks.ts";
 import { INSTANCE_ENV, type Instance } from "./selfhost/instance.ts";
 import { BROWSER_CHECK, browserCheckChange } from "./selfhost/scripted.ts";
 import { zoneOf, type Zone } from "./selfhost/zone.ts";
@@ -1659,6 +1660,15 @@ if (move?.stage === "undone") {
         ),
     );
   forgetMove(secretsDir);
+}
+
+// Last, once the deploy is done: the saved disks of codespaces their people deleted, with the sign-ins and
+// files in them. githost can't remove one itself, so each deploy does, and none of it can fail the deploy.
+const folders = prod.engine.r2.find((b) => b.binding === "folders");
+if (folders !== undefined) {
+  step("Deleted codespaces' disks");
+  for (const line of await removeForgotten(run, rn(folders.name), Date.now()))
+    say(`  ${line}`);
 }
 
 step("Done");
