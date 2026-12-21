@@ -5646,7 +5646,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 4,
     summary:
-      "{name?, permissions?, repositories?, expires_at?}: change one in place, its value kept (githost#548): the repositories as the caller reads them (repo's readable, 1), auth's PATCH /tokens/:id (1), which judges a widening as making and refuses a token widening itself (403) or a later end (422), and the repositories' and organization's names (2). 200.",
+      "{name?, permissions?, repositories?, expires_at?}: change one in place, its value kept (githost#548): the repositories as the caller reads them (repo's readable, 1), auth's PATCH /tokens/:id (1), which judges a widening as making and refuses a token widening itself (403) or a later end (422), its repositories as the caller reads them (1) and the organization's name (1). 200.",
   },
   {
     aspect: "principals",

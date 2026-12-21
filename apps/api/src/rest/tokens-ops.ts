@@ -128,48 +128,52 @@ function tokenOut(
   };
 }
 
+/**
+ * `tokens` as the caller sees them: a repository deleted since, or that they can't read any more, is only
+ * counted, since its name may be a later one's. The first MAX_READABLE are read at once, and no more. 2 calls.
+ */
+async function shown(
+  call: RestCall,
+  caller: Resolved["caller"],
+  tokens: readonly Credential.View[],
+): Promise<ReturnType<typeof tokenOut>[]> {
+  const asked = [
+    ...new Set(
+      tokens.flatMap((t) => (t.repositories === "all" ? [] : t.repositories)),
+    ),
+  ].slice(0, MAX_READABLE);
+  const orgIds = tokens.flatMap((t) =>
+    t.agentsOrg === null ? [] : [t.agentsOrg],
+  );
+  const [read, orgs] = await Promise.all([
+    asked.length === 0
+      ? undefined
+      : readableOf(call, caller, { names: [], ids: asked }),
+    accountsByIds(call.directory, orgIds),
+  ]);
+  const named = new Map(read?.found.map((f) => [f.repo.repoId, f.repo]));
+  return tokens.map((t) => {
+    const ids = t.repositories === "all" ? [] : t.repositories;
+    const names = ids.flatMap((id) => {
+      const repo = named.get(id);
+      return repo === undefined ? [] : [`${repo.ownerLogin}/${repo.name}`];
+    });
+    return tokenOut(
+      t,
+      t.repositories === "all" ? "all" : names,
+      ids.length - names.length,
+      t.agentsOrg === null ? null : (orgs.get(t.agentsOrg)?.login ?? "ghost"),
+      undefined,
+    );
+  });
+}
+
 async function list(call: RestCall, holder: Holder): Promise<Response> {
   const r = await resolve(call, holder, false);
   const page = await CredentialClient.listTokens(access(call, r), {
     accountId: r.accountId,
   });
-  const ids = [
-    ...new Set(
-      page.tokens.flatMap((t) =>
-        t.repositories === "all" ? [] : t.repositories,
-      ),
-    ),
-  ];
-  // One deleted since, or that the caller can't read any more, is only counted: its name may be a later one.
-  // The first MAX_READABLE are read at once, and no more.
-  const directory = call.directory;
-  const orgIds = page.tokens.flatMap((t) =>
-    t.agentsOrg === null ? [] : [t.agentsOrg],
-  );
-  const asked = ids.slice(0, MAX_READABLE);
-  const [read, orgs] = await Promise.all([
-    asked.length === 0
-      ? undefined
-      : readableOf(call, r.caller, { names: [], ids: asked }),
-    accountsByIds(directory, orgIds),
-  ]);
-  const named = new Map(read?.found.map((f) => [f.repo.repoId, f.repo]));
-  const response = json(
-    page.tokens.map((t) => {
-      const ids = t.repositories === "all" ? [] : t.repositories;
-      const names = ids.flatMap((id) => {
-        const repo = named.get(id);
-        return repo === undefined ? [] : [`${repo.ownerLogin}/${repo.name}`];
-      });
-      return tokenOut(
-        t,
-        t.repositories === "all" ? "all" : names,
-        ids.length - names.length,
-        t.agentsOrg === null ? null : (orgs.get(t.agentsOrg)?.login ?? "ghost"),
-        undefined,
-      );
-    }),
-  );
+  const response = json(await shown(call, r.caller, page.tokens));
   // Every live token is listed; ended ones past auth's page are cut, and the header says so.
   if (page.more) response.headers.set("x-githost-truncated", "true");
   return response;
@@ -290,26 +294,8 @@ async function change(
       ...(asked.expiresAt === undefined ? {} : { expiresAt: asked.expiresAt }),
     },
   );
-  const directory = call.directory;
-  const [named, orgs] = await Promise.all([
-    reposByIds(directory, view.repositories === "all" ? [] : view.repositories),
-    accountsByIds(directory, view.agentsOrg === null ? [] : [view.agentsOrg]),
-  ]);
-  return json(
-    tokenOut(
-      view,
-      view.repositories === "all"
-        ? "all"
-        : view.repositories.flatMap((rid) => {
-            const repo = named.get(rid);
-            return repo === undefined ? [] : [`${repo.owner}/${repo.name}`];
-          }),
-      view.agentsOrg === null
-        ? null
-        : (orgs.get(view.agentsOrg)?.login ?? "ghost"),
-      undefined,
-    ),
-  );
+  const [out] = await shown(call, r.caller, [view]);
+  return json(out);
 }
 
 async function revoke(

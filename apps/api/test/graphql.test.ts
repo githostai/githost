@@ -1737,6 +1737,7 @@ describe("a fork head's repository", () => {
     ownerLogin: "mona",
     visibility: "public",
     archived: false,
+    hasWiki: true,
     createdAt: 1,
     description: "mona's fork",
     topics: [],
