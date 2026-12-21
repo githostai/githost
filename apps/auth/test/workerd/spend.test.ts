@@ -3676,6 +3676,26 @@ describe("each route's calls, within its row", () => {
   });
 });
 
+describe("a funding that says the budget it was offered on (`was`)", () => {
+  it("a first start's, null for none, funds an agent with no budget; the same form again adds nothing", async () => {
+    await world();
+    const fund = async (was: number | null) =>
+      await call(ACCOUNTS.agent, await seal("person"), "POST", "/budget/fund", {
+        amount: 20_000_000,
+        was,
+      });
+    expect((await fund(null)).status).toBe(200);
+    expect((await stateOf(ACCOUNTS.agent)).budget).toBe(20_000_000);
+    // A second tab, or Back after the start failed, sends what it was opened with.
+    const again = await fund(null);
+    expect(again.status).toBe(409);
+    expect(again.body).toMatchObject({ type: "changed" });
+    expect((await stateOf(ACCOUNTS.agent)).budget).toBe(20_000_000);
+    expect((await fund(20_000_000)).status).toBe(200);
+    expect((await stateOf(ACCOUNTS.agent)).budget).toBe(40_000_000);
+  });
+});
+
 describe("a funding named by its Idempotency-Key", () => {
   const budgetOf = async (id: number): Promise<number | null> =>
     (await stateOf(id)).budget;
