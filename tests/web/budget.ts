@@ -123,6 +123,7 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/index.astro": 8, // the repository (2) and the item with its Project's fields (1), saving it (1), plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field].astro": 9, // the repository (2), the Project's fields and the issue's place in it (2), setting it (1), plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field]/menu.astro": 6, // the repository (2) and the Project's fields and the issue's place in it (2), plus the session's
+  "[owner]/[repo]/codespaces/menu.astro": 5, // the repository (2) and the viewer's codespaces on it (1), plus the session's
   "[owner]/[repo]/preview.astro": 8, // the repository (2) and the text rendered as a comment's is (at most 3), plus the shell's fixed calls
   "[owner]/[repo]/activity.astro": 9, // 5; a restore's post +1 (…/archived-refs/restore), and +1 more only when it's refused for a taken name (one check that the suggested name is free)
   "[owner]/[repo]/activity/removals/index.astro": 6, // the shell's 2, the repository (2), and on a POST the ask (1) before the redirect
@@ -294,6 +295,13 @@ export const CEILINGS: Record<string, number> = {
   "settings/agents.astro": 9, // the viewer's agents (with stats), plus the orgs they're in and their names (2), and the shell's
   // The owner's connector: the shell's 2, then one call (the list, or a revoke that redirects).
   "settings/connections.astro": 4,
+  // A person's own codespaces (lib/account/codespaces.ts): the shell's 2, then a page of them, their
+  // repositories' names and which the viewer still reads (3).
+  "codespaces/index.astro": 5,
+  // The shell's 2, the month's machine time (1), and the viewer's repositories to offer (2).
+  "codespaces/new.astro": 5,
+  // The shell's 2, the codespace, its repository's name and whether the viewer still reads it (3).
+  "codespaces/[name]/settings.astro": 6,
   "settings/codespaces/[...path].astro": 12, // a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again
   "orgs/[org]/settings/secrets/[kind]/[...path].astro": 14, // the org (3) and the sign-in switches (whether Billing is listed); a secret's form (6): auth's claim, the secret, the key, the repositories it's selected for and their names, and those to choose from, plus the shell's; a refused save as a person's
   "[owner]/[repo]/settings/secrets/[kind]/[...path].astro": 9, // the repository's page reads; a secret's form: it and the key (2), plus the shell's; a save and its reply, 2

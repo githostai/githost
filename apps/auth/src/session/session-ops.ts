@@ -1110,6 +1110,8 @@ async function enqueueWake(
   // A session on a person's own machine has no runner githost can ask: it wakes when they resume it.
   if (Machine.onMachine(session.runner)) return;
   const agent = refreshAgent(context);
+  // What its runner had last said of it before this wake is asked.
+  const heard = SessionSql.select(context.sql, session)?.lastMoveSeq;
   const queue = await runnerQueueAccess(access, "session");
   await RunnerQueueClient.enqueue(
     queue,
@@ -1126,9 +1128,14 @@ async function enqueueWake(
       ownerId: agent.ownerId,
     },
   );
-  // Queued: the session says who woke it ("Woken by …").
+  // Queued: the session says who woke it ("Woken by …"). Unless it was refused already, which can come
+  // back while the queue is still answering: nothing woke it, and the mark would read as a wake still
+  // on its way (the page's Waking).
   const now = Date.now();
   context.storage.transactionSync(() => {
+    const s = SessionSql.select(context.sql, session);
+    if (s === undefined || (s.state === "asleep" && s.lastMoveSeq !== heard))
+      return;
     SessionSql.markWoken(context.sql, session, by.id, now);
   });
 }
@@ -6249,16 +6256,19 @@ async function sessionMoved(
     if (after === undefined)
       SessionSql.advanceMoveSeq(context.sql, ref, body.seq);
     // Asleep already, and now refused a wake: the sleep hasn't changed, but why it goes on has.
+    // The wake it was asked is over, refused as before or not: nothing woke it, so nothing says so.
     if (
       after === undefined &&
       !notRenewed &&
       session.state === "asleep" &&
       body.state === "asleep" &&
-      body.why !== null &&
-      body.why !== session.wakeRefused
+      body.why !== null
     ) {
-      SessionSql.setWakeRefused(context.sql, ref, body.why);
-      caught.resaid = true;
+      SessionSql.clearWoken(context.sql, ref);
+      if (body.why !== session.wakeRefused) {
+        SessionSql.setWakeRefused(context.sql, ref, body.why);
+        caught.resaid = true;
+      }
     }
     // Put back to work: whoever made it, told its renewal didn't start, hears this one goes on. One
     // put back to sleep did no work, so nobody's told it's back at it. The revert already moved it,

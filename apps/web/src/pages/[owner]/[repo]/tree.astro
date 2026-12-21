@@ -14,7 +14,7 @@
 import Blankslate from "../../../components/Blankslate.astro";
 import CodeHome from "../../../components/CodeHome.astro";
 import { codeHomeData, newestOf } from "../../../lib/code-home";
-import CloneMenu from "../../../components/CloneMenu.astro";
+import CodeMenu from "../../../components/CodeMenu.astro";
 import FileList from "../../../components/FileList.astro";
 import Flash from "../../../components/Flash.astro";
 import AddFileMenu from "../../../components/repo/AddFileMenu.astro";
@@ -26,7 +26,7 @@ import * as WatchesClient from "@githost/repo/watches-client";
 import type { Tree, TreeCommits } from "../../../lib/api";
 import { ApiError } from "../../../lib/api-error";
 import { findWatch, folderGlob, watchable, watchRef } from "../../../lib/watch";
-import { archivePath, blobPath, branchesPath, cloneUrl, newBranchPath, refName, repoParam, shortRef, tagsPath, treePath } from "../../../lib/format";
+import { archivePath, blobPath, branchesPath, branchShown, cloneUrl, newBranchPath, refName, repoParam, shortRef, tagsPath, treePath } from "../../../lib/format";
 import { alreadyFound } from "../../../lib/already-found";
 import { flash, load } from "../../../lib/page";
 import { onRepo } from "../../../lib/repo/collab";
@@ -93,7 +93,7 @@ const head = newestOf(entryCommits);
       <RefBar create={canAdd ? newBranchPath(name, refName(current)) : undefined} repo={name} current={current} ref={ref} branches={branches} tags={tags} defaultBranch={repo.defaultBranch} href={(r) => treePath(name, r, path)} all={branchesPath(name)} allTags={tagsPath(name)} capped={refsRead?.capped} path={path}>
         {canWatch && <WatchButton repo={name} glob={glob} ref={on} base={base} watching={watching} what={path !== "" ? path : "any file here"} />}
         {canAdd && <AddFileMenu repo={name} branch={refName(current)} dir={path} />}
-        <CloneMenu url={cloneUrl(repo.url, Astro.url.origin)} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
+        <CodeMenu repo={name} branch={branchShown(current, repo.defaultBranch)} url={cloneUrl(repo.url, Astro.url.origin)} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
       </RefBar>
       {more > 0 && (
         <Flash variant="attention" title={`Showing the first ${n(tree.entries.length)} of ${n(tree.total!)} entries, by name.`}>

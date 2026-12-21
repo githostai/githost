@@ -1,0 +1,42 @@
+// What a codespace of a person's own is said to be doing, from what its machine, its person and Claude Code say.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { BY_KIND } from "../src/components/states.ts";
+import { codespaceStanding } from "../src/lib/codespace-words.ts";
+
+void test("one that agents may start on says so, asleep too, and asks for a sign-in only then", () => {
+  const cases = [
+    ["Available", false, false, 0, "awake"],
+    ["Available", false, true, 0, "awake"],
+    ["Available", true, false, 0, "sign_in"],
+    ["Available", true, true, 0, "standing_by"],
+    ["Available", true, null, 0, "standing_by"],
+    ["Available", true, true, 2, "working"],
+    ["Shutdown", false, false, 0, "asleep"],
+    ["Shutdown", true, false, 0, "sign_in"],
+    ["Shutdown", true, true, 0, "standing_by"],
+  ] as const;
+  for (const [state, standingBy, signedIn, agents, standing] of cases) {
+    assert.equal(
+      codespaceStanding({ state, standingBy, signedIn, agents }),
+      standing,
+    );
+    assert.notEqual(BY_KIND.codespace[standing]?.word, undefined);
+  }
+});
+
+void test("one between the two, or that failed, says only that", () => {
+  const cases = [
+    ["Queued", "queued"],
+    ["Starting", "starting"],
+    ["ShuttingDown", "stopping"],
+    ["Failed", "failed"],
+  ] as const;
+  for (const [state, standing] of cases) {
+    assert.equal(
+      codespaceStanding({ state, standingBy: true, signedIn: true, agents: 1 }),
+      standing,
+    );
+    assert.notEqual(BY_KIND.codespace[standing]?.word, undefined);
+  }
+});

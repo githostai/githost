@@ -1,0 +1,84 @@
+---
+// One of your codespaces' settings (githost/program#474): its name, its size, when it sleeps and how long
+// it's kept, and deleting it, which says first what goes with it.
+//
+// Calls: the codespace and its repository (3, lib/account/codespaces.ts), beside the shell's.
+import { AGENT_SIZES, AGENT_SIZE_WORDS } from "@githost/lib/agent-size";
+import { IDLE_MINUTES, MAX_DISPLAY_NAME, RETENTION_MINUTES } from "@githost/auth/codespace";
+import { machineOf } from "@githost/lib/codespace-machines";
+import Button from "../../../components/Button.astro";
+import CodespaceFactsLine from "../../../components/codespaces/CodespaceFactsLine.astro";
+import DeleteCodespace from "../../../components/codespaces/DeleteCodespace.astro";
+import PageHeader from "../../../components/PageHeader.astro";
+import StateLabel from "../../../components/StateLabel.astro";
+import Layout from "../../../layouts/Layout.astro";
+import { ownCodespace } from "../../../lib/account/codespaces";
+import { codespaceSettingsPath, codespacesPath, ownCodespacePath } from "../../../lib/format";
+import { load } from "../../../lib/page";
+
+const { services, me } = Astro.locals;
+if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+if (me.kind !== "user") return Astro.rewrite("/404");
+const c = await load(Astro, () => ownCodespace(services, Astro.params.name ?? ""));
+if (c instanceof Response) return c;
+const here = codespaceSettingsPath(c.name);
+const asking = Astro.url.searchParams.get("confirm") === "delete";
+const DAY = 24 * 60;
+---
+<Layout title={`Settings · ${c.displayName}`} crumbs={[{ label: "Your codespaces", href: codespacesPath() }]}>
+  <PageHeader title={c.displayName}>
+    <StateLabel slot="status" kind="codespace" state={c.standing} size="sm" />
+    <Button slot="actions" href={ownCodespacePath(c.name)}>Open</Button>
+  </PageHeader>
+  <div class="stack cst">
+    <CodespaceFactsLine c={c} />
+    {asking && <DeleteCodespace c={c} action={here} cancel={here} />}
+    <section class="set-sec" aria-labelledby="cst-h">
+      <h2 id="cst-h">Settings</h2>
+      <form method="post" action={here} class="set-sheet">
+        <div class="set-body">
+          <div class="field">
+            <label for="cst-name">Name</label>
+            <input id="cst-name" name="displayName" type="text" required maxlength={MAX_DISPLAY_NAME} value={c.displayName} autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="cst-size">Size</label>
+            <select id="cst-size" name="size" aria-describedby="cst-size-hint">
+              {AGENT_SIZES.map((s) => <option value={s} selected={s === c.size}>{machineOf(s).display_name.split(",")[0]}: {AGENT_SIZE_WORDS[s]}</option>)}
+            </select>
+            <span class="hint" id="cst-size-hint">A new size takes effect the next time it starts.</span>
+          </div>
+          <div class="cst-two">
+            <div class="field">
+              <label for="cst-idle">Sleeps after</label>
+              <span class="cst-unit"><input id="cst-idle" name="idleMinutes" type="number" min={IDLE_MINUTES.min} max={IDLE_MINUTES.max} value={c.idleMinutes} inputmode="numeric" /> quiet minutes</span>
+            </div>
+            <div class="field">
+              <label for="cst-kept">Deleted after</label>
+              <span class="cst-unit"><input id="cst-kept" name="retentionDays" type="number" min="0" max={RETENTION_MINUTES.max / DAY} value={Math.round(c.retentionMinutes / DAY)} inputmode="numeric" /> days asleep</span>
+            </div>
+          </div>
+        </div>
+        <div class="set-foot"><Button type="submit" name="action" value="save">Save</Button></div>
+      </form>
+    </section>
+    {!asking && (
+      <section class="set-sec" aria-labelledby="cst-del-h">
+        <h2 id="cst-del-h">Delete this codespace</h2>
+        <div class="set-sheet danger">
+          <div class="set-row">
+            <div class="set-row-main"><p class="set-row-d">Its disk goes with it: work that was never pushed, the tools installed there, and its Claude sign-in.</p></div>
+            <Button href={`${here}?confirm=delete`} variant="outline-danger">Delete…</Button>
+          </div>
+        </div>
+      </section>
+    )}
+  </div>
+</Layout>
+<style>
+  .cst { max-width: 48rem; }
+  .cst-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap-rows); }
+  .cst-unit { display: flex; align-items: center; gap: var(--space-inline); font-size: var(--text-sm); }
+  .cst-unit input { width: 6rem; }
+  @media (max-width: 33.99rem) { .cst-two { grid-template-columns: minmax(0, 1fr); } }
+</style>

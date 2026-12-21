@@ -10,7 +10,8 @@ export type StateKind =
   | "review"
   | "run"
   | "session"
-  | "runner";
+  | "runner"
+  | "codespace";
 export type Look = {
   v: "accent" | "success" | "danger" | "done" | "attention" | "default";
   icon: IconName;
@@ -97,6 +98,23 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
   runner: {
     online: { v: "success", icon: "dot-fill", word: "Online" },
     offline: { v: "default", icon: "dot-fill", word: "Offline" },
+  },
+  // A codespace of a person's own, by its standing (lib/codespace-words.ts). Awake and able to work is
+  // green; the one thing it can wait on its person for is attention; asleep is its normal rest.
+  codespace: {
+    queued: { v: "default", icon: "clock", word: "Waiting for a machine" },
+    starting: { v: "default", icon: "clock", word: "Starting" },
+    sign_in: {
+      v: "attention",
+      icon: "key",
+      word: "Waiting for you to sign in",
+    },
+    standing_by: { v: "success", icon: "dot-fill", word: "Standing by" },
+    working: { v: "success", icon: "dot-fill", word: "Agents working" },
+    awake: { v: "default", icon: "dot-fill", word: "Awake" },
+    stopping: { v: "default", icon: "clock", word: "Going to sleep" },
+    asleep: { v: "default", icon: "moon", word: "Asleep" },
+    failed: { v: "danger", icon: "alert", word: "Couldn't start" },
   },
 };
 

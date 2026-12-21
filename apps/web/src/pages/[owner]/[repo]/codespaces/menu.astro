@@ -1,0 +1,33 @@
+---
+/**
+ * The viewer's codespaces on this repository, last used first, for the Code menu to show in place
+ * (components/CodeMenu.astro), fetched as it opens. Each opens its own codespace. Nothing at all when
+ * they have none here.
+ *
+ * Subrequests: the repository (1), the viewer's codespaces on it (1).
+ */
+import Icon from "../../../../components/Icon.astro";
+import StateLabel from "../../../../components/StateLabel.astro";
+import { codespacesOn } from "../../../../lib/account/codespaces";
+import { codespacesPath, ownCodespacePath, repoParam } from "../../../../lib/format";
+import { readRepo } from "../../../../lib/repo/read";
+
+export const partial = true;
+
+const nothing = (status: number): Response => new Response(null, { status, headers: { "cache-control": "no-store" } });
+const { services, me } = Astro.locals;
+if (me === null) return nothing(401);
+if (me.kind !== "user") return nothing(404);
+const repo = await readRepo(services, repoParam(Astro.params));
+if (repo.moved) return nothing(404);
+const { rows, more } = await codespacesOn(services, repo.repoId);
+Astro.response.headers.set("cache-control", "private, no-store");
+---
+{rows.length > 0 && (
+  <ul class="menu-list" aria-label="Your codespaces here">
+    {rows.map((c) => (
+      <li><a href={ownCodespacePath(c.name)}><Icon name="terminal" /><span class="code-mine-name">{c.displayName}</span><StateLabel kind="codespace" state={c.standing} size="sm" /></a></li>
+    ))}
+    {more && <li><a href={codespacesPath()}><Icon name="arrow-right" />All your codespaces</a></li>}
+  </ul>
+)}

@@ -1,0 +1,52 @@
+// How a codespace of a person's own stands, on every page that shows one: the list, a repository's Code
+// button, the page of terminals and the space itself. A codespace is a computer of theirs that can have no
+// agents, one or several, and stands by for them once its person has run githost-runner there. The words and
+// colors are StateLabel's (components/states.ts, kind "codespace"). Nothing here touches the server, so an
+// island can use it too.
+import type { MachineState } from "@githost/lib/machine-state";
+
+/** What a codespace's standing depends on. */
+export interface CodespaceFacts {
+  readonly state: MachineState;
+  /** Whether Claude Code there says it's signed in; null while it hasn't said. */
+  readonly signedIn: boolean | null;
+  /** Whether its person last chose to let agents work there; sleep leaves it alone. */
+  readonly standingBy: boolean;
+  /** How many agents have a place there now. */
+  readonly agents: number;
+}
+
+export type CodespaceStanding =
+  | "queued"
+  | "starting"
+  | "sign_in"
+  | "standing_by"
+  | "working"
+  | "awake"
+  | "stopping"
+  | "asleep"
+  | "failed";
+
+/**
+ * It answers "can an agent start here?" first: one that stands by says so asleep too, since a start wakes it.
+ * A sign-in is asked for only where agents were let in; its person may never want Claude there.
+ */
+export function codespaceStanding(c: CodespaceFacts): CodespaceStanding {
+  switch (c.state) {
+    case "Queued":
+      return "queued";
+    case "Starting":
+      return "starting";
+    case "ShuttingDown":
+      return "stopping";
+    case "Shutdown":
+      if (!c.standingBy) return "asleep";
+      return c.signedIn === false ? "sign_in" : "standing_by";
+    case "Failed":
+      return "failed";
+    case "Available":
+      if (c.agents > 0) return "working";
+      if (!c.standingBy) return "awake";
+      return c.signedIn === false ? "sign_in" : "standing_by";
+  }
+}
