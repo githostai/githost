@@ -65,7 +65,7 @@ On the computer's side, only an answered ping proves a connection: writes into a
 
 In a container there's one agent, and the container is the wall. On a person's computer, Claude Code's sandbox holds each session's shell, and `githostd guard`, a hook, decides each call of Claude Code's own tools. `walls.rs` opens with how each way in is closed.
 
-**Where the sandbox can't run, agents run without it.** On Ubuntu 24.04 and later Claude Code's sandbox can't start, because Claude Code ignores `sandbox.seccomp.applyPath`, which would let it run under Ubuntu's restriction on user namespaces ([#332](https://githost.ai/githost/githost/issues/332)); and elsewhere it can fail for reasons of the computer's own, or bubblewrap or socat isn't installed. That's a fact about the computer, not a choice its person makes, so nothing asks about it: `join`'s message says it before the one question, with what agents without it can reach (`join::UNWALLED`), and `check_sandbox` lets a session start with the sandbox off and everything else the same: the guard, the denied tools, and `Bash` allowed, so nothing waits on a prompt. The computer's page says its agents run without the sandbox, and what that reaches, while they do (`UNSANDBOXED`). The check runs before every start, so a sandbox that runs again is used again.
+**Where the sandbox can't run, agents run without it.** On Ubuntu 24.04 and later Claude Code's sandbox can't start, because Claude Code ignores `sandbox.seccomp.applyPath`, which would let it run under Ubuntu's restriction on user namespaces ([#332](https://githost.ai/githost/githost/issues/332)); and elsewhere it can fail for reasons of the computer's own, or bubblewrap or socat isn't installed. That's a fact about the computer, not a choice its person makes, so nothing asks about it: `join`'s message says it before the one question, and `check_sandbox` lets a session start with the sandbox off and everything else the same: the guard, the denied tools, and `Bash` allowed, so nothing waits on a prompt. The computer's page says its agents run without the sandbox while they do (`UNSANDBOXED`). The check runs before every start, so a sandbox that runs again is used again.
 
 `tests/walls.rs` is the proof: a real Claude Code, with made-up credentials, on Linux and a Mac. `walls.yml` runs it. **Run it before you merge a change to the walls, to how a session starts, or to the plugin's hooks.** These have caught us out (Claude Code 2.1.348):
 
@@ -141,6 +141,15 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 - **`vendor/russh` is the released library with one change:** it agrees when gh asks it to refresh its ports.
 - **A file is checked at each hop** between the page and the machine, by its `Content-Digest`.
 - **A visit is on the agent's stream with its times,** because a shell there acts with the agent's token, and a reader has to tell the two apart.
+
+## A person's own codespace
+
+A codespace is a person's computer that githost runs (githost/program#474). The same program runs in its container, told which it is by `GITHOST_MACHINE=codespace`. **githost can't make one yet:** `tests/system/walk-own-codespace.ts` starts one by hand, with Claude Code itself on a made-up sign-in and model.
+
+- **The Claude sign-in is the person's, and githostd never touches it.** On an agent's own machine githostd puts githost's copy of a sign-in on the disk, keeps it renewed and deletes it. In a codespace the same file is the person's, so that code asks `Config::agents_machine()`, which is `None` there. New code that touches a sign-in has to ask it too.
+- **githostd asks Claude Code whether somebody is signed in** (`look_at_sign_in`), and reads only when the file changed. A turn that Claude refused for want of a sign-in counts as signed out until another is written, because `claude auth status` goes on saying "signed in" then (2.1.348).
+- **No agent starts there until its person types `githost-runner`** (`standing_by.rs`). One is running already, as the container's own, since it serves the terminals. The typed one tells it to stand by and stays in front, opening Claude's sign-in first if nobody is signed in. Only Ctrl-C takes that back: a closed tab, a sleep or a crash doesn't. githostd takes no job until it knows the choice, and githost's word on it beats the disk's, which can be older.
+- **It never exits for being idle.** Saving the disk takes a container that's still up, so githost asks it to rest (`POST /machine/rest` on the machine's door): no more jobs, each agent asleep, everything written. Then it's saved and stopped, or told to `rise`.
 
 ## Building and releasing githost-runner
 
