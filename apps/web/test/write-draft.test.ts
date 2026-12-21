@@ -1,0 +1,49 @@
+// What's typed to an agent and not sent (lib/write-draft.ts).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as Write from "../src/lib/write-draft.ts";
+
+function store() {
+  const m = new Map<string, string>();
+  return {
+    get length() {
+      return m.size;
+    },
+    key: (i: number) => [...m.keys()][i] ?? null,
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+  };
+}
+const draft = (login: string): Write.WriteDraft => ({
+  login,
+  text: "Leave the index until the import is in.",
+  title: "",
+  tab: "message",
+});
+const AT = "row:ines/builder-7";
+
+void test("words to an agent are their writer's: nobody else is given them, and their page removes them", () => {
+  const s = store();
+  Write.keep(s, AT, draft("ada"));
+  assert.deepEqual(Write.kept(s, AT, "ada"), draft("ada"));
+  assert.equal(Write.kept(s, AT, "rex"), undefined);
+  Write.sweep(s, "ada");
+  assert.equal(Write.holds(s), true);
+  Write.sweep(s, "rex");
+  assert.equal(Write.holds(s), false);
+});
+
+void test("words that don't say whose they are go, and nothing else in the tab does", () => {
+  const s = store();
+  s.setItem(`githost:write:${AT}`, JSON.stringify({ text: "Whose?" }));
+  s.setItem("githost:write:/agents/ines/builder-7", "not JSON");
+  s.setItem("theme", "dark");
+  assert.equal(Write.kept(s, AT, "ada"), undefined);
+  Write.sweep(s, "ada");
+  assert.equal(Write.holds(s), false);
+  Write.keep(s, AT, draft("ada"));
+  Write.clear(s);
+  assert.equal(Write.holds(s), false);
+  assert.equal(s.getItem("theme"), "dark");
+});
