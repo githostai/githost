@@ -2660,6 +2660,24 @@ const SERVICE_ROUTES: readonly Route[] = [
       "Whether the account the claim acts for is a site administrator: 204, or 403 (1). A front asks it before an administrator's route that another Worker serves.",
   },
   {
+    aspect: "release",
+    method: "GET",
+    path: "/service/version",
+    accepts: [service(["web", "api"], "admin")],
+    subrequests: 2,
+    summary:
+      "Which version this githost runs, since when, and any newer release it has heard of: administrators (1), the settings (1).",
+  },
+  {
+    aspect: "release",
+    method: "PUT",
+    path: "/service/version",
+    accepts: [service(["web", "api"], "admin")],
+    subrequests: 3,
+    summary:
+      "{reading}: whether it reads the public list of releases from GitHub about once a day: administrators (1), the settings read and written (2).",
+  },
+  {
     aspect: "signin",
     method: "POST",
     path: "/service/restore-seal",

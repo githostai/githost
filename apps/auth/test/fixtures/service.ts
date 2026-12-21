@@ -133,6 +133,55 @@ const instance = {
   match: ["name"],
 } satisfies Fixture<Service.InstanceName, Service.InstanceName>;
 
+const version = {
+  name: "an administrator reads which version the instance runs",
+  method: "GET",
+  route: "/service/version",
+  path: "/service/version",
+  account: null,
+  caller: {
+    kind: "service",
+    iss: "web",
+    purpose: "admin",
+    for: null,
+    on: "admin",
+  },
+  body: null,
+  status: 200,
+  answer: {
+    commit: null,
+    deployedAt: null,
+    release: null,
+    exact: false,
+    reading: true,
+    heardAt: null,
+    newer: [],
+  },
+  match: ["reading", "newer"],
+} satisfies Fixture<null, Service.InstanceVersion>;
+
+const versionReading = {
+  name: "an administrator stops the daily read of the list of releases",
+  method: "PUT",
+  route: "/service/version",
+  path: "/service/version",
+  account: null,
+  caller: {
+    kind: "service",
+    iss: "web",
+    purpose: "admin",
+    for: null,
+    on: "admin",
+  },
+  body: { reading: false },
+  status: 200,
+  answer: { reading: false },
+  match: ["reading"],
+} satisfies Fixture<
+  Service.InstanceVersionChange,
+  Service.InstanceVersionChange
+>;
+
 const invite = {
   name: "an administrator invites someone",
   method: "POST",
@@ -478,6 +527,8 @@ const SERVICE_FIXTURES = {
   policy,
   policyKeepingVerified,
   instance,
+  version,
+  versionReading,
   invite,
   uninvite,
   signInLink,

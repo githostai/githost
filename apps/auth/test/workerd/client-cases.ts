@@ -536,6 +536,15 @@ const SERVICE_CASES: Readonly<Record<keyof typeof ServiceF, Case>> = {
     call: (sent) =>
       CALLS["PUT /service/signin/instance"](ServiceF.instance, sent),
   },
+  version: {
+    f: ServiceF.version,
+    call: (sent) => CALLS["GET /service/version"](ServiceF.version, sent),
+  },
+  versionReading: {
+    f: ServiceF.versionReading,
+    call: (sent) =>
+      CALLS["PUT /service/version"](ServiceF.versionReading, sent),
+  },
   invite: {
     f: ServiceF.invite,
     call: (sent) =>

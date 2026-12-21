@@ -12,6 +12,7 @@ import {
   type SecretChoice,
 } from "../../config/resources.ts";
 import { PROVIDERS, PROVIDER_SECRETS } from "./src/signin/providers.ts";
+import { RELEASES_COST } from "./src/release/release-ops.ts";
 import { CONSUMERS, maxSubrequests } from "./src/routes.ts";
 
 /**
@@ -47,9 +48,9 @@ export const resources: ResourcesOf = (mode) => ({
   crons: [
     {
       schedule: "* * * * *",
-      subrequests: 3,
+      subrequests: 3 + RELEASES_COST,
       summary:
-        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page each of expired device grants and codes for a computer (src/device/device-d1.ts, src/join/join-d1.ts, 1).",
+        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page each of expired device grants and codes for a computer (src/device/device-d1.ts, src/join/join-d1.ts, 1); then a newer githost: about once a day the list of releases from GitHub, and a page of site administrators told of a security fix (src/release/release-ops.ts).",
     },
   ],
   d1: [

@@ -200,6 +200,7 @@ const PAGES: readonly (readonly [
   ["/settings/agents?confirm=restore&login=ada/old-bot", "Agents"],
   ["/settings/instance/sign-in?claimed=1", "Instance sign-in"],
   ["/settings/instance/organizations", "Organizations with no owner"],
+  ["/settings/instance/version", "Version"],
   // Home's heading is its answer: how the work is going (lib/home/answer.ts).
   ["/", "out of budget"],
   ["/repos", "Repositories"],
@@ -7480,6 +7481,46 @@ void describe("server rendering", () => {
       transcripts: "maybe",
     });
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
+  });
+
+  void test("an administrator reads which version runs, the security fix first, and stops the daily look; Home says a fix waits", async () => {
+    const page = `${base}/settings/instance/version`;
+    const as = (path: string, session: string, init: RequestInit = {}) =>
+      fetch(path, {
+        ...init,
+        headers: { cookie: `githost_session=${session}`, origin: base },
+        redirect: "manual",
+      });
+    assert.equal((await as(page, AGENT_SESSION)).status, 404);
+    const html = await (await as(page, SESSION)).text();
+    assert.match(
+      html,
+      /githost 1\.3\.0 fixes a security fault in the version you run/,
+    );
+    assert.ok(html.indexOf(">1.3.0<") < html.indexOf(">1.4.0<"));
+    assert.match(html, /branch(?:'|&#39;)s &lt;name&gt;/);
+    assert.match(html, /Make a new R2 token first\./);
+    assert.match(html, /0123456<\/strong>, later than 1\.2\.0/);
+    assert.doesNotMatch(html, /Nothing newer/);
+    const home = await (await as(`${base}/`, SESSION)).text();
+    assert.match(home, /githost 1\.3\.0 fixes a security fault/);
+    assert.doesNotMatch(
+      await (await as(`${base}/`, AGENT_SESSION)).text(),
+      /fixes a security fault/,
+    );
+    const save = (fields: Record<string, string>) =>
+      as(page, SESSION, { method: "POST", body: new URLSearchParams(fields) });
+    // A form that lost its checkbox changes nothing.
+    assert.match((await save({})).headers.get("location") ?? "", /failed=/);
+    assert.match(
+      (await save({ look_was: "on" })).headers.get("location") ?? "",
+      /done=githost\+no\+longer\+looks/,
+    );
+    assert.match(
+      await (await as(page, SESSION)).text(),
+      /Not looking for newer versions\./,
+    );
+    await save({ look_was: "off", look: "on" });
   });
 
   void test("an administrator names an owner of an organization nobody can run", async () => {
