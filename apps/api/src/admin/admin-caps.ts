@@ -11,7 +11,7 @@
 import * as CapsClient from "@githost/auth/caps-client";
 import type * as Caps from "@githost/auth/caps";
 import { HttpError } from "@githost/lib/http-error";
-import { accountAccess, idOf, siteAdminOr404 } from "./admin-account-backup.ts";
+import { accountAccess, idOf, siteAdminOr404 } from "./admin-account.ts";
 import type { AdminCall } from "./admin-ops.ts";
 
 const NAMES: readonly Caps.Name[] = [

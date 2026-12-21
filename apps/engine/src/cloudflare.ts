@@ -1,15 +1,11 @@
 // The engine Worker's environment (config/workers.ts and resources.ts): its own Domains, R2, the
-// pack-job queue, its service key, the verifier's public keys, and api, the one Worker it binds (for
-// the Containers that act for the instance: api-egress.ts).
+// pack-job queue, its service key and the verifier's public keys. It binds no other Worker.
 import type {
   DurableObjectNamespace,
-  Fetcher,
   Queue,
   R2Bucket,
 } from "@cloudflare/workers-types";
 import type { WorkerVersionMetadata } from "@cloudflare/workers-types";
-import type { BackupDomain } from "./backup-domain.ts";
-import type { RestoreDomain } from "./restore-domain.ts";
 import type { ContainerDomain } from "./container-domain.ts";
 import type { EngineDomain } from "./engine-domain.ts";
 import type { JobDomain } from "./job-domain.ts";
@@ -18,19 +14,13 @@ interface EngineEnv {
   readonly EngineDomain: DurableObjectNamespace<EngineDomain>;
   readonly JobDomain: DurableObjectNamespace<JobDomain>;
   readonly ContainerDomain: DurableObjectNamespace<ContainerDomain>;
-  /** The instance's scheduled backup (backup-domain.ts). */
-  readonly BackupDomain: DurableObjectNamespace<BackupDomain>;
-  /** A site administrator's restore from a backup in the bucket (restore-domain.ts). */
-  readonly RestoreDomain: DurableObjectNamespace<RestoreDomain>;
   /** Its upload's version: the tag is the commit a deploy uploaded from (config/workers.ts `version`); absent in tests. */
   readonly VERSION?: WorkerVersionMetadata | undefined;
   /**
    * The commit a deploy uploaded from, as a plain variable: what a version made by a secret's change
-   * keeps when it loses VERSION's tag (backup-start.ts). Absent before a deploy sets it.
+   * keeps when it loses VERSION's tag (@githost/lib/code-version). Absent before a deploy sets it.
    */
   readonly GITHOST_COMMIT?: string | undefined;
-  /** The backup bucket (githost-backups): the backup Container reaches it only through BackupEgress. */
-  readonly backups: R2Bucket;
   /** Agents' home folders, saved from their containers: `<runner id>/<name>` (agent-egress.ts). */
   readonly folders: R2Bucket;
   /** Packs, archives, CI logs and artifacts: this Worker is their only writer of packs. */
@@ -67,11 +57,6 @@ interface EngineEnv {
   readonly RUNNER_GATEWAY: string;
   /** Every host the instance answers on, comma-separated (config's ownHostsOf); "" locally. */
   readonly OWN_HOSTS?: string | undefined;
-  /**
-   * api's default entrypoint (config/workers.ts: engine → api, the one edge outside the graph): what a
-   * Container that acts for the instance calls through (api-egress.ts), never the public origin.
-   */
-  readonly ApiService: Fetcher;
   /**
    * What opens the keys people save for their programs, `[{kid, privateJwk}]`: this Worker's alone, used
    * for one request at a time (index.ts KeyDoor), and what agents' stand-ins are derived from

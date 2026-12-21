@@ -71,13 +71,11 @@ import {
   type ServedGrant,
   type AgentStop,
   type BulkAccessBody,
-  type EndAnswer,
   type GrantAnswer,
   type GrantChange,
   type GrantPut,
   type GrantScope,
   type GrantsAnswer,
-  type AgentsAllAnswer,
   type ShutOutAnswer,
   type Invitation,
   type InvitationAsk,
@@ -116,7 +114,6 @@ import {
   type WhichAnswer,
   type MentionedAnswer,
   type MentionedQuery,
-  type BaseRestore,
 } from "./reach.ts";
 
 /** How long an invitation stays open: 7 days, as GitHub's. */
@@ -352,87 +349,6 @@ function grantOf(context: Tenant.Context, accountId: number): GrantAnswer {
 }
 
 /**
- * `GET /reach/grants/:accountId/backup`: when an agent homed here last had its access end, for its backup
- * (null: never). 404 as grantOf.
- */
-function endOf(context: Tenant.Context, accountId: number): EndAnswer {
-  const a = DirectorySql.selectAccount(context.sql, accountId);
-  const row =
-    a === undefined || a.kind !== "Bot"
-      ? undefined
-      : ReachSql.selectGrant(context.sql, accountId);
-  if (row === undefined)
-    return refuse(
-      404,
-      "not-found",
-      "No such agent here, or no grant for it yet",
-    );
-  return { endedAt: row.endedAt };
-}
-
-/** The most repositories a restore names as having given an agent keys: reach-keys-ops.ts's MAX_AGENT_KEYS. */
-const MAX_HOME_KEY_REPOS = 100;
-
-/**
- * `PUT /reach/grants/:accountId/backup`, by the instance's restore alone, once the agent's grants and
- * repositories are back: what its home keeps of it that the backup has elsewhere. `endedAt`, when its
- * access last ended where it was backed up, in place of any end the restore's own steps made here (an
- * empty grant, a revocation, a grant given before its creator's); absent, the end stays as it is.
- * `keyRepos`, the repositories here whose restored keys were given to it, which a session asks for them.
- */
-function restoreHome(
-  context: Tenant.Context,
-  accountId: number,
-  body: unknown,
-): EndAnswer {
-  const field = (name: string): unknown =>
-    typeof body === "object" && body !== null
-      ? Reflect.get(body, name)
-      : undefined;
-  const endedAt = field("endedAt");
-  const keyRepos = field("keyRepos");
-  if (
-    endedAt !== undefined &&
-    endedAt !== null &&
-    !(
-      typeof endedAt === "number" &&
-      Number.isSafeInteger(endedAt) &&
-      endedAt > 0
-    )
-  )
-    return refuse(422, "invalid", "endedAt: absent, null or a time in ms");
-  if (
-    !Array.isArray(keyRepos) ||
-    keyRepos.length > MAX_HOME_KEY_REPOS ||
-    !keyRepos.every(
-      (r): r is number =>
-        typeof r === "number" && Number.isSafeInteger(r) && r > 0,
-    )
-  )
-    return refuse(
-      422,
-      "invalid",
-      `keyRepos: at most ${String(MAX_HOME_KEY_REPOS)} repository ids`,
-    );
-  const { sql } = context;
-  const a = DirectorySql.selectAccount(sql, accountId);
-  const row =
-    a === undefined || a.kind !== "Bot"
-      ? undefined
-      : ReachSql.selectGrant(sql, accountId);
-  if (row === undefined)
-    return refuse(
-      404,
-      "not-found",
-      "No such agent here, or no grant for it yet",
-    );
-  if (endedAt !== undefined) ReachSql.setEndedAt(sql, accountId, endedAt);
-  for (const repoId of keyRepos)
-    ReachSql.insertAgentKeys(sql, accountId, repoId);
-  return { endedAt: endedAt === undefined ? row.endedAt : endedAt };
-}
-
-/**
  * An agent's grant, as its Account's stream delivered it: kept, with when the agent began again if
  * this ends a stop or a revocation. An older version than the one held changes nothing: false.
  */
@@ -445,8 +361,6 @@ function putGrant(
     readonly stopped: AgentStop | null;
     /** Heard before its turn: the last one that came in turn, as ReachSql.selectInTurn has it. */
     readonly inTurn?: string | undefined;
-    /** A restore's first grant: when the agent's access last ended where it was backed up (null: never). */
-    readonly restoredEnd?: number | null | undefined;
   },
   now: number,
 ): boolean {
@@ -470,13 +384,7 @@ function putGrant(
   const began = wasCutOff && !isNow;
   // An older version than the one held, replayed or late, changes nothing here either.
   const stale = old !== undefined && version < old.version;
-  // The empty grant a restore makes an agent with, at a home that never held it, isn't an ending: its end
-  // is the one its backup carried, kept as it is, so what was given before it stays over and what was
-  // given since is the agent's again. Nothing is audited or taken for it: that ending, if any, happened
-  // where it was backed up. Only the first grant a home hears; every other is the live rule's.
-  const restored = old === undefined ? next.restoredEnd : undefined;
   const ended =
-    restored === undefined &&
     !stale &&
     next.grant !== null &&
     next.grant !== "unreadable" &&
@@ -501,7 +409,7 @@ function putGrant(
     stoppedBy: isNow ? (stopped?.by ?? null) : (old?.stoppedBy ?? null),
     resumedAt: began ? now : (old?.resumedAt ?? null),
     // Revoked or retired: what it was given until now isn't its again if it's restored.
-    endedAt: restored !== undefined ? restored : ended ? now : null,
+    endedAt: ended ? now : null,
     inTurn: next.inTurn ?? null,
     before: beforeOf(old, inTurn, next.grant, next.inTurn !== undefined),
   });
@@ -901,7 +809,7 @@ function requireOwnRole(access: Tenant.ContextAccess, accountId: number): void {
  * transaction with one epoch bump. The repository needn't be listed here yet: its `repo/created`
  * may still be on its way, and a grant waits for it as any row keyed by its id does. Another
  * owner's agent (the acceptance interface's are acceptance-agents', not this Tenant's) has its home
- * learned first, as restoreAccess does, so the grant reaches its lists (/user/repos, search): one
+ * learned first, as putAccessByAdmin does, so the grant reaches its lists (/user/repos, search): one
  * directory read, only for agents not known here.
  */
 async function bulkAccess(
@@ -1239,13 +1147,12 @@ async function putMember(
 }
 
 /**
- * `PUT /reach/members/:accountId/restore` (S(api, admin), a site administrator's restore from a
- * backup): the member written with its role as it was, with no invitation (main's restored add).
- * An open invitation to the org for them goes. An agent comes back as a member once its owner has, and
+ * `PUT /reach/by-admin/members/:accountId` (S(api, admin), for a site administrator): the member written
+ * with no invitation. An open invitation to the org for them goes. An agent is a member once its owner is, and
  * the last owner isn't demoted. The home a change goes to (null: none), which the route delivers to
  * before it answers.
  */
-async function restoreMember(
+async function putMemberByAdmin(
   access: Tenant.ContextAccess,
   accountId: number,
   memberRole: MemberRole,
@@ -1266,28 +1173,23 @@ async function restoreMember(
       refuse(
         422,
         "not-a-member",
-        "The agent's owner isn't a member here: restore them first",
+        "The agent's owner isn't a member here: add them first",
       );
-    return writeAgentMember(access, accountId, learned, now, "restored");
+    return writeAgentMember(access, accountId, learned, now);
   }
   const known = DirectorySql.selectAccount(context.sql, accountId);
   if (known !== undefined && known.kind !== "User")
     refuse(422, "not-a-user", NOT_A_MEMBER);
   const others =
     memberRole === "owner" ? NOBODY : await othersIfOwner(context, accountId);
-  return AuditActs.byCaller(
-    access,
-    now,
-    () => {
-      if (
-        memberRole !== "owner" &&
-        ReachSql.selectMember(context.sql, accountId)?.role === "owner"
-      )
-        OwnersOps.requireAnother(context, accountId, others);
-      return joinAs(context, accountId, memberRole, now);
-    },
-    "restored",
-  );
+  return AuditActs.byCaller(access, now, () => {
+    if (
+      memberRole !== "owner" &&
+      ReachSql.selectMember(context.sql, accountId)?.role === "owner"
+    )
+      OwnersOps.requireAnother(context, accountId, others);
+    return joinAs(context, accountId, memberRole, now);
+  });
 }
 
 /**
@@ -1573,15 +1475,10 @@ function putBase(access: Tenant.ContextAccess, base: Role | null): void {
 }
 
 /**
- * `PUT /reach/restore/base` (S(api, admin)): the organization's base role with no owner asked, as a
- * backup had it (`restored`: its owners come back after it, scripts/backup.ts), or on one a site
- * administrator made with none yet (`organization-made`). The audit log says which.
+ * `PUT /reach/by-admin/base` (S(api, admin)): the base role of an organization a site administrator made
+ * with no owner yet, with no owner asked.
  */
-function restoreBase(
-  access: Tenant.ContextAccess,
-  base: Role | null,
-  why: BaseRestore["why"],
-): void {
+function putBaseByAdmin(access: Tenant.ContextAccess, base: Role | null): void {
   const { context } = access;
   requireOrg(context);
   AuditActs.byCaller(
@@ -1591,7 +1488,7 @@ function restoreBase(
       ReachSql.putBase(context.sql, base);
       ReachAskersOps.changed(context);
     },
-    why,
+    "organization-made",
   );
 }
 
@@ -1936,12 +1833,12 @@ function requireRepo(context: Tenant.Context, repoId: number): void {
 }
 
 /**
- * A repository's admin or a site administrator's backup, of one that's here. The backup reads a `deleted`
+ * A repository's admin or a site administrator, of one that's here. The latter reads a `deleted`
  * one's too, where the directory says it is: that one has left the listing, while who had access stays
  * until it's purged (unlistRepo), for whoever undeletes it. A repository missing otherwise is refused, so
  * a backup never saves a lost row as one nobody has access to.
  */
-function requireRepoOrBackup(
+function requireReader(
   access: Tenant.ContextAccess,
   repoId: number,
   deleted: boolean,
@@ -2237,7 +2134,6 @@ async function putAccess(
     home,
     path,
     undefined,
-    undefined,
     bringer,
   );
 }
@@ -2361,7 +2257,6 @@ async function giveNamed(
           home,
           path,
           undefined,
-          undefined,
           p.id,
         );
       else writeAccess(access, repoId, agentId, { role }, home, path);
@@ -2479,7 +2374,7 @@ function requireAgentsRole(
 
 /**
  * `GET /reach/repos/:repoId/grants`: a page of the direct grants as they're written, what a restore puts
- * back, by account id: a repository admin's, or a site administrator's backup.
+ * back, by account id: a repository admin's, or a site administrator's.
  */
 function grants(
   access: Tenant.ContextAccess,
@@ -2489,7 +2384,7 @@ function grants(
   deleted: boolean,
 ): GrantsAnswer {
   const { context } = access;
-  requireRepoOrBackup(access, repoId, deleted);
+  requireReader(access, repoId, deleted);
   // Each grant as it holds now, never the withdrawal marks (a restore makes none): a row a live mark
   // withdraws is left out, and one a mark caps carries its cap. The cursor is the last row read, so a
   // page with rows left out still leads to the next.
@@ -2516,7 +2411,7 @@ function grants(
 
 /**
  * `GET /reach/repos/:repoId/shut-out`: a page of the agents kept out of it, by account id, for its
- * export: a repository admin's, or a site administrator's backup.
+ * export: a repository admin's, or a site administrator's.
  */
 function shutOutOf(
   access: Tenant.ContextAccess,
@@ -2526,7 +2421,7 @@ function shutOutOf(
   deleted: boolean,
 ): ShutOutAnswer {
   const { context } = access;
-  requireRepoOrBackup(access, repoId, deleted);
+  requireReader(access, repoId, deleted);
   const accountIds = ReachSql.listShutOut(context.sql, repoId, after, limit);
   return {
     accountIds,
@@ -2535,54 +2430,21 @@ function shutOutOf(
 }
 
 /**
- * The same route with a null role: an agent shut out again as it was. One given a role here since
- * stays in: a grant is what lets an agent back in.
- */
-function restoreShutOut(
-  access: Tenant.ContextAccess,
-  repoId: number,
-  accountId: number,
-  now: number,
-): void {
-  const { context } = access;
-  requireRepo(context, repoId);
-  if (!isAgentId(accountId))
-    refuse(400, "contract", "Only an agent is shut out: role can't be null");
-  const change = () => {
-    if (ReachSql.selectAccess(context.sql, repoId, accountId) !== undefined)
-      return;
-    if (ReachSql.shutOut(context.sql, repoId, accountId))
-      ReachAskersOps.changed(context);
-  };
-  AuditActs.byCaller(access, now, change, "restored");
-}
-
-/**
- * `PUT /reach/restore/:repoId/:accountId` (S(api, admin), a site administrator's restore from a
- * backup): the grant written as it was, without the invitation a person new to the repository or
+ * `PUT /reach/by-admin/access/:repoId/:accountId` (S(api, admin), for a site administrator): the grant
+ * written without the invitation a person new to the repository or
  * another owner's agent would otherwise need. An agent's home is learned as putAccess learns it (1).
  */
-async function restoreAccess(
+async function putAccessByAdmin(
   access: Tenant.ContextAccess,
   repoId: number,
   accountId: number,
   grant: GrantPut,
-  giverRoot: number | null,
 ): Promise<void> {
   const { context } = access;
   requireRepo(context, repoId);
   const home = await agentHomeToLearn(context, accountId);
   const path = await AccessSetOps.pathOf(context, accountId);
-  writeAccess(
-    access,
-    repoId,
-    accountId,
-    grant,
-    home,
-    path,
-    "restored",
-    giverRoot,
-  );
+  writeAccess(access, repoId, accountId, grant, home, path);
 }
 
 /**
@@ -2598,8 +2460,6 @@ function writeAccess(
   home: number | null,
   path: string | null,
   why?: Audit.Why,
-  /** Who gave it, where it isn't the caller: a restore's, as the backup had it (null: a person). */
-  root?: number | null,
   /**
    * Its own person, bringing it while writing here and not administering (githost#648). Judged again here, in
    * the write's own synchronous step: never past a removal, which only an administrator lifts.
@@ -2646,7 +2506,7 @@ function writeAccess(
         accountId,
         grant,
         givenAt,
-        root !== undefined ? root : giverRoot(access),
+        giverRoot(access),
         broughtBy ?? null,
       );
       // An agent's row carries its path and when it was given (docs/contributing/access.md); lowered, what it
@@ -2977,92 +2837,6 @@ function removeAgentAll(
     ViewsOps.standingChanged(context, accountId, now);
     return true;
   });
-}
-
-/**
- * `GET /reach/agents/all` (S(api, admin)): a page of the agents given "all of" this owner's repositories,
- * by account id, as each holds it now, for a backup. As the grants page: no withdrawal marks (a restore
- * makes none), so a row a live mark withdraws is left out and one a mark caps carries its cap.
- */
-function agentsAll(
-  access: Tenant.ContextAccess,
-  after: number,
-  limit: number,
-): AgentsAllAnswer {
-  if (!TenantAuth.isSiteAdmin(access))
-    refuse(403, "forbidden", "A backup's read: a site administrator's");
-  const rows = ReachSql.listAgentAll(access.context.sql, after, limit);
-  const last = rows.at(-1);
-  return {
-    agents: rows.flatMap((r) => {
-      const role = ReachSql.roleAt(r.rank);
-      return role === null
-        ? []
-        : [{ accountId: r.accountId, role, giverRoot: r.giverRoot }];
-    }),
-    next: rows.length === limit && last !== undefined ? last.accountId : null,
-  };
-}
-
-/**
- * `PUT /reach/restore/agents/:accountId/all` (S(api, admin)): "all of <owner>'s repositories" given back
- * from a backup, as it was held, with the giver the backup names (`giverRoot`, null: a person). It's
- * given now, at the agent's path here, as a give would stamp it; no owner is asked.
- */
-async function restoreAgentAll(
-  access: Tenant.ContextAccess,
-  accountId: number,
-  role: Role,
-  root: number | null,
-): Promise<AccessSetSql.AgentAllRow> {
-  const { context } = access;
-  if (!TenantAuth.isSiteAdmin(access))
-    refuse(403, "forbidden", "A restore's write: a site administrator's");
-  const home = isAgentId(accountId)
-    ? await agentHomeToLearn(context, accountId)
-    : null;
-  if (
-    !isAgentId(accountId) ||
-    agentOwner(context, accountId, home) !== context.entity.tenantId
-  )
-    refuse(
-      422,
-      "not-an-agent",
-      "All of an owner's repositories is given to the owner's own agents",
-    );
-  const path = await AccessSetOps.pathOf(context, accountId);
-  if (path === null)
-    return refuse(
-      503,
-      "path-unknown",
-      "This agent's makers aren't known here yet: try again in a minute",
-    );
-  return AuditActs.byCaller(
-    access,
-    Date.now(),
-    () => {
-      const now = Date.now();
-      if (home !== null) ReachSql.putAgentHome(context.sql, accountId, home);
-      const before = AccessSetSql.selectAgentAll(context.sql, accountId);
-      const row = AccessSetSql.putAgentAll(
-        context.sql,
-        accountId,
-        role,
-        path,
-        now,
-        root,
-      );
-      if (
-        before !== undefined &&
-        AccessSetSql.rankOf(before.role) > AccessSetSql.rankOf(role)
-      )
-        AccessSetOps.withdrawBelow(context, 0, path, role, now);
-      ReachAskersOps.changed(context);
-      ViewsOps.standingChanged(context, accountId, now);
-      return row;
-    },
-    "restored",
-  );
 }
 
 /** `GET /reach/agents/:accountId/all`: the agent's "all of" row here, or null. Anyone inside the Tenant. */
@@ -4404,15 +4178,13 @@ async function accept(
   return answer;
 }
 
-export { agentAll, agentsAll, putAgentAll, removeAgentAll, restoreAgentAll };
+export { agentAll, putAgentAll, removeAgentAll };
 export type { MembersPage };
 export {
   broughtEnded,
   broughtVisibility,
   putWritersBring,
   writersBring,
-  endOf,
-  restoreHome,
   judgedRank,
   narrowTo,
   overtaken,
@@ -4420,7 +4192,7 @@ export {
   retired,
   revoked,
   answersFor,
-  restoreMember,
+  putMemberByAdmin,
   members,
   publicMember,
   setPublic,
@@ -4454,11 +4226,10 @@ export {
   teamGrantBySlug,
   putTeamMember,
   removeAccess,
-  restoreAccess,
-  restoreShutOut,
+  putAccessByAdmin,
   shutOutOf,
   grants,
-  restoreBase,
+  putBaseByAdmin,
   mayCreate,
   made,
   requireMayMake,

@@ -77,9 +77,8 @@ function constructBody(
  * `POST /wiki` in a repository: its wiki, made now if it has none, by a writer. ≤6 subrequests: can()
  * ≤2, then for a make the directory's claim 1 (2 when it finds one held), construct 1, settle 1.
  *
- * A site administrator restoring a backup (S(api, admin), as the restore's own routes take) makes it
- * too, with no role here, for the wiki's export to be restored into: also where the repository is
- * archived or has its wiki turned off, as it was when the backup was taken.
+ * A site administrator (S(api, admin)) makes it too, with no role here: also where the repository is
+ * archived or has its wiki turned off.
  */
 async function make(access: Repo.ContextAccess): Promise<Wiki.Made> {
   const claims = opened(access)?.claims;

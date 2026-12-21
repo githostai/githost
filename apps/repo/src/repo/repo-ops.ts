@@ -95,7 +95,7 @@ const validName = (name: string): boolean =>
 /**
  * POST /: construct. The caller (RepoService's create) has reserved the slot and claimed the name;
  * the slot's settle (`reservationId`) is queued in the same transaction, so it's counted once the
- * repository exists, however late the Tenant answers. `restorer`, a site administrator making it for a backup
+ * repository exists, however late the Tenant answers. `restorer`, a site administrator making it under its owner
  * under someone else's name, is recorded, so its owner can see who did. `cause` is who made it, and how,
  * for the audit log, which begins with whose it was and who could see it.
  */
@@ -429,9 +429,8 @@ async function removeRepo(
 /**
  * In the caller's act: the repository is deleted, and can be undeleted until `restorableUntil`, when its
  * purge begins. The rest of the deletion drains from the queue (repo-actor.ts repo/delete). It counts as
- * deleted a whole window before that, which is how everyone reads the time it has left: for one a
- * restore brings back deleted, that's as long before now as it had been deleted when it was backed up.
- * `now` is the row's last change, its `updated_at`: a restore gives the backup's.
+ * deleted a whole window before that, which is how everyone reads the time it has left.
+ * `now` is the row's last change, its `updated_at`.
  */
 function enterWindow(
   context: Repo.Context,

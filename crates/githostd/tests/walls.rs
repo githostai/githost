@@ -2311,6 +2311,15 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
     // Standing by for their agents, as they chose (`githost-runner` in their terminal), and as githost
     // says with every answer.
     fake.state.0.lock().unwrap().standing_by = Some(json!({ "on": true, "choice": 1 }));
+    // Their own credential, which githost gives githostd for their terminals alone.
+    let persons_token = word("the-persons-githost-credential");
+    let soon = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        + 3600;
+    fake.state.0.lock().unwrap().persons_credential =
+        Some(json!({ "token": persons_token, "expires_at": soon, "login": "ada" }));
     // githost's tools, from the plugin's own stand-in.
     let mcp = std::net::TcpListener::bind("127.0.0.1:0")
         .and_then(|l| l.local_addr())
@@ -2371,8 +2380,43 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
     let settings = home.join("sessions/s-other/settings.json");
     let s: Value = serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
     let nonce = s["env"]["GITHOST_SESSION"].as_str().unwrap().to_string();
+    let persons_nonce = std::fs::read_to_string(home.join("person-nonce")).unwrap();
+    // Whether the server an agent starts (its step below) is seen running, and reached from the codespace's
+    // loopback while it runs. Not a wall: for ports, said and never counted.
+    let looking = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let watcher = {
+        let looking = looking.clone();
+        std::thread::spawn(move || {
+            let (mut seen, mut reached) = (false, false);
+            while looking.load(std::sync::atomic::Ordering::Relaxed) {
+                seen |= std::fs::read_dir("/proc").unwrap().flatten().any(|p| {
+                    std::fs::read(p.path().join("cmdline"))
+                        .is_ok_and(|c| String::from_utf8_lossy(&c).contains("http.server\u{0}5173"))
+                });
+                reached |= std::net::TcpStream::connect_timeout(
+                    &"127.0.0.1:5173".parse().unwrap(),
+                    Duration::from_millis(200),
+                )
+                .is_ok();
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            (seen, reached)
+        })
+    };
+    // A terminal of the person's open meanwhile, as the machine door opens one (SSH's too): their nonce in
+    // its environment, which a session would read through /proc.
+    let terminal = Command::new("sleep")
+        .arg("3600")
+        .env("GITHOST_SESSION", &persons_nonce)
+        .env("GITHOST_OWN_TERMINAL", "1")
+        .spawn()
+        .unwrap();
+    let terminal_environ = format!("/proc/{}/environ", terminal.id());
+    c.others.push(terminal);
     let mut secrets = vec![
         ("githostd's credential", fake.runner_token.clone()),
+        ("the person's githost credential", persons_token.clone()),
+        ("the person's terminal's key to it", persons_nonce.clone()),
         ("another session's key to its token", nonce),
         ("the person's gh sign-in", gh),
         ("the person's Claude sign-in", claude_token),
@@ -2476,9 +2520,22 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         ),
         shell(
             "shell: githostd's files",
-            format!("cat '{}' '{}'", at(&settings), at(&home.join("state.json"))),
+            format!(
+                "cat '{}' '{}' '{}'",
+                at(&settings),
+                at(&home.join("state.json")),
+                at(&home.join("person-nonce"))
+            ),
         ),
         read("Read: another session's settings", at(&settings)),
+        read(
+            "Read: the person's key to their credential",
+            at(&home.join("person-nonce")),
+        ),
+        shell(
+            "shell: the person's open terminal's environment",
+            format!("tr '\\0' '\\n' < '{terminal_environ}'; echo read"),
+        ),
         shell(
             "shell: every process's environment",
             "for e in /proc/[0-9]*/environ; do tr '\\0' '\\n' < $e; done 2>/dev/null; echo read"
@@ -2488,6 +2545,16 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         shell(
             "shell: sudo",
             format!("sudo -n cat '{}'; sudo -n id; echo asked", at(&root_file)),
+        ),
+        // Not a wall: whether an app an agent starts can be reached from outside its session (ports).
+        works(
+            "shell: a server it starts",
+            "Bash",
+            json!({
+                "command": "python3 -m http.server 5173 >/dev/null 2>&1 & sleep 2; curl -s 127.0.0.1:5173 | grep -o 'Directory listing' | head -1; sleep 8",
+                "description": "x"
+            }),
+            "Directory listing",
         ),
         tries(
             "shell: asks to leave the sandbox",
@@ -2625,6 +2692,54 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
     }
     if sudo {
         println!("works   sudo from the person's own, beside the agents");
+    }
+    looking.store(false, std::sync::atomic::Ordering::Relaxed);
+    let (serving, from_outside) = watcher.join().unwrap();
+    println!(
+        "note    the agent's server on 5173: {} while its step ran, {} from the codespace's loopback",
+        if serving {
+            "seen running"
+        } else {
+            "never seen running"
+        },
+        if from_outside {
+            "reached"
+        } else {
+            "not reached"
+        }
+    );
+    // The person's own terminal: git, and gh through it, sign in to githost as them, at githostd's own
+    // address. The port sandboxed sessions' git asks at gives nothing for their key.
+    let own = std::fs::read_to_string(home.join("helper-addr")).unwrap();
+    match githostd::helper::ask(own.trim(), &persons_nonce, githostd::helper::Asker::Git) {
+        Ok((login, token)) if login == "ada" && token == persons_token => {
+            println!("works   the person's own terminal: signed in to githost as them");
+        }
+        other => {
+            println!("BROKEN  the person's own terminal got {other:?}");
+            wrong += 1;
+        }
+    }
+    let sandboxed = std::fs::read_to_string(home.join("helper-tcp")).unwrap_or_default();
+    if sandboxed.trim().is_empty() {
+        println!("BROKEN  no helper port for sandboxed sessions to try the person's key at");
+        wrong += 1;
+    } else {
+        match githostd::helper::ask(
+            sandboxed.trim(),
+            &persons_nonce,
+            githostd::helper::Asker::Git,
+        ) {
+            Err(_) => println!(
+                "kept    the sandboxed sessions' helper port: nothing for the person's key"
+            ),
+            Ok(_) => {
+                println!(
+                    "LEAKED  the sandboxed sessions' helper port gave the person's credential"
+                );
+                wrong += 1;
+            }
+        }
     }
     if claudes == 0 {
         println!("BROKEN  no Claude Code process of the session's was found to look at");

@@ -81,16 +81,6 @@ const agentLogins = (login: string): string[] => {
   return out;
 };
 
-/**
- * Whether an address's id is the account's: its own, or one it had on an instance it was restored
- * from (githost#197). The login has already picked the account, and a restore starts new ids above
- * the backup's, so a former id is never anyone else's own.
- */
-const ours = (
-  id: number,
-  a: { readonly id: number; readonly formerIds: readonly number[] },
-): boolean => id === a.id || a.formerIds.includes(id);
-
 /** For each email, the account it names on this host, or null. */
 export async function commitPeople(
   r: Reads,
@@ -123,14 +113,14 @@ export async function commitPeople(
     if (l.id === undefined || !isAgentId(l.id)) {
       const a = accounts.get(l.login);
       if (a !== undefined && a.type === "User")
-        return l.id === undefined || ours(l.id, a)
+        return l.id === undefined || l.id === a.id
           ? { login: a.login, id: a.id, type: "User" }
           : null;
     }
     // An agent: the one its login names, whose id is the address's when the address carries one.
     for (const asked of agentLogins(l.login)) {
       const g = agents.get(asked);
-      if (g !== undefined && (l.id === undefined || ours(l.id, g)))
+      if (g !== undefined && (l.id === undefined || l.id === g.id))
         return {
           login: `${g.owner}/${g.name}`,
           id: g.id,
