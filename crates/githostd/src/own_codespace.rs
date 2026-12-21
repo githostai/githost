@@ -273,6 +273,12 @@ impl OwnCodespace {
             next.workspace = None;
             next.phase = None;
         }
+        // A person's retry runs the folder's file, or with none there what they last said yes to: never an agent's.
+        let now = if by_agent {
+            now
+        } else {
+            now.or_else(|| next.persons.clone())
+        };
         if let Some(now) = now {
             let done = next.phase.as_deref().and_then(Phase::of_name);
             next.phase = next
@@ -800,6 +806,32 @@ mod tests {
             t.open(&opened);
         }
         assert_eq!(t.ran(), "create\npost\nfixed\nstart\nstart\nstart\n");
+    }
+
+    #[test]
+    fn a_persons_retry_with_no_file_in_the_folder_runs_theirs_not_an_agents() {
+        let t = Try::new("again-agents-gone");
+        std::fs::create_dir_all(t.d.join("workspaces")).unwrap();
+        std::fs::write(t.d.join("workspaces/fail"), "").unwrap();
+        let opened = harbor(Some(commands()));
+        let own = t.open(&opened);
+        t.told();
+        // An agent's retry with commands of its own fails, and its file is gone from the folder.
+        let mut theirs = commands();
+        theirs["postCreateCommand"] = "echo agents >> ran; false".into();
+        theirs["postStartCommand"] = "echo agents >> ran".into();
+        own.again(Some(serde_json::from_value(theirs).unwrap()), true)
+            .unwrap();
+        t.run(&own, &opened);
+        assert_eq!(t.ran(), "create\npost\nagents\n");
+        assert!(matches!(own.setup(), Some(Setup::Failed { .. })));
+        // The person's retry runs what they last said yes to, and so does each later start.
+        std::fs::remove_file(t.d.join("workspaces/fail")).unwrap();
+        own.again(None, false).unwrap();
+        t.run(&own, &opened);
+        *t.start.borrow_mut() = "two".into();
+        t.open(&opened);
+        assert_eq!(t.ran(), "create\npost\nagents\npost\nstart\nstart\n");
     }
 
     #[test]
