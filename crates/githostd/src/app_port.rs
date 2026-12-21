@@ -113,8 +113,8 @@ fn head_end(buf: &[u8]) -> Option<usize> {
     buf.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4)
 }
 
-/// The app's head as it goes on, with its status: none of githost's names, and `Connection: close` unless it's
-/// a 101, which keeps its own.
+/// The app's head as it goes on, with its status: none of githost's names, and `Connection: close` on the final
+/// one unless it's a 101, which keeps its own.
 fn answer_head(head: &[u8]) -> Option<(u16, Vec<u8>)> {
     let text = std::str::from_utf8(head).ok()?;
     let mut lines = text.split("\r\n");
@@ -139,7 +139,8 @@ fn answer_head(head: &[u8]) -> Option<(u16, Vec<u8>)> {
             out.push_str("\r\n");
         }
     }
-    if status != 101 {
+    // Only the final head says what becomes of the connection: a 100 or 103 doesn't.
+    if status >= 200 && status != 101 {
         out.push_str("Connection: close\r\n");
     }
     out.push_str("\r\n");
@@ -387,7 +388,7 @@ mod tests {
             said("HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\nHTTP/1.1 204 No Content\r\n\r\n"),
             (
                 true,
-                "HTTP/1.1 103 Early Hints\r\nLink: </a>\r\nConnection: close\r\n\r\n\
+                "HTTP/1.1 103 Early Hints\r\nLink: </a>\r\n\r\n\
                  HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n"
                     .into()
             )
