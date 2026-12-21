@@ -69,9 +69,9 @@ function made(): DatabaseSync {
 
 function add(db: DatabaseSync, n: number, more = ""): void {
   db.exec(
-    "INSERT INTO Codespace (id, number, name, displayName, repoId, repoOwnerId, setup, size, idleMinutes, " +
+    "INSERT INTO Codespace (id, number, name, displayName, repoId, repoOwnerId, setupCommit, size, idleMinutes, " +
       `retentionMinutes, createdAt, lastUsedAt, state, stateAt) VALUES ('r${String(n)}', ${String(n)}, ` +
-      `'c-${String(n)}', 'c', 9, 4, 1, 'standard-1', 30, 60, 0, ${String(NOW + n)}, 'Available', 0)`,
+      `'c-${String(n)}', 'c', 9, 4, 'abc', 'standard-1', 30, 60, 0, ${String(NOW + n)}, 'Available', 0)`,
   );
   if (more !== "")
     db.exec(`UPDATE Codespace SET ${more} WHERE id = 'r${String(n)}'`);
@@ -93,7 +93,9 @@ void describe("a codespace's row", () => {
         db.exec("UPDATE Codespace SET " + wrong);
       }, /CHECK/);
     db.exec("UPDATE Codespace SET signedIn = 1, everSignedIn = 1");
-    db.exec("UPDATE Codespace SET repoId = NULL, repoOwnerId = NULL");
+    db.exec(
+      "UPDATE Codespace SET repoId = NULL, repoOwnerId = NULL, setupCommit = NULL",
+    );
   });
 
   void it("is found by an index in every list and count, with nothing sorted", () => {

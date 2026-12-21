@@ -18,6 +18,12 @@ const IDLE_MINUTES = { default: 30, min: 5, max: 240 } as const;
 /** Minutes asleep before one is deleted: GitHub's 30 days, its default and its most; 0: as it sleeps. */
 const RETENTION_MINUTES = { default: 43_200, max: 43_200 } as const;
 
+/**
+ * The longest one is kept asleep, whatever it's set to: its saved disk goes 30 days after it was last
+ * saved or woken (Cloudflare's snapshots), so githost deletes it, and says so, half a day before that.
+ */
+const KEPT_MS = 29.5 * 24 * 60 * 60_000;
+
 /** Random characters a name ends with. An agent's machine ends with 12 at most, so neither reads as the other. */
 const NAME_RANDOM = 16;
 const NAME = /^(?:[a-z0-9]+-)+[0-9a-z]{16}$/;
@@ -41,6 +47,8 @@ interface CodespaceOn {
   readonly ownerId: number;
   readonly ref: string | null;
   readonly devcontainerPath: string | null;
+  /** The commit whose setup its person said to run when they made it; null: they said none. */
+  readonly setupCommit: string | null;
 }
 
 /** What its person chooses, and can change. */
@@ -62,7 +70,6 @@ interface CodespaceVal extends CodespaceSettings {
   readonly name: string;
   /** Null: made with no repository. */
   readonly on: CodespaceOn | null;
-  readonly setup: boolean;
   readonly createdAt: number;
   readonly lastUsedAt: number;
   /** When it's deleted for age; null while it's up. */
@@ -131,7 +138,7 @@ type CodespaceRow = {
   readonly repoOwnerId: number | null;
   readonly ref: string | null;
   readonly devcontainerPath: string | null;
-  readonly setup: number;
+  readonly setupCommit: string | null;
   readonly size: string;
   readonly idleMinutes: number;
   readonly retentionMinutes: number;
@@ -163,6 +170,7 @@ function onOfRow(row: CodespaceRow): CodespaceOn | null {
     ownerId: row.repoOwnerId,
     ref: row.ref,
     devcontainerPath: row.devcontainerPath,
+    setupCommit: row.setupCommit,
   };
 }
 
@@ -177,7 +185,6 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     name: row.name,
     displayName: row.displayName,
     on: onOfRow(row),
-    setup: row.setup === 1,
     size: row.size,
     idleMinutes: row.idleMinutes,
     retentionMinutes: row.retentionMinutes,
@@ -279,6 +286,7 @@ export {
   COUNTED,
   FIRST_NUMBER,
   IDLE_MINUTES,
+  KEPT_MS,
   MAX_AT_ONCE,
   MAX_DISPLAY_NAME,
   RETENTION_MINUTES,

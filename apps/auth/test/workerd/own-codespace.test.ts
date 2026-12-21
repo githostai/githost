@@ -67,8 +67,8 @@ async function made(
                 ownerId: ACCOUNTS.org,
                 ref: "main",
                 devcontainerPath: null,
+                setupCommit: null,
               },
-        setup: true,
         size: "standard-1",
         idleMinutes: 30,
         retentionMinutes: 60,
@@ -183,6 +183,49 @@ describe("whose a codespace is", () => {
         )
       ).status,
     ).toBe(403);
+  });
+
+  it("is kept for as long as it's set to once asleep, and never as long as its disk is", async () => {
+    await world();
+    const name = await made();
+    const day = 24 * 60 * 60_000;
+    const expires = await inPerson((context) => {
+      const { sql } = context;
+      const read = () => CodespaceSql.select(sql, name)?.expiresAt;
+      const one = CodespaceSql.select(sql, name);
+      if (one === undefined) throw new Error("no such codespace");
+      const tell = (state: "Shutdown" | "Available", at: number): boolean =>
+        CodespaceSql.setState(sql, one.id, {
+          state,
+          at,
+          why: null,
+          stoppedBy: null,
+        });
+      const seen: unknown[] = [read()];
+      tell("Shutdown", 5000);
+      seen.push(read());
+      CodespaceSql.setSettings(sql, one.id, {
+        ...one,
+        retentionMinutes: Codespace.RETENTION_MINUTES.max,
+      });
+      seen.push(read());
+      // An older word than the one kept changes nothing.
+      seen.push(tell("Available", 4000), read());
+      tell("Available", 6000);
+      seen.push(read());
+      tell("Shutdown", 7000);
+      seen.push(read());
+      return seen;
+    });
+    expect(expires).toEqual([
+      null,
+      5000 + 60 * 60_000,
+      5000 + 29.5 * day,
+      false,
+      5000 + 29.5 * day,
+      null,
+      7000 + 29.5 * day,
+    ]);
   });
 
   it("lists them last used first, a page at a time, with counts of all", async () => {

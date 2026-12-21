@@ -12,10 +12,10 @@ CREATE TABLE Codespace (
   repoOwnerId INTEGER,
   ref TEXT,
   devcontainerPath TEXT,
-  -- Whether the repository's setup runs when it's made.
-  setup INTEGER NOT NULL CHECK (setup IN (0, 1)),
+  -- The commit whose setup (devcontainer.json) its person said to run when they made it; null: none.
+  setupCommit TEXT,
   size TEXT NOT NULL,
-  -- Idle this long, it sleeps; asleep this long, it's deleted.
+  -- Idle this long, it sleeps; asleep this long, it's deleted (its disk outlasts 30 days nowhere).
   idleMinutes INTEGER NOT NULL CHECK (idleMinutes > 0),
   retentionMinutes INTEGER NOT NULL CHECK (retentionMinutes >= 0),
   createdAt INTEGER NOT NULL,
@@ -50,7 +50,10 @@ CREATE TABLE Codespace (
   CHECK (stateWhy IS NULL OR state = 'Failed'),
   CHECK (signedIn IS NOT 1 OR everSignedIn = 1),
   CHECK ((gitAt IS NULL) = (gitUncommitted IS NULL)),
-  CHECK (repoId IS NOT NULL OR (repoOwnerId IS NULL AND ref IS NULL AND devcontainerPath IS NULL))
+  CHECK (
+    repoId IS NOT NULL
+    OR (repoOwnerId IS NULL AND ref IS NULL AND devcontainerPath IS NULL AND setupCommit IS NULL)
+  )
 ) STRICT;
 
 -- The list, last used first; one repository's; those waiting for a sign-in; those up; and the next to go.

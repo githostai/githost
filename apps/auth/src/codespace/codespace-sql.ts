@@ -11,7 +11,7 @@ const migrations: readonly Migration[] = [
 ];
 
 const COLUMNS =
-  "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setup, size, " +
+  "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
   "stoppedBy, signedIn, everSignedIn, usedFor, shared, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq";
 
@@ -118,14 +118,13 @@ function insert(
     readonly number: number;
     readonly name: string;
     readonly on: Codespace.On | null;
-    readonly setup: boolean;
     readonly key: string | null;
   },
   now: number,
 ): void {
   sql.exec(
     "INSERT INTO Codespace (id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, " +
-      "setup, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, shared, madeKey) " +
+      "setupCommit, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, shared, madeKey) " +
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?, ?)",
     c.id,
     c.number,
@@ -135,7 +134,7 @@ function insert(
     c.on?.ownerId ?? null,
     c.on?.ref ?? null,
     c.on?.devcontainerPath ?? null,
-    c.setup ? 1 : 0,
+    c.on?.setupCommit ?? null,
     c.size,
     c.idleMinutes,
     c.retentionMinutes,
@@ -162,7 +161,7 @@ function setSettings(
     settings.idleMinutes,
     settings.retentionMinutes,
     settings.shared ? 1 : 0,
-    settings.retentionMinutes * 60_000,
+    Math.min(settings.retentionMinutes * 60_000, Codespace.KEPT_MS),
     id,
   );
 }
@@ -186,7 +185,7 @@ function setState(
     sql.exec(
       "UPDATE Codespace SET seq = seq + 1, state = ?, stateAt = ?, stateWhy = ?, " +
         "stoppedBy = CASE WHEN ? THEN coalesce(?, stoppedBy) END, " +
-        "expiresAt = CASE WHEN ? THEN ? + retentionMinutes * 60000 END, " +
+        "expiresAt = CASE WHEN ? THEN ? + min(retentionMinutes * 60000, ?) END, " +
         "lastUsedAt = max(lastUsedAt, ?) WHERE id = ? AND stateAt <= ?",
       told.state,
       told.at,
@@ -195,6 +194,7 @@ function setState(
       told.stoppedBy,
       down ? 1 : 0,
       told.at,
+      Codespace.KEPT_MS,
       told.at,
       id,
       told.at,
