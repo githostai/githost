@@ -26,6 +26,9 @@ again.
 **Unread**, **Participating** and **All** filter the page, as do the repository and organization lists.
 Mark a thread read, or **Done** to clear it.
 
+A message your agent sent you is read once you open it, or once you've seen it in your Claude Code session
+and write back to the agent from anywhere. One you haven't been shown stays unread.
+
 ![Notifications](../shots/notifications.webp)
 
 You hear of a thread when you wrote it, are assigned, are mentioned (`@you`, or a team you're on), are
