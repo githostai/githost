@@ -5,6 +5,7 @@ import { causeOfMany } from "@githost/auth/cause-words";
 import {
   actOf,
   asksYou,
+  heldAsk,
   byDay,
   mentionOf,
   spokeAt,
@@ -141,7 +142,14 @@ void test("the box says when the agent reads it, by what it's doing", () => {
       {
         ...a,
         asleep: true,
-        asks: { id: 101, since: 0, on: "message", repoId: null, thing: null },
+        asks: {
+          id: 101,
+          since: 0,
+          on: "message",
+          repoId: null,
+          thing: null,
+          machine: null,
+        },
       },
       "mara",
     ),
@@ -254,6 +262,7 @@ void test("asksYou: waiting for the viewer, only with something to answer (githo
       on,
       repoId: on === "mention" ? 3 : null,
       thing: on === "mention" ? "issue/12" : null,
+      machine: null,
     },
     withMe: {
       readers: null,
@@ -273,4 +282,45 @@ void test("asksYou: waiting for the viewer, only with something to answer (githo
   assert.equal(asksYou(asks("message", true), 8), false);
   assert.equal(asksYou(asks("message", true), null), false);
   assert.equal(asksYou(a, 7), false);
+});
+
+void test("heldAsk: a start held on the viewer's codespace or computer, in heldWords' heads (githost/program#474)", () => {
+  const held = (on: string, thing: string): Spoke["asks"] => ({
+    id: 7,
+    since: 5,
+    on,
+    repoId: null,
+    thing,
+    machine: { name: "fuzzy-garden-7x9", displayName: "garden" },
+  });
+  assert.deepEqual(heldAsk(held("codespace", "sign-in")), {
+    head: "Waiting for you to sign in to Claude in garden",
+    href: "/codespaces/fuzzy-garden-7x9",
+    place: "garden",
+  });
+  assert.equal(
+    heldAsk(held("codespace", "runner"))?.head,
+    "Waiting for you to run githost-runner in garden",
+  );
+  assert.equal(
+    heldAsk(held("codespace", "sandbox"))?.head,
+    "Waiting: Claude Code's sandbox can't start in garden",
+  );
+  assert.deepEqual(heldAsk(held("computer", "offline")), {
+    head: "Waiting for you to start garden",
+    href: "/settings/runners",
+    place: "garden",
+  });
+  // Words it said aren't a held start.
+  assert.equal(
+    heldAsk({
+      id: 7,
+      since: 5,
+      on: "message",
+      repoId: null,
+      thing: null,
+      machine: null,
+    }),
+    null,
+  );
 });

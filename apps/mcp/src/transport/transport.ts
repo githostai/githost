@@ -66,7 +66,7 @@ function instructionsFor(
     git.name +
     " <" +
     git.email +
-    ">: set git's user.name and user.email to these in every clone you push from, so your commits are attributed to you."
+    ">; githost's runner sets it. Elsewhere use git -c user.name=… -c user.email=…, not .git/config. Push: git push origin HEAD."
   );
 }
 

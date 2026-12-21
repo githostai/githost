@@ -4,7 +4,7 @@
 // of at most LOGINS_STEP ids (one D1 read each), queued behind member_logins_state's mark. A step
 // fills new members first (refreshed_at 0), then the sweep refreshes each login a day after its
 // last read, which is how a rename reaches the order. Display always reads the directory live.
-import { accountsByIds } from "@githost/directory/read";
+import { isAgentId, namedByIds } from "@githost/directory/read";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -48,7 +48,8 @@ async function step(context: Tenant.Context, now: number): Promise<void> {
   if (ids.length > 0) {
     let found;
     try {
-      found = await accountsByIds(context.directory, ids);
+      // An agent with access, or one made here, is never an account: both named, in one batch.
+      found = await namedByIds(context.directory, ids);
     } catch (e) {
       console.error("reach/logins: the directory read failed", e);
       arm(context, now + RETRY_MS, now);
@@ -56,10 +57,13 @@ async function step(context: Tenant.Context, now: number): Promise<void> {
     }
     context.storage.transactionSync(() => {
       for (const id of ids) {
-        const login = found.get(id)?.login ?? null;
+        const agent = isAgentId(id);
+        const login =
+          (agent ? found.agents : found.accounts).get(id)?.login ?? null;
         ReachSql.setMemberLogin(sql, id, login, now);
-        // The audit log's names: a new member's is heard here first (audit-names.ts keeps them).
-        if (login !== null) AuditSql.noteName(sql, "account", id, login, now);
+        // The audit log's names: a new member's is heard here first (audit-names.ts keeps them, people only).
+        if (login !== null && !agent)
+          AuditSql.noteName(sql, "account", id, login, now);
       }
     });
     if (ids.length === LOGINS_STEP) {
