@@ -305,15 +305,27 @@ function nextMerge(
  * and packs pile up just while a job runs, so each push beside one cost more than the last for a mark
  * packs/repack only cleared. (A job that never started ends without planning: its retry's end does,
  * or the next insert.)
+ *
+ * Past MAX_MERGE packs listed it's queued in the foreground, called before the job's other ends so it
+ * goes ahead of their next step. A removal's or a person's reclaim queues one step after another in
+ * the foreground, and a merge in the background found each next job running: with people pushing
+ * all the while, nothing merged until the removal ended, and every push read every pack listed, 1,370
+ * of them on a receive's start four minutes in (githost/githost#651).
  */
 function noteRepack(sql: SqlStorage, now: number): void {
   if (PacksSql.selectJobRunning(sql)) return;
-  if (nextMerge(sql, PacksSql.select(sql), now) === undefined) return;
+  const packs = PacksSql.select(sql);
+  if (nextMerge(sql, packs, now) === undefined) return;
   if (PacksSql.markWork(sql, "repack", now))
     QueueSql.enqueue<RepackMessage>(
       sql,
       { type: "packs/repack" },
-      { priority: Queue.PRIORITY_BACKGROUND },
+      {
+        priority:
+          packs.length > MAX_MERGE
+            ? Queue.PRIORITY_FOREGROUND
+            : Queue.PRIORITY_BACKGROUND,
+      },
     );
 }
 
@@ -533,11 +545,11 @@ async function swap(
         refuse(context, job.jobId, "no report by its deadline", now);
         logSwap(context, job, now);
         RemovalOps.swapped(context, job.jobId, now);
+        if (job.kind !== "repack") noteRepack(sql, now);
         ReclaimOps.afterJob(sql, now);
         SearchOps.afterJob(sql, now);
         RemovalOps.afterJob(sql, now);
         MirrorOps.afterJob(sql, now);
-        if (job.kind !== "repack") noteRepack(sql, now);
       }
       return;
     }
@@ -600,11 +612,11 @@ async function swap(
     // did (a repack's own swap marks the next, and its refusal waits for an insert). A removal's
     // look leaves `looking` first, so another can be asked.
     RemovalOps.swapped(context, job.jobId, now);
+    if (job.kind !== "repack") noteRepack(sql, now);
     ReclaimOps.afterJob(sql, now);
     SearchOps.afterJob(sql, now);
     RemovalOps.afterJob(sql, now);
     MirrorOps.afterJob(sql, now);
-    if (job.kind !== "repack") noteRepack(sql, now);
   });
   await ReclaimOps.foldLong(context);
 }
