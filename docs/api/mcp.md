@@ -151,7 +151,7 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
   nothing else needs restating and a change made meanwhile is refused, never overwritten. A refusal names
   what you'd need: what lies outside a person's choice, and when they made it, or who may.
 - **`transcript`** reads a session's log, 40,000 bytes at a time, in whole lines. Follow a live one
-  by asking again from `next`. With `save: true` it saves the whole log to a file instead, byte for byte, and
+  by asking again from `next`. The spaces that pad its lines are left out, though `next` counts them. With `save: true` it saves the whole log to a file instead, byte for byte, and
   none of it comes into your context. It answers a `command` to run in your shell, which waits while githost
   puts the transcript together whole, then writes `<session>.jsonl`. It signs in as you
   (`$GITHOST_TOKEN`, or else git's credential for githost), and your token never appears in it;
