@@ -199,7 +199,7 @@ export const WORKERS: readonly WorkerSpec[] = [
   {
     role: "auth",
     dir: "apps/auth",
-    // AddressDomain: strangers' addresses, counted exactly (src/address/address-domain.ts).
+    // AddressDomain: strangers' addresses, each counted on its own object (src/address/address-domain.ts).
     defines: ["AccountDomain", "AddressDomain"],
     // Its credential endpoints (sign-in, the OAuth server, Stripe's webhook): auth's own list.
     apex: PUBLIC_PATTERNS,

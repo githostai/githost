@@ -20,7 +20,7 @@ interface AuthEnv {
   readonly GITHOST_RELEASE?: string | undefined;
   /** The Domain this Worker defines. */
   readonly AccountDomain: DurableObjectNamespace;
-  /** Strangers' addresses, counted exactly (address/address-domain.ts); web calls it, auth doesn't. */
+  /** Strangers' addresses, each counted on its own object (address/address-domain.ts); web calls it, auth doesn't. */
   readonly AddressDomain: AddressNamespace;
   /** repo's Domains (auth → repo): an account's Tenant and Inbox, the agents' RunnerQueue. */
   readonly RepoDomain: DurableObjectNamespace;

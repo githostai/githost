@@ -1,7 +1,7 @@
 // A stranger's address, counted on its own object (src/address/address-domain.ts): every request
 // of one address reaches the one object, however many callers it comes from, and
 // each limit is counted apart from the others.
-import { env } from "cloudflare:test";
+import { env, evictDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 
 let next = 0;
@@ -35,5 +35,20 @@ describe("an address's limits", () => {
     expect(
       await env.AddressDomain.getByName(address()).charge("AnonLimiter"),
     ).toBe(true);
+  });
+
+  it("keeps its count across a sleep, to within a tenth of the limit", async () => {
+    const at = address();
+    const stub = env.AddressDomain.getByName(at);
+    for (let i = 0; i < 599; i++) await stub.charge("PageLimiter");
+    // Put to sleep, as 10 seconds without a request does: its memory goes, its last save stays.
+    await evictDurableObject(env.AddressDomainAsIs.getByName(at));
+    const after = env.AddressDomain.getByName(at);
+    let under = 0;
+    for (let i = 0; i < 100; i++)
+      if (await after.charge("PageLimiter")) under += 1;
+    // Saved at 540, so at most 59 more are under, and the minute is never handed out again.
+    expect(under).toBeLessThanOrEqual(60);
+    expect(await after.charge("PageLimiter")).toBe(false);
   });
 });

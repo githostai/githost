@@ -22,7 +22,7 @@ export const resources: ResourcesOf = (mode) => ({
     { owner: "repo", kind: "d1", binding: "directory" },
     { owner: "repo", kind: "d1", binding: "facts" },
   ],
-  // A stranger's address is counted exactly on auth's AddressDomain, not on a rate-limiting
+  // A stranger's address is counted on its own object, auth's AddressDomain, not on a rate-limiting
   // binding (@githost/auth/address).
   secrets: ["SERVICE_KEYS", "IMAGE_PROXY_KEYS"],
   required: ["SERVICE_KEYS", "IMAGE_PROXY_KEYS"],
