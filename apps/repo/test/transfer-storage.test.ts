@@ -281,7 +281,7 @@ async function transfer(
       accountId: to,
       login: "u" + String(to),
       kind: to === organization ? "Organization" : "User",
-      name: null,
+      name: "u" + String(to),
       ownerId: null,
     });
     DirectorySql.putRepo(state.storage.sql, {
