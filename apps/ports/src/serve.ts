@@ -2,7 +2,9 @@
 //
 // 1. Where the request comes from (admit.ts), before anything else.
 // 2. The pass, its cookie. None: a person going to a page is sent to githost, which knows who they are,
-//    and comes back with a code (`/.githost/open`); anything else is refused.
+//    and comes back with a code (`/.githost/open`); anything else is refused. A pass or a code this isolate
+//    doesn't hold is charged to the request's address before auth is asked (`admit`), so made-up ones are
+//    turned away here once an address has sent too many, and never reach an Account.
 // 3. The grant: asked for at the agent's Account at most once a minute for each pass, by each isolate.
 // 4. The machine: the request carried to the app, and its answer back (headers.ts).
 //
@@ -16,6 +18,7 @@ import {
   type AppAddress,
 } from "@githost/lib/app-address";
 import { HttpError } from "@githost/lib/http-error";
+import { VERIFY_PERIOD_S } from "@githost/lib/shed";
 import { isPage, isVisit, refusal, refuse } from "./admit.ts";
 import {
   cookieName,
@@ -50,6 +53,11 @@ interface PortsDeps {
     readonly path: string;
     readonly expiresAt: number;
   }>;
+  /**
+   * Whether auth may be asked about a pass or a code this isolate doesn't hold: charged to the request's
+   * address (VerifyLimiter, shed.ts chargeVerify), false once it's over.
+   */
+  readonly admit: () => Promise<boolean>;
   /** auth: a minute's grant. Throws 404 for a pass that's no good, 409 while the machine isn't up. */
   readonly grant: (at: AppAddress, pass: string) => Promise<Granted>;
   /** The machine's object. */
@@ -99,6 +107,12 @@ class Grants {
       this.#kept.delete(oldest.value);
     this.#kept.set(key, granted);
     return granted;
+  }
+
+  /** Whether a grant for `pass` is kept here, and asking for it costs nothing. */
+  has(at: AppAddress, pass: string, now: number): boolean {
+    const kept = this.#kept.get(formatAppLabel(at) + " " + pass);
+    return kept !== undefined && kept.exp - SPARE_MS > now;
   }
 
   forget(at: AppAddress, pass: string): void {
@@ -175,6 +189,8 @@ async function open(
   const state = readCookie(req, cookieName("state", secure));
   if (state === undefined) return Pages.cookiesBlocked();
   const code = new URL(req.url).searchParams.get("code") ?? "";
+  // Once for the code and the grant after it: a request is charged once.
+  if (!(await deps.admit())) return Pages.tooMany();
   try {
     const passed = await deps.takePass(at, code, state);
     // Asked here, where a refusal ends in a page: sent on and refused there, it would go round again.
@@ -237,6 +253,8 @@ async function serve(
       ? Pages.unavailable()
       : plain(503, "githost couldn't reach the machine");
   };
+  if (!grants.has(at, pass, now) && !(await deps.admit()))
+    return page ? Pages.tooMany() : tooMany();
   let granted: Granted;
   try {
     granted = await grants.get(deps, at, pass, now);
@@ -298,6 +316,16 @@ async function serve(
 function nothing(): Response {
   const res = plain(502, "Nothing is running on this port");
   res.headers.set("x-githost-app", "none");
+  return res;
+}
+
+/** Over the address's limit, to a page's own request: plain words, and when to try again. */
+function tooMany(): Response {
+  const res = plain(
+    429,
+    "Too many tries from your network: try again in a minute",
+  );
+  res.headers.set("retry-after", String(VERIFY_PERIOD_S));
   return res;
 }
 

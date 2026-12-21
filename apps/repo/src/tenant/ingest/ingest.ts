@@ -511,8 +511,8 @@ interface FeedEvent extends StreamEventBase {
   readonly payload: Readonly<Record<string, unknown>>;
   /** Accounts the event names directly (mentioned, assigned, requested), for notify. */
   readonly involved: readonly number[];
-  /** What the event is about; null from a Repo that didn't send it. */
-  readonly subject: FeedSubject | null;
+  /** What the event is about: every repo event has one. */
+  readonly subject: FeedSubject;
   /** An issue's or a pull request's title at the event; null otherwise. */
   readonly title: string | null;
 }

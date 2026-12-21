@@ -101,6 +101,23 @@ async function get(
   };
 }
 
+/** What the engine's claim for one of the person's codespaces gets at their object. */
+async function machine(
+  bearer: string | null,
+  codespace: unknown,
+  at: "person" | "stranger" | "org" = "person",
+): Promise<{ status: number; body: unknown }> {
+  const response = await stubOf(at).fetch("https://auth/codespaces/machine", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(bearer === null ? {} : { Authorization: "Bearer " + bearer }),
+    },
+    body: JSON.stringify({ codespace }),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
 const field = (value: unknown, name: string): unknown =>
   Reflect.get(Object(value), name);
 
@@ -209,6 +226,7 @@ describe("whose a codespace is", () => {
           at,
           why: null,
           stoppedBy: null,
+          limited: false,
         });
       const seen: unknown[] = [read()];
       tell("Shutdown", 5000);
@@ -229,12 +247,104 @@ describe("whose a codespace is", () => {
     expect(expires).toEqual([
       null,
       5000 + 60 * 60_000,
-      5000 + 29.5 * day,
+      // Never up since it was made, its disk lasts from then.
+      1000 + 29.5 * day,
       false,
-      5000 + 29.5 * day,
+      // Heard late that it was up after, it lasts from that.
+      4000 + 29.5 * day,
       null,
       7000 + 29.5 * day,
     ]);
+  });
+
+  it("is never kept past what its saved disk lasts, from when it was last up, whatever fails since", async () => {
+    await world();
+    const name = await made();
+    const day = 24 * 60 * 60_000;
+    const seen = await inPerson((context) => {
+      const { sql } = context;
+      const one = CodespaceSql.select(sql, name);
+      if (one === undefined) throw new Error("no such codespace");
+      CodespaceSql.setSettings(sql, one.id, {
+        ...one,
+        retentionMinutes: Codespace.RETENTION_MINUTES.max,
+      });
+      const tell = (
+        state: Codespace.Val["state"],
+        at: number,
+      ): number | null | undefined => {
+        CodespaceSql.setState(sql, one.id, {
+          state,
+          at,
+          why: null,
+          stoppedBy: null,
+          limited: false,
+        });
+        return CodespaceSql.select(sql, name)?.expiresAt;
+      };
+      const up = 10 * day;
+      tell("Available", up - day);
+      const out = [tell("Shutdown", up)];
+      // Twenty days on, a start that fails, then one stopped while it waits.
+      tell("Queued", up + 20 * day);
+      out.push(tell("Failed", up + 20 * day + 1));
+      tell("Queued", up + 21 * day);
+      out.push(tell("ShuttingDown", up + 21 * day + 1));
+      out.push(tell("Shutdown", up + 21 * day + 2));
+      // It had come up for an agent meanwhile, and that's heard late.
+      out.push(tell("Available", up + 20 * day + 5));
+      return out;
+    });
+    const up = 10 * day;
+    expect(seen).toEqual([
+      up + 29.5 * day,
+      up + 29.5 * day,
+      null,
+      up + 29.5 * day,
+      up + 49.5 * day + 5,
+    ]);
+  });
+
+  it("made before the disk was counted from when it was last up, is kept from when it last came up", async () => {
+    const day = 24 * 60 * 60_000;
+    const now = Date.now();
+    const seen = await runInDurableObject(
+      env.AccountDomain.getByName("codespace-before-0003"),
+      (_i, state) => {
+        const { sql } = state.storage;
+        const run = (version: number): void => {
+          const m = CodespaceSql.migrations.find((x) => x.version === version);
+          if (m === undefined || !("sql" in m)) throw new Error("no migration");
+          sql.exec(m.sql);
+        };
+        run(1);
+        run(2);
+        sql.exec(
+          "INSERT INTO Codespace (id, number, name, displayName, size, idleMinutes, retentionMinutes, " +
+            "createdAt, lastUsedAt, state, stateAt) VALUES ('r1', ?, 'harbor-0123456789abcdef', 'harbor', " +
+            "'standard-2', 30, 43200, ?, ?, 'Shutdown', ?)",
+          Codespace.FIRST_NUMBER,
+          now - 3 * day,
+          now - day,
+          now - day,
+        );
+        // 0003, and whatever came after it.
+        for (const m of CodespaceSql.migrations)
+          if (m.version >= 3) run(m.version);
+        CodespaceSql.setState(sql, "r1", {
+          state: "Shutdown",
+          at: now,
+          why: null,
+          stoppedBy: null,
+          limited: false,
+        });
+        return {
+          expiresAt: CodespaceSql.selectById(sql, "r1")?.expiresAt,
+          gone: CodespaceSql.listExpired(sql, now + day, 10).length,
+        };
+      },
+    );
+    expect(seen).toEqual({ expiresAt: now - day + Codespace.KEPT_MS, gone: 0 });
   });
 
   it("is kept some days when it fails or somebody else stops it, however short it's set to", async () => {
@@ -250,7 +360,13 @@ describe("whose a codespace is", () => {
         at: number,
         stoppedBy: number | null,
       ): unknown => {
-        CodespaceSql.setState(sql, one.id, { state, at, why: null, stoppedBy });
+        CodespaceSql.setState(sql, one.id, {
+          state,
+          at,
+          why: null,
+          stoppedBy,
+          limited: false,
+        });
         const after = CodespaceSql.select(sql, name)?.expiresAt ?? 0;
         // Saving the same settings again moves nothing.
         CodespaceSql.setSettings(sql, one.id, { ...one, retentionMinutes: 0 });
@@ -260,6 +376,7 @@ describe("whose a codespace is", () => {
           at: at + 1,
           why: null,
           stoppedBy: null,
+          limited: false,
         });
         return after - at;
       };
@@ -300,6 +417,7 @@ describe("whose a codespace is", () => {
           at,
           why: null,
           stoppedBy: null,
+          limited: false,
         });
         return CodespaceSql.select(sql, name)?.lastUsedAt;
       });
@@ -332,6 +450,7 @@ describe("whose a codespace is", () => {
           at: 9000,
           why: null,
           stoppedBy: null,
+          limited: false,
         });
       out.push(now());
       return out;
@@ -443,6 +562,108 @@ describe("what a codespace's person may do in its repository", () => {
   });
 });
 
+describe("a codespace's machine, on the engine's claim", () => {
+  const PURPOSE = "codespace-machine";
+  const idOf = async (name: string): Promise<string> =>
+    await inPerson((context) => {
+      const one = CodespaceSql.select(context.sql, name);
+      if (one === undefined) throw new Error("no such codespace");
+      return one.id;
+    });
+
+  it("is its runner's seal, for its person's own codespace alone", async () => {
+    await world();
+    const id = await idOf(await made());
+    const claim = await serviceSeal("engine", PURPOSE, {
+      for: ACCOUNTS.person,
+    });
+    const taken = await machine(claim, id);
+    expect(taken.status).toBe(200);
+    expect(taken.body).toMatchObject({ runner: id, ownerId: ACCOUNTS.person });
+    expect(typeof field(taken.body, "seal")).toBe("string");
+    const refused = {
+      status: 401,
+      body: { type: "bad_credentials", message: "Bad credentials" },
+    };
+    // One that isn't theirs, one claimed for somebody else, and theirs asked for at another account.
+    expect(await machine(claim, "r-none")).toMatchObject(refused);
+    for (const other of ["stranger", "agent", "org"] as const)
+      expect(
+        await machine(
+          await serviceSeal("engine", PURPOSE, { for: ACCOUNTS[other] }),
+          id,
+        ),
+        other,
+      ).toMatchObject(refused);
+    for (const at of ["stranger", "org"] as const) {
+      expect(await machine(claim, id, at), at).toMatchObject(refused);
+      expect(
+        await machine(
+          await serviceSeal("engine", PURPOSE, { for: ACCOUNTS[at] }),
+          id,
+          at,
+        ),
+        at,
+      ).toMatchObject(refused);
+    }
+    expect((await machine(claim, 7)).status).toBe(422);
+  });
+
+  it("is on no other claim, nor its person's own word", async () => {
+    await world();
+    const id = await idOf(await made());
+    for (const bearer of [
+      await serviceSeal("engine", "container", { for: ACCOUNTS.person }),
+      await serviceSeal("repo", PURPOSE, { for: ACCOUNTS.person }),
+      await serviceSeal("engine", PURPOSE, { anonymous: true }),
+      await principalSeal("person", "session"),
+      await principalSeal("admin", "session"),
+      null,
+    ]) {
+      const refused = await machine(bearer, id);
+      expect([401, 403]).toContain(refused.status);
+      expect(field(refused.body, "seal")).toBeUndefined();
+    }
+  });
+
+  it("opens nothing of an agent's: not Claude, its secrets, its person's sign-in, nor its container", async () => {
+    await world();
+    await made();
+    for (const forId of [ACCOUNTS.person, ACCOUNTS.agent]) {
+      const claim = await serviceSeal("engine", PURPOSE, { for: forId });
+      for (const [method, path] of [
+        ["POST", "/claude/spend"],
+        ["POST", "/runner/start-secrets"],
+        ["POST", "/claude-login/standing"],
+        ["GET", "/claude-login"],
+        ["POST", "/runner/container"],
+      ] as const) {
+        const refused = await stubOf("person").fetch("https://auth" + path, {
+          method,
+          headers: { Authorization: "Bearer " + claim },
+        });
+        await refused.text();
+        expect([401, 403], method + " " + path).toContain(refused.status);
+      }
+    }
+  });
+
+  it("is nothing once the codespace is deleted, or its person's account closed", async () => {
+    await world();
+    const [gone, kept] = [await idOf(await made()), await idOf(await made())];
+    const claim = await serviceSeal("engine", PURPOSE, {
+      for: ACCOUNTS.person,
+    });
+    await inPerson((context) => CodespaceSql.remove(context.sql, gone));
+    expect((await machine(claim, gone)).status).toBe(401);
+    expect((await machine(claim, kept)).status).toBe(200);
+    await inPerson((context) => {
+      context.sql.exec("UPDATE Account SET revokedAt = 1");
+    });
+    expect((await machine(claim, kept)).status).toBe(401);
+  });
+});
+
 describe("what the owner of its repository is told of it", () => {
   const listOf = (id: number) => env.TenantDomain.getByName("t" + String(id));
   /** What each Tenant heard about codespaces since the last time this was asked, once the queue has run. */
@@ -510,6 +731,7 @@ describe("what the owner of its repository is told of it", () => {
           usedAt: 1000,
           git: null,
           secrets: [],
+          accessEndedAt: null,
         },
       ],
     ]);
@@ -630,8 +852,9 @@ describe("what the owner of its repository is told of it", () => {
   });
 
   it("asks the rule again when told to, and never takes silence for a yes", async () => {
+    heardSoFar.clear();
     await world();
-    const { id } = await one();
+    const { id, path } = await one();
     const ended = async () => (await read(id))?.accessEndedAt ?? null;
     await repoIs({ visibility: "private", tenantId: ACCOUNTS.org });
     await tenantIs(ACCOUNTS.org, { mayUse: true });
@@ -641,6 +864,13 @@ describe("what the owner of its repository is told of it", () => {
     await look(id);
     const at = await ended();
     expect(at).toBeGreaterThan(0);
+    // Its owners hear since when, as for any change: the list says when it goes.
+    await lookAgain();
+    expect(await heard(ACCOUNTS.org)).toContainEqual([
+      "PUT",
+      path,
+      expect.objectContaining({ accessEndedAt: at }),
+    ]);
     // Neither being told again nor a Tenant that can't be asked moves it, or gives anything back.
     await look(id);
     expect(await ended()).toBe(at);

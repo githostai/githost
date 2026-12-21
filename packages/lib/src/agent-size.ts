@@ -51,6 +51,17 @@ const AGENT_SIZE_MEMORY: Readonly<Record<AgentSize, number>> = {
   "standard-4": 12 * 2 ** 30,
 };
 
+/**
+ * How many agents a person's own codespace of each size takes at once until its person says otherwise: 2 GiB
+ * of memory for each. A guess: nobody has measured what one needs with a build beside it.
+ */
+const AGENT_SIZE_ROOM: Readonly<Record<AgentSize, number>> = {
+  "standard-1": 2,
+  "standard-2": 3,
+  "standard-3": 4,
+  "standard-4": 6,
+};
+
 const isAgentSize = (v: unknown): v is AgentSize =>
   typeof v === "string" && (AGENT_SIZES as readonly string[]).includes(v);
 
@@ -63,6 +74,7 @@ export {
   AGENT_SIZES,
   AGENT_SIZE_DISK,
   AGENT_SIZE_MEMORY,
+  AGENT_SIZE_ROOM,
   AGENT_SIZE_VCPU,
   AGENT_SIZE_WORDS,
   DEFAULT_AGENT_SIZE,
