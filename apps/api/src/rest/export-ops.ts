@@ -1,4 +1,4 @@
-// A repository's export (docs/selfhost/backup.md), as scripts/backup.ts calls it. Each route is the caller
+// A repository's export (docs/selfhost/data.md), as scripts/data.ts calls it. Each route is the caller
 // (CALLER_CALLS) and one RepoService call on S(api, export) acting on the caller's seal
 // (@githost/repo/export-client); RepoService and the Repo object do the rest, and an object's bytes stream through
 // without api holding them. The repository's admins only.
@@ -6,7 +6,6 @@
 //   POST   /api/repos/:r/export                              → 201 manifest
 //   GET    /api/repos/:r/export/:id                          → manifest
 //   GET    /api/repos/:r/export/:id/tables/:table?after=n    → {columns, rows, next}
-//   GET    /api/repos/:r/export/:id/keys/:part?after=        → the keys, their givings or their use, by login
 //   GET    /api/repos/:r/export/:id/objects?prefix=i&cursor= → {objects: [{path, size}], cursor}
 //   GET    /api/repos/:r/export/:id/object?path=             → the bytes
 //   GET    /api/repos/:r/export/:id/collaborators?after=n    → {collaborators, unnamed, next}
@@ -17,32 +16,17 @@
 //   DELETE /api/repos/:r/export/:id                          → 204
 //
 // Each JSON answer carries `Content-Digest: sha-256=:…:` (RFC 9530) and `Cache-Control: no-transform`,
-// so the edge sends the very bytes digested. backup.ts checks it before it parses a page and fetches
-// again once on a mismatch: what a backup stores rests on what arrived, not on every hop between
-// (r112's commit_pushes page arrived its full length and not JSON, 2026-12-17).
+// so the edge sends the very bytes digested. data.ts checks it before it parses a page and fetches
+// again once on a mismatch: what's saved rests on what arrived, not on every hop between
+// (a page once arrived its full length and not JSON, 2026-12-17).
 // An object's bytes stream through unbuffered, as before.
 //
 // The last five reads are the owner's Tenant's, not the snapshot's: who has access lives there, so
-// they answer it as it stands now (grantsPage), and a restore gives it back by login and slug.
+// they answer it as it stands now (grantsPage), by login and slug.
 //
-// A restore into an empty repository, the same way (restoreRoute):
-//
-//   POST   /api/repos/:r/restore {manifest}                          → 201 {id}
-//   POST   /api/repos/:r/restore/:id/tables/:table {columns, rows}   → {staged}
-//   PUT    /api/repos/:r/restore/:id/object?path=                    → {path, size}
-//   POST   /api/repos/:r/restore/:id/uploads?path=                   → 201 {upload, partSize}
-//   PUT    /api/repos/:r/restore/:id/uploads/:u/parts/:n?path=       → {partNumber, etag}
-//   POST   /api/repos/:r/restore/:id/uploads/:u/complete?path=       → {path, size}
-//   POST   /api/repos/:r/restore/:id/keys/:part {rows}             → {restored, skipped, dropped}
-//   POST   /api/repos/:r/restore/:id/commit                          → {rows}
-//   POST   /api/repos/:r/restore/:id/deleted                         → 204: one the backup has as deleted
-//   DELETE /api/repos/:r/restore/:id                                 → 204
-//
-// `:r` is `:owner/:repo`. A site administrator goes on
-// S(api, admin) instead (access, below): the operator's whole-instance backup. So does the
-// instance's scheduled backup, acting for its administrator (admin/instance-export.ts), on the
-// export routes alone: never a restore.
-import { fromHttpErrorResponse, HttpError } from "@githost/lib/http-error";
+// `:r` is `:owner/:repo`. A site administrator goes on S(api, admin) instead (access, below), for any
+// repository on the instance.
+import { HttpError } from "@githost/lib/http-error";
 import {
   batch,
   inOwnTreeQuery,
@@ -50,13 +34,10 @@ import {
   repoByName,
   restorableRepoByName,
 } from "@githost/directory/read";
-import { INSTANCE_RESTORE } from "@githost/lib/restore-run";
 import * as ExportClient from "@githost/repo/export-client";
 import * as TenantClient from "@githost/repo/tenant";
-import { recordBackupExport } from "../admin/export-token.ts";
-import * as AdminWaiting from "../admin/admin-waiting.ts";
-import { isRestoreCaller } from "../admin/instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
+import * as ExportPeople from "./export-people.ts";
 import { isSiteAdmin } from "./org-people-ops.ts";
 import { json } from "./rest-http.ts";
 import {
@@ -79,57 +60,30 @@ const notAllowed = (): HttpError =>
 /**
  * The caller's access to RepoService's export: 401 for a stranger. A start or an end is a write.
  * A site administrator (auth's word, asked for a person on their own full credential: 1 call)
- * exports and restores any repository on S(api, admin), as main's administrator did: the operator's
- * backup (`pnpm backup backup`). A site administrator holds no role on a repository they aren't
- * in, and this door opens export and restore only. Anyone else goes on their own seal, and the
- * Repo asks for the repository's admins (members:admin).
+ * exports any repository on S(api, admin), whose role there they needn't hold, and this door opens
+ * the export only. Anyone else goes on their own seal, and the Repo asks for the repository's admins
+ * (members:admin).
  */
 async function access(call: RestCall): Promise<ExportClient.ExportAccess> {
-  return (await accessOf(call)).access;
-}
-
-/** access(), and the caller it was made for: a backup token's export is recorded once it starts. */
-async function accessOf(call: RestCall): Promise<{
-  readonly access: ExportClient.ExportAccess;
-  readonly caller: RestCaller;
-}> {
   const caller = await callerOf(
     call,
     call.request.method === "GET" ? READ_METER : WRITE_METER,
   );
   return {
-    access: {
-      RepoService: call.env.RepoService,
-      token: (await claimFor(call, caller, "export")).token,
-    },
-    caller,
+    RepoService: call.env.RepoService,
+    token: (await claimFor(call, caller, "export")).token,
   };
 }
 
 /**
- * access()'s token: S(api, admin) for a site administrator (`backup`), else S(api, `purpose`) on the
+ * access()'s token: S(api, admin) for a site administrator (`admin`), else S(api, `purpose`) on the
  * caller's seal.
  */
 async function claimFor(
   call: RestCall,
   caller: RestCaller,
   purpose: "export" | "reach",
-): Promise<{ readonly token: string; readonly backup: boolean }> {
-  // The scheduled backup (admin/instance-export.ts): as its site administrator, confirmed already.
-  if (caller.instanceExport !== undefined)
-    return {
-      backup: true,
-      token: await serviceClaim(
-        call.env.SERVICE_KEYS,
-        {
-          callee: "repo",
-          purpose: "admin",
-          acting: { kind: "for", id: caller.instanceExport.adminId },
-          rid: caller.rid,
-        },
-        caller.now,
-      ),
-    };
+): Promise<{ readonly token: string; readonly admin: boolean }> {
   const p = caller.principal;
   if (caller.seal === undefined || p === undefined)
     throw new HttpError({
@@ -155,15 +109,14 @@ async function claimFor(
         },
     caller.now,
   );
-  return { token, backup: admin };
+  return { token, admin };
 }
 
 /**
- * A page of who has access, for a restore to give back: the direct grants by login, or the teams' by
- * slug, with the roles and limits as they're written; or the agents shut out, by login, so a restore
- * doesn't let them back in through the agent that made them. A retired account's grant is left out, since
- * it can't be given back. One the directory has no name for is in `unnamed`, so a backup can say what it
- * lacks. The repository (1), its owner's Tenant (1), the grantees' names (1).
+ * A page of who has access: the direct grants by login, or the teams' by
+ * slug, with the roles and limits as they're written; or the agents shut out, by login. A retired
+ * account's grant is left out. One the directory has no name for is in `unnamed`, so an export can say
+ * what it lacks. The repository (1), its owner's Tenant (1), the grantees' names (1).
  */
 async function grantsPage(
   call: RestCall,
@@ -191,8 +144,8 @@ async function grantsPage(
     token: claim.token,
   };
   const directory = call.directory;
-  // A backup's, of one deleted and still restorable too: whoever undeletes it finds its people there.
-  const found = claim.backup
+  // An administrator's, of one deleted and still restorable too.
+  const found = claim.admin
     ? await restorableRepoByName(directory, owner, name)
     : await repoByName(directory, owner, name).then((repo) =>
         repo === undefined ? undefined : { repo, deleted: false },
@@ -202,7 +155,7 @@ async function grantsPage(
   const ref = { tenantId: repo.ownerId };
   if (what === "invitations")
     return json(
-      await AdminWaiting.savedPage(
+      await ExportPeople.savedPage(
         call.directory,
         await TenantClient.invitationsWaiting(
           tenant,
@@ -215,7 +168,7 @@ async function grantsPage(
     );
   if (what === "makers")
     return json(
-      await AdminWaiting.savedMakers(
+      await ExportPeople.savedMakers(
         call.directory,
         await TenantClient.makers(tenant, ref, repo.id, deleted),
       ),
@@ -253,7 +206,7 @@ async function grantsPage(
     deleted,
   });
   // Who gave each agent's row, where an agent of its own tree did (access.giver_root): only those
-  // matter to a required review, and a restore takes no other.
+  // matter to a required review.
   const given = page.grants.flatMap((g): [number, number][] =>
     g.giverRoot === null ? [] : [[g.accountId, g.giverRoot]],
   );
@@ -280,9 +233,8 @@ async function grantsPage(
       giverRoot !== null &&
       own.has(`${String(accountId)}:${String(giverRoot)}`);
     const root = fromOwnTree ? named.agents.get(giverRoot) : undefined;
-    // One whose giver has no name can't be given back as it was, and given as a person's it would
-    // count as itself: left out, and said, as one with no name of its own is. A retired giver keeps its
-    // name, and the restore refuses that grant (none is restored), so it's listed there, not widened.
+    // One whose giver has no name would read as a person's, and count as itself: left out, and said,
+    // as one with no name of its own is. A retired giver keeps its name.
     if (who === undefined || (fromOwnTree && root === undefined))
       unnamed.push(accountId);
     else if (who.retiredAt === undefined)
@@ -341,18 +293,7 @@ async function answerExport(
   const [id, what, table] = rest;
   if (id === undefined) {
     if (method !== "POST") throw notAllowed();
-    const { access: started, caller } = await accessOf(call);
-    const manifest = await ExportClient.start(started, owner, name);
-    // A backup token's export (program#375), in its administrator's audit log through that token (1).
-    const backup = caller.instanceExport;
-    if (backup?.token !== undefined)
-      await recordBackupExport(
-        call.env,
-        { adminId: backup.adminId, token: backup.token },
-        { repository: manifest.repo.id },
-        caller,
-      );
-    return json(manifest, 201);
+    return json(await ExportClient.start(await access(call), owner, name), 201);
   }
   if (what === undefined) {
     if (method === "GET")
@@ -375,17 +316,6 @@ async function answerExport(
         id,
         table,
         query.get("after") ?? "0",
-      ),
-    );
-  if (what === "keys" && table !== undefined && rest.length === 3)
-    return json(
-      await ExportClient.keys(
-        await access(call),
-        owner,
-        name,
-        id,
-        table,
-        query.get("after"),
       ),
     );
   if (rest.length !== 2) throw notFound();
@@ -426,64 +356,4 @@ async function answerExport(
   throw notFound();
 }
 
-/**
- * A restore's access to RepoService: only the instance's restore (admin/instance-restore.ts), on
- * S(api, instance-restore), which repo's restore routes take and nothing else does. A person's own
- * token, a site administrator's included, is refused: a restore never runs from outside the instance.
- * Making a restored repository public again (`publish`) is the administrator's, on access().
- */
-async function restoreAccess(
-  call: RestCall,
-): Promise<ExportClient.ExportAccess> {
-  const caller = await callerOf(call, WRITE_METER);
-  const p = caller.principal;
-  if (p === undefined || !isRestoreCaller(caller))
-    throw new HttpError({
-      status: 403,
-      type: "restore-only",
-      message:
-        "Only the instance's own restore writes a backup into a repository: POST /api/admin/restore",
-    });
-  return {
-    RepoService: call.env.RepoService,
-    token: await serviceClaim(
-      call.env.SERVICE_KEYS,
-      {
-        callee: "repo",
-        purpose: INSTANCE_RESTORE,
-        acting: { kind: "for", id: p.id },
-        rid: caller.rid,
-      },
-      caller.now,
-    ),
-  };
-}
-
-/**
- * `rest`: the segments after `restore`. Carried to RepoService as it came, the body streamed with
- * its length (an object's bytes don't stop here); RepoService checks each route's shape and bound.
- */
-async function restoreRoute(
-  call: RestCall,
-  owner: string,
-  name: string,
-  rest: readonly string[],
-): Promise<Response> {
-  const res = await ExportClient.restore(
-    rest[0] === "publish" ? await access(call) : await restoreAccess(call),
-    owner,
-    name,
-    rest,
-    call.url.search,
-    {
-      method: call.request.method,
-      body: call.request.body,
-      length: call.request.headers.get("Content-Length"),
-    },
-  );
-  if (!res.ok) throw await fromHttpErrorResponse(res);
-  if (res.status === 204) return new Response(null, { status: 204 });
-  return json(await res.json(), res.status);
-}
-
-export { digested, exportRoute, restoreRoute };
+export { digested, exportRoute };

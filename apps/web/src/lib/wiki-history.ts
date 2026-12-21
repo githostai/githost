@@ -2,7 +2,7 @@
 // a list is grouped by, and the versions a compare address names.
 import type { Commit } from "./api.ts";
 import { dayOf } from "./format.ts";
-import { isOwn, nameOfFile } from "./wiki.ts";
+import { bareName, isOwn, isPageFile, nameOfFile } from "./wiki.ts";
 import { RENAMED } from "./wiki-renames.ts";
 
 export interface Editor {
@@ -49,8 +49,8 @@ export function fileEdited(
   const named = files
     .filter((f) => f.path !== RENAMED)
     .map((f) => {
-      const base = (f.path.split("/").at(-1) ?? "").replace(/\.md$/i, "");
-      const own = isOwn(base) && /\.md$/i.test(f.path);
+      const base = bareName(f.path);
+      const own = isOwn(base) && isPageFile(f.path);
       return { ...f, own, name: own ? base : nameOfFile(f.path) };
     });
   const moved = named.filter((f) => !f.own && f.status === "renamed");

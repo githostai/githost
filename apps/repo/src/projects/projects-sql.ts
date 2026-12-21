@@ -17,6 +17,7 @@ import migration0028 from "../../migrations/projects/0028-team-collaborators.sql
 import migration0029 from "../../migrations/projects/0029-chart-measures.sql";
 import migration0030 from "../../migrations/projects/0030-counts-shown.sql";
 import migration0031 from "../../migrations/projects/0031-workflow-filters.sql";
+import migration0032 from "../../migrations/projects/0032-no-export.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -68,6 +69,12 @@ const projectsMigrations: readonly Migration[] = [
     version: 31,
     name: "workflow-filters",
     sql: migration0031,
+  },
+  {
+    aspect: "projects",
+    version: 32,
+    name: "no-export",
+    sql: migration0032,
   },
 ];
 
@@ -1607,17 +1614,6 @@ function itemsOfContent(
       )
       .toArray()
       .map((r) => [r.number, r.item_id]),
-  );
-}
-
-/**
- * Its counts set from its items, every one read: for a restore, whose rows went in with counts of
- * their own as well as the triggers' (projects-restore.ts commit). Nothing else needs it.
- */
-function recountItems(sql: SqlStorage): void {
-  sql.exec(
-    "UPDATE project SET items_all = (SELECT count(*) FROM items), " +
-      "items_open = (SELECT count(*) FROM items WHERE archived_at IS NULL)",
   );
 }
 
@@ -3516,7 +3512,6 @@ export {
   openColumns,
   selectOpenPages,
   selectRepos,
-  recountItems,
   deleteField,
   deleteItem,
   selectStates,

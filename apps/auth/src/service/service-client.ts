@@ -210,42 +210,6 @@ async function checkSiteAdmin(access: Client.ServiceAccess): Promise<void> {
   await Client.callService(access, "GET", "/service/site-admin", null);
 }
 
-/**
- * `POST /service/restore-seal`: the principal seal a site administrator's restore writes on, for run
- * `restore` (apps/api/src/admin/instance-restore.ts): 403 when the account the claim acts for isn't a
- * site administrator. One subrequest.
- */
-async function restoreSeal(
-  access: Client.ServiceAccess,
-  body: { readonly restore: string },
-): Promise<string> {
-  const response = await Client.callService(
-    access,
-    "POST",
-    "/service/restore-seal",
-    { json: body },
-  );
-  return (await response.json<{ seal: string }>()).seal;
-}
-
-/**
- * `POST /service/signin/accounts/:login/identities`: a person's identity restored from a backup:
- * administrators.
- */
-async function restoreIdentity(
-  access: Client.ServiceAccess,
-  login: string,
-  body: Service.IdentityRestoreBody,
-): Promise<Service.IdentityRestored> {
-  const response = await Client.callService(
-    access,
-    "POST",
-    "/service/signin/accounts/" + segment(login) + "/identities",
-    { json: body },
-  );
-  return response.json<Service.IdentityRestored>();
-}
-
 /** `GET /service/signin/identities`: the signed-in person's linked identities. */
 async function listIdentities(
   access: Client.ServiceAccess,
@@ -299,16 +263,6 @@ async function registerAccount(
     { json: body },
   );
   return response.json<Service.AccountCreated>();
-}
-
-/** `POST /service/accounts/ids-above`: every id given from now on is above a backup's (an instance restore's). */
-async function raiseIdsAbove(
-  access: Client.ServiceAccess,
-  body: { readonly account: number; readonly agent: number },
-): Promise<void> {
-  await Client.callService(access, "POST", "/service/accounts/ids-above", {
-    json: body,
-  });
 }
 
 /** `GET /service/oauth/request`: the authorization request the consent page shows. */
@@ -381,13 +335,10 @@ export {
   createSignInLink,
   deleteSignInLink,
   checkSiteAdmin,
-  restoreSeal,
   listIdentities,
   listIdentitiesOf,
   unlinkIdentity,
-  restoreIdentity,
   registerAccount,
-  raiseIdsAbove,
   getOAuthRequest,
   consentOAuth,
   listConnections,
