@@ -13,7 +13,8 @@
 //
 //   cargo build -p githostd && node tests/system/walk-crash.ts --native
 //
-// On a Mac and on Windows it runs on GitHub's machines (.github/workflows/crash.yml).
+// On a Mac it runs on GitHub's machines (.github/workflows/crash.yml). githost isn't served on Windows,
+// where tests/system/crash-list.ts reads what this rests on from Claude Code alone.
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
