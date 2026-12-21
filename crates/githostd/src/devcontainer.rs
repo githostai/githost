@@ -161,6 +161,16 @@ impl Phase {
         }
     }
 
+    /// The devcontainer.json command this step runs, as the person knows it.
+    pub fn command(self) -> &'static str {
+        match self {
+            Phase::Created => "onCreateCommand",
+            Phase::Updated => "updateContentCommand",
+            Phase::PostCreated => "postCreateCommand",
+            Phase::Started => "postStartCommand",
+        }
+    }
+
     pub fn of_name(name: &str) -> Option<Phase> {
         [
             Phase::Created,
@@ -1126,8 +1136,8 @@ pub fn create(
     let (feature_env, done) = match done {
         Some((phase, fe)) => {
             log.line(&format!(
-                "The setup stopped after its {} step: it goes on from there.",
-                phase.name()
+                "Everything up to {} is already done, so the setup goes on after it.",
+                phase.command()
             ));
             (fe, Some(phase))
         }
