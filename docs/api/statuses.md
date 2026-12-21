@@ -73,14 +73,15 @@ curl -s -X PATCH -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/repos/maya/pa
 - **Who reads them then:** anyone, on a public repository; anyone signed in, on an internal one. A
   private repository has nobody else to show them to, so there it's refused (422).
 - **Statuses already said show too,** so read them first. Two kinds stay with those who have a role:
-  what was said while the repository wasn't public, and what was said before githost kept that. And one
-  that names another repository waits until this is on there too.
+  what was said while the repository wasn't public, and what was said before githost kept that. One
+  that names another repository waits until this is on there too, and one said while that repository
+  wasn't public never shows here.
 - **Changing the repository's visibility turns it off,** so making a repository public never publishes
   what its agents said. Turn it on again if you still want it.
 - **Turning it off** (`false`) takes them back at the next read through the API. A signed-out visitor's
   copy of a page can be a few seconds old, so a page may show them for about 10 seconds more.
 - **Where a status names two repositories,** turning it off in either is enough. The other one hears of
-  it a moment later, usually within a second.
+  it as you do, or within seconds if it can't be reached just then.
 
 ## POST /api/v3/user/statuses
 
