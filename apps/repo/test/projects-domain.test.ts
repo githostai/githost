@@ -12,8 +12,6 @@ import {
   projectByNumber,
 } from "@githost/directory/project-reads";
 import { reads } from "@githost/directory/d1";
-import { renameAccount } from "@githost/directory/accounts";
-import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import type * as Audit from "@githost/lib/audit";
 import * as Projects from "../src/projects/projects.ts";
 import type * as Pulls from "../src/pulls/pulls.ts";
@@ -3858,12 +3856,25 @@ describe("its items follow their issues", () => {
     await ok(
       call(P, owner, "PATCH", at, { assignees: { add: [OWNER], remove: [] } }),
     );
-    const directory = {
-      reads: reads(env.directory),
-      expected: DIRECTORY_MIGRATIONS,
-    };
+    // As auth renames an account (accounts.ts renameAccount): the old login redirects to it.
+    const rename = (from: string, to: string) =>
+      env.directory.batch([
+        env.directory
+          .prepare("DELETE FROM owner_redirects WHERE login_lc = ?")
+          .bind(to),
+        env.directory
+          .prepare(
+            "INSERT INTO owner_redirects (login_lc, account_id, at) VALUES (?, ?, ?)",
+          )
+          .bind(from, OWNER, Date.now()),
+        env.directory
+          .prepare(
+            "UPDATE accounts SET login = ?, login_lc = ?, login_v = login_v + 1 WHERE id = ?",
+          )
+          .bind(to, to, OWNER),
+      ]);
     // Renamed with nothing told: the copy here keeps the login the issue last changed under.
-    await renameAccount(directory, OWNER, "p4801-renamed");
+    await rename("p4801", "p4801-renamed");
     try {
       const card = await ok(call<Projects.FramedItem>(P, owner, "GET", at));
       const facts = Projects.contentFacts(card.item.content);
@@ -3904,7 +3915,7 @@ describe("its items follow their issues", () => {
       );
       expect(archived.page.rows.map((r) => r.itemId)).toEqual([item.itemId]);
     } finally {
-      await renameAccount(directory, OWNER, "p4801");
+      await rename("p4801-renamed", "p4801");
     }
   });
 
