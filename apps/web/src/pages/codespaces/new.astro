@@ -121,8 +121,8 @@ const base = name !== "" ? name : (repo.split("/")[1] ?? "") !== "" ? (repo.spli
 const left = time === null || time.limitMicros === null ? null : Math.max(0, time.limitMicros - time.usedMicros);
 const over = left === 0;
 ---
-<Layout title={open ? "New codespace" : "Codespaces"}>
-  {!open ? <p class="cn-closed">Codespaces aren't available on this githost.</p> : <>
+<Layout title="New codespace">
+  {!open ? <PageHeader title="New codespace" description="Codespaces aren't available on this githost." /> : <>
   <PageHeader title="New codespace">
     <Fragment slot="description">A computer of yours on githost, for you and your agents. Only you can open it.</Fragment>
   </PageHeader>
@@ -228,7 +228,6 @@ const over = left === 0;
   say();
 </script>
 <style>
-  .cn-closed { margin: 0; color: var(--fg-muted); }
   .cn { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 20rem); gap: var(--gap-section); align-items: start; }
   .cn-sheet { display: flex; flex-direction: column; gap: var(--gap-rows); padding: var(--pad-inline); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-canvas); box-shadow: var(--shadow-card); }
   .cn-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap-rows); align-items: start; }
