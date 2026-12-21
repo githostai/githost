@@ -1,8 +1,8 @@
 // RFC 9530's Content-Digest, for sha-256: `Content-Digest: sha-256=:<base64>:`. A write states the
 // digest of the body it sends, and an answer the digest of the content it describes (a HEAD's, that
 // of the body a GET would send). githost keeps a sha256 as 64 lowercase hex, as R2 takes it, and
-// converts at this boundary. Plain JavaScript (atob, btoa), so Workers, Containers and the backup
-// image's Node, which resolves no package, share it by path.
+// converts at this boundary. Plain JavaScript (atob, btoa), so Workers, Containers and Node
+// scripts share it by path.
 
 /** The header's name. */
 const CONTENT_DIGEST = "content-digest";

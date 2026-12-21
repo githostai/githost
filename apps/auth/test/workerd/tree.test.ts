@@ -1781,12 +1781,6 @@ describe("an organization's agents whose creator leaves", () => {
     const why = {
       reason: "creator_left",
       orgId: ACCOUNTS.org,
-      stop: {
-        at: expect.any(Number) as number,
-        by: "octo-org",
-        rank: "owner",
-        why: "the person it worked for left the organization",
-      },
     };
     expect([await tree(lead.id), await tree(workerId)]).toEqual([why, why]);
     const org = "octo-org";

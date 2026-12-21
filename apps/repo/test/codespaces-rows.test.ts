@@ -399,65 +399,6 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     "/secrets/T",
   );
 
-  // A repository's level: its export, a page at a time, and a restore of that page elsewhere.
-  const src = fresh();
-  const srcName = "r" + String(src);
-  const repo = await claim("repo", "codespaces", src);
-  const srcValue = await sealedAt(srcName, repo, "made-up-" + "r".repeat(24));
-  for (let i = 0; i < (most ? Codespaces.MAX_SECRETS : 2); i++)
-    await call(
-      srcName,
-      repo,
-      "PUT",
-      "/secrets/R" + String(i).padStart(3, "0"),
-      {
-        value: srcValue,
-      },
-    );
-  let page: unknown = null;
-  {
-    let status = 0;
-    const used = await rowsOf(env.KeysDomain.getByName(srcName), async () => {
-      const r = await call(
-        srcName,
-        await claim("repo", "keys-export", src),
-        "GET",
-        "/export",
-      );
-      status = r.status;
-      page = r.body;
-    });
-    out.set("GET /codespaces/export", { ...used, status, items: 0 });
-  }
-  const rows = (page as { rows: unknown[] }).rows;
-  const dst = fresh();
-  const dstName = "r" + String(dst);
-  // The restored repository already at its most but for this page, so the restore checks the cap.
-  const dstRepo = await claim("repo", "codespaces", dst);
-  const dstValue = await sealedAt(
-    dstName,
-    dstRepo,
-    "made-up-" + "d".repeat(24),
-  );
-  for (let i = 0; i < (most ? Codespaces.MAX_SECRETS - rows.length : 1); i++)
-    await call(
-      dstName,
-      dstRepo,
-      "PUT",
-      "/secrets/D" + String(i).padStart(3, "0"),
-      {
-        value: dstValue,
-      },
-    );
-  await at(
-    "POST /codespaces/restore",
-    dstName,
-    await claim("repo", "keys-restore", dst),
-    "POST",
-    "/restore",
-    { source: src, secrets: rows },
-    rows.length,
-  );
   return out;
 }
 

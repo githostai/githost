@@ -19,7 +19,7 @@ import {
 } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/export/0001-exports.sql";
 import { EMPTIED, EXPORTED, NOT_EXPORTED } from "./export-tables.ts";
-import { accountsIn, GHOST_ID, JSON_SHAPES } from "./restore-remap.ts";
+import { accountsIn, GHOST_ID, JSON_SHAPES } from "./export-named.ts";
 import {
   PAGE_BYTES,
   PAGE_ROWS,
@@ -28,7 +28,7 @@ import {
   SEQUENCES,
   type IdKind,
   type Page,
-  type Snapshot,
+  type Manifest,
   type Table,
 } from "./export.ts";
 
@@ -67,20 +67,19 @@ function userTables(sql: SqlStorage): UserTable[] {
   }));
 }
 
-/** What a snapshot holds of one kind of object: each exported table's id columns, and why the rest stay. */
+/** What a snapshot holds: each exported table's id columns, and why the rest stay. */
 interface Classes {
   readonly exported: Readonly<Record<string, Readonly<Record<string, IdKind>>>>;
   readonly notExported: Readonly<Record<string, string>>;
   /** Queries for the account ids its rows hold elsewhere than in an id column (in JSON), one column each. */
-  readonly peopleIn?: readonly string[];
+  readonly peopleIn: readonly string[];
 }
 
-/** The repository's (export-tables.ts); a Project's are its own (projects/projects-export.ts). */
+/** The repository's (export-tables.ts). */
 const REPOSITORY: Classes = {
   exported: EXPORTED,
   notExported: NOT_EXPORTED,
-  // Who deleted it, which its manifest says (export-ops.ts): restored through these people, as the
-  // rest of its rows are.
+  // Who deleted it, which its manifest says (export-ops.ts).
   peopleIn: ["SELECT by_id AS id FROM repo_deletion"],
 };
 
@@ -204,9 +203,9 @@ function installTriggers(
 type Top = number | "copied";
 
 /**
- * Snapshot every exported table and say what's in it. The caller's transaction; replaces any
+ * Manifest every exported table and say what's in it. The caller's transaction; replaces any
  * snapshot open. One table the classification doesn't name mustn't cost the repository its whole
- * backup, so it's said and the rest go on. `carry`, for the operator's copy of everything: its rows
+ * export, so it's said and the rest go on. `carry`, for a site administrator's copy: its rows
  * go along, marked `unknown`. Without it, for a repository's admin, it's left out: nobody has judged
  * whether its rows may be handed out. A virtual one is always left out: it takes no triggers.
  * export.test.ts holds that no migration makes a table the classification doesn't name.
@@ -272,17 +271,16 @@ function snapshot(
       installTriggers(sql, t.name, top, columns);
     }
     // Who the rows name, as they are now: the moment. Only ids above 0, the ones an account can
-    // have: not the ghost (GHOST_ID, 0), whom an earlier restore made of a login it didn't have,
-    // nor anything below it. Counted, either was a row the pages, which start after 0, never served:
-    // "people: N-1 rows read, the snapshot has N" (githost/plain-actions, 2026-12-17: 2 of 3). An
-    // id at or below 0 restores to the ghost anyway (restore maps an id that isn't in people to it).
+    // have: not the ghost (GHOST_ID, 0), nor anything below it. Counted, either was a row the pages,
+    // which start after 0, never served: "people: N-1 rows read, the snapshot has N"
+    // (githost/plain-actions, 2026-12-17: 2 of 3).
     for (const [column, kind] of Object.entries(ids)) {
       if (kind !== "account") continue;
       sql.exec(
         `INSERT OR IGNORE INTO export_people (account_id) SELECT DISTINCT ${q(column)} FROM ${q(t.name)} WHERE ${q(column)} > ?`,
         GHOST_ID,
       );
-      // Which table writes such an id: nothing should but a restore's ghost, so say so.
+      // Which table writes such an id: nothing should, so say so.
       const odd = sql
         .exec<{ n: number }>(
           `SELECT COUNT(*) AS n FROM ${q(t.name)} WHERE ${q(column)} IS NOT NULL AND ${q(column)} <> ? AND NOT (${q(column)} > ?)`,
@@ -304,12 +302,12 @@ function snapshot(
       ...(missing.length > 0 ? { missing_ids: missing } : {}),
     });
   }
-  for (const ids of classes.peopleIn ?? [])
+  for (const ids of classes.peopleIn)
     sql.exec(
       `INSERT OR IGNORE INTO export_people (account_id) SELECT id FROM (SELECT id FROM (${ids})) WHERE id > ?`,
       GHOST_ID,
     );
-  // AUTOINCREMENT counters: a restored repository mustn't reuse an id the export had used.
+  // AUTOINCREMENT counters: whoever loads the rows mustn't reuse an id the export had used.
   sql.exec(
     `CREATE TABLE ${q(copied(SEQUENCES))} AS SELECT name, seq FROM sqlite_sequence`,
   );
@@ -322,7 +320,7 @@ function snapshot(
       .one().n,
     ids: {},
   });
-  // Who the rows name, first: a restore resolves them before it stages a row.
+  // Who the rows name, first: whoever loads the rows resolves them before anything else.
   tables.unshift({
     name: PEOPLE,
     columns: ["id", "login"],
@@ -345,7 +343,7 @@ function snapshot(
 /** Record the snapshot's manifest and moment, and pin its packs (`r2` keys) against collection. */
 function insertExport(
   sql: SqlStorage,
-  m: Snapshot,
+  m: Manifest,
   tops: Readonly<Record<string, Top>>,
   until: number,
 ): void {
@@ -371,7 +369,7 @@ function holdExport(sql: SqlStorage, id: string, until: number): void {
 }
 
 interface OpenExport {
-  readonly manifest: Snapshot;
+  readonly manifest: Manifest;
   readonly tops: Readonly<Record<string, Top>>;
   readonly until: number;
 }
@@ -396,7 +394,7 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** A manifest as insertExport wrote it: its id, format, tables and packs are what's read back. */
-function isSnapshot(v: unknown): v is Snapshot {
+function isSnapshot(v: unknown): v is Manifest {
   return (
     isObject(v) &&
     typeof v.id === "string" &&
@@ -423,7 +421,7 @@ function isTops(v: unknown): v is Record<string, Top> {
 }
 
 /** Whether this githost's migrations are still those the snapshot was taken under. */
-function sameMigrations(m: Snapshot, list: readonly MigrationRef[]): boolean {
+function sameMigrations(m: Manifest, list: readonly MigrationRef[]): boolean {
   return migrationKeys(list).join() === m.migrations.join();
 }
 

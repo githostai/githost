@@ -52,10 +52,7 @@ import * as WikiIndexSql from "../wiki/wiki-index-sql.ts";
 import * as ObjectPurgeSql from "../object-purge/object-purge-sql.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import { routeExport } from "../export/export-http.ts";
-import { routeRestore } from "../export/restore-http.ts";
-import * as RestoreOps from "../export/restore-ops.ts";
 import { isBackup } from "../export/export.ts";
-import * as RestoreSql from "../export/restore-sql.ts";
 import * as ExportSql from "../export/export-sql.ts";
 import * as ExportOps from "../export/export-ops.ts";
 import { routeImports } from "../imports/imports-http.ts";
@@ -253,7 +250,6 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   imports: routeImports,
   webhooks: routeWebhooks,
   export: routeExport,
-  "export-restore": routeRestore,
 };
 
 /** The service claims construction takes: repo's own create (RepoService). */
@@ -370,55 +366,19 @@ class RepoDomain extends DurableObject<Env> {
   }
 
   /**
-   * Arm the alarm: for the queue's next message; or, while a restore's commit has the repository
-   * (restore-sql.ts committing), for its end, when one left unfinished is undone, and at once for
-   * each step of undoing one; or at `retry`, after one failed. Meanwhile the queue waits: its work
-   * would see the repository half made.
+   * Arm the alarm for the queue's next message.
    */
-  async arm(context: Repo.Kept, retry?: number): Promise<void> {
-    const held = RestoreSql.committing(context.sql);
-    if (held === undefined) {
-      const now = Date.now();
-      const hold = ReclaimOps.held(context.sql, now);
-      return hold === undefined
-        ? QueueOps.scheduleNextAlarm(context, now)
-        : QueueOps.armFor(context, hold.step === undefined ? hold.until : now);
-    }
-    const at = retry ?? (held.phase === "undo" ? Date.now() : held.until);
-    const memory = QueueSql.memory(context.sql);
-    memory.armed ??= await context.storage.getAlarm();
-    if (memory.armed !== at) {
-      await context.storage.setAlarm(at);
-      memory.armed = at;
-    }
+  async arm(context: Repo.Kept): Promise<void> {
+    const now = Date.now();
+    const hold = ReclaimOps.held(context.sql, now);
+    return hold === undefined
+      ? QueueOps.scheduleNextAlarm(context, now)
+      : QueueOps.armFor(context, hold.step === undefined ? hold.until : now);
   }
 
   override async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
     const kept = this.kept();
     if (kept === undefined) return;
-    // A restore's commit has the repository: no drain, but its end, and undoing one a step at a time.
-    const held = RestoreSql.committing(kept.sql);
-    if (held !== undefined) {
-      // This alarm's step of the restore is its unit of work, with its own Reads.
-      const context = this.unitOf(kept, reads(this.env.directory));
-      let failed = false;
-      try {
-        if (held.phase === "undo") await RestoreOps.undo(context);
-        else if (held.until <= Date.now())
-          await RestoreOps.expire(context, held.id);
-      } catch (error) {
-        failed = true;
-        console.error(
-          `restore ${held.id}: ending or undoing its commit failed: ${errorText(error)}`,
-          error,
-        );
-      } finally {
-        // Armed whatever happened, so the repository never sits answering 503 with no alarm; after a
-        // failure, a minute on, so a lasting fault is tried at a steady pace.
-        await this.arm(kept, failed ? Date.now() + 60_000 : undefined);
-      }
-      return;
-    }
     const context = kept;
     // Each message is a unit of work: its own Reads, made as it starts.
     const receive = (
@@ -620,25 +580,6 @@ class RepoDomain extends DurableObject<Env> {
         throw new HttpError({ status: 410, type: "gone", message: "Gone" });
       return notFound();
     }
-    // A restore's commit has the repository until it's done or undone: nobody sees it half made, and
-    // its client asks again until then (the restore's own routes alone go on).
-    const held = RestoreSql.committing(context.sql);
-    if (
-      segment !== "export-restore" &&
-      held !== undefined &&
-      !(
-        held.phase === "held" &&
-        opened?.claims.kind === "service" &&
-        opened.claims.acting.kind !== "on" &&
-        AROUND_RESTORE.test(routing.request.method + " " + routing.path)
-      )
-    )
-      throw new HttpError({
-        status: 503,
-        type: "restoring",
-        message:
-          "This repository is being restored from a backup: try again in a minute",
-      });
     // A removal's last step has the roots still for a moment: what would move one waits here, before
     // anything it's judged by is read.
     if (
@@ -658,17 +599,15 @@ class RepoDomain extends DurableObject<Env> {
         { context, claims: opened?.claims, iss: opened?.iss },
         { ...routing, path: rest },
       );
-    // A wiki is what its repository is now (1). Forgetting held roles needs none of it, nor does a restore
-    // into it: its repository may be held, answering nobody, until everything of it is back.
-    if (segment !== "roles" && segment !== "export-restore")
-      await WikiOps.follow(context);
-    // One that can still be undeleted is in the operator's backup, and there's no other way to read it.
+    // A wiki is what its repository is now (1). Forgetting held roles needs none of it.
+    if (segment !== "roles") await WikiOps.follow(context);
+    // A site administrator can export one that can still be undeleted: there's no other way to read it.
     if (
       context.entity.state !== "live" &&
       !(
         context.entity.state === "deleted" &&
-        ((segment === "export" && isBackup(opened)) ||
-          MARKING.test(routing.path))
+        segment === "export" &&
+        isBackup(opened)
       )
     )
       return notFound();
@@ -1008,14 +947,6 @@ const BETWEEN_WIKI: ReadonlySet<string> = new Set([
   "/wiki/purge",
   "/wiki/shared",
 ]);
-/**
- * What a restore still asks of a repository it holds (restore-sql.ts "held"), each on a claim of githost's
- * own, which its route checks: its wiki made, what its statuses name, and a Project's items in it.
- */
-const AROUND_RESTORE =
-  /^(POST \/wiki|POST \/statuses\/names|PUT \/project-items\/restored\/\d+)$/;
-/** A restore's last call to a deleted one, asked again: `POST /export-restore/:id/deleted`. */
-const MARKING = /^\/export-restore\/[^/]+\/deleted$/;
 const RECEIVE_START = "/git/receive/start";
 const RECEIVE_COMMIT = "/git/receive/commit";
 const IMPORT_FINISH =
