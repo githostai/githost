@@ -61,6 +61,7 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     // its settings and choice, and the boot's mark and message, and a fifth more. The tables come with the object.
     rows: { read: 21, written: 8 },
   },
+  {
     aspect: "jobs",
     method: "POST",
     path: "/sessions/stop",
