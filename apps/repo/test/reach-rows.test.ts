@@ -766,18 +766,19 @@ async function stepsAfter(
   most: number,
 ): Promise<boolean> {
   for (let i = 0; i < most; i++) {
-    // The next of `types`, picked before its count starts: finding it reads the whole queue, which the
-    // world fills with other work, and is the test's own statement, not the step's (#685).
+    // The next of `types`, picked before its count starts and taken by its key, as the drain takes one:
+    // finding it reads the whole queue, which the world fills with other work, and is the test's own
+    // statement, not the step's (#685).
     const picked = await runInDurableObject(
       stub(),
       (_: TenantDomain, state: DurableObjectState) =>
         state.storage.sql
-          .exec<{ messageId: string }>(
-            "SELECT messageId FROM actor_queue WHERE type IN (" +
+          .exec<{ type: string; payload: string }>(
+            "SELECT type, payload FROM actor_queue WHERE type IN (" +
               types.map((t) => `'${t}'`).join(", ") +
               ") ORDER BY messageId LIMIT 1",
           )
-          .toArray()[0]?.messageId,
+          .toArray()[0],
     );
     if (picked === undefined) return true;
     let type: string | undefined;
@@ -787,8 +788,9 @@ async function stepsAfter(
         async (instance: TenantDomain, state: DurableObjectState) => {
           const next = state.storage.sql
             .exec<{ type: string; payload: string }>(
-              "DELETE FROM actor_queue WHERE messageId = ? RETURNING type, payload",
-              picked,
+              "DELETE FROM actor_queue WHERE type = ? AND payload = ? RETURNING type, payload",
+              picked.type,
+              picked.payload,
             )
             .toArray()[0];
           const context = instance.initContext(reads(env.directory));
