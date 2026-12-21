@@ -67,6 +67,9 @@ interface Fakes {
   readonly reads: string[];
   readonly boots: Ctx.Boot[];
   readonly forgets: Ctx.Boot[];
+  readonly idles: Ctx.Boot[];
+  /** Whether the engine takes the next idle limits. */
+  idleTaken: boolean;
   /** Whether the engine takes the next forgets. */
   forgot: boolean;
   /** What the next boots answer. */
@@ -104,6 +107,8 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     reads: [],
     boots: [],
     forgets: [],
+    idles: [],
+    idleTaken: true,
     booted: { kind: "up", error: null },
     forgot: true,
     failSends: false,
@@ -131,6 +136,12 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
     },
     set forgot(v: boolean) {
       f.forgot = v;
+    },
+    get idleTaken() {
+      return f.idleTaken;
+    },
+    set idleTaken(v: boolean) {
+      f.idleTaken = v;
     },
     get booted() {
       return f.booted;
@@ -178,6 +189,10 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
       async forget(runner) {
         f.forgets.push(runner);
         return f.forgot;
+      },
+      async idle(runner) {
+        f.idles.push(runner);
+        return f.idleTaken;
       },
       async boot(runner) {
         f.boots.push(runner);
@@ -4701,6 +4716,31 @@ describe("a person's own codespace", () => {
     f.placesFull = false;
     await later(60_000);
     expect(f.boots).toEqual([]);
+  });
+
+  it("tells its machine a new idle limit at once while it's up, and keeps the old one if that isn't taken", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    // Down: its next start says it.
+    await putOk({ idleMinutes: 20 });
+    expect(f.idles).toEqual([]);
+    await putOk({ start: true, idleMinutes: 20 });
+    await later(0);
+    expect(f.boots.at(-1)).toMatchObject({ idleMinutes: 20 });
+    await takeOne();
+    await putOk({ idleMinutes: 20 });
+    expect(f.idles).toEqual([]);
+    f.idleTaken = false;
+    expect((await put({ idleMinutes: 5 })).status).toBe(503);
+    f.idleTaken = true;
+    await putOk({ idleMinutes: 5 });
+    const told = {
+      runnerId: "cs-1",
+      ownerId: A.person,
+      codespace: "harbor-3",
+      idleMinutes: 5,
+    };
+    expect(f.idles).toEqual([told, told]);
   });
 
   it("counts its minutes under its name, and the last of them after it's deleted", async () => {
