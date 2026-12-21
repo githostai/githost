@@ -14,7 +14,11 @@
 // (auth's list, the creators' names), register 2 (auth, the queue's construct), show 3 (auth's
 // runner and the queue's view together, the names), remove 2;
 // who may start agents on a computer 2 (auth's list, the names), and a change to it 3 (the account's
-// id from the directory, auth's change, the names); a join's code, look, yes or refusal 1 (auth's).
+// id from the directory, auth's change, the names); a join's code, look, yes or refusal 1 (auth's);
+// the repositories it runs workflows for 2 (the queue's list, the names), an offer 5 (auth's list for
+// who added it and the queue's list together, the repository from the directory, the repository's
+// list, the queue's), a withdrawal 3 (the queue's list, the queue's, the repository's), and 4 when
+// the queue's list doesn't have the name (the repository from the directory).
 import * as JoinClient from "@githost/auth/join-client";
 import type * as AuthJoin from "@githost/auth/join";
 import * as RunnerClient from "@githost/auth/runner-client";
@@ -23,8 +27,10 @@ import {
   accountByLogin,
   agentsByLogins,
   namedByIds,
+  repoByName,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import * as CiComputersClient from "@githost/repo/ci-computers-client";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as RunnerQueue from "@githost/repo/runner-queue";
 import {
@@ -334,6 +340,180 @@ async function allowedRoute(
   });
 }
 
+const repoAccess = (call: RestCall, seal: string) => ({
+  RepoDomain: call.env.RepoDomain,
+  token: seal,
+});
+
+/** What a computer does with workflow jobs, as REST answers it. */
+async function workflowsOut(
+  call: RestCall,
+  w: RunnerQueue.WorkflowsAnswer,
+): Promise<Response> {
+  const login = await loginsOf(
+    call,
+    w.repos.map((r) => r.offeredBy),
+  );
+  return json({
+    name: w.name,
+    os: w.os,
+    arch: w.arch,
+    refused: w.refused,
+    repositories: w.repos.map((r) => ({
+      id: r.repoId,
+      full_name: r.fullName,
+      offered_by: login(r.offeredBy),
+      offered_at: iso(r.offeredAt),
+    })),
+  });
+}
+
+const refusal = (status: number, type: string, message: string): HttpError =>
+  new HttpError({ status, type, message });
+
+/**
+ * The repositories whose `runs-on: self-hosted` jobs a computer takes (githost#463): GET the list; PUT
+ * `…/workflows/<owner>/<repo>` to offer the computer for one, DELETE to take it off. The same checks as
+ * the computer's page (apps/web/src/lib/account/runners.ts, workflowsPost), in the same order: only
+ * whoever added the computer offers it, since jobs run there as them; the repository decides that they
+ * administer it, as a person signed in or on their own full-access token (ci-computers-ops.ts); the
+ * computer's queue that it's the owner's. An offer is written to the repository's list first and the
+ * queue's second, and a withdrawal the other way round, so a change half done leaves the computer
+ * refusing. A repository they can't see answers as one that isn't there.
+ *
+ * @route GET /api/v3/user/runners/:runner_id/workflows
+ * @route PUT /api/v3/user/runners/:runner_id/workflows/:owner/:repo
+ * @route DELETE /api/v3/user/runners/:runner_id/workflows/:owner/:repo
+ * @route GET /api/v3/orgs/:org/runners/:runner_id/workflows
+ * @route PUT /api/v3/orgs/:org/runners/:runner_id/workflows/:owner/:repo
+ * @route DELETE /api/v3/orgs/:org/runners/:runner_id/workflows/:owner/:repo
+ */
+async function workflowsRoute(
+  call: RestCall,
+  owner: Owner,
+  id: string,
+  rest: readonly string[],
+): Promise<Response> {
+  const m = call.request.method;
+  const runnerId = runnerIdOf(id);
+  const ref = { runnerId };
+  if (rest.length === 0 && m === "GET") {
+    const o = await resolve(call, owner, false);
+    return await workflowsOut(
+      call,
+      await RunnerQueueClient.workflowsOf(queueAccess(call, o.seal), ref),
+    );
+  }
+  const [repoOwner, repoName] = rest;
+  if (
+    rest.length !== 2 ||
+    repoOwner === undefined ||
+    repoName === undefined ||
+    repoOwner === "" ||
+    repoName === ""
+  )
+    throw notFound();
+  const named = `${repoOwner}/${repoName}`;
+  if (m === "DELETE") {
+    const o = await resolve(call, owner, true);
+    const w = await RunnerQueueClient.workflowsOf(
+      queueAccess(call, o.seal),
+      ref,
+    );
+    // The name it was offered under, else the repository it names now (renamed since, say).
+    const listed = w.repos.find(
+      (r) => r.fullName.toLowerCase() === named.toLowerCase(),
+    );
+    const repoId =
+      listed?.repoId ??
+      (await repoByName(call.directory, repoOwner, repoName))?.id;
+    if (repoId === undefined) throw notFound();
+    await RunnerQueueClient.withdrawWorkflows(
+      queueAccess(call, o.seal),
+      ref,
+      repoId,
+    );
+    // The computer's own side is done: it takes no more and stops what's running. The repository's list
+    // follows when this person administers it, and otherwise at the next job it tries to send here.
+    await CiComputersClient.withdraw(
+      repoAccess(call, o.seal),
+      { repoId },
+      runnerId,
+    ).catch((e: unknown) => {
+      if (!(e instanceof HttpError) || (e.status !== 403 && e.status !== 404))
+        throw e;
+    });
+    return new Response(null, { status: 204 });
+  }
+  if (m === "PUT") {
+    const o = await resolve(call, owner, true);
+    // What the computer is comes from its own queue, never the request.
+    const [w, { createdBy }] = await Promise.all([
+      RunnerQueueClient.workflowsOf(queueAccess(call, o.seal), ref),
+      RunnerClient.listAllowed(
+        accountAccess(call, o.seal),
+        { accountId: o.accountId },
+        runnerId,
+      ),
+    ]);
+    if (createdBy !== o.caller.principal?.id)
+      throw refusal(
+        403,
+        "forbidden",
+        "Only whoever added this computer can offer it for workflows: jobs run there as them",
+      );
+    if (w.refused !== null)
+      throw refusal(
+        422,
+        "workflows-refused",
+        `This computer can't take workflow jobs: ${w.refused}`,
+      );
+    if (w.os === null || w.arch === null)
+      throw refusal(
+        409,
+        "system-unsaid",
+        "This computer hasn't said what system it runs yet: start githost-runner on it, and try again once it's online",
+      );
+    const found = await repoByName(call.directory, repoOwner, repoName);
+    if (found === undefined) throw notFound();
+    const repoId = found.id;
+    const fullName = `${found.owner}/${found.name}`;
+    try {
+      await CiComputersClient.offer(
+        repoAccess(call, o.seal),
+        { repoId },
+        {
+          runnerId,
+          ownerId: o.accountId,
+          name: w.name,
+          os: w.os,
+          arch: w.arch,
+        },
+      );
+    } catch (e) {
+      // One that's there and isn't theirs to see is answered as one that isn't there.
+      if (e instanceof HttpError && e.status === 404) throw notFound();
+      throw e;
+    }
+    const offered = await RunnerQueueClient.offerWorkflows(
+      queueAccess(call, o.seal),
+      ref,
+      { repoId, fullName },
+    );
+    return json({
+      id: offered.repoId,
+      full_name: offered.fullName,
+      offered_by: o.caller.principal.login,
+      offered_at: iso(offered.offeredAt),
+    });
+  }
+  throw new HttpError({
+    status: 405,
+    type: "method",
+    message: "Method Not Allowed",
+  });
+}
+
 /**
  * @route GET /api/v3/user/runners
  * @route GET /api/v3/user/runners/:runner_id
@@ -473,4 +653,12 @@ async function joinsRoute(
 }
 
 export type { Owner };
-export { allowedRoute, bodyOf, iso, joinsRoute, resolve, runnersRoute };
+export {
+  allowedRoute,
+  bodyOf,
+  iso,
+  joinsRoute,
+  resolve,
+  runnersRoute,
+  workflowsRoute,
+};
