@@ -3,6 +3,7 @@
 import type { OpenedClaims as ClaimsOpened } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import type { Matched } from "../route-guard.ts";
+import { isAgentId } from "@githost/directory/read";
 import { readObject } from "../tenant/tenant-parse.ts";
 import * as Codespaces from "./codespaces.ts";
 import * as CodespacesExport from "./codespaces-export.ts";
@@ -96,6 +97,14 @@ function idsOf(raw: unknown, what: string, of = "repository"): number[] {
   if (!Array.isArray(raw) || !raw.every(isId))
     return invalid(what + " must be " + of + " ids");
   return raw;
+}
+
+/** The agent making this one, or null for the person. */
+function makerOf(v: unknown): number | null {
+  if (v === null) return null;
+  return typeof v === "number" && isAgentId(v)
+    ? v
+    : invalid("makerId: the agent making it, or null for the person");
 }
 
 function namesOf(raw: unknown): string[] {
@@ -320,6 +329,7 @@ async function answer(
         personal,
         agentId,
         namesOf(body["names"]),
+        makerOf(body["makerId"]),
       );
       return noContent();
     }

@@ -5,6 +5,7 @@
   "exports": {
     "./deployments": "./src/deployments.ts",
     "./releases": "./src/releases.ts",
+    "./release-notes": "./src/release-notes.ts",
     "./forks": "./src/forks.ts",
     "./deps": "./src/deps.ts",
     "./search": "./src/search.ts",
@@ -47,6 +48,7 @@
     "./names": "./src/names.ts",
     "./webhooks": "./src/webhooks.ts",
     "./search-query": "./src/search-query.ts",
+    "./search-linked": "./src/search-linked.ts",
     "./push": "./src/push.ts",
     "./agents": "./src/agents.ts",
     "./suspensions": "./src/suspensions.ts",

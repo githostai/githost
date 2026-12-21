@@ -863,7 +863,14 @@ const TENANT_FIXTURES = {
     body: {
       from: ACCOUNTS.org,
       first: 1,
-      items: [{ kind: "source", accountId: ACCOUNTS.person, role: "owner" }],
+      items: [
+        {
+          kind: "source",
+          accountId: ACCOUNTS.person,
+          role: "owner",
+          deleted: false,
+        },
+      ],
     },
     status: 200,
     answer: { applied: 1 },
@@ -881,9 +888,10 @@ const TENANT_FIXTURES = {
     // The org the person founded: its Tenant told their home as it was constructed.
     answer: {
       sources: [{ sourceId: ACCOUNTS.org, role: "owner", sig: null, epoch: 0 }],
+      deleted: [],
       total: 1,
     },
-    match: ["sources", "total"],
+    match: ["sources", "deleted", "total"],
   } satisfies Fixture<null, Views.SourcesAnswer>,
   aPersonListsTheirAgentsRepositories: {
     name: "a person lists their agent's repositories at its home: none from ownership alone, only what it's granted",

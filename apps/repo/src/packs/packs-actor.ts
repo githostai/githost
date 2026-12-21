@@ -62,6 +62,7 @@ type PacksMessage =
   | CoverOps.CoverSwapMessage
   | CoverOps.CoverReachMessage
   | RemovalOps.RemovalMessage
+  | RemovalOps.RemovalStartMessage
   | Mirror.MirrorMessage
   | CollectOps.CollectMessage
   | OrphansOps.OrphansMessage
@@ -214,6 +215,8 @@ async function receivePacksMessage(
       return CoverOps.reach(access.context, message);
     case "packs/removal":
       return RemovalOps.look(access.context, message);
+    case "packs/removal-start":
+      return RemovalOps.start(access.context, message);
     case "packs/mirror":
       return MirrorOps.start(access.context);
     case "packs/commits":
@@ -396,8 +399,15 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "may-be-dropped",
     why: "A merge repackPlan says is due, marked by a pack insert: ordered against the swap that lists its output. Lost, the next insert marks it again, and only streaming efficiency waits. Its one call starts the Container job.",
     cost: 1,
-    // It lists the packs, a row each: 41 with a few.
-    rows: { read: 50, written: 16 },
+    // Its items are the packs it merges: about 4 rows a pack, to tell which side of a scan each is on
+    // (selectMergeSides), its row in the list, and while a removal waits its last scan's row (what
+    // reclaim owes, ReclaimOps.owed); at most JobsOps.MAX_MERGE (64). Measured with 5, 15 and 41
+    // packs and nobody waiting: 31, 81 and 211 rows read; 225 merging 34 while a removal waited.
+    rows: {
+      read: 50,
+      written: 16,
+      each: { read: 6, written: 0, most: JobsOps.MAX_MERGE },
+    },
   },
   "packs/reclaim": {
     kind: "must-not-be-lost",
@@ -468,9 +478,28 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
   },
   "packs/removal": {
     kind: "must-not-be-lost",
-    why: "A removal's look, which an administrator waits for: lost, the removal stays looking and no other can be asked. Two calls: the roots object's put, then the Container job's start; a failed start ends the removal failed, never thrown. Sent again when a pack job it waited for ends.",
+    why: "A removal's step, which an administrator waits for: its job reserved and a page of its roots copied, then sent again for the next page, or packs/removal-start once they're all copied. Lost, the removal stays where it is and no other can be asked. No calls. Sent again when a pack job it waited for ends.",
+    cost: 0,
+    // Its items are the roots it copies, at most a page a message (ReclaimOps.COPY_PAGE): a full page
+    // of 4,096 read 8,204 rows and wrote 12,301 (removal.test.ts).
+    rows: {
+      read: 120,
+      written: 27,
+      each: { read: 2, written: 3, most: ReclaimOps.COPY_PAGE },
+    },
+  },
+  "packs/removal-start": {
+    kind: "must-not-be-lost",
+    why: "A removal step's job started, its roots all copied. Lost, the job's row stays running until its deadline, and the removal with it. Two calls: the roots object's put, then the Container job's start; a failed start ends the removal failed, never thrown.",
     cost: 2,
-    rows: { read: 120, written: 27 },
+    // Its items are the roots it sends, up to ReclaimOps.MAX_ROOTS: each read to count it, to stream
+    // the list to the engine outside any transaction, and once more as the copy's last page is read.
+    // 4,106 roots read 12,363 rows and wrote 40 (removal.test.ts).
+    rows: {
+      read: 120,
+      written: 40,
+      each: { read: 3, written: 0, most: ReclaimOps.MAX_ROOTS },
+    },
   },
   "packs/commits": {
     kind: "may-be-dropped",
@@ -510,11 +539,13 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     why: "A job's end, on its report or at its deadline: only it lists the output or makes it garbage, and frees the repository for its next job. One transaction, no call; every failure is recorded as a refusal.",
     cost: 0,
     // Its items are the packs the job may retire (its inputs): each kept a week, then deleted
-    // through its pack_garbage row. A merge takes at most MAX_MERGE.
+    // through its pack_garbage row. A merge takes at most MAX_MERGE. Each input reads about 6: 4 to
+    // tell which side of a scan it's on (selectMergeJudged), its row out of the list, and its last
+    // scan, for whether reclaim owed it (ReclaimOps.noteMerged). A merge of 33 read 348 in all.
     rows: {
       read: 170,
       written: 21,
-      each: { read: 4, written: 3, most: JobsOps.MAX_MERGE },
+      each: { read: 6, written: 3, most: JobsOps.MAX_MERGE },
     },
   },
 };
