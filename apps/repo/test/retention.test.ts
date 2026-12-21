@@ -49,6 +49,18 @@ describe("the daily step", () => {
     await withCollab(async (access) => {
       const { context } = access;
       const quiet = NOW + 91 * RetentionOps.DAY_MS;
+      for (const n of [1, 2])
+        RecordEvent.event(
+          context,
+          {
+            type: "issues.label_created",
+            actor: null,
+            subject: { kind: "label", id: String(n) },
+            payload: { name: "l" + String(n) },
+          },
+          T0 + n,
+          byOf(context.sql),
+        );
       ReplicationOps.forgetPending(context);
       take(access);
       // The first moves what may leave; then only the newest is left, and nothing is queued.
