@@ -11,9 +11,8 @@ import * as AgentsSql from "../agents/agents-sql.ts";
 import { signService } from "../sign.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as StreamSql from "../stream/stream-sql.ts";
-import * as NoticeOps from "../notice/notice-ops.ts";
 import * as PlanClient from "./plan-client.ts";
-import * as PlanConfig from "./plan-config.ts";
+import * as PlanConfig from "@githost/lib/plan-config";
 import type * as Plan from "./plan.ts";
 import * as PlanSql from "./plan-sql.ts";
 
@@ -62,12 +61,22 @@ function pct(used: number, of: number): number {
   return of > 0 ? Math.floor((used / of) * 100) : 100;
 }
 
+/** This payer as its limits and its plan page name it. */
+function payerOf(context: Account.Context): {
+  readonly login: string;
+  readonly organization: boolean;
+  readonly origin: string;
+} {
+  return {
+    login: context.entity.login,
+    organization: context.entity.type === "Organization",
+    origin: context.env.PUBLIC_ORIGIN,
+  };
+}
+
 /** The payer's plan page, whole: where a refusal or a warning sends whoever reads it. */
 function planUrl(context: Account.Context): string {
-  return (
-    context.env.PUBLIC_ORIGIN.replace(/\/+$/, "") +
-    NoticeOps.planPage(context.entity)
-  );
+  return PlanConfig.planUrl(payerOf(context));
 }
 
 /** The configured plans: 404 when plans are off. */
@@ -82,39 +91,30 @@ function currentPlan(
   plans: PlanConfig.Plans,
   assignment: Plan.Assignment | undefined,
 ): { readonly name: string; readonly plan: PlanConfig.PlanConfig } {
-  const own =
-    assignment === undefined ? undefined : plans.plans.get(assignment.plan);
-  if (assignment !== undefined && own !== undefined)
-    return { name: assignment.plan, plan: own };
-  const fallback = plans.plans.get(plans.default);
-  if (fallback === undefined)
-    throw new Error("PLANS: the default plan " + plans.default + " is gone");
-  return { name: plans.default, plan: fallback };
+  return PlanConfig.currentPlan(plans, assignment?.plan ?? null);
 }
 
 /**
- * Record the payer's limits on its stream (`account/plan`), in the stretch that constructs it or
- * changes its plan, so the Tenant admits against them once delivered. Nothing when plans are off
- * or the account is an agent (its owner pays). Answers the fact's seq, or null.
+ * Record the plan the payer was given on its stream (`account/plan`; null: none, so the default), in
+ * the stretch that constructs it or changes its plan. Its Tenant works its limits out from that and
+ * PLANS. The limits go too, for a Tenant still on code that reads them, in the minutes a deploy takes
+ * to reach every object. Nothing when plans are off or the account is an agent (its owner pays).
+ * Answers the fact's seq, or null.
  */
 function recordLimits(context: Account.Context, now: number): number | null {
   const { entity, sql } = context;
   if (entity.type === "Bot") return null;
   const plans = PlanConfig.plansOf(context.env);
   if (plans === undefined) return null;
-  const { name } = currentPlan(
-    plans,
-    PlanSql.selectAssignment(sql, entity.accountId),
-  );
+  const assigned =
+    PlanSql.selectAssignment(sql, entity.accountId)?.plan ?? null;
   return StreamOps.record(
     context,
     {
       type: "account/plan",
       accountId: entity.accountId,
-      limits: PlanConfig.tenantLimits(plans, name, {
-        account: entity.login,
-        page: planUrl(context),
-      }),
+      assigned,
+      limits: PlanConfig.tenantLimits(plans, assigned, payerOf(context)),
     },
     now,
   );

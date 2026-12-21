@@ -916,6 +916,7 @@ class TenantDomain extends DurableObject<Env> {
     // On new code, what ingest refused is taken again (a deploy may have fixed why).
     RefusedReplayOps.woke(this.context, RefusedReplayOps.codeOf(this.context));
     OwnersOps.queueAt(this.context, Date.now());
+    UsageOps.followPlan(this.context.sql, UsageOps.payerOf(this.context));
     return this.context;
   }
 

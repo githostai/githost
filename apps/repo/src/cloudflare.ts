@@ -104,6 +104,8 @@ interface RepoEnv {
    * the default rates.
    */
   readonly MACHINE_RATES?: string | undefined;
+  /** The operator's plans, JSON (@githost/lib/plan-config), as auth has them; "" is off: nothing is limited. */
+  readonly PLANS: string;
   /**
    * How many readers build fetches (git/readers.ts): `reader-0` … `reader-<N-1>`. "" or "0": none,
    * and every fetch that needs a build goes to the repository's own EngineDomain, as before.

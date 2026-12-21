@@ -104,10 +104,124 @@ function rowsRead(sql: SqlStorage, run: (sql: SqlStorage) => void): number {
   return cursors.reduce((n, c) => n + c.rowsRead, 0);
 }
 
+describe("the payer's limits", () => {
+  const plans = (minutes: number, over: object = {}): string =>
+    JSON.stringify({
+      default: "free",
+      plans: {
+        free: { label: "Free", limits: { ciMinutes: minutes } },
+        paid: { label: "Paid", limits: { ciMinutes: 3000 } },
+      },
+      ...over,
+    });
+  const payer = (PLANS: string, login = "mona"): UsageOps.Payer => ({
+    env: { PLANS, PUBLIC_ORIGIN: "https://githost.test/" },
+    login,
+    organization: true,
+  });
+  const free = (minutes: number, account = "mona"): Usage.Limits => ({
+    unlimited: false,
+    plan: "free",
+    label: "Free",
+    account,
+    page: "https://githost.test/orgs/" + account + "/settings/billing",
+    grace: 1.1,
+    storageBytes: Number.MAX_SAFE_INTEGER,
+    repoCount: Number.MAX_SAFE_INTEGER,
+    ciSeconds: minutes * 60,
+  });
+
+  it("follow an edited PLANS and a new login, and write only what differs", async () => {
+    await withUsage((sql) => {
+      // Given no plan: the default, with no fact needed.
+      UsageOps.followPlan(sql, payer(plans(500)));
+      expect(UsageOps.limitsOf(sql)).toEqual(free(500));
+      const before = totalChanges(sql);
+      UsageOps.followPlan(sql, payer(plans(500)));
+      expect(totalChanges(sql)).toBe(before);
+      UsageOps.followPlan(sql, payer(plans(2000)));
+      expect(UsageOps.limitsOf(sql)).toEqual(free(2000));
+      UsageOps.followPlan(sql, payer(plans(2000), "lisa"));
+      expect(UsageOps.limitsOf(sql)).toEqual(free(2000, "lisa"));
+    });
+  });
+
+  it("are the plan it was given while PLANS has it, else the default, whichever that is", async () => {
+    await withUsage((sql) => {
+      const none = payer(plans(500));
+      UsageOps.assignPlan(sql, none, "paid");
+      expect(UsageOps.limitsOf(sql)).toMatchObject({
+        plan: "paid",
+        ciSeconds: 180_000,
+      });
+      const gone = payer(
+        plans(500, {
+          plans: { free: { label: "Free", limits: { ciMinutes: 500 } } },
+        }),
+      );
+      UsageOps.followPlan(sql, gone);
+      expect(UsageOps.limitsOf(sql)).toEqual(free(500));
+      // Back in PLANS, it's the account's again.
+      UsageOps.followPlan(sql, none);
+      expect(UsageOps.limitsOf(sql)).toMatchObject({ plan: "paid" });
+      // Never given one: it moves with the default.
+      UsageOps.assignPlan(sql, none, null);
+      expect(UsageOps.limitsOf(sql)).toEqual(free(500));
+      UsageOps.followPlan(sql, payer(plans(500, { default: "paid" })));
+      expect(UsageOps.limitsOf(sql)).toMatchObject({ plan: "paid" });
+    });
+  });
+
+  it("are none with PLANS unset, and stay as they were when it can't be read", async () => {
+    await withUsage((sql) => {
+      // Nothing worked out yet and nothing to read: refused nothing.
+      UsageOps.followPlan(sql, payer("{"));
+      expect(UsageOps.limitsOf(sql).unlimited).toBe(true);
+      UsageOps.assignPlan(sql, payer(plans(500)), "free");
+      UsageOps.followPlan(sql, payer("{"));
+      expect(UsageOps.limitsOf(sql)).toEqual(free(500));
+      UsageOps.followPlan(sql, payer(""));
+      expect(UsageOps.limitsOf(sql)).toEqual({ unlimited: true, plan: "free" });
+      UsageOps.followPlan(sql, payer(plans(500)));
+      expect(UsageOps.limitsOf(sql)).toEqual(free(500));
+    });
+  });
+
+  it("keep the plan a row from before usage/11 holds, and make no row on a new object", async () => {
+    for (const stored of [true, false]) {
+      next += 1;
+      await runInDurableObject(
+        env.RepoDomain.getByName("usage-" + String(next)),
+        (_instance: RepoDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const at10 = UsageSql.migrations.filter((m) => m.version <= 10);
+          applyAspectMigrations(state.storage, [
+            ...QueueSql.migrations,
+            ...at10,
+          ]);
+          if (stored)
+            sql
+              .exec(
+                "INSERT INTO limits (id, unlimited, plan, grace, storage_bytes, repo_count, ci_seconds) VALUES (1, 0, 'paid', 1.1, 1, 1, 1) RETURNING id",
+              )
+              .one();
+          applyAspectMigrations(state.storage, [
+            ...QueueSql.migrations,
+            ...UsageSql.migrations,
+          ]);
+          expect(
+            sql.exec("SELECT plan, assigned FROM limits").toArray(),
+          ).toEqual(stored ? [{ plan: "paid", assigned: "paid" }] : []);
+        },
+      );
+    }
+  });
+});
+
 describe("usage", () => {
   it("reads the largest repositories only for a refusal, and only those, however many are the same size", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       for (let repoId = 1; repoId <= 200; repoId++)
         sql.exec(
           "INSERT INTO usage_repos (repo_id, bytes) VALUES (?, 4096)",
@@ -131,7 +245,7 @@ describe("usage", () => {
 
   it("reserves under the limit, warning at 80%", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       const first = UsageOps.reserve(
         sql,
         { repoId: 1, bytes: 100_000_000, use: "push" },
@@ -155,7 +269,7 @@ describe("usage", () => {
 
   it("holds room for every use, the table admitting each", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       for (const use of USES)
         expect(
           UsageOps.reserve(sql, { repoId: 1, bytes: 1_000, use }, () => [], NOW)
@@ -169,7 +283,7 @@ describe("usage", () => {
 
   it("refuses past limit × grace, 403 over-limit naming the largest repositories", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       store(sql, 1, 600_000_000);
       store(sql, 2, 300_000_000);
       // 900 MB stored; refusing starts at 1.1 GB, so 150 MB fits (with a 100% warning) and 300 MB doesn't.
@@ -221,7 +335,7 @@ describe("usage", () => {
 
   it("holds what's left for a push of unknown size, never refusing it for its guess", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       store(sql, 1, 1_090_000_000);
       // 10 MB left before 1.1 GB: a chunked push's 16 MiB guess holds those 10 MB, and the commit
       // asks for anything more with the size it stored (git-receive.ts commitChecked).
@@ -277,7 +391,7 @@ describe("usage", () => {
 
   it("refuses a guess once what's stored is past the limit, and a counted push past it at its commit", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       store(sql, 1, 1_100_000_000);
       const e = thrown(() =>
         UsageOps.reserve(
@@ -290,7 +404,7 @@ describe("usage", () => {
       expect(e.message).toContain("so pushes and uploads are refused");
     });
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       store(sql, 1, 700_000_000);
       // A counted push under 80% holds nothing, and says so: its commit asks for all it stored.
       const held = UsageOps.reserve(
@@ -328,7 +442,7 @@ describe("usage", () => {
 
   it("refuses any push once storage is at where refusing starts", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       UsageOps.settle(
         sql,
         { repoId: 1, stored: { bytes: 1_100_000_000, at: 1 } },
@@ -372,7 +486,7 @@ describe("usage", () => {
 
   it("says where storage stands from 80%, by what's stored and never by what's held", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       const push = (bytes: number) =>
         UsageOps.reserve(sql, { repoId: 1, bytes, use: "push" }, () => [], NOW)
           .notice;
@@ -402,7 +516,7 @@ describe("usage", () => {
           NOW,
         )?.level ?? null;
       expect(add(100_000_000)).toBeNull();
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       expect(add(600_000_000)).toBeNull();
       expect(add(100_000_000)).toBe(80);
       expect(again()).toBeNull();
@@ -429,7 +543,7 @@ describe("usage", () => {
           NOW,
         ).warnings,
       ).toEqual([]);
-      UsageOps.setLimits(sql, { unlimited: true, plan: "self-host" });
+      UsageOps.setLimits(sql, null, { unlimited: true, plan: "self-host" });
       store(sql, 1, 100 * GB);
       UsageOps.ciCharge(
         sql,
@@ -456,7 +570,7 @@ describe("usage", () => {
 
   it("sets what a repository tells, releasing the reservation, however often it's told", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       const { reservationId } = UsageOps.reserve(
         sql,
         { repoId: 1, bytes: 1_000_000, use: "push" },
@@ -499,7 +613,7 @@ describe("usage", () => {
 
   it("releases an abandoned reservation when it expires", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       UsageOps.reserve(
         sql,
         { repoId: 1, bytes: GB, use: "push" },
@@ -705,7 +819,7 @@ describe("usage", () => {
 
   it("holds no room for a push whose bytes are counted, until it would pass 80%", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       const reserve = (bytes: number, counted: boolean): string =>
         UsageOps.reserve(
           sql,
@@ -724,7 +838,7 @@ describe("usage", () => {
 
   it("sets a repository's total as its facts tell it, whichever way it comes last", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       const bytes = (): number => UsageOps.usage(sql, NOW).usage.storageBytes;
       UsageOps.told(sql, 1, { bytes: 500, at: 1 });
       const before = totalChanges(sql);
@@ -760,7 +874,7 @@ describe("usage", () => {
 
   it("counts repositories at create, refusing at the limit", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       for (const repoId of [1, 2]) {
         const { reservationId } = UsageOps.reserve(
           sql,
@@ -803,7 +917,7 @@ describe("usage", () => {
 
   it("refuses a new CI dispatch past limit × grace", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       UsageOps.ciCharge(
         sql,
         { chargeKey: "run:1", period: "2026-12", seconds: 60_000 },
@@ -841,7 +955,7 @@ describe("usage", () => {
 
   it("charges CI once per key, in its period, with each notice once", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       const charge = {
         chargeKey: "run:1",
         period: "2026-12",
@@ -888,7 +1002,7 @@ describe("usage", () => {
 
   it("records engine seconds once by id, never limited", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, { ...FREE, ciSeconds: 0 });
+      UsageOps.setLimits(sql, null, { ...FREE, ciSeconds: 0 });
       UsageOps.recordEngine(sql, { id: "push-1", seconds: 90.5 }, NOW);
       UsageOps.recordEngine(sql, { id: "push-1", seconds: 90.5 }, NOW);
       UsageOps.recordEngine(sql, { id: "push-2", seconds: 30 }, NOW);
@@ -898,7 +1012,7 @@ describe("usage", () => {
 
   it("answers limits, counters and warnings", async () => {
     await withUsage((sql) => {
-      UsageOps.setLimits(sql, FREE);
+      UsageOps.setLimits(sql, null, FREE);
       store(sql, 1, 900_000);
       UsageOps.settle(sql, { repoId: 1, id: "create-1", repos: 1 }, NOW);
       UsageOps.reserve(
