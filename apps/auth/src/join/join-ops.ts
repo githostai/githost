@@ -175,12 +175,12 @@ async function add(
   const { accountId } = RunnerOps.requireLiveOwner(context);
   RunnerOps.requireRoom(context);
   const through = tokenOf(access);
-  // Who else may start agents on a computer is a person's to say, signed in (PUT /runners/:id/allowed/:accountId
-  // asks the same): never a token's, so a yes on one names nobody.
+  // Who else may start agents on a computer is the person's to say, themselves (PUT
+  // /runners/:id/allowed/:accountId asks the same): never a fine-grained token's.
   if (yes.others.length > 0)
-    AccountOps.requireSignedInPerson(
+    AccountOps.refuseNarrowPerson(
       access,
-      "Letting someone else start agents on your computer takes you, signed in to githost: do it at Settings → Runners.",
+      "Letting someone else start agents on your computer takes you: do it at Settings → Runners.",
     );
   const asked = find(context, id, now);
   if (asked === undefined) throw noJoin();

@@ -184,10 +184,9 @@ describe("whose a codespace is", () => {
         "/codespaces",
       ]) {
         const refused = await get(bearer, path);
-        // A connected app is stopped before any route none of its tools use.
-        expect(refused.status, who + " " + path).toBe(
-          who.startsWith("a connector") ? 403 : 404,
-        );
+        // A connected app is its person (githost#583), but opening a codespace still takes them in a
+        // browser, until actsAsPerson counts a connection: till then it's answered as anyone else is.
+        expect(refused.status, who + " " + path).toBe(404);
       }
       expect(await get(bearer, "/codespaces/" + name), who).toEqual(
         await get(bearer, "/codespaces/" + none),

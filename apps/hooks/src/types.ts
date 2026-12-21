@@ -70,14 +70,19 @@ export interface RegisteredHook {
   schedule?: Schedule | undefined;
   /**
    * Where its `$.fetch` may call, named outside the function as `start` is: "githost", this
-   * repository's API as the mods bot. Absent: nowhere, and it runs with the event's other hooks. One
-   * that has it runs by itself, from a queue.
+   * repository's API as the mods bot; "https", any public https address. Absent: nowhere, and it runs
+   * with the event's other hooks. One that has it runs by itself, from a queue.
    */
   fetch?: readonly FetchTarget[] | undefined;
 }
 
 /** Where a hook may call. */
-export type FetchTarget = "githost";
+export type FetchTarget = "githost" | "https";
+export const isFetchTarget = (v: unknown): v is FetchTarget =>
+  v === "githost" || v === "https";
+/** What the matcher's `fetch` is, in the words a refusal uses. */
+export const FETCH_WORDS =
+  'fetch: says where a hook can call, as ["githost"] (this repository\'s API), ["https"] (any public https address) or both';
 
 /**
  * Why a matcher's `fetch` can't be registered for `event`, or null. `declares`: register.ts has a
@@ -91,9 +96,15 @@ export function fetchProblem(
 ): string | null {
   if (event === "pre-receive")
     return "fetch: a pre-receive hook can't call out, since the push may still be refused";
-  if (!Array.isArray(fetch) || fetch.length !== 1 || fetch[0] !== "githost")
-    return 'fetch: ["githost"] is where a hook can call: this repository\'s API';
-  return declares
+  if (
+    !Array.isArray(fetch) ||
+    fetch.length === 0 ||
+    new Set(fetch).size !== fetch.length ||
+    !fetch.every(isFetchTarget)
+  )
+    return FETCH_WORDS;
+  // Only githost's API acts as the repository's bot, so only it needs to be told what the bot may do.
+  return declares || !fetch.includes("githost")
     ? null
     : 'fetch: ["githost"] needs register.ts to say what its hooks may do, as export const permissions = { issues: "write" }';
 }
