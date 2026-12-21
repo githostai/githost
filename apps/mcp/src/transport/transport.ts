@@ -62,11 +62,11 @@ function instructionsFor(
     return CONNECTOR_INSTRUCTIONS + (views ? VIEW_INSTRUCTIONS : "");
   return (
     INSTRUCTIONS +
-    "\n\nCommit as " +
+    "\n\nYour commits are " +
     git.name +
     " <" +
     git.email +
-    ">. A session githost's runner started commits as you already. Elsewhere, give git this name and email per command (git -c user.name=… -c user.email=…) or in GIT_AUTHOR_* and GIT_COMMITTER_*, not in .git/config, which a sandbox may keep read-only."
+    ">. In a session githost's runner started, that's already set. Elsewhere, set GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and GIT_COMMITTER_EMAIL, or use git -c user.name=… -c user.email=…, rather than writing .git/config."
   );
 }
 
