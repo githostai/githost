@@ -439,6 +439,20 @@ async function jobSeal(): Promise<string> {
   });
 }
 
+/** The seal of a mod's run in repository 501, as repo mints it for the hooks Worker. */
+async function modSeal(): Promise<string> {
+  const key = await importSigningKey(testServiceKeys("repo"), {
+    iss: "repo",
+    ring: "service",
+  });
+  return await signClaims(key, {
+    sub: { kind: "mod", repoId: 501, run: 4, attempt: 1 },
+    aud: ["api", "repo"],
+    exp: Date.now() + 60_000,
+    rid: "test-" + String(++sealsSigned),
+  });
+}
+
 /** A running job's report claims, as the engine mints them for its machine's calls. */
 async function reportSeal(repoId: number, job: number): Promise<string> {
   const key = await importSigningKey(testServiceKeys("engine"), {
@@ -5887,6 +5901,7 @@ export {
   jobKeySeal,
   keyUseSeal,
   mirrorKeySeal,
+  modSeal,
   newToken,
   update,
 };

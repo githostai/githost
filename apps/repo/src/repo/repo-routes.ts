@@ -10,6 +10,7 @@ import {
   anonymous,
   FRONTS,
   job,
+  mod,
   principal,
   service,
   type Route,
@@ -104,7 +105,7 @@ const REPO_ROUTES: readonly Route[] = [
     aspect: "repo",
     method: "GET",
     path: "/",
-    accepts: [anonymous, principal, job, COLLAB],
+    accepts: [anonymous, principal, job, mod, COLLAB],
     subrequests: 2,
     summary:
       "The repository and the caller's permission, whether they're inside, whether they watch it, whether it keeps a record, how many forks the caller's list shows (forks_count: the public ones, one row, and the caller's own private ones, ≤ 100 by index), how many watch it (one row), and for an administrator the payer's usage. Not-found for a caller who can't read it.",

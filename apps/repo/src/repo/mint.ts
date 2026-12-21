@@ -124,10 +124,36 @@ async function mintJobClaims(
   });
 }
 
+/**
+ * One try of a mod's run, to call githost with while it runs (`{kind: "mod"}`): which run, and nothing
+ * of what it may do. It lives a request's time, longer than a hook may run; what ends it is its run's
+ * row (pushhooks-calls-sql.ts), read at each call.
+ */
+async function mintModClaims(
+  serviceKeys: string,
+  p: {
+    readonly repoId: number;
+    readonly run: number;
+    readonly attempt: number;
+  },
+): Promise<string> {
+  const key = await importSigningKey(serviceKeys, {
+    iss: "repo",
+    ring: "service",
+  });
+  return signClaims(key, {
+    sub: { kind: "mod", repoId: p.repoId, run: p.run, attempt: p.attempt },
+    aud: ["api", "repo"],
+    exp: Date.now() + CLAIMS_MS,
+    rid: crypto.randomUUID(),
+  });
+}
+
 export {
   JOB_GRANT_MS,
   REQUEST_GRANT_MS,
   mintPacksGrant,
   mintRepoSeal,
   mintJobClaims,
+  mintModClaims,
 };

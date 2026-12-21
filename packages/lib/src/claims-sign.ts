@@ -233,7 +233,7 @@ function serviceRefusal(service: ServiceSub): string | undefined {
   if ("on" in service)
     return isSeal(service.on) && service.on.length <= MAX_PRINCIPAL_SEAL_BYTES
       ? undefined
-      : "a service claim's on is a principal's, a runner's or a job's seal";
+      : "a service claim's on is a principal's, a runner's, a job's or a mod's seal";
   if ("for" in service)
     return Number.isSafeInteger(service.for) && service.for > 0
       ? undefined
@@ -253,6 +253,7 @@ function subRefusal(sub: Sub): string | undefined {
         ? "a seal's queues are at most " + String(MAX_CLAIMS_QUEUES)
         : undefined;
     case "job":
+    case "mod":
     case "report":
       return undefined;
     case "packs":
@@ -293,7 +294,7 @@ function signRefusal(
 
 /**
  * The most a seal of `sub` may be: what may ride in a service claim's `on` (a principal, a runner, a
- * job) fits inside one, and a header holds that.
+ * job, a mod) fits inside one, and a header holds that.
  */
 function boundOf(sub: Sub): number {
   switch (sub.kind) {
@@ -302,6 +303,7 @@ function boundOf(sub: Sub): number {
     case "connector":
     case "runner":
     case "job":
+    case "mod":
     case "report":
       return MAX_PRINCIPAL_SEAL_BYTES;
     case "packs":
