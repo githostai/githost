@@ -113,6 +113,10 @@ const SIZE = "size";
 const IMAGE = "image";
 /** The image a codespace was asked for and couldn't be made on, kept for its life: its disk stays on what it got. */
 const MISSING = "image-missing";
+/** The MAKER's: which image's tools failed to be read out, and when. */
+const TOOLS_FAILED = "machine-tools-failed";
+/** How long after that before they're tried again. */
+const TOOLS_AGAIN_MS = 30 * 60_000;
 /** A codespace's idle minutes before it sleeps, as the last boot said. */
 const IDLE = "idle-minutes";
 /** The same for one whose boot was before it said any: auth's own default. */
@@ -214,6 +218,7 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       listSoon: () => {
         ctx.waitUntil(this.alarmBy(Date.now()));
       },
+      wait: (ms) => new Promise((ok) => setTimeout(ok, ms)),
     });
     const life = new ContainerLife.ContainerLife({
       container,
@@ -352,7 +357,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
 
   /**
    * githost's own programs as this deploy's machine image has them, for a disk that may hold older ones
-   * (machine-tools.ts). Undefined when they can't be had: the codespace runs what it has, and is still up.
+   * (machine-tools.ts). Undefined until they've been read out: that's asked for in the background, and the
+   * codespace runs what it has this time, as it would have before the deploy. A wake never waits for it.
    */
   private async currentTools(
     container: ContainerOf,
@@ -364,16 +370,26 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     if (digest === undefined) return undefined;
     try {
       const kept = await MachineTools.toolsOf(folders, digest);
-      if (kept !== undefined) return kept;
-      await machines.getByName(MachineTools.MAKER).makeTools();
-      return await MachineTools.toolsOf(folders, digest);
+      if (kept === undefined)
+        this.ctx.waitUntil(
+          machines
+            .getByName(MachineTools.MAKER)
+            .makeTools()
+            .catch((error: unknown) => {
+              console.error("machine tools: making", this.ctx.id.name, error);
+            }),
+        );
+      return kept;
     } catch (error) {
       console.error("machine tools", this.ctx.id.name, error);
       return undefined;
     }
   }
 
-  /** Read githost's own programs out of this deploy's machine image, once however many ask. The MAKER's alone. */
+  /**
+   * Read githost's own programs out of this deploy's machine image, once however many ask. The MAKER's alone.
+   * One that failed isn't tried again for TOOLS_AGAIN_MS: every wake after a deploy asks.
+   */
   async makeTools(): Promise<void> {
     const { container } = this.ctx;
     if (this.ctx.id.name !== MachineTools.MAKER || container === undefined)
@@ -382,14 +398,23 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     const digest = MachineTools.digestOf(image);
     if (image === undefined || digest === undefined)
       throw new Error("ContainerDomain: no machine image pinned by digest");
+    const { kv } = this.ctx.storage;
+    const failed = kv.get<{ digest: string; at: number }>(TOOLS_FAILED);
+    if (failed?.digest === digest && Date.now() - failed.at < TOOLS_AGAIN_MS)
+      throw new Error("ContainerDomain: machine tools failed a moment ago");
     this.making ??= MachineTools.makeTools(
       container,
       this.env.folders,
       image,
       digest,
-    ).finally(() => {
-      this.making = undefined;
-    });
+    )
+      .catch((error: unknown) => {
+        kv.put(TOOLS_FAILED, { digest, at: Date.now() });
+        throw error;
+      })
+      .finally(() => {
+        this.making = undefined;
+      });
     await this.making;
   }
 

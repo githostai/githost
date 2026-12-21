@@ -852,8 +852,9 @@ class ContainerLife {
 
   /**
    * The rest of a codespace's check: put to sleep when it's time, saved now and then while it's used, and
-   * ended when it was asked to stop and hasn't, with what it wrote since saved too. An account that's
-   * closed keeps nothing.
+   * ended when it was asked to stop and hasn't, with what it wrote since saved too. A revoked one is no
+   * different: githost takes refusals in a row as revoked (REFUSED_CALLS), which a deploy of auth can cause,
+   * so its disk is saved before it ends, and an account that's really closed takes its disks with it.
    */
   async #codespaceCheck(
     record: LifeRecord,
@@ -863,16 +864,15 @@ class ContainerLife {
   ): Promise<void> {
     const { container } = this.#ports;
     if (stopping !== null) {
-      if (view.revokedAt !== null) {
-        if (stopping >= REVOKED_STOP_CHECKS) await container.destroy();
-      } else if (stopping >= STOP_CHECKS && (await this.#saved(record.of)))
+      const checks =
+        view.revokedAt === null ? STOP_CHECKS : REVOKED_STOP_CHECKS;
+      if (stopping >= checks && (await this.#saved(record.of)))
         await container.destroy();
       return;
     }
     const now = this.#ports.read();
     if (now === undefined || now.start !== record.start || !now.up) return;
-    if (why === "revoked") this.#signalStop(now, why, {});
-    else if (why !== undefined) await this.#toSleep(now, why);
+    if (why !== undefined) await this.#toSleep(now, why);
     else {
       // It was going to sleep and somebody came back, or this object restarted on the way.
       if (record.sleeping !== undefined) await this.#ports.codespace?.rise();

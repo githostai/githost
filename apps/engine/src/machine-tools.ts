@@ -6,8 +6,11 @@
 // Where they come from: the machine image this deploy starts. The first codespace to wake after a deploy has a
 // container started from that image, with no internet and nothing of anyone's in it, and what TOOLS names
 // is read out of it once and kept in the folders bucket under the image's digest. No other container can write
-// there, as each reaches its own runner's folder alone (agent-egress.ts prefixOf). So a codespace runs what
-// the image holds, whoever has been root in it, and no deploy has a step for this.
+// there, as each reaches its own runner's folder alone (agent-egress.ts prefixOf), and no runner's id can be
+// MAKER: auth makes each from 16 hex digits (runner-ops.ts). So what's put in place is what the image holds,
+// and no deploy has a step for this. The swap itself runs on the disk's own shell, curl, tar and sudo, so
+// someone who has been root on the disk could change what really runs; the disk is its person's, and an
+// agent kept from root (the walls) can't.
 //
 // The set goes in together, since each part talks to the others, and only once its hash is right and its
 // githost-runner runs there. When any of it can't be done, the codespace runs what it has. Claude Code and
@@ -21,7 +24,7 @@ const TOOLS = [
   "opt/githost/plugin",
 ] as const;
 
-/** The ContainerDomain whose container the set is read out of. No runner's id is this. */
+/** The ContainerDomain whose container the set is read out of. No runner's id is this: theirs are hex. */
 const MAKER = "machine-tools";
 const PREFIX = "machine-tools/";
 /** Where a codespace gets them, at gateway.internal: `/machine-tools/<image digest>`. */

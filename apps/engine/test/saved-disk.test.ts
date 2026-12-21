@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as ForgottenDisks from "../src/forgotten-disks.ts";
-import { LISTED_AT_ONCE, SavedDisk } from "../src/saved-disk.ts";
+import { LISTED_AT_ONCE, SAVE_GAP_MS, SavedDisk } from "../src/saved-disk.ts";
 
 const tick = (): Promise<void> => new Promise((ok) => setTimeout(ok, 1));
 
@@ -21,6 +21,8 @@ class Platform {
   busy = false;
   failNext = false;
   made = 0;
+  /** How long each save waited for the one before. */
+  waited: number[] = [];
 
   /** A new object over the same storage, as after a deploy. */
   open(): SavedDisk {
@@ -42,6 +44,11 @@ class Platform {
         return Promise.resolve();
       },
       listSoon: () => undefined,
+      wait: (ms) => {
+        this.waited.push(ms);
+        this.made += ms;
+        return Promise.resolve();
+      },
     });
   }
 
@@ -217,6 +224,15 @@ void describe("a codespace's saved disk", () => {
     await p.listAll(p.open());
     assert.deepEqual([...p.listed].sort(), [...p.kept.keys()].sort());
     assert.equal(await disk.listNext(), false);
+  });
+
+  void it("starts a save no sooner than a minute after the one before started", async () => {
+    const p = new Platform();
+    const disk = p.open();
+    await disk.save();
+    await disk.save();
+    assert.equal(p.waited.length, 1);
+    assert.ok((p.waited[0] ?? 0) > 0 && (p.waited[0] ?? 0) <= SAVE_GAP_MS);
   });
 
   void it("lists each by its id alone, and nothing that isn't one", async () => {

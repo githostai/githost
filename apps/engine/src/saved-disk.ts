@@ -17,6 +17,8 @@
 // - Starting one again restarts Cloudflare's 30 days for it.
 // - Every 32nd start, the next save is the whole disk again and stands on nothing. With 2 GB it took 22 s,
 //   against 2 to 7 s for the others, so nothing may put a short limit on a save.
+// - Anything in the codespace may ask for a save (agent-egress.ts), so one starts no sooner than SAVE_GAP_MS
+//   after the one before it started: asked in a loop, it's a save a minute at most, never one always under way.
 import type { SyncKvStorage } from "@cloudflare/workers-types";
 
 /** A saved disk. `id` is what starts it: it stays in this object. */
@@ -51,6 +53,8 @@ interface DiskPorts {
   readonly list: (ids: readonly string[]) => Promise<void>;
   /** The list is owed some: have `listNext` called soon. */
   readonly listSoon: () => void;
+  /** Wait this long before the next save starts. */
+  readonly wait: (ms: number) => Promise<void>;
 }
 
 const DISK = "disk";
@@ -59,11 +63,15 @@ const OWED = "disk-owed";
 const FORGOTTEN = "disk-forgotten";
 /** How many ids one step puts on the list: a write each. */
 const LISTED_AT_ONCE = 20;
+/** The least time from one save's start to the next's. */
+const SAVE_GAP_MS = 60_000;
 
 class SavedDisk {
   readonly #ports: DiskPorts;
   #saving: Promise<SavedAt> | null = null;
   #next: Promise<SavedAt> | null = null;
+  /** When the last save started, ms, while this object has been in memory. */
+  #started = -Infinity;
 
   constructor(ports: DiskPorts) {
     this.#ports = ports;
@@ -93,8 +101,11 @@ class SavedDisk {
   }
 
   async #save(): Promise<SavedAt> {
-    const { container, kv, now } = this.#ports;
+    const { container, kv, now, wait } = this.#ports;
+    const gap = this.#started + SAVE_GAP_MS - now();
+    if (gap > 0) await wait(gap);
     const at = now();
+    this.#started = at;
     const { id, size } = await container.snapshotContainer();
     if (kv.get(FORGOTTEN) === true) {
       this.#owe([id]);
@@ -179,4 +190,4 @@ class SavedDisk {
   }
 }
 
-export { LISTED_AT_ONCE, SavedDisk, type SavedAt };
+export { LISTED_AT_ONCE, SAVE_GAP_MS, SavedDisk, type SavedAt };

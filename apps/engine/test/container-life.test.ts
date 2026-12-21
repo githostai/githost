@@ -934,6 +934,21 @@ void describe("an agent's container", () => {
     assert.deepEqual(told.slept, ["rest", "save", "stop"]);
   });
 
+  void it("saves a codespace's disk before it ends one githost takes as revoked", async () => {
+    const w = await ownUp();
+    // Refusals in a row, as a deploy of auth can cause for a while.
+    w.closed = true;
+    for (let i = 0; i < Life.REFUSED_CALLS + Life.REVOKED_STOP_CHECKS; i++)
+      await w.tick();
+    assert.deepEqual(w.slept, ["rest", "save", "stop", "save", "end"]);
+    // Not ended while its disk can't be saved.
+    const unsaved = await ownUp();
+    unsaved.closed = true;
+    unsaved.unsaved = "Cloudflare is away";
+    for (let i = 0; i < Life.REFUSED_CALLS + 5; i++) await unsaved.tick();
+    assert.equal(unsaved.destroyed, 0);
+  });
+
   void it("goes by its person's last press, until a codespace has been told to stop", async () => {
     // While its disk is saved.
     const w = await ownUp();
