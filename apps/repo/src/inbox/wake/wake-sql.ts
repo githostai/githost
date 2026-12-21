@@ -5,6 +5,7 @@ import migration0002 from "../../../migrations/wake/0002-no-mark.sql";
 import migration0003 from "../../../migrations/wake/0003-live-window.sql";
 import migration0004 from "../../../migrations/wake/0004-ended-sessions.sql";
 import migration0005 from "../../../migrations/wake/0005-acks-by-slot.sql";
+import migration0006 from "../../../migrations/wake/0006-lost-wake.sql";
 import type { Migration } from "@githost/lib/migrate";
 
 const wakeMigrations: readonly Migration[] = [
@@ -13,6 +14,7 @@ const wakeMigrations: readonly Migration[] = [
   { aspect: "wake", version: 3, name: "live-window", sql: migration0003 },
   { aspect: "wake", version: 4, name: "ended-sessions", sql: migration0004 },
   { aspect: "wake", version: 5, name: "acks-by-slot", sql: migration0005 },
+  { aspect: "wake", version: 6, name: "lost-wake", sql: migration0006 },
 ];
 
 type WakeRow = {
@@ -27,10 +29,14 @@ type WakeRow = {
    * auth was told nothing listens any more (wake-ops.ts "gone"). Either way, it's judged at once.
    */
   readonly goneAt: number | null;
+  /** When githost-dead last said a wake was lost, while one waits to be asked again (githost#668). */
+  readonly lostAt: number | null;
+  /** How many wakes it has asked again for lost ones since the agent last listened. */
+  readonly lostTries: number;
 };
 
 const COLUMNS =
-  "took_at AS tookAt, sent_at AS sentAt, tries, said, took_pending AS tookPending, gone_at AS goneAt";
+  "took_at AS tookAt, sent_at AS sentAt, tries, said, took_pending AS tookPending, gone_at AS goneAt, lost_at AS lostAt, lost_tries AS lostTries";
 
 function selectWake(sql: SqlStorage): WakeRow | undefined {
   return sql
@@ -65,7 +71,7 @@ function listened(
     .exec(
       "INSERT INTO wake (id, took_at, sent_at, tries, said, took_pending, gone_at) VALUES (1, ?, NULL, 0, NULL, ?, NULL) " +
         "ON CONFLICT (id) DO UPDATE SET took_at = COALESCE(wake.took_at, excluded.took_at), sent_at = NULL, tries = 0, " +
-        "said = NULL, gone_at = NULL, took_pending = MAX(wake.took_pending, excluded.took_pending) RETURNING id",
+        "said = NULL, gone_at = NULL, lost_at = NULL, lost_tries = 0, took_pending = MAX(wake.took_pending, excluded.took_pending) RETURNING id",
       at,
       owed ? 1 : 0,
     )
@@ -86,7 +92,9 @@ function slept(sql: SqlStorage, again = false): void {
     .exec(
       "INSERT INTO wake (id, took_at, sent_at, tries, said, took_pending, gone_at) VALUES (1, 0, NULL, 0, NULL, 0, 0) " +
         "ON CONFLICT (id) DO UPDATE SET gone_at = 0" +
-        (again ? ", sent_at = NULL, tries = 0" : "") +
+        (again
+          ? ", sent_at = NULL, tries = 0, lost_at = NULL, lost_tries = 0"
+          : "") +
         " RETURNING id",
     )
     .toArray();
@@ -119,21 +127,42 @@ function setTookPending(sql: SqlStorage, pending: boolean): void {
     .toArray();
 }
 
-/** A wake marked said: when, how often, and every cause it has named. */
+/**
+ * A wake marked said: when, how often, and every cause it has named. `lost`: it asks again for one
+ * the queue lost, so that's counted and no longer waits.
+ */
 function sayWake(
   sql: SqlStorage,
   at: number,
   tries: number,
   said: readonly string[],
+  lost = false,
 ): void {
   sql
     .exec(
-      "UPDATE wake SET sent_at = ?, tries = ?, said = ? WHERE id = 1 RETURNING id",
+      "UPDATE wake SET sent_at = ?, tries = ?, said = ?" +
+        (lost ? ", lost_at = NULL, lost_tries = lost_tries + 1" : "") +
+        " WHERE id = 1 RETURNING id",
       at,
       tries,
       JSON.stringify(said),
     )
     .toArray();
+}
+
+/**
+ * githost-dead said a wake was lost (githost#668): kept, while one has been said since the agent
+ * last listened. Whether it was.
+ */
+function setLost(sql: SqlStorage, at: number): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE wake SET lost_at = ? WHERE id = 1 AND sent_at IS NOT NULL RETURNING id",
+        at,
+      )
+      .toArray().length > 0
+  );
 }
 
 /** The wake marked said wasn't sent: the mark goes back, unless a listen or a newer wake replaced it. */
@@ -331,6 +360,7 @@ export {
   selectWake as select,
   setLiveWindow,
   setGone,
+  setLost,
   setTookPending,
   slept,
   unsayGone,

@@ -45,6 +45,7 @@ import type { Caller } from "../../src/route-guard.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import * as Session from "../../src/session/session.ts";
+import * as Ending from "../../src/session/ending.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
 import * as SessionOps from "../../src/session/session-ops.ts";
 import * as SessionQueue from "../../src/session/session-queue.ts";
@@ -5838,6 +5839,48 @@ describe("an agent whose session was canceled", () => {
     await move(moveOf(id, 4, "ended", { why: "stopped" }));
     // Failed before it was canceled: the cancel is what's gone on from, not the failure (#279).
     expect(await asking()).toEqual({ wake: false, why: "started" });
+  });
+
+  it("keeps the cause its runner named with a refused wake and with an end, and reads it over the words (#209)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "failed: its last turn failed: something nobody's words name",
+        cause: "no-model",
+      }),
+    );
+    expect(await newest()).toMatchObject({
+      state: "asleep",
+      stopCause: "no-model",
+    });
+    await move(moveOf(id, 3, "running"));
+    await move(
+      moveOf(id, 4, "ended", {
+        why: "failed: the runner's own words",
+        cause: "disk-full",
+      }),
+    );
+    const ended = await newest();
+    expect(ended).toMatchObject({ state: "ended", stopCause: "disk-full" });
+    const view = ended as Session.View;
+    expect(
+      Ending.endedOf(view.endedWhy, null, null, null, view.stopCause),
+    ).toMatchObject({ cause: "disk-full", detail: "the runner's own words" });
+  });
+
+  it("ends a session whose move names a cause its table doesn't have, read as none (#209)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "ended", {
+        why: "failed: no space left on device",
+        cause: "not-a-cause",
+      }),
+    );
+    expect(await newest()).toMatchObject({ state: "ended", stopCause: null });
   });
 
   it("stays canceled for what came before, what nobody addressed to it, a stranger, and an agent beside it", async () => {

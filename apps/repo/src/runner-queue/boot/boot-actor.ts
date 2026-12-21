@@ -129,7 +129,10 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   }
   // What would start a session needs its owner's minutes, asked once a wait (its first ask), and a
   // place among its owner's agents running at once. A stop or a retire is never held up for either.
-  const starts = wanted(context) || !JobsSql.anyQueuedEnd(sql, now);
+  // Read before what follows waits: its githostd asking for work meanwhile clears it, and a stop under way
+  // would then go on though its person's last press was start.
+  const pressed = wanted(context);
+  const starts = pressed || !JobsSql.anyQueuedEnd(sql, now);
   if (starts && asked.asks === 1) {
     const refused = await context.ports.admitMinutes(ownerId, runnerId);
     if (refused !== null) {
@@ -144,6 +147,7 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
     ...user,
     ...(size === null ? {} : { size }),
     ...(image === null ? {} : { image }),
+    ...(pressed ? { pressed } : {}),
   });
   const after = Date.now();
   if (answer.kind === "refused") {

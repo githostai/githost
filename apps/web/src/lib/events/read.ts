@@ -247,7 +247,11 @@ export function gitEvent(
         revision: num(p.revision) ?? 0,
       };
     case "pulls.closed":
-      return { ...base, ...about, type: "pull_request", action: "closed" };
+      // A merge closes its pull request too (GitHub's one `closed` with `merged`, for REST and
+      // webhooks): pulls.merged beside it is the row that says so, with how and into what.
+      return p.merged === true
+        ? null
+        : { ...base, ...about, type: "pull_request", action: "closed" };
     case "pulls.reopened":
       return { ...base, ...about, type: "pull_request", action: "reopened" };
     case "pulls.merged": {

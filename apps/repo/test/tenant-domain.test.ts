@@ -7382,14 +7382,14 @@ describe("a writer bringing their own agent (githost#648)", () => {
     // The owner narrows the member to docs/: each agent they brought hears it, and only it.
     await limit(["docs/"], null);
     const lines = await queued();
-    expect(
-      lines
-        .map((l) => [l.to, l.reach, l.repo])
-        .toSorted((a, b) => Number(a[0]) - Number(b[0])),
-    ).toEqual([
-      [BROUGHT, "send", REPOS.orgRepo],
-      [BROUGHT + 1, "send", REPOS.orgRepo],
-    ]);
+    const byTo = (a: readonly unknown[], b: readonly unknown[]): number =>
+      Number(a[0]) - Number(b[0]);
+    expect(lines.map((l) => [l.to, l.reach, l.repo]).sort(byTo)).toEqual(
+      [
+        [BROUGHT, "send", REPOS.orgRepo],
+        [BROUGHT + 1, "send", REPOS.orgRepo],
+      ].sort(byTo),
+    );
     expect(lines[0]?.title).toMatch(
       /^member's access to \S+\/\S+ now covers only docs\/, so yours reaches no further\.$/,
     );

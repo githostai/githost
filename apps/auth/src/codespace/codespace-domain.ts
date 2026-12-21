@@ -243,6 +243,11 @@ async function postMachine(
   );
 }
 
+/** POST /codespaces/owner-stop. */
+function postOwnerStop(access: Account.ContextAccess): Response {
+  return AccountOps.json(CodespaceActOps.ownerStop(access));
+}
+
 /** POST /codespaces/opened. */
 async function postOpened(access: Account.ContextAccess): Promise<Response> {
   return AccountOps.json(await CodespaceOpenedOps.opened(access));
@@ -265,6 +270,7 @@ export {
   postCodespaces as make,
   postLook as look,
   postMachine,
+  postOwnerStop as ownerStop,
   postOpened,
   postTold,
 };

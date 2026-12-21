@@ -73,7 +73,7 @@ const claudeApi = createServer((req, res) => {
   res.on("finish", () => {
     for (const a of standIn.answers.slice(before))
       console.log(
-        `${clock()}    the model answered: ${("text" in a ? a.text : `runs ${a.command}`).slice(0, 80)}`,
+        `${clock()}    the model answered: ${("text" in a ? a.text : "command" in a ? `runs ${a.command}` : `calls ${a.tool}`).slice(0, 80)}`,
       );
   });
   void standIn.handle(req, res, path);
@@ -561,6 +561,37 @@ try {
       check("and its page no longer says Failed", working !== null);
     }
   }
+  // Its person stops it in the middle of a turn with Claude Code's own `claude stop`: not a crash.
+  const before = commands();
+  await tool("send", { to: login, text: LONG });
+  if (!(await runs(before, BACK_SECS + 60)))
+    throw new Error("the stop's turn never ran a command");
+  await sleep(3_000);
+  const listed = JSON.parse(agents()) as { id?: string; status?: string }[];
+  console.log(
+    `${clock()}  claude agents before the stop: ${JSON.stringify(listed)}`,
+  );
+  const id = listed.find((r) => r.id !== undefined)?.id ?? "";
+  if (NATIVE) execFileSync("claude", ["stop", id], { env: nativeEnv });
+  else execFileSync("docker", ["exec", container(), "claude", "stop", id]);
+  console.log(`${clock()}  claude agents after: ${agents(true)}`);
+  const asleep = await until(login, 60, (w) => w !== "Working");
+  const stoppedS = field(
+    await rest("GET", `/users/${encodeURIComponent(login)}/sessions`),
+    "sessions",
+    0,
+  );
+  console.log(
+    `${clock()}  stopped by its person: ${String(await word(login))}, ending ${JSON.stringify(field(stoppedS, "ending"))}`,
+  );
+  check(
+    `stopped by its person, it stops working (${String(asleep)})`,
+    asleep !== null,
+  );
+  check(
+    "and isn't taken for a crash",
+    field(stoppedS, "ending", "cause") !== "harness-failed",
+  );
 } catch (e) {
   failed = true;
   console.error(e);
