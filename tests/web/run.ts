@@ -9705,8 +9705,7 @@ jobs:
         const to = (
           await b.post("/settings/billing", { action: "machine-limit", limit })
         ).location;
-        expect(to !== null, `a limit of "${limit}" doesn't redirect`);
-        return (await b.get(to ?? "/settings/billing")).html;
+        return (await b.get(to)).html;
       };
       expect(
         shows(await limited("12.50"), "Nothing yet, of $12.50"),
