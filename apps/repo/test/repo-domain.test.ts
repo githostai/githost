@@ -2152,7 +2152,7 @@ describe("the record of who changed whether a repository can be reached", () => 
     const before = await kept();
     const from = f.sent.length;
     expect(await telling()).toEqual({ telling: false });
-    expect(await ask("reclaim-due"), "only its own seal").toBe(403);
+    expect(await ask("reclaim-due"), "only its own seal").toBe(401);
     expect(await ask("retell")).toBe(202);
     expect(await ask("retell")).toBe(202);
     expect(await telling()).toEqual({ telling: true });
