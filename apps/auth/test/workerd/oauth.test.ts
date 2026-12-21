@@ -318,7 +318,6 @@ describe("a connected app in its person's audit log", () => {
     });
     // Its own name for itself is free text, so the entry leaves it out.
     expect(Object.keys(made?.after ?? {}).sort()).toEqual([
-      "acts",
       "app",
       "client",
       "endsAt",
@@ -364,7 +363,7 @@ describe("a connected app in its person's audit log", () => {
       );
       expect(() =>
         sql.exec(
-          "INSERT INTO ConnectorGrant SELECT 'x', clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, NULL, acts FROM ConnectorGrant",
+          "INSERT INTO ConnectorGrant SELECT 'x', clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, NULL FROM ConnectorGrant",
         ),
       ).toThrow(/NOT NULL/);
     });
@@ -376,7 +375,7 @@ describe("a connected app in its person's audit log", () => {
       const { storage } = state;
       storage.sql.exec("DROP TRIGGER audit_app_ai");
       storage.sql.exec(
-        "INSERT INTO ConnectorGrant SELECT 'over', clientId, clientName, redirectUri, resource, scope, 1, 2, 1, NULL, acts FROM ConnectorGrant",
+        "INSERT INTO ConnectorGrant SELECT 'over', clientId, clientName, redirectUri, resource, scope, 1, 2, 1, NULL FROM ConnectorGrant",
       );
       const start = ConnectorSql.migrations.find(
         (m) => m.name === "audit-start",
@@ -387,15 +386,12 @@ describe("a connected app in its person's audit log", () => {
     const { entries } = await appEntries();
     const [made, started] = entries;
     expect(entries).toHaveLength(2);
-    // Recorded before a connection named its acts (connector/0004-acts), so the start has none.
-    const { acts: _acts, ...before } = made?.after ?? {};
     expect(started).toMatchObject({
       by: null,
       from: { act: null, why: "already-there" },
       before: null,
-      after: before,
+      after: made?.after,
     });
-    expect(started?.after).not.toHaveProperty("acts");
   });
 });
 

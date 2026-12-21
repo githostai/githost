@@ -302,7 +302,7 @@ void describe("a connected chat on serve:system", () => {
     );
   });
 
-  void it("uses every tool it's listed, on the person's own agent", async () => {
+  void it("uses the tools a chat reaches for, on the person's own agent", async () => {
     // A computer for the agent to start on, and what each tool reads or answers.
     const box = await joinComputer(base, {
       session: person.session,
@@ -369,19 +369,12 @@ void describe("a connected chat on serve:system", () => {
       arguments: { messages },
     });
     ok(field(receipts, "isError") !== true, JSON.stringify(receipts));
-    // A tool added to its list is used here too.
+    // Each used here is listed. The connection lists all of its person's tools, and apps/mcp's
+    // tools.test.ts calls each one as a connection.
     const tools = field(await rpc(chat, "tools/list", {}), "tools");
     ok(Array.isArray(tools));
-    deepStrictEqual(
-      new Set(tools.map((t: unknown) => field(t, "name"))),
-      new Set([
-        ...uses.map(([name]) => name),
-        "receipts",
-        // In the next test, once an agent says its goal is done.
-        "answer_goal",
-        "suspend_agent",
-      ]),
-    );
+    const listed = new Set(tools.map((t: unknown) => field(t, "name")));
+    for (const [name] of uses) ok(listed.has(name), name);
   });
 
   void it("asks what's waiting, answers a goal in words, and stops an agent and starts it again", async () => {

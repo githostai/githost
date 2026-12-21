@@ -105,13 +105,13 @@ describe("a person's connection at an Account", () => {
     }
   });
 
-  it("isn't its person signed in, for what takes them; an agent goes on to the act's own checks", async () => {
+  it("isn't its person in a browser, until access-making's change opens that to it; an agent goes on to the act's own checks", async () => {
     const path = "/places/" + String(ACCOUNTS.agent);
     const chat = await principalSeal("person", "session", true);
-    expect(await ask("person", chat, "GET", "/joins/x")).toEqual(CLOSED);
+    expect((await ask("person", chat, "GET", "/joins/x")).status).toBe(403);
     expect(
-      await ask("person", chat, "PUT", path, { place: "githost" }),
-    ).toEqual(CLOSED);
+      (await ask("person", chat, "PUT", path, { place: "githost" })).status,
+    ).toBe(403);
     const agent = await principalSeal("agent", "full");
     expect(
       (await ask("person", agent, "PUT", path, { place: "githost" })).type,

@@ -1559,10 +1559,6 @@ void describe("a principal seal carries no authority", () => {
       { ...user, credential: { kind: "keep", codespace: "" } },
       { ...user, credential: { kind: "keep", codespace: "cs-1" } },
       { ...user, credential: { kind: "keep", codespace: "cs-1", repo: 0 } },
-      ...[[], [""], [1], "goals", null, Array(17).fill("a")].map((acts) => ({
-        ...connector,
-        credential: { kind: "connector", app: "Claude", acts },
-      })),
     ])
       assert.deepEqual(
         await refusalOf(open(await signRaw(auth, payloadOf(auth, sub)))),
