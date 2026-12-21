@@ -40,6 +40,8 @@ import type * as Goal from "../../src/goal/goal.ts";
 import * as GoalClient from "../../src/goal/goal-client.ts";
 import * as SessionClient from "../../src/session/session-client.ts";
 import * as StopClient from "../../src/stop/stop-client.ts";
+import * as WalkClient from "../../src/stop/stop-walk-client.ts";
+import type * as Walk from "../../src/stop/stop-walk.ts";
 import type * as Machine from "../../src/machine/machine.ts";
 import * as MachineClient from "../../src/machine/machine-client.ts";
 import {
@@ -880,6 +882,25 @@ const CALLS = {
   },
   "GET /session/ends": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.getEnds(account(f, sent), refOf(f)),
+  "PUT /stop/tree": (
+    f: Fixture<{ readonly why: string | null }, unknown>,
+    sent: Sent[],
+  ) => WalkClient.stopAll(account(f, sent), refOf(f), f.body),
+  "DELETE /stop/tree": (f: AnyFixture, sent: Sent[]) =>
+    WalkClient.startAll(account(f, sent), refOf(f)),
+  "GET /stop/tree": (f: AnyFixture, sent: Sent[]) => {
+    const params = paramsOf(f);
+    return WalkClient.getAll(account(f, sent), refOf(f), {
+      which: str1(params, "which") === "all" ? "all" : "open",
+      after: Number(str1(params, "after")),
+    });
+  },
+  "POST /stop/tree": (f: Fixture<Walk.ReachBody, unknown>, sent: Sent[]) =>
+    WalkClient.reach(account(f, sent), refOf(f), f.body),
+  "POST /stop/tree/lift": (f: Fixture<Walk.LiftBody, unknown>, sent: Sent[]) =>
+    WalkClient.lift(account(f, sent), refOf(f), f.body),
+  "POST /stop/told": (f: Fixture<Walk.ToldBody, unknown>, sent: Sent[]) =>
+    WalkClient.told(account(f, sent), refOf(f), f.body),
   "GET /stop/standing": (f: AnyFixture, sent: Sent[]) =>
     StopClient.keyStanding(account(f, sent), refOf(f)),
   "POST /session/limited": (
