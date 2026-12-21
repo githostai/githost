@@ -28,6 +28,7 @@ interface StateIds {
 const NONE: StateIds = {};
 const STATE_IDS: Readonly<Record<Audit.What, StateIds>> = {
   repository: { one: { ownerId: "account" } },
+  computer: NONE,
   account: NONE,
   role: NONE,
   "shut-out": NONE,

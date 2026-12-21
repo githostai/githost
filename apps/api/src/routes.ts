@@ -5036,6 +5036,78 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   {
     aspect: "principals",
     method: "POST",
+    path: "/api/v3/user/runners/joins",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), which takes the owner signed in or on their own full-access token, never a fine-grained one, an agent's or a connector's. 201 {id, code, expires_at}; the code is shown this once.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/user/runners/joins/:join_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "How a join stands: auth's GET /joins/:id (1). {id, state, expires_at, computer: {name, system, ip, place, answered_at} | null, runner_id}, never the three words: a yes on a token brings them from the computer's terminal.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/user/runners/joins/:join_id/add",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{words}: the yes, with the three words the computer's terminal shows (a string or a list): auth's POST /joins/:id/add (1). On a token a wrong word ends the code. Answers as GET; the computer collects its credential once its person has said yes there too. 404 for a code that doesn't work, whatever the reason.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/user/runners/joins/:join_id/refuse",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Not this computer, or a code no longer wanted: auth's POST /joins/:id/refuse (1). The code is done. 204.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/orgs/:org/runners/joins",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), an org's id from the directory (1), which takes the owner signed in or on their own full-access token, never a fine-grained one, an agent's or a connector's. 201 {id, code, expires_at}; the code is shown this once.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/runners/joins/:join_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "How a join stands: auth's GET /joins/:id (1), an org's id from the directory (1). {id, state, expires_at, computer: {name, system, ip, place, answered_at} | null, runner_id}, never the three words: a yes on a token brings them from the computer's terminal.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/orgs/:org/runners/joins/:join_id/add",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{words}: the yes, with the three words the computer's terminal shows (a string or a list): auth's POST /joins/:id/add (1), an org's id from the directory (1). On a token a wrong word ends the code. Answers as GET; the computer collects its credential once its person has said yes there too. 404 for a code that doesn't work, whatever the reason.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/orgs/:org/runners/joins/:join_id/refuse",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Not this computer, or a code no longer wanted: auth's POST /joins/:id/refuse (1), an org's id from the directory (1). The code is done. 204.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
     path: "/api/v3/user/statuses",
     accepts: [raw],
     subrequests: CALLER_CALLS + 7,

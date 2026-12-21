@@ -827,6 +827,21 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     s[3] === "repos"
   )
     return await get(() => RestOps.getUserRepos(call, b + "/" + c));
+  // Adding a computer with a code (runners-ops.ts), on a person's own full-access token.
+  if (a === "user" && b === "runners" && c === "joins" && s.length <= 5)
+    return await RunnersOps.joinsRoute(call, { kind: "user" }, s.slice(3));
+  if (
+    a === "orgs" &&
+    b !== undefined &&
+    c === "runners" &&
+    s[3] === "joins" &&
+    s.length <= 6
+  )
+    return await RunnersOps.joinsRoute(
+      call,
+      { kind: "org", login: b },
+      s.slice(4),
+    );
   // Runners (runners-ops.ts): a person's own, or an organization's.
   if (a === "user" && b === "runners" && (s.length === 2 || s.length === 3))
     return await RunnersOps.runnersRoute(call, { kind: "user" }, c);
