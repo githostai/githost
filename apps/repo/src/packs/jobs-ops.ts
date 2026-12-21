@@ -36,6 +36,7 @@ import {
   type RepackMessage,
   type SwapMessage,
 } from "./jobs.ts";
+import { MAX_MERGE } from "./jobs-table.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import * as StoredSql from "../stored/stored-sql.ts";
 import * as PacksSql from "./packs-sql.ts";
@@ -164,13 +165,6 @@ function noteInsert(sql: SqlStorage, now: number): void {
  * ref may reach into it: a fetch's grant lists it, packsFor) waits for the scan that clears it, so
  * a merge never widens what a grant lists.
  */
-/**
- * The most packs one merge takes, visible or hidden: the oldest of its plan first, and the next
- * merge takes the rest. Each is an index the engine opens and three rows its swap writes
- * (packs-actor.ts's rows for packs/swap), so a repository that piled up hundreds can't make one
- * job, or one swap, as large as its pile.
- */
-const MAX_MERGE = 64;
 
 const hiddenMergeable = (
   sql: SqlStorage,
