@@ -9,6 +9,7 @@ import * as Inbound from "@githost/lib/inbound";
 import type { Env } from "../cloudflare.ts";
 import { consume } from "../session/session-queue.ts";
 import { signService } from "../sign.ts";
+import { lookOne } from "../codespace/codespace-queue.ts";
 import * as AgentsClient from "./agents-client.ts";
 
 /** One githost-member-left message, a leaving or a demotion: the organization's Account starts the walk. */
@@ -31,12 +32,24 @@ async function memberLeftOne(
   );
 }
 
+/** Any of the queue's messages, by its kind. */
+async function handleOne(
+  env: Env,
+  message:
+    | Inbound.MemberLeftMessage
+    | Inbound.OwnerDemotedMessage
+    | Inbound.CodespaceLookMessage,
+): Promise<void> {
+  if (message.kind === "codespace-look") await lookOne(env, message);
+  else await memberLeftOne(env, message);
+}
+
 /** githost-member-left's batch. */
 async function consumeMemberLeft(
   env: Env,
   batch: MessageBatch<unknown>,
 ): Promise<void> {
-  await consume(env, batch, Inbound.isMemberLeftMessage, memberLeftOne);
+  await consume(env, batch, Inbound.isMemberLeftMessage, handleOne);
 }
 
 export { consumeMemberLeft, memberLeftOne };
