@@ -532,14 +532,17 @@ function readScopes(
   const levels: Record<string, "read" | "write"> = {};
   const entries: [string, unknown][] = Object.entries(value);
   for (const [name, level] of entries) {
-    if (!TOKEN_NAMES.has(name) || (level !== "read" && level !== "write")) return bad;
+    if (!TOKEN_NAMES.has(name) || (level !== "read" && level !== "write"))
+      return bad;
     levels[name] = level;
   }
   return levels;
 }
 
 /** The models one limit names, or the refusal's words: null for any. */
-function readModels(value: unknown): readonly string[] | null | { why: string } {
+function readModels(
+  value: unknown,
+): readonly string[] | null | { why: string } {
   if (value === null) return null;
   return Array.isArray(value) &&
     value.length <= MAX_LIMIT_MODELS &&

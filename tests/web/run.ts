@@ -10158,7 +10158,7 @@ jobs:
   );
 
   await check(
-    "agents: write: a fine-grained token from a signed-in session makes an org's agent inside itself, gives it a role, sets its grant, replaces its token and revokes it; nothing wider, no person, no restore; revoking the token leaves its agent working and listed",
+    "agents: write: a fine-grained token from a signed-in session makes an org's agent inside itself, gives it a role, says whether it may start agents, replaces its token and revokes it; nothing wider, no person, no restore; revoking the token leaves its agent working and listed",
     async () => {
       const as = async (
         token: string,
@@ -10214,6 +10214,7 @@ jobs:
           contents: "write",
           issues: "write",
           pull_requests: "write",
+          workflows: "write",
           metadata: "read",
           checks: "read",
           actions: "read",
@@ -10243,26 +10244,32 @@ jobs:
       expect(made.body["expires_at"] === null, "it ends");
 
       const agents = `/api/v3/orgs/${org}/agents`;
-      is("no grant", await as(enroll, "POST", agents, { name: "worker" }), 422);
+      const works = { repositories: [`${org}/plans`] };
+      const wider = await as(enroll, "POST", agents, {
+        name: "worker",
+        repositories: [`${org}/plans`, `${org}/other`],
+      });
+      is("more than the token has", wider, 422);
       is(
-        "a wider grant",
+        "a role above the token's",
         await as(enroll, "POST", agents, {
           name: "worker",
-          grant: { ...limits, repositories: [`${org}/plans`, `${org}/other`] },
+          ...works,
+          role: "admin",
         }),
         422,
       );
       const worker = await as(enroll, "POST", agents, {
         name: "worker",
-        grant: limits,
+        ...works,
       });
       is("the agent", worker, 201);
       const first = String(worker.body["token"]);
 
       const plans = `/api/v3/repos/${org}/plans`;
       const seat = `${plans}/collaborators/${org}%2Fworker`;
-      // An org's agent holds its grant as its role in the org's repositories: it reads plans at once.
-      is("by its grant", await as(first, "GET", plans), 200);
+      // It was given plans as it was made: it reads it at once.
+      is("by its role", await as(first, "GET", plans), 200);
       is("admin", await as(enroll, "PUT", seat, { permission: "admin" }), 403);
       is(
         "a role for a person",
@@ -10271,13 +10278,16 @@ jobs:
         }),
         403,
       );
-      const above = await as(enroll, "PUT", seat, { permission: "maintain" });
-      is("a role above its grant", above, 422);
+      is(
+        "a role above the token's",
+        await as(enroll, "PUT", seat, { permission: "maintain" }),
+        403,
+      );
       const role = await as(enroll, "PUT", seat, { permission: "push" });
       expect(role.status < 300, `the role: ${role.status}`);
       is("with it", await as(first, "GET", plans), 200);
       is(
-        "outside its grant",
+        "where it has no role",
         await as(first, "GET", `/api/v3/repos/${org}/other`),
         404,
       );
@@ -10289,51 +10299,38 @@ jobs:
       is("the old token", await as(first, "GET", plans), 401);
       is("the new token", await as(second, "GET", plans), 200);
 
-      // Its grant, narrower and wider, on the version read; the agent's next request meets it.
+      // Its role, lower and higher: the agent's next request meets it.
+      const regive = async (what: string, permission: string) => {
+        const set = await as(enroll, "PUT", seat, { permission });
+        expect(set.status < 300, `${what}: ${set.status}`);
+      };
       const issue = (title: string) =>
         as(second, "POST", `${plans}/issues`, { title });
-      const grantAt = `${at}/grant`;
-      is("within its grant", await issue("before"), 201);
-      const read = await as(enroll, "GET", grantAt);
-      is("its grant", read, 200);
-      const reads = {
-        permissions: { contents: "read", metadata: "read" },
-        repositories: [`${org}/plans`],
-      };
-      const narrower = { version: read.body["version"], grant: reads };
-      const narrowed = await as(enroll, "PUT", grantAt, narrower);
-      is("narrowed", narrowed, 200);
-      is("narrowed, it opens no issue", await issue("narrowed"), 403);
+      const label = (name: string) =>
+        as(second, "POST", `${plans}/labels`, { name, color: "ededed" });
+      is("a label, as Write", await label("before"), 201);
+      await regive("lowered", "pull");
+      is("lowered, it makes no label", await label("lowered"), 403);
       is("and reads", await as(second, "GET", plans), 200);
-      is("on an old version", await as(enroll, "PUT", grantAt, narrower), 409);
-      const { version } = narrowed.body;
-      is(
-        "wider than the token",
-        await as(enroll, "PUT", grantAt, {
-          version,
-          grant: { ...reads, repositories: [`${org}/plans`, `${org}/other`] },
-        }),
-        422,
-      );
-      is(
-        "no limit, on a token",
-        await as(enroll, "PUT", grantAt, { version, grant: null }),
-        422,
-      );
+      is("and opens an issue, as any reader does", await issue("read"), 201);
+      await regive("raised", "push");
+      is("raised, it makes one", await label("raised"), 201);
+      // Whether it may start agents, and that the agent can't say so itself.
+      const starts = `${at}/may_start`;
+      is("its starts", await as(enroll, "GET", starts), 200);
       is(
         "set by the agent",
-        await as(second, "PUT", grantAt, { version, grant: limits }),
+        await as(second, "PUT", starts, { may_start: true }),
         403,
       );
       is(
-        "widened",
-        await as(enroll, "PUT", grantAt, { version, grant: limits }),
+        "set by the token",
+        await as(enroll, "PUT", starts, { may_start: false }),
         200,
       );
-      is("widened, it opens one", await issue("widened"), 201);
 
       // And git: the agent pushes with its token in a credential helper, which git empties when a
-      // server answers 401. A grant changed since its last push never costs it the token.
+      // server answers 401. A role changed since its last push never costs it the token.
       const wt = join(tmp, "enroll");
       const held = join(tmp, "enroll-credentials");
       const stored = new URL(BASE);
@@ -10367,17 +10364,6 @@ jobs:
         );
         return refused;
       };
-      const regrant = async (what: string, grant: unknown): Promise<void> => {
-        const now = await as(enroll, "GET", grantAt);
-        is(
-          what,
-          await as(enroll, "PUT", grantAt, {
-            version: now.body["version"],
-            grant,
-          }),
-          200,
-        );
-      };
       const pushes = async (title: string): Promise<void> => {
         const refused = await push(title);
         expect(refused === "", `${title}: ${refused}`);
@@ -10386,37 +10372,30 @@ jobs:
         expect(tip.body["sha"] === head, `${title}: main isn't at ${head}`);
       };
       await pushes("first push");
-      await regrant("a grant that still writes", {
-        ...reads,
-        permissions: { ...reads.permissions, contents: "write" },
-      });
-      await pushes("pushed after its grant changed");
-      await regrant("a grant that only reads", reads);
-      const refused = await push("pushed with a grant that only reads");
+      await regive("read", "pull");
+      const refused = await push("pushed with a role that only reads");
       expect(
         refused.includes("403"),
-        `with a grant that only reads: ${refused === "" ? "it pushed" : refused}`,
+        `with a role that only reads: ${refused === "" ? "it pushed" : refused}`,
       );
-      await regrant("its grant again", limits);
+      await regive("write again", "push");
       await pushes("pushed once it writes again");
 
-      // An agent with no grant is out of its reach, whoever made it.
+      // An agent with a role past the token's is out of its reach, whoever made it.
       is(
         "made by the owner",
-        await as(full, "POST", agents, { name: "unlimited" }),
+        await as(full, "POST", agents, {
+          name: "unlimited",
+          repositories: "all",
+        }),
         201,
       );
       const unlimited = `/api/v3/agents/${org}/unlimited`;
       is("not its token", await as(enroll, "POST", `${unlimited}/token`), 403);
       is("nor its end", await as(enroll, "POST", `${unlimited}/revoke`), 403);
-      const none = await as(enroll, "GET", `${unlimited}/grant`);
-      expect(none.body["grant"] === null, JSON.stringify(none.body));
       is(
-        "nor its grant",
-        await as(enroll, "PUT", `${unlimited}/grant`, {
-          version: none.body["version"],
-          grant: limits,
-        }),
+        "nor what it starts",
+        await as(enroll, "PUT", `${unlimited}/may_start`, { may_start: false }),
         403,
       );
 
@@ -10436,7 +10415,7 @@ jobs:
       is("no restore", await as(enroll, "POST", `${at}/restore`), 403);
       const kept = await as(enroll, "POST", agents, {
         name: "kept",
-        grant: limits,
+        ...works,
       });
       is("another", kept, 201);
 
@@ -10487,7 +10466,7 @@ jobs:
       expect(byPage.startsWith("ghp_"), `no token: ${shown.status}`);
       const paged = await as(byPage, "POST", agents, {
         name: "paged",
-        grant: limits,
+        ...works,
       });
       is("made with the page's token", paged, 201);
       const row = (await me.get(page)).html.split(">enroll-page<")[1] ?? "";

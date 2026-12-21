@@ -72,11 +72,15 @@ function parseLimits(body: Record<string, unknown>): {
   readonly effort?: string | null | undefined;
 } {
   const models =
-    body["models"] === undefined ? undefined : Agents.readModels(body["models"]);
+    body["models"] === undefined
+      ? undefined
+      : Agents.readModels(body["models"]);
   if (models !== undefined && models !== null && "why" in models)
     throw invalid(models.why);
   const effort =
-    body["effort"] === undefined ? undefined : Agents.readEffort(body["effort"]);
+    body["effort"] === undefined
+      ? undefined
+      : Agents.readEffort(body["effort"]);
   if (typeof effort === "object" && effort !== null) throw invalid(effort.why);
   return { models, effort };
 }
@@ -231,7 +235,9 @@ async function requireStartsReader(
 }
 
 /** GET /starts: whether the agent may start agents, and on what. */
-async function getStarts(access: Account.ContextAccess): Promise<Agents.Starts> {
+async function getStarts(
+  access: Account.ContextAccess,
+): Promise<Agents.Starts> {
   const { sql, entity } = access.context;
   if (entity.type !== "Bot") throw notAnAgent();
   await requireStartsReader(access, entity.ownerId);
@@ -435,7 +441,8 @@ async function giveRepositories(
  * Who may say whether this agent starts agents, and on what (PUT /starts): a person who owns it (its person
  * owner, or an owner of its organization, 1), as they like; an agent above it in its chain, never giving more
  * than it has itself (its Account, 1). Never the agent itself, a session's token or a connector. On a full
- * credential, or for a person, the token that manages its organization's agents. 403 otherwise. Answers the
+ * credential, or for a person, the token that manages its organization's agents, for one within it (its home,
+ * 1). 403 otherwise. Answers the
  * agent above it whose own holds the change, null for a person.
  */
 async function requireStartsSetter(
@@ -454,8 +461,10 @@ async function requireStartsSetter(
     const within = AccountOps.agentsTokenOf(access, entity.ownerId);
     if (within === undefined) AccountOps.requireFullCredential(access);
     if (within === undefined && AccountOps.isPersonOwner(access)) return null;
-    if (await AccountOps.isOrgOwner(access)) return null;
-    throw refused;
+    if (!(await AccountOps.isOrgOwner(access))) throw refused;
+    // What it starts acts with its roles, so a token says so only of an agent it could make.
+    if (within !== undefined) await requireInReach(access, within);
+    return null;
   }
   AccountOps.requireFullCredential(access);
   const chain = AgentsSql.selectTree(sql, entity.accountId)?.chain ?? [];
@@ -529,7 +538,9 @@ function auditStarts(
 function requireWithinToken(token: ClaimsToken, given: Given | null): void {
   const beyond = given === null ? [] : beyondToken(token, given);
   if (beyond.length > 0)
-    throw invalid("given: past what this token gives (" + beyond.join(", ") + ")");
+    throw invalid(
+      "given: past what this token gives (" + beyond.join(", ") + ")",
+    );
 }
 
 /** 409 for an agent retired for good, saying so plainly of a placeholder (it was never one that acted). */
@@ -1121,10 +1132,7 @@ interface Made {
 }
 
 /** A made agent with its first token, as POST /agents answers it. */
-function withToken(
-  made: Made,
-  left: Agents.NamedView,
-): Agents.Created {
+function withToken(made: Made, left: Agents.NamedView): Agents.Created {
   if (made.token === null) throw new Error("an agent made without its token");
   return {
     agent: made.agent,
@@ -1420,19 +1428,18 @@ async function makeOwned(
   let origin: Credential.Origin | null =
     by === "person" ? { by: creatorId, at: now } : null;
   if (by === "agent")
-    ({ chain, models, effort, budgetId, origin } =
-      await startMaking(
-        access,
-        creatorId,
-        {
-          childId: held.accountId,
-          models: body.models,
-          effort: body.effort,
-          budget: body.budget,
-          tokenId: tokenUsed(access),
-        },
-        inserted,
-      ));
+    ({ chain, models, effort, budgetId, origin } = await startMaking(
+      access,
+      creatorId,
+      {
+        childId: held.accountId,
+        models: body.models,
+        effort: body.effort,
+        budget: body.budget,
+        tokenId: tokenUsed(access),
+      },
+      inserted,
+    ));
   // Before it exists, so one refused leaves no agent made without what was asked for.
   try {
     await give(body.secrets, held.accountId);
@@ -1459,11 +1466,7 @@ async function makeOwned(
   ]);
   const asked = AgentsSql.selectAsking(context.sql, held.accountId);
   if (inserted || asked !== asking)
-    AgentsSql.setAsking(
-      context.sql,
-      held.accountId,
-      inserted ? asking : null,
-    );
+    AgentsSql.setAsking(context.sql, held.accountId, inserted ? asking : null);
   const construct = await signService({
     keys: context.env.SERVICE_KEYS,
     purpose: "create",

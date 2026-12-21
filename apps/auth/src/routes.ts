@@ -759,7 +759,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "agents",
     method: "GET",
     path: "/starts",
-    accepts: [principal, service(FRONTS, "agents"), service(["auth"], "starts")],
+    accepts: [
+      principal,
+      service(FRONTS, "agents"),
+      service(["auth"], "starts"),
+    ],
     subrequests: 3,
     summary:
       "Whether the agent may make and start agents, and on which models and effort (null: any): the agent itself or its person owner; an owner of its organization, on a full credential or their token with agents: write for it (its Tenant, 1); its chain (the same, 1); a site administrator (their Account, 1). Or auth, for what that agent does (`starts`). What it may do to a repository is its role there, which its home says.",
@@ -770,9 +774,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/starts",
     accepts: [principal, service(["mcp"], "agents")],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "{mayStart?, models?, effort?}: whether the agent may make and start agents (githost#530), and on which models and most effort (githost#236), for itself alone; those it made keep theirs, and what's left out stays. Its person owner or an owner of its organization (its Tenant, 1) sets it as they like; an agent above it in its chain only within its own (its Account, 1). On a full credential, or a person's token that manages its organization's agents; never a person's session token or a connector's, never the agent itself. Answers it as it stands.",
+      "{mayStart?, models?, effort?}: whether the agent may make and start agents (githost#530), and on which models and most effort (githost#236), for itself alone; those it made keep theirs, and what's left out stays. Its person owner or an owner of its organization (its Tenant, 1) sets it as they like; an agent above it in its chain only within its own (its Account, 1). On a full credential, or a person's token that manages its organization's agents, for an agent whose roles are within it (its home, 1); never a person's session token or a connector's, never the agent itself. Answers it as it stands.",
     rows: { read: 14, written: 8 },
   },
   {

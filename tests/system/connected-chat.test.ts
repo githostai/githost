@@ -275,7 +275,7 @@ void describe("a connected chat on serve:system", () => {
       "start_agent",
       "unsuspend_agent",
       "fund",
-      "set_grant",
+      "set_access",
       "waiting_for_me",
       "propose_program",
     ])

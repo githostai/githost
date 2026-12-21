@@ -1127,12 +1127,19 @@ export async function graphqlChecks(t: Helpers) {
     },
   );
 
+  // A person who reads the repository, and forks it.
+  const fern = await mk("gq-fern", "user");
+  await ok(
+    "PUT",
+    `/api/admin/repos/${encodeURIComponent(`acceptance/${G}`)}/grants/${encodeURIComponent(fern.name)}`,
+    { body: { role: "read" } },
+  );
   await check(
     "graphql: createPullRequest from a reader's fork (gh pr create -H owner:branch) opens it on the parent",
     async () => {
       const forkName = `${G}-fork`;
       const made = await call("POST", v3("/forks"), {
-        auth: bearer(rita),
+        auth: bearer(fern),
         body: { name: forkName },
       });
       eq(made.status, 202, `fork ${made.text}`);
@@ -1140,14 +1147,14 @@ export async function graphqlChecks(t: Helpers) {
         w,
         "push",
         "-q",
-        remote(`acceptance-agents/${forkName}`, rita), // a fork of an agent's is in its owner's namespace
+        remote(`${fern.name}/${forkName}`, fern),
         "late:fromfork",
       );
-      const parent = data(await gql<RepoId>(rita, Q.issueRepo, V), "parent")
+      const parent = data(await gql<RepoId>(fern, Q.issueRepo, V), "parent")
         .repository.id;
       const fork = data(
-        await gql<RepoId>(rita, Q.issueRepo, {
-          owner: "acceptance-agents",
+        await gql<RepoId>(fern, Q.issueRepo, {
+          owner: fern.name,
           name: forkName,
           repo: forkName,
         }),
@@ -1160,10 +1167,10 @@ export async function graphqlChecks(t: Helpers) {
         body: "F",
         draft: false,
         baseRefName: "main",
-        headRefName: `acceptance-agents:fromfork`,
+        headRefName: `${fern.name}:fromfork`,
         maintainerCanModify: true,
       };
-      const r = await gql<PrCreated>(rita, Q.prCreate, { input });
+      const r = await gql<PrCreated>(fern, Q.prCreate, { input });
       const pr = data(r, "fork pr create").createPullRequest.pullRequest;
       const j = await ok<{
         head: {
@@ -1185,10 +1192,10 @@ export async function graphqlChecks(t: Helpers) {
           j.base.ref,
         ],
         [
-          `acceptance-agents:fromfork`,
-          `acceptance-agents/${forkName}`,
+          `${fern.name}:fromfork`,
+          `${fern.name}/${forkName}`,
           heads.late,
-          rita.name,
+          fern.name,
           "main",
         ],
         "REST sees the fork's pull",

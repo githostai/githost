@@ -238,8 +238,7 @@ async function startAll(
       now,
     );
     if (entity.type === "Bot") {
-      if (takeOff(context, accountId, now))
-        AgentsOps.bumpVersion(context, now);
+      if (takeOff(context, accountId, now)) AgentsOps.bumpVersion(context, now);
       WalkSql.answered(
         sql,
         accountId,

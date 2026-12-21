@@ -45,7 +45,7 @@ import * as AccountClient from "../account/account-client.ts";
 import * as InboxClient from "@githost/repo/inbox";
 import * as RepoClient from "@githost/repo/repo-client";
 import * as TenantClient from "@githost/repo/tenant";
-import * as Agents from "../agents/agents.ts";
+import type * as Agents from "../agents/agents.ts";
 import * as BudgetOps from "../budget/budget-ops.ts";
 import * as BudgetMoneyOps from "../budget/budget-money-ops.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
@@ -246,8 +246,7 @@ async function revoke(
     queueStep(context, now);
     return bumped;
   });
-  if (bumped)
-    await AgentsOps.deliverStanding(access, "The agent is revoked");
+  if (bumped) await AgentsOps.deliverStanding(access, "The agent is revoked");
   // The listing hears before this answers (1), so the owner's list read next shows it revoked;
   // tree/step tells it again after a failure.
   if (already === null) await tellListedNow(context, access.rid);
@@ -408,8 +407,7 @@ async function restore(
     CredentialOps.giverOf(access),
     false,
   );
-  if (bumped)
-    await AgentsOps.deliverStanding(access, "The agent is restored");
+  if (bumped) await AgentsOps.deliverStanding(access, "The agent is restored");
   return { agent: { ...AgentsOps.selfKey(agent), revoked: false }, token };
 }
 
@@ -492,8 +490,7 @@ async function stopForOrg(
       return stopped && AgentsOps.bumpVersion(context, now);
     },
   );
-  if (bumped)
-    await AgentsOps.deliverStanding(access, "The agent is stopped");
+  if (bumped) await AgentsOps.deliverStanding(access, "The agent is stopped");
 }
 
 /**
@@ -527,8 +524,7 @@ async function restoreForOrg(
       return AgentsOps.bumpVersion(context, now);
     },
   );
-  if (bumped)
-    await AgentsOps.deliverStanding(access, "The agent is restored");
+  if (bumped) await AgentsOps.deliverStanding(access, "The agent is restored");
   await tellListedNow(context, access.rid);
 }
 
@@ -603,8 +599,7 @@ async function retire(
     queueStep(context, now);
     return bumped;
   });
-  if (bumped)
-    await AgentsOps.deliverStanding(access, "The agent is retired");
+  if (bumped) await AgentsOps.deliverStanding(access, "The agent is retired");
   return { already: already !== null };
 }
 

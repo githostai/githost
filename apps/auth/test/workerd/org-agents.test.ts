@@ -1092,6 +1092,22 @@ describe("replacing an agent's token", () => {
     ).toBe(201);
   });
 
+  it("says whether an agent may start agents only for one within the token", async () => {
+    const { seal } = await makeToken("person");
+    const session = await signedIn("person");
+    const wide = await makeAgent(session, "wide");
+    const within = await makeAgent(session, "within");
+    await holdBeyond([wide.id]);
+    const set = (id: number, by: string) =>
+      call(id, by, "PUT", "/starts", { mayStart: false });
+    expect(await set(wide.id, seal)).toMatchObject({
+      status: 403,
+      body: { type: "agent-out-of-reach" },
+    });
+    expect((await set(within.id, seal)).status).toBe(200);
+    expect((await set(wide.id, session)).status).toBe(200);
+  });
+
   it("takes an owner signed in once it, or an agent under it, has a saved key; a limited token is refused", async () => {
     const { seal } = await makeToken("person");
     const session = await signedIn("person");

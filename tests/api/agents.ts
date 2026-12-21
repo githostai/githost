@@ -600,14 +600,15 @@ export async function agentsChecks(h: Helpers) {
         auth: bearer(ivy),
         body: { login: iorg },
       });
-      // Making an agent answers its first token, a full-access one, as creating repositories needs.
+      // Each works in all of its owner's repositories, as creating one needs, on the full-access token its making
+      // answers.
       const ownAgent = await ok<Agent>("POST", v3("/user/agents"), {
         auth: bearer(ivy),
-        body: { name: `ivy-bot-${R}` },
+        body: { name: `ivy-bot-${R}`, repositories: "all" },
       });
       const orgAgent = await ok<Agent>("POST", v3(`/orgs/${iorg}/agents`), {
         auth: bearer(ivy),
-        body: { name: `iorg-bot-${R}` },
+        body: { name: `iorg-bot-${R}`, repositories: "all" },
       });
       const own = ownAgent.login;
       const mk = (a: Agent) => ({ token: must(a.token, `${a.login}'s token`) });
