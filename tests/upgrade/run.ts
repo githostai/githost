@@ -9,22 +9,35 @@
 //    seed (tests/backup/seed.ts, as `from` has it) fills it through its API and git, so the rows are
 //    what that version writes, and seed-more.ts adds what that leaves out. This checkout's reader
 //    (snapshot.ts) reads everything back, a read that's refused being a fault, and it's stopped.
-// 3. This checkout is served on the same folder, at the same address, and the same reader reads
+// 3. On a copy, a deploy stopped partway: every Worker up to auth is this checkout's, and auth and those
+//    after it still the older version's, as they are for about a minute. It answers the same and takes new
+//    work, which is there once every Worker is this one's.
+// 4. This checkout is served on the same folder, at the same address, and the same reader reads
 //    everything again: each thing the older version answered is answered the same, and this one may add to it.
-// 4. The instance goes on being used, since some faults show only on the next write (carry-on.ts), and is
+// 5. The instance goes on being used, since some faults show only on the next write (carry-on.ts), and is
 //    backed up and restored onto an empty one (tests/backup/round-trip.ts): what the migrations filled in
 //    is held beside what a new instance works out from the same rows.
-// 5. No store failed on its SQL in this version's log.
+// 6. No store failed on its SQL in this version's log.
 //
 // The seed is made up, so this shows nothing about data it doesn't make, or an instance's real size.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { keysIn } from "../../config/keys.ts";
+import { WORKERS } from "../../config/workers.ts";
 import { client, told } from "../../scripts/backup.ts";
+import { deployOrder } from "../../scripts/selfhost/order.ts";
 import { exportRestoreCheck } from "../backup/round-trip.ts";
 import type * as Project from "../backup/project.ts";
 import type * as Seed from "../backup/seed.ts";
@@ -97,6 +110,46 @@ function checkedOut(commit: string): string {
   return dir;
 }
 
+/** Each version, built once for every serve of it (scripts/prebuild.ts). */
+function built(checkout: string, name: string): string {
+  const dir = join(work, `built-${name}`);
+  execFileSync(process.execPath, ["scripts/prebuild.ts", dir], {
+    cwd: checkout,
+    stdio: ["ignore", 2, 2],
+  });
+  return dir;
+}
+
+/** `serve`, from the build in `dir`. One at a time: a serve reads where its build is from the environment. */
+async function servedFrom<T>(dir: string, serve: () => Promise<T>): Promise<T> {
+  process.env["GITHOST_PREBUILT"] = dir;
+  try {
+    return await serve();
+  } finally {
+    delete process.env["GITHOST_PREBUILT"];
+  }
+}
+
+/**
+ * The older version's build, but for the Workers a deploy has replaced when auth's turn comes: for about a
+ * minute those run the newer code and every other the older, against databases that are migrated already.
+ */
+function partway(older: string, newer: string): string {
+  const dir = join(work, "built-partway");
+  cpSync(older, dir, { recursive: true });
+  for (const name of ["githost-engine", "githost-job-runner"])
+    copyFileSync(join(newer, name), join(dir, name));
+  const order = deployOrder();
+  const first = order.slice(0, order.indexOf("auth"));
+  if (!first.includes("repo"))
+    throw new Error(`a deploy replaces auth before repo: ${order.join(", ")}`);
+  for (const w of WORKERS.filter((x) => first.includes(x.role))) {
+    rmSync(join(dir, w.dir), { recursive: true, force: true });
+    cpSync(join(newer, w.dir), join(dir, w.dir), { recursive: true });
+  }
+  return dir;
+}
+
 const here = instances({ work, root, log, acceptance: TOKEN });
 let stopFrom = (): Promise<void> => Promise.resolve();
 
@@ -122,7 +175,10 @@ async function main(): Promise<void> {
   mkdirSync(state, { recursive: true });
   const there = serving({ work, root: old, log, acceptance: TOKEN });
   stopFrom = there.cleanup;
-  const before = await there.serve(state, "from");
+  const older = built(old, "older");
+  const newer = built(root, "newer");
+  log(`both built after ${since(t0)}`);
+  const before = await servedFrom(older, () => there.serve(state, "from"));
   const manifest = await seed({
     base: before.base,
     admin: before.admin,
@@ -178,7 +234,49 @@ async function main(): Promise<void> {
   images?.stopped();
   log(`seeded, read and stopped after ${since(t0)}`);
 
-  const after = await here.serve(state, "to", { again: before });
+  // Partway through a deploy, on a copy: what's written then is still there once every Worker is this one's.
+  const copy = join(work, "state-partway");
+  cpSync(state, copy, { recursive: true });
+  const mid = await servedFrom(partway(older, newer), () =>
+    here.serve(copy, "partway", { again: before }),
+  );
+  let wasMid: unknown;
+  try {
+    check(
+      "partway through a deploy, with auth still the older one, it answers the same",
+      compare(was, await read("snap-partway"), SAME),
+    );
+    check(
+      "and takes new work",
+      await carryOn({
+        base: mid.base,
+        manifest,
+        work: join(work, "on-partway"),
+      }),
+    );
+    wasMid = await read("snap-partway-on");
+  } catch (e) {
+    check("partway through a deploy", [`stopped: ${told(e)}`]);
+  } finally {
+    await mid.stop();
+  }
+  if (wasMid !== undefined) {
+    const whole = await servedFrom(newer, () =>
+      here.serve(copy, "partway-whole", { again: before }),
+    );
+    try {
+      check(
+        "what was written partway reads the same once the deploy is whole",
+        compare(wasMid, await read("snap-partway-whole"), SAME),
+      );
+    } finally {
+      await whole.stop();
+    }
+  }
+
+  const after = await servedFrom(newer, () =>
+    here.serve(state, "to", { again: before }),
+  );
   try {
     check(
       "what it answered, this version answers the same on its data",
@@ -214,7 +312,7 @@ async function main(): Promise<void> {
         manifest,
         work: join(work, "export"),
         serveEmpty: async () => ({
-          ...(await here.serve(empty, "empty")),
+          ...(await servedFrom(newer, () => here.serve(empty, "empty"))),
           engineKeys: keysIn(join(empty, "keys.json")).service.engine ?? "",
         }),
         problems,
@@ -231,8 +329,10 @@ async function main(): Promise<void> {
     await after.stop();
     check(
       "no store failed on its SQL",
-      readFileSync(join(work, "serve-to.log"), "utf8")
-        .split("\n")
+      ["partway", "partway-whole", "to"]
+        .map((label) => join(work, `serve-${label}.log`))
+        .filter((file) => existsSync(file))
+        .flatMap((file) => readFileSync(file, "utf8").split("\n"))
         .filter((l) =>
           /SQLITE_|no such (?:table|column)|MigrationNameError|migrations: /.test(
             l,
