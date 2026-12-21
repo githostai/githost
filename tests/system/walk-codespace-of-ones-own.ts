@@ -89,8 +89,6 @@ const serve = spawn(process.execPath, ["scripts/serve-system.ts"], {
     PORT: new URL(BASE).port,
     ADMIN_CLAIM: code,
     GITHOST_AGENT_CONTAINERS: "1",
-    // People's codespaces are closed on githost.ai until the walls walk passes; this githost is the walk's.
-    PEOPLES_CODESPACES: "open",
   },
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -472,7 +470,7 @@ try {
       ]);
       note(
         `the session ${String(s)} s into the wake`,
-        ["state", "since", "reported_usage"].map((k) =>
+        ["state", "ended_why", "since", "reported_usage"].map((k) =>
           field(v, "sessions", 0, k),
         ),
       );
