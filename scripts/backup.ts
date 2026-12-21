@@ -2204,6 +2204,9 @@ export async function regrantAgents(
   return failed;
 }
 
+/** The most repositories one call tells an agent's home (its PUT /reach/grants/:accountId/backup takes 100). */
+const KEY_REPOS_A_CALL = 100;
+
 /**
  * The repositories, of those restored, whose keys.json gives each agent a key, by the agent's login: one
  * file each, read from the backup.
@@ -2244,25 +2247,30 @@ export async function restoreHomes(
   const failed: AccountFailure[] = [];
   for (const h of homes) {
     const repos = keyRepos.get(h.login.toLowerCase()) ?? [];
-    const r = await c.req(
-      "PUT",
-      `/api/admin/accounts/${encodeURIComponent(h.login)}/home`,
-      {
-        body: {
-          ...(h.endedAt === undefined ? {} : { endedAt: h.endedAt }),
-          // The home's cap: past it, a session asks the first hundred (keys-ops's MAX_AGENT_KEYS).
-          keyRepos: repos.slice(0, 100),
+    // A hundred a call, the most the home takes in one: every one, since a repository left out would
+    // let the agents above this one replace tokens they can't on the instance it came from.
+    for (let at = 0; at === 0 || at < repos.length; at += KEY_REPOS_A_CALL) {
+      const r = await c.req(
+        "PUT",
+        `/api/admin/accounts/${encodeURIComponent(h.login)}/home`,
+        {
+          body: {
+            ...(h.endedAt === undefined ? {} : { endedAt: h.endedAt }),
+            keyRepos: repos.slice(at, at + KEY_REPOS_A_CALL),
+          },
+          ok: [204, 404, 422],
         },
-        ok: [204, 404, 422],
-      },
-    );
-    const text = await r.text();
-    if (!r.ok)
-      failed.push({
-        login: h.login,
-        step: "home",
-        error: `${text.slice(0, 200)}: the keys given to it here aren't usable until they're given again`,
-      });
+      );
+      const text = await r.text();
+      if (!r.ok) {
+        failed.push({
+          login: h.login,
+          step: "home",
+          error: `${text.slice(0, 200)}: the keys given to it here aren't usable until they're given again`,
+        });
+        break;
+      }
+    }
   }
   return failed;
 }

@@ -3318,6 +3318,16 @@ describe("agents' grants", () => {
       ).toEqual({ endedAt: 1_500 });
       expect((await state(t)).held?.endedAt).toBe(1_500);
       expect(await keyRepos()).toEqual([REPOS.personRepo]);
+      // What auth's rule on replacing tokens reads (agents-ops.ts requireNoKeys): the agent holds a key
+      // here, so a limited token can't replace its tokens, as where it was backed up.
+      expect(
+        await ok(
+          t,
+          "GET",
+          `/reach/agent-keys/${String(A.agent)}`,
+          auth("reach"),
+        ),
+      ).toMatchObject({ repoIds: [REPOS.personRepo] });
       // Absent: the end stays as it is.
       expect(
         await ok(t, "PUT", backupPath, RESTORE, { keyRepos: [repoId] }),
