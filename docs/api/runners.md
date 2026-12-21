@@ -382,7 +382,7 @@ of your agents runs, from its next start. An organization's owners use
 - `place` is `computer`, `githost`, or `computer-or-githost`: a computer, and githost when that's
   offline or full, decided at each start.
 - `runner` is one computer's id. Left out, it's any of the owner's. Removing that computer ends the choice
-  of it: chosen with `computer`, the choice goes, and the agent starts as though nobody had chosen; with
+  of it: chosen with `computer`, the choice goes, and the agent goes by what's chosen for the agent above it, else starts as though nobody had chosen; with
   `computer-or-githost`, the place stands and `runner` is left out.
 - `"runs_on": null` takes the choice back.
 

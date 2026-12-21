@@ -68,8 +68,9 @@ function set(
 
 /**
  * Computer `runnerId` was removed: a person's choice of it ends with it (githost#237, product-head). Chosen as
- * the only place, the choice was of that computer, so it goes, and the agent starts where nobody choosing
- * would send it; chosen as a computer or else githost, the place stands and any of the owner's computers
+ * the only place, the choice was of that computer, so it goes, and the agent goes by what's chosen above it
+ * (selectUp), else where nobody choosing would send it; "on a computer" alone would leave it nowhere to start
+ * once none is left; chosen as a computer or else githost, the place stands and any of the owner's computers
  * does. One statement each, however many agents chose it.
  */
 function endRunner(sql: SqlStorage, runnerId: string): void {
