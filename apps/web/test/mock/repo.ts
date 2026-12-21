@@ -4350,14 +4350,15 @@ const TENANTS: Record<
             sources: [{ kind: "direct", role: "write" }],
             refs: ["refs/heads/feature/*"],
             paths: ["docs/", "AGENTS.md"],
-            // A stand-in's cap, to show the line: an owner with no role here (hopper).
-            limitedBy: { accountId: 103, role: null },
           },
           {
             accountId: LOOKOUT,
             role: "write",
             sources: [{ kind: "direct", role: "write" }],
             maker: SCOUT,
+            // Acts for someone with no role here (hopper), so it has none.
+            person: 103,
+            limitedBy: { accountId: 103, role: null },
             refs: null,
             paths: null,
           },
