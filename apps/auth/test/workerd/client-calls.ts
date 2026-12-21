@@ -363,6 +363,14 @@ const CALLS = {
     const ref = refOf(f);
     return NoticeClient.usageNotice(access, ref, f.body);
   },
+  "POST /notices/codespace-save": (
+    f: Fixture<Codespace.SaveNotice, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return NoticeClient.codespaceSaveNotice(access, ref, f.body);
+  },
   "POST /agents/member-left": (
     f: Fixture<Agents.MemberLeftBody, unknown>,
     sent: Sent[],
@@ -764,6 +772,10 @@ const CALLS = {
   ) => CodespaceClient.told(account(f, sent), refOf(f), f.body),
   "POST /codespaces/credential": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.credential(account(f, sent), refOf(f)),
+  "POST /codespaces/keep/:id": (
+    f: Fixture<Codespace.KeepAnswer, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.kept(account(f, sent), refOf(f), arg(f, 0), f.body),
   "POST /codespaces/machine": (
     f: Fixture<{ readonly codespace: string }, unknown>,
     sent: Sent[],

@@ -67,9 +67,11 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as JoinDomain from "../join/join-domain.ts";
 import * as JoinSql from "../join/join-sql.ts";
 import * as CodespaceActor from "../codespace/codespace-actor.ts";
+import * as CodespaceKeepOps from "../codespace/codespace-keep-ops.ts";
 import * as CodespaceCredentialOps from "../codespace/codespace-credential-ops.ts";
 import * as CodespaceDomain from "../codespace/codespace-domain.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
+import * as Codespace from "../codespace/codespace.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as PortDomain from "../port/port-domain.ts";
@@ -649,6 +651,13 @@ class AccountDomain extends DurableObject<Env> {
         return await CodespaceDomain.postTold(access, request);
       case "POST /codespaces/credential":
         return AccountOps.json(await CodespaceCredentialOps.give(access));
+      case "POST /codespaces/keep/:id":
+        CodespaceKeepOps.answer(
+          access,
+          params["id"] ?? "",
+          await AccountOps.readJson(request),
+        );
+        return new Response(null, { status: 204 });
       case "GET /codespaces/:name/machine/:op":
         return await CodespaceDomain.machine(
           access,
@@ -1045,6 +1054,17 @@ class AccountDomain extends DurableObject<Env> {
             message: "a usage notice of this account's own Tenant",
           });
         NoticeOps.usage(context, body, Date.now());
+        return new Response(null, { status: 204 });
+      }
+      case "POST /notices/codespace-save": {
+        const body = Codespace.saveNoticeOf(await AccountOps.readJson(request));
+        if (body === undefined)
+          throw new HttpError({
+            status: 422,
+            type: "invalid",
+            message: "a codespace's save, as auth tells it",
+          });
+        NoticeOps.codespaceSave(context, body, Date.now());
         return new Response(null, { status: 204 });
       }
       case "GET /whoami":

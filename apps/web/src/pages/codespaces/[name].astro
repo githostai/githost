@@ -9,6 +9,8 @@
 import Machine from "../../islands/Machine.tsx";
 import Layout from "../../layouts/Layout.astro";
 import { critter, critterId } from "../../lib/critters";
+import { backNameOf } from "../../lib/back-name";
+import { TOP_LEVEL } from "../../lib/nav";
 import { safeNext } from "../../lib/next";
 import { ownCodespace } from "../../lib/own-codespace";
 import "../../styles/components/machine.css";
@@ -24,7 +26,7 @@ const short = codespace.name;
 const asked = Astro.url.searchParams.get("next");
 const next = asked === null ? "/" : safeNext(asked);
 const back = next === "/" ? "/codespaces" : next;
-const backTo = next === "/" ? undefined : "where you were";
+const backTo = next === "/" ? undefined : (backNameOf(next, new Set(TOP_LEVEL)) ?? "where you were");
 const mark = critter(codespace.name, false, 64, critterId());
 ---
 <Layout title={`Codespace ${short}`} section={null} bare>
