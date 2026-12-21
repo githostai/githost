@@ -95,6 +95,15 @@ async function putRunnerCodespace(
   ).json<RunnerQueue.StandingBy>();
 }
 
+/** `PUT /codespace/keep` (auth, for the codespace's person): what it's to keep, its githostd's next job. */
+async function keepRunnerCodespace(
+  access: RunnerQueue.DomainAccess,
+  ref: RunnerQueue.Ref,
+  body: RunnerQueue.KeepBody,
+): Promise<void> {
+  await callRunnerQueue(access, ref, "PUT", "/codespace/keep", body);
+}
+
 /** `POST /limit/lifted` (repo `places`): the month's limit on cloud machines holds it back no more. */
 async function tellLimitLifted(
   access: RunnerQueue.DomainAccess,
@@ -375,6 +384,7 @@ export {
   workflowsOf,
   machineCall as machine,
   putRunnerCodespace as putCodespace,
+  keepRunnerCodespace as keepCodespace,
   runnerRan as ran,
   tellLimitLifted as limitLifted,
   ackRunnerJob as ack,

@@ -31,9 +31,37 @@ const VAL = {
   git: { ref: "main", ahead: 1, behind: 0, uncommitted: true, at: 4000 },
 };
 
+/** The Account's two pages of mona's own: VAL, then another, last used earlier. */
+function listed(later: boolean) {
+  const none = { count: 0, more: false };
+  return {
+    codespaces: later
+      ? [
+          {
+            ...VAL,
+            id: "r-quay",
+            number: 17,
+            name: "quay-abcdefgh23456789",
+            lastUsedAt: 3000,
+          },
+        ]
+      : [VAL],
+    next: later ? null : "5000.4242",
+    all: { count: 2, more: false },
+    waiting: none,
+    up: none,
+  };
+}
+
 /** The Account's answers to codespace calls, and the Repo's view with `inside` as given. */
 function world(inside: boolean, acted: { done: boolean } = { done: true }) {
   const account = (s: Sent): Answer | undefined => {
+    if (s.method === "GET" && s.path.startsWith("/codespaces?")) {
+      const later = new URLSearchParams(
+        s.path.slice("/codespaces?".length),
+      ).has("after");
+      return { status: 200, body: listed(later) };
+    }
     if (s.method === "POST" && s.path === "/codespaces")
       return { status: 200, body: [VAL] };
     if (s.method === "GET" && s.path === "/codespaces/" + NAME)
@@ -198,6 +226,79 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     );
   });
 
+  it("lists its person's own first, last used first, then their agents' machines, by one cursor", async () => {
+    const w = world(true);
+    const auth = "Bearer " + w.accounts.admin.token;
+    const first = await call(w, "GET", "/api/v3/user/codespaces?per_page=1", {
+      auth,
+    });
+    expect(first.status).toBe(200);
+    expect(first.body).toMatchObject({
+      codespaces: [
+        {
+          name: NAME,
+          owner: { login: "mona" },
+          repository: { full_name: "acceptance/pin" },
+        },
+      ],
+    });
+    const next = /<([^>]+)>; rel="next"/.exec(
+      first.headers.get("link") ?? "",
+    )?.[1];
+    expect(next).toBeDefined();
+    const second = await call(
+      w,
+      "GET",
+      new URL(next ?? "").pathname + new URL(next ?? "").search,
+      { auth },
+    );
+    expect(second.body).toMatchObject({
+      codespaces: [{ name: "quay-abcdefgh23456789" }],
+    });
+    const after = /<([^>]+)>; rel="next"/.exec(
+      second.headers.get("link") ?? "",
+    )?.[1];
+    expect(after).toBeDefined();
+    // Past their own, their agents' machines, from their owners' listings.
+    const third = await call(
+      w,
+      "GET",
+      new URL(after ?? "").pathname + new URL(after ?? "").search,
+      { auth },
+    );
+    expect(third.status).toBe(200);
+    const asked = codespaceCalls(w).map((s) => s.method + " " + s.path);
+    expect(asked).toEqual([
+      "GET /codespaces?limit=1",
+      "GET /codespaces?limit=1&after=5000.4242",
+    ]);
+    expect(new Set(codespaceCalls(w).map((s) => s.name))).toEqual(
+      new Set(["a101"]),
+    );
+    expect(w.sent.some((s) => s.to === "tenant")).toBe(true);
+  });
+
+  it("lists one repository's by its path, and none for an agent, which isn't asked", async () => {
+    const w = world(true);
+    const repo = await call(
+      w,
+      "GET",
+      "/api/v3/repos/acceptance/pin/codespaces",
+      {
+        auth: "Bearer " + w.accounts.admin.token,
+      },
+    );
+    expect(repo.status).toBe(200);
+    expect(codespaceCalls(w).map((s) => s.path)).toEqual([
+      "/codespaces?limit=30&repo=501",
+    ]);
+    const agent = await call(w, "GET", "/api/v3/user/codespaces", {
+      auth: "Bearer " + w.accounts.agent.token,
+    });
+    expect(agent.body).toEqual({ total_count: 0, codespaces: [] });
+    expect(codespaceCalls(w)).toHaveLength(1);
+  });
+
   it("answers 404 for one that isn't the caller's, and 422 for deleting an agent's machine", async () => {
     const w = world(true, { done: false });
     const auth = "Bearer " + w.accounts.admin.token;
@@ -226,6 +327,148 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
         })
       ).status,
     ).toBe(422);
+  });
+
+  it("names a repository only as its caller reads it, and a fine-grained token sees none on one it doesn't", async () => {
+    const ELSEWHERE = "quay-abcdefgh23456789";
+    const elsewhere = {
+      ...VAL,
+      id: "r-quay",
+      number: 17,
+      name: ELSEWHERE,
+      on: { ...VAL.on, repoId: 777 },
+    };
+    const none = { count: 0, more: false };
+    const w = fakeWorld({
+      account: (s: Sent): Answer | undefined =>
+        s.method === "GET" && s.path.startsWith("/codespaces?")
+          ? {
+              status: 200,
+              body: {
+                codespaces: [VAL, elsewhere],
+                next: null,
+                all: { count: 2, more: false },
+                waiting: none,
+                up: none,
+              },
+            }
+          : s.method === "GET" && s.path === "/codespaces/" + ELSEWHERE
+            ? { status: 200, body: elsewhere }
+            : undefined,
+    });
+    // Signed in or on a full-access token: all of their own, 777's repository null, as they don't read it.
+    for (const who of ["admin", "adminToken"] as const) {
+      const all = await call(w, "GET", "/api/v3/user/codespaces", {
+        auth: "Bearer " + w.accounts[who].token,
+      });
+      expect(all.status, who).toBe(200);
+      expect(all.body, who).toMatchObject({
+        codespaces: [
+          { name: NAME, repository: { full_name: "acceptance/pin" } },
+          { name: ELSEWHERE, repository: null },
+        ],
+      });
+      const one = await call(w, "GET", "/api/v3/user/codespaces/" + ELSEWHERE, {
+        auth: "Bearer " + w.accounts[who].token,
+      });
+      expect(one.body, who).toMatchObject({
+        name: ELSEWHERE,
+        repository: null,
+      });
+    }
+    // A fine-grained token: only the one on a repository it reads, and 404 for the other.
+    const narrow = await call(w, "GET", "/api/v3/user/codespaces", {
+      auth: "Bearer " + w.accounts.adminNarrow.token,
+    });
+    expect(narrow.status).toBe(200);
+    expect(narrow.body).toMatchObject({ codespaces: [{ name: NAME }] });
+    expect(Reflect.get(Object(narrow.body), "codespaces")).toHaveLength(1);
+    const hidden = await call(
+      w,
+      "GET",
+      "/api/v3/user/codespaces/" + ELSEWHERE,
+      {
+        auth: "Bearer " + w.accounts.adminNarrow.token,
+      },
+    );
+    expect(hidden.status).toBe(404);
+  });
+
+  it("is nobody's but its person's: not a site administrator's who owns its repository's organization, nor an agent's, by any path", async () => {
+    // hubot's (102), on acceptance/pin; mona (101) is a site administrator and acceptance's owner.
+    const none = { count: 0, more: false };
+    const page = (codespaces: readonly unknown[]) => ({
+      status: 200,
+      body: { codespaces, next: null, all: none, waiting: none, up: none },
+    });
+    const w = fakeWorld({
+      account: (s: Sent): Answer | undefined => {
+        const theirs = s.name === "a102";
+        if (s.method === "GET" && s.path.startsWith("/codespaces?"))
+          return page(theirs ? [VAL] : []);
+        if (s.method === "GET" && s.path.startsWith("/codespaces/"))
+          return theirs
+            ? { status: 200, body: VAL }
+            : { status: 404, body: { message: "Not Found" } };
+        if (
+          s.method === "POST" &&
+          /^\/codespaces\/(start|stop|delete)$/.test(s.path)
+        )
+          return {
+            status: 200,
+            body: [
+              theirs
+                ? { name: NAME, done: true }
+                : { name: NAME, done: false, why: "not-found" },
+            ],
+          };
+        return undefined;
+      },
+    });
+    for (const who of [
+      "admin",
+      "adminToken",
+      "adminNarrow",
+      "agent",
+    ] as const) {
+      const auth = "Bearer " + w.accounts[who].token;
+      for (const path of [
+        "/api/v3/user/codespaces/" + NAME,
+        "/api/v3/user/codespaces/" + NAME + "?internal=true",
+      ])
+        expect(
+          (await call(w, "GET", path, { auth })).status,
+          who + " " + path,
+        ).toBe(404);
+      for (const path of [
+        "/api/v3/user/codespaces",
+        "/api/v3/repos/acceptance/pin/codespaces",
+      ]) {
+        const listed = await call(w, "GET", path, { auth });
+        expect(JSON.stringify(listed.body), who + " " + path).not.toContain(
+          NAME,
+        );
+      }
+      for (const act of ["start", "stop"])
+        expect([403, 404], who + " " + act).toContain(
+          (
+            await call(
+              w,
+              "POST",
+              "/api/v3/user/codespaces/" + NAME + "/" + act,
+              {
+                auth,
+              },
+            )
+          ).status,
+        );
+      expect([403, 404], who + " delete").toContain(
+        (await call(w, "DELETE", "/api/v3/user/codespaces/" + NAME, { auth }))
+          .status,
+      );
+    }
+    // Each asked its own Account, never hubot's.
+    expect(codespaceCalls(w).filter((s) => s.name === "a102")).toEqual([]);
   });
 
   it("is made only signed in or on a full-access token, never a fine-grained one, by either path", async () => {

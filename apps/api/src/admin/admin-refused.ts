@@ -10,7 +10,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import { serviceClaim } from "../claims/service-claims.ts";
-import { idOf, siteAdminOr404 } from "./admin-account-backup.ts";
+import { idOf, siteAdminOr404 } from "./admin-account.ts";
 import type { AdminCall, AdminWho } from "./admin-ops.ts";
 
 /** The Tenant's object on S(api, admin), acting for the administrator. */

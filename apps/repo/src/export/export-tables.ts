@@ -41,10 +41,9 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     subject_id: "repo", // ? only where subject_kind = 'repo' (else a number, ref, sha or local id)
   },
 
-  // The log past its window: its index. Each key is rewritten to the target's prefix (restore-sql's adjust).
+  // The log past its window: its index.
   event_segments: {},
-  // Who those segments name: so a backup's people hold them. The ghost's are dropped as they're
-  // restored (restore-sql's adjust): two the target lacks would be one row.
+  // Who those segments name.
   event_segment_people: { account_id: "account" },
 
   // Issues: one number sequence for issues and pulls, the issues and their labels,
@@ -55,8 +54,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     author_owner_id: "account",
     closed_by_id: "account",
     closed_by_owner_id: "account",
-    // type_id is the owner org's issue type's number, kept as it is: the org's types come back under
-    // the numbers they had (tenant/settings/settings-backup-ops.ts).
+    // type_id is the owner org's issue type's number, kept as it is.
   },
   labels: {},
   issue_labels: {},
@@ -176,9 +174,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   },
 
   // Images in what people wrote (the bytes travel as R2 objects at images/<repo id>/<image id>).
-  // Rows still `uploading`, or gone, have no object: restore drops them.
-  // Who pays (payer_id) stays behind too: restored, an image counts with the repository's own bytes, for
-  // its payer, since a file's word that someone uploaded it can't charge them (restore-sql's adjust).
+  // Rows still `uploading`, or gone, have no object. Who pays (payer_id) stays behind.
   images: {
     repo_id: "repo",
     uploader_id: "account",
@@ -354,7 +350,7 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   pack_reach:
     "the last scan's reachable set, an R2 object under the source's prefix: derived; a restore has none until its first scan, and until then reads every listed pack whole",
   commit_removals:
-    "removals of a commit in flight: each holds the commit it removes, which a backup must not carry",
+    "removals of a commit in flight: each holds the commit it removes, which an export must not carry",
   push_bypasses:
     "push protection's placeholders and bypasses, each its pusher's for 3 hours at most: work in flight, which a restore drops (a pusher pushes again and takes a new one)",
   pack_live:

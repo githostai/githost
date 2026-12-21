@@ -30,7 +30,7 @@ function handover(sql: SqlStorage): PitrBarrier | undefined {
       ? undefined
       : {
           at,
-          why: "the repository has changed hands since, and going back would give it to its old owner. Choose a later moment, or restore it from a backup",
+          why: "the repository has changed hands since, and going back would give it to its old owner. Choose a later moment",
         };
   } catch (error) {
     console.error("pitr: can't say when it changed hands: " + errorText(error));

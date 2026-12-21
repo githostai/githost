@@ -2,7 +2,7 @@
 // and DNS records go with them), container applications, queues, D1 databases, KV namespaces, R2
 // buckets (emptied first) and the R2 API token: everything the deploy makes, named by its prefix.
 // Without `--confirm <prefix>` it only lists them. All the instance's data goes with it, and nothing
-// brings it back except a backup, so the confirmation names the prefix again.
+// brings it back, so the confirmation names the prefix again.
 //
 // It deletes only the names a deploy makes (instanceNames), so nothing it doesn't know can go. Any other
 // name under `<prefix>-` is listed and left in place: another instance's, whose prefix begins with this
@@ -26,16 +26,10 @@ export interface Names {
 export type Kind = keyof Names;
 
 /**
- * The account's buckets (R2Resource.account: the backups'), which outlive every instance: removing one
- * never touches them, even when an instance's prefix would match (`githost-backups` under `githost`).
+ * The bucket of the whole-site backups githost no longer makes, kept until it's deleted by hand:
+ * removing an instance never touches it, though the prefix `githost` would match it.
  */
-const ACCOUNT_BUCKETS: ReadonlySet<string> = new Set(
-  WORKERS.flatMap((w) =>
-    RESOURCES[w.role]("production")
-      .r2.filter((b) => b.account === true)
-      .map((b) => b.name),
-  ),
-);
+const ACCOUNT_BUCKETS: ReadonlySet<string> = new Set(["githost-backups"]);
 
 /** The names a deploy with `prefix` gives what it makes (selfhost-system.ts's `rn`, workerName). */
 export function instanceNames(prefix: string): Names {
@@ -43,12 +37,6 @@ export function instanceNames(prefix: string): Names {
     n.startsWith("githost-") ? `${prefix}-${n.slice(8)}` : n;
   const all = WORKERS.map((w) => RESOURCES[w.role]("production"));
   const uniq = (xs: string[]) => [...new Set(xs)].sort();
-  // The account's buckets (the backups') aren't the instance's: never among what it removes.
-  const buckets = uniq(
-    all.flatMap((r) =>
-      r.r2.filter((b) => b.account !== true).map((b) => rn(b.name)),
-    ),
-  );
   return {
     // The last is a trial's sign-in provider (scripts/trial/up.ts), which comes down with its instance.
     Worker: [
@@ -69,7 +57,7 @@ export function instanceNames(prefix: string): Names {
     ),
     database: uniq(all.flatMap((r) => r.d1.map((d) => rn(d.name)))),
     "KV namespace": uniq(all.flatMap((r) => r.kv.map((k) => rn(k.name)))),
-    bucket: buckets,
+    bucket: uniq(all.flatMap((r) => r.r2.map((b) => rn(b.name)))),
     // selfhost-system.ts: the packs bucket's S3 token, `<packs bucket>-s3`.
     "API token": [`${rn("githost-packs")}-s3`],
   };

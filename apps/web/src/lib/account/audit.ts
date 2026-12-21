@@ -10,7 +10,6 @@
 // Bounds, in subrequests: auditOf 1 (the Tenant).
 
 import { modelLabel } from "@githost/lib/agent-model";
-import { RESTORED_ORIGIN } from "@githost/lib/audit";
 import type * as Audit from "@githost/lib/audit";
 import * as Tenant from "@githost/repo/tenant";
 import { agentPath, repoPath, settingsPath, whoDid } from "../format.ts";
@@ -48,8 +47,6 @@ export interface AuditRow {
   readonly sentence: string;
   /** What moved, field by field, in words: the entry keeps its whole state, the page shows the part that moved. */
   readonly changes: readonly AuditChange[];
-  /** Put back from a backup by a restore of the instance, rather than written here. */
-  readonly restored: boolean;
 }
 
 /** One field that moved: its name and both sides in words ("—" where it wasn't there). */
@@ -111,7 +108,7 @@ const WHAT: Readonly<Record<string, string>> = {
 /** What a change followed from, in words; one not listed reads as its word. */
 const WHY: Readonly<Record<string, string>> = {
   "already-there": "already there when recording began",
-  restored: "restored from a backup",
+  restored: "put back as it was earlier",
   "during-upgrade": "while githost was being upgraded",
   "no-owner": "as no owner could act",
   "organization-made": "as the organization was made",
@@ -832,7 +829,6 @@ export function rowOf(
   const row = {
     seq: l.seq,
     at: e.at,
-    restored: l.origin === RESTORED_ORIGIN,
     by: e.by === null ? null : named(e.by.id),
     admin: e.admin,
     what: e.what,

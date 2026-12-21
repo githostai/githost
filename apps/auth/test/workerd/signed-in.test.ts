@@ -235,55 +235,7 @@ describe("in a session they signed in to, and on nothing a token is or opened", 
     ]);
   });
 
-  /** The administrator's seal for a restore's run, as api gets it once the engine says it's going. */
-  async function restoreSealOf(who: Who): Promise<Answer> {
-    return await atService(
-      await serviceSeal("api", "instance-restore", { for: ACCOUNTS[who] }),
-      "POST",
-      "/service/restore-seal",
-      { restore: "11111111-2222-4333-8444-555555555555" },
-    );
-  }
-
-  it("an administrator links someone an identity, as the instance's restore does", async () => {
-    const link = (claim: string) =>
-      atService(claim, "POST", "/service/signin/accounts/mona/identities", {
-        provider: "github",
-        issuer: "https://github.com",
-        subject: "583231",
-        email: null,
-      });
-    for (const [what, claim] of await notSignedIn("admin", "api", "admin"))
-      expectRefused(await link(claim), what);
-    const none = await env.signin
-      .prepare("SELECT COUNT(*) AS n FROM identities WHERE subject = '583231'")
-      .first<{ n: number }>();
-    expect(none?.n).toBe(0);
-    expect((await link(await signedIn("admin", "api", "admin"))).status).toBe(
-      201,
-    );
-    await seedSignIn([
-      env.signin.prepare("DELETE FROM identities WHERE subject = '583231'"),
-    ]);
-    const restore = await restoreSealOf("admin");
-    expect(restore.status).toBe(200);
-    expect(
-      (
-        await link(
-          await serviceSeal("api", "admin", {
-            on: String(field(restore.body, "seal")),
-          }),
-        )
-      ).status,
-    ).toBe(201);
-    const other = await link(await signedIn("person", "api", "admin"));
-    expect([other.status, field(other.body, "message")]).toEqual([
-      403,
-      "Must be a site administrator",
-    ]);
-  });
-
-  it("an administrator makes and unmakes another, as the instance's restore and the first claim do", async () => {
+  it("an administrator makes and unmakes another, as the first claim does", async () => {
     const put = async (seal: string, siteAdmin: boolean): Promise<Answer> =>
       await answerOf(
         await account("person").fetch("https://auth/site-admin", {
@@ -326,9 +278,6 @@ describe("in a session they signed in to, and on nothing a token is or opened", 
 
     const own = await principalSeal("admin", "session");
     await made(own, true);
-    await made(own, false);
-    const restore = await restoreSealOf("admin");
-    await made(String(field(restore.body, "seal")), true);
     await made(own, false);
     await made(
       await serviceSeal("auth", "claim", { for: ACCOUNTS.person }),

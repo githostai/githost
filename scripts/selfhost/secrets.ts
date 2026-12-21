@@ -229,8 +229,8 @@ Every secret value githost's Workers run with, one env file per Worker per envir
 never returns a secret's value, so this folder is the only copy. Nothing in it is committed anywhere.
 
 - Keep it private (the folder is mode 700, its files 600), and a copy in a password manager.
-- Keep it apart from the instance's backups (\`pnpm backup\`): a backup that carries its own keys
-  protects nothing.
+- Keep it apart from any copy of the instance's data: a copy that carries its own keys protects
+  nothing.
 - \`pnpm selfhost\` reads it on every run, adds the keys it makes, and never deletes a value.
 - Production keys are never the dev ones.
 

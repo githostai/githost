@@ -7,8 +7,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type * as Repo from "../repo/repo.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as ReplicationSql from "../replication/replication-sql.ts";
-import { EXPORTED } from "../export/export-tables.ts";
-import * as RestoreSegment from "../export/restore-segment.ts";
+import { accountsOfEvents } from "../export/export-named.ts";
 import * as EventsSql from "./events-sql.ts";
 
 /** How long the log keeps a row: GitHub's events API's 90 days. */
@@ -84,11 +83,8 @@ async function moveExpired(
     await context.env.packs.put(key, text, {
       httpMetadata: { contentType: "application/jsonl" },
     });
-  // Who it names, as a restore reads them, so a backup's people hold them (githost#197).
-  const people =
-    kept.length > 0
-      ? RestoreSegment.accountsOf(text, EXPORTED["repo_events"] ?? {})
-      : [];
+  // Who it names, so an export's people hold them (githost#197).
+  const people = accountsOfEvents(kept);
   context.storage.transactionSync(() => {
     EventsSql.segmented(sql, {
       first: first.seq,
