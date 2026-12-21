@@ -2867,6 +2867,21 @@ describe("the owner's listing row", () => {
       next: null,
     });
 
+    // By id, as an open agent's page asks for its one row (web's /-/read/agent).
+    const byId = async (more: string) =>
+      (
+        (await ok(
+          "GET",
+          "/agents/listing/rows?ids=" + String(CHILD) + more,
+          await seal({}),
+        )) as Listing.Rows
+      ).agents[0]?.withMe;
+    expect(await byId("")).toBeUndefined();
+    expect((await byId("&with_me=1"))?.last).toMatchObject({
+      at: 20,
+      heardAt: 25,
+    });
+
     // Two seeks, whatever was sent since: one row for each of the two.
     const rows = await within((raw) => {
       const m = metered(raw);

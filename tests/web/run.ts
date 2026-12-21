@@ -1358,7 +1358,7 @@ jobs:
     ["/agents", [">Agents</h1>", "Everyone here"]],
     // Every agent on the instance, for its administrator.
     ["/agents?everyone=1", ["builder", "critic"]],
-    // The pull request it opened is in its page's Open pull requests, with its size, not a bare "Opened" row of Its work, which still stands below.
+    // The pull request it opened is in its page's Open pull requests, with its size, not a bare "Opened" row of What it did, which still stands below.
     [
       "/agents/acceptance-agents/builder",
       [

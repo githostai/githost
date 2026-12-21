@@ -871,10 +871,10 @@ void describe("server rendering", () => {
     // How its newest session started, in the words every page shares (lib/started.ts).
     assert.match(page, /class="ah-line"[\s\S]*?started by/);
     // What it may use: a line in the header, then under More each key with Change (its own page),
-    // and ada's Claude login with Revoke, which asks first.
+    // and Remote Control with Turn off, which asks first.
     assert.match(
       page,
-      /class="ah-uses"[^>]*>Uses TILE_CDN_TOKEN in acceptance\/atlas, and holds your Claude login for Remote Control\./,
+      /class="ah-uses"[^>]*>Uses TILE_CDN_TOKEN in acceptance\/atlas\.</,
     );
     assert.match(
       page,
@@ -891,14 +891,14 @@ void describe("server rendering", () => {
     );
     assert.match(
       page,
-      /href="\/agents\/ada\/builder-1\?confirm=release#release"[^>]*>Revoke</,
+      /href="\/agents\/ada\/builder-1\?confirm=release#release"[^>]*>Turn off</,
     );
     const release = await (
       await get("/agents/ada/builder-1?confirm=release")
     ).text();
-    assert.match(release, /Take your Claude login back from builder-1\?/);
+    assert.match(release, /Turn Remote Control off for builder-1\?/);
     assert.match(release, /name="action" value="release"/);
-    assert.match(release, /turns Remote Control off for it/);
+    assert.match(release, /it gives back your Claude login/);
     // Starting it asks for no key: with no credential kept, it says where to set the secret, in a tab of its own.
     const start = await (
       await get("/agents/ada/builder-1?tab=sessions&start")
