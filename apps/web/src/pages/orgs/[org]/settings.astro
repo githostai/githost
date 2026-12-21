@@ -16,6 +16,7 @@ import { RESTORE_WINDOW_MS } from "@githost/lib/versions";
 import { longDate, orgPeoplePath, orgSettingsPath, plural, teamPath, yourOrgsPath } from "../../../lib/format";
 import { usd } from "../../../lib/money";
 import { flash } from "../../../lib/page";
+import { staleLine, untouched } from "../../../lib/edit-conflict";
 import { deleteOrg, deletionFacts, stopOrgAgents } from "../../../lib/account/org-deletion";
 import { readOrg, saveOrgDescription } from "../../../lib/account/orgs";
 
@@ -57,6 +58,13 @@ if (Astro.request.method === "POST") {
   const sent = form.get("description");
   if (typeof sent !== "string") return Astro.redirect(orgSettingsPath(o.login, { failed: "That form had no description, so nothing changed." }), 303);
   const text = sent.trim();
+  if (untouched(form, "description")) return Astro.redirect(orgSettingsPath(o.login, { done: "Nothing changed." }), 303);
+  // Another owner changed it since this form opened: both versions, and nothing saved until one is chosen.
+  const stale = staleLine(form, { name: "description", label: "Description", stored: o.description ?? "", required: false }, { noun: "organization description", action: "", anchor: "org-description" });
+  if (stale !== null) {
+    Astro.locals.editConflict = { ...stale, here };
+    return Astro.rewrite(new Request(new URL("/-/edit-conflict", Astro.url), { headers: { cookie: Astro.request.headers.get("cookie") ?? "" } }));
+  }
   try {
     await saveOrgDescription(services, o, text);
     return Astro.redirect(orgSettingsPath(o.login, { done: text === "" ? "The description is cleared." : "The description is saved." }), 303);
@@ -90,6 +98,7 @@ const until = longDate(Date.now() + RESTORE_WINDOW_MS);
           <div class="field">
             <label for="org-description">What {o.login} is, in a line</label>
             <input id="org-description" name="description" type="text" maxlength="160" value={o.description ?? ""} autocomplete="off" aria-describedby="org-description-hint" />
+            <input type="hidden" name="description_was" value={o.description ?? ""} />
             <span class="hint" id="org-description-hint">Shown on its page. At most 160 characters. Leave it empty to show none.</span>
           </div>
         </div>
