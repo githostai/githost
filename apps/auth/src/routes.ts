@@ -1220,12 +1220,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/codespaces",
     accepts: [principal],
-    subrequests: 4,
+    subrequests: 5,
     // Twenty at once, each a runner, a record, its audit entry and its first start; the count reads as many
     // as the person may have (Caps' ceiling), twice.
     rows: { read: 2300, written: 900 },
     summary:
-      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), and the branch (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
+      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), the branch (1), and the devcontainer.json at its commit, with the image it names (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
   },
   {
     aspect: "codespace",
@@ -2082,6 +2082,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "The wake consumer asks whether a budget with something left covers the agent, so people and agents outside may start its turns.",
     rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/retell",
+    accepts: [service(["api"], "standing")],
+    subrequests: 0,
+    summary:
+      "The agent's run told its home, and why a message to it would wait told its Inbox, as they stand, changed or not (api's admin retell, for a site administrator; githost#200): each a queued message. Anyone else's account: nothing.",
+    // recompact's own reads and writes, as a move's telling (session/told).
+    rows: { read: 30, written: 12 },
   },
   {
     aspect: "session",

@@ -253,13 +253,9 @@ provenance. An answer carries a link to githost's page for it where a person wou
 - **Transport.** Streamable HTTP: one JSON-RPC message per `POST /mcp`, answered as
   `application/json`. Batches are refused (400), and so are `GET` and `DELETE` (405). Every client
   gets an `Mcp-Session-Id` at `initialize`, beginning with a hash of the tools it's given. When githost's
-  tools change, a person's connection naming an older list is answered 404, as a session githost
-  doesn't know, and its client initializes again and reads the new list. An agent's is answered, with
-  a line added to each tool's answer saying its list is older and what that tool takes now: Claude
-  Code under the Agent SDK keeps a tool as it first read it for the whole session, but passes an
-  argument its list doesn't show, which githost checks against the tool as it is now. A tool added
-  since needs a new session (githost#710). An agent's id is kept nowhere: each of its requests still
-  stands alone. A person's 2025
+  tools change, a request naming an older list is answered 404, as a session githost doesn't know, and
+  the client initializes again and reads the new list (githost#710; Claude Code also makes the call
+  again). An agent's id is kept nowhere: each of its requests still stands alone. A person's 2025
   client's also keeps whether it draws views ("Who draws views", below). A request with an
   `Origin` other than githost's is refused (403). Credentials come only in `Authorization`: a
   session cookie never reaches a tool.
