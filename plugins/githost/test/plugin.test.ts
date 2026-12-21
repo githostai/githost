@@ -1006,7 +1006,8 @@ void describe("delivery, against githost's wire", () => {
       take: () => {
         const o = offers[Math.min(n++, offers.length - 1)];
         return Promise.resolve({
-          delivery: o === undefined ? null : { id: o.id, lines: o.lines, more: 0 },
+          delivery:
+            o === undefined ? null : { id: o.id, lines: o.lines, more: 0 },
         });
       },
       ack: (a) => {
@@ -1032,7 +1033,10 @@ void describe("delivery, against githost's wire", () => {
     await c.tick();
     const p = await c.beside();
     assert.ok(p !== undefined);
-    assert.match(p.text, new RegExp(`^githost delivery ${A} \\(with ${B}\\): 2 subjects`));
+    assert.match(
+      p.text,
+      new RegExp(`^githost delivery ${A} \\(with ${B}\\): 2 subjects`),
+    );
     assert.doesNotMatch(p.text, new RegExp(A + B), "the joined id isn't news");
     await p.commit();
     assert.deepEqual(acked.toSorted(), [A, A + B, B].toSorted());
@@ -1061,7 +1065,11 @@ void describe("delivery, against githost's wire", () => {
       { id: A + B, lines: [lineA, lineB] },
     ]);
     await again.c.tick();
-    assert.equal(await again.c.beside(), undefined, "not again after a restart");
+    assert.equal(
+      await again.c.beside(),
+      undefined,
+      "not again after a restart",
+    );
     assert.deepEqual(again.acked, [A + B]);
   });
 
