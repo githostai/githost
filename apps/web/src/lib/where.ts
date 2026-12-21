@@ -107,20 +107,20 @@ export function heldWords(h: Held): HeldWords {
     };
   if (h.sandboxRefused !== null)
     return {
-      head: `Waiting: Claude Code's sandbox can't start on ${n}`,
-      line: `Waiting on ${n}: Claude Code's sandbox can't start there (${h.sandboxRefused.replace(/\.$/, "")}). It starts by itself once it can.`,
+      head: `Waiting: Claude Code's sandbox can't start in ${n}`,
+      line: `Waiting in ${n}: Claude Code's sandbox can't start there (${h.sandboxRefused.replace(/\.$/, "")}). It starts by itself once it can.`,
     };
   if (!h.standingBy)
     return {
-      head: `Waiting for githost-runner on ${n}`,
-      line: `Waiting for githost-runner on ${n}. Type githost-runner in its terminal, or press Let agents work here on its page. It starts by itself then.`,
+      head: `Waiting for you to run githost-runner in ${n}`,
+      line: `Waiting for you to run githost-runner in ${n}. Type githost-runner in its terminal, or press Let agents work here on its page. It starts by itself then.`,
     };
   if (!h.signedIn)
     return {
-      head: `Waiting for a Claude sign-in on ${n}`,
-      line: `Waiting for a Claude sign-in on ${n}. Type githost-runner in its terminal, which opens the sign-in. It starts by itself then.`,
+      head: `Waiting for you to sign in to Claude in ${n}`,
+      line: `Waiting for you to sign in to Claude in ${n}. Type githost-runner in its terminal, which opens the sign-in. It starts by itself then.`,
     };
-  return { head: `Starting on ${n}`, line: `Starting on ${n}.` };
+  return { head: `Starting in ${n}`, line: `Starting in ${n}.` };
 }
 
 /** A form's value as the choice it makes; null for nothing a form offers. */

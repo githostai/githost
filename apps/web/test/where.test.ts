@@ -245,7 +245,7 @@ void describe("heldWords", () => {
     );
     assert.match(
       heldWords({ ...cs, standingBy: false, signedIn: false }).line,
-      /^Waiting for githost-runner on wren\. Type githost-runner in its terminal/,
+      /^Waiting for you to run githost-runner in wren\. Type githost-runner in its terminal/,
     );
     assert.equal(
       heldWords({
@@ -253,11 +253,11 @@ void describe("heldWords", () => {
         sandboxRefused: "bubblewrap isn't installed.",
         signedIn: false,
       }).line,
-      "Waiting on wren: Claude Code's sandbox can't start there (bubblewrap isn't installed). It starts by itself once it can.",
+      "Waiting in wren: Claude Code's sandbox can't start there (bubblewrap isn't installed). It starts by itself once it can.",
     );
     assert.equal(
       heldWords({ ...cs, signedIn: false }).head,
-      "Waiting for a Claude sign-in on wren",
+      "Waiting for you to sign in to Claude in wren",
     );
   });
 });
