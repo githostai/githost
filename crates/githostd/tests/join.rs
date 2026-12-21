@@ -206,7 +206,7 @@ fn at_a_terminal(mut c: Command, answer: &str) -> (bool, String) {
         assert!(Instant::now() < until, "it never ended");
         let so_far = String::from_utf8_lossy(&shown.lock().unwrap()).into_owned();
         // Not this test's terminal's own process group, so Ctrl-C is the signal it sends.
-        if !stopped && so_far.contains("githost-runner is running.") {
+        if !stopped && so_far.contains("githost-runner is running on ") {
             unsafe { libc::kill(child.id() as i32, libc::SIGINT) };
             stopped = true;
         }
@@ -381,7 +381,7 @@ fn its_yes_joins_and_it_goes_on_running_until_ctrl_c() {
     assert!(ok, "{said}");
     assert!(said.contains("amber otter field"), "{said}");
     assert_eq!(said.matches("[y/N]").count(), 1, "{said}");
-    assert!(said.contains("githost-runner is running."), "{said}");
+    assert!(said.contains("githost-runner is running on "), "{said}");
     assert!(said.contains("githost-runner stopped."), "{said}");
     assert!(!said.contains(TOKEN), "{said}");
 

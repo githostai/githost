@@ -33,15 +33,20 @@ pub fn yes(question: &str) -> bool {
 /// what to do next. `trusts`: the caller marks the agents' folder as trusted after it, as the question says.
 /// `no_sandbox`: why Claude Code's sandbox can't run here, if it can't. Then what that means is said
 /// before the question, as a fact about the computer: agents here run without it, with nothing more to
-/// answer.
+/// answer. `project`: the folder it joins for, its own computer on githost; None, the person's own.
 pub fn join(
     home: &Path,
     host: &str,
     code: &str,
     trusts: bool,
     no_sandbox: Option<&str>,
+    project: Option<&Path>,
 ) -> Result<config::Config, String> {
     let site = site(host)?;
+    let this = match project {
+        Some(p) => format!("this folder ({})", trust::shown(p)),
+        None => "this computer".to_string(),
+    };
     if home.join("runner-token").exists() {
         let on = config::Config::load(home)
             .map(|c| match &c.account {
@@ -50,13 +55,17 @@ pub fn join(
             })
             .unwrap_or_default();
         return Err(format!(
-            "this computer is already{on}. To join again, run `githost-runner leave` first, which \
+            "{this} is already{on}. To join again, run `githost-runner leave` here first, which \
              saves the agents' work"
         ));
     }
     let code = plain_code(code);
     let secret = util::hex(&util::rand_bytes::<32>());
-    let (name, system) = (name(), system());
+    let system = system();
+    let name = match project.and_then(Path::file_name) {
+        Some(f) => format!("{} · {}", name(), f.to_string_lossy()),
+        None => name(),
+    };
     let capacity = config::Config::default().capacity;
     let http = Client::new(host, "");
 
@@ -78,13 +87,20 @@ pub fn join(
 
     eprintln!(
         "\nThis code is for the account {account} on {site}.\n\n\
-         If you say yes, this computer joins {account}. Then, while githost-runner runs on this computer, \
+         {}If you say yes, this computer joins {account}. Then, while githost-runner runs on this computer, \
          agents from {account} that you allow can work here as your user, so they can read what you \
          can, such as your files and keys. Stop githost-runner and they stop. What they do and read \
          here is kept on {site}, in their conversations, for the people who run those agents to \
          read.\n\n\
          {}{}\n\n\
          Say yes only if you made the code on {site} yourself.\n",
+        project
+            .map(|p| format!(
+                "It joins for {}: githost-runner run there, or in a folder inside it, is its own \
+                 computer on {site}, {name}, for {account}. Run anywhere else, it's as it was.\n\n",
+                trust::shown(p)
+            ))
+            .unwrap_or_default(),
         no_sandbox.map(unsandboxed).unwrap_or_default(),
         changes(home, trusts)
     );
@@ -128,11 +144,18 @@ pub fn join(
         cfg.account = Some(account.clone());
         cfg.organization = offer.account_type == "Organization";
         cfg.capacity = capacity;
-        let text = serde_json::to_vec_pretty(&cfg).map_err(|e| e.to_string())?;
+        cfg.project = project.map(Path::to_path_buf);
+        cfg.name = Some(name.clone());
+        let mut kept = serde_json::to_value(&cfg).map_err(|e| e.to_string())?;
+        // A project's own keeps only what makes it a computer of its own: the rest is the person's.
+        if let (Some(_), Some(map)) = (project, kept.as_object_mut()) {
+            map.retain(|k, _| config::OWN.contains(&k.as_str()));
+        }
+        let text = serde_json::to_vec_pretty(&kept).map_err(|e| e.to_string())?;
         util::write_private(&home.join("config.json"), &text).map_err(|e| e.to_string())?;
         util::write_private(&home.join("runner-token"), token.as_bytes())
             .map_err(|e| e.to_string())?;
-        Ok(cfg)
+        config::Config::load(home)
     };
     let cfg = save().map_err(|e| {
         format!(

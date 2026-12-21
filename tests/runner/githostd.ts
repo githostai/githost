@@ -2330,7 +2330,7 @@ async function main(): Promise<void> {
         }
         // Joined, it goes on running in the terminal, as a person's would, until Ctrl-C. Then the
         // input ends too: a Mac's `cat | script` lasts as long as it does.
-        if (!stopped && shown.includes("githost-runner is running.")) {
+        if (!stopped && shown.includes("githost-runner is running on ")) {
           stopped = true;
           setTimeout(() => {
             c.stdin.write("\x03");

@@ -737,7 +737,7 @@ async function walk(
   );
   check(
     "join goes straight on running",
-    joined.includes("githost-runner is running."),
+    joined.includes("githost-runner is running on "),
     joined,
   );
   // The one thing done that the guide doesn't say, because the sign-in is made up: config.json passes it
@@ -1012,7 +1012,7 @@ async function joins(
   const ended = new Promise<void>((done) => c.on("close", () => done()));
   await Promise.race([
     until("join goes on running", 120, () =>
-      run.output.said.includes("githost-runner is running."),
+      run.output.said.includes("githost-runner is running on "),
     ),
     ended,
   ]);
@@ -1031,7 +1031,7 @@ async function runs(name: string, command: string): Promise<Running> {
   c.stdout?.on("data", read);
   c.stderr?.on("data", read);
   await until(`${name}: it's running`, 60, () =>
-    run.output.said.includes("githost-runner is running."),
+    run.output.said.includes("githost-runner is running on "),
   );
   return run;
 }

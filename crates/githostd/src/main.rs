@@ -347,6 +347,39 @@ fn leave(home: &std::path::Path, without_saving: bool) {
     );
 }
 
+/// githost-runner's first line: which computer it is on githost, for which account, and for which
+/// folder, so whoever has several knows which one runs. Then, run in a folder of no computer of its
+/// own while there are some, how to give it one.
+fn running_as(home: &std::path::Path, cfg: &config::Config) -> String {
+    let site = cfg
+        .host()
+        .trim_start_matches("https://")
+        .trim_start_matches("http://");
+    let account = cfg.account.as_deref().unwrap_or("its account");
+    let computer = cfg
+        .name
+        .as_deref()
+        .map(|n| format!(" as {n}"))
+        .unwrap_or_default();
+    // Someone with one account never sees a project.
+    let projects = std::fs::read_dir(home.join("projects")).is_ok_and(|mut d| d.next().is_some());
+    let for_where = match &cfg.project {
+        Some(p) => format!(", for {}", githostd::trust::shown(p)),
+        None if projects => ", for anywhere without a computer of its own".to_string(),
+        None => String::new(),
+    };
+    let mut said = format!(
+        "githost-runner is running on {site}{computer}, for {account}{for_where}. While it runs, agents \
+         from {account} can work on this computer. Stop it (Ctrl-C) to stop them too."
+    );
+    let here = std::env::current_dir().unwrap_or_default();
+    if cfg.project.is_none() && projects && here != githostd::util::person_home() {
+        said += "\nThis folder has no computer of its own. `githost-runner join <code>` here makes \
+                 one, for the account the code is from.";
+    }
+    said
+}
+
 /// This computer's settings, if it has joined: said plainly if it hasn't.
 fn joined(home: &std::path::Path) -> config::Config {
     if !home.join("config.json").exists() {
@@ -386,6 +419,7 @@ fn run(home: PathBuf, in_container: bool) {
         Err(e) => die(format!("{}: {e}", home.join("githostd.lock").display())),
     };
     let token = config::runner_token(&home).unwrap_or_else(|e| die(e));
+    let said_as = joined.clone();
     let (cfg, memory) = if let Some(mut cfg) = joined {
         if let Some(dir) = &cfg.plugin_dir {
             // Someone who set it before githostd carried a plugin would go on with an old one.
@@ -409,11 +443,8 @@ fn run(home: PathBuf, in_container: bool) {
     let r = runner::Runner::new(home.clone(), cfg, &token, memory);
     r.restore_behind();
     on_stop();
-    if !in_container {
-        println!(
-            "githost-runner is running. While it runs, agents from githost can work on this computer. \
-             Stop it (Ctrl-C) to stop them too."
-        );
+    if let Some(cfg) = &said_as {
+        println!("{}", running_as(&home, cfg));
     }
     let r2 = r.clone();
     std::thread::spawn(move || {
@@ -520,7 +551,13 @@ fn whole(home: PathBuf) -> PathBuf {
     std::path::absolute(&home).unwrap_or(home)
 }
 
-fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trust: bool) {
+fn join(
+    home: &std::path::Path,
+    here: &std::path::Path,
+    code: Option<String>,
+    host: Option<String>,
+    trust: bool,
+) {
     let Some(code) = code else {
         die(format!("join needs a code from githost. {HOW_TO_JOIN}"))
     };
@@ -534,7 +571,9 @@ fn join(home: &std::path::Path, code: Option<String>, host: Option<String>, trus
     let no_sandbox = githostd::walls::sandbox_runs(&env)
         .err()
         .map(|n| n.why().to_string());
-    let cfg = githostd::join::join(home, &host, &code, trust, no_sandbox.as_deref())
+    // A project's own home is for the folder it was joined in (config::joins_for).
+    let project = config::person_of(home).map(|_| here);
+    let cfg = githostd::join::join(home, &host, &code, trust, no_sandbox.as_deref(), project)
         .unwrap_or_else(|e| die(e));
     if !trust {
         println!(
@@ -618,11 +657,13 @@ fn main() {
         return internal(&cmd, args);
     }
     let typed = cli::read(&args).unwrap_or_else(|e| die(e));
-    let home = whole(config::home(typed.home, false));
+    let here = std::env::current_dir().unwrap_or_default();
+    let joining = matches!(typed.asked, Asked::Join { .. });
+    let home = whole(config::chosen(typed.home, &here, joining));
     match typed.asked {
         Asked::Help(text) => println!("{text}"),
         Asked::Version => println!("{}", githostd::util::USER_AGENT.replace('/', " ")),
-        Asked::Join { code, host, trust } => join(&home, code, host, trust),
+        Asked::Join { code, host, trust } => join(&home, &here, code, host, trust),
         Asked::Run => run(home, false),
         Asked::Status => status(&home),
         Asked::Leave { saving } => leave(&home, !saving),
