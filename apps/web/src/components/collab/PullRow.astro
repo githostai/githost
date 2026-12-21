@@ -62,7 +62,7 @@ const reviewers = requested.map((u) => u.login).join(", ");
     <Fragment slot="side">
       {draft && open && <Label size="sm">draft</Label>}
       {requested.length > 0 && <span class="people" title={`Review requested from ${reviewers}`}><span class="sr-only">Review requested from {reviewers}</span>{requested.slice(0, 3).map((u) => <IdentityMark name={u.login} kind={u.kind} size={20} />)}</span>}
-      {comments > 0 && <a class="comments" href={`${href}#comments`}><Icon name="comment" />{comments}<span class="sr-only"> comments</span></a>}
+      {comments > 0 && <a class="comments" href={`${href}#comments`}><Icon name="comment" />{comments}<span class="sr-only"> {comments === 1 ? "comment" : "comments"}</span></a>}
     </Fragment>
   ) : null}
 </ListRow>

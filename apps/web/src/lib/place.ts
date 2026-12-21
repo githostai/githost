@@ -17,6 +17,7 @@ const PAGES: Record<string, string> = {
   "/agents/tree": "who started whom",
   "/connect": "connecting an app",
   "/login/device": "approving a device",
+  "/issues": "your issues",
   "/new": "a new repository",
   "/new/program": "starting a program",
   "/notifications": "your notifications",

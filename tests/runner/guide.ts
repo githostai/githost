@@ -145,7 +145,8 @@ const model = createServer((req, res) => {
       const killed = said.split(KILLED);
       const since = (killed.at(-1) ?? "").split('"tool_result"').length - 1;
       if (who === WORKS && killed.length > 1 && since === 0)
-        run = "echo > waiting; perl -e 'select(undef, undef, undef, 20)'; echo waited";
+        run =
+          "echo > waiting; perl -e 'select(undef, undef, undef, 20)'; echo waited";
       else if (who === WORKS && killed.length > 1 && since === 1)
         run = "echo after its runner was killed > acted";
       else if (who === WORKS && steps === 0)
@@ -878,7 +879,11 @@ async function walk(
   );
   const killed = spawnSync("pkill", ["-9", "-x", "-f", "githost-runner"]);
   check("githost-runner is killed", killed.status === 0, String(killed.status));
-  await until("the agent's next tool is refused, and it's told why", 90, () => refused);
+  await until(
+    "the agent's next tool is refused, and it's told why",
+    90,
+    () => refused,
+  );
   check(
     "it did nothing once githost-runner was gone",
     !existsSync(join(folder, "acted")),

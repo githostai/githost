@@ -1,6 +1,7 @@
 # githost-runner as a person gets it: installed with the one command the guide gives,
 # from the published tap and release, on clean machines, then asked to join githost.ai with a code nobody
-# made, which githost.ai has to refuse. Run it by hand after each release:
+# made, which githost.ai has to refuse. On Windows, the line Add a computer gives is run as it's written,
+# install.ps1 from raw.githubusercontent.com and all. Run it by hand after each release:
 #   gh workflow run tap.yml -R githostai/githost -f version=<version>
 name: the published tap
 on:
@@ -66,3 +67,43 @@ jobs:
           ! echo "$said" | grep -q "can't join yet\|in a terminal yourself"
           echo "$said" | grep -q "that code doesn't work"
           [ ! -e "$HOME/.githost-runner/runner-token" ]
+
+  windows:
+    name: install (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    env:
+      VERSION: ${{ inputs.version }}
+    defaults:
+      run:
+        # Windows PowerShell, the one every Windows opens.
+        shell: powershell
+    steps:
+      # join first checks that agents could start here, so what they need is put here first, as the guide says.
+      - name: What agents need
+        run: |
+          irm https://claude.ai/install.ps1 | iex
+          Add-Content $env:GITHUB_PATH (Join-Path $env:USERPROFILE '.local\bin')
+      - name: The page's line, with a code nobody made
+        run: |
+          if (Get-Command githost-runner -ErrorAction SilentlyContinue) { throw 'githost-runner is here already' }
+          # As Add a computer gives it, in a PowerShell of its own, as a person's would be.
+          $line = 'irm https://raw.githubusercontent.com/githostai/githost/main/scripts/release/install.ps1 | iex; githost-runner join ZZZZ-ZZZZ-ZZZZ'
+          $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($line))
+          $out = Join-Path $env:RUNNER_TEMP 'out.txt'
+          $err = Join-Path $env:RUNNER_TEMP 'err.txt'
+          $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-EncodedCommand', $encoded -Wait -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err
+          $said = (Get-Content -Raw $out) + (Get-Content -Raw $err)
+          $said
+          "ended $($p.ExitCode)"
+          if ($p.ExitCode -eq 0) { throw 'join said yes to a code nobody made' }
+          if ($said -notmatch [regex]::Escape("githost-runner $env:VERSION")) { throw "it didn't install $env:VERSION" }
+          # It got as far as asking githost.ai, which said no.
+          if ($said -notmatch "that code doesn't work") { throw "githost.ai's refusal isn't there" }
+          if (Test-Path (Join-Path $env:USERPROFILE '.githost-runner\runner-token')) { throw 'it kept a credential' }
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\githost-runner'
+          if ($entry.DisplayVersion -ne $env:VERSION) { throw "Installed apps lists $($entry.DisplayVersion)" }

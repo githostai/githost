@@ -4,7 +4,7 @@
 //   POST  /api/v3/users/:agent/sessions                 start it {runner?, goal?, message?, role?, program?, repos?, fresh?, size?, image?, remote_control?, model?, effort?}
 //   PATCH /api/v3/users/:agent/sessions/:id             {goal, message?} or {role, program?}
 //   POST  /api/v3/users/:agent/sessions/:id/renew       a fresh session in its place {goal?, message?, role?, program?, repos?}
-//   POST  /api/v3/users/:agent/sessions/:id/cancel      202, stopping: that session alone (GitHub's run cancel)
+//   POST  /api/v3/users/:agent/sessions/:id/cancel      202, stopping: that session alone (GitHub's run cancel) {remote_control?: false}
 //   PUT   /api/v3/users/:agent/suspended                202, the agent suspended, session or not {reason?}
 //   DELETE /api/v3/users/:agent/suspended               204, unsuspended (GitHub's user suspension)
 //   PUT, GET, DELETE …/suspended with everyone_below    202, 200, 202: the agent and everyone below it
@@ -740,15 +740,25 @@ async function patch(
   );
 }
 
-/** Cancel its session, as GitHub cancels a run: it ends, and the agent stays reachable. */
+/**
+ * Cancel its session, as GitHub cancels a run: it ends, and the agent stays reachable. With
+ * `{"remote_control": false}`, its Remote Control goes off in the same act, and stays off until a start turns
+ * it on again, as the page's "take back the login" does (auth refuses it from anyone but a person).
+ */
 async function cancel(
   call: RestCall,
   login: string,
   id: string,
 ): Promise<Response> {
+  const b = await bodyOf(call.request);
+  const remoteControl = remoteControlOf(b);
+  if (remoteControl === true)
+    throw fail(422, "remote_control: a cancel only turns it off (false)");
   const r = await resolve(call, login, true);
   await liveSession(call, r, id);
-  await SessionClient.stopSession(access(call, r), ref(r));
+  if (remoteControl === false)
+    await SessionClient.takeLoginBack(access(call, r), ref(r));
+  else await SessionClient.stopSession(access(call, r), ref(r));
   return json({ id, state: "stopping" }, 202);
 }
 
