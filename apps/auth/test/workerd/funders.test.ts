@@ -1,7 +1,6 @@
-// An organization's agents with agents: write funding another of its agents out of their own budgets:
-// each funder's part is kept apart, a funder lowers it by its own part alone, a
-// person's lowering takes from the end of the order spend draws on, and a retire sends each funder
-// what's left of its part. No dollar is counted twice or lost.
+// An agent handed from one maker to the next, each funding it out of its own budget (an agent funds only
+// the agents it made, githost#530): each funder's part is kept apart, a person's lowering takes from the
+// end of the order spend draws on, and a retire sends what's left to its maker then. No dollar is counted twice or lost.
 import { reads } from "@githost/directory/d1";
 import {
   env,
@@ -22,7 +21,7 @@ import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { construct, makeWorld, principalSeal, setMembers } from "./replay.ts";
 
 const FUNDER: Agents.Grant = {
-  scopes: { contents: "write", agents: "write" },
+  scopes: { contents: "write" },
   repos: [501],
   refs: null,
   paths: null,
@@ -127,18 +126,35 @@ const spend = async (id: number, dollars: number): Promise<void> =>
   });
 
 /** `funder` hands `target` `dollars` out of its own budget. */
+/**
+ * `target` is `maker`'s now, as a reassign leaves it: an agent funds only the agents it made
+ * (githost#530), so a target with several funders has been handed from one to the next.
+ */
+const handedTo = (target: Agent, maker: Agent): Promise<void> =>
+  inAgent(target.id, (context) => {
+    context.sql.exec(
+      "UPDATE AgentTree SET creatorId = ?, chain = ? WHERE accountId = ?",
+      maker.id,
+      JSON.stringify([maker.id, ACCOUNTS.person]),
+      target.id,
+    );
+  });
+
+/** `funder` funds `target`, once it has been handed it. */
 const fund = async (
   funder: Agent,
   target: Agent,
   dollars: number,
-): Promise<Answer> =>
-  await send(
+): Promise<Answer> => {
+  await handedTo(target, funder);
+  return await send(
     funder.id,
     funder.seal,
     "PUT",
     "/budget/children/" + String(target.id),
     { amount: dollars * 1e6 },
   );
+};
 
 const set = async (
   target: Agent,
@@ -214,7 +230,7 @@ beforeEach(async () => {
 });
 
 describe("funding by an organization's agents", () => {
-  it("keeps each funder's part, lowers by a funder's own part alone, and closes each as it retires", async () => {
+  it("keeps each funder's part, handed from one maker to the next, and closes each as it retires", async () => {
     const target = await ofOrg("target", PLAIN, 2);
     const funders = [
       await ofOrg("f1", FUNDER, 10),
@@ -228,21 +244,11 @@ describe("funding by an organization's agents", () => {
       expect(await money(f)).toEqual({ spent: 0, allotted: 1, headroom: 9 });
     await spend(target.id, 2.5);
 
-    // f2 asks for $0 and gets only its own part back: $4 is left, $1.50 to spend.
-    const lowered = await set(target, funders[1]!.seal, 0, 5);
-    expect([lowered.status, field(lowered.body, "state", "budget")]).toEqual([
-      200, 4e6,
-    ]);
-    await sendsBack(target.id);
-    expect(await money(funders[1]!)).toEqual({
-      spent: 0,
-      allotted: 0,
-      headroom: 10,
-    });
-    // Raising isn't its to do here: that's out of its own budget, by funding.
-    expect((await set(target, funders[1]!.seal, 6, 4)).status).toBe(422);
+    // Its maker sets it as a whole: it may take agents' parts, never what people gave, and never
+    // raises it past what's there (that's funding, out of its own budget).
+    expect((await set(target, funders[2]!.seal, 6, 5)).status).toBe(422);
 
-    // Retired, a person's agent keeps what it has left: what f1 and f3 gave is gone, and f2 has its own.
+    // Retired, what it has left goes back to its maker now, f3: what f1 and f2 gave is gone.
     // As tree-ops retire does, in its transaction.
     await inAgent(target.id, (context) =>
       context.storage.transactionSync(() => {
@@ -254,12 +260,12 @@ describe("funding by an organization's agents", () => {
       }),
     );
     await sendsBack(target.id);
-    for (const f of [funders[0]!, funders[2]!])
+    for (const f of [funders[0]!, funders[1]!])
       expect(await money(f)).toEqual({ spent: 1, allotted: 0, headroom: 9 });
-    expect(await money(funders[1]!)).toEqual({
+    expect(await money(funders[2]!)).toEqual({
       spent: 0,
       allotted: 0,
-      headroom: 10,
+      headroom: 11.5,
     });
     // Retired again, as a retried request would be: nothing moves twice.
     await inAgent(target.id, (context) =>
@@ -269,7 +275,7 @@ describe("funding by an organization's agents", () => {
     );
     await sendsBack(target.id);
     expect((await money(funders[0]!)).headroom).toBe(9);
-    expect((await money(funders[2]!)).headroom).toBe(9);
+    expect((await money(funders[2]!)).headroom).toBe(11.5);
   });
 
   it("a person's lowering takes what people gave, then the funders' parts, newest first", async () => {
@@ -333,10 +339,16 @@ describe("funding by an organization's agents", () => {
     ]);
   });
 
-  it("refuses an agent without agents: write, and takes none of its money", async () => {
+  it("refuses an agent that didn't make it, and takes none of its money", async () => {
     const target = await ofOrg("target", PLAIN, 1);
     const plain = await ofOrg("plain", PLAIN, 10);
-    const refused = await fund(plain, target, 1);
+    const refused = await send(
+      plain.id,
+      plain.seal,
+      "PUT",
+      "/budget/children/" + String(target.id),
+      { amount: 1e6 },
+    );
     expect(refused.status).toBe(403);
     expect(await money(plain)).toEqual({ spent: 0, allotted: 0, headroom: 10 });
     expect(await stateOf(target.id)).toMatchObject({ budget: 1e6 });

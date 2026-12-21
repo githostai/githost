@@ -390,7 +390,28 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 4,
     rows: { read: 80, written: 8 },
     summary:
-      "Projects.WorkflowPatch {enabled, optionId} (an admin's) → Projects.FramedWorkflows. 422 for an option that isn't Status's. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "Projects.WorkflowPatch {enabled, optionId, filter, name} (an admin's; a name for a duplicate only) → Projects.FramedWorkflows. 422 for an option that isn't Status's, or a filter a workflow can't run by (@me, a part that doesn't apply). The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+  },
+  {
+    aspect: "projects",
+    method: "POST",
+    path: "/workflows/:workflowNumber(\\d+)/duplicate",
+    accepts: WRITE,
+    subrequests: 4,
+    // As PATCH: the workflows (at most MAX_WORKFLOWS) read to frame the answer, one row written.
+    rows: { read: 80, written: 8 },
+    summary:
+      "GitHub's Duplicate workflow (an admin's): another of its kind, filter and Status, off, as \"<name> (copy)\" → 201 Projects.FramedWorkflows. 422 for Auto-add sub-issues, or past MAX_WORKFLOWS. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+  },
+  {
+    aspect: "projects",
+    method: "DELETE",
+    path: "/workflows/:workflowNumber(\\d+)",
+    accepts: WRITE,
+    subrequests: 4,
+    rows: { read: 80, written: 8 },
+    summary:
+      "A duplicate workflow deleted (an admin's) → Projects.FramedWorkflows. 422 for one of GitHub's own, which is turned off instead. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
   {
     aspect: "projects",

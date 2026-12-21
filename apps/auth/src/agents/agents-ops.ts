@@ -60,7 +60,6 @@ import * as StreamOps from "../stream/stream-ops.ts";
 import * as TreeOps from "../tree/tree-ops.ts";
 import * as TreeSql from "../tree/tree-sql.ts";
 import * as AgentsClient from "./agents-client.ts";
-import * as DeputyOps from "./deputy-ops.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
 import * as AgentsLeftOps from "./agents-left-ops.ts";
 import * as AgentsSql from "./agents-sql.ts";
@@ -212,12 +211,14 @@ function constructGrant(
   context: Account.Context,
   grant: Agents.Grant | null,
   chosen: Agents.Chosen | null,
+  mayStart: boolean,
   now: number,
   restoredEnd?: number | null,
 ): void {
   const { sql, entity } = context;
   AgentsSql.upsertGrant(sql, entity.accountId, { version: 0, grant });
   AgentsSql.setChosen(sql, entity.accountId, chosen);
+  AgentsSql.setMayStart(sql, entity.accountId, mayStart);
   auditGrant(context, undefined, grant);
   StreamOps.record(
     context,
@@ -291,14 +292,14 @@ function isServiceClaim(
 
 /**
  * Who sees this agent's grant: itself, its person owner, an owner of its organization (its Tenant,
- * 1), its chain (the same, 1), a deputy of it (2) or a site administrator (their Account, 1). A person's fine-grained
+ * 1), its chain (the same, 1) or a site administrator (their Account, 1). A person's fine-grained
  * token sees it only when it manages the organization's agents.
  */
 async function requireGrantReader(
   access: Account.ContextAccess,
   ownerId: number,
 ): Promise<void> {
-  // auth reading a setter's or deputy's grant and its choice (setGrantAsAgent, DeputyOps).
+  // auth reading a setter's grant and its choice (setGrantAsAgent).
   if (AccountOps.isSelf(access) || isServiceClaim(access, "auth", "grant"))
     return;
   if (AccountOps.principalOf(access)?.kind === "user")
@@ -308,12 +309,10 @@ async function requireGrantReader(
   const { sql, entity } = access.context;
   const chain = AgentsSql.selectTree(sql, entity.accountId)?.chain ?? [];
   if (await AccountOps.isChainMember(access, chain)) return;
-  // A deputy may set it, so it reads what it would replace (DeputyOps, 2).
-  if ((await DeputyOps.deputyOf(access, Date.now())) !== undefined) return;
   // A person's credential, or S(api, instance-export) for one (isSiteAdminReading): GET /grant only reads.
   if (await AccountOps.isSiteAdminReading(access)) return;
   throw forbidden(
-    "Only this agent, its owner, an account above it, an owner of its organization or an agent of its organization with agents: write (outside its chain, not under it, its person still an owner) reads its grant",
+    "Only this agent, its owner, an account above it or an owner of its organization reads its grant",
   );
 }
 
@@ -331,6 +330,7 @@ async function getGrant(
     ...view,
     covers: coverOf(context, view.grant),
     chosen: AgentsSql.selectChosen(context.sql, entity.accountId) ?? null,
+    mayStart: AgentsSql.selectMayStart(context.sql, entity.accountId) ?? false,
   };
 }
 
@@ -378,30 +378,30 @@ async function grantAt(
 }
 
 /**
- * 403 unless an agent with this grant makes agents and starts them: its grant has `agents: "write"`
- * and hasn't ended, or it has no grant, so it may do all its owner may.
+ * 403 unless an agent makes agents and starts them: its switch is on (githost#530), and its grant, if
+ * it has one, hasn't ended.
  */
-function requireAgentsWrite(
+function requireMayStart(
   login: string,
-  grant: Agents.Grant | null,
+  held: { readonly covers: Agents.Grant | null; readonly mayStart: boolean },
   now: number,
 ): void {
-  if (grant === null) return;
-  if (grant.expiresAt !== null && grant.expiresAt <= now)
+  const grant = held.covers;
+  if (grant !== null && grant.expiresAt !== null && grant.expiresAt <= now)
     throw forbidden(
       login + "'s grant has ended, so it can't make agents or start them",
     );
-  if (grant.scopes["agents"] !== "write")
+  if (!held.mayStart)
     throw forbidden(
       login +
-        "'s grant doesn't include agents: write, so it can't make agents or start them. Its owner can add it: PUT /api/v3/agents/" +
+        " may not start agents, so it can't make agents or start them. Whoever it answers to can turn it on: PUT /api/v3/agents/" +
         login +
-        "/grant",
+        "/may_start {may_start: true}",
     );
 }
 
 /**
- * 403 unless the agent `agentId` may start agents (requireAgentsWrite), by its grant as it stands at
+ * 403 unless the agent `agentId` may start agents (requireMayStart), by its switch as it stands at
  * its own Account (1). For whatever starts a session on an agent's say: a start by hand, or a file it
  * wrote. Grants are read there, never from a seal, which carries the version alone.
  */
@@ -411,7 +411,7 @@ async function requireStartsAgents(
   now: number,
 ): Promise<Agents.Grant | null> {
   const held = await grantAt(access, agent.id);
-  requireAgentsWrite(agent.login, held.covers, now);
+  requireMayStart(agent.login, held, now);
   return held.covers;
 }
 
@@ -618,12 +618,12 @@ async function setGrant(
 }
 
 /**
- * PUT /grant from an agent: one above this agent in its chain, or a deputy of its owner
- * (DeputyOps.deputyOf): an agent with agents: write there. Grants don't nest (#105), so it widens or
+ * PUT /grant from an agent: one above this agent in its chain, never a peer outside it (githost#530).
+ * Grants don't nest (#105), so it widens or
  * narrows whatever its own grant holds, as far as the owner allows; what it adds lies within the
  * choice a person made for this agent, and within the one made for the caller, if any. Never itself,
  * nor one above it. On its full credential or a session's: a lead on a runner widens its workers. The
- * caller's choice is read at its Account (1), or with the deputy's standing (2). The change is the
+ * caller's choice is read at its Account (1). The change is the
  * grant's own: its version goes up and reaches the home Tenant.
  */
 async function setGrantAsAgent(
@@ -638,7 +638,7 @@ async function setGrantAsAgent(
   const { version } = body;
   if (version === null) throw invalid("version: the grant's version you read");
   const chain = AgentsSql.selectTree(sql, entity.accountId)?.chain ?? [];
-  const setter = await setterChoice(access, chain, callerId, now);
+  const setter = await setterChoice(access, chain, callerId);
   const judge = (): Agents.GrantView => {
     requireNotRetired(context);
     const held = AgentsSql.selectGrant(sql, entity.accountId);
@@ -666,22 +666,93 @@ async function setGrantAsAgent(
 
 /**
  * The choice a person made for an agent setting this one's grant (null: none), or 403 when it may
- * set none: one above it in its chain (its own Account, 1), or a deputy of its owner (2).
+ * set none: only one above it in its chain does (its own Account, 1).
  */
 async function setterChoice(
   access: Account.ContextAccess,
   chain: readonly number[],
   callerId: number,
-  now: number,
 ): Promise<Agents.Chosen | null> {
-  if (callerId !== access.context.entity.accountId && chain.includes(callerId))
-    return (await grantAt(access, callerId)).chosen;
-  const deputy = await DeputyOps.deputyOf(access, now);
-  if (deputy === undefined)
+  if (callerId === access.context.entity.accountId || !chain.includes(callerId))
     throw forbidden(
-      "Only an agent's owner, an agent above it or another agent of its owner with agents: write sets its grant",
+      "Only an agent's owner, an owner of its organization or an agent above it sets its grant",
     );
-  return deputy.chosen;
+  return (await grantAt(access, callerId)).chosen;
+}
+
+/**
+ * Who may turn this agent's switch (githost#530), to `on`: a person who owns it (its person owner, or
+ * an owner of its organization, 1) either way; an agent above it in its chain off, and on only while
+ * its own is on (its Account, 1), so it never gives more than it has. Never the agent itself, a
+ * session's token or a connector. On a full credential, or for a person, the token that manages its
+ * organization's agents, as its grant is set. 403 otherwise.
+ */
+async function requireMayStartSetter(
+  access: Account.ContextAccess,
+  on: boolean,
+  now: number,
+): Promise<void> {
+  const { context } = access;
+  const { entity, sql } = context;
+  if (entity.type !== "Bot") throw notAnAgent();
+  const principal = AccountOps.principalOf(access);
+  AccountOps.requireNotSession(access);
+  if (principal === undefined || principal.id === entity.accountId)
+    throw forbidden("An agent never turns its own switch");
+  if (principal.kind === "user") {
+    // As its grant is set (requireGrantChooser): on a full credential, or the token that manages its
+    // organization's agents, never its person's own.
+    const within = AccountOps.agentsTokenOf(access, entity.ownerId);
+    if (within === undefined) AccountOps.requireFullCredential(access);
+    if (within === undefined && AccountOps.isPersonOwner(access)) return;
+    if (await AccountOps.isOrgOwner(access)) return;
+    throw forbidden(
+      "Only its owner, an owner of its organization or an agent above it says whether it may start agents",
+    );
+  }
+  AccountOps.requireFullCredential(access);
+  const chain = AgentsSql.selectTree(sql, entity.accountId)?.chain ?? [];
+  if (principal.kind !== "agent" || !chain.includes(principal.id))
+    throw forbidden(
+      "Only its owner, an owner of its organization or an agent above it says whether it may start agents",
+    );
+  if (!on) return;
+  const held = await grantAt(access, principal.id);
+  if (!held.mayStart)
+    throw forbidden(
+      principal.login +
+        " may not start agents itself, so it can't let " +
+        entity.login +
+        ": whoever it answers to can",
+    );
+  requireMayStart(principal.login, held, now);
+}
+
+/**
+ * PUT /may-start {mayStart}: turn whether the agent may make and start agents on or off
+ * (requireMayStartSetter). It applies to this agent alone: those it made keep theirs. Read live at
+ * every making and start, so nothing else needs telling. Answers it as it stands.
+ */
+async function putMayStart(
+  access: Account.ContextAccess,
+  on: boolean,
+  now: number,
+): Promise<{ readonly mayStart: boolean }> {
+  await requireMayStartSetter(access, on, now);
+  const { context } = access;
+  const id = context.entity.accountId;
+  AuditActs.byCaller(access, now, () => {
+    requireNotRetired(context);
+    if (AgentsSql.setMayStart(context.sql, id, on))
+      AuditSql.entry(context.sql, {
+        what: "may-start",
+        who: { kind: "account", id },
+        on: { kind: "agent", id },
+        before: { mayStart: !on },
+        after: { mayStart: on },
+      });
+  });
+  return { mayStart: AgentsSql.selectMayStart(context.sql, id) ?? false };
 }
 
 /** Whether `grant` lies wholly within `bound` (null: unrestricted, in either). */
@@ -1117,6 +1188,9 @@ const FIRST_TOKEN: Omit<Credential.TokenCreateBody, "expires"> = {
 function parseAgentCreateBody(body: unknown, now: number): Agents.CreateBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
   const { name, displayName, budget, grant } = body;
+  const mayStart = body["mayStart"] ?? true;
+  if (typeof mayStart !== "boolean")
+    throw invalid("mayStart: whether it may start agents, true or false");
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -1135,6 +1209,7 @@ function parseAgentCreateBody(body: unknown, now: number): Agents.CreateBody {
     displayName,
     budget,
     grant: grant === null ? null : parseGrant(grant, now),
+    mayStart,
   };
 }
 
@@ -1292,7 +1367,7 @@ function parseAcceptanceAgentBody(body: unknown): Agents.CreateBody {
     throw invalid(
       "name: letters, digits, '.', '_' and '-', at most 100, not starting with '.' or '-'",
     );
-  return { name, displayName: null, budget: null, grant: null };
+  return { name, displayName: null, budget: null, grant: null, mayStart: true };
 }
 
 /**
@@ -1738,6 +1813,7 @@ async function makeOwned(
         ownerId: owner.accountId,
         grant,
         chosen,
+        mayStart: body.mayStart,
         creatorId,
         chain,
         budget: body.budget,
@@ -1875,6 +1951,7 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
     grant,
     token,
     stopped,
+    mayStart,
     createdAt,
     formerIds,
     endedAt,
@@ -1895,6 +1972,8 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
   if (grant !== null && grant !== "pending" && grant !== "empty")
     throw invalid('grant: null, "pending" or "empty"');
   if (typeof token !== "boolean") throw invalid("token: true or false");
+  if (typeof mayStart !== "boolean")
+    throw invalid("mayStart: whether it may start agents, true or false");
   if (
     createdAt !== undefined &&
     createdAt !== null &&
@@ -1921,6 +2000,7 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
     grant,
     token,
     stopped: parseRestoredStop(stopped),
+    mayStart,
     ...(endedAt === undefined ? {} : { endedAt }),
   };
 }
@@ -2078,6 +2158,8 @@ async function restoreOwned(
       displayName: body.displayName,
       budget: null,
       grant: grant === "none" ? null : Agents.EMPTY_GRANT,
+      // As the backup kept it (githost#530).
+      mayStart: body.mayStart,
     },
     // A site administrator's restore, which api asked auth about: no token of the creator's made it.
     // A stop that stood is made with it, so it's never here unstopped.
@@ -2142,8 +2224,8 @@ function parsePlaceholderBody(
 /**
  * Who may make a placeholder here: an owner of the organization (its Tenant says, 1) on a
  * full credential or their token that manages its agents, never a session's; or one of its agents
- * under the deputy rules: its person still an owner (1), and its own grant with agents: write that
- * hasn't ended (its Account, 1). Or a site administrator restoring a backup (S(api, admin), whom api
+ * rooted in an owner: its person still an owner (1), and it may start agents, its grant not ended
+ * (its Account, 1). Or a site administrator restoring a backup (S(api, admin), whom api
  * asked auth about), for a retired agent its history names. Who it is, for the audit log.
  */
 async function requirePlaceholderMaker(
@@ -2170,7 +2252,7 @@ async function requirePlaceholderMaker(
     message:
       "Only an owner of " +
       org.login +
-      ", or one of its agents with agents: write, makes its placeholders",
+      ", or one of its agents that may start agents, makes its placeholders",
   });
   if (principal === undefined) throw refused;
   if (principal.kind === "user") {
@@ -2195,11 +2277,10 @@ async function requirePlaceholderMaker(
     !(await AccountOps.orgStandingOf(access, org.accountId, person)).owner
   )
     throw refused;
-  const { covers } = await grantAt(access, principal.id);
+  const { covers, mayStart } = await grantAt(access, principal.id);
   if (
-    covers !== null &&
-    (covers.scopes["agents"] !== "write" ||
-      (covers.expiresAt !== null && covers.expiresAt <= now))
+    !mayStart ||
+    (covers !== null && covers.expiresAt !== null && covers.expiresAt <= now)
   )
     throw refused;
   return principal.id;
@@ -2288,6 +2369,8 @@ async function makePlaceholder(
         name: held.displayName,
         ownerId: org.accountId,
         grant: Agents.EMPTY_GRANT,
+        // Made retired: it never starts anything.
+        mayStart: false,
         creatorId: org.accountId,
         chain: [org.accountId],
         budget: null,
@@ -2687,7 +2770,9 @@ export {
   isOrgAgent,
   recordTokenAgent,
   replaceTokens,
-  requireAgentsWrite,
+  requireMayStart,
+  requireMayStartSetter,
+  putMayStart,
   requireWithinChosen,
   grantAt,
   requireInReach,

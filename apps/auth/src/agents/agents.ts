@@ -77,6 +77,8 @@ interface AgentsGrantAnswer extends AgentsGrantView {
   readonly covers: AgentsGrant | null;
   /** The choice a person made of it (#105), which holds against every agent's write; null: none. */
   readonly chosen: AgentsChosen | null;
+  /** Whether it may make and start agents (githost#530), for itself alone. */
+  readonly mayStart: boolean;
 }
 
 /** PUT /grant: replace the agent's grant, wider or narrower. */
@@ -113,6 +115,11 @@ interface AgentsCreateBody {
   readonly budget: number | null;
   /** Its grant: required when an agent creates it (no wider than its own), optional for a person. */
   readonly grant: AgentsGrant | null;
+  /**
+   * Whether it may make and start agents (githost#530): on unless the maker says off. An agent's
+   * maker is always on, since it couldn't make otherwise, so this never gives more than it has.
+   */
+  readonly mayStart: boolean;
 }
 
 /** POST /agents' answer: the agent, and its first token, shown once. */
@@ -161,6 +168,8 @@ interface AgentsRebuildBody {
    * administrator's id behind that login when they're not), when, as what, and why. Null: none.
    */
   readonly stopped: AgentsRestoredStop | null;
+  /** Whether it may make and start agents (githost#530), as the backup kept it. */
+  readonly mayStart: boolean;
   /** When it was made, as the backup has it (never ahead); null: now. */
   readonly createdAt: number | null;
   /** Its ids on the instances the backup came from, oldest first (githost#197); absent or [] for none. */
@@ -274,7 +283,7 @@ interface AgentsInTree extends AgentsListed {
    * Whether the caller may start it (StopOps.standingOf, judged once for the page): its person
    * owner; an owner of its organization, signed in; a member heading its chain; an agent above it.
    * A site administrator's isn't counted here. Its start may still be refused, as when a stop only
-   * someone else may lift stands, or an agent lacks `agents: write`.
+   * someone else may lift stands, or an agent that may not start agents (githost#530).
    */
   readonly mayStart: boolean;
 }
@@ -637,8 +646,6 @@ function readGrant(value: unknown): AgentsGrant | string {
   const effort: unknown = Reflect.get(value, "effort") ?? null;
   const levels = readScopes(scopes, "grant.scopes", GRANT_NAMES);
   if (typeof levels === "string") return levels;
-  if (levels["agents"] === "read")
-    return 'grant.scopes: agents is "write" (it makes agents and starts them), or left out';
   let repositories: readonly number[] | "all";
   const ids: readonly unknown[] = Array.isArray(repos) ? repos : [];
   const numbers = ids.filter(
@@ -710,7 +717,7 @@ function decodeGrant(text: string): AgentsGrant {
 
 /**
  * A person's choice of an agent's grant (#105), the ceiling every other writer stays within: the
- * agent itself, its makers and its peers with agents: write, and what it makes or widens. Set and
+ * agent itself and its makers, and what it makes or widens. Set and
  * replaced only by a person (`by`), at `at`; inherited, with the same `by`, by the agents it makes
  * and the agents below it when the person chose it.
  */

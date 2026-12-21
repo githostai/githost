@@ -19,6 +19,10 @@ interface Props {
 }
 const { time: t, org = false } = Astro.props;
 const money = (micros: number) => usdExact(micros / 1e6);
+/** The hourly rates, each to as many places as the finest of them needs, so the column reads evenly. */
+const places = Math.max(...AGENT_SIZES.map((size) => money(t.rates[size]).split(".")[1]?.length ?? 2));
+const rate = (micros: number) =>
+  `$${(micros / 1e6).toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places })}`;
 const limit = t.limitMicros;
 const share = limit === null ? null : limit === 0 ? 1 : Math.min(1, t.usedMicros / limit);
 const reached = limit !== null && t.usedMicros >= limit;
@@ -52,7 +56,7 @@ const whose = org ? "this organization's" : "your";
     {AGENT_SIZES.map((size) => (
       <div class="set-row">
         <dt class="set-row-main"><span class="set-row-h">An hour of {size}</span><span class="set-row-d">{AGENT_SIZE_WORDS[size]}</span></dt>
-        <dd class="mt-val"><span>{money(t.rates[size])}</span></dd>
+        <dd class="mt-val"><span>{rate(t.rates[size])}</span></dd>
       </div>
     ))}
   </dl>

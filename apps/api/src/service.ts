@@ -784,6 +784,15 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     return routing.request.method === "PUT"
       ? await PrincipalsOps.putAgentGrant(call, b, c)
       : await get(() => PrincipalsOps.getAgentGrant(call, b, c));
+  if (
+    s.length === 4 &&
+    a === "agents" &&
+    b !== undefined &&
+    c !== undefined &&
+    act === "may_start" &&
+    routing.request.method === "PUT"
+  )
+    return await PrincipalsOps.putAgentMayStart(call, b, c);
   if (s.length === 2 && a === "users" && b !== undefined)
     return await get(() => RestOps.getUser(call, b));
   if (s.length === 2 && a === "apps" && b !== undefined)

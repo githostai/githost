@@ -196,6 +196,8 @@ interface Account {
   grant?: unknown;
   /** The ceiling a person chose for an agent (#105): {by: login, or null for one gone since; at: ISO; grant}, in the grant's names. */
   chosen?: unknown;
+  /** Whether an agent may make and start agents (githost#530). */
+  may_start?: boolean;
   /**
    * The stop that stood on an agent (#197): {by: login then, at: ISO, rank, why}, or null for none.
    * Absent: a backup from before stops were carried, which can't say.
@@ -1643,12 +1645,14 @@ export async function* pages<T>(
 // `chosen`); and, on an owner's line, `agentsAll`: its agents holding all of its repositories, given
 // back once the repositories are (PUT /api/admin/accounts/:owner/agents/:agent/all). Since 2026-12-19 an
 // agent's line also carries `stopped`, the stop that stood on it, which a restore makes it with; a line
-// without it is from before, and can't say (restoreAccounts). Since 2026-12-20 an agent's line also
-// carries `endedAt`, when its access last ended; a line without it can't say, and the restore is taken
-// as the end, so nothing given before comes back. Only 3 is read:
-// an older backup has no `agentsAll`, and the roles it gave agents are kept another way, so it is
-// refused whole, before anything is made.
-const ACCOUNTS_FORMAT = 3;
+// without it is from before, and can't say (restoreAccounts). An agent's line also carries
+// `endedAt`, when its access last ended (githost#188); a line without it can't say, and the restore is
+// taken as the end, so nothing given before comes back.
+// 4: an agent's line carries `may_start`, whether it may make and start agents (githost#530), which
+// its restore makes it with; its grant never names `agents`, which this version refuses. Only 4 is
+// read: an older backup is refused whole, before anything is made. Restore it on the version that
+// made it, then upgrade, which turns each grant's `agents` into the switch.
+const ACCOUNTS_FORMAT = 4;
 
 /**
  * Export the instance's accounts (an administrator's token) into `file`, one JSON line each:
@@ -1908,7 +1912,7 @@ export async function restoreAccounts(
   };
   if (head.format !== ACCOUNTS_FORMAT)
     throw new Error(
-      `accounts format ${head.format}: this githost reads only ${ACCOUNTS_FORMAT}, which backups from this version write`,
+      `accounts format ${head.format}: this githost reads only ${ACCOUNTS_FORMAT}, which backups from this version write. Restore it on the version that made it, then upgrade`,
     );
   // The acceptance interface's agents and their holder aren't restored: `acceptance-agents` is a
   // reserved name no create takes, and the interface that makes them (POST /acceptance/agents) takes
@@ -1980,10 +1984,23 @@ export async function restoreAccounts(
     grant: a.grant !== undefined && a.grant !== null ? "pending" : null,
     // Made stopped, as it was: never here unstopped (#197).
     stopped: a.stopped ?? null,
+    // Whether it may start agents, as it was (githost#530).
+    may_start: a.may_start,
     // Its access ended when it did there, not at this restore, so what it was given since is its own (#188).
     ...(a.endedAt === undefined ? {} : { endedAt: a.endedAt }),
   });
-  for (const a of order)
+  for (const a of order) {
+    // A format-4 agent line always says whether it may start agents (githost#530): one that doesn't is
+    // damaged, and isn't made, rather than made wider or narrower than it was.
+    if (a.type === "Bot" && typeof a.may_start !== "boolean") {
+      failed.push({
+        login: a.login,
+        step: "may_start",
+        error:
+          "its line doesn't say whether it may start agents, so the backup is damaged here: not restored",
+      });
+      continue;
+    }
     await step(a, "create", async () => {
       const ok =
         a.type === "Organization"
@@ -2049,6 +2066,7 @@ export async function restoreAccounts(
           chosen: a.chosen ?? null,
         });
     });
+  }
   // A backup from before these were kept (#197): said once, for the whole of it.
   if (
     order.some(

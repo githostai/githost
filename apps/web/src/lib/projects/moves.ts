@@ -379,7 +379,7 @@ export interface PasteSet {
 /**
  * `op=paste`: one field's value on many items in one write, a table's paste or clear (and its Undo,
  * `undo=1`). `field`, then for each cell in order: `cell` its item, `raw` what it takes as `op=set`
- * posts it (empty clears it), `was` what it held as drawn, and for Undo `reopen`. A cell that holds
+ * posts it (empty clears it; one `raw` alone is every cell's), `was` what it held as drawn, and for Undo `reopen`. A cell that holds
  * something else by now is left alone. Each item at most once, at most MAX_PASTE.
  */
 export interface PasteForm {
@@ -631,8 +631,10 @@ export function pasteFormOf(
   const { cells, raws, was, reopens } = named;
   if (fieldId === undefined) return { bad: "the form names no field" };
   if (cells.length === 0) return { bad: "choose a cell first" };
+  // One value for every cell (a group's "Move items to…"); otherwise one each.
+  const one = raws.length === 1;
   if (
-    cells.length !== raws.length ||
+    (cells.length !== raws.length && !one) ||
     cells.length !== was.length ||
     (reopens.length !== 0 && cells.length !== reopens.length)
   )
@@ -643,7 +645,7 @@ export function pasteFormOf(
   for (const [i, c] of cells.entries()) {
     const item = id(c);
     if (item === undefined) return { bad: "the form's cells aren't items" };
-    const raw = (raws[i] ?? "").trim();
+    const raw = ((one ? raws[0] : raws[i]) ?? "").trim();
     const held = was[i] ?? "";
     sets.push({
       item,

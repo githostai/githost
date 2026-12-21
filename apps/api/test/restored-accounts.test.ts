@@ -122,7 +122,7 @@ describe("PUT /api/admin/accounts/:name", () => {
         owner: "mona",
         fullName: "Builder",
         token: false,
-        restore: { creator: "mona", grant: "pending" },
+        restore: { creator: "mona", grant: "pending", may_start: true },
       },
     });
     expect([r.status, r.body]).toEqual([
@@ -154,6 +154,7 @@ describe("PUT /api/admin/accounts/:name", () => {
       grant: "pending",
       token: false,
       stopped: null,
+      mayStart: true,
       createdAt: null,
     });
     expect(await claimAt(made, "auth")).toEqual({
@@ -177,7 +178,7 @@ describe("PUT /api/admin/accounts/:name", () => {
         name: "mona/held",
         owner: "mona",
         token: false,
-        restore: { creator: "mona", grant: null, stopped },
+        restore: { creator: "mona", grant: null, stopped, may_start: true },
       },
     });
     expect(r.status).toBe(201);
@@ -198,7 +199,12 @@ describe("PUT /api/admin/accounts/:name", () => {
           name: "mona/held2",
           owner: "mona",
           token: false,
-          restore: { creator: "mona", grant: null, stopped: bad },
+          restore: {
+            creator: "mona",
+            grant: null,
+            stopped: bad,
+            may_start: true,
+          },
         },
       });
       expect(refused.status, JSON.stringify(bad)).toBe(400);
@@ -218,7 +224,7 @@ describe("PUT /api/admin/accounts/:name", () => {
           name: "mona/" + name,
           owner: "mona",
           token: false,
-          restore: { creator: "mona", grant: null, ...more },
+          restore: { creator: "mona", grant: null, may_start: true, ...more },
         },
       });
     const ended = "2026-12-01T10:00:00.000Z";
@@ -239,6 +245,23 @@ describe("PUT /api/admin/accounts/:name", () => {
     expect(
       w.sent.slice(sent).filter((s) => s.path === "/agents/restore"),
     ).toEqual([]);
+  });
+
+  it("refuses a restore whose may_start isn't true or false, before the owner is asked (#530)", async () => {
+    const w = fakeWorld();
+    for (const bad of ["false", 0, null, undefined]) {
+      const refused = await put(w, {
+        auth: "Bearer " + w.accounts.admin.token,
+        body: {
+          name: "mona/torn",
+          owner: "mona",
+          token: false,
+          restore: { creator: "mona", grant: null, may_start: bad },
+        },
+      });
+      expect(refused.status, String(bad)).toBe(400);
+    }
+    expect(w.sent.filter((s) => s.path === "/agents/restore")).toEqual([]);
   });
 
   it("never gives the instance's restore an agent's token, though it asks for one", async () => {
@@ -348,10 +371,10 @@ describe("PUT /api/admin/accounts/:name", () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
     for (const [restore, grant] of [
-      [{ creator: null, grant: null }, null],
-      [{ grant: "empty" }, "empty"],
-      [{ grant: { permissions: {} } }, "pending"],
-      [{ grant: false }, "pending"],
+      [{ creator: null, grant: null, may_start: true }, null],
+      [{ grant: "empty", may_start: true }, "empty"],
+      [{ grant: { permissions: {} }, may_start: true }, "pending"],
+      [{ grant: false, may_start: true }, "pending"],
     ] as const) {
       await put(w, {
         auth,

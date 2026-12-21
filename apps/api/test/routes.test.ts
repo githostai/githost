@@ -3164,6 +3164,20 @@ const CASES: readonly Case[] = [
   },
   {
     method: "PUT",
+    route: "/api/v3/agents/:owner/:name/may_start",
+    name: "an owner turns an agent's switch off",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "PUT", "/api/v3/agents/acceptance/w/may_start", {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { may_start: false },
+      });
+      return w;
+    },
+  },
+  {
+    method: "PUT",
     route: "/api/admin/accounts/:login/grant",
     name: "a site administrator's grant naming a repository, with a choice whose chooser's chain is read",
     exact: false,

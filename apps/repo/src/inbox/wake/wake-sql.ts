@@ -2,11 +2,13 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0001 from "../../../migrations/wake/0001-tables.sql";
 import migration0002 from "../../../migrations/wake/0002-no-mark.sql";
+import migration0003 from "../../../migrations/wake/0003-live-window.sql";
 import type { Migration } from "@githost/lib/migrate";
 
 const wakeMigrations: readonly Migration[] = [
   { aspect: "wake", version: 1, name: "tables", sql: migration0001 },
   { aspect: "wake", version: 2, name: "no-mark", sql: migration0002 },
+  { aspect: "wake", version: 3, name: "live-window", sql: migration0003 },
 ];
 
 type WakeRow = {
@@ -149,12 +151,31 @@ function unsayWake(
     .toArray();
 }
 
+/** The newest live generation a window's take has carried (githost#315); 0 when none has. */
+function selectLiveWindow(sql: SqlStorage): number {
+  return (
+    sql
+      .exec<{ gen: number }>("SELECT gen FROM live_window WHERE id = 1")
+      .toArray()[0]?.gen ?? 0
+  );
+}
+
+/** A newer window is live (1 W). */
+function setLiveWindow(sql: SqlStorage, gen: number): void {
+  sql.exec(
+    "INSERT INTO live_window (id, gen) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET gen = excluded.gen",
+    gen,
+  );
+}
+
 export type { WakeRow };
 export {
   listenChanges,
   listened,
   sayWake,
+  selectLiveWindow,
   selectWake as select,
+  setLiveWindow,
   setGone,
   setTookPending,
   slept,

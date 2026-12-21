@@ -68,8 +68,6 @@ export async function run(t: Helpers) {
       issues: "write",
       pull_requests: "write",
       metadata: "read",
-      // An agent can only make agents if its own grant says so.
-      agents: "write",
     },
     repositories: "all",
   };
@@ -104,7 +102,7 @@ export async function run(t: Helpers) {
   const stranger = await mk("rt-stranger", "user");
   // The worker made agents too: a sub-agent, and that one's own.
   const NARROW = {
-    permissions: { contents: "read", metadata: "read", agents: "write" },
+    permissions: { contents: "read", metadata: "read" },
     repositories: "all",
   };
   const sub = asAgent(
