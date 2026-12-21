@@ -44,9 +44,10 @@ const some = left !== null && (left.uses.length > 0 || left.saved.length > 0 || 
       </>
     )}
     {left.next !== null && (
-      <div>
+      <div class="lk">
+        <p class="lk-p">There are more. Removing {who} now leaves those as they are.</p>
         <input type="hidden" name="keys_next" value={left.next} />
-        <Button type="submit" size="sm" name="action" value="keys-next">{left.uses.length > 0 ? "Take away what's unticked, and see more keys" : "See more keys"}</Button>
+        <div><Button type="submit" size="sm" name="action" value="keys-next">{left.uses.length > 0 ? "Take away what's unticked, and see more keys" : "See more keys"}</Button></div>
       </div>
     )}
   </div>
