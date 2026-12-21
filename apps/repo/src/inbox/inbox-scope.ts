@@ -5,7 +5,7 @@
 // with the event feed). On a public repository permissions and a grant's repositories don't matter,
 // as any visitor reads it.
 import { needed } from "../events/event-permissions.ts";
-import type { AgentGrant } from "../tenant/reach/reach.ts";
+import type { ServedGrant } from "../tenant/reach/reach.ts";
 import type { Principal } from "@githost/lib/claims";
 import { isInt, isObject, isStrs } from "../tenant/tenant-parse.ts";
 import type * as Inbox from "./inbox.ts";
@@ -62,7 +62,7 @@ const NOTHING: Inbox.Scope = {
  */
 function scopeOf(
   principal: Principal | undefined,
-  grant: AgentGrant | null,
+  grant: ServedGrant | null,
   now: number,
 ): Inbox.Scope | null {
   if (principal === undefined) return null;
@@ -78,7 +78,9 @@ function scopeOf(
     repos: token === null || token.repos === "all" ? null : token.repos,
     granted: ended
       ? []
-      : grant === null || grant.repos === "all"
+      : // An organization's own agent's repositories are those it has a role on: each read and each
+        // delivery of a line asks for that (readable-ops.ts), as it does for a person.
+        grant === null || grant.repos === "all" || grant.repos === "roles"
         ? null
         : grant.repos,
     lacks: PERMISSIONS.filter((p) => held.some((s) => s[p] === undefined)),

@@ -188,11 +188,18 @@ export function releaseForm(form: HTMLFormElement): void {
     return fetch(location.href, { method: "POST", body }).then(notTooSoon);
   };
 
-  /** Edit and Preview, in place: a page loaded anew would lose the chosen files. */
+  /** Edit, Preview and the notes written, in place: a page loaded anew would lose the chosen files. */
   const preview = async (by: HTMLButtonElement): Promise<void> => {
     const doc = await page(await post(by));
     take(doc, STATE, ".pt-box");
-    form.querySelector<HTMLElement>(".view-tab[aria-pressed=true]")?.focus();
+    // Written notes name a release that has no title.
+    const title = one<HTMLInputElement>("#rel-name");
+    title.value =
+      doc.querySelector<HTMLInputElement>("#rel-name")?.value ?? title.value;
+    // In the element that's there, so it's read out.
+    const wrote = one("[data-rel-wrote]");
+    wrote.textContent =
+      doc.querySelector("[data-rel-wrote]")?.textContent ?? wrote.textContent;
   };
 
   const save = async (by: HTMLButtonElement): Promise<void> => {
@@ -311,9 +318,14 @@ export function releaseForm(form: HTMLFormElement): void {
           files.show();
           one(STATE).querySelector<HTMLElement>("[tabindex]")?.focus();
         } else
-          form
-            .querySelector<HTMLElement>(".view-tab[aria-pressed=true]")
-            ?.focus();
+          (
+            one(STATE).querySelector<HTMLElement>("[tabindex]") ??
+            form.querySelector<HTMLElement>(
+              by.value === "notes"
+                ? "#rel-body"
+                : ".view-tab[aria-pressed=true]",
+            )
+          )?.focus();
       });
   });
   addEventListener("pageshow", (e) => {

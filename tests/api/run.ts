@@ -2993,7 +2993,7 @@ async function main() {
 
   // ---- part "own-hosts": the batteries that serve a host of their own, each run whole, in turn:
   // REST's conventions, page numbers, pull reviews, names claimed at once, the limits on what one
-  // account makes, and a deleted repository's restore and purge by its organization's owners. ----
+  // account makes, a deleted repository's restore and purge by its organization's owners, and a copy of one. ----
   if (part("own-hosts"))
     for (const [file, does] of [
       [
@@ -3010,6 +3010,10 @@ async function main() {
       [
         "org-restore.ts",
         "a deleted repository restored and purged by its organization's owners",
+      ],
+      [
+        "export.ts",
+        "a person's own copy of their repository, by the command they'd run",
       ],
     ] as const)
       await check(`own-hosts: ${file} (own host): ${does}`, async () => {

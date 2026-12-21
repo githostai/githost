@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::vte::ansi::Rgb;
 
-use crate::machine_door::{Pty, frame};
+use crate::machine_door::{Pty, Use, frame};
 use crate::screen::{Screen, quietly};
 
 /// Tells what runs in a terminal which one it's in.
@@ -74,8 +74,8 @@ pub struct Terminals {
     all: Mutex<Vec<Arc<Terminal>>>,
     /// What every window is told about the machine, by name (`say`).
     said: Mutex<BTreeMap<&'static str, serde_json::Value>>,
-    /// Called when a terminal is used: typed in, or printed to.
-    used: Box<dyn Fn() + Send + Sync>,
+    /// Called when a terminal is used: opened or typed in, or printed to.
+    used: Box<dyn Fn(Use) + Send + Sync>,
 }
 
 pub struct Terminal {
@@ -84,6 +84,8 @@ pub struct Terminal {
     by: String,
     /// The agent's session it shows, when it isn't a shell.
     agent: Option<String>,
+    /// The agent's session it works as, as githost names it: none when it's the machine's own.
+    works_as: Option<String>,
     pty: Pty,
     input: SyncSender<Vec<u8>>,
     state: Mutex<State>,
@@ -160,7 +162,7 @@ pub fn ask(payload: &[u8]) -> Option<Ask> {
 
 /// Which terminal a window asks for.
 pub enum Which<'a> {
-    /// The first of its person's shells, or a new one when there are none.
+    /// The first of its person's shells that work as the same one, or a new one when there are none.
     First,
     New,
     Named(&'a str),
@@ -169,7 +171,7 @@ pub enum Which<'a> {
 }
 
 impl Terminals {
-    pub fn new(used: impl Fn() + Send + Sync + 'static) -> Terminals {
+    pub fn new(used: impl Fn(Use) + Send + Sync + 'static) -> Terminals {
         Terminals {
             start: format!("{:08x}", rand::random::<u32>()),
             next: AtomicU32::new(1),
@@ -180,16 +182,20 @@ impl Terminals {
     }
 
     /// The terminal `by` asks for, and whether it's new. None when it names one that isn't there any
-    /// more, or isn't theirs. `setup` is asked only for a new one, and told whether it's their first.
+    /// more, or isn't theirs. `works_as` is the agent's session a new one works as. `setup` is asked only
+    /// for a new one, and told whether it's their first that works as that.
     pub fn open<'a>(
         self: &Arc<Self>,
         by: &str,
         which: &Which,
+        works_as: Option<&str>,
         setup: impl FnOnce(bool) -> Setup<'a>,
     ) -> Result<Option<Arc<Terminal>>, String> {
         // Held until the new one is listed, so two windows opening at once share one first terminal.
         let mut all = hold(&self.all);
-        let first = all.iter().find(|t| t.by == by && t.agent.is_none());
+        let first = all
+            .iter()
+            .find(|t| t.by == by && t.agent.is_none() && t.works_as.as_deref() == works_as);
         let is_first = first.is_none();
         match which {
             Which::Named(id) => {
@@ -212,11 +218,11 @@ impl Terminals {
             ));
         }
         let t = self
-            .start(by, which, setup(is_first))
+            .start(by, which, works_as, setup(is_first))
             .map_err(|e| format!("the shell couldn't start: {e}"))?;
         all.push(t.clone());
         drop(all);
-        (self.used)();
+        (self.used)(Use::Act);
         self.tell(by);
         Ok(Some(t))
     }
@@ -225,6 +231,7 @@ impl Terminals {
         self: &Arc<Self>,
         by: &str,
         which: &Which,
+        works_as: Option<&str>,
         setup: Setup,
     ) -> std::io::Result<Arc<Terminal>> {
         // `"$@"`, so nothing in what's run is read as shell.
@@ -259,6 +266,7 @@ impl Terminals {
                 Which::Agent(id) => Some(id.to_string()),
                 _ => None,
             },
+            works_as: works_as.map(String::from),
             pty,
             input,
             state: Mutex::new(State {
@@ -367,7 +375,7 @@ impl Terminals {
             };
             drop(state);
             if !drawing {
-                (self.used)();
+                (self.used)(Use::Sign);
             }
             if titled {
                 self.tell(&t.by);
@@ -400,6 +408,7 @@ impl Terminals {
                     "id": t.id,
                     "title": hold(&t.state).screen.title(),
                     "agent": t.agent.is_some(),
+                    "as": t.works_as,
                 })
             })
             .collect();
@@ -481,7 +490,7 @@ impl Terminals {
 
     /// Send what someone typed: false once the terminal has ended.
     pub fn typed(&self, t: &Terminal, bytes: Vec<u8>) -> bool {
-        (self.used)();
+        (self.used)(Use::Act);
         hold(&t.state).typed = Instant::now();
         t.input.send(bytes).is_ok()
     }

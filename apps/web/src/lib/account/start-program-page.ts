@@ -1,0 +1,489 @@
+// What /new/program shows and does (githost/program#191): the form's fields from what was typed, from a chat's
+// proposal or from the defaults; what the press would make, as the page says it; and the press.
+//
+// Bounds, in subrequests, the shell's 2 apart: a proposal 1, the owners 2, a repository they have 3, where it could run 2, the
+// lead's name 1, and the first part of the press (startProgram's "words"), 8: the press, the repository, its files and
+// the issue, each written down. The second part, the lead and its session, is the page after Start's request, which this
+// one sends on to with a 307, so neither comes near a request's limits.
+
+import type * as Proposal from "@githost/auth/proposal";
+import { HttpError } from "@githost/lib/http-error";
+import {
+  AMOUNT,
+  LEAD,
+  nameFrom,
+  repoNameWrong,
+  startedPath,
+  type Draft,
+  type RoleFile,
+} from "../start-program";
+import type { Services } from "../services/request";
+import {
+  choiceOf,
+  EITHER_PLACE,
+  ON_GITHOST,
+  whereChoices,
+  type ClaudeHere,
+  type WhereChoice,
+} from "../where";
+import { agentNamed } from "./sessions";
+import { amountWords, dollars } from "./start";
+import {
+  filesIn,
+  ownersHere,
+  programPlaces,
+  readProposal,
+  readTarget,
+  startProgram,
+  type ProgramOwner,
+  type Target,
+} from "./start-program";
+
+/** What a refusal is beside. */
+export type RefusedAt =
+  | "words"
+  | "name"
+  | "have"
+  | "lead"
+  | "amount"
+  | "where"
+  | "form";
+
+export interface ProgramRefusal {
+  readonly at: RefusedAt;
+  readonly why: string;
+}
+
+/** What's settled because a press made it already. */
+export interface Settled {
+  readonly repository: boolean;
+  readonly words: boolean;
+  readonly lead: boolean;
+}
+
+export interface ProgramPage {
+  /** This start's id: the proposal's, or one made for a form that has none. */
+  readonly id: string;
+  readonly version: number | null;
+  readonly draft: Draft;
+  /** The app that wrote the proposal; null for the person's own. */
+  readonly client: string | null;
+  readonly owners: readonly ProgramOwner[];
+  /** Whose the program is: the chosen owner, or the repository's. */
+  readonly owner: ProgramOwner;
+  readonly target: Target | null;
+  readonly choices: readonly WhereChoice[];
+  readonly claude: ClaudeHere | null;
+  /** The files the press writes, and those it leaves. */
+  readonly files: readonly string[];
+  readonly there: readonly string[];
+  readonly settled: Settled;
+  /** A start that was pressed and hasn't finished. */
+  readonly unfinished: boolean;
+  readonly refused: ProgramRefusal | null;
+  /** The chat changed it since: the page links to it as it is now. */
+  readonly changed: boolean;
+  readonly status: number;
+}
+
+const text = (form: FormData, k: string): string => {
+  const v = form.get(k);
+  return typeof v === "string" ? v : "";
+};
+
+const newId = (): string =>
+  [...crypto.getRandomValues(new Uint8Array(16))]
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+const ID = /^[0-9a-f]{32}$/;
+/** An agent's name, as auth takes it. */
+const LEAD_NAME = /^[A-Za-z0-9](?:-?[A-Za-z0-9]){0,38}$/;
+
+/** The form as it was sent. A textarea sends CRLF for each line's end. */
+function sent(form: FormData, understood: string): Draft {
+  return {
+    words: text(form, "words").replace(/\r\n?/g, "\n"),
+    understood,
+    kind: text(form, "kind") === "have" ? "have" : "new",
+    owner: text(form, "owner"),
+    name: text(form, "name").trim(),
+    visibility: text(form, "visibility") === "public" ? "public" : "private",
+    have: text(form, "have").trim(),
+    lead: text(form, "lead").trim(),
+    amount: text(form, "amount").trim(),
+    where: text(form, "where"),
+  };
+}
+
+/** A stored proposal as the form shows it: the plan once it was pressed, else what was asked. */
+function stored(p: Proposal.View, me: string): Draft {
+  const { plan } = p;
+  const repo = plan?.repository ?? p.repository;
+  const had = plan !== null && plan.repository.repoId !== null;
+  const budget = plan?.budget ?? p.budget;
+  return {
+    words: plan?.words ?? p.words,
+    understood: plan?.understood ?? p.understood ?? "",
+    kind: had ? "have" : "new",
+    owner: repo?.owner ?? me,
+    name: had ? "" : (repo?.name ?? nameFrom(p.words)),
+    visibility: repo?.visibility ?? "private",
+    have: had && repo !== null ? `${repo.owner}/${repo.name}` : "",
+    lead: plan?.lead ?? p.lead ?? "",
+    amount: budget === null ? AMOUNT : amountWords(budget / 1_000_000).slice(1),
+    where: "",
+  };
+}
+
+/** A page opened with nothing written: from a repository's own link, that one. */
+function fresh(url: URL, me: string): Draft {
+  const have = url.searchParams.get("repo") ?? "";
+  return {
+    words: "",
+    understood: "",
+    kind: have === "" ? "new" : "have",
+    owner: url.searchParams.get("owner") ?? me,
+    name: "",
+    visibility: "private",
+    have,
+    lead: "",
+    amount: AMOUNT,
+    where: "",
+  };
+}
+
+/** Whether somebody named `login` is an agent now (1 call). */
+async function taken(s: Services, login: string): Promise<boolean> {
+  try {
+    await agentNamed(s, login, "retired-too");
+    return true;
+  } catch (e) {
+    if (e instanceof HttpError && e.status === 404) return false;
+    throw e;
+  }
+}
+
+/** Where a new lead would run, when nobody has said: githost when it can, else a computer that's on. */
+function usual(
+  choices: readonly WhereChoice[],
+  claude: ClaudeHere | null,
+  online: readonly string[],
+): string {
+  const githost = choices.some((c) => c.value === ON_GITHOST);
+  if (githost && claude?.credential?.state === "kept") return ON_GITHOST;
+  const on = choices.find((c) => online.includes(c.value));
+  return on?.value ?? (githost ? ON_GITHOST : (choices[0]?.value ?? ""));
+}
+
+/** Everything the page reads, for a GET or a POST; or where to go instead. */
+/**
+ * Where the page sends its person. 307 keeps the press's POST, so its second part runs on the page after Start
+ * without another press: the browser sends the same form there.
+ */
+export interface PageRedirect {
+  readonly redirect: string;
+  readonly status: 303 | 307;
+}
+
+export async function programPage(
+  s: Services,
+  me: { readonly id: number; readonly login: string },
+  url: URL,
+  form: FormData | null,
+  roles: Readonly<Record<RoleFile, string>>,
+): Promise<ProgramPage | PageRedirect | null> {
+  const asked = url.searchParams.get("proposal");
+  const sentId = form === null ? "" : text(form, "id");
+  const id = asked ?? (ID.test(sentId) ? sentId : null);
+  const [proposal, owners] = await Promise.all([
+    id === null ? null : readProposal(s, id),
+    ownersHere(s, me),
+  ]);
+  // A link to one that has gone, or isn't theirs: the page says it isn't there.
+  if (asked !== null && proposal === null) return null;
+  if (proposal?.state === "started")
+    return { redirect: startedPath(proposal.id), status: 303 };
+  if (proposal?.state === "expired" && form === null) return null;
+
+  const first =
+    form !== null
+      ? sent(form, proposal?.understood ?? "")
+      : proposal !== null
+        ? stored(proposal, me.login)
+        : fresh(url, me.login);
+  const made = proposal?.made ?? {};
+  const plan = proposal?.plan ?? null;
+  const settled: Settled = {
+    repository: plan !== null && made.repoId !== undefined,
+    words: made.commit !== undefined || made.issue !== undefined,
+    lead: made.agentId !== undefined,
+  };
+  // What a press made can't change here, whatever the form says.
+  const before = proposal === null ? null : stored(proposal, me.login);
+  let draft: Draft = {
+    ...first,
+    ...(before !== null && settled.repository
+      ? {
+          kind: before.kind,
+          owner: before.owner,
+          name: before.name,
+          visibility: before.visibility,
+          have: before.have,
+        }
+      : {}),
+    ...(before !== null && settled.words ? { words: before.words } : {}),
+    ...(before !== null && settled.lead
+      ? { lead: before.lead, amount: before.amount }
+      : {}),
+  };
+
+  const asksFor =
+    draft.kind === "have" && /^[^/\s]+\/[^/\s]+$/.test(draft.have);
+  const target = asksFor ? await readTarget(s, draft.have) : null;
+  const mine = owners[0]!;
+  const owner =
+    (target !== null
+      ? owners.find((o) => o.id === target.ownerId)
+      : owners.find(
+          (o) => o.login.toLowerCase() === draft.owner.toLowerCase(),
+        )) ?? mine;
+  const theirs = target === null || owner.id === target.ownerId;
+
+  const starting = form !== null && text(form, "action") === "start";
+  const again = plan !== null;
+  const name = draft.lead === "" ? LEAD : draft.lead;
+  // The name an earlier press asked for may be held by this start's own lead: the press itself tells which.
+  const mayBeOurs =
+    plan !== null && plan.lead === name && plan.repository.ownerId === owner.id;
+  const [{ claude, runners }, nameTaken] = await Promise.all([
+    programPlaces(s, owner),
+    mayBeOurs || !LEAD_NAME.test(name)
+      ? false
+      : taken(s, `${owner.login}/${name}`),
+  ]);
+  const choices = whereChoices({
+    runners,
+    claude,
+    maySet: true,
+    whose: owner.org ? `${owner.login}'s` : "your",
+    starting: true,
+  });
+  const online = runners.filter((r) => r.online).map((r) => r.id);
+  // A place this owner hasn't got, as after another owner was chosen, is no choice.
+  const where = choices.some((c) => c.value === draft.where)
+    ? draft.where
+    : plan !== null && form === null
+      ? (choices.find(
+          (c) =>
+            JSON.stringify(choiceOf(c.value)) === JSON.stringify(plan.place),
+        )?.value ?? usual(choices, claude, online))
+      : usual(choices, claude, online);
+  const repoName = target?.name ?? draft.name;
+  draft = {
+    ...draft,
+    owner: owner.login,
+    where,
+    lead:
+      draft.lead !== ""
+        ? draft.lead
+        : !nameTaken
+          ? LEAD
+          : repoName === ""
+            ? ""
+            : `${repoName.replace(/[^A-Za-z0-9]+/g, "-").slice(0, 34)}-${LEAD}`,
+  };
+
+  const files =
+    settled.words && plan !== null
+      ? plan.files
+      : target !== null
+        ? target.missing
+        : filesIn("roles");
+  const page: ProgramPage = {
+    id: id ?? newId(),
+    version: proposal?.version ?? null,
+    draft,
+    client: proposal?.client ?? null,
+    owners,
+    owner,
+    target,
+    choices,
+    claude,
+    files,
+    there: target?.there ?? [],
+    settled,
+    unfinished: again,
+    refused: null,
+    changed: false,
+    status: 200,
+  };
+  const refuse = (
+    at: RefusedAt,
+    why: string,
+    more: Partial<ProgramPage> = {},
+  ): ProgramPage => ({
+    ...page,
+    ...more,
+    refused: { at, why },
+    status: 422,
+  });
+  /** What's wrong with the repository they have; null when nothing is. */
+  const haveWrong =
+    draft.kind !== "have"
+      ? null
+      : draft.have === ""
+        ? "Name the repository, as owner/name."
+        : target === null
+          ? `There's no repository ${draft.have} you can read.`
+          : !theirs
+            ? `${target.owner}/${target.name} isn't yours or an organization's you own. A program's lead belongs to the repository's owner.`
+            : target.archived
+              ? `${target.owner}/${target.name} is archived, so nothing can be added to it.`
+              : null;
+  if (!starting)
+    // Looking again at a repository says what's wrong with it; an empty form isn't wrong yet.
+    return haveWrong !== null && draft.have !== ""
+      ? refuse("have", haveWrong)
+      : page;
+
+  if (draft.words.trim() === "")
+    return refuse("words", "Say what you want made.");
+  if (haveWrong !== null) return refuse("have", haveWrong);
+  if (draft.kind === "new") {
+    if (draft.name === "") {
+      const suggested = nameFrom(draft.words);
+      return refuse(
+        "name",
+        suggested === ""
+          ? "Give the repository a name."
+          : `It would be named ${suggested}. Change that if you like, then press Start.`,
+        { draft: { ...draft, name: suggested } },
+      );
+    }
+    const wrong = repoNameWrong(draft.name);
+    if (wrong !== null) return refuse("name", wrong);
+  }
+  if (!LEAD_NAME.test(draft.lead))
+    return refuse(
+      "lead",
+      draft.lead === ""
+        ? "Give the lead a name."
+        : "The lead's name is letters, digits and single hyphens, at most 39.",
+    );
+  if (nameTaken && first.lead !== "")
+    return refuse(
+      "lead",
+      `There's an agent named ${owner.login}/${draft.lead} already. Give this one another name.`,
+    );
+  if (nameTaken)
+    return refuse(
+      "lead",
+      `You have an agent named ${LEAD} already, so this one would be ${draft.lead}. Change that if you like, then press Start.`,
+    );
+  const amount = dollars(draft.amount);
+  if (!Number.isFinite(amount) || amount <= 0)
+    return refuse(
+      "amount",
+      "The most it may spend is a number of dollars above zero, as 20 or 12.50.",
+    );
+  const place = choiceOf(draft.where);
+  if (place === null || choices.length === 0)
+    return refuse("where", "There's nowhere for it to run yet.");
+  const kept =
+    claude?.credential?.state === "kept" ||
+    claude?.credential?.state === "unsure";
+  if (
+    !kept &&
+    (place.place === "githost" ||
+      (place.place === EITHER_PLACE && online.length === 0))
+  )
+    return refuse(
+      "where",
+      "It can't run on githost until there's a Claude credential for it. Nothing has been made.",
+    );
+  // The files and the repository as the page showed them: a page drawn before either changed shows them first.
+  if (
+    target !== null &&
+    !settled.repository &&
+    text(form, "shown") !== shownOf(page)
+  )
+    return refuse(
+      "have",
+      `This is what a start would add to ${target.owner}/${target.name}. Look it over, then press Start.`,
+    );
+
+  const pressing: Proposal.Plan = {
+    words: draft.words,
+    understood: draft.understood === "" ? null : draft.understood,
+    repository:
+      settled.repository && plan !== null
+        ? plan.repository
+        : target !== null
+          ? {
+              ownerId: target.ownerId,
+              owner: target.owner,
+              name: target.name,
+              visibility: target.visibility,
+              repoId: target.repoId,
+            }
+          : {
+              ownerId: owner.id,
+              owner: owner.login,
+              name: draft.name,
+              visibility: draft.visibility,
+              repoId: null,
+            },
+    files,
+    lead: draft.lead,
+    budget: Math.round(amount * 1_000_000),
+    place,
+  };
+  try {
+    const seen = Number(text(form, "version"));
+    const outcome = await startProgram(s, {
+      id: page.id,
+      me,
+      plan: pressing,
+      version:
+        proposal === null || !Number.isSafeInteger(seen) || seen < 1
+          ? null
+          : seen,
+      roles,
+      again,
+      part: "words",
+    });
+    if (outcome.kind !== "stopped")
+      return {
+        redirect: startedPath(outcome.id),
+        status: outcome.kind === "more" ? 307 : 303,
+      };
+    const { proposal: now } = outcome;
+    const at: RefusedAt = outcome.at === "files" ? "form" : outcome.at;
+    return refuse(at, outcome.why, {
+      version: now.version,
+      unfinished: true,
+      settled: {
+        repository: now.made.repoId !== undefined,
+        words: now.made.commit !== undefined || now.made.issue !== undefined,
+        lead: now.made.agentId !== undefined,
+      },
+    });
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    if (e.type === "proposal-changed" && !again)
+      return refuse(
+        "form",
+        "Claude changed this after you opened it, so nothing was started. Open it again to see what it says now.",
+        { changed: true },
+      );
+    return refuse(
+      "form",
+      `Nothing was started: ${e.message.replace(/\.$/, "")}.`,
+    );
+  }
+}
+
+/** What the page showed of a repository they have: which, and the files it would add. */
+export const shownOf = (p: Pick<ProgramPage, "target" | "files">): string =>
+  p.target === null ? "" : [String(p.target.repoId), ...p.files].join("|");

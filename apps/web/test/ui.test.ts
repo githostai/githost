@@ -206,6 +206,7 @@ const PAGES: readonly (readonly [
   ["/orgs", "Your organizations"],
   ["/organizations/new", "Create a new organization"],
   ["/new", "Create a new repository"],
+  ["/new/program", "Start a program"],
   ["/pulls", "Pull requests"],
   ["/agents", "Agents"],
   ["/agents/ada/builder-1", "Builder"],
@@ -216,7 +217,7 @@ const PAGES: readonly (readonly [
   ["/ada?tab=repositories", "Ada Lovelace"],
   ["/ada?tab=activity", "Ada Lovelace"],
   ["/agents/ada/builder-1/sessions/s2", "atlas#3"],
-  ["/agents/ada/builder-1/sessions/s1", "A session with no goal"],
+  ["/agents/ada/builder-1/sessions/s1", "A conversation with builder-1"],
   ["/agents/ada/builder-1/sessions/s3", "atlas#13"],
   ["/agents/ada/builder-1/sessions/s4", "atlas#14"],
   ["/agents/acceptance/scout/sessions/s5", "atlas#15"],
@@ -731,6 +732,61 @@ void describe("server rendering", () => {
       without,
       /id="unbudget"[\s\S]*Nothing limits what builder-1 spends from then on\.[\s\S]*value="unbudget"/,
     );
+    // Its Fund form names the funding, afresh each time it's drawn, so one form adds its money once (#650).
+    const fundForm = async () =>
+      /name="once"[^>]* value="([^"]+)"/.exec(
+        await (await get("/agents/ada/builder-1?tab=sessions&fund=1")).text(),
+      )?.[1];
+    const drawn = await fundForm();
+    assert.match(drawn ?? "", /^[0-9a-f-]{36}$/);
+    assert.notEqual(await fundForm(), drawn);
+    let flashed = "";
+    const fund = async (once: string, amount: string) => {
+      const r = await fetch(`${base}/agents/ada/builder-1?tab=sessions`, {
+        method: "POST",
+        body: new URLSearchParams({ action: "fund", amount, once }),
+        headers: {
+          ...as(SESSION),
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+      assert.equal(r.status, 303);
+      flashed =
+        /githost_flash=[^;]*/.exec(r.headers.get("set-cookie") ?? "")?.[0] ??
+        "";
+      return new URL(r.headers.get("location") ?? "", base).searchParams;
+    };
+    assert.match(
+      (await fund("a-new-one", "5")).get("done") ?? "",
+      /^Funded \$5/,
+    );
+    assert.match(
+      (await fund("sent-before", "5")).get("done") ?? "",
+      /^\$5\.00 was added once\. That form was sent again, and that added nothing more\. It has \$10\.00 left now\.$/,
+    );
+    const other = await fund("sent-before", "7");
+    assert.match(
+      other.get("failed") ?? "",
+      /^That form had already added its money/,
+    );
+    assert.equal(other.get("fund"), "1");
+    // The refusal is in the fresh form, with what's left, once, and takes the focus.
+    const fresh = await fetch(
+      `${base}/agents/ada/builder-1?${other.toString()}`,
+      {
+        headers: { cookie: `${as(SESSION).cookie}; ${flashed}` },
+        redirect: "manual",
+      },
+    );
+    assert.equal(fresh.status, 200);
+    const again = await fresh.text();
+    assert.match(
+      again,
+      /id="fund"[\s\S]*?data-focus-on-load[\s\S]*?nothing more was added\. ada\/builder-1 has \$5\.00 left\. To add more, say how much below\./,
+    );
+    assert.equal(again.split("nothing more was added").length, 2);
     // One that has a budget isn't offered another: Fund… adds to it.
     assert.doesNotMatch(without, /Give it a budget…/);
     // What it's for, above its goal and apart from it; its form says who can read it.
@@ -904,6 +960,30 @@ void describe("server rendering", () => {
       assert.match(no.text, new RegExp(`<option value="${role}" selected`));
       assert.ok(no.text.includes(`value="${program}"`), program);
     }
+    // Money is added only to the budget the form showed: from a form left open since it changed, nothing is
+    // added and nothing starts, and the form comes back with what's left now (githost#630).
+    assert.match(start, /name="was"[^>]*value="[\d.]+"/);
+    const stale = await startIn({ where: "r1" });
+    assert.equal(stale.status, 409);
+    assert.match(
+      stale.text,
+      /budget changed since you opened this, so nothing was added and it didn(?:'|&#39;)t start/,
+    );
+    assert.match(stale.text, /name="left"[^>]*value="[\d.]+"/);
+    assert.match(stale.text, />Read the new tiles<\/textarea>/);
+    assert.match(stale.text, /name="goal"[^>]*value="acceptance\/atlas#3"/);
+    // The money goes before the start: one refused after it says that it went.
+    const paid = await startIn({
+      where: "r1",
+      was: "5",
+      left: "5",
+      amount: "20",
+    });
+    assert.equal(paid.status, 422);
+    assert.match(
+      paid.text,
+      /\$15 was added to ada\/builder-1(?:'|&#39;)s budget, but it didn(?:'|&#39;)t start: /,
+    );
     // Its tokens and Revoke are under More, not a block on the overview; Revoke asks first.
     assert.doesNotMatch(page, /id="cred-h"/);
     assert.match(page, /href="\/settings\/tokens\?for=ada%2Fbuilder-1"/);
@@ -4839,7 +4919,7 @@ void describe("server rendering", () => {
       name: "",
     });
     assert.equal(taken.status, 200);
-    assert.match(await taken.text(), /That login won(&#39;|')t do/);
+    assert.match(await taken.text(), /The agent wasn(&#39;|')t created: /);
     const revoked = await post("/settings/agents", {
       action: "revoke",
       login: "ada/builder-1",
@@ -5713,6 +5793,35 @@ void describe("server rendering", () => {
       /<form method="post" action="\/agents\/ada\/builder-1\/sessions\/s2"/,
     );
     assert.match(live, /Anyone who can see [\w-]+\/atlas can read this\./);
+    // One that couldn't start: named by what it was started with, over, and its computer's words whole (#630).
+    const failed = await (
+      await get("/agents/ada/builder-1/sessions/s13")
+    ).text();
+    assert.match(failed, /<h1[^>]*><q[^>]*>Say hello, then wait\.<\/q>/);
+    assert.match(failed, /accept the trust prompt, then start it again\./);
+    // Those words lead the page, before its details, and nothing says that it ran.
+    assert.ok(
+      failed.indexOf("accept the trust prompt") <
+        failed.indexOf('class="ss-details"'),
+    );
+    assert.match(failed, /Asked for <time/);
+    assert.match(
+      failed,
+      /It didn(?:'|&#39;)t start, so there(?:'|&#39;)s no conversation\./,
+    );
+    assert.doesNotMatch(
+      failed,
+      /Still going|Nothing here yet|has ended|no goal/i,
+    );
+    // Another conversation somebody started on their own computer renewed nothing.
+    const another = await (
+      await get("/agents/ada/builder-1/sessions/s12")
+    ).text();
+    assert.match(
+      another,
+      /Came after<\/dt><dd[^>]*><a href="\/agents\/ada\/builder-1\/sessions\/s8"/,
+    );
+    assert.doesNotMatch(another, /Renewed|no goal|Still going/);
     const ended = await (await get("/agents/ada/builder-1/sessions/s1")).text();
     assert.doesNotMatch(ended, /id="write-h"/);
     assert.match(
@@ -6822,6 +6931,33 @@ void describe("server rendering", () => {
       page,
       /label-attention[^>]*>no access<\/span><\/p>\s*<p[^>]*>Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a> for <a href="\/hopper"[^>]*>hopper<\/a>, who has no access here, so it can't use the Write it was given\./,
     );
+    // Sent here for one agent: its login is in the form, or its access is there to change if it has some.
+    assert.match(
+      await get("/acceptance/atlas/settings/access?add=1&login=ada%2Fscribe"),
+      /<h2 id="grant-h"[^>]*>Add users or agents<\/h2>[\s\S]*id="grant-login"[^>]*value="ada\/scribe"/,
+    );
+    assert.match(
+      await get(
+        "/acceptance/atlas/settings/access?add=1&login=acceptance%2Fscout",
+      ),
+      /<h2 id="grant-h"[^>]*>Change acceptance\/scout(?:'|&#39;)s access<\/h2>/,
+    );
+    // One that works only elsewhere says so, with what was chosen still there.
+    const elsewhere = await (
+      await post({
+        action: "change",
+        login: "acceptance/scout",
+        permission: "maintain",
+        patterns: "",
+        paths: "docs/",
+      })
+    ).text();
+    assert.match(
+      elsewhere,
+      /acceptance\/scout can(?:'|&#39;)t be given access here yet\.[\s\S]*acceptance\/atlas isn(?:'|&#39;)t one of them\./,
+    );
+    assert.doesNotMatch(elsewhere, /Couldn't save\./);
+    assert.match(elsewhere, /value="maintain" checked/);
     // Another is shut out, to let back in.
     assert.match(page, /aria-label="Remove acceptance\/lookout's access"/);
     // The visible words lead the name (WCAG 2.5.3); whose is said to screen readers after them.
@@ -7212,6 +7348,51 @@ void describe("server rendering", () => {
     // One chosen that they can't open any more doesn't stop another change.
     const kept = await save("/DEPLOY_TOKEN/edit", { repos_kept: "1" });
     assert.equal(kept.status, 303);
+  });
+
+  void test("Start a program: what's missing is said with everything kept, and a press that loses its hold leaves the steps to the one that has it", async () => {
+    const id = "ab".repeat(16);
+    const press = (over: Record<string, string>) =>
+      fetch(`${base}/new/program`, {
+        method: "POST",
+        redirect: "manual",
+        headers: { cookie: `githost_session=${SESSION}`, origin: base },
+        body: new URLSearchParams({
+          id,
+          version: "",
+          shown: "",
+          action: "start",
+          kind: "new",
+          owner: "ada",
+          name: "valley-birds",
+          visibility: "private",
+          words: "A field guide to the birds of our valley.",
+          lead: "birds-lead",
+          amount: "20",
+          where: "r1",
+          ...over,
+        }),
+      });
+    for (const [over, why] of [
+      [{ words: "" }, /Say what you want made/],
+      [{ name: "" }, /value="field-guide-birds-valley"/],
+      [{ name: "two words" }, /letters, digits/],
+      [{ lead: "-no" }, /single hyphens/],
+      [{ amount: "none" }, /number of dollars above zero/],
+      [{ where: "githost" }, /until there(?:'|&#39;)s a Claude credential/],
+      [{ kind: "have", have: "" }, /as owner\/name/],
+    ] as const) {
+      const r = await press(over);
+      const html = await r.text();
+      assert.equal(r.status, 422, JSON.stringify(over));
+      assert.match(html, why);
+      if (!("words" in over)) assert.match(html, /birds of our valley/);
+    }
+    // Its repository was made, and writing that down is refused. Going on would commit to it, which the
+    // stand-in refuses with a 422 page: this goes to the start's own page.
+    const lost = await press({});
+    assert.equal(lost.status, 303);
+    assert.equal(lost.headers.get("location"), `/new/program/${id}`);
   });
 
   void test("Watching lists the viewer's Inbox watches by repository, and unwatches one in its repository", async () => {
