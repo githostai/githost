@@ -45,7 +45,14 @@ export interface Heard {
   readonly command?: Command | undefined;
   readonly now?: Now | undefined;
   /** More of what it's writing: a command's text, or an edit's, as it comes. */
-  readonly more?: { readonly id: string; readonly text: string } | undefined;
+  readonly more?:
+    | {
+        readonly id: string;
+        readonly text: string;
+        /** All of it, in place of what came before. */
+        readonly again: boolean;
+      }
+    | undefined;
   /** Why there's no session to follow just now. */
   readonly away?: string | undefined;
 }
@@ -77,7 +84,11 @@ export class Follower {
     if (writing !== undefined)
       return {
         ...NOTHING,
-        more: { id: writing, text: text(message, "more") ?? "" },
+        more: {
+          id: writing,
+          text: text(message, "more") ?? "",
+          again: field(message, "again") === true,
+        },
       };
     const now = field(message, "now");
     if (now !== undefined) return this.#now(now);

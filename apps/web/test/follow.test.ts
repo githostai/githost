@@ -81,6 +81,7 @@ void test("a script comes as it's written", () => {
   assert.deepEqual(new Follower().hear({ writing: "a", more: "sed -i" }).more, {
     id: "a",
     text: "sed -i",
+    again: false,
   });
 });
 

@@ -12,7 +12,12 @@ import {
   type RefObject,
 } from "react";
 import { machineUrl } from "../lib/machine-view";
-import { Follower, type Command, type Now } from "../lib/workspace/follow";
+import {
+  Follower,
+  type Command,
+  type Now,
+  type Said,
+} from "../lib/workspace/follow";
 import { Pace, type Sight } from "../lib/workspace/pace";
 import { placeOf, travel } from "../lib/workspace/travel";
 import type { Beside, WorkspaceHandle } from "./workspace/Workspace.tsx";
@@ -31,22 +36,42 @@ type Doing =
   | { readonly kind: "waiting"; readonly since: number }
   | { readonly kind: "away"; readonly why: string };
 
-/** Where its face is: a file, or the line that says what it's running. */
+/** Where its face is: a file, or the command it's writing or running. */
 type Face =
   | { readonly at: "file"; readonly path: string }
-  | { readonly at: "line" }
+  | { readonly at: "run" }
   | undefined;
 
+/** The command in front of the person: as it's written, while it runs, and how it ended. */
+interface Run {
+  readonly id: string;
+  readonly text: string;
+  readonly why: string | undefined;
+  readonly writing: boolean;
+  readonly began: number | undefined;
+  readonly over:
+    | { readonly result: string; readonly failed: boolean }
+    | undefined;
+}
+
 const FILE_FACE = ".ws-face";
-const LINE_FACE = ".fl-face";
+const RUN_FACE = ".fr-face";
+/** Its words kept on the page, newest last. */
+const WORDS = 40;
 /** A page nobody is looking at lets go of the machine after this long, and joins as it is when seen again. */
 const AWAY_MS = 60_000;
 
 export interface Following {
   /** For workspace: whose face is on which file. */
   readonly beside: Beside | undefined;
-  /** The line saying what it's doing, with its face while it runs something. */
+  /** The line saying what it's doing. */
   readonly line: ReactNode;
+  /** The command it's writing or running, with its face, while there is one. */
+  readonly run: ReactNode;
+  /** What it said, and what was written to it. */
+  readonly words: ReactNode;
+  /** What it's doing, for the page to draw by: `thinking` makes its face breathe. */
+  readonly doing: Doing["kind"];
   /** The person went somewhere of their own: the page stops going after the agent. */
   readonly theirOwn: () => void;
 }
@@ -67,6 +92,8 @@ export function useFollowing({
   const [face, setFace] = useState<Face>();
   const [doing, setDoing] = useState<Doing>({ kind: "idle" });
   const [following, setFollowing] = useState(true);
+  const [run, setRun] = useState<Run>();
+  const [said, setSaid] = useState<readonly Said[]>([]);
   const commands = useRef(new Map<string, Command>());
   const from = useRef<DOMRect | undefined>(undefined);
   const followingNow = useRef(true);
@@ -78,7 +105,7 @@ export function useFollowing({
       const el = root.current;
       if (el !== null)
         from.current =
-          placeOf(el, LINE_FACE) ?? placeOf(el, FILE_FACE) ?? from.current;
+          placeOf(el, RUN_FACE) ?? placeOf(el, FILE_FACE) ?? from.current;
       setFace(next);
     },
     [root],
@@ -90,11 +117,21 @@ export function useFollowing({
         if (followingNow.current)
           workspace.current?.openFile({ path: sight.path, follow: true });
         goTo({ at: "file", path: sight.path });
+        // What it ran before stays said on the line, and goes from in front of the files.
+        setRun((had) => (had?.writing === true ? had : undefined));
         return;
       }
       const command = commands.current.get(sight.step);
       if (command === undefined) return;
-      goTo({ at: "line" });
+      goTo({ at: "run" });
+      setRun({
+        id: command.id,
+        text: command.text,
+        why: command.why,
+        writing: false,
+        began: command.began,
+        over: sight.kind === "ran" ? command.over : undefined,
+      });
       if (sight.kind === "run") setDoing({ kind: "running", command });
       else setDoing({ kind: "ran", command, failed: sight.failed });
     },
@@ -145,15 +182,43 @@ export function useFollowing({
         setDoing({ kind: "away", why: heard.away });
         return;
       }
-      if (heard.command !== undefined)
-        commands.current.set(heard.command.id, heard.command);
+      if (heard.said !== undefined) {
+        const one = heard.said;
+        setSaid((had) =>
+          [...had.filter((w) => w.id !== one.id), one].slice(-WORDS),
+        );
+      }
+      if (heard.command !== undefined) {
+        const c = heard.command;
+        commands.current.set(c.id, c);
+        // Once it begins, the whole command takes the place of what was gathered as it was written.
+        setRun((had) =>
+          had?.id === c.id ? { ...had, text: c.text, why: c.why } : had,
+        );
+      }
       if (heard.more !== undefined) {
-        const { text } = heard.more;
+        const { id, text, again } = heard.more;
         setDoing((had) => ({
           kind: "writing",
           what: "a command",
-          text: (had.kind === "writing" ? had.text : "") + text,
+          text: (had.kind === "writing" && !again ? had.text : "") + text,
         }));
+        if (followingNow.current) workspace.current?.showTerminal();
+        setRun((had) => ({
+          id,
+          text: (had?.id === id && !again ? had.text : "") + text,
+          why: undefined,
+          writing: true,
+          began: undefined,
+          over: undefined,
+        }));
+        setFace((had) => {
+          if (had?.at === "run") return had;
+          const el = root.current;
+          if (el !== null)
+            from.current = placeOf(el, FILE_FACE) ?? from.current;
+          return { at: "run" };
+        });
       }
       if (heard.now !== undefined) onNow(heard.now);
       if (heard.changed.length > 0) workspace.current?.changed();
@@ -203,24 +268,17 @@ export function useFollowing({
       document.removeEventListener("visibilitychange", seen);
       socket?.close();
     };
-  }, [agent, show, workspace]);
+  }, [agent, show, workspace, root]);
 
   // The face is drawn in its new place already; this shows the way it went.
   useLayoutEffect(() => {
     const el = root.current;
     if (el === null || face === undefined) return;
-    void travel(el, face.at === "line" ? LINE_FACE : FILE_FACE, from.current);
+    void travel(el, face.at === "run" ? RUN_FACE : FILE_FACE, from.current);
   }, [face, root]);
 
-  const faceEl = (
-    <span className="fl-face" title={`${short} is here`}>
-      {mark}
-      <span className="sr-only">{short}: </span>
-    </span>
-  );
   const line = (
     <div className="fl" role="status" data-doing={doing.kind}>
-      {face?.at === "line" ? faceEl : <span className="fl-gap" />}
       <Words doing={doing} short={short} />
       {!following && (
         <button
@@ -243,6 +301,16 @@ export function useFollowing({
         ? { path: face.path, face: mark, words: `${short} is here` }
         : undefined,
     line,
+    run:
+      run === undefined ? undefined : (
+        <RunPanel
+          run={run}
+          short={short}
+          face={face?.at === "run" ? mark : undefined}
+        />
+      ),
+    words: <WordsSaid said={said} short={short} />,
+    doing: doing.kind,
     theirOwn: () => setFollowing(false),
   };
 }
@@ -286,4 +354,106 @@ function Words({ doing, short }: { doing: Doing; short: string }): ReactNode {
         </p>
       );
   }
+}
+
+/** How long, as a clock reads it: 0:07. */
+const clock = (ms: number): string => {
+  const secs = Math.max(0, Math.floor(ms / 1000));
+  return `${String(Math.floor(secs / 60))}:${String(secs % 60).padStart(2, "0")}`;
+};
+
+/** The command, in front: its reason, the text as the agent wrote it, how long it's run, and what came back. */
+function RunPanel({
+  run,
+  short,
+  face,
+}: {
+  run: Run;
+  short: string;
+  face: ReactNode;
+}): ReactNode {
+  const [now, setNow] = useState(() => Date.now());
+  const running = run.began !== undefined && run.over === undefined;
+  useEffect(() => {
+    if (!running) return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [running]);
+  const out = useRef<HTMLPreElement>(null);
+  useLayoutEffect(() => {
+    const el = out.current;
+    if (el !== null) el.scrollTop = el.scrollHeight;
+  }, [run]);
+  return (
+    <section className="fr" aria-label={`${short}'s command`}>
+      <header className="fr-h">
+        <span className="fr-face">
+          {face}
+          <span className="sr-only">
+            {face === undefined ? "" : `${short} is here: `}
+          </span>
+        </span>
+        <b>
+          {run.writing
+            ? `${short} is writing a command`
+            : (run.why ?? `${short} ran`)}
+        </b>
+        <span className="fr-state">
+          {run.over !== undefined ? (
+            run.over.failed ? (
+              <b className="fl-bad">failed</b>
+            ) : (
+              <b className="fl-good">done</b>
+            )
+          ) : run.began !== undefined ? (
+            `running, ${clock(now - run.began)}`
+          ) : null}
+        </span>
+      </header>
+      <pre className="fr-out" ref={out}>
+        <span className="fr-cmd">
+          <span className="fr-p" aria-hidden="true">
+            ${" "}
+          </span>
+          {run.text}
+          {run.writing && <span className="fr-caret" aria-hidden="true" />}
+        </span>
+        {run.over !== undefined && run.over.result !== "" && (
+          <span className={run.over.failed ? "fr-res fr-failed" : "fr-res"}>
+            {"\n"}
+            {run.over.result}
+          </span>
+        )}
+      </pre>
+    </section>
+  );
+}
+
+/** What it said and what was written to it, newest last, beside its files. */
+function WordsSaid({
+  said,
+  short,
+}: {
+  said: readonly Said[];
+  short: string;
+}): ReactNode {
+  const list = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (el !== null) el.scrollTop = el.scrollHeight;
+  }, [said]);
+  return (
+    <aside className="fw" aria-label={`What ${short} said`}>
+      <ol ref={list}>
+        {said.map((w) => (
+          <li key={w.id} className={w.by === "agent" ? "fw-its" : "fw-to"}>
+            <p className="fw-who">
+              {w.by === "agent" ? short : `Written to ${short}`}
+            </p>
+            <p className="fw-t">{w.text.trim()}</p>
+          </li>
+        ))}
+      </ol>
+    </aside>
+  );
 }
