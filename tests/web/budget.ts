@@ -65,6 +65,7 @@ export const CEILINGS: Record<string, number> = {
   "-/read/session.ts": 10, // the agent, its tree, the session, its budget, its activity (4)
   "-/read/transcript.ts": 4, // the agent and one page of the transcript, plus the shell's 2
   "-/ui.astro": 2,
+  "-/port.astro": 4, // a browser sent by an app's address: the agent's machine (1), then its name where it's asleep or a one-use code where it's up (1), plus the shell's 2; a wake (POST) is 1, then a redirect
   "404.astro": 2,
   "-/deleted-org/[org].astro": 6, // a deleted organization's page, rewritten to from [org].astro and counted there: the deleted organization (lib/account/org-deletion.ts deletedOrg, 3), and Restore (1), plus the shell's 2
   "-/kept.astro": 2, // a save that wasn't made, with its words: counted in the page it stands for; asked for directly, the shell's alone

@@ -11576,7 +11576,15 @@ jobs:
           ) &&
           refused.html.includes("Name it by its owner and its name") &&
           refused.html.includes('value="Nowhere"'),
-        `a repository that can't be given: ${refused.status} ${pathsAsText(refused.html).split("<main").slice(1).join(" ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500)}`,
+        `a repository that can't be given: ${refused.status} ${pathsAsText(
+          refused.html,
+        )
+          .split("<main")
+          .slice(1)
+          .join(" ")
+          .replace(/<[^>]+>/g, " ")
+          .replace(/\s+/g, " ")
+          .slice(0, 1500)}`,
       );
       v = await audit(page, refused.html);
       expect(v.length === 0, v.join("\n    "));
@@ -16900,6 +16908,19 @@ jobs:
       await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
       // An agent's codespace page: the shell's calls alone, whatever its codespace holds.
       await asked("/agents/ada/ada-runs/codespace", 200, [adaRuns]);
+      // An app's address sent a browser here (lib/port-open.ts): ada-runs's machine isn't up, so its page says
+      // it's asleep, by its name, which costs the most.
+      await at("/-/port", [adaRuns], async () => {
+        const me = await api<{ id: number }>("GET", "/api/v3/user", {
+          auth: `Bearer ${await adaRuns()}`,
+        });
+        const page = `/-/port?at=m${me.id.toString(36)}-5173&state=${"a".repeat(64)}&to=%2F`;
+        const got = await b.get(page);
+        expect(
+          got.status === 200 && got.html.includes("ada-runs"),
+          `${page}: ${String(got.status)}, not its asleep page`,
+        );
+      });
       // An agent's machine: its id by its login, then its Account, which answers (asleep, or not its
       // person's) after the same two calls as an open one.
       await at("/-/machine/ls", [adaRuns], async () => {
