@@ -6,6 +6,17 @@ order: 8
 
 # Accounts
 
+## People
+
+A site administrator makes a person's account, and removes one nobody ever used:
+
+- `POST /api/v3/admin/users` `{"login", "name"?}`: `201`, GitHub's user.
+- `DELETE /api/v3/admin/users/:username`: `204`, and the login can be taken again. `202` when part of
+  it is still being finished; githost finishes it on its own. `422` says why it stays: somebody used
+  it, githost can't tell whether anybody did, or it has something of its own (repositories, agents,
+  Projects, organizations or a role). `404` for a login nobody has, and for anyone who isn't a site
+  administrator. [What goes with it](../using/access.md#organizations-and-teams).
+
 ## Organizations and teams
 
 Organizations own repositories and have **members** (`member` or `owner`), **teams**, and a
@@ -404,7 +415,32 @@ again**):
   saying who suspended it and when.
 
 A suspension leaves the agents it made with it, so a lift gives it back whole. Retiring it is what
-passes them up to its creator.
+passes them up to its creator. They work on, unless they're suspended with it.
+
+**With everyone below it.** `PUT /api/v3/users/:agent/suspended` with `{"everyone_below": true}`
+suspends the agent and every agent below it, however many: those it made, those they made, and so on.
+A person suspends all of their own with `PUT /api/v3/user/suspended_agents`. The agent itself is
+suspended before the answer; the rest follow by themselves, a few at a time. → `202`, and
+`GET` on the same path says how it's going:
+
+- `suspended` (`by`, `at`, `reason`), `unsuspended` (`by`, `at`; `null` while they're suspended), `going`
+  (`suspending` or `unsuspending`), and `done`: everyone has answered and no session is still ending. Once a suspension is
+  done, none of them is working and none starts.
+- `counts`: `agents` found so far, and of those `waiting` (not reached yet), `suspending`, `suspended`,
+  `unsuspended`, `were_working`, `outside`, `own`, `not_resumed` and `spared`.
+- `agents`, 50 a page, past `?after=` a page's `next`: those there's something to say about, or everyone
+  with `?state=all`. Each has its `login`, its `state`, why the last try to reach it `failed`, where its
+  session is `ending` and since when, whether it's working `outside` githost, which can't be stopped from
+  here though it can change nothing on githost, and a suspension of its `own` (`by`, `at`).
+
+An agent another owner answers for is judged by its own owner's rules, and is `spared` when you may not
+suspend it; those below it are still asked. One made or moved there while it's going through is
+suspended too. One that joins later isn't.
+
+`DELETE` with `?everyone_below=true` (or on `/user/suspended_agents`) unsuspends exactly those, wherever
+they've moved since. Those that were working carry on by themselves, and `not_resumed` says why one
+couldn't. One somebody suspended separately stays suspended, as does one under another such suspension.
+`404` `not-stopped` when there's none to undo. Unsuspending one of them alone takes it out of both.
 
 Who may stop its session or suspend it: its person owner, anyone in its chain, an owner of the org that owns it, or a site
 administrator, never with a fine-grained token. Someone who has left the org can't, though they made
