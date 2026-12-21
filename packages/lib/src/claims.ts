@@ -570,7 +570,19 @@ type ClaimsCredential =
    * (apps/api/src/admin/instance-restore.ts). It never leaves api's call, and nothing but the restore's
    * own requests (RESTORE_CALLS) is served on it.
    */
-  | { readonly kind: "instance-restore"; readonly restore: string };
+  | { readonly kind: "instance-restore"; readonly restore: string }
+  /**
+   * What keeps a person's codespace's unpushed work once their access to its repository ended
+   * (program#474, auth's codespace-keep-ops.ts), `codespace` naming it and `repo` its repository: a push
+   * that creates refs under the seal's token's refs, there, or in another repository its person may still
+   * push to, and nothing else anywhere (repo's can.ts keepRole). Sealed for repo alone, and only through
+   * git's front.
+   */
+  | {
+      readonly kind: "keep";
+      readonly codespace: string;
+      readonly repo: number;
+    };
 
 /**
  * A principal with an account: who, and the credential's own ceiling, never what they may do. No
@@ -1119,6 +1131,8 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set<string>([
   "expiresAt",
   "madeSignedIn",
   "opened",
+  // A keep's (program#474): a release before it refuses its seal as a later release's.
+  "codespace",
   "at",
   "by",
 ]);
@@ -1223,6 +1237,12 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
     case "instance-restore":
       return hasOnly(value, ["kind", "restore"]) && isName(value.restore)
         ? { kind: "instance-restore", restore: value.restore }
+        : undefined;
+    case "keep":
+      return hasOnly(value, ["kind", "codespace", "repo"]) &&
+        isName(value.codespace) &&
+        isId(value.repo)
+        ? { kind: "keep", codespace: value.codespace, repo: value.repo }
         : undefined;
     case "token":
       return hasOnly(value, [

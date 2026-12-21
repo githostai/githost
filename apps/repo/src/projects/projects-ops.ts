@@ -1957,11 +1957,11 @@ async function addItems(
   const { project } = await allowed(ctx, "write");
   const creator = callerOf(ctx);
   const numbers = [...new Set(add.numbers)];
-  const fieldsById = new Map(
-    ProjectsSql.selectFields(ctx.sql).map((f) => [f.fieldId, f]),
-  );
+  const fields = ProjectsSql.selectFields(ctx.sql);
+  const fieldsById = new Map(fields.map((f) => [f.fieldId, f]));
   // Each value read before anything is written: one that doesn't fit refuses them all.
-  const values = add.values.flatMap((v) => {
+  const given = [...add.values, ...add.named.map((n) => namedSetOf(fields, n))];
+  const values = given.flatMap((v) => {
     if (v.value === null) return [];
     const field =
       fieldsById.get(v.fieldId) ??

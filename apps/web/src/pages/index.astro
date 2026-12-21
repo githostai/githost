@@ -134,7 +134,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
     )}
     {!firstRun && (newsWords !== "" || latest !== undefined || (seen !== undefined && (far === null || !home.agentsUnread))) && (
       <p class="hm-lede">
-        {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{newsWords !== "" ? <>, {newsWords}.</> : latest !== undefined || home.agentsUnread ? "." : <>, nothing is new.</>}</>}
+        {seen !== undefined && <>{far === "today" ? "Today" : far === "week" ? "In the last 7 days" : <>Since you last looked, <Time at={seen} format="words" /></>}{newsWords !== "" ? <>, {newsWords}.</> : latest !== undefined || home.agentsUnread ? "." : <>, no agent said what it's on.</>}</>}
         {seen === undefined && newsWords !== "" && <>In the last hour, {newsWords}.</>}
         {latest !== undefined && <>{seen !== undefined && " "}<a class="hm-latest" href={accountPath(latest.login, "agent")}>{agentShown(latest.login, latest.owner)}</a> spoke last, <Time at={latest.said.at} format="words" />.</>}
       </p>
@@ -286,12 +286,13 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
           {home.agentsUnread && <CouldntRead what={led.length === 0 ? "your agents" : "some of your agents"} />}
           {led.length > 0 ? (
             <LedAgents agents={led} goals={false} me={me} who={home.who} />
-          ) : home.agentsUnread ? null : anyAgents ? (
+          ) : home.agentsUnread ? null : home.led.quiet > 0 ? null : anyAgents ? (
             <p class="empty ink-links">You don't lead any of these agents directly. <a href="/agents">Agents</a> has what each one says.</p>
           ) : (
             <p class="empty ink-links">When an agent says what it's on, it shows here. <a href="/settings/agents?new=1">Make an agent</a>, and say where it works and what to do.</p>
           )}
-          {home.led.more && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
+          {home.led.quiet > 0 && <p class="hint ink-links">{plural(home.led.quiet, "more agent")} stopped or done a while ago. <a href="/agents">Agents</a> has them.</p>}
+          {home.led.more && home.led.quiet === 0 && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
         </section>
       )}
 

@@ -1697,12 +1697,14 @@ describe("the owner's listing row", () => {
       deliver(id(i), [
         { type: "account/chain", seq, at: seq, accountId: id(i), chain },
       ]);
+    // lead-6 was made long ago and has never run: still a day and more, it's counted, not shown.
+    const recent = Date.now();
     for (const i of [0, 1, 2, 3, 4, 5, 6, 7]) {
       await deliver(id(i), [
         {
           type: "account/created",
           seq: 1,
-          at: 1,
+          at: i === 6 ? 1 : recent,
           accountId: id(i),
           login: i === 7 ? "mona/below" : "mona/lead-" + String(i),
           kind: "Bot",
@@ -1744,6 +1746,8 @@ describe("the owner's listing row", () => {
       statusWithheld: false,
     });
     expect(first.led.agents.map((a) => a.accountId)).not.toContain(id(7));
+    expect(first.led.agents.map((a) => a.accountId)).not.toContain(id(6));
+    expect(first.led.quiet).toBe(1);
     expect(first.led.more).toBe(true);
     // Handed to the person, it's theirs to lead; handed away, it isn't.
     await chained(7, 3, [A.person]);

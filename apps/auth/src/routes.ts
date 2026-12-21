@@ -1175,10 +1175,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/runner/link",
     accepts: [service(["auth"], "runner-queue/moved")],
-    subrequests: 0,
+    subrequests: 3,
     rows: { read: 12, written: 4 },
     summary:
-      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. 204.",
+      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. Gone with agents on it, or back after that, its person hears: their standing in its organization (1), the agents' logins (1) and one delivery (1). 204.",
   },
   {
     aspect: "runner",
@@ -1322,6 +1322,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 40, written: 14 },
     summary:
       "What `git` and `gh` use in a codespace's terminal, for that codespace's own runner alone: its person's, limited to its one repository, an hour. Asked first, and kept: the repository, as them (1), then its owner's rule (1). {token, expiresAt, login}, or {token: null, why}: `no-repository`, `no-access`, or `not-allowed` with who decided. A failure when it can't be asked. 404 for any other runner.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/keep/:id",
+    accepts: [runner],
+    subrequests: 0,
+    // Read from the code: the keep, its codespace, the person, and the notice; its expiry and savedAs.
+    rows: { read: 20, written: 10 },
+    summary:
+      "A codespace's githostd's answer to its `keep` job, for that codespace's own runner alone (program#474, 1307): {clones: [{path, kept: {ref, sha}} | {path, nothing: true} | {path, failed}]}, each kept ref the keep's or beginning with it and `-`. Every clone kept or with nothing to keep: its credential is good no more, where it was kept is its `savedAs`, it may be deleted 7 days after its person's access ended, and they're told once. One failed: it's asked again later, its disk kept. 204; 404 for any other runner or keep; 422 for a body that isn't one.",
   },
   {
     aspect: "codespace",
@@ -2141,11 +2152,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "machine")],
     subrequests: 0,
     summary:
-      "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked, which makes it ready for them (1 W). An organization's object answers unasked: no one person to ask.",
+      "At a person's object, from one of their agents' (auth `machine`): that agent connected from a machine. Its answer for the machine's transcripts; the first time, kept as unasked and asked of them in their Inbox (machine/ask queued; 2 W). An organization's object answers unasked: no one person to ask.",
     // A new machine past MAX_MACHINES (100) counts them and reads them all for the oldest to let go,
-    // about 2 R a machine: 202 R, 3 W beside 100 (runner-rows.test.ts); 10 R, 4 W over auth's tests
-    // otherwise.
-    rows: { read: 270, written: 5 },
+    // about 2 R a machine: 202 R beside 100 (runner-rows.test.ts). Its question queued, and one taken
+    // back for the machine let go: at most 4 W past the floor over auth's tests (githost#481).
+    rows: { read: 270, written: 7 },
   },
   {
     aspect: "machine",
@@ -2166,9 +2177,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "machines")],
     subrequests: 0,
     summary:
-      "{answer: githost|machine}: the person's answer for a machine's transcripts, which later agents on it follow (1 W when it changed). The person themselves only (404 to anyone else).",
-    // The machine and its answer: 6 R, 1 W beside one or 100 (runner-rows.test.ts).
-    rows: { read: 10, written: 3 },
+      "{answer: githost|machine}: the person's answer for a machine's transcripts, which later agents on it follow (1 W when it changed; a first answer takes its Inbox question back, machine/ask queued). The person themselves only (404 to anyone else).",
+    // The machine and its answer: 6 R, 1 W beside one or 100 (runner-rows.test.ts); its question taken
+    // back, queued: at most 3 W past the floor over auth's tests (githost#481).
+    rows: { read: 10, written: 6 },
   },
   {
     aspect: "machine",
@@ -2607,6 +2619,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 20, written: 9 },
     summary:
       "At the payer: it crossed 80% or 100% of its plan's CI minutes (the githost-usage-notice consumer). Recorded once per metric, level and period; its queue delivers it to the account's people.",
+  },
+  {
+    aspect: "notice",
+    method: "POST",
+    path: "/notices/codespace-save",
+    accepts: [service(["auth"], "codespace-save")],
+    subrequests: 0,
+    rows: { read: 20, written: 9 },
+    summary:
+      "At a repository's owner, from a person's Account: a codespace on one of its repositories, whose person's access ended, couldn't have its unpushed work saved there (codespace/save-notice). {kind: failed | soon | deleted, login, ref, why, at}. Recorded once per save and kind; its queue delivers it to the account's people.",
   },
   {
     aspect: "agents",

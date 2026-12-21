@@ -450,25 +450,36 @@ async function said(
 ): Promise<Listing.Said> {
   const page = StatusOps.latest(access, q, now);
   const { sql, entity } = access.context;
+  const caller = TenantAuth.principalOf(access).id;
+  // The newest LED_SCAN of them, by when each last said something, then ranked by what needs the caller:
+  // agents here seldom post a status, so that order alone put ones stopped days ago before those at work.
   const places = DirectorySql.selectAgentIds(
     sql,
     entity.tenantId,
-    TenantAuth.principalOf(access).id,
+    caller,
     null,
-    led + 1,
+    Listing.LED_SCAN + 1,
   );
+  const scanned = places.slice(0, Listing.LED_SCAN).flatMap(({ id }) => {
+    const row = ListingSql.select(sql, id);
+    return row === undefined ? [] : [row];
+  });
+  const quiet = (r: Listing.Row): boolean =>
+    !Listing.isLiveRun(r.run.state) &&
+    r.asks?.account !== caller &&
+    r.changedAt < now - Listing.QUIET_MS;
+  const rank = (r: Listing.Row): number =>
+    r.asks?.account === caller ? 0 : Listing.isLiveRun(r.run.state) ? 1 : 2;
+  const shown = scanned
+    .filter((r) => !quiet(r))
+    // Stable: within a rank, the order they last said something in.
+    .toSorted((a, b) => rank(a) - rank(b));
   return {
     said: page,
     led: {
-      agents: await listedOf(
-        access,
-        places.slice(0, led).flatMap(({ id }) => {
-          const row = ListingSql.select(sql, id);
-          return row === undefined ? [] : [row];
-        }),
-        false,
-      ),
+      agents: await listedOf(access, shown.slice(0, led), false),
       more: places.length > led,
+      quiet: scanned.filter(quiet).length,
     },
   };
 }

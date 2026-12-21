@@ -10,7 +10,11 @@ const ZERO_OID = "0".repeat(40);
 /** Where an agent's unpushed work is saved when its session ends: `ended/<login>/<time>`. */
 const ENDED = "refs/heads/ended/";
 
-/** Saved work: a push of it starts nothing (no workflow, no `pushed` hook), whoever it's read by. */
+/**
+ * Saved work: a push of it starts nothing (no workflow, no `pushed` hook), whoever it's read by. A codespace's
+ * keep may change workflows and `.githost/` there for that (can.ts pathScopes): if anything ever reads policy
+ * or runs a workflow with secrets from an ended/ ref, that exemption has to go.
+ */
 const isEnded = (ref: string): boolean => ref.startsWith(ENDED);
 
 interface RefVal {

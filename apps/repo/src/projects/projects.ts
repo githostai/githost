@@ -649,6 +649,8 @@ interface ItemsAdd {
   readonly numbers: readonly number[];
   /** What each item added takes, as Add item in a view's column or group gives it. */
   readonly values: readonly ValueSet[];
+  /** The same by names (mcp's open_issue into a Project): the Project resolves them, no read first. */
+  readonly named: readonly NamedSet[];
 }
 
 /**

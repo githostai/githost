@@ -555,6 +555,11 @@ place and answers for it, and what its mods can do here, then lists every mod:
 - **When a schedule next runs,** in your own time zone.
 - **How its last run went,** among the newest 100. If one failed, or didn't start its agent, those who can write here see why.
 - **Why its start would be refused now,** if it would and you could start that agent by hand.
+- **Whether it calls this repository's API** (its matcher's `fetch`). If any mod does, the top of the page says what
+  such a mod can do here.
+- **A run still waiting or running,** with when it was set off.
+- **A run that stopped partway,** however old, since githost won't run it again and someone may need to finish its work.
+  A run that failed after asking for a change says it may have changed something.
 
 ## What hooks judge
 

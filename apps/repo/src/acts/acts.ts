@@ -30,6 +30,8 @@ type ActCredentialKind =
   | "connector"
   /** A site administrator's restore from a backup: its id is the restore's run. */
   | "instance-restore"
+  /** What keeps a person's codespace's work once their access ended (can.ts checkKeep): its id is the codespace. */
+  | "keep"
   | "job"
   /** The repository's mods, within what register.ts declares. */
   | "mod"
@@ -238,6 +240,7 @@ const KINDS: ReadonlySet<unknown> = new Set<ActCredentialKind>([
   "browser",
   "connector",
   "instance-restore",
+  "keep",
   "job",
   "mod",
   "service",

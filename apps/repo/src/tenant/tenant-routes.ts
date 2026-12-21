@@ -1662,10 +1662,11 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 2, // As /agents/listing.
     // GET /statuses/latest's, then the agents the caller leads, at most MAX_LED: each its place, its
     // row and whether the caller reads it (listing.test, "answers who the caller leads").
-    // Each led row costs what one on /agents/listing does (listing-words.test.ts).
-    rows: { read: 60, written: 0, each: { read: 11, written: 0, most: 100 } },
+    // Each led row costs what one on /agents/listing does (listing-words.test.ts), and picking them reads
+    // LED_SCAN rows more, one each by its key, so those asking the caller and those at work lead.
+    rows: { read: 80, written: 0, each: { read: 11, written: 0, most: 100 } },
     summary:
-      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, whoever spoke last first, each as GET /agents/listing has it, and whether there are more.",
+      "Home's read of the agents, in one call: {said, led}. `said` is GET /statuses/latest?creatorId=&limit= as that answers it, for whoever may read it; `led` the agents that answer to the caller directly, of the newest LED_SCAN: those asking the caller, then those at work, then whoever spoke last, with `quiet` the stopped or done ones still a day and more, counted and not shown, each as GET /agents/listing has it, and whether there are more.",
   },
   {
     aspect: "listing",
