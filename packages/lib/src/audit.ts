@@ -100,6 +100,11 @@ type AuditWhy =
   | "supervisor-stopped"
   /** An agent handed by its creator to another of that one's agents; `act` is the reassign's. */
   | "reassigned"
+  /**
+   * Money that moved from another budget, landed here on auth's word: `by` is who moved it, as its
+   * Ledger row keeps them, with no credential, which the Ledger doesn't keep (githost#732).
+   */
+  | "budget-moved"
   /** An agent's start undone (its runner refused it): the stop it lifted stands again. */
   | "start-undone"
   /** The instance's first administrator, by the claim code its setup printed; nobody signed in gave it. */

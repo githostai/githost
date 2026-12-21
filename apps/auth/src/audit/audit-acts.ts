@@ -123,5 +123,27 @@ function following<T>(
   );
 }
 
+/**
+ * Run `change` under the act in force, in the caller's transaction; outside one, in an act of its own,
+ * by `actor`, following `why`: work a queued step or another object's word does, where who began it is
+ * known but not their credential.
+ */
+function within<T>(
+  context: Account.Context,
+  now: number,
+  actor: Audit.Actor,
+  why: Audit.Why,
+  change: () => T,
+): T {
+  if (AuditSql.currentCause(context.sql) !== null) return change();
+  const result = AuditSql.actWithin(
+    context.sql,
+    { actor, now, from: { act: null, why }, homes: homesOf(context) },
+    change,
+  );
+  AuditActor.queue(context.sql, now);
+  return result;
+}
+
 export type { ActParams, CallerAct };
-export { act, actorOf, byCaller, following, selfActor };
+export { act, actorOf, byCaller, following, selfActor, within };

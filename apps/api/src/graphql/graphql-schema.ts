@@ -246,6 +246,8 @@ type Organization implements Node & Actor & RepositoryOwner & ProjectV2Owner {
   id: ID!
   databaseId: Int
   login: String!
+  "Rules are each repository's here, so an organization has none of its own: an empty list."
+  rulesets(first: Int, after: String, last: Int, before: String, includeParents: Boolean = true): RepositoryRulesetConnection
   name: String
   avatarUrl(size: Int): URI!
   url: URI!
