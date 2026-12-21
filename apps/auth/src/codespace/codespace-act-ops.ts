@@ -119,8 +119,12 @@ function ownerStop(access: Account.ContextAccess): Codespace.Stopped {
   const now = Date.now();
   const c = CodespaceSql.selectById(sql, stop.codespaceId);
   if (c?.on?.ownerId !== stop.orgId) throw noSuch();
-  // Nothing is done to one that's down, so there's nothing for the log.
-  if (isDown(c)) return { state: c.state, stateAt: c.stateAt };
+  // One that's down, or that its person is stopping, is left as it is, so there's nothing for the log;
+  // but not one they've asked for again since.
+  const stopping =
+    c.state === "ShuttingDown" &&
+    CodespaceSql.selectAsk(sql, c.id)?.up !== true;
+  if (isDown(c) || stopping) return { state: c.state, stateAt: c.stateAt };
   return AuditActs.byCaller(access, now, () => {
     AuditSql.entry(sql, {
       what: "codespace",
