@@ -1005,7 +1005,13 @@ class TenantDomain extends DurableObject<Env> {
             ),
           );
         return key === "GET /agents/listing/rows"
-          ? json(ListingOps.rows(access, ListingOps.idsOf(url.searchParams)))
+          ? json(
+              ListingOps.rows(
+                access,
+                ListingOps.idsOf(url.searchParams),
+                ListingOps.withMeAsked(url.searchParams),
+              ),
+            )
           : key === "GET /agents/home"
             ? json(
                 SpendOps.home(

@@ -63,8 +63,6 @@ function queryOf(params: URLSearchParams): Listing.Query {
     throw invalid("repo: a repository's id");
   if (repo !== null && sort !== "machine")
     throw invalid("repo: in machine order only");
-  const withMe = params.get("with_me");
-  if (withMe !== null && withMe !== "1") throw invalid("with_me: 1");
   const limitText = params.get("limit");
   const limit = limitText === null ? 30 : Number(limitText);
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > Listing.MAX_PAGE)
@@ -76,7 +74,7 @@ function queryOf(params: URLSearchParams): Listing.Query {
     ready,
     creator,
     repo,
-    withMe: withMe === "1",
+    withMe: withMeAsked(params),
     after: params.get("after"),
     limit,
   };
@@ -93,6 +91,13 @@ function idsOf(params: URLSearchParams): number[] {
   )
     throw invalid("ids: 1 to " + String(Listing.MAX_PAGE) + " account ids");
   return ids;
+}
+
+/** GET /agents/listing/rows's `with_me=1`: each row with the reader's own conversation with it. */
+function withMeAsked(params: URLSearchParams): boolean {
+  const text = params.get("with_me");
+  if (text !== null && text !== "1") throw invalid("with_me: 1");
+  return text === "1";
 }
 
 /** Whether the caller reads `agentId`'s statuses: a refusal is false, never the page's failure. */
@@ -438,11 +443,12 @@ function incidentsOf(sql: SqlStorage): Listing.Incidents {
 /**
  * GET /agents/listing/rows: the rows of `ids`, each a primary-key read, for whoever reads the
  * Tenant's people, and for auth's own lists of agents (S(auth, listing)), whose structure auth keeps
- * and whose state is here.
+ * and whose state is here. `withMe`: each with the reader's own conversation with it, as on a list.
  */
 function rows(
   access: Tenant.ContextAccess,
   ids: readonly number[],
+  withMe: boolean,
 ): Listing.Rows {
   if (TenantAuth.isPrincipal(access)) TenantAuth.requireInside(access);
   countItems(ids.length);
@@ -454,9 +460,18 @@ function rows(
         const row = ListingSql.select(sql, id);
         return row === undefined ? [] : [row];
       }),
-      false,
+      withMe,
     ),
   };
 }
 
-export { idsOf, incidents, incidentsOf, list, queryOf, rows, said };
+export {
+  idsOf,
+  incidents,
+  incidentsOf,
+  list,
+  queryOf,
+  rows,
+  said,
+  withMeAsked,
+};

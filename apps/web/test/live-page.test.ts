@@ -69,3 +69,63 @@ void test("an answer that isn't the page writes nothing", () => {
   assert.equal(update(d, doc("<h1>Sign in</h1>")), null);
   assert.equal(one(d, "[data-live-part]").innerHTML, "<p>a</p>");
 });
+
+const rows = (...keys: string[]): string =>
+  `<ol>${keys.map((k) => `<li data-live-key="${k}"><details><summary>${k}</summary>more</details></li>`).join("")}</ol>`;
+
+void test("a row that moves down is the same row: what the reader opened in it stays open", () => {
+  const d = doc(page(rows("b", "a")));
+  const b = one(d, `[data-live-key="b"]`);
+  one(d, `[data-live-key="b"] details`).setAttribute("open", "");
+  update(d, doc(page(rows("c", "b"))));
+  assert.equal(one(d, `[data-live-key="b"]`), b);
+  assert.ok(one(d, `[data-live-key="b"] details`).hasAttribute("open"));
+  assert.equal(one(d, "ol").textContent, "cmorebmore");
+  update(d, doc(page(rows("b", "c"))));
+  assert.equal(one(d, `[data-live-key="b"]`), b);
+  assert.equal(one(d, "ol").textContent, "bmorecmore");
+});
+
+const card = (notes: string, when: string): string =>
+  `<h2>Status</h2>${notes}<div data-live-keep="write"><textarea></textarea><p data-live-part="when">${when}</p></div>`;
+
+void test("a box somebody writes in keeps its words and its focus, whatever comes and goes around it", () => {
+  const d = doc(page(card("", "")));
+  const box = one(d, "textarea") as HTMLTextAreaElement;
+  box.value = "Half a thought";
+  box.focus();
+  update(d, doc(page(card("<ul><li>Heard</li></ul><p>x</p>", "It waits."))));
+  assert.equal(one(d, "textarea"), box);
+  assert.equal(box.value, "Half a thought");
+  assert.equal(d.activeElement, box);
+  assert.equal(one(d, "li").textContent, "Heard");
+  assert.equal(one(d, `[data-live-part="when"]`).textContent, "It waits.");
+  update(d, doc(page(card("", ""))));
+  assert.equal(d.querySelector("li"), null);
+  assert.equal(one(d, "textarea"), box);
+  // The new page has no box: what was typed isn't thrown away.
+  update(d, doc(page("<h2>Status</h2>")));
+  assert.equal(one(d, "textarea"), box);
+});
+
+void test("a part whose form is being filled in waits; one untouched is written", () => {
+  const form = (words: string): string =>
+    `<p>${words}</p><form><input name="why" value=""><input type="hidden" name="v" value="1"></form>`;
+  const d = doc(page(form("one")));
+  const why = one(d, "input") as HTMLInputElement;
+  update(d, doc(page(form("two"))));
+  assert.equal(one(d, "[data-live-part] p").textContent, "two");
+  why.value = "not yet";
+  update(d, doc(page(form("three"))));
+  assert.equal(one(d, "[data-live-part] p").textContent, "two");
+  assert.equal(why.value, "not yet");
+});
+
+void test("a popover's made-up address isn't a change", () => {
+  const menu = (id: string): string =>
+    `<button popovertarget="${id}">More</button><div popover id="${id}">x</div>`;
+  const d = doc(page(menu("pop-1")));
+  update(d, doc(page(menu("pop-2"))));
+  assert.equal(one(d, "button").getAttribute("popovertarget"), "pop-1");
+  assert.equal(one(d, "[popover]").id, "pop-1");
+});

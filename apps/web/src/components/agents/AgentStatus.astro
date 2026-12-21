@@ -81,7 +81,7 @@ const writable = steer !== undefined && !a.retired;
 const box = writable ? steer.open : null;
 const by = trouble?.kind === "chosen" ? trouble : null;
 ---
-<li class="said-row" id={`a-${shown}`} data-agent={a.login} data-at={said?.at}>
+<li class="said-row" id={`a-${shown}`} data-agent={a.login} data-live-key={a.login} data-at={said?.at}>
   <div class="sr-who">
     <IdentityMark name={a.login} kind="agent" size={32} />
     <div class="sr-id">

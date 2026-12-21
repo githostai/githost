@@ -3,7 +3,12 @@
 import { agentPath, sessionsPath } from "../format.ts";
 import { PROFILE_TABS } from "../nav.ts";
 import type { AgentSession, Budget } from "../sessions";
-import { agentState, restingSince, type AgentState } from "./agent-state.ts";
+import {
+  agentState,
+  REACH,
+  restingSince,
+  type AgentState,
+} from "./agent-state.ts";
 import type { AgentKeys } from "./agent-keys";
 import type { RestShown } from "./rest-words";
 import type { AgentHalt, AgentProfile, ProfileSessions } from "./profile";
@@ -72,6 +77,8 @@ export interface AgentHead {
   readonly personRevoked: boolean;
   readonly mayRestore: boolean;
   readonly goalAt: string | null;
+  /** When the state stops being so by itself (Waking, Starting), so an open page reads itself again; null for never. */
+  readonly until: number | null;
 }
 
 /** How long a wake nothing has taken still reads as Waking, before Wake is offered again. */
@@ -108,14 +115,53 @@ function waking(
 }
 
 /**
+ * Its session was ended by someone, and one of those it answers to has written to it since: auth
+ * starts it again for that (session-ops.ts wakeCanceled), so it reads Starting, with nothing to press,
+ * for as long as being reached takes at worst. Past that it didn't start, and the state says so again.
+ */
+function starting(
+  ended: AgentState,
+  budget: Budget | null,
+  toldAt: number | null,
+  now: number,
+): AgentState | null {
+  if (
+    ended.label !== "Session ended" ||
+    ended.live ||
+    ended.by === null ||
+    ended.at === null ||
+    budget?.exhausted === true ||
+    toldAt === null ||
+    toldAt <= ended.at ||
+    now - toldAt >= REACH.worstMs
+  )
+    return null;
+  return {
+    state: "starting",
+    label: "Starting",
+    at: toldAt,
+    live: true,
+    by: null,
+    why: null,
+    session: null,
+    next: "none",
+  };
+}
+
+/**
  * The header of the agent `a` for `viewer`. What the viewer may do is auth's to say (`may`, each act's
  * own check); whether there's anything to do it to is weighed here. `fundedAt`: the viewer just funded
- * it, and its session was resumed (agent-state.ts).
+ * it, and its session was resumed (agent-state.ts). `toldAt`: when someone it answers to last wrote to
+ * it what it hasn't heard, where the page reads that.
  */
 export function headerOf(
   a: HeaderFacts,
   viewer: { readonly id: number | null; readonly login: string },
-  at: { readonly fundedAt: number | null; readonly now: number },
+  at: {
+    readonly fundedAt: number | null;
+    readonly toldAt?: number | null;
+    readonly now: number;
+  },
 ): AgentHead {
   const login = a.agent.login;
   const short = a.agent.name;
@@ -129,6 +175,19 @@ export function headerOf(
   const newest = sessions?.sessions[0];
   const state = !gone && halt === null ? waking(live, budget, at.now) : null;
   const acts = sessions !== null && !isSelf && !retired;
+  const own = agentState({
+    compact: sessions?.compact ?? {
+      state: "none",
+      since: null,
+      session: null,
+    },
+    newest,
+    budget,
+    gone: retired ? "Retired" : a.revoked ? "Revoked" : null,
+    fundedAt: at.fundedAt,
+    now: at.now,
+  });
+  const standing = starting(own, budget, at.toldAt ?? null, at.now) ?? own;
   const head = {
     login,
     short,
@@ -160,18 +219,7 @@ export function headerOf(
               session: null,
               next: "none",
             }
-          : agentState({
-              compact: sessions?.compact ?? {
-                state: "none",
-                since: null,
-                session: null,
-              },
-              newest,
-              budget,
-              gone: retired ? "Retired" : a.revoked ? "Revoked" : null,
-              fundedAt: at.fundedAt,
-              now: at.now,
-            })),
+          : standing),
     viewer: viewer.login,
     creator: a.creator,
     person: a.chain.at(-1) ?? a.creator,
@@ -210,7 +258,18 @@ export function headerOf(
   const between =
     head.state.state === "done" &&
     (sessions?.compact.state === "asleep" || restingSince(live) !== null);
-  return { ...head, resting: between ? a.resting : null };
+  return {
+    ...head,
+    resting: between ? a.resting : null,
+    until:
+      head.state.at === null
+        ? null
+        : head.state === state
+          ? head.state.at + WAKING_MS
+          : head.state === standing && standing !== own
+            ? head.state.at + REACH.worstMs
+            : null,
+  };
 }
 
 /** What's written to it now waits, and until what: said by its box, before anyone expects an answer. */

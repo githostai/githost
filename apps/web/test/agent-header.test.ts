@@ -64,3 +64,44 @@ void test("says who stopped it and when to whoever is told", () => {
 void test("a retired agent reads Retired, stopped or not", () => {
   assert.equal(seen({ unavailable: true, retired: {} }).state.label, "Retired");
 });
+
+/** Its last session, ended by ada at 1,000, as she sees it at `now`, having written to it at `toldAt`. */
+const ended = (toldAt: number | null, now: number, spent = false) =>
+  headerOf(
+    facts({
+      sessions: {
+        sessions: [
+          {
+            id: "s1",
+            state: "ended",
+            endedWhy: "stopped",
+            endedBy: "ada",
+            endedAt: 1_000,
+            place: null,
+          },
+        ],
+        compact: { state: "none", since: null, session: null },
+        live: undefined,
+        budget: spent ? { exhausted: true } : null,
+      } as unknown as NonNullable<HeaderFacts["sessions"]>,
+    }),
+    { id: 1, login: "ada" },
+    { fundedAt: null, toldAt, now },
+  );
+
+void test("a message to an agent whose session she ended starts it again: Starting, for as long as that takes", () => {
+  assert.equal(ended(null, 2_000).state.label, "Session ended");
+  const head = ended(2_000, 3_000);
+  assert.deepEqual(
+    [head.state.label, head.state.state, head.state.next, head.until],
+    ["Starting", "starting", "none", 62_000],
+  );
+  // It didn't start in time: the truth again, with its way out.
+  assert.deepEqual(
+    [ended(2_000, 62_000).state.label, ended(2_000, 62_000).until],
+    ["Session ended", null],
+  );
+  // Written before it ended, or with its budget spent, it isn't started.
+  assert.equal(ended(900, 3_000).state.label, "Session ended");
+  assert.equal(ended(2_000, 3_000, true).state.label, "Session ended");
+});

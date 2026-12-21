@@ -1493,8 +1493,9 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "listing")],
     subrequests: 1,
     summary:
-      "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service.",
-    rows: { read: 10, written: 0, each: { read: 1, written: 0, most: 100 } },
+      "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service. &with_me=1: each with the caller's own conversation with it, as there.",
+    // A row is one read; with the caller's conversation, its chain and two index seeks more.
+    rows: { read: 10, written: 0, each: { read: 8, written: 0, most: 100 } },
   },
   {
     aspect: "feed",

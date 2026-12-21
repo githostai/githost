@@ -38,21 +38,24 @@ const { agent } = Astro.props;
     const last = read(key);
     const began = read(visitKey);
     const was = last !== null && now - last < VISIT ? began : last;
-    if (was !== null) {
+    // Again whenever the page has been written again (KeepsUp): what it drew carries no marks.
+    const mark = (was: number): void => {
       const rows = [...document.querySelectorAll<HTMLElement>("[data-at]")].filter((r) => Number(r.dataset["at"]) > was);
       const counts = new Map<string, number>();
       for (const r of rows) {
         r.classList.add("is-new");
-        const mark = document.createElement("span");
-        mark.className = "label label-accent label-sm new-mark";
-        mark.textContent = "New";
-        (r.querySelector<HTMLElement>("[data-new-here]") ?? r).append(" ", mark);
+        if (r.querySelector(".new-mark") === null) {
+          const badge = document.createElement("span");
+          badge.className = "label label-accent label-sm new-mark";
+          badge.textContent = "New";
+          (r.querySelector<HTMLElement>("[data-new-here]") ?? r).append(" ", badge);
+        }
         const k = r.dataset["newKind"] ?? "";
         if (k !== "") counts.set(k, (counts.get(k) ?? 0) + 1);
       }
       const ago = (() => {
         const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-        const s = Math.round((was - now) / 1000);
+        const s = Math.round((was - Date.now()) / 1000);
         const steps: [Intl.RelativeTimeFormatUnit, number][] = [["day", 86_400], ["hour", 3_600], ["minute", 60]];
         for (const [unit, size] of steps) if (Math.abs(s) >= size) return rtf.format(Math.round(s / size), unit);
         return "just now";
@@ -67,8 +70,13 @@ const { agent } = Astro.props;
         work: ["other thing it did", "other things it did"],
       };
       const parts = [...counts].map(([k, n]) => `${String(n)} ${(WORDS[k] ?? [k, k])[n === 1 ? 0 : 1]}`);
-      box.textContent = parts.length === 0 ? `Nothing new since you looked ${ago}.` : `Since you looked ${ago}: ${parts.join(", ")}.`;
+      const line = parts.length === 0 ? `Nothing new since you looked ${ago}.` : `Since you looked ${ago}: ${parts.join(", ")}.`;
+      if (box.textContent !== line) box.textContent = line;
       box.hidden = false;
+    };
+    if (was !== null) {
+      mark(was);
+      document.addEventListener("githost:page-written", () => { mark(was); });
     }
     try {
       localStorage.setItem(key, String(now));

@@ -49,11 +49,26 @@ stopped, and no state.
 
 **Not started** is for an agent that has never done anything. **Not getting messages** is for one that runs while nothing
 takes what's sent to it: that's githost's fault, so it's said as one. On its own page, an agent being woken reads
-**Waking** for a short while, because a wake can still fail (`agent-header.ts`). Asleep, starting and unreachable are
+**Waking** for a short while, because a wake can still fail (`agent-header.ts`). One whose session a
+person ended reads **Starting** once someone it answers to has written to it, since that starts it again, and offers
+nothing to press; if it hasn't started within `REACH`'s worst, it reads "Session ended" again, with Start it again. Asleep, starting and unreachable are
 never shown.
 
 Ending a session isn't stopping the agent, so it reads "Session ended". How long an agent may take to answer before the
 page says something is wrong is `REACH`, in the same file and nowhere else.
+
+## An open page keeps up
+
+For whoever reads its sessions, an agent's page stays true while it's open (`KeepsUp.astro`). Every five seconds it asks
+one small question, `/-/read/agent`: its home's one row for the agent, with the reader's own conversation with it. Only
+when that has changed does the page read itself again, and write what differs into its parts marked `data-live-part`
+(`lib/live-page.ts`, as an Actions run's page does). What the question can't see, such as an agent below this one, a
+comment it took in or its steady spend, comes with a read every two minutes. A tab nobody is looking at asks nothing.
+
+What the reader holds stays theirs. The box they write in is never touched (`data-live-keep`), and neither is a menu they
+have open; a part with a form they're filling in waits. A list's rows and a control that may give way to another carry a
+`data-live-key`, so a row that moves is still the same row and a press can't land on a button that has just changed. A script that adds
+to what the page drew listens for `githost:page-written` and adds to it again.
 
 ## An agent's page has three readers
 
