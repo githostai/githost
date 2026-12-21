@@ -554,10 +554,17 @@ function compactNow(context: Account.Context): Session.Compact {
  * a move writes the session's row alone, and its open session is read once for all of it. Call it in the
  * transaction of the change. Whether its home is told, which queues the stream's delivery.
  */
-function recompact(context: Account.Context): boolean {
+function recompact(
+  context: Account.Context,
+  /** A session of the agent as the change left it: the open one when it's live (SessionSql.isLive). */
+  known?: Session.Val,
+): boolean {
   const { sql } = context;
   const accountId = context.entity.accountId;
-  const open = SessionSql.selectOpen(sql, accountId);
+  const open =
+    known !== undefined && SessionSql.isLive(known)
+      ? known
+      : SessionSql.selectOpen(sql, accountId);
   const next = SessionSql.compactOf(sql, accountId, open);
   const before = SessionSql.takeCompactBefore(sql) ?? next;
   const row = SessionSql.ensureState(sql, accountId);
@@ -6530,7 +6537,7 @@ async function sessionMoved(
     // Delivered to its home off this request (1, from the queue): recorded alone, a moment waited for
     // whatever else of the agent's was next delivered, and most never reached its timeline. Any move
     // sends what's still waiting. The run's own delivery (recompact) is this one too.
-    if (!recompact(context)) StreamOps.schedulePending(context, now);
+    if (!recompact(context, after)) StreamOps.schedulePending(context, now);
     if (after?.state === "asleep" && until !== null)
       QueueSql.enqueue(
         context.sql,

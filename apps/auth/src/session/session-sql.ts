@@ -365,11 +365,29 @@ function compactOf(
  */
 const compactBefore = new WeakMap<SqlStorage, Session.Run>();
 
-/** Before a change that can move the compact state: keep it as it stands, unless one is kept already. */
-function noteCompact(sql: SqlStorage, accountId: number): void {
-  if (!compactBefore.has(sql))
-    compactBefore.set(sql, selectCompact(sql, accountId));
+/**
+ * Before a change that can move the compact state: keep it as it stands, unless one is kept already.
+ * `known`, a session of this agent as it stands, is the open one when it's live (Session.isLive): an
+ * agent has one live session, and it's the newest not ended, since a session that stops another is
+ * started after it. So it's read again only when it isn't.
+ */
+function noteCompact(
+  sql: SqlStorage,
+  accountId: number,
+  known?: Session.Val,
+): void {
+  if (compactBefore.has(sql)) return;
+  compactBefore.set(
+    sql,
+    known !== undefined && isLive(known)
+      ? compactOf(sql, accountId, known)
+      : selectCompact(sql, accountId),
+  );
 }
+
+/** Neither stopping nor ended: the agent's one live session (SessionOneLive), and so its open one. */
+const isLive = (s: Session.Val): boolean =>
+  s.state === "starting" || s.state === "running" || s.state === "asleep";
 
 /** The compact state as the changes since the last take found it, and forget it; undefined: none. */
 function takeCompactBefore(sql: SqlStorage): Session.Run | undefined {
@@ -626,7 +644,7 @@ function moveSession(
 ): Session.Val | undefined {
   const before = move.before ?? selectSession(sql, ref);
   if (before === undefined || before.state === "ended") return undefined;
-  noteCompact(sql, ref.accountId);
+  noteCompact(sql, ref.accountId, before);
   const to =
     before.state === "stopping" && state !== "ended" ? "stopping" : state;
   const nativeId = move.nativeId ?? null;
@@ -1821,6 +1839,7 @@ export {
   noteCompact,
   selectCompact,
   takeCompactBefore,
+  isLive,
   selectLastMetered,
   setActivity,
   setResting,

@@ -5313,7 +5313,9 @@ describe("what a move writes (#373)", () => {
     // session was read once for the move and whether its home was told a moment with it: 19 each.
     // A move to asleep reads 1 more, queueing its Inbox's word. And each, as a request that writes,
     // reads 1 to look for codespaces whose owners are still to hear of them (CodespaceActor.queueTell).
-    expect([asleep.read, running.read, first.read]).toEqual([19, 18, 19]);
+    // The moved session, live before and after, is the open one: neither the compact state before the
+    // move nor recompact reads it again (#209 step 2), where they read 19, 18 and 19.
+    expect([asleep.read, running.read, first.read]).toEqual([17, 16, 17]);
   });
 });
 
