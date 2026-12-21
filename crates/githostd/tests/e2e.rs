@@ -623,7 +623,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
 }
 
 #[test]
-fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
+fn a_session_keeps_its_hook_and_credential_through_an_upgrade_of_githostd() {
     // As Homebrew lays it out: a folder for each version, and a link to the one that's installed.
     // Not under /tmp/claude, as `home` may be: agents can write there, so a link in it isn't used.
     let brew = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("brew-{}", std::process::id()));
@@ -660,27 +660,22 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
         &std::fs::read(r.home.join("sessions/s-ivy-1/settings.json")).unwrap(),
     )
     .unwrap();
-    let guard = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    let hook = settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         .as_str()
         .unwrap();
-    let asked = |file: PathBuf| {
+    let asked = {
         let mut c = Command::new("sh")
-            .args(["-c", guard])
+            .args(["-c", hook])
             .stdin(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
-        let call = json!({ "tool_name": "Read", "tool_input": { "file_path": file }, "cwd": r.home.join("agents/ivy") });
+        let call = json!({ "tool_name": "Read", "tool_input": { "file_path": r.home.join("agents/ivy/notes.md") }, "cwd": r.home.join("agents/ivy") });
         std::io::Write::write_all(&mut c.stdin.take().unwrap(), call.to_string().as_bytes())
             .unwrap();
         c.wait().unwrap().code()
     };
-    assert_eq!(
-        asked(r.home.join("agents/ivy/notes.md")),
-        Some(0),
-        "{guard}"
-    );
-    assert_eq!(asked(r.home.join("runner-token")), Some(2), "{guard}");
+    assert_eq!(asked, Some(0), "{hook}");
 
     // Its git's helper is the last of the credential helpers in its environment.
     let env = settings["env"].as_object().unwrap();

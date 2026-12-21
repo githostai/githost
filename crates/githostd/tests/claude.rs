@@ -1088,6 +1088,9 @@ fn theirs(fake: &Fake, login: &str, first: bool) -> Vec<String> {
     let mut but: Vec<&Path> = claudes.iter().map(PathBuf::as_path).collect();
     but.push(&home);
     but.push(&backup);
+    // Their settings are the agent's sessions' too, so their hook writes one of these for the agent.
+    let hooked = person.join(format!("env-{login}"));
+    but.push(&hooked);
     all_in(&person, &but, &mut before);
     let built =
         std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
