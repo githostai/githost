@@ -96,6 +96,35 @@ async function ask(
 }
 
 describe("waiting_for_me", () => {
+  it("puts who can't go on first, with what they need, one line for one cause, and leaves out one somebody stopped", async () => {
+    const none = { held: null };
+    const key = {
+      cause: "no-key",
+      about: "account:101",
+      since: 2,
+      until: null,
+    };
+    const { text, data } = await ask([
+      agent("lead"),
+      agent("spent", { ...none, budgetSpentAt: 9 }),
+      agent("a", { ...none, incident: key }),
+      agent("b", { ...none, creatorId: LEAD, incident: key }),
+      agent("halted", {
+        ...none,
+        stop: { at: 1, by: "mona", why: "Enough" },
+        incident: key,
+      }),
+    ]);
+    const lines = text.split("\n").filter((l) => l.startsWith("- "));
+    expect(
+      lines.map((l) => /^- (.*?) (?:can't go on|says)/.exec(l)?.[1]),
+    ).toEqual(["mona/a, mona/b", "mona/spent", "mona/lead"]);
+    expect(text).toContain("start them again");
+    expect(text).toContain("It needs more budget");
+    expect(text).not.toContain("halted");
+    expect(at(data, "stuck", 0, "agents")).toEqual(["mona/a", "mona/b"]);
+  });
+
   it("says who says a goal is done, what shows it, and the question, in words alone", async () => {
     const { text, data } = await ask([agent("lead")]);
     expect(text).toContain(
@@ -116,7 +145,9 @@ describe("waiting_for_me", () => {
       agent("not-yours", { mayCall: false }),
       agent("none", { held: null }),
     ]);
-    expect(text).toBe("Nothing is waiting for you.");
+    expect(text).toContain("githost knows of nothing waiting for you.");
+    // It doesn't claim more than it knows (githost#653).
+    expect(text).toContain("can't always tell");
   });
 
   it("says what asks for them by name, where, with the words that do, and when it didn't look at everything", async () => {
@@ -156,7 +187,9 @@ describe("waiting_for_me", () => {
     expect(text).toContain("1950 or 1900?");
     expect(text).toContain("/mona/kiosk/issues/4");
     expect(text).toContain("More waits in the Inbox");
-    expect(text).toContain("Only the 100 agents that changed last");
+    expect(text).toContain(
+      "Only the 100 agents that changed last were looked at",
+    );
     expect(at(data, "all_agents")).toBe(false);
   });
 });

@@ -2,7 +2,7 @@
 // No reads, so a test runs it as it is.
 import type { Listing } from "@githost/repo/tenant";
 import { waitsForPlace } from "@githost/lib/machine-state";
-import { causeWords } from "./cause-words.ts";
+import { causeWords } from "@githost/auth/cause-words";
 import { whoDid } from "../format.ts";
 import type { ShownCompact } from "./people-index.ts";
 

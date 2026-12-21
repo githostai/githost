@@ -1,6 +1,9 @@
 // What's waiting for a person, in words, for a chat to say back (githost/program#314): their agents that
-// say a goal is done, then what asks for them by name, by the one rule Home and GET /user/ready have. It
-// answers any client, whether it draws views or not.
+// can't go on, since those are losing time; then the ones that say a goal is done; then what asks for them
+// by name, by the one rule Home and GET /user/ready have. It answers any client, whether it draws views or
+// not. An agent that asked its person something and rests isn't told from one that's finished yet
+// (githost#653), so the answer says so and never that nothing is waiting.
+import { causeOfMany, causeWords } from "@githost/auth/cause-words";
 import * as InboxClient from "@githost/repo/inbox";
 import { readable } from "@githost/repo/reads";
 import * as TenantClient from "@githost/repo/tenant";
@@ -25,7 +28,7 @@ import {
 const READS_PURPOSE = "reads";
 const STATUS_PURPOSE = "status";
 
-/** The agents looked at for a goal they say is done: those that changed last, one page of the listing. */
+/** The agents looked at: those that changed last, one page of the listing. */
 const LOOKED_AT = 100;
 
 /** What each kind of ask is, in words before its title. */
@@ -72,6 +75,101 @@ const readyFor = (ctx: ToolContext): Promise<ReadyShape> =>
     },
     {},
   );
+
+/** Agents that can't go on, stopped by one thing nobody chose. */
+interface Stuck {
+  readonly agents: readonly string[];
+  readonly why: string;
+  /** What gets them going again. */
+  readonly needs: string;
+  readonly since: string | null;
+  readonly page: string;
+}
+
+/**
+ * Those of `page` that can't go on, the longest stuck first. One cause about one thing (a machine, an
+ * account's key) is one line, however many it stopped and wherever they are in the team, since one act
+ * puts it right. A spent budget and an agent that isn't getting messages are said of the caller's own: one further
+ * down has a lead who hears it. One somebody stopped was a choice, and isn't stuck.
+ */
+function stuckOf(ctx: ToolContext, owner: string, page: Listing.Page): Stuck[] {
+  const alike = new Map<
+    string,
+    { at: number; rows: Listing.Listed[]; why: string; needs: string }
+  >();
+  const add = (
+    key: string,
+    a: Listing.Listed,
+    at: number | null,
+    said: { readonly why: string; readonly needs: string },
+  ): void => {
+    const known = alike.get(key);
+    if (known === undefined)
+      alike.set(key, { at: at ?? a.changedAt, rows: [a], ...said });
+    else {
+      known.rows.push(a);
+      known.at = Math.min(known.at, at ?? a.changedAt);
+    }
+  };
+  for (const a of page.agents) {
+    if (a.retiredAt !== null || a.stop !== null) continue;
+    const mine = a.creatorId === ctx.principal.id;
+    const spentAt = a.spend?.exhaustedAt ?? a.budgetSpentAt;
+    if (spentAt !== null) {
+      if (mine)
+        add("budget " + String(a.accountId), a, spentAt, {
+          why: "its budget is spent",
+          needs: "It needs more budget, which you add on its page.",
+        });
+    } else if (a.incident !== null) {
+      const { cause, about, since, until } = a.incident;
+      add(cause + " " + about, a, since, {
+        why: cause,
+        needs:
+          until === null
+            ? "Once that's put right, start it again."
+            : "It goes on by itself after " + (iso(until) ?? "") + ".",
+      });
+    } else if (a.run.state === "unheard" && mine)
+      add("unheard " + String(a.accountId), a, a.run.since, {
+        why: "it isn't getting messages",
+        needs: "Its page says what to do.",
+      });
+  }
+  return [...alike]
+    .toSorted(([, x], [, y]) => x.at - y.at)
+    .map(([, s]) => {
+      const agents = s.rows.map((a) => owner + "/" + a.login);
+      const many = agents.length > 1;
+      const known = s.rows[0]?.incident?.cause === s.why;
+      return {
+        agents,
+        why: known ? (many ? causeOfMany : causeWords)(s.why) : s.why,
+        needs: many
+          ? s.needs
+              .replace("start it", "start them")
+              .replace("It goes on by itself", "They go on by themselves")
+          : s.needs,
+        since: iso(s.at),
+        page: ctx.links + "/agents" + (many ? "" : "/" + (agents[0] ?? "")),
+      };
+    });
+}
+
+/** The most agents one line names. */
+const NAMED = 5;
+
+const stuckLine = (s: Stuck): string =>
+  s.agents.slice(0, NAMED).join(", ") +
+  (s.agents.length > NAMED
+    ? " and " + String(s.agents.length - NAMED) + " more"
+    : "") +
+  " can't go on: " +
+  s.why +
+  ".\n  " +
+  s.needs +
+  " " +
+  s.page;
 
 /** An agent that says its goal is done, and whose answer is the caller's to give. */
 interface SaysDone {
@@ -143,7 +241,7 @@ const waitingForMe: Tool = {
   name: "waiting_for_me",
   title: "What's waiting for you",
   description:
-    "What's waiting for this person, in words: their agents that say a goal is done (`says_done`), then what asks for them by name (`asks`: something that stopped, a review, an approval, a question that mentions them, an assignment), what went wrong first and then the longest waiting. Use it for \"what does it need from me?\". Give them each one plainly, with the question it asks, and pass on what they answer in their own words: `answer_goal` for a goal, `comment` on the issue for a question there (read it first with `issue`), `send` to say something to an agent. Reading it marks nothing as seen. `org` looks at an organization's agents in place of their own.",
+    "What's waiting for this person, in words: their agents that can't go on, and what each needs (`stuck`); then those that say a goal is done (`says_done`); then what asks for them by name (`asks`: a failed build, a review, an approval, a question that mentions them, an assignment). Use it for \"what does it need from me?\". Give them each one plainly, with the question it asks, and pass on what they answer in their own words: `answer_goal` for a goal, `comment` on the issue for a question there (read it first with `issue`), `send` to say something to an agent. githost can't always tell yet that an agent is waiting for an answer, so when this shows little, look at what their agents last said (`statuses`) before you say nothing is waiting. Reading it marks nothing as seen. `org` looks at an organization's agents in place of their own.",
   inputSchema: object({ org: ORG }, []),
   annotations: { title: "What's waiting for you", ...READ },
   purpose: INBOX_PURPOSE,
@@ -180,7 +278,18 @@ const waitingForMe: Tool = {
       ),
     ]);
     const done = saysDone(ctx, org ?? ctx.principal.login, listed);
-    const asks = ready.groups.flatMap((g) =>
+    const stuck = stuckOf(ctx, org ?? ctx.principal.login, listed);
+    // What stopped an agent said above is also a notice in the Inbox: said once.
+    const said = new Set(
+      stuck.flatMap((s) => s.agents.map((x) => ctx.links + "/agents/" + x)),
+    );
+    const groups = ready.groups.map((g) => ({
+      ...g,
+      asks: g.asks.filter(
+        (x) => g.kind !== "failed" || !said.has(x.subject.html_url),
+      ),
+    }));
+    const asks = groups.flatMap((g) =>
       g.asks.map((ask) => ({
         kind: g.kind,
         title: ask.subject.title,
@@ -191,8 +300,9 @@ const waitingForMe: Tool = {
       })),
     );
     const lines = [
+      ...stuck.map(stuckLine),
       ...done.map(doneLine),
-      ...ready.groups.flatMap((g) =>
+      ...groups.flatMap((g) =>
         g.asks.map((ask) =>
           askLine(SAID[g.kind], g.repository?.full_name ?? null, ask),
         ),
@@ -208,17 +318,18 @@ const waitingForMe: Tool = {
         : [
             "Only the " +
               String(LOOKED_AT) +
-              " agents that changed last were looked at for a goal they say is done.",
+              " agents that changed last were looked at.",
           ]),
     ];
     return toolResult(
       false,
-      { says_done: done, asks, more, all_agents: listed.next === null },
+      { stuck, says_done: done, asks, more, all_agents: listed.next === null },
       [
         lines.length === 0
-          ? "Nothing is waiting for you."
+          ? "githost knows of nothing waiting for you."
           : lines.map((l) => "- " + l).join("\n"),
         ...notes,
+        "githost can't always tell that an agent is waiting for your answer. What your agents last said would show it.",
       ].join("\n\n"),
     );
   },
