@@ -212,15 +212,12 @@ async function postStop(
     { accountId: stop.accountId },
   );
   const { repoId } = stop.codespace;
-  const repos = await reposByIds(
-    deps.directory,
-    repoId === null ? [] : [repoId],
-  );
+  const repos = await reposByIds(deps.directory, [repoId]);
   return Response.json(
     shape(
       deps.origin,
       { ...stop.codespace, ...now },
-      { owner: person, repo: repoId === null ? undefined : repos.get(repoId) },
+      { owner: person, repo: repos.get(repoId) },
     ),
   );
 }
