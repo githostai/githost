@@ -735,6 +735,9 @@ function aboutOf(
   }
 }
 
+/** How far apart a machine's queue's clock and the Account's may be, for whether a hold is about this start. */
+const CLOCKS_APART_MS = 5_000;
+
 /**
  * Tell the agent's home Tenant its run (account/run): its compact state and what its live session
  * is on, where either changes. The listing row's run until step 5's run transitions replace it.
@@ -763,7 +766,11 @@ function recordRun(
       ? SessionSql.selectMachineAsk(context.sql, agent.accountId)
       : null;
   const held =
-    kept !== null && live !== undefined && kept.at >= live.since ? kept : null;
+    kept !== null &&
+    live !== undefined &&
+    kept.at >= live.since - CLOCKS_APART_MS
+      ? kept
+      : null;
   const asks = held === null ? asksOf(rest) : null;
   StreamOps.record(
     context,

@@ -543,7 +543,10 @@ function waitingForOf(
       since,
       on: asks.on,
       reason: asks.thing,
-      machine: { name: asks.machine, display_name: asks.machineName ?? asks.machine },
+      machine: {
+        name: asks.machine,
+        display_name: asks.machineName ?? asks.machine,
+      },
     };
   return {
     id: asks.account,

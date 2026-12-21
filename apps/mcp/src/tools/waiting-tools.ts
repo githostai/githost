@@ -181,7 +181,9 @@ interface AsksYou {
    * A start held on the caller's codespace or computer (`on` codespace or computer): why (sandbox, runner,
    * sign-in or offline) and on which machine, by the name it shows. Absent otherwise.
    */
-  readonly held?: { readonly reason: string; readonly machine: string } | undefined;
+  readonly held?:
+    | { readonly reason: string; readonly machine: string }
+    | undefined;
   readonly page: string;
 }
 
@@ -240,13 +242,13 @@ const asksYouLine = (w: AsksYou): string =>
       ". It starts by itself then. " +
       w.page
     : w.agent +
-  " can't go on without your answer" +
-  (w.since === null ? "" : ", since " + w.since) +
-  ".\n  " +
-  (w.on === "mention"
-    ? "It asked on an issue or pull request: read it there and answer with `comment`. "
-    : "What it asked is its newest message to you (`timeline` with this agent): answer with `send`. ") +
-  w.page;
+      " can't go on without your answer" +
+      (w.since === null ? "" : ", since " + w.since) +
+      ".\n  " +
+      (w.on === "mention"
+        ? "It asked on an issue or pull request: read it there and answer with `comment`. "
+        : "What it asked is its newest message to you (`timeline` with this agent): answer with `send`. ") +
+      w.page;
 
 /** An agent that says its goal is done, and whose answer is the caller's to give. */
 interface SaysDone {
