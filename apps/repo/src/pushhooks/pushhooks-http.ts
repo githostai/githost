@@ -8,6 +8,8 @@ import { json, openedOf } from "../issues/issues-http.ts";
 import { readerMayWrite } from "../releases/releases-ops.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
+import * as TokenRate from "../repo/token-rate.ts";
+import * as PushHooksCalls from "./pushhooks-calls-ops.ts";
 import { PUSH_HOOKS_ROUTES } from "./pushhooks-routes.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
 import * as PushHooksSchedule from "./pushhooks-schedule.ts";
@@ -78,6 +80,15 @@ async function routePushHooks(
     PushHooksStart.answerStart(access.context, answer, Date.now());
     return new Response(null, { status: 204 });
   }
+  if (route.path === "/push-hooks/calls/rate")
+    return json(
+      PushHooksCalls.charge(
+        access,
+        TokenRate.parse(await request.json()),
+        Date.now(),
+      ),
+      200,
+    );
   const writes = await readerMayWrite(access);
   const { limit, before } = pageOf(url);
   const { sql } = access.context;
