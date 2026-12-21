@@ -967,6 +967,10 @@ const CALLS = {
     f: Fixture<Machine.BeginBody, unknown>,
     sent: Sent[],
   ) => MachineClient.beginOnMachine(account(f, sent), refOf(f), f.body),
+  "POST /session/machine/back": (
+    f: Fixture<Machine.BeginBody, unknown>,
+    sent: Sent[],
+  ) => MachineClient.backOnMachine(account(f, sent), refOf(f), f.body),
   "POST /session/machine/end": (
     f: Fixture<Machine.EndBody, unknown>,
     sent: Sent[],
@@ -1083,6 +1087,8 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.sessionMoved(access, ref, f.body);
   },
+  "POST /session/retell": (f: AnyFixture, sent: Sent[]) =>
+    SessionClient.retellStanding(account(f, sent), refOf(f)),
   "POST /runner/link": (
     f: Fixture<Inbound.RunnerLinkMessage, unknown>,
     sent: Sent[],
