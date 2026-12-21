@@ -9,6 +9,7 @@
 // here what it means to the view; this file only decides which of its terms say one value.
 
 import type { FieldVal } from "@githost/repo/projects";
+import { dateValue } from "../format.ts";
 import type { KeySet } from "./moves.ts";
 
 /** A filter's term, as projects-filter.ts `parse` answers it. */
@@ -43,8 +44,8 @@ function named(
 const DAY = 86_400_000;
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Today, as a date field holds it. */
-const dayOf = (now: number): string => new Date(now).toISOString().slice(0, 10);
+/** Today in the reader's zone, as a date field holds it: the day the Project's filter means too. */
+const dayOf = (now: number): string => dateValue(now);
 
 /** The iteration `@current`, `@next` or `@previous` names today, or one by its title. */
 function iterationOf(f: Fillable, v: string, now: number): string | undefined {
