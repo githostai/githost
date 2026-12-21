@@ -792,27 +792,39 @@ describe("retiring an agent", () => {
     await makeWorld(AGENTS_FIXTURES.create);
     const lead = await makeAgent("lead");
     const helper = await makeAgent("helper");
+    const sentry = await makeAgent("sentry");
     const person = ACCOUNTS.person;
 
-    // The helper was the lead's: its tree row says so, and the lead records it.
-    await runInDurableObject(agentStub(helper.id), (_instance, state) => {
-      state.storage.sql
-        .exec(
-          "UPDATE AgentTree SET creatorId = ?, chain = ? WHERE accountId = ? RETURNING accountId",
-          lead.id,
-          JSON.stringify([lead.id, person]),
-          helper.id,
-        )
-        .toArray();
-    });
-    await runInDurableObject(agentStub(lead.id), (_instance, state) => {
-      state.storage.sql
-        .exec(
-          "INSERT INTO TreeChild (childId, addedAt) VALUES (?, 1) RETURNING childId",
-          helper.id,
-        )
-        .toArray();
-    });
+    // The helper and the sentry were the lead's: their tree rows say so, and the lead records them.
+    for (const child of [helper, sentry]) {
+      await runInDurableObject(agentStub(child.id), (_instance, state) => {
+        state.storage.sql
+          .exec(
+            "UPDATE AgentTree SET creatorId = ?, chain = ? WHERE accountId = ? RETURNING accountId",
+            lead.id,
+            JSON.stringify([lead.id, person]),
+            child.id,
+          )
+          .toArray();
+      });
+      await runInDurableObject(agentStub(lead.id), (_instance, state) => {
+        state.storage.sql
+          .exec(
+            "INSERT INTO TreeChild (childId, addedAt) VALUES (?, 1) RETURNING childId",
+            child.id,
+          )
+          .toArray();
+      });
+    }
+    // The sentry was retired first, so it moves up for the record but reports to nobody (#719).
+    expect(
+      (
+        await call(agentStub(sentry.id), "person", "POST", "/retire", {
+          reason: null,
+        })
+      ).status,
+    ).toBe(202);
+    await settle(sentry.id);
     // Two repositories are the lead's in the person's Tenant, and one is the person's own.
     await runInDurableObject(
       env.TenantDomain.getByName("t" + String(person)),
@@ -944,10 +956,12 @@ describe("retiring an agent", () => {
       (await sentTo(env.RepoDomain, "r" + String(repoId)))
         .filter((t) => t.path === "/hand-back")
         .map((t) => t.body);
+    // Whoever retired it is named as who handed its work on (#723).
     const handBack = {
       agentId: lead.id,
       ownerId: person,
       to: { accountId: person, ownerId: null, chain: [] },
+      by: { accountId: person, ownerId: null },
     };
     expect(await visits(21)).toEqual([handBack, handBack]);
     expect(await visits(22)).toEqual([handBack, handBack]);
@@ -1074,6 +1088,7 @@ describe("retiring an agent", () => {
       ownerId: person,
       to: { accountId: lead.id, ownerId: person, chain: [person] },
       above: person,
+      by: { accountId: person, ownerId: null },
     });
     const told = async (id: number): Promise<string[]> =>
       (await sentTo(env.InboxDomain, "i" + String(id)))

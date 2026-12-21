@@ -28,6 +28,7 @@ import {
   importIssuerKeys,
   type OpenedClaims,
 } from "@githost/lib/claims";
+import { waitsForPlace } from "@githost/lib/machine-state";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";
 import { MAX_MERGED_SKIP, skipParam } from "@githost/lib/page-skip";
@@ -2347,7 +2348,7 @@ class TenantDomain extends DurableObject<Env> {
         // Not the whole feed (counts, repositories): only where each stands, as its statuses say.
         const ids = agentIdsOf(url);
         if (ids === null) contract("ids is required");
-        const agents: { agentId: number; now: Status.AgentNow | null }[] = [];
+        const agents: Feed.AgentsNowAnswer["agents"][number][] = [];
         const refused: number[] = [];
         for (const agentId of ids) {
           try {
@@ -2358,9 +2359,13 @@ class TenantDomain extends DurableObject<Env> {
             refused.push(agentId);
             continue;
           }
+          const listed = ListingSql.select(context.sql, agentId);
           agents.push({
             agentId,
             now: TimelineSql.selectAgentNow(context.sql, agentId),
+            waitsForPlace:
+              listed !== undefined &&
+              waitsForPlace(listed.run.state, listed.machine?.state ?? null),
           });
         }
         return json({ agents, refused } satisfies Feed.AgentsNowAnswer);

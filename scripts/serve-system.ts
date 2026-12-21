@@ -342,7 +342,6 @@ vars.engine = {
 // Sign-in (docs/selfhost/signin.md), passed through as serve.ts passes it: ADMIN_CLAIM, each
 // provider's AUTH_<P>_CLIENT_ID and _SECRET (auth's <P>_CLIENT_ID and _SECRET), and the provider
 // origins auth declares. tests/signin's mock IdP gives them all (scripts/demo-system.ts uses it).
-// And PEOPLES_CODESPACES=open, for a walk that makes a person's own codespace (auth makes none otherwise).
 const fromEnv = (name: string): Record<string, string> => {
   const v = process.env[name] ?? "";
   return v === "" ? {} : { [name]: v };
@@ -353,7 +352,6 @@ const signIn: Record<string, string> = {
   ...fromEnv("AUTH_GITHUB_API_URL"),
   ...fromEnv("AUTH_OIDC_ISSUER"),
   ...fromEnv("AUTH_OIDC_NAME"),
-  ...fromEnv("PEOPLES_CODESPACES"),
 };
 for (const p of ["GITHUB", "GOOGLE", "OIDC"])
   for (const part of ["CLIENT_ID", "CLIENT_SECRET"]) {

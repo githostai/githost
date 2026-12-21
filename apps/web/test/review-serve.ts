@@ -28,8 +28,6 @@ const SIGN_IN: Service.SignInInfo = {
   ],
   claimOpen: true,
   machines: true,
-  // CODESPACES=closed serves it as a githost that makes none of people's own.
-  codespaces: process.env["CODESPACES"] !== "closed",
   // A host with plans and billing, as githost's own is: Settings lists Billing.
   plans: [
     {
@@ -48,7 +46,12 @@ const state = mkdtempSync(join(tmpdir(), "githost-web-review-"));
 const server = await startWorkers({
   workers: [
     { dir: app, text: { SERVICE_KEYS: makeKeys().service.web ?? "" } },
-    mockAuth(SIGN_IN, process.argv[3] !== "new"),
+    // SAVE=failed: saving ledger's unpushed work failed, rather than saved.
+    mockAuth(
+      SIGN_IN,
+      process.argv[3] !== "new",
+      process.env["SAVE"] === "failed",
+    ),
     mockRepo(),
   ],
   port: Number(process.argv[2] ?? 8790),

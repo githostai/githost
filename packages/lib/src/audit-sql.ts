@@ -323,12 +323,17 @@ function auditAccountIds(entry: Audit.Entry): number[] {
     entry.on.kind === "account" || entry.on.kind === "agent"
       ? Number(entry.on.id)
       : undefined,
-    // Who gave or saved what stood (a key's `givenBy`, `savedBy`): an account's id.
+    // Who gave or saved what stood (a key's `givenBy`, `savedBy`): an account's id. And a page of agents
+    // below (`accounts`, role-below).
     ...[entry.before, entry.after].flatMap((state) =>
       state === null
         ? []
         : Object.entries(state).flatMap(([k, v]) =>
-            k.endsWith("By") && typeof v === "number" ? [v] : [],
+            k.endsWith("By") && typeof v === "number"
+              ? [v]
+              : k === "accounts" && Array.isArray(v)
+                ? v.filter((id): id is number => typeof id === "number")
+                : [],
           ),
     ),
   ];

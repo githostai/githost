@@ -1,8 +1,9 @@
 // What an agent's header says (components/agents/AgentHeader.astro), the same on every page under its
 // tabs: its own page's and one of its sessions'. From what the page read; it asks nothing itself.
-import { agentPath, sessionsPath } from "../format.ts";
+import { agentPath, ownCodespacePath, sessionsPath } from "../format.ts";
 import { PROFILE_TABS } from "../nav.ts";
 import * as Ending from "@githost/auth/ending";
+import type * as Session from "@githost/auth/session";
 import type { AgentSession, Budget, Runner } from "../sessions";
 import {
   didntStartWords,
@@ -41,6 +42,8 @@ export interface HeaderFacts extends Pick<
   readonly retired: object | null;
   /** Why it rests with its goal unmet, for whoever reads its sessions; null for none known. */
   readonly resting: RestShown | null;
+  /** A start held on its person, from its sessions' list (auth's `held`, as its home's row says it); null for none. */
+  readonly machineHeld: Session.ListHeld | null;
   readonly sessions: Pick<
     ProfileSessions,
     "sessions" | "compact" | "live" | "budget" | "yourLogin"
@@ -101,20 +104,24 @@ function waking(
   live: AgentSession | undefined,
   budget: Budget | null,
   now: number,
+  sentAt: number | null,
 ): AgentState | null {
+  if (live === undefined || live.state !== "asleep") return null;
+  // A message sent to it since it fell asleep wakes it, whether or not the wake is recorded yet: right
+  // after you've written to it, it never reads as done for now.
+  const wokenAt =
+    live.wokenAt ?? (sentAt !== null && sentAt >= live.since ? sentAt : null);
   if (
-    live === undefined ||
-    live.state !== "asleep" ||
-    live.wokenAt === null ||
+    wokenAt === null ||
     budget?.exhausted === true ||
-    wokenWhen(live) !== "waking" ||
-    now - live.wokenAt >= WAKING_MS
+    wokenWhen({ ...live, wokenAt }) !== "waking" ||
+    now - wokenAt >= WAKING_MS
   )
     return null;
   return {
     state: "starting",
     label: "Waking",
-    at: live.wokenAt,
+    at: wokenAt,
     live: true,
     by: null,
     why: null,
@@ -139,6 +146,8 @@ export function headerOf(
   at: {
     readonly fundedAt: number | null;
     readonly now: number;
+    /** When the newest message to it that it hasn't read was sent: a wake the page knows of itself. */
+    readonly sentAt?: number | null | undefined;
   },
   /** Its owner's runners, as the page already read them (none where it didn't): whether its computer is off,
    * or full, and whose it is. */
@@ -154,7 +163,10 @@ export function headerOf(
   const live = sessions?.live;
   const budget = sessions?.budget ?? null;
   const newest = sessions?.sessions[0];
-  const state = !gone && halt === null ? waking(live, budget, at.now) : null;
+  const state =
+    !gone && halt === null
+      ? waking(live, budget, at.now, at.sentAt ?? null)
+      : null;
   const acts = sessions !== null && !isSelf && !retired;
   const own = agentState({
     compact: sessions?.compact ?? {
@@ -213,7 +225,8 @@ export function headerOf(
     held:
       gone || halt !== null
         ? null
-        : heldOf(live, newest, runners, viewer.login),
+        : (heldOf(live, newest, runners, viewer.login) ??
+          askedOf(live, a.machineHeld, viewer.id, a.chain.at(-1) ?? a.creator)),
     owner: a.agent.owner,
     labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
@@ -277,10 +290,15 @@ export function headerOf(
 export function waitsFor(
   h: Pick<
     AgentHead,
-    "halted" | "unavailable" | "short" | "state" | "stateKnown"
+    "halted" | "unavailable" | "short" | "state" | "stateKnown" | "held"
   >,
 ): string | null {
   if (h.halted) return `${h.short} reads it when it's started again.`;
+  // A start held for a machine: on no step yet, and it reads what's sent as it starts.
+  if (h.held !== null)
+    return h.held.didnt
+      ? `${h.short} reads this when it's started again.`
+      : `${h.short} reads this once it starts.`;
   if (h.unavailable) return `${h.short} isn't available now, so it waits.`;
   if (h.state.state === "exhausted")
     return `${h.short} reads it once it's funded.`;
@@ -335,6 +353,8 @@ export interface HeldShown {
   readonly yours: boolean;
   /** It gave up: no computer took it within 15 minutes. */
   readonly didnt: boolean;
+  /** The codespace its line names, linked where the next step is taken: its own page. */
+  readonly place?: { readonly name: string; readonly href: string } | undefined;
 }
 
 /**
@@ -403,5 +423,49 @@ export function heldOf(
     ),
     yours: false,
     didnt: true,
+  };
+}
+
+/**
+ * A start held on its person, from the hold its sessions' list carries (githost/program#474): their codespace
+ * not ready for it, or their computer off where the page has no runners to read. To that person, settings-pages'
+ * words, with what to do; auth names the machine to them alone. To anyone else above it, only that it waits on
+ * them: the machine and why are theirs.
+ */
+export function askedOf(
+  live: AgentSession | undefined,
+  held: Session.ListHeld | null,
+  viewerId: number | null,
+  person: string | null,
+): HeldShown | null {
+  if (live === undefined || held === null) return null;
+  const machine = held.person === viewerId ? held.machine : null;
+  if (machine === null)
+    return {
+      words: {
+        head: "Waiting",
+        line: `Waiting for ${person ?? "its person"} before it can start. It starts by itself then.`,
+      },
+      yours: false,
+      didnt: false,
+    };
+  const name = machine.displayName;
+  const words =
+    held.on === "computer"
+      ? heldWords({ on: "computer", name, waits: "offline", mine: true })
+      : heldWords({
+          on: "codespace",
+          name,
+          waking: false,
+          standingBy: held.reason !== "runner",
+          signedIn: held.reason !== "sign-in",
+        });
+  return {
+    words,
+    yours: true,
+    didnt: false,
+    ...(held.on === "codespace"
+      ? { place: { name, href: ownCodespacePath(machine.name) } }
+      : {}),
   };
 }

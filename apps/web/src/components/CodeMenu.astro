@@ -3,19 +3,16 @@
  * Code ▾: how to work on this code, in one place at the right end of the code page's file toolbar
  * (beside the branch picker): the HTTPS URL with its copy button, the one-line credentials hint
  * (linking where a token is made), this ref's downloads as the menu's own rows, then a codespace, a
- * computer on githost with this code in it. A Menu: a native popover, so it works without
+ * cloud machine of the viewer's with this code in it. A Menu: a native popover, so it works without
  * JavaScript, and Escape or a tap elsewhere closes it.
  *
- * Codespaces are offered only where this githost makes people's own; a closed one leaves them out.
- * For somebody signed in, that and the codespaces they already have here are read when the menu is
- * about to open (pages/[owner]/[repo]/codespaces/menu.astro), so a code page costs nothing more for
- * them, and the section shows once the read answers. It comes last, so nothing moves under the
- * pointer as it arrives. When its owner has said no to codespaces here, the same read says who
- * decided, in New codespace's place. Signed out, the header's sign-in info (asked already) decides.
+ * The codespaces the viewer already has here are read when the menu is about to open
+ * (pages/[owner]/[repo]/codespaces/menu.astro), so a code page costs nothing more for them. They come
+ * last, so nothing moves under the pointer as they arrive. When its owner has said no to codespaces here, the
+ * same read says who decided, in New codespace's place.
  *
  * @example <CodeMenu repo={name} branch="main" url={cloneUrl(repo.url, Astro.url.origin)} tarGz={archivePath(name, ref, "tar.gz")} zip={archivePath(name, ref, "zip")} />
  */
-import { codespacesAvailable } from "../lib/account/codespaces";
 import { codespacesMenuPath, newCodespacePath, repoPath } from "../lib/format";
 import CloneUrl from "./CloneUrl.astro";
 import Icon from "./Icon.astro";
@@ -34,7 +31,7 @@ interface Props {
 const { repo, branch, url, tarGz, zip, open = false, class: cls } = Astro.props;
 const { me } = Astro.locals;
 // Only a person has codespaces; somebody signed out is asked to sign in on the way.
-const offered = me === null ? await codespacesAvailable(Astro.locals.services) : me.kind === "user";
+const offered = me === null || me.kind === "user";
 ---
 {/* The page's main action, as GitHub's Code button is: primary, with its icon, beside the picker. */}
 <Menu label="Code" caret align="end" summaryClass="btn btn-sm btn-primary" class:list={["code-menu", cls]} open={open}>
@@ -49,10 +46,10 @@ const offered = me === null ? await codespacesAvailable(Astro.locals.services) :
     <li><a href={tarGz} download><Icon name="download" />Download tar.gz</a></li>
   </ul>
   {offered && (
-    <div class="code-space" hidden={me !== null}>
+    <div class="code-space">
       <div class="code-space-h">
         <p class="menu-title">Codespaces</p>
-        <p class="hint">A computer of yours on githost with this code on it, for you and your agents.</p>
+        <p class="hint">A cloud machine with this code on it, running Claude Code signed in as you, where your agents work.</p>
       </div>
       <ul class="menu-list" aria-label="Codespaces" data-codespaces-new>
         <li><a href={newCodespacePath(repoPath(repo).slice(1), branch)}><Icon name="plus" /><span class="code-space-on">New codespace{branch !== undefined && <> on <code>{branch}</code></>}</span></a></li>
@@ -62,8 +59,8 @@ const offered = me === null ? await codespacesAvailable(Astro.locals.services) :
   )}
 </Menu>
 <script>
-  // Whether codespaces are made here and the viewer's codespaces here, once, as the menu is about to open
-  // or does. A read that fails leaves the menu as it was, Clone and Downloads, and asks again next time.
+  // The viewer's codespaces here, once, as the menu is about to open or does. A read that fails leaves
+  // the menu as it was: New codespace is there, and every codespace of theirs is on their own page.
   for (const menu of document.querySelectorAll<HTMLElement>(".code-menu")) {
     const place = menu.querySelector<HTMLElement>("[data-codespaces-here]");
     const from = place?.dataset.codespacesHere;
@@ -74,10 +71,8 @@ const offered = me === null ? await codespacesAvailable(Astro.locals.services) :
       asked = true;
       try {
         const res = await fetch(from, { headers: { accept: "text/html" } });
-        // 204: this githost makes none of people's own, and the section stays out.
-        if (res.status !== 200) return;
+        if (!res.ok) return;
         place.innerHTML = await res.text();
-        place.closest<HTMLElement>(".code-space")?.removeAttribute("hidden");
         const no = place.querySelector("[data-codespaces-no]");
         if (no !== null) menu.querySelector("[data-codespaces-new]")?.replaceWith(no);
       } catch {

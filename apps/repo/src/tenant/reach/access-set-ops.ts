@@ -209,6 +209,30 @@ function keepsOut(
   return all !== undefined && all.givenAt > mark.at;
 }
 
+/**
+ * A page of a mark's cascade, audited as one entry (githost#686): the agents it took a role from, or
+ * lowered, below the agent the mark names, on its repository or, for all of them, the owner. Its rows'
+ * own triggers stood aside for it (AccessSetSql.auditQuiet). Nothing when the page took nothing.
+ */
+function auditPage(
+  context: Tenant.Context,
+  mark: AccessSetSql.WithdrawalRow,
+  accounts: readonly number[],
+): void {
+  const above = idsOf(mark.path).at(-1);
+  if (accounts.length === 0 || above === undefined) return;
+  AuditSql.entry(context.sql, {
+    what: "role-below",
+    who: { kind: "account", id: above },
+    on:
+      mark.repoId === 0
+        ? { kind: "account", id: context.entity.tenantId }
+        : { kind: "repository", id: mark.repoId },
+    before: { accounts },
+    after: mark.role === null ? null : { role: mark.role, accounts },
+  });
+}
+
 /** What one step did: rows taken or lowered, and whether marks are left. */
 interface StepDone {
   readonly changed: number;
@@ -225,28 +249,37 @@ const takes = (
   AccessSetSql.rankOf(role) > AccessSetSql.rankOf(mark.role);
 
 /**
- * An agent below the one a mark names hears, in one line that never wakes it, that its role on `repoId` (null:
- * all of the owner's) went or was lowered because that agent's did, and who did it (githost#686). Not a
- * person's mark (one who left), nor the named agent's own rows.
+ * An agent below the one a mark names is to hear, in one line that never wakes it, that its role on `repoId`
+ * (null: all of the owner's) went or was lowered because that agent's did, and who did it (githost#686): noted
+ * in `below`, which the act queues as one message (queueBelow). Not a person's mark (one who left), nor the
+ * named agent's own rows.
  */
 function tellBelow(
-  context: Tenant.Context,
   mark: AccessSetSql.WithdrawalRow,
+  below: ReachAgentToldOps.BelowAgent[],
   accountId: number,
   repoId: number | null,
   from: Reach.Role,
-  to: Reach.Role | null,
 ): void {
   const came = idsOf(mark.path).at(-1);
   if (came === undefined || !isAgentId(came) || came === accountId) return;
-  ReachAgentToldOps.queue(context, {
-    repoId,
-    accountId,
-    from,
-    to,
+  below.push({ accountId, repoId, from });
+}
+
+/** In a mark's act: the agents below noted by tellBelow, told in one queued message. */
+function queueBelow(
+  context: Tenant.Context,
+  mark: AccessSetSql.WithdrawalRow,
+  below: readonly ReachAgentToldOps.BelowAgent[],
+): void {
+  const came = idsOf(mark.path).at(-1);
+  if (came === undefined) return;
+  ReachAgentToldOps.queueBelow(context, {
+    came,
+    to: mark.role,
     by: mark.cause?.by?.id ?? null,
     at: mark.at,
-    came,
+    agents: below,
   });
 }
 
@@ -255,6 +288,7 @@ function takeRow(
   context: Tenant.Context,
   mark: AccessSetSql.WithdrawalRow,
   row: AccessSetSql.BelowRow,
+  below: ReachAgentToldOps.BelowAgent[],
   now: number,
 ): boolean {
   const { sql } = context;
@@ -266,7 +300,7 @@ function takeRow(
       ReachSql.shutOut(sql, row.repoId, row.accountId);
   } else AccessSetSql.lowerAccess(sql, row.repoId, row.accountId, mark.role);
   ViewsOps.grantChanged(context, row.repoId, row.accountId, mark.role, now);
-  tellBelow(context, mark, row.accountId, row.repoId, row.role, mark.role);
+  tellBelow(mark, below, row.accountId, row.repoId, row.role);
   return true;
 }
 
@@ -279,6 +313,7 @@ function takeAll(
   context: Tenant.Context,
   mark: AccessSetSql.WithdrawalRow,
   row: AccessSetSql.AgentAllRow,
+  below: ReachAgentToldOps.BelowAgent[],
   now: number,
 ): boolean {
   const { sql } = context;
@@ -287,7 +322,7 @@ function takeAll(
     if (!takes(mark, row.role, row.givenAt)) return false;
     if (cap === null) AccessSetSql.deleteAgentAll(sql, row.accountId);
     else AccessSetSql.lowerAgentAll(sql, row.accountId, cap);
-    tellBelow(context, mark, row.accountId, null, row.role, cap);
+    tellBelow(mark, below, row.accountId, null, row.role);
     return true;
   }
   if (
@@ -297,7 +332,7 @@ function takeAll(
     return false;
   if (cap === null) {
     const out = ReachSql.shutOut(sql, repoId, row.accountId);
-    if (out) tellBelow(context, mark, row.accountId, repoId, row.role, null);
+    if (out) tellBelow(mark, below, row.accountId, repoId, row.role);
     return out;
   }
   if (
@@ -314,7 +349,7 @@ function takeAll(
     now,
     row,
   );
-  tellBelow(context, mark, row.accountId, repoId, row.role, cap);
+  tellBelow(mark, below, row.accountId, repoId, row.role);
   return true;
 }
 
@@ -345,6 +380,7 @@ function step(context: Tenant.Context, now: number): StepDone {
     () => {
       let n = 0;
       const told = new Set<number>();
+      const below: ReachAgentToldOps.BelowAgent[] = [];
       const took = (accountId: number): void => {
         told.add(accountId);
         n++;
@@ -368,7 +404,7 @@ function step(context: Tenant.Context, now: number): StepDone {
       } else if (person !== null && mark.cursorRepo === null) {
         const own = AccessSetSql.accessOf(sql, person, mark.at, CASCADE_PAGE);
         for (const row of own)
-          if (takeRow(context, mark, row, now)) took(row.accountId);
+          if (takeRow(context, mark, row, below, now)) took(row.accountId);
         const invites = ReachSql.removeRepoInvitationsBy(
           sql,
           person,
@@ -379,6 +415,7 @@ function step(context: Tenant.Context, now: number): StepDone {
         if (own.length < CASCADE_PAGE && invites.length < CASCADE_PAGE)
           AccessSetSql.setCursor(sql, mark, mark.path, 0);
       } else if (mark.cursorRepo !== -1) {
+        AccessSetSql.auditQuiet(sql);
         const rows = AccessSetSql.accessBelow(
           sql,
           mark.path,
@@ -388,7 +425,9 @@ function step(context: Tenant.Context, now: number): StepDone {
           CASCADE_PAGE,
         );
         for (const row of rows)
-          if (takeRow(context, mark, row, now)) took(row.accountId);
+          if (takeRow(context, mark, row, below, now)) took(row.accountId);
+        AccessSetSql.auditAloud(sql);
+        auditPage(context, mark, [...told]);
         const last = rows.at(-1);
         if (rows.length === CASCADE_PAGE && last !== undefined)
           AccessSetSql.setCursor(sql, mark, last.creatorPath, last.repoId);
@@ -396,6 +435,7 @@ function step(context: Tenant.Context, now: number): StepDone {
           AccessSetSql.setCursor(sql, mark, mark.path, -1);
         else AccessSetSql.deleteWithdrawal(sql, mark);
       } else {
+        AccessSetSql.auditQuiet(sql);
         const rows = AccessSetSql.allBelow(
           sql,
           mark.path,
@@ -403,12 +443,15 @@ function step(context: Tenant.Context, now: number): StepDone {
           CASCADE_PAGE,
         );
         for (const row of rows)
-          if (takeAll(context, mark, row, now)) took(row.accountId);
+          if (takeAll(context, mark, row, below, now)) took(row.accountId);
+        AccessSetSql.auditAloud(sql);
+        auditPage(context, mark, [...told]);
         const last = rows.at(-1);
         if (rows.length === CASCADE_PAGE && last?.creatorPath != null)
           AccessSetSql.setCursor(sql, mark, last.creatorPath, -1);
         else AccessSetSql.deleteWithdrawal(sql, mark);
       }
+      queueBelow(context, mark, below);
       for (const accountId of told)
         ViewsOps.standingChanged(context, accountId, now);
       return n;
@@ -553,8 +596,10 @@ function movedHere(
       now,
       "withdrawn-above",
       () => {
-        for (const row of rows) takeRow(context, mark, row, now);
-        if (all !== undefined) takeAll(context, mark, all, now);
+        const below: ReachAgentToldOps.BelowAgent[] = [];
+        for (const row of rows) takeRow(context, mark, row, below, now);
+        if (all !== undefined) takeAll(context, mark, all, below, now);
+        queueBelow(context, mark, below);
       },
       mark.cause,
     );

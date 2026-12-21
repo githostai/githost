@@ -1006,6 +1006,8 @@ tr.ch-del {
 .mc-wait {
   max-width: 34rem;
   margin: var(--space-8) auto; /* spacing: the machine's dense controls, a scale of their own */
+  /* The machine fills the screen with no page around it, so the column keeps the page's own edge. */
+  padding-inline: var(--page-pad);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1025,6 +1027,7 @@ tr.ch-del {
 }
 .mc-acts {
   display: flex;
+  align-items: center;
   gap: var(--space-inline);
   margin-top: var(--space-parts);
   flex-wrap: wrap;
@@ -1121,6 +1124,21 @@ tr.ch-del {
   /* One bar on a phone too: the agent, whether it runs and what it's doing. The page's name stays for readers. */
   .mc-slash {
     display: none;
+  }
+  /* What it's doing gets a row of its own under the name, and wraps there: cut off mid-word, it read as broken. */
+  .mc-strip {
+    flex-wrap: wrap;
+  }
+  .mc-strip > .fl:not(:has(.fl-w:empty)) {
+    order: 3;
+    flex-basis: 100%;
+  }
+  .mc-strip .fl-w {
+    white-space: normal;
+  }
+  .mc-strip .fl-why {
+    flex: 0 1 auto;
+    min-width: 0;
   }
   .mc-title {
     position: absolute;

@@ -47,6 +47,13 @@ interface HandBackBody {
    * (its grant doesn't cover the repository). Absent where the creator is that person.
    */
   readonly above?: number | undefined;
+  /**
+   * Who retired the agent (an agent's owner beside it): the events that hand its work on name them as
+   * who did it, done with the taker's role. Absent where nobody named retired it: the taker is named.
+   */
+  readonly by?:
+    | { readonly accountId: number; readonly ownerId: number | null }
+    | undefined;
 }
 
 interface HandBackAnswer {

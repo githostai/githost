@@ -134,9 +134,7 @@ async function page(
         ? [e.agentId, e.status.removed.by]
         : (e.kind === "act" || e.kind === "visit") && e.by !== null
           ? [e.agentId, e.by.id]
-          : e.kind === "session" && e.by !== null
-            ? [e.agentId, e.by]
-            : [e.agentId],
+          : [e.agentId],
   );
   const login = await loginsOf(call, ids);
   const party = (id: number, kind: Timeline.AccountKind) => ({
@@ -201,18 +199,10 @@ async function page(
             ...base,
             kind: "session",
             session: e.session,
-            moment: e.moment,
-            why: e.why,
-            until: e.until === null ? null : iso(e.until),
-            detail: e.detail,
-            // Who stopped or retired it. An agent's login is always owner/name.
-            by:
-              e.by === null
-                ? null
-                : {
-                    login: login(e.by),
-                    type: login(e.by).includes("/") ? "Bot" : "User",
-                  },
+            state: e.state,
+            cause: e.cause,
+            // Its session began here.
+            first: e.first,
           },
         ];
       case "act":

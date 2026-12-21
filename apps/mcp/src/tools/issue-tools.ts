@@ -26,8 +26,19 @@ import * as PullsClient from "@githost/repo/pulls-client";
 import { projectByNumber } from "@githost/directory/project-reads";
 import type * as Projects from "@githost/repo/projects";
 import * as ProjectsClient from "@githost/repo/projects-client";
-import { MAX_READABLE, readable } from "@githost/repo/reads";
+import {
+  MAX_READABLE,
+  readable,
+  reviews as readReviews,
+} from "@githost/repo/reads";
 import { mentionsAmong } from "@githost/rest/names";
+import { loginsIn, narrowOf } from "@githost/rest/search";
+import { issueQuery, leftOut, readOrder } from "@githost/rest/search-query";
+import {
+  LINKED_LIMIT,
+  linkedIssues,
+  linksNamed,
+} from "@githost/rest/search-linked";
 import {
   COLLAB_PURPOSE,
   UNREAD,
@@ -42,6 +53,8 @@ import {
   idsOf,
   isResult,
   iso,
+  noRepository,
+  reads,
   loginOf,
   mentionLogins,
   retiredIn,
@@ -437,7 +450,7 @@ const issues: Tool = {
   name: "issues",
   title: "List issues",
   description:
-    "Issues in a repository, open ones by default, newest first, with open and closed counts (`atLeast` names one that's a lower bound). Pull requests are left out. In a large repository a filtered page may cover only part of the list, and says so in `partial`: more may match. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one.",
+    "Issues in a repository, open ones by default, newest first, with open and closed counts (`atLeast` names one that's a lower bound). Pull requests are left out. In a large repository a filtered page may cover only part of the list, and says so in `partial`: more may match. `similar` set to a title you're about to file answers, in place of the list, up to 5 open issues and pull requests titled like it, from the newest 500: check before you open one. `query` searches its issues and pull requests, open and closed, by what they say and by GitHub's qualifiers, in place of the list.",
   inputSchema: object(
     {
       repo: S.repo,
@@ -460,19 +473,30 @@ const issues: Tool = {
         description:
           "A title: the open issues and pull requests like it, possible duplicates, in place of the list. The other filters don't apply.",
       },
+      query: {
+        type: "string",
+        description:
+          "A search of the repository's issues and pull requests, open and closed, as GitHub's issue search reads it: words matched in titles, bodies and comments, and qualifiers such as is:pr, is:closed, label:bug, author:mona, -label:wontfix, in:title or blocked-by:#12. In place of the list: state, assignee, labels and sort don't apply (say them in the query).",
+      },
     },
     ["repo"],
   ),
   annotations: { title: "List issues", ...READ },
   purpose: COLLAB_PURPOSE,
-  // The directory batch, the list, the names; or with `similar`, the directory batch and that read.
-  bound: 3,
+  otherPurposes: [READS_PURPOSE],
+  // The directory batch, the list, the names; or with `similar`, the directory batch and that read;
+  // or with `query`, the directory batch, whether the caller reads the repository, the issues
+  // blocked-by: and blocking: name (1 each), the search, and its authors' names.
+  bound: 7,
   write: false,
   async handler(a, ctx) {
     const r = repoName(a);
     if (typeof r === "string") return badArguments(r);
     const limit = int(a, "limit", 1, MAX_LIST);
     if (typeof limit === "string") return badArguments(limit);
+    const query = str(a, "query");
+    if (query !== undefined)
+      return await searched(ctx, r, query, limit ?? 30, a);
     const labels = strings(a, "labels", MAX_LABELS);
     if (typeof labels === "string") return badArguments(labels);
     const state = str(a, "state");
@@ -544,6 +568,127 @@ const issues: Tool = {
     });
   },
 };
+
+/**
+ * `issues` with `query`: the repository's issues and pull requests that match it, as REST's issue
+ * search reads them (repo's merged reviews, the query's qualifiers narrowing them), newest update
+ * first or by the query's sort:, a page from `cursor`. A qualifier the search can't apply is
+ * refused by name, as REST does; so are a repo: other than `repo`, and the list's own filters.
+ */
+async function searched(
+  ctx: ToolContext,
+  r: { readonly owner: string; readonly name: string },
+  query: string,
+  limit: number,
+  a: Readonly<Record<string, unknown>>,
+): Promise<ToolResult> {
+  const given = ["similar", "state", "assignee", "labels", "sort"].filter(
+    (k) => a[k] !== undefined,
+  );
+  if (given.length > 0)
+    return badArguments(
+      given.join(", ") +
+        " can't be given with query: say it in the query, as is:closed, assignee:mona, label:bug or sort:created-asc",
+    );
+  if (query.trim() === "") return badArguments("query must say what to find");
+  const full = r.owner + "/" + r.name;
+  const q = issueQuery(query, {
+    filter: "all",
+    kind: null,
+    state: "all",
+    within: full,
+  });
+  if (q.repo !== null && q.repo.toLowerCase() !== full.toLowerCase())
+    return badArguments(
+      "query searches " + full + " alone: leave repo: out, or name it",
+    );
+  const refused = leftOut(q, true);
+  if (refused.length > 0)
+    return badArguments("the search can't apply " + refused.join(", "));
+  const links = linksNamed(q);
+  const away = links.find((l) => l.repo.toLowerCase() !== full.toLowerCase());
+  if (away !== undefined)
+    return badArguments(
+      "blocked-by: and blocking: name an issue in " + full + " here, as #12",
+    );
+  const names = await resolve(ctx, r.owner, r.name, loginsIn(q));
+  if (isResult(names)) return names;
+  const repoId = names.repo.id;
+  if (!(await reads(ctx, repoId))) return noRepository(full);
+  const among = await linkedIssues(q, async (issue, side) => ({
+    repoId,
+    found: await ctx.call("repo", (token) =>
+      IssuesClient.listDependencies(
+        collab(ctx, token),
+        repoId,
+        issue.number,
+        side,
+        { limit: LINKED_LIMIT },
+      ),
+    ),
+  }));
+  const narrow = narrowOf(
+    q,
+    ctx.principal.id,
+    (login) =>
+      (login.includes("/")
+        ? names.agents.get(login.toLowerCase())?.id
+        : names.accounts.get(login.toLowerCase())?.id) ?? null,
+  );
+  const cursor = str(a, "cursor") ?? null;
+  if (narrow === undefined || among?.length === 0)
+    return toolResult(false, { issues: [], total: 0, next: null });
+  const order =
+    q.sort === undefined ? undefined : (readOrder(q.sort, true) ?? undefined);
+  const found = await ctx.call(
+    "repo",
+    (token) =>
+      readReviews(
+        { RepoService: ctx.bindings.RepoService, token },
+        {
+          filter: q.filter,
+          state: q.state,
+          kind: q.kind,
+          q: q.words,
+          repoId,
+          narrow: { ...narrow, among, count: cursor === null, order },
+          cursor,
+          limit,
+        },
+      ),
+    READS_PURPOSE,
+  );
+  const people = await namedByIds(
+    ctx.directory,
+    found.reviews.map((e) => e.authorId),
+  );
+  return toolResult(false, {
+    issues: found.reviews.map((e) => ({
+      number: e.number,
+      title: e.title,
+      state: e.state,
+      ...(e.kind === "pull" ? { pull: true as const } : {}),
+      author: loginOf(people, e.authorId),
+      labels: e.labels.map((l) => l.name),
+      updated_at: new Date(e.updatedAt).toISOString(),
+      url: pageOf(ctx, names, e.number, e.kind === "pull"),
+    })),
+    ...(found.total === undefined
+      ? {}
+      : {
+          total: found.total.count,
+          ...(found.total.capped ? { atLeast: true } : {}),
+        }),
+    next: found.cursor,
+    ...((found.omitted ?? 0) > 0 || found.incomplete === true
+      ? {
+          partial:
+            "The search looked through only part of the repository's issues, so more may match.",
+        }
+      : {}),
+    ...(found.withheld === undefined ? {} : { withheld: found.withheld }),
+  });
+}
 
 /** How many of the statuses on an issue are read, and how many of those an answer carries. */
 const SAID_READ = 30;
@@ -1580,10 +1725,101 @@ const deleteComment: Tool = {
   },
 };
 
+/** The things whose history the pulls aspect keeps: a review, its line comments and threads, a pull request's base and draft. */
+const PULLS_THINGS = /^(?:review|review-comment|thread|pending|pull)\//;
+/** A thing's history as a caller names it: `issue/12/body`, `comment/40`, `review/40`, `pull/3/base`, … */
+const THING = /^[a-z-]+\/[1-9][0-9]*(?:\/[a-z]+)?$/;
+
+const history: Tool = {
+  name: "history",
+  title: "A thing's edit history",
+  description:
+    "What an edit or a delete replaced, newest first, kept 90 days: who changed it, when, and the text before. `thing` names it: `issue/12/body` or `/title`, `comment/40` (a deleted one too), `label/3`, `milestone/2`, `review/40`, `review-comment/7`, `pull/3/base`. Give `restore` (a version) to bring it back as a new edit, or `delete` (a version) to take one out of the history for good, as for text that shouldn't stay readable. Only who may make the change reads or changes its history.",
+  inputSchema: object(
+    {
+      repo: S.repo,
+      thing: { type: "string", description: "What's changed, as above." },
+      restore: {
+        type: "integer",
+        minimum: 1,
+        description: "A version to bring back.",
+      },
+      delete: {
+        type: "integer",
+        minimum: 1,
+        description: "A version to delete from the history.",
+      },
+    },
+    ["repo", "thing"],
+  ),
+  annotations: { title: "A thing's edit history", ...EDIT },
+  purpose: COLLAB_PURPOSE,
+  bound: 3,
+  write: true,
+  async handler(a, ctx) {
+    const r = repoName(a);
+    if (typeof r === "string") return badArguments(r);
+    const thing = str(a, "thing");
+    if (thing === undefined || !THING.test(thing))
+      return badArguments("thing is like issue/12/body or comment/40");
+    const restore = int(a, "restore", 1, Number.MAX_SAFE_INTEGER);
+    if (typeof restore === "string") return badArguments(restore);
+    const remove = int(a, "delete", 1, Number.MAX_SAFE_INTEGER);
+    if (typeof remove === "string") return badArguments(remove);
+    if (restore !== undefined && remove !== undefined)
+      return badArguments("give restore or delete, not both");
+    const names = await resolve(ctx, r.owner, r.name, []);
+    if (isResult(names)) return names;
+    const repoId = names.repo.id;
+    const pulls = PULLS_THINGS.test(thing);
+    if (restore !== undefined || remove !== undefined) {
+      const revision = { thingId: thing, version: restore ?? remove ?? 0 };
+      await ctx.call("repo", (token) =>
+        restore !== undefined
+          ? pulls
+            ? PullsClient.restoreVersion(collab(ctx, token), repoId, revision)
+            : IssuesClient.restoreVersion(collab(ctx, token), repoId, revision)
+          : pulls
+            ? PullsClient.deleteRevision(collab(ctx, token), repoId, revision)
+            : IssuesClient.deleteRevision(collab(ctx, token), repoId, revision),
+      );
+      return toolResult(
+        false,
+        {
+          thing,
+          version: revision.version,
+          [restore !== undefined ? "restored" : "deleted"]: true,
+        },
+        restore !== undefined ? "restored" : "deleted from its history",
+      );
+    }
+    const listed = await ctx.call("repo", (token) =>
+      pulls
+        ? PullsClient.listVersions(collab(ctx, token), repoId, thing)
+        : IssuesClient.listVersions(collab(ctx, token), repoId, thing),
+    );
+    const named = await namedByIds(
+      ctx.directory,
+      listed.items.flatMap((v) => (v.actor === undefined ? [] : [v.actor])),
+    );
+    return toolResult(false, {
+      thing,
+      versions: listed.items.map((v) => ({
+        version: v.version,
+        by: v.actor === undefined ? null : loginOf(named, v.actor),
+        reason: v.reason,
+        at: iso(v.at),
+        before: v.prior,
+      })),
+    });
+  },
+};
+
 export {
   comment,
   deleteComment,
   editComment,
+  history,
   issue,
   issues,
   openIssue,

@@ -875,6 +875,9 @@ function archive(p: Record<string, unknown>): Response {
 }
 
 /** atlas as the merged reads list it (Directory.RepoEntry). */
+/** Versions a test deleted from a history (githost#416), as `<thing>#<version>`. */
+const deletedVersions = new Set<string>();
+
 const atlasEntry = {
   repoId: 7,
   name: "atlas",
@@ -2900,6 +2903,37 @@ export class RepoDomain {
     // The record's projects: the root and csv, which keeps a status file and issues. Its board's
     // three cards: quoting (doing), escapes (todo, part of quoting) and bom (done).
     // Open issues like a title: here, those sharing a word of it (repo's matcher is stricter).
+    // atlas#5's description, edited once by ada (githost#416): its history, and a version deleted from it.
+    if (request.method === "GET" && url.pathname === "/issues/versions")
+      return json({
+        items:
+          url.searchParams.get("thing") === "issue/5/body" &&
+          !deletedVersions.has("issue/5/body#1")
+            ? [
+                {
+                  version: 1,
+                  actor: 101,
+                  reason: "edit",
+                  at: Date.now() - 3600_000,
+                  bytes: 24,
+                  prior: JSON.stringify("Rows with quotes break."),
+                },
+              ]
+            : [],
+      });
+    if (
+      request.method === "POST" &&
+      (url.pathname === "/issues/versions/delete" ||
+        url.pathname === "/issues/versions/restore")
+    ) {
+      const { thingId, version } = (await request.json()) as {
+        thingId: string;
+        version: number;
+      };
+      if (url.pathname.endsWith("/delete"))
+        deletedVersions.add(thingId + "#" + String(version));
+      return new Response(null, { status: 204 });
+    }
     if (request.method === "GET" && url.pathname === "/issues/similar") {
       const words = (url.searchParams.get("title") ?? "")
         .toLowerCase()
@@ -4213,7 +4247,8 @@ const orgSpaces = () => {
     ...of,
   });
   return [
-    one(31, 101, {
+    // ada's is her first, so its id is 1: the Stop link has to carry ?stop=1 (a page's default, to paging).
+    one(1, 101, {
       git: { ahead: 0, uncommitted: false, at: now - HOUR },
       secrets: ["NPM_TOKEN"],
     }),
@@ -5378,25 +5413,22 @@ const TENANTS: Record<
       });
       // When ada renewed s1 into s2, as auth's fixture has it.
       const RENEWED = Date.UTC(2026, 11, 9, 9, 0, 0);
-      const moment = (
+      const run = (
         id: string,
         mins: number,
         session: string,
-        moment: string,
-        why: string | null,
-        until: number | null,
-        detail: string | null,
+        state: string,
+        cause: string | null,
+        first: boolean,
       ) => ({
         id,
         at: at + mins * 60_000,
         agentId: BUILDER,
         kind: "session",
         session,
-        moment,
-        why,
-        until,
-        detail,
-        by: null,
+        state,
+        cause,
+        first,
       });
       // Its newest status: where it stands now, the "On" card's, and in the page too.
       const newest = status(
@@ -5419,36 +5451,12 @@ const TENANTS: Record<
           message("m2", 30, false, "The index loads in 4 s now.", false),
           message("m1", 20, true, "Is the index still slow to load?", true),
           newest,
-          moment("se3", 12, "s2", "resumed", null, null, null),
-          moment(
-            "se2",
-            11,
-            "s2",
-            "waiting",
-            "limit",
-            at + 11 * 60_000 + 3_600_000,
-            null,
-          ),
+          run("se3", 12, "s2", "running", null, false),
+          run("se2", 11, "s2", "asleep", "limit", false),
           status("st1", 10, "Making the index load faster", null),
           // s1 renewed into s2, the session running now, on auth's clock (mock/auth-worker.ts).
-          moment(
-            "se1",
-            (RENEWED - at) / 60_000,
-            "s1",
-            "ended",
-            "renewed",
-            null,
-            null,
-          ),
-          moment(
-            "se0",
-            (RENEWED - at) / 60_000,
-            "s2",
-            "started",
-            null,
-            null,
-            null,
-          ),
+          run("se1", (RENEWED - at) / 60_000, "s1", "none", "renewed", false),
+          run("se0", (RENEWED - at) / 60_000, "s2", "running", null, true),
         ],
         next: null,
         retainedSince: 0,

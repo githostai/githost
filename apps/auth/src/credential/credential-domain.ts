@@ -203,9 +203,11 @@ async function postTokens(
   if (issued === undefined) {
     AccountOps.requireNotSession(access);
     AccountOps.requireFullCredential(access);
-    AccountOps.refuseOpenedMaking(access);
     if (access.context.entity.type === "User")
-      AccountOps.requireSignedIn(access);
+      AccountOps.requirePerson(
+        access,
+        "A personal token is made by its person.",
+      );
     await AccountOps.requireTokenMaker(access);
   }
   const now = Date.now();
@@ -522,12 +524,15 @@ function deleteTokensEnding(
   return new Response(null, { status: 204 });
 }
 
-/** PUT /tokens/ending `{agents, expiresAt}`: the person, signed in, carries on agents of their list. 202. */
+/** PUT /tokens/ending `{agents, expiresAt}`: the person themselves (actsAsPerson) carries on agents of their list. 202. */
 async function putTokensEnding(
   access: Account.ContextAccess,
   request: Request,
 ): Promise<Response> {
-  AccountOps.requireSignedIn(access);
+  AccountOps.requirePerson(
+    access,
+    "Carrying on agents' tokens is done by their person themselves.",
+  );
   AccountOps.requireSelf(access);
   const body = await AccountOps.readJson(request);
   const agents: unknown = AccountOps.isRecord(body) ? body.agents : undefined;
@@ -552,7 +557,7 @@ async function putTokensEnding(
   return new Response(null, { status: 202 });
 }
 
-/** PUT /tokens/end `{expiresAt}`: an agent's owner, signed in, carries it on. */
+/** PUT /tokens/end `{expiresAt}`: an agent's owner, as themselves (actsAsPerson), carries it on. */
 async function putTokensEnd(
   access: Account.ContextAccess,
   request: Request,
@@ -653,7 +658,7 @@ function isItself(access: Account.ContextAccess, tokenId: string): boolean {
 /**
  * PATCH /tokens/:tokenId (githost#548): a live personal token's name, limits or an earlier end. Asked
  * as making one is (the account itself, its person owner, an owner of its organization or an
- * administrator, on a full credential; a person signed in), or by the token itself, which may only
+ * administrator, on a full credential; a person's by them), or by the token itself, which may only
  * narrow, rename itself or end sooner (403 for more). An agent's: its grant version goes up and
  * reaches its home Tenant before this answers.
  */
@@ -666,9 +671,11 @@ async function patchToken(
   const itself = isItself(access, tokenId);
   if (!itself) {
     AccountOps.requireFullCredential(access);
-    AccountOps.refuseOpenedMaking(access);
     if (access.context.entity.type === "User")
-      AccountOps.requireSignedIn(access);
+      AccountOps.requirePerson(
+        access,
+        "A personal token is made by its person.",
+      );
     await AccountOps.requireTokenMaker(access);
   }
   const now = Date.now();
@@ -691,7 +698,7 @@ async function patchToken(
 }
 
 /**
- * POST /tokens/:tokenId/rotate: a new token in a live one's place; a person's, only signed in. With
+ * POST /tokens/:tokenId/rotate: a new token in a live one's place; a person's, only by them (actsAsPerson). With
  * `{expires}`, it ends then (Renew…), judged as making one is, and never asked by the token itself:
  * a copy that could renew itself would have no end.
  */
@@ -701,9 +708,9 @@ async function postTokenRotate(
   request: Request,
 ): Promise<Response> {
   AccountOps.requireNotSession(access);
-  if (access.context.entity.type === "User") AccountOps.requireSignedIn(access);
+  if (access.context.entity.type === "User")
+    AccountOps.requirePerson(access, "A personal token is made by its person.");
   else AccountOps.requireFullCredential(access);
-  AccountOps.refuseOpenedMaking(access);
   await AccountOps.requireTokenMaker(access);
   const now = Date.now();
   const { expires } = CredentialOps.parseRotateBody(
@@ -717,7 +724,7 @@ async function postTokenRotate(
       status: 403,
       type: "forbidden",
       message:
-        "A token can't renew itself to a new end: renew it from a full credential, signed in",
+        "A token can't renew itself to a new end: renew it signed in, or with another full-access token",
     });
   const { rotated, bumped } = await CredentialOps.rotateToken(
     access.context,

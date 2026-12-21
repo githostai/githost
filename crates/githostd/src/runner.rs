@@ -2584,11 +2584,12 @@ impl Runner {
             record(&self.home, json!({ "warning": w }));
             self.warnings.lock().unwrap().push(w);
         }
-        match crate::machine_door::serve(door.clone(), crate::machine_door::PORT) {
+        let at = crate::machine_door::address(self.cfg.container.is_some());
+        match crate::machine_door::serve(door.clone(), at, crate::machine_door::PORT) {
             Ok(_) => *self.machine_door.lock().unwrap() = Some(door),
             Err(e) => {
                 let w = format!(
-                    "the machine door at 127.0.0.1:{}: {e}",
+                    "the machine door on port {}: {e}",
                     crate::machine_door::PORT
                 );
                 record(&self.home, json!({ "warning": w }));

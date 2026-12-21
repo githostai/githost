@@ -171,6 +171,10 @@ interface Fake {
   recorded: { homeId: number; body: Timeline.RecordBody }[];
   /** What the Inbox told repositories their comments' mentions were heard. */
   mentionsHeard: { repoId: number; heard: readonly unknown[] }[];
+  /** Each session's state on its runner's queue, by session (githost#229); "fails" throws. */
+  runnerStates: Map<string, string>;
+  /** Runs while the runner's queue is asked, before it answers (githost#229's race). */
+  whileAsked: (() => Promise<void>) | undefined;
   /** recordMessages fails: as a home that's down (500) or refuses (404); null answers. */
   recordFails: number | null;
   /** The agent's home holds no grant for it (403 `no-grant`). */
@@ -201,6 +205,8 @@ const freshFake = (): Fake => ({
   calls: [],
   recorded: [],
   mentionsHeard: [],
+  runnerStates: new Map(),
+  whileAsked: undefined,
   recordFails: null,
   noGrant: false,
 });
@@ -296,6 +302,17 @@ const ports: Ctx.Ports = {
   repo: {
     async mentionsHeard(repoId, heard) {
       fake.mentionsHeard.push({ repoId, heard });
+    },
+  },
+  runner: {
+    async sessionState(runner, session) {
+      fake.calls.push("sessionState " + runner);
+      const state = fake.runnerStates.get(session);
+      const meanwhile = fake.whileAsked;
+      fake.whileAsked = undefined;
+      if (meanwhile !== undefined) await meanwhile();
+      if (state === "fails") throw new Error("the runner's queue is down");
+      return state;
     },
   },
   tenant: {
@@ -1166,6 +1183,81 @@ describe("the Inbox's edge", () => {
         session: "s-7",
       },
     ]);
+  });
+
+  it("refuses the session githost calls asleep until its runner's queue says it runs again (githost#229)", async () => {
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'helper', 'helper')",
+      )
+      .bind(A.agent, A.person)
+      .run();
+    const name = await fresh("agent");
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...principal("agent"), session: "s-9" },
+    });
+    const take = async (): Promise<{ status: number; body: unknown }> => {
+      const res = await stubOf(name).fetch(
+        "https://inbox.local/deliveries/take",
+        { method: "POST", headers: { Authorization: "Bearer " + seal } },
+      );
+      const text = await res.text();
+      return {
+        status: res.status,
+        body: text === "" ? null : JSON.parse(text),
+      };
+    };
+    await ok(name, "POST", "/messages", as("person"), {
+      text: "Look at the build.",
+      repoId: null,
+    });
+    await settle(name, 2 * 60_000);
+    const asleep = (at = 0) =>
+      ok(name, "POST", "/asleep", auth("asleep"), {
+        sessionId: "s-9",
+        at,
+        runner: "r-1",
+      });
+    // Asleep, its runner gone and the session still acting on its own: an orphan, handed nothing.
+    await asleep();
+    fake.runnerStates.set("s-9", "asleep");
+    expect((await take()).body).toMatchObject({ delivery: null, moved: true });
+    expect(fake.calls).toContain("sessionState r-1");
+    // The queue can't be asked: try again, never "moved".
+    fake.runnerStates.set("s-9", "fails");
+    expect((await take()).status).toBe(503);
+    // Woken, it's running on its queue before its runner resumes it: served, and asked no more.
+    fake.runnerStates.set("s-9", "running");
+    const woken = (await take()).body as {
+      delivery: { threads: { text: string | null }[] } | null;
+    };
+    expect(woken.delivery?.threads[0]?.text).toBe("Look at the build.");
+    fake.calls.length = 0;
+    await take();
+    expect(fake.calls).not.toContain("sessionState r-1");
+    // A late word that it slept, after its wake, asks once and still serves a session that runs.
+    await asleep();
+    expect((await take()).status).toBe(200);
+    expect(fake.calls).toContain("sessionState r-1");
+    // Starting is running too: a session brought up again under its id takes while it starts.
+    await asleep(1);
+    fake.runnerStates.set("s-9", "starting");
+    expect((await take()).status).toBe(200);
+    fake.calls.length = 0;
+    await take();
+    expect(fake.calls).not.toContain("sessionState r-1");
+    // Asleep again while a "running" from before it was on its way: that answer clears only its own mark.
+    await asleep(2);
+    fake.runnerStates.set("s-9", "running");
+    fake.whileAsked = async () => {
+      await asleep(3);
+    };
+    expect((await take()).status).toBe(200);
+    fake.runnerStates.set("s-9", "asleep");
+    expect((await take()).body).toMatchObject({ delivery: null, moved: true });
   });
 
   it("refuses a session that ended, and puts back what it took in after its end for the next (githost#279)", async () => {
@@ -7102,6 +7194,39 @@ describe("who's asking", () => {
         });
       expect(await first("stranger")).toMatchObject({ uncertain: true });
       expect(await first("person")).not.toHaveProperty("uncertain");
+    });
+
+    it("tells its own people why a message waits, as auth last said, and an outsider only that it may (githost#200)", async () => {
+      await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+      await env.directory
+        .prepare(
+          "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'helper', 'helper')",
+        )
+        .bind(A.agent, A.person)
+        .run();
+      const name = await gone();
+      const message = (from: "person" | "stranger"): Promise<unknown> =>
+        ok(name, "POST", "/messages", as(from), {
+          text: "Hello",
+          repoId: null,
+        });
+      const waits = (cause: string | null, at: number): Promise<unknown> =>
+        ok(name, "POST", "/waits", auth("waits"), { waits: cause, at });
+      // Nothing told yet: taken up.
+      expect(await message("person")).not.toHaveProperty("waits");
+      await waits("budget", 10);
+      expect(await message("person")).toMatchObject({ waits: "budget" });
+      // An outsider hears only that it may wait, whatever the reason.
+      const outside = await message("stranger");
+      expect(outside).toMatchObject({ uncertain: true });
+      expect(outside).not.toHaveProperty("waits");
+      // A telling older than the one kept changes nothing; a newer one does.
+      await waits(null, 5);
+      expect(await message("person")).toMatchObject({ waits: "budget" });
+      await waits(null, 20);
+      expect(await message("person")).not.toHaveProperty("waits");
+      await waits("stopped", 30);
+      expect(await message("person")).toMatchObject({ waits: "stopped" });
     });
 
     it("keeps a stranger's comment on what it's in, a message and a watch's answer too", async () => {
