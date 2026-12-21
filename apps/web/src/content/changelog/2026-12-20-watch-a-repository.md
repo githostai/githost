@@ -2,6 +2,7 @@
 title: "Watch a repository"
 date: "2026-12-20"
 order: 6
+added: "2026-12-21T01:15:51Z"
 docs:
   label: "Watch a repository"
   href: "/docs/using/notifications#watch-a-repository"

@@ -565,6 +565,17 @@ const ISSUES_ROUTES: readonly Route[] = [
   {
     aspect: "issues",
     method: "GET",
+    path: "/issues/:number(\\d+)/closing",
+    accepts: read,
+    subrequests: 3,
+    summary:
+      "{issues, pulls} (Issues.Closing): for a pull request into the default branch, the issues here its description closes when it merges, in the order it names them (at most 50); for an issue, the pull requests here into the default branch whose description closes it, the latest to name it first (among the latest 100 references to it). `?as=owner/name` is this repository's name, so a reference that spells it out counts. GraphQL's closingIssuesReferences and closedByPullRequestsReferences.",
+    // An issue's: 100 references, each its event by the index, the pull's issue row and its pull row.
+    rows: { read: 420, written: 0 },
+  },
+  {
+    aspect: "issues",
+    method: "GET",
     path: "/issues/:number(\\d+)/parent",
     accepts: read,
     subrequests: 4,
