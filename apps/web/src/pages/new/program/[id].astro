@@ -113,7 +113,7 @@ const again = now === null ? "" : `${agentPath(now.lead)}?tab=sessions`;
 
     {now !== null && (
       <div class="fm-end">
-        <p><strong>You can close this.</strong> Your lead keeps going, and asks on <a href={issuePath(full, now.issue)}>your issue</a> when it wants to know something. <a href={settingsPath("notifications")}>Be told on this device</a></p>
+        <p><strong>You can close this.</strong> Your lead keeps going. What it says and what you answer stay on <a href={issuePath(full, now.issue)}>your issue</a>, so come back there any time. <a href={settingsPath("notifications")}>Be told on this device</a></p>
         <p class="hint">It's <a href={agentPath(now.lead)}>{now.lead}</a>. It can change only {full}, and stops when {amountWords(plan.budget / 1_000_000)} is spent.</p>
       </div>
     )}

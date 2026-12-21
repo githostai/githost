@@ -77,10 +77,16 @@ void test("the lead is told its issue, its budget, and what a chat understood as
     issue: "ines/guide#1",
     amount: "$20",
     understood: "",
+    older: false,
   };
   const plain = firstMessage(of);
   ok(plain.includes("ines/guide#1") && plain.includes("You have $20"));
-  ok(!plain.includes("Claude's reading"));
+  ok(!plain.includes("Claude's reading") && !plain.includes("AGENTS.md"));
+  ok(
+    firstMessage({ ...of, older: true }).includes(
+      "AGENTS.md has an earlier version",
+    ),
+  );
   ok(firstMessage({ ...of, understood: "Birds" }).includes("> Birds"));
 });
 

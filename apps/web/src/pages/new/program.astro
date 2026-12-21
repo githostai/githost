@@ -13,6 +13,7 @@ import { PROGRAM_ROLES } from "../../lib/account/program-roles";
 import { programPage, shownOf, type RefusedAt } from "../../lib/account/start-program-page";
 import { amountWords, claudeKeyPath, dollars, secretPath } from "../../lib/account/start";
 import { AGENTS_FILE, startProgramPath } from "../../lib/start-program";
+import { ON_GITHOST } from "../../lib/where";
 
 const { services, me } = Astro.locals;
 if (!me) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search })}`, 303);
@@ -38,6 +39,8 @@ const computers = owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings
 const nowhere = p.choices.length === 0;
 const signedIn = me.signedIn !== false;
 const canStart = !nowhere && signedIn;
+// githost is where it would run, and there's no Claude key for it: adding one is the page's next step, not Start.
+const needsKey = d.where === ON_GITHOST && (state?.state === "none" || state?.state === "not-chosen");
 const n = dollars(d.amount);
 const upTo = Number.isFinite(n) && n > 0 ? amountWords(n) : null;
 const chosen = p.choices.find((c) => c.value === d.where);
@@ -135,7 +138,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
               <label for="sp-have">Repository</label>
               <input id="sp-have" name="have" type="text" class="mono" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder={`${me.name}/name`} value={d.have} data-sp-have {...wrong("have", "sp-have", "sp-have-hint")} />
               {why("have") !== undefined && <span class="sp-why" id="sp-have-why">{why("have")}</span>}
-              <span class="hint" id="sp-have-hint">Yours, or an organization's you own. Nothing in it is changed.</span>
+              <span class="hint" id="sp-have-hint">Yours, or an organization's you own. Nothing already in it is changed.</span>
               <noscript><Button type="submit" name="action" value="look" size="sm">Show what it would add</Button></noscript>
             </div>
             {p.owners.length > 1 && <noscript><Button type="submit" name="action" value="look" size="sm">Use this owner</Button></noscript>}
@@ -166,7 +169,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         )}
         {why("where") !== undefined && <p class="sp-why" role="status" tabindex="-1" data-focus-on-load>{why("where")}</p>}
         {p.choices.length > 1 && <WhereFields choices={p.choices} chosen={d.where === "" ? null : d.where} />}
-        {p.choices.length === 1 && <><input type="hidden" name="where" value={p.choices[0]!.value} /><p class="sp-plain">It runs {p.choices[0]!.label.replace(/^On /, "on ")}. <span class="sp-quiet">{p.choices[0]!.detail}</span></p></>}
+        {p.choices.length === 1 && <><input type="hidden" name="where" value={p.choices[0]!.value} /><p class="sp-plain">{state?.state === "none" ? `It runs on githost once ${whose} Claude API key is added, which pays for it.` : <>It runs {p.choices[0]!.label.replace(/^On /, "on ")}. <span class="sp-quiet">{p.choices[0]!.detail}</span></>}</p></>}
 
         {(state?.state === "none" || state?.state === "not-chosen") && (
           <div class="sp-set">
@@ -176,7 +179,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
               <p class="sp-plain"><strong><code>{state.secret}</code> isn't for new agents.</strong> Choose “All agents” on that secret, and this one can use it.</p>
             )}
             <div class="sp-acts">
-              <a class="btn" href={state.state !== "not-chosen" ? claudeKeyPath(owner) : owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces` : secretPath(state.secret)} target="_blank" rel="noopener">{state.state !== "not-chosen" ? "Add a key" : "Open the secret"}</a>
+              <a class:list={["btn", needsKey && "btn-primary"]} href={state.state !== "not-chosen" ? claudeKeyPath(owner) : owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces` : secretPath(state.secret)} target="_blank" rel="noopener">{state.state !== "not-chosen" ? "Add a key" : "Open the secret"}</a>
               <a href={computers} target="_blank" rel="noopener">Or run it on your own computer</a>
             </div>
             <p class="hint">It opens beside this page, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>
@@ -210,8 +213,8 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
         <p class="sp-public" data-sp-public hidden={!isPublic}><Icon name="globe" /> <span><strong>Anyone can read this repository,</strong> so anyone can read what you wrote above.</span></p>
       </div>
       <div class="set-foot sp-foot">
-        <p class="sp-pays" id="sp-pays"><span data-sp-spend>{chosen?.spend ?? "It stops at that amount with its work saved, and you can give it more."}</span></p>
-        <Button type="submit" variant="primary" name="action" value="start" disabled={!canStart} aria-describedby="sp-pays" data-sp-go>{upTo === null ? "Start" : `Start, up to ${upTo}`}</Button>
+        <p class="sp-pays" id="sp-pays"><span data-sp-spend>{needsKey ? "It can start once there's a Claude API key for it, above." : chosen?.spend ?? "It stops at that amount with its work saved, and you can give it more."}</span></p>
+        <Button type="submit" variant={needsKey ? "default" : "primary"} name="action" value="start" disabled={!canStart} aria-describedby="sp-pays" data-sp-go>{upTo === null ? "Start" : `Start, up to ${upTo}`}</Button>
       </div>
     </section>
   </form>
