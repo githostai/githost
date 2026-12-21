@@ -444,7 +444,8 @@ try {
     2,
     async () =>
       JSON.stringify(await call(cal, "GET", "/api/v3/user/notices?all=true")),
-    (v) => v.includes("codespace vault ended"),
+    // Its display name may carry a suffix (vault-1) where another of the name was made before.
+    (v) => /your codespace vault\S* ended/.test(v),
   );
   // The notice's key isn't in the API, so its words: what was saved, where, and what couldn't be.
   if (
