@@ -112,11 +112,6 @@ type Script = {
     status?: "busy" | "idle";
     readyMs?: number;
   };
-  /**
-   * Its turn runs `times` commands (its Bash tool), each failing with `text`, and then goes on
-   * working, as an agent retrying them does, until it's stopped. Only while `runs` is at most `runs`.
-   */
-  failing?: { text: string; times: number; runs?: number };
   /** Folders (relative to the session's) to wait for before anything else, as an agent waits for a clone githostd makes after launch. */
   waitFor?: string[];
   write?: Record<string, string>;
@@ -610,40 +605,6 @@ async function session(id: string): Promise<void> {
     });
   };
   await plugin();
-  const failing = script.failing;
-  if (failing !== undefined && row.runs <= (failing.runs ?? Infinity)) {
-    for (let i = 0; i < failing.times; i++) {
-      const use = `toolu_${String(row.runs)}_${String(i)}`;
-      line({
-        type: "assistant",
-        message: {
-          content: [
-            {
-              type: "tool_use",
-              id: use,
-              name: "Bash",
-              input: { command: "ls" },
-            },
-          ],
-        },
-      });
-      line({
-        type: "user",
-        message: {
-          content: [
-            {
-              type: "tool_result",
-              tool_use_id: use,
-              is_error: true,
-              content: failing.text,
-            },
-          ],
-        },
-      });
-      sleepMs(300);
-    }
-    await new Promise<void>((r) => setTimeout(r, 3_600_000));
-  }
   const uncounted = process.env.GITHOST_UNCOUNTED ?? "";
   if (
     script.uncounted !== undefined &&

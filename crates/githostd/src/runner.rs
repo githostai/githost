@@ -47,10 +47,6 @@ pub struct Session {
     /// middle of its turn), so it may have stopped in the middle of something. Until a wake tells it.
     #[serde(default)]
     pub cut: bool,
-    /// Its newest commands all failed since the person's sandbox can't run here, and it was stopped for
-    /// it: what Claude Code said. Until a wake or a start tries it again.
-    #[serde(default)]
-    pub sandbox_failed: Option<String>,
     /// Claude Code died in the middle of its turn with nobody stopping it (githost#240): githost hears
     /// `harness-failed` as it goes to sleep, wakes it to carry on, and the wake says what happened.
     /// Until a wake tells it.
@@ -870,8 +866,6 @@ pub struct Runner {
     ran_read: Mutex<HashMap<String, u64>>,
     /// Per session: the last look at what its agent hasn't pushed (`say_unpushed`).
     looked: Mutex<HashMap<String, crate::unpushed::Looked>>,
-    /// The size of a session's conversation when its newest commands were last looked at (`sandbox_failed`).
-    commands_read: Mutex<HashMap<String, u64>>,
     /// Held through a look and its report, so an older look never replaces a newer one.
     looking: Mutex<()>,
     /// Sessions whose transcript githost refused for good (413: a piece over 4 MiB, which the
@@ -2103,7 +2097,6 @@ impl Runner {
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
             looked: Mutex::default(),
-            commands_read: Mutex::default(),
             looking: Mutex::default(),
             transcript_refused: Mutex::default(),
             login: Mutex::new(login),
@@ -2243,18 +2236,6 @@ impl Runner {
             if s.cut {
                 report = Report::waiting(Some(Cause::MachineStopped), None);
                 return None;
-            }
-            // Stopped because its commands can't run: before how its turn ended, which only says it
-            // was stopped. A message or a start tries it again; what waits for it doesn't wake it.
-            if let Some(said) = &s.sandbox_failed {
-                record(
-                    &self.home,
-                    json!({ "session": session, "asleep": Cause::SandboxFailed.name(), "harness_said": said }),
-                );
-                let sentence = Cause::SandboxFailed.sentence();
-                report = Report::waiting(Some(Cause::SandboxFailed), None);
-                report.message = Some(sentence.to_string());
-                return Some(format!("its last turn failed: {sentence}"));
             }
             // Claude Code crashed in the middle of its turn (`tick`): githost wakes it, up to its
             // limit of such stops in a row, and says why once it gives up.
@@ -4974,7 +4955,6 @@ impl Runner {
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
-            sandbox_failed: None,
             crashed: false,
             stopped_here: false,
             launched_size: 0,
@@ -5875,7 +5855,6 @@ impl Runner {
             workdir: workdir.clone(),
             state: "running".into(),
             cut: false,
-            sandbox_failed: None,
             crashed: false,
             stopped_here: false,
             launched_size: 0,
@@ -6098,7 +6077,6 @@ impl Runner {
             }
             if let Some(x) = st.sessions.get_mut(&session) {
                 x.cut = false;
-                x.sandbox_failed = None;
                 x.crashed = false;
                 x.agent = s.agent.clone();
                 x.native = native.clone();
@@ -6875,10 +6853,7 @@ impl Runner {
                 } else {
                     false
                 };
-                // Its commands can't run: stopped now, not left to spend its turn and its budget on them
-                // (githost#485).
-                let sandbox_failed = s.state == "running" && alive && self.sandbox_failed(&s);
-                if held || idle || sandbox_failed {
+                if held || idle {
                     match self.stop_here(&s, &env) {
                         Ok(()) => alive = false,
                         Err(e) => record(
@@ -6902,7 +6877,6 @@ impl Runner {
                     let crashed = !ours
                         && !stopped_there
                         && !gave_up
-                        && !sandbox_failed
                         && !s.cut
                         && self
                             .transcript_path(&s)
@@ -7544,37 +7518,6 @@ impl Runner {
         self.looked.lock().unwrap().insert(s.session.clone(), l);
     }
 
-    /// Whether a running session's newest commands all failed because the person's sandbox can't run here,
-    /// as Claude Code says itself. Noted on the session, with what it said.
-    fn sandbox_failed(&self, s: &Session) -> bool {
-        if s.sandbox_failed.is_some() {
-            return true;
-        }
-        let Some(path) = self.transcript_path(s) else {
-            return false;
-        };
-        // Looked at only when its conversation has grown.
-        let size = std::fs::metadata(&path).map_or(0, |m| m.len());
-        let mut read = self.commands_read.lock().unwrap();
-        if read.insert(s.session.clone(), size) == Some(size) {
-            return false;
-        }
-        drop(read);
-        let Some(said) = crate::harness::sandbox_failed(&path, s.turn_from) else {
-            return false;
-        };
-        record(
-            &self.home,
-            json!({ "session": s.session, "agent": s.agent.login, "sandbox_failed": said }),
-        );
-        self.with_state(|st| {
-            if let Some(x) = st.sessions.get_mut(&s.session) {
-                x.sandbox_failed = Some(said);
-            }
-        });
-        true
-    }
-
     /// Keep what the session's newest answer ran on, where its file says: the next report has it.
     fn note_ran(&self, s: &Session) {
         let Some(ran) = self
@@ -7772,7 +7715,6 @@ impl Runner {
                     "asleep".into()
                 },
                 cut: false,
-                sandbox_failed: None,
                 crashed: false,
                 stopped_here: false,
                 launched_size: 0,

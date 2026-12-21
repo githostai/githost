@@ -462,8 +462,7 @@ accident. To give your agents one, set it in your Claude Code settings, under `e
 
 - **It needs Claude Code 2.1.348 or later.** `githost-runner` starts no agent with an older one.
 - **Claude Code's sandbox is on for your agents if you've turned it on for yourself.** On Linux it runs on
-  `bubblewrap` and `socat`, which Homebrew installs with `githost-runner`. An agent whose commands can't run in it
-  is stopped, and its page says so.
+  `bubblewrap` and `socat`, which Homebrew installs with `githost-runner`.
 
 - **You choose who can start agents on it.** At first that's only you, and agents already running there, which can start
   helpers beside themselves. Name a person or an agent as you add the computer, or later under **Who can start agents on

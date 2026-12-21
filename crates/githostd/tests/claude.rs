@@ -493,52 +493,6 @@ fn an_agent_works_unattended_in_claude_code_as_it_is() {
     drop(c);
 }
 
-/// The person has Claude Code's sandbox on, on Ubuntu 24.04 as it comes, where it starts and every command in
-/// it fails: the agent is stopped, and githost hears why. With `WALK_SANDBOX=restricted`, on such a computer.
-#[cfg(target_os = "linux")]
-#[test]
-#[ignore = "needs Claude Code, and Ubuntu's own profile for bubblewrap"]
-fn an_agent_whose_commands_cant_run_is_stopped_and_says_so() {
-    if std::env::var("WALK_SANDBOX").as_deref() != Ok("restricted") {
-        println!("not tried: WALK_SANDBOX isn't `restricted`");
-        return;
-    }
-    let claude = std::env::var("WALK_CLAUDE").unwrap_or_else(|_| "claude".into());
-    let fake = match std::env::var("WALK_GITHOST") {
-        Ok(url) => {
-            let port = url.rsplit(':').next().unwrap().to_string();
-            Fake::start_at(&format!("0.0.0.0:{port}"), Some(url))
-        }
-        Err(_) => Fake::start(),
-    };
-    fake.agent("works", "unused-until-minted");
-    let githostd =
-        std::env::var("GITHOSTD").unwrap_or_else(|_| env!("CARGO_BIN_EXE_githost-runner").into());
-    let own = bare(&fake, &claude, "g", "works", None, |_| {
-        PathBuf::from(&githostd)
-    });
-    turn_the_sandbox_on(&own.base);
-    {
-        let mut m = own.seen.lock().unwrap();
-        // As an agent that keeps trying does.
-        let echo = json!({ "command": "echo it ran", "description": "x" });
-        m.steps = vec![("Bash".to_string(), echo); 20];
-        m.answers = vec![None; 20];
-    }
-    start(&fake, "works", TRIES, json!([]));
-    let asleep = || {
-        let calls = fake.calls("/api/runner/sessions/s-works/state");
-        calls.into_iter().find(|c| c.2["state"] == "asleep")
-    };
-    within(120, || asleep().is_some());
-    for (n, said) in own.seen.lock().unwrap().answers.iter().enumerate() {
-        println!("  command {n}: {said:?}");
-    }
-    let (_, _, said) = asleep().expect("the agent was stopped");
-    println!("  githost heard: {said}");
-    assert_eq!(said["cause"], "sandbox-failed", "{said}");
-}
-
 /// In the person's own settings, beside what they allow (`bare`).
 fn turn_the_sandbox_on(base: &Path) {
     let file = base.join("c/settings.json");

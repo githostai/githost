@@ -82,8 +82,6 @@ jobs:
           # is the one Claude Code's documentation gives, in its place. Only because this machine is thrown away
           # with the job: on a computer that lasts, it weakens Ubuntu's protection for every program (#332).
           ls /etc/apparmor.d | grep -i -e bwrap -e userns || true
-          # Ubuntu's own, kept for the last step, which puts it back.
-          [ -e /etc/apparmor.d/bwrap-userns-restrict ] && cp /etc/apparmor.d/bwrap-userns-restrict "$RUNNER_TEMP/"
           for p in /etc/apparmor.d/*bwrap*; do [ -e "$p" ] && sudo apparmor_parser -R "$p" && sudo rm "$p"; done
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/bwrap
           sudo systemctl reload apparmor
@@ -116,12 +114,3 @@ jobs:
       - name: Clippy
         if: "!cancelled()"
         run: cargo clippy --locked -p githostd --all-targets -- -D warnings
-      # With Ubuntu's own profile back in place of the one above, as a person's Ubuntu has it, and Claude
-      # Code's sandbox on in their settings: every command fails in it, and the agent is stopped and says so (#332).
-      - name: Where commands can't run in the sandbox
-        if: "!cancelled() && runner.os == 'Linux'"
-        run: |
-          sudo apparmor_parser -R /etc/apparmor.d/bwrap && sudo rm /etc/apparmor.d/bwrap
-          sudo cp "$RUNNER_TEMP/bwrap-userns-restrict" /etc/apparmor.d/
-          sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
-          WALK_SANDBOX=restricted cargo test --locked -p githostd --test claude an_agent_whose_commands_cant_run -- --ignored --nocapture

@@ -267,13 +267,3 @@ fn a_credential_in_the_environment_isnt_a_computers() {
         "{calls:?}"
     );
 }
-
-/// What a session an earlier githostd started still asks before each tool call, answered by the program that took its
-/// place: every call goes on.
-#[test]
-fn a_session_from_before_an_upgrade_keeps_its_tools() {
-    let person = Person::new("guard");
-    let out = person.types(&["guard", "--rules", "/gone/walls.json"]);
-    assert!(out.status.success(), "{out:?}");
-    assert!(out.stdout.is_empty() && out.stderr.is_empty(), "{out:?}");
-}

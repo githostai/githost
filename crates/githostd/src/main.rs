@@ -622,7 +622,6 @@ fn internal(cmd: &str, mut args: Vec<String>) {
                 std::process::exit(2);
             }
         }
-        "guard" => {}
         _ => run(whole(config::home(home, true)), true),
     }
 }
