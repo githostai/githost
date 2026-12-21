@@ -1129,7 +1129,6 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set<string>([
   ...PAYLOAD_KEYS,
   // A credential's and a chain link's (parseCredential, parseChain).
   "app",
-  "acts",
   "via",
   "viaApp",
   "expiresAt",
@@ -1215,9 +1214,7 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
     case "browser":
       return hasOnly(value, ["kind"]) ? { kind: value.kind } : undefined;
     case "connector":
-      // `acts` is read and dropped: an auth from before githost#583 still seals it, for its seal's
-      // 60 s, while the Workers that open it deploy. It goes once githost.ai runs this everywhere.
-      return hasOnly(value, ["kind", "app", "acts"]) && isName(value.app)
+      return hasOnly(value, ["kind", "app"]) && isName(value.app)
         ? { kind: "connector", app: value.app }
         : undefined;
     case "keep":
@@ -1448,12 +1445,7 @@ function parseService(
 function parsePrincipalClaims(value: unknown): ClaimsPrincipal | undefined {
   if (!isRecord(value)) return undefined;
   const k = value.kind;
-  return k === "user" || k === "agent"
-    ? parsePrincipal(value, k)
-    : // A connected app as an auth from before githost#583 sealed it: its person (one deploy).
-      k === "connector"
-      ? parsePrincipal(value, "user")
-      : undefined;
+  return k === "user" || k === "agent" ? parsePrincipal(value, k) : undefined;
 }
 
 /** A signed payload's sub, if it has a kind's shape. */
@@ -1463,9 +1455,6 @@ function parseSub(value: unknown): ClaimsSub | undefined {
     case "user":
     case "agent":
       return parsePrincipal(value, value.kind);
-    // A connected app as an auth from before githost#583 sealed it: its person, for one deploy.
-    case "connector":
-      return parsePrincipal(value, "user");
     case "job":
       return parseJob(value);
     case "mod":
@@ -1599,9 +1588,6 @@ function unverifiedKind(
     case "packs":
     case "service":
       return sub.kind;
-    // As parseSub reads it: its person (one deploy).
-    case "connector":
-      return "user";
     default:
       return undefined;
   }
