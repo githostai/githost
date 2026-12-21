@@ -43,6 +43,8 @@ export interface MayPart {
 /** What the page shows; null for no section. */
 export type MayDo = {
   readonly works: MayPart;
+  /** Whether its grant lets it open pull requests with changes of its own, in every repository it names. */
+  readonly opensPulls: boolean;
   /** Repositories it's meant to work in and has no role in yet, by name; empty for none, or where the page can't tell. */
   readonly noRole: readonly string[];
   /** Whether it makes and starts agents; null where its grant has ended or was never set, so nothing it says holds. */
@@ -124,6 +126,7 @@ export function mayDo(
   )
     return {
       works: { says: only, limits: [] },
+      opensPulls: false,
       noRole: [],
       starts: null,
       all: [],
@@ -151,6 +154,11 @@ export function mayDo(
             .slice(0, MAY_REPOS)
             .filter((id) => without(id) !== undefined)
             .flatMap((id) => nameOf(id) ?? []),
+    opensPulls:
+      g !== null &&
+      (g.repos === "all" || g.repos.length > 0) &&
+      g.scopes["contents"] === "write" &&
+      g.scopes["pull_requests"] === "write",
     starts: {
       may,
       says: said(
