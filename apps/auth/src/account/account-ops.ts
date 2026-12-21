@@ -856,7 +856,7 @@ async function putSiteAdmin(
   const claimed = isClaim(access);
   if (!claimed) {
     const principal = principalOf(access);
-    if (principal === undefined || principal.kind !== "user") throw FORBIDDEN();
+    if (principal === undefined) throw FORBIDDEN();
     if (!actsAsPerson(principal))
       throw signInRequired(
         "A site administrator is made or unmade by another administrator themselves.",

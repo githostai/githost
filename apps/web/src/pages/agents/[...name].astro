@@ -468,7 +468,9 @@ const goalElsewhere = mayRaw.goal && !ownPress && me.kind === "user";
 const fundedParam = Number(Astro.url.searchParams.get("funded") ?? "");
 const fundedAt = Number.isFinite(fundedParam) && fundedParam > 0 ? fundedParam : null;
 const now = Date.now();
-const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name, signedIn: me.signedIn === true }, { fundedAt, now }, a.runners);
+// The newest message to it not read yet: sent to it asleep, it's a wake the page knows of itself.
+const sentAt = Math.max(-Infinity, ...(a?.stream?.entries ?? []).flatMap((e) => (e.kind === "note" && e.heard === null ? [e.at] : [])));
+const head = a === null ? null : headerOf(a, { id: s.viewerId, login: me.name, signedIn: me.signedIn === true }, { fundedAt, now, sentAt: Number.isFinite(sentAt) ? sentAt : null }, a.runners);
 const canAct = head?.canAct === true;
 const runners = a?.runners ?? [];
 const codespaces = a?.codespaces ?? [];

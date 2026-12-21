@@ -4259,7 +4259,13 @@ const orgSpaces = () => {
       access: false,
       accessEndedAt: now - 72 * HOUR,
     }),
-    one(33, 103, { repoId: 13, state: "Shutdown", stateAt: now - 500 * HOUR }),
+    one(33, 103, {
+      repoId: 13,
+      size: "standard-2",
+      state: "Shutdown",
+      stateAt: now - 500 * HOUR,
+      usedAt: now - 500 * HOUR,
+    }),
   ];
 };
 const codespacesSetting = { visibility: "selected_members", chosen: [102] };
@@ -5981,6 +5987,7 @@ export class InboxDomain {
                 },
                 reason: "transcript_ask",
                 mentions: [],
+                heard: [],
               },
             ],
             more: false,
@@ -6006,6 +6013,7 @@ export class InboxDomain {
                     passages: ["@ada I kept **one** format. Say if not."],
                   },
                 ],
+                heard: [],
               },
             ],
             more: false,
