@@ -6702,6 +6702,47 @@ describe("who's asking", () => {
     expect(fake.wakes.every(isWakeQueueMessage)).toBe(true);
   });
 
+  it("wakes an agent for a role its person gives it, and not for one anyone else gives (githost#674)", async () => {
+    const person: Inbox.ActorRef = {
+      accountId: A.person,
+      kind: "User",
+      ownerId: null,
+    };
+    // The role line as the Tenant sends it (reach-agent-told-ops.ts): an account notice that names its
+    // repository, so it's a repository's thread, and "now" only from the agent's person or an agent above.
+    const roleLine = (
+      event: string,
+      actor: Inbox.ActorRef,
+      reach: "now" | "send",
+    ): Inbox.Delivery =>
+      delivery(1, {
+        event,
+        actor,
+        reach,
+        reason: "account",
+        subject: {
+          type: "AccountNotice",
+          title:
+            "ada gave you Write in ada/web, so you can now push and merge pull requests there.",
+          url: "https://githost.test/ada/web",
+        },
+      });
+    const asleep = (): number =>
+      fake.wakes.filter((m) => m.kind === "wake").length;
+    // Its person's grant wakes it.
+    fake.wakes = [];
+    const given = await gone();
+    await deliver(given, roleLine("r1", person, "now"));
+    await settle(given);
+    expect(asleep()).toBe(1);
+    // Anyone else's waits for its next turn: kept, and nothing wakes.
+    fake.wakes = [];
+    const other = await gone();
+    await deliver(other, roleLine("r2", member, "send"));
+    await settle(other);
+    expect(asleep()).toBe(0);
+  });
+
   it("says in a wake what its owner or someone in its chain last addressed to it, and nothing else", async () => {
     const asked = (): unknown => {
       const w = fake.wakes.findLast((m) => m.kind === "wake");
