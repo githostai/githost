@@ -289,8 +289,7 @@ page. Either way the choice is kept:
   you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
   message waking the agent or another agent starting it, waits until you let agents work there. A start also
   waits while nobody is signed in to Claude there, and the agent's page says so. Agents there work under their
-  own names. Otherwise it's as your own computer is: where Claude Code's sandbox can't start, they run without
-  it.
+  own names.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
 An agent can't choose another place, for itself or for one it starts.
@@ -446,7 +445,7 @@ whoever added it, as below. Its row under **Removed** says which.
    **An agent asleep on a computer that's gone starts somewhere else** when you start it or something wakes
    it: on another computer that whoever started it may use, or on githost where you chose that. It
    starts as whoever started it before, never as whoever wrote to it. It begins a new conversation with
-   its goal and role, and its session says why. Its old session stops on the first computer once that's
+   its goal and role, and its session says why. Moved by a wake, whoever answers for it hears where it runs now. Its old session stops on the first computer once that's
    back within a day, and what it hadn't pushed is pushed then. With nowhere else to go, it waits for its computer, and
    a start says so.
 

@@ -8,7 +8,7 @@ import migration0006 from "../../../migrations/timeline/0006-way.sql";
 import migration0007 from "../../../migrations/timeline/0007-asks.sql";
 import migration0008 from "../../../migrations/timeline/0008-runs.sql";
 import type * as Ingest from "../ingest/ingest.ts";
-import type * as Status from "../status/status.ts";
+import * as Status from "../status/status.ts";
 import type * as Timeline from "./timeline.ts";
 
 const timelineMigrations: readonly Migration[] = [
@@ -237,47 +237,50 @@ function insertRun(
     .toArray();
 }
 
-/**
- * An agent's newest session moment, whichever session: one seek of timeline_session_at. Null when
- * none is known.
- */
+/** A change of an agent's run, as the timeline's history keeps it (timeline_run). */
+type RunRow = {
+  readonly seq: number;
+  readonly at: number;
+  readonly accountId: number;
+  readonly session: string;
+  readonly state: string;
+  readonly cause: string | null;
+  /** Its session's first change kept: the session began here. */
+  readonly first: number;
+};
+
+/** An agent's run as last kept, whichever session: one seek of timeline_run_at. Null when none is known. */
 function selectAgentNow(
   sql: SqlStorage,
   accountId: number,
 ): Status.AgentNow | null {
   const row = sql
-    .exec<SessionRow>(
-      "SELECT seq, at, account_id AS accountId, session, moment, why, until, detail, by_id AS byId " +
-        "FROM timeline_session INDEXED BY timeline_session_at WHERE account_id = ? " +
+    .exec<{ session: string; state: string; cause: string | null; at: number }>(
+      "SELECT session, state, cause, at FROM timeline_run INDEXED BY timeline_run_at WHERE account_id = ? " +
         "ORDER BY at DESC, seq DESC LIMIT 1",
       accountId,
     )
     .toArray()[0];
-  return row === undefined
-    ? null
-    : {
-        session: row.session,
-        moment: row.moment,
-        why: row.why,
-        until: row.until,
-        detail: row.detail,
-        by: row.byId,
-        at: row.at,
-      };
+  return row === undefined ? null : Status.nowOf(row);
 }
 
-/** The session moments of `accountIds` (the caller bounds them), older than `before` by (at, seq), newest first. */
-function selectSessions(
+/**
+ * The runs of `accountIds` (the caller bounds them), older than `before` by (at, seq), newest first,
+ * each saying whether it's its session's first: one seek of timeline_run_of each.
+ */
+function selectRuns(
   sql: SqlStorage,
   accountIds: readonly number[],
   before: readonly [number, number],
   limit: number,
-): SessionRow[] {
+): RunRow[] {
   return sql
-    .exec<SessionRow>(
-      "SELECT seq, at, account_id AS accountId, session, moment, why, until, detail, by_id AS byId " +
-        "FROM timeline_session WHERE account_id IN (SELECT value FROM json_each(?)) " +
-        "AND (at, seq) < (?, ?) ORDER BY at DESC, seq DESC LIMIT ?",
+    .exec<RunRow>(
+      "SELECT r.seq, r.at, r.account_id AS accountId, r.session, r.state, r.cause, " +
+        "NOT EXISTS (SELECT 1 FROM timeline_run p INDEXED BY timeline_run_of WHERE p.account_id = r.account_id " +
+        "AND p.session = r.session AND (p.at, p.seq) < (r.at, r.seq)) AS first " +
+        "FROM timeline_run r WHERE r.account_id IN (SELECT value FROM json_each(?)) " +
+        "AND (r.at, r.seq) < (?, ?) ORDER BY r.at DESC, r.seq DESC LIMIT ?",
       JSON.stringify(accountIds),
       ...before,
       limit,
@@ -379,7 +382,7 @@ export {
   selectFirstTo,
   selectLastFrom,
   selectLastTo,
-  selectSessions,
+  selectRuns,
   selectActsOf,
   selectMessages,
   spokeWith,

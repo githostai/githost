@@ -634,7 +634,9 @@ function camel(column: string): string {
 /**
  * Its run, as its compact state (account/run), what it's on, and what stopped it that nobody chose.
  * Going between turns and back writes the row and moves no index: a list doesn't reorder on every turn.
- * Whether its run changed: its state, since, session, cause or the run that ended.
+ * Whether the timeline's history keeps the change (timeline_run): a change of its run's state,
+ * session, cause or the run that ended, but not a start still under way, a stop not yet ended, or a
+ * plain sleep or wake inside one session, which aren't events in its history.
  */
 function setRun(
   sql: SqlStorage,
@@ -658,12 +660,21 @@ function setRun(
     sql,
     accountId,
     (held) => {
+      const plain = (state: string, cause: string | null): boolean =>
+        (state === "running" || state === "asleep" || state === "unheard") &&
+        cause === null;
       changed =
-        held.runState !== run.state ||
-        held.runSince !== run.since ||
-        held.runSession !== run.session ||
-        held.runCause !== run.cause ||
-        held.runLast !== run.last;
+        run.state !== "starting" &&
+        run.state !== "stopping" &&
+        (held.runState !== run.state ||
+          held.runSession !== run.session ||
+          held.runCause !== run.cause ||
+          held.runLast !== run.last) &&
+        !(
+          held.runSession === run.session &&
+          plain(run.state, run.cause) &&
+          plain(held.runState, held.runCause)
+        );
       return {
         run_state: run.state,
         run_since: run.since,

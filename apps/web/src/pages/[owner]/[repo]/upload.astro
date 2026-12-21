@@ -262,7 +262,19 @@ const parts = dir === "" ? [] : dir.split("/");
       commit().catch((fault: unknown) => {
         busy = false;
         files.says(undefined);
-        if (why) why.textContent = fault instanceof Said ? fault.message : whyAtFirst;
+        if (why) {
+          // A refusal names pages to go to (a key's unblock page, where to end it): links, not text to copy.
+          const words = fault instanceof Said ? fault.message : whyAtFirst;
+          why.replaceChildren(
+            ...words.split(/(https:\/\/[^\s,;]*[^\s,;.)])/).map((part, i) => {
+              if (i % 2 === 0) return document.createTextNode(part);
+              const a = document.createElement("a");
+              a.href = part;
+              a.textContent = part;
+              return a;
+            }),
+          );
+        }
         lost.hidden = false;
         lost.scrollIntoView({ block: "center" });
         go.disabled = false;

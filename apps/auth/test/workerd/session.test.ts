@@ -1812,7 +1812,15 @@ describe("starting", () => {
     // The gone computer's queue asked, and the owner's pick (with the starter's login from the
     // directory, not counted here); no wake. A starter in an organization, or an agent, adds their
     // standing (1 or 2), and one that may run on githost its container (1): within the route's ceiling.
-    expect(calls).toEqual(["rr1", "a" + String(ACCOUNTS.person)]);
+    // Then its person told where it went, and why (1).
+    expect(calls).toEqual([
+      "rr1",
+      "a" + String(ACCOUNTS.person),
+      "i" + String(ACCOUNTS.person),
+    ]);
+    expect(await makerHeard()).toContain(
+      "mona/scout runs on another of your computers now, since laptop went offline, in a new conversation. What it hadn't pushed is saved when laptop is back with githost-runner running.",
+    );
     expect(await newest()).toMatchObject({
       runner: "r3",
       overflowed: "offline",
@@ -8481,8 +8489,8 @@ describe("each route's calls, within its row", () => {
           "POST /session": 2 + 7 + 2,
           // A move in the wake's place, for one asleep on a computer that's gone (githost#237): the
           // starter's login (the directory 1), their standing (2), the owner's pick, the gone
-          // computer's queue and githost's container (1 each), less the wake: 5 more.
-          "POST /session/wake": 7 + 5,
+          // computer's queue, githost's container and its person told (1 each), less the wake: 6 more.
+          "POST /session/wake": 7 + 6,
           "PUT /session/role": 1 + 1,
         }[key] ?? 0;
       expect(calls.length + d1, key).toBe(ceiling(key));
@@ -8621,7 +8629,6 @@ describe("an agent's machine (program#394)", () => {
       name: wren.name,
       displayName: "wren",
       held: "not-standing-by",
-      why: null,
     });
     // Someone else's computer: whoever opens it doesn't learn its name or why.
     await onRunner(ACCOUNTS.stranger);

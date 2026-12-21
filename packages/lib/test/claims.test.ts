@@ -1292,16 +1292,21 @@ void describe("the program a person acted through (githost#112)", () => {
   });
 });
 
-void describe("a connection's acts", () => {
-  void it("come back as they were sealed, and are absent where none were approved", async () => {
+void describe("a connection's seal", () => {
+  void it("comes back as it was sealed: its person, through its app, and nothing else", async () => {
     const auth = await principalKey();
-    for (const credential of [
-      { kind: "connector", app: "Claude" },
-      { kind: "connector", app: "Claude", acts: ["goals", "stop"] },
-    ] as const) {
-      const sub = { ...connector, token: null, credential };
-      assert.deepEqual(await open(await sign(auth, sub)), sub);
-    }
+    const sub = {
+      ...connector,
+      token: null,
+      credential: { kind: "connector", app: "Claude" },
+    } as const;
+    assert.deepEqual(await open(await sign(auth, sub)), sub);
+    // One an auth from before githost#583 sealed, with what it was let do, opens without them.
+    const older = {
+      ...sub,
+      credential: { ...sub.credential, acts: ["goals", "stop"] },
+    };
+    assert.deepEqual(await open(await sign(auth, older)), sub);
   });
 });
 
@@ -1554,10 +1559,6 @@ void describe("a principal seal carries no authority", () => {
       { ...user, credential: { kind: "keep", codespace: "" } },
       { ...user, credential: { kind: "keep", codespace: "cs-1" } },
       { ...user, credential: { kind: "keep", codespace: "cs-1", repo: 0 } },
-      ...[[], [""], [1], "goals", null, Array(17).fill("a")].map((acts) => ({
-        ...connector,
-        credential: { kind: "connector", app: "Claude", acts },
-      })),
     ])
       assert.deepEqual(
         await refusalOf(open(await signRaw(auth, payloadOf(auth, sub)))),
