@@ -50,6 +50,7 @@ function depsOf(env: PortsEnv, rid: string): PortsDeps {
     },
     machine: async (runnerId, request) =>
       await env.ContainerDomain.getByName(runnerId).fetch(request),
+    pipe: () => new IdentityTransformStream(),
     relay: (res, headers, standing) => {
       const app: unknown = Reflect.get(res, "webSocket");
       return isSocket(app)

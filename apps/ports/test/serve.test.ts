@@ -58,6 +58,7 @@ function world(over: Partial<PortsDeps> = {}): World {
         machine.push(request);
         return new Response("app");
       },
+      pipe: () => new TransformStream<Uint8Array, Uint8Array>(),
       relay: () => new Response("relayed"),
       ...over,
     },

@@ -1,6 +1,7 @@
 // An app's live connection (Vite's updates, an app's own WebSocket), relayed so that it ends when the person
 // may no longer open the machine. While anything passes, their grant is asked for again every few
-// minutes; a connection nothing passes on shows nobody anything.
+// minutes; a connection nothing passes on shows nobody anything. After a quiet spell longer than that, what
+// comes first waits for the answer, so nothing passes for somebody who may no longer look.
 import type {
   CloseEvent,
   MessageEvent,
@@ -39,27 +40,41 @@ function relay(
         // Already closed.
       }
   };
-  const checkOnUse = (): void => {
-    if (Date.now() - checkedAt < CHECK_MS) return;
+  /** Messages that came while the grant was being asked for, in order, with where each goes. */
+  let held: Array<{ readonly to: WorkersWebSocket; readonly data: string | ArrayBuffer }> | undefined;
+  const send = (to: WorkersWebSocket, data: string | ArrayBuffer): void => {
+    if (!open) return;
+    try {
+      to.send(data);
+    } catch {
+      end(1011, "closed");
+    }
+  };
+  /** Asks again when it's time. True while the answer is awaited, when what comes waits for it. */
+  const checkOnUse = (): boolean => {
+    if (held !== undefined) return true;
+    if (Date.now() - checkedAt < CHECK_MS) return false;
     if (checks >= MAX_CHECKS) {
       end(CLOSE_REFUSED, "open the page again");
-      return;
+      return false;
     }
     checks += 1;
     checkedAt = Date.now();
+    held = [];
     void standing().then((found) => {
+      const waiting = held ?? [];
+      held = undefined;
       if (found === "may-not") end(CLOSE_REFUSED, "you can't open this");
+      // Couldn't be asked: what waited goes on, as it would have without asking, and it's asked again later.
+      else for (const m of waiting) send(m.to, m.data);
     });
+    return true;
   };
   const carry = (from: WorkersWebSocket, to: WorkersWebSocket): void => {
     from.addEventListener("message", (event: MessageEvent) => {
-      checkOnUse();
-      if (!open) return;
-      try {
-        to.send(event.data as string | ArrayBuffer);
-      } catch {
-        end(1011, "closed");
-      }
+      const data = event.data as string | ArrayBuffer;
+      if (checkOnUse()) held?.push({ to, data });
+      else send(to, data);
     });
     from.addEventListener("close", (e: CloseEvent) => end(e.code, e.reason));
     from.addEventListener("error", () => end(1011, "closed"));

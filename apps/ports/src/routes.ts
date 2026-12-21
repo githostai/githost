@@ -8,8 +8,8 @@ import {
 } from "@githost/lib/route-table";
 
 /**
- * Most times one live connection asks for its grant again (socket.ts): every five minutes it's used, for the
- * 12 hours its pass can last. A constant, however much passes on it.
+ * Most times one live connection, or one answer that goes on, asks for its grant again (socket.ts, watch.ts):
+ * every five minutes, for the 12 hours its pass can last. A constant, however much passes on it.
  */
 const MAX_CHECKS = 144;
 
@@ -18,9 +18,9 @@ const app = (method: Route["method"]): Route => ({
   method,
   path: "/*",
   accepts: [raw],
-  subrequests: 2,
+  subrequests: 2 + MAX_CHECKS,
   summary:
-    "A page's request, carried to what listens on that port in the machine: its grant at the agent's Account, at most once a minute (1), and the machine's object (1).",
+    "A page's request, carried to what listens on that port in the machine: its grant at the agent's Account, at most once a minute (1), the machine's object (1), and the grant again every five minutes while the answer or live connection goes on (at most MAX_CHECKS).",
 });
 
 const ROUTES: readonly Route[] = [
@@ -33,7 +33,7 @@ const ROUTES: readonly Route[] = [
     summary:
       "A browser back from githost: its one-use code for a pass at the person's Account (1), and the first grant (1).",
   },
-  { ...app("GET"), subrequests: 2 + MAX_CHECKS },
+  app("GET"),
   app("POST"),
   app("PUT"),
   app("PATCH"),

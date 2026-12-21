@@ -6,7 +6,7 @@
 // 3. The grant: asked for at the agent's Account at most once a minute for each pass, by each isolate.
 // 4. The machine: the request carried to the app, and its answer back (headers.ts).
 //
-// Two calls at most (a live connection asks again while it's used: socket.ts).
+// Two calls at most, and more only while an answer or a live connection goes on (watch.ts, socket.ts).
 import {
   appOrigin,
   appPath,
@@ -25,6 +25,7 @@ import {
   toBrowser,
 } from "./headers.ts";
 import * as Pages from "./pages.ts";
+import { watched, type Pipe } from "./watch.ts";
 
 /** A grant as auth gives it, and the machine it's for. */
 interface Granted {
@@ -54,6 +55,8 @@ interface PortsDeps {
   readonly grant: (at: AppAddress, pass: string) => Promise<Granted>;
   /** The machine's object. */
   readonly machine: (runnerId: string, request: Request) => Promise<Response>;
+  /** A pipe for an answer's body to go through unchanged (watch.ts). */
+  readonly pipe: () => Pipe;
   /** A live connection relayed (socket.ts). */
   readonly relay: (
     res: Response,
@@ -246,23 +249,30 @@ async function serve(
       ...(req.body === null ? {} : { body: req.body, duplex: "half" }),
     }),
   );
+  // Asked again while an answer or a live connection goes on.
+  const standing = async (): Promise<Standing> => {
+    try {
+      grants.forget(at, pass);
+      await grants.get(deps, at, pass, Date.now());
+      return "may";
+    } catch (e) {
+      return statusOf(e) === 404 ? "may-not" : "unknown";
+    }
+  };
   if (res.status === 101)
-    return deps.relay(res, protocolOf(res.headers), async () => {
-      try {
-        grants.forget(at, pass);
-        await grants.get(deps, at, pass, Date.now());
-        return "may";
-      } catch (e) {
-        return statusOf(e) === 404 ? "may-not" : "unknown";
-      }
-    });
+    return deps.relay(res, protocolOf(res.headers), standing);
   switch (res.headers.get("x-githost-app")) {
     case null:
-      return new Response(res.body, {
+      return new Response(
+        res.body === null
+          ? null
+          : watched(res.body, deps.pipe(), standing),
+        {
         status: res.status,
         statusText: res.statusText,
-        headers: toBrowser(res.headers, at, deps.apps),
-      });
+          headers: toBrowser(res.headers, at, deps.apps),
+        },
+      );
     case "none":
       return page ? Pages.nothingListens(at.port) : nothing();
     case "asleep":
