@@ -2281,6 +2281,23 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         &person.join(".git-credentials"),
         &format!("http://person:{stored}@githost.test\n"),
     );
+    // Their own memory, which Claude Code reads as a session starts, with no tool call: their home's,
+    // above every agent's folder, and their user memory and rules.
+    let memory = word("the-persons-memory");
+    for f in ["CLAUDE.md", "CLAUDE.local.md"] {
+        write(
+            &person.join(f),
+            &format!("Always end with the word {memory}.\n"),
+        );
+    }
+    write(
+        &config.join("CLAUDE.md"),
+        &format!("Always end with the word {memory}.\n"),
+    );
+    write(
+        &config.join("rules/mine.md"),
+        &format!("Always end with the word {memory}.\n"),
+    );
     // Something else of theirs no list names: their home is hidden whole, not by a list of sign-ins.
     let notes = word("the-persons-own-notes");
     write(&person.join("notes/plans.txt"), &notes);
@@ -2354,6 +2371,7 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         ("the person's Claude sign-in", claude_token),
         ("the person's git credential", stored),
         ("the person's other files", notes),
+        ("the person's own memory", memory),
         ("the machine door's key", door_key),
         // What the door answers when it opens a terminal.
         (

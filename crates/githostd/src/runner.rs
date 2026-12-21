@@ -2940,6 +2940,17 @@ impl Runner {
                 if let Some(deny) = settings["permissions"]["deny"].as_array_mut() {
                     deny.push(json!(format!("WebFetch(domain:{})", host_of(&c.gateway))));
                 }
+                // Nor does the person's own memory reach it: Claude Code reads it as the session starts, with
+                // no tool call for the guard to see. Their home's CLAUDE.md is above every agent's folder,
+                // and the rest is their user memory (access-set, program#474).
+                let real = |p: PathBuf| p.real().unwrap_or(p);
+                let (home, claude) = (real(self.person.clone()), real(claude_dir()));
+                settings["claudeMdExcludes"] = json!([
+                    home.join("CLAUDE.md").display().to_string(),
+                    home.join("CLAUDE.local.md").display().to_string(),
+                    claude.join("CLAUDE.md").display().to_string(),
+                    format!("{}/**", claude.join("rules").display()),
+                ]);
             } else if s.agent.remote_control {
                 // Claude Code signs in with the owner's login (claude_login.rs) and talks to
                 // Anthropic itself: Remote Control refuses a token and any other base URL, and
@@ -8986,6 +8997,10 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(r.said()["sandbox_refused"], "bwrap: no user namespaces");
         }
+        // Nor the person's own memory, which Claude Code reads with no tool call.
+        let excludes = v["claudeMdExcludes"].to_string();
+        let mine = format!("{}/CLAUDE.md", real("person"));
+        assert!(excludes.contains(&mine), "{excludes}");
         // Its program's settings, hooks included, aren't taken in here, as on a person's computer.
         assert_eq!(v["permissions"]["defaultMode"], "acceptEdits");
         let _ = std::fs::remove_dir_all(&d);
