@@ -44,8 +44,9 @@ const PIECE: usize = 256 << 10;
 const REDRAWING: Duration = Duration::from_secs(1);
 /// How long a shell's last words are waited for once it has ended.
 const LAST_WORDS: Duration = Duration::from_millis(500);
-/// How long the first command waits for the shell to be ready for it.
-const READY: Duration = Duration::from_secs(5);
+/// How long the first command waits for a prompt while what's in front is `Setup::before`, which a line typed
+/// has become the shell.
+const WAITING: Duration = Duration::from_secs(1);
 
 fn hold<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -308,10 +309,16 @@ impl Terminals {
         }
         if let Some(first) = setup.first.filter(|_| setup.run.is_none()) {
             let t = t.clone();
+            let waits = setup.before.is_some();
             std::thread::spawn(move || {
                 let Some(line) = first() else { return };
                 let since = Instant::now();
-                while !t.pty.editing() && since.elapsed() < READY {
+                // With no prompt, what's reading is some program's question, such as one their shell's own
+                // setup asks, so it waits for one however long that takes.
+                while !t.pty.editing() && !(waits && since.elapsed() > WAITING) {
+                    if hold(&t.state).ended {
+                        return;
+                    }
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 // Whoever typed first has the terminal: this would land in the middle of theirs, or answer
@@ -604,14 +611,15 @@ fn end(t: &Arc<Terminal>) {
 mod tests {
     use super::*;
 
-    /// What a terminal shows of `cat`, which never edits as a shell does, once the first line's wait is over.
-    fn shown(typed: Option<&str>) -> String {
+    /// What a terminal shows of `cat`, which reads and never edits as a shell's prompt does: as what's in
+    /// front, or (`waits`) as what waits to become the shell.
+    fn shown(waits: bool, typed: Option<&str>) -> String {
         let terminals = Arc::new(Terminals::new(|_| {}));
         let t = terminals
             .open("7", &Which::First, None, |_| Setup {
                 shell: "/bin/cat",
                 run: None,
-                before: None,
+                before: waits.then(|| vec!["/bin/cat".into()]),
                 folder: Path::new("/"),
                 env: &[],
                 cols: 80,
@@ -627,7 +635,7 @@ mod tests {
         }
         let mut seen = Vec::new();
         let since = Instant::now();
-        while since.elapsed() < READY + Duration::from_secs(2) {
+        while since.elapsed() < WAITING + Duration::from_secs(2) {
             if let Ok(f) = frames.recv_timeout(Duration::from_millis(100)) {
                 seen.extend(f);
             }
@@ -637,9 +645,10 @@ mod tests {
     }
 
     #[test]
-    fn the_first_line_is_never_typed_after_its_persons_own() {
-        assert!(shown(None).contains("githosts"));
-        let theirs = shown(Some("mine"));
+    fn the_first_line_never_answers_a_program_or_joins_its_persons_own() {
+        assert!(shown(true, None).contains("githosts"));
+        assert!(!shown(false, None).contains("githosts"));
+        let theirs = shown(true, Some("mine"));
         assert!(theirs.contains("mine"), "{theirs}");
         assert!(!theirs.contains("githosts"), "{theirs}");
     }
