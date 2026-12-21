@@ -102,7 +102,7 @@ fn their_own_terminal_signs_in_as_nobody_yet() {
         assert!(
             String::from_utf8(out.stderr)
                 .unwrap()
-                .starts_with("gh can't sign in here yet")
+                .starts_with("Signing in to gh isn't available")
         );
     }
     // Asking who it is isn't signing in.
