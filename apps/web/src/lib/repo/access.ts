@@ -9,6 +9,7 @@
 // repository's teams and the org's teams, under one seal, then one directory naming); each action
 // 1 to 2 (the directory's id for a login, or the Tenant's for a team's slug, then the Tenant).
 
+import * as AgentsClient from "@githost/auth/agents-client";
 import * as Tenant from "@githost/repo/tenant";
 import { agentsByLogins, isAgentId, namedByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -145,6 +146,7 @@ export async function accessView(
         ...(p.limitedBy === null ? [] : [p.limitedBy.accountId]),
         ...(p.maker === undefined ? [] : [p.maker]),
         ...(p.person === undefined ? [] : [p.person]),
+        ...(p.broughtBy === undefined ? [] : [p.broughtBy]),
       ]),
       ...people.shutOut.flatMap((a) => [
         a.accountId,
@@ -186,6 +188,11 @@ export async function accessView(
               type: who.type,
               maker: maker ?? null,
               person: personNamed(p.person),
+              broughtBy:
+                p.broughtBy === undefined
+                  ? null
+                  : (named(p.broughtBy)?.login ??
+                    `account ${String(p.broughtBy)}`),
               // The direct grant's own role, which the row changes; the highest is People's.
               permission: PERMISSION[source?.role ?? p.role ?? "read"],
               refPatterns: p.refs === null ? null : [...p.refs],
@@ -276,6 +283,28 @@ async function agentToAdd(s: Services, login: string): Promise<number> {
   return agent.id;
 }
 
+/**
+ * Adds this repository to the repositories `login`'s grant keeps it to, on the reader's seal: auth
+ * lets only whoever may set that grant, so somebody else's agent is refused there. Its other limits,
+ * and the agents below it, stay. A role here is still given separately (grantAccess). Two calls.
+ */
+export async function widenGrant(
+  s: Services,
+  r: FoundRepo,
+  login: string,
+): Promise<void> {
+  const id = await agentToAdd(s, login);
+  const e = await s.env();
+  await s.withSeal((on) => {
+    s.budget.spend("auth add grant repository");
+    return AgentsClient.addGrantRepository(
+      { AccountDomain: e.AccountDomain, token: on ?? undefined },
+      { accountId: id },
+      r.repoId,
+    );
+  });
+}
+
 /** A direct grant as a form showed it. */
 export interface GrantSeen {
   readonly role: Permission;
@@ -309,12 +338,18 @@ export async function grantAccess(
   return onTenant(s, async (t) => {
     if (change || isAgentId(id)) {
       s.budget.spend("tenant put access");
-      await Tenant.putAccess(t, tenantOf(r), r.repoId, id, {
-        role,
-        ...limits,
-        was: was === null ? null : { ...was, role: ROLE[was.role] },
-      });
-      return "granted";
+      try {
+        await Tenant.putAccess(t, tenantOf(r), r.repoId, id, {
+          role,
+          ...limits,
+          was: was === null ? null : { ...was, role: ROLE[was.role] },
+        });
+        return "granted";
+      } catch (e) {
+        // Another owner's agent with nothing here yet comes in when its person accepts (githost#648):
+        // invited, as a person would be. Two calls, then, in place of one.
+        if (!(e instanceof HttpError) || e.type !== "invite-them") throw e;
+      }
     }
     s.budget.spend("tenant create invitation");
     // The invitation carries the limits, which the grant takes on accepting.
