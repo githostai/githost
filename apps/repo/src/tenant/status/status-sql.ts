@@ -28,9 +28,9 @@ type StatusRow = {
   readonly issueNumber: number | null;
   readonly removedBy: number | null;
   readonly removedAt: number | null;
-  /** JSON of its session's newest moment (SESSION_NOW), or null. */
+  /** JSON of its session's run as last kept (SESSION_NOW), or null. */
   readonly sessionNow: string | null;
-  /** JSON of the agent's newest moment, any session (AGENT_NOW), or null. */
+  /** JSON of the agent's run as last kept, any session (AGENT_NOW), or null. */
   readonly agentNow: string | null;
 };
 
