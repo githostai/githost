@@ -8580,6 +8580,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_codespace_whose_sign_in_was_refused_is_signed_out_until_another_is_written() {
         let d = std::env::temp_dir().join(format!("githostd-refused-{}", std::process::id()));
@@ -8833,10 +8834,12 @@ mod tests {
     }
 
     /// What a test's githost was asked: method and path, and the body.
+    #[cfg(unix)]
     type Asked = Arc<Mutex<Vec<(String, serde_json::Value)>>>;
 
     /// A githost that answers `/api/runner/ci/take` with `take` (status, body) and every ack 200, and
     /// says what it was asked.
+    #[cfg(unix)]
     fn ci_githost(take: (u16, String)) -> (String, Asked) {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let host = format!("http://{}", server.server_addr().to_ip().unwrap());
@@ -8863,6 +8866,7 @@ mod tests {
         (host, seen)
     }
 
+    #[cfg(unix)]
     fn workflow_job(id: &str) -> Job {
         serde_json::from_value(json!({
             "id": id, "kind": "workflow",
@@ -8871,6 +8875,7 @@ mod tests {
         .unwrap()
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_workflow_job_githost_wont_hand_over_is_answered_not_ok() {
         let (host, seen) = ci_githost((
@@ -8907,6 +8912,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_workflow_job_running_here_handed_again_is_answered_ok_and_not_taken_twice() {
         let (host, seen) = ci_githost((500, "{}".into()));
@@ -8933,6 +8939,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_workflow_take_cut_short_by_a_stop_is_left_unanswered() {
         let (host, seen) = ci_githost((503, r#"{"error":"busy"}"#.into()));
@@ -8962,6 +8969,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_workflow_job_taken_back_stops_though_githost_still_takes_its_reports() {
         let source = "on: push\njobs:\n  hi:\n    runs-on: self-hosted\n    steps:\n      - run: sleep 600\n";
@@ -9008,6 +9016,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_workflow_job_handed_over_is_answered_ok_then_runs_and_reports_for_itself() {
         let source = "on: push\njobs:\n  hi:\n    runs-on: self-hosted\n    steps:\n      - run: echo hello from a computer\n";

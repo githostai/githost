@@ -54,10 +54,13 @@ and result read the same.
   as the job is handed over: that the offer still stands, and that whoever caused the run, and whoever ran it
   again, can push now (`setGoingByWriters`). That covers what a fork check doesn't, such as an outsider's
   comment, or their pull request's `pull_request_target`.
-- **Taking a computer off ends the jobs it has taken here** (`endJobsOn`). Their runner hears so at its next
-  report. One only sent to it goes to another computer.
-- **A computer whose queue refuses is taken off the repository's list** (`computerGone`). That's how a
-  removed or revoked computer leaves every repository without a call to each.
+- **Taking a computer off ends the jobs it has taken, from both ends.** The repository ends them
+  (`endJobsOn`), and their runner hears so at its next report. One only sent to it goes to another computer.
+  The computer's own queue stops them too, because its person may have lost their role at the repository, and
+  then the repository refuses to hear them. The queue asks githostd for a report (a `report` frame), githostd
+  says which workflow jobs it's `running`, and the answer's `stop_workflows` names those it no longer takes.
+- **A computer whose queue refuses is taken off the repository's list, and its jobs there end**
+  (`computerGone`). That's how a removed or revoked computer leaves every repository without a call to each.
 - **No places, no minutes, no saved keys.** The places are githost's Containers. A key's stand-in is
   answered only behind a Container's way out.
 - **Secrets never wait in a queue.** The pump sends the computer's queue only `{repoId, jobId}`, and only
@@ -70,7 +73,7 @@ and result read the same.
 - **A cancel or stop needs nothing new.** The runner stops when a report's answer says `cancel`. githost
   refuses a job's reports and log once it's over, and the runner takes the first refusal (403) as its end:
   it stops the steps and sends nothing more (gateway.rs `over`). In a Container the engine stops the
-  machine anyway. On a computer that refusal is what stops a job whose offer was taken back.
+  machine anyway. On a computer, that refusal is one of the two ways a job whose offer was taken back stops.
 - **It runs with `Kind::Person`** (exec.rs): the person's own `HOME`, and no limits of githost's. An empty
   `HOME` hid rustup's toolchain from the first job walked here.
 - **A computer that's offline is passed over** and asked again in 30 seconds, with the next computer that
