@@ -1654,40 +1654,47 @@ export async function* pages<T>(
 // made it, then upgrade, which turns each grant's `agents` into the switch.
 const ACCOUNTS_FORMAT = 4;
 
-/**
- * What `read` reads of a listed account; undefined, with its name in `gone`, when that answers 404: an
- * organization deleted since it was listed (githost#362), or one of its agents. Its caller asks
- * requireGone once everything is read, since a 404 alone doesn't make an account gone.
- */
-export async function unlessGone<T>(
-  gone: string[],
-  name: string,
-  read: () => Promise<T>,
-): Promise<T | undefined> {
-  try {
-    return await read();
-  } catch (e) {
-    if (!(e instanceof StatusError) || e.status !== 404) throw e;
-    gone.push(name);
-    log(`${name}: answered 404 during the run`);
-    return undefined;
-  }
+/** An account as the instance's list names it: an agent as `owner/name`, a "Bot". */
+export interface ListedAccount {
+  readonly name: string;
+  readonly type: string;
 }
 
-/** Throws if any of `gone` is still in the accounts list: a route or a seal at fault, not a deletion. */
-export async function requireGone(
+/**
+ * `save` each account the instance lists. One that answers 404 partway has usually been deleted since
+ * it was listed (an organization, with its agents: githost#362), so the rest go on. Then the list is
+ * read again: one no longer on it is left out, and one still there is saved once more, since it may
+ * have been restored, or a team of it deleted as it was read. A second 404 fails the whole pass: a route
+ * or a seal at fault would answer it for every account. `save` keeps nothing until it has read it all.
+ */
+export async function eachAccount(
   c: Client,
-  gone: readonly string[],
+  save: (account: ListedAccount) => Promise<void>,
 ): Promise<void> {
-  if (gone.length === 0) return;
-  const asked = new Set(gone);
-  for await (const page of pages<{ name: string }>(
-    c,
-    "/api/admin/export/accounts?limit=500",
-  ))
-    for (const { name } of page)
-      if (asked.has(name))
-        throw new Error(`${name} is listed still, yet it answered 404`);
+  const list = "/api/admin/export/accounts?limit=500";
+  const missed = new Set<string>();
+  for await (const page of pages<ListedAccount>(c, list))
+    for (const account of page)
+      try {
+        await save(account);
+      } catch (e) {
+        if (!(e instanceof StatusError) || e.status !== 404) throw e;
+        missed.add(account.name);
+      }
+  if (missed.size === 0) return;
+  for await (const page of pages<ListedAccount>(c, list))
+    for (const account of page) {
+      if (!missed.delete(account.name)) continue;
+      try {
+        await save(account);
+      } catch (e) {
+        if (!(e instanceof StatusError) || e.status !== 404) throw e;
+        throw new Error(
+          `${account.name} is listed still, yet it answered 404 twice: ${e.message}`,
+        );
+      }
+    }
+  for (const name of missed) log(`${name}: deleted during the run`);
 }
 
 /** The export's line for one account: what it is, and what's held under it. */
@@ -1799,27 +1806,21 @@ export async function exportAccounts(c: Client, file: string): Promise<number> {
     }) + "\n",
   );
   let n = 0;
-  const gone: string[] = [];
   // From D1's primary (GET /api/admin/export/accounts).
-  for await (const page of pages<{ name: string }>(
-    c,
-    "/api/admin/export/accounts?limit=500",
-  )) {
-    for (const item of page) {
-      const a = await unlessGone(gone, item.name, () =>
-        accountAsBackedUp(c, item.name),
-      );
-      if (a === undefined) continue;
+  try {
+    await eachAccount(c, async ({ name: login }) => {
+      const a = await accountAsBackedUp(c, login);
       out.write(JSON.stringify(a) + "\n");
       n++;
-    }
+    });
+  } finally {
+    // Closed when a pass fails too, so nothing is still writing once this has thrown.
+    await new Promise<void>((d, f) =>
+      out.end((e: Error | null | undefined) =>
+        e === null || e === undefined ? d() : f(e),
+      ),
+    );
   }
-  await new Promise<void>((d, f) =>
-    out.end((e: Error | null | undefined) =>
-      e === null || e === undefined ? d() : f(e),
-    ),
-  );
-  await requireGone(c, gone);
   renameSync(tmp, file);
   return n;
 }

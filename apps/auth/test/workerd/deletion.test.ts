@@ -357,6 +357,56 @@ describe("its agents", () => {
     });
   });
 
+  it("stop past one that doesn't answer, which the walk comes back to until it does", async () => {
+    const owner = await signedIn("person");
+    const agents: { id: number; token: string }[] = [];
+    for (let i = 0; i < 10; i++)
+      agents.push(await agent(owner, "worker-" + String(i)));
+    const ids = agents.map((a) => a.id);
+    // The lowest id of all, on the first page, with nobody behind it.
+    const silent = Math.min(...ids) - 1;
+    const missed = async (): Promise<{
+      readonly missed: readonly number[];
+      readonly walking: boolean;
+    }> =>
+      await runInDurableObject(stubOfId(org), (_instance, state) => ({
+        missed: state.storage.sql
+          .exec<{ agentId: number }>("SELECT agentId FROM OrgDeletionMissed")
+          .toArray()
+          .map((r) => r.agentId),
+        walking: DeletionSql.selectWalk(state.storage.sql, org) !== undefined,
+      }));
+    await runInDurableObject(stubOfId(org), (_instance, state) => {
+      state.storage.sql.exec(
+        "INSERT INTO OwnedAgent (accountId, name, nameLc, displayName, creatorId, createdAt, made) " +
+          "VALUES (?, 'silent', 'silent', 'silent', ?, 0, 1)",
+        silent,
+        ACCOUNTS.person,
+      );
+    });
+    expect((await call(org, owner, "PUT", "/deletion")).status).toBe(200);
+    const steps = async (n: number): Promise<void> =>
+      await runInDurableObject(stubOfId(org), async (instance) => {
+        if (!(instance instanceof AccountDomain))
+          throw new Error("not an Account");
+        const context = instance.initContext(
+          reads(env.directory),
+          reads(env.signin),
+        );
+        if (context === undefined) throw new Error("not constructed");
+        for (let i = 0; i < n; i++) await DeletionOps.step(context);
+      });
+    await steps(4);
+    for (const id of ids) expect((await standing(id)).revoked).toBe(true);
+    expect(await missed()).toEqual({ missed: [silent], walking: true });
+    // Gone from the ones to come back to, as when it has answered, the walk ends.
+    await runInDurableObject(stubOfId(org), (_instance, state) => {
+      DeletionSql.deleteMissed(state.storage.sql, silent);
+    });
+    await steps(1);
+    expect(await missed()).toEqual({ missed: [], walking: false });
+  });
+
   it("includes one whose making began before the delete and finished after its walk had ended", async () => {
     const owner = await signedIn("person");
     const early = await agent(owner, "early");

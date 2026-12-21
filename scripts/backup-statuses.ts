@@ -19,11 +19,9 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import {
+  eachAccount,
   log,
-  pages,
   tablePages,
-  requireGone,
-  unlessGone,
   verifyExport,
   type Client,
   type Contents,
@@ -76,37 +74,28 @@ export async function backupStatuses(
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(join(tmp, "tables"), { recursive: true });
   const contents: Contents = { tables: {}, objects: [] };
-  const gone: string[] = [];
   let statuses = 0;
   try {
-    for await (const accounts of pages<{ name: string; type: string }>(
-      c,
-      "/api/admin/export/accounts?limit=500",
-    ))
-      for (const { name, type } of accounts) {
-        if (type !== "User" && type !== "Organization") continue;
-        const lines = await unlessGone(gone, name, async () => {
-          const lines: string[] = [];
-          for (let after: number | null = 0; after !== null;) {
-            const page: {
-              statuses: readonly SavedStatus[];
-              next: number | null;
-            } = await c.json("GET", `${api(name)}?after=${String(after)}`);
-            for (const s of page.statuses) lines.push(JSON.stringify(s));
-            after = page.next;
-          }
-          return lines;
-        });
-        if (lines === undefined || lines.length === 0) continue;
-        const text = lines.join("\n") + "\n";
-        writeFileSync(join(tmp, "tables", `${name}.jsonl`), text);
-        contents.tables[name] = {
-          rows: lines.length,
-          sha256: createHash("sha256").update(text).digest("hex"),
-        };
-        statuses += lines.length;
+    await eachAccount(c, async ({ name, type }) => {
+      if (type !== "User" && type !== "Organization") return;
+      const lines: string[] = [];
+      for (let after: number | null = 0; after !== null;) {
+        const page: {
+          statuses: readonly SavedStatus[];
+          next: number | null;
+        } = await c.json("GET", `${api(name)}?after=${String(after)}`);
+        for (const s of page.statuses) lines.push(JSON.stringify(s));
+        after = page.next;
       }
-    await requireGone(c, gone);
+      if (lines.length === 0) return;
+      const text = lines.join("\n") + "\n";
+      writeFileSync(join(tmp, "tables", `${name}.jsonl`), text);
+      contents.tables[name] = {
+        rows: lines.length,
+        sha256: createHash("sha256").update(text).digest("hex"),
+      };
+      statuses += lines.length;
+    });
     contents.complete = true;
     writeFileSync(
       join(tmp, "contents.json"),
