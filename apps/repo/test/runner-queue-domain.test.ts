@@ -2445,7 +2445,7 @@ describe("the channel", () => {
 });
 
 describe("a person's own computer's machine door, through its runner's own connection (link/computer-door.ts)", () => {
-  const visitor: Caller = {
+  const visitor: Sealed = {
     kind: "claims",
     claims: { kind: "service", purpose: "machine", for: 901 },
   };
