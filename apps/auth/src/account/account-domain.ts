@@ -134,7 +134,7 @@ const OWN_PRESS = {
   role: "Setting an agent's role takes you, signed in to githost: do it on the agent's page.",
   make: "Making an agent takes you, signed in to githost: do it on the Agents page.",
   computer:
-    "Adding a computer takes you, signed in to githost: do it at Settings → Runners.",
+    "Adding a computer takes you, signed in to githost at Settings → Runners, or your own full-access token through the API, not a browser a token opened.",
   allow:
     "Letting someone else start agents on your computer takes you, signed in to githost: do it at Settings → Runners.",
   place:
@@ -392,6 +392,12 @@ class AccountDomain extends DurableObject<Env> {
           params["tokenId"] ?? "",
           url.searchParams,
         );
+      case "POST /tokens/:tokenId/runners":
+        return await CredentialDomain.postTokenRunner(
+          access,
+          params["tokenId"] ?? "",
+          request,
+        );
       case "POST /tokens/:tokenId/agents":
         return await CredentialDomain.postTokenAgent(
           access,
@@ -510,16 +516,16 @@ class AccountDomain extends DurableObject<Env> {
         AccountOps.refuseTokenOpened(access, OWN_PRESS.access);
         return await AgentsDomain.putMayStart(access, request);
       case "POST /joins":
-        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await JoinDomain.postJoins(access);
       case "GET /joins/:id":
-        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await JoinDomain.getJoin(access, params["id"] ?? "");
       case "POST /joins/:id/add":
-        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await JoinDomain.postAdd(access, params["id"] ?? "", request);
       case "POST /joins/:id/refuse":
-        AccountOps.requireSignedInPerson(access, OWN_PRESS.computer);
+        AccountOps.refuseTokenOpened(access, OWN_PRESS.computer);
         return await JoinDomain.postRefuse(access, params["id"] ?? "");
       case "POST /joins/answer":
         return await JoinDomain.postAnswer(access, request);
@@ -566,6 +572,23 @@ class AccountDomain extends DurableObject<Env> {
         return CodespaceDomain.list(access, new URL(request.url));
       case "GET /codespaces/:name":
         return CodespaceDomain.get(access, params["name"] ?? "");
+      case "POST /codespaces":
+        return await CodespaceDomain.make(access, request);
+      case "PATCH /codespaces/:name":
+        return await CodespaceDomain.patch(
+          access,
+          params["name"] ?? "",
+          request,
+        );
+      case "POST /codespaces/start":
+      case "POST /codespaces/stop":
+      case "POST /codespaces/delete":
+      case "POST /codespaces/standing":
+        return await CodespaceDomain.act(access, key, request);
+      case "POST /codespaces/told":
+        return await CodespaceDomain.postTold(access, request);
+      case "POST /codespaces/machine":
+        return await CodespaceDomain.postMachine(access, request);
       case "POST /codespaces/:id/look":
         return await CodespaceDomain.look(access, params["id"] ?? "");
       case "GET /places/:agentId":
@@ -573,6 +596,10 @@ class AccountDomain extends DurableObject<Env> {
       case "PUT /places/:agentId":
         AccountOps.requireSignedInPerson(access, OWN_PRESS.place);
         return await PlaceDomain.put(access, params["agentId"] ?? "", request);
+      case "POST /runners/ended":
+        return await RunnerDomain.postEnded(access, request);
+      case "POST /runners/adder-gone":
+        return await RunnerDomain.postAdderGone(access, request);
       case "POST /runner/verify":
         return await RunnerDomain.postVerify(access);
       case "POST /runner/leave":

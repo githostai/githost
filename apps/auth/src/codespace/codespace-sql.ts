@@ -5,11 +5,13 @@ import type { Migration } from "@githost/lib/migrate";
 import type { MachineState } from "@githost/lib/machine-state";
 import migration0001 from "../../migrations/codespace/0001-initial.sql";
 import migration0002 from "../../migrations/codespace/0002-told.sql";
+import migration0003 from "../../migrations/codespace/0003-ask.sql";
 import * as Codespace from "./codespace.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "codespace", version: 1, name: "initial", sql: migration0001 },
   { aspect: "codespace", version: 2, name: "told", sql: migration0002 },
+  { aspect: "codespace", version: 3, name: "ask", sql: migration0003 },
 ];
 
 const COLUMNS =
@@ -110,6 +112,18 @@ function count(
     count: Math.min(n, Codespace.COUNTED),
     more: n > Codespace.COUNTED,
   };
+}
+
+/** How many there are, counted no further than one past `most`. */
+function countTo(sql: SqlStorage, most: number): number {
+  return (
+    sql
+      .exec<{ readonly n: number }>(
+        "SELECT count(*) AS n FROM (SELECT 1 FROM Codespace LIMIT ?)",
+        most + 1,
+      )
+      .toArray()[0]?.n ?? 0
+  );
 }
 
 /** A codespace made now: queued for its first machine. */
@@ -346,6 +360,60 @@ function remove(sql: SqlStorage, id: string): void {
   sql.exec("DELETE FROM Codespace WHERE id = ?", id);
 }
 
+/** Add an act to what its queue is still to be asked: the newest press of each kind is the one it hears. */
+function ask(
+  sql: SqlStorage,
+  id: string,
+  of: Partial<Pick<Codespace.Ask, "up" | "standing">>,
+): void {
+  const flag = (value: boolean | null | undefined): number | null =>
+    value === undefined || value === null ? null : value ? 1 : 0;
+  sql.exec(
+    "INSERT INTO CodespaceAsk (id, up, standing, asks) VALUES (?, ?, ?, 1) ON CONFLICT DO UPDATE SET " +
+      "up = coalesce(excluded.up, up), standing = coalesce(excluded.standing, standing), asks = asks + 1",
+    id,
+    flag(of.up),
+    flag(of.standing),
+  );
+}
+
+function selectAsk(sql: SqlStorage, id: string): Codespace.Ask | undefined {
+  const row = sql
+    .exec<{ up: number | null; standing: number | null; asks: number }>(
+      "SELECT up, standing, asks FROM CodespaceAsk WHERE id = ?",
+      id,
+    )
+    .toArray()[0];
+  return row === undefined
+    ? undefined
+    : {
+        up: row.up === null ? null : row.up === 1,
+        standing: row.standing === null ? null : row.standing === 1,
+        asks: row.asks,
+      };
+}
+
+/** Its queue has heard `asked`. Whether that's all: an act made meanwhile is still to be asked. */
+function heard(sql: SqlStorage, id: string, asked: Codespace.Ask): boolean {
+  sql.exec(
+    "DELETE FROM CodespaceAsk WHERE id = ? AND asks = ?",
+    id,
+    asked.asks,
+  );
+  return selectAsk(sql, id) === undefined;
+}
+
+/** When the next is deleted for age, ms; null: none is asleep. */
+function nextExpiry(sql: SqlStorage): number | null {
+  return (
+    sql
+      .exec<{ readonly expiresAt: number }>(
+        "SELECT expiresAt FROM Codespace WHERE expiresAt IS NOT NULL ORDER BY expiresAt LIMIT 1",
+      )
+      .toArray()[0]?.expiresAt ?? null
+  );
+}
+
 /** Those asleep past the time they're kept, the longest past first. */
 function listExpired(
   sql: SqlStorage,
@@ -367,14 +435,19 @@ function listExpired(
 export type { Untold };
 export {
   addOrgSecrets,
+  ask,
   count,
+  countTo,
+  heard,
   insert,
   list,
   listExpired,
   migrations,
+  nextExpiry,
   remove,
   removeTold,
   select,
+  selectAsk,
   selectById,
   selectMade,
   selectUntold,

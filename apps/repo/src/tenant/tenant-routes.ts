@@ -1167,7 +1167,7 @@ const TENANT_ROUTES: readonly Route[] = [
     ],
     subrequests: 0,
     summary:
-      "What the payer's cloud machines cost this month, in micro-dollars: {period, endsAt, limitMicros, usedMicros, running, rates}, what runs now included. For the owner (an org's owners). Reads two rows for each machine running, which the places bound (20 unless the operator raised it).",
+      "What the payer's cloud machines cost this month, in micro-dollars: {period, endsAt, limitMicros, siteLimitMicros, ownLimitMicros, usedMicros, running, rates}, what runs now included; limitMicros is the lower of the site's and the account's own. For the owner (an org's owners). Reads two rows for each machine running, which the places bound (20 unless the operator raised it).",
     rows: { read: 50, written: 0 },
   },
   {
@@ -1177,8 +1177,29 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "places")],
     subrequests: 0,
     summary:
-      "The most the payer's cloud machines may cost a month, {limitMicros}, micro-dollars; null for no limit. At the limit nothing new starts on one. The state, as GET.",
+      "The most whoever runs this githost lets the payer's cloud machines cost a month, {limitMicros}, micro-dollars; null for no limit. At the limit nothing new starts on one. The state, as GET.",
     rows: { read: 50, written: 1 },
+  },
+  {
+    aspect: "usage",
+    method: "PUT",
+    path: "/usage/machines/own",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "The most the payer lets its own cloud machines cost a month, {limitMicros}, micro-dollars; null for none. The lower of this and the site's holds. The person's, or an org owner's, never an agent's. Answers as GET /usage/machines/most.",
+    rows: { read: 350, written: 5 },
+  },
+  {
+    aspect: "usage",
+    method: "GET",
+    path: "/usage/machines/most",
+    accepts: [principal],
+    subrequests: 0,
+    summary:
+      "The state, as GET /usage/machines, with who used the most of it this month: {most: [{agentId, micros} or {codespace, micros}], more}, at most 100, most first. For the owner (an org's owners).",
+    // 101 agents and 101 codespaces by index, and four rows for each machine running.
+    rows: { read: 350, written: 0 },
   },
   {
     aspect: "usage",
@@ -1414,7 +1435,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 0,
     summary:
-      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
+      "The instance's backup: {base, issueTypes: {last, types} | null, limits: {jobs, sessions, machineMicros, ownMachineMicros}}: an organization's base role (null for none, and for a person), its issue types (at most 25) with their numbers and the last one given, null for a person; and the limits a site administrator set, each null while it's the default.",
     rows: { read: 40, written: 0 },
   },
   {
@@ -1435,7 +1456,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "places")],
     subrequests: 0,
     summary:
-      "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants, machine?}: renews, gives back and takes places in one call. {granted, places, taken, until}. `machine`, {agentId, size}, is the cloud machine a session runs on: its time counts while it has its place. What isn't granted waits its turn, and is told when a place is free.",
+      "What a holder (a repository for its CI jobs, or an agent's session) has running and wants to start, {kind, holder, holds, wants, machine?}: renews, gives back and takes places in one call. {granted, places, taken, until}. `machine`, {agentId, size}, or {codespace, size} for a person's own, is the cloud machine a session runs on: its time counts while it has its place. What isn't granted waits its turn, and is told when a place is free.",
     // Each name sent (at most MAX_NAMES, 2,000), read, held and kept. And the payer's places
     // counted twice, at most its limit (MAX_PLACES, 10,000, 20 by default); and its holders waiting
     // ahead, a row each: its repositories and sessions waiting at once, the quiet ones dropped

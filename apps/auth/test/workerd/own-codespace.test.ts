@@ -100,6 +100,23 @@ async function get(
   };
 }
 
+/** What the engine's claim for one of the person's codespaces gets at their object. */
+async function machine(
+  bearer: string | null,
+  codespace: unknown,
+  at: "person" | "stranger" | "org" = "person",
+): Promise<{ status: number; body: unknown }> {
+  const response = await stubOf(at).fetch("https://auth/codespaces/machine", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(bearer === null ? {} : { Authorization: "Bearer " + bearer }),
+    },
+    body: JSON.stringify({ codespace }),
+  });
+  return { status: response.status, body: await response.json() };
+}
+
 const field = (value: unknown, name: string): unknown =>
   Reflect.get(Object(value), name);
 
@@ -439,6 +456,86 @@ describe("what a codespace's person may do in its repository", () => {
       "/codespaces/" + name,
     );
     expect(one.status).toBe(200);
+  });
+});
+
+describe("a codespace's machine, on the engine's claim", () => {
+  const PURPOSE = "codespace-machine";
+  const idOf = async (name: string): Promise<string> =>
+    await inPerson((context) => {
+      const one = CodespaceSql.select(context.sql, name);
+      if (one === undefined) throw new Error("no such codespace");
+      return one.id;
+    });
+
+  it("is its runner's seal, for its person's own codespace alone", async () => {
+    await world();
+    const id = await idOf(await made());
+    const claim = await serviceSeal("engine", PURPOSE, {
+      for: ACCOUNTS.person,
+    });
+    const taken = await machine(claim, id);
+    expect(taken.status).toBe(200);
+    expect(taken.body).toMatchObject({ runner: id, ownerId: ACCOUNTS.person });
+    expect(typeof field(taken.body, "seal")).toBe("string");
+    const refused = {
+      status: 401,
+      body: { type: "bad_credentials", message: "Bad credentials" },
+    };
+    // One that isn't theirs, one claimed for somebody else, and theirs asked for at another account.
+    expect(await machine(claim, "r-none")).toMatchObject(refused);
+    for (const other of ["stranger", "agent", "org"] as const)
+      expect(
+        await machine(
+          await serviceSeal("engine", PURPOSE, { for: ACCOUNTS[other] }),
+          id,
+        ),
+        other,
+      ).toMatchObject(refused);
+    for (const at of ["stranger", "org"] as const) {
+      expect(await machine(claim, id, at), at).toMatchObject(refused);
+      expect(
+        await machine(
+          await serviceSeal("engine", PURPOSE, { for: ACCOUNTS[at] }),
+          id,
+          at,
+        ),
+        at,
+      ).toMatchObject(refused);
+    }
+    expect((await machine(claim, 7)).status).toBe(422);
+  });
+
+  it("is on no other claim, nor its person's own word", async () => {
+    await world();
+    const id = await idOf(await made());
+    for (const bearer of [
+      await serviceSeal("engine", "container", { for: ACCOUNTS.person }),
+      await serviceSeal("repo", PURPOSE, { for: ACCOUNTS.person }),
+      await serviceSeal("engine", PURPOSE, { anonymous: true }),
+      await principalSeal("person", "session"),
+      await principalSeal("admin", "session"),
+      null,
+    ]) {
+      const refused = await machine(bearer, id);
+      expect([401, 403]).toContain(refused.status);
+      expect(field(refused.body, "seal")).toBeUndefined();
+    }
+  });
+
+  it("is nothing once the codespace is deleted, or its person's account closed", async () => {
+    await world();
+    const [gone, kept] = [await idOf(await made()), await idOf(await made())];
+    const claim = await serviceSeal("engine", PURPOSE, {
+      for: ACCOUNTS.person,
+    });
+    await inPerson((context) => CodespaceSql.remove(context.sql, gone));
+    expect((await machine(claim, gone)).status).toBe(401);
+    expect((await machine(claim, kept)).status).toBe(200);
+    await inPerson((context) => {
+      context.sql.exec("UPDATE Account SET revokedAt = 1");
+    });
+    expect((await machine(claim, kept)).status).toBe(401);
   });
 });
 

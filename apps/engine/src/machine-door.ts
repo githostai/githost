@@ -12,12 +12,27 @@
 // A shell is one WebSocket held from the browser to the door: a fixed number of calls, whatever is typed.
 // The object relays it, so it knows when the visit ends.
 
+import * as AgentGithost from "./agent-githost.ts";
+
 /** The door's port in the container (machine_door.rs). */
 const DOOR_PORT = 7703;
 /** The header carrying the door's key. */
 const DOOR_HEADER = "x-githost-door";
 /** Who a machine call is by: the person auth let in, carried by repo beside its seal for the agent. */
 const BY_HEADER = "x-githost-by";
+
+/**
+ * Whether a call sealed for `acting`, asked by `by` (BY_HEADER), is for whose container this is: an agent's by
+ * the seal alone, since repo decided who may; a person's own codespace only when the seal acts for them and
+ * they're who asked. Nobody named is nobody.
+ */
+const isFor = (
+  of: AgentGithost.MachineOf,
+  acting: number,
+  by: string | null,
+): boolean =>
+  acting === AgentGithost.accountOf(of) &&
+  ("agentId" in of || by === String(of.ownerId));
 
 /**
  * Whether a call `by` (BY_HEADER's value) may open a machine whose start opened `holds`'s own codespace
@@ -187,6 +202,7 @@ async function relay(
 
 export {
   BY_HEADER,
+  isFor,
   mayOpenHolding,
   DOOR_HEADER,
   DOOR_PORT,

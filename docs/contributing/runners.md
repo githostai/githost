@@ -142,6 +142,17 @@ An agent in githost's containers has one machine, and githost answers GitHub's [
 - **A file is checked at each hop** between the page and the machine, by its `Content-Digest`.
 - **A visit is on the agent's stream with its times,** because a shell there acts with the agent's token, and a reader has to tell the two apart.
 
+## A person's own codespace
+
+A codespace is a person's computer that githost runs (githost/program#474). The same program runs in its container, told which it is by `GITHOST_MACHINE=codespace`. **githost can't make one yet:** `tests/system/walk-own-codespace.ts` starts one by hand, with Claude Code itself on a made-up sign-in and model.
+
+- **The Claude sign-in is the person's, and githostd never touches it.** On an agent's own machine githostd puts githost's copy of a sign-in on the disk, keeps it renewed and deletes it. In a codespace the same file is the person's, so that code asks `Config::agents_machine()`, which is `None` there. New code that touches a sign-in has to ask it too.
+- **githostd asks Claude Code whether somebody is signed in** (`look_at_sign_in`), and reads only when the file changed. A turn that Claude refused for want of a sign-in counts as signed out until another is written, because `claude auth status` goes on saying "signed in" then (2.1.348).
+- **No agent starts there until its person types `githost-runner`** (`standing_by.rs`). One is running already, as the container's own, since it serves the terminals. The typed one tells it to stand by and stays in front, opening Claude's sign-in first if nobody is signed in. Only Ctrl-C takes that back: a closed tab, a sleep or a crash doesn't.
+- **githost's record of that choice decides, and the choices meet in one place,** the codespace's queue (`apps/repo/src/runner-queue/codespace/standing-by.ts`). Each has the next number. A press on its page is always taken. One made in its terminal goes in a report at once, naming the number it saw (`standing_by: {on, saw}`), and is taken only if that's still the number, so a stop that an old disk brings back can't undo a later press. Every report's answer, and every take's, has the choice as it stands, and githostd does that (`choice.rs`). What githost can't be told is owed, on the disk, and holds there meanwhile.
+- **Until it stands by and somebody is signed in, starts and wakes wait in the queue.** They aren't handed, boot nothing and don't fail for having waited; stops and retires always go. `POST /jobs` answers every reason that holds one (`waits`).
+- **It never exits for being idle.** Saving the disk takes a container that's still up, so githost asks it to rest (`POST /machine/rest` on the machine's door): no more jobs, each agent asleep, everything written. Then it's saved and stopped, or told to `rise`.
+
 ## Building and releasing githost-runner
 
 `release.yml` is started by hand, with a version. It installs the packed program with Homebrew on machines without Rust, and takes it from joining, through running and stopping, to leaving, against a served githost. Run with `draft`, it then leaves a draft release for a person to publish. Its tag is `runner-v<version>`, because `v…` tags are the server's releases. Once it's published, its `githost-runner.rb` goes into `Formula/` in githostai/homebrew-tap, which holds nothing else, and `tap.yml` (run by hand with the version) installs it from there on a clean Mac and Linux, as the guide's command does, and has githost.ai refuse a made-up code.

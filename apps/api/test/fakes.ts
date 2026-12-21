@@ -1295,6 +1295,7 @@ function capsView(
       runners: entry("runners"),
       repositories: entry("repositories"),
       requests: entry("requests"),
+      codespaces: entry("codespaces"),
     },
     changes,
   };
@@ -3217,13 +3218,20 @@ const PLACES_STATE: Places.State = {
 export const SETTINGS = {
   base: null,
   issueTypes: null,
-  limits: { jobs: 40, sessions: null, machineMicros: null },
+  limits: {
+    jobs: 40,
+    sessions: null,
+    machineMicros: null,
+    ownMachineMicros: null,
+  },
 };
 /** What a payer's cloud machines cost, as its Tenant answers it. */
 const MACHINES_STATE: MachineTime.State = {
   period: "2026-12",
   endsAt: Date.UTC(2027, 0, 1),
-  limitMicros: 50_000_000,
+  limitMicros: 20_000_000,
+  siteLimitMicros: 50_000_000,
+  ownLimitMicros: 20_000_000,
   usedMicros: 12_340_000,
   running: 2,
   rates: {
@@ -3232,6 +3240,16 @@ const MACHINES_STATE: MachineTime.State = {
     "standard-3": 300_000,
     "standard-4": 400_000,
   },
+};
+/** scout's, a codespace's, and one of an agent the directory doesn't name. */
+const MACHINES_MOST: MachineTime.Most = {
+  ...MACHINES_STATE,
+  most: [
+    { agentId: AGENT.id, micros: 9_000_000 },
+    { codespace: "harbor-3-x7", micros: 3_000_000 },
+    { agentId: AGENT.id + 999, micros: 340_000 },
+  ],
+  more: false,
 };
 const RECLAIM_STATE: ReclaimState = {
   packs: [
@@ -5776,24 +5794,27 @@ function fakeWorld(options: FakeOptions = {}): FakeWorld {
                       ? { status: 200, body: PLACES_STATE }
                       : s.path === "/usage/machines"
                         ? { status: 200, body: MACHINES_STATE }
-                        : s.path === "/reach/roles"
-                          ? await fakeTenantRoles(
-                              s,
-                              options.reach ?? REACH_DEFAULT,
-                            )
-                          : s.path.startsWith("/reach/mentioned?")
-                            ? await fakeTenantMentioned(
+                        : s.path === "/usage/machines/most" ||
+                            s.path === "/usage/machines/own"
+                          ? { status: 200, body: MACHINES_MOST }
+                          : s.path === "/reach/roles"
+                            ? await fakeTenantRoles(
                                 s,
                                 options.reach ?? REACH_DEFAULT,
                               )
-                            : ((options.orgReads === true
-                                ? await fakeOrgReach(s, shown)
-                                : undefined) ??
-                              (await fakeTenant(
-                                s,
-                                grantFailures,
-                                options.granted,
-                              )))),
+                            : s.path.startsWith("/reach/mentioned?")
+                              ? await fakeTenantMentioned(
+                                  s,
+                                  options.reach ?? REACH_DEFAULT,
+                                )
+                              : ((options.orgReads === true
+                                  ? await fakeOrgReach(s, shown)
+                                  : undefined) ??
+                                (await fakeTenant(
+                                  s,
+                                  grantFailures,
+                                  options.granted,
+                                )))),
           ),
       },
       RepoDomain: {

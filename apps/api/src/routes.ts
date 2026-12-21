@@ -328,7 +328,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{limits: {caps, jobs, sessions, machineMicros}, issueTypes}: what GET /api/admin/accounts/:name says someone set for a person or an organization, put back by the instance's restore alone (403 for anyone else, a site administrator's token included). The account on the directory's primary (1), its Account's PUT /caps on the restore's seal when a cap was set (≤1), its Tenant's POST /settings/backup on S(api, instance-restore) (1). 204; the same again changes nothing; 404 no such account; 409 other issue types than its own for an organization with a repository; 422 malformed, or an agent.",
+      "{limits: {caps, jobs, sessions, machineMicros, ownMachineMicros}, issueTypes}: what GET /api/admin/accounts/:name says someone set for a person or an organization, put back by the instance's restore alone (403 for anyone else, a site administrator's token included). The account on the directory's primary (1), its Account's PUT /caps on the restore's seal when a cap was set (≤1), its Tenant's POST /settings/backup on S(api, instance-restore) (1). 204; the same again changes nothing; 404 no such account; 409 other issue types than its own for an organization with a repository; 422 malformed, or an agent.",
   },
   {
     aspect: "admin",
@@ -746,7 +746,7 @@ const ADMIN_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "{account, month, month_ends_at, limit_usd, used_usd, running, usd_per_hour}: what the account's cloud machines cost this month, and the most they may. The caller, auth's site-admin check (1), the directory (1), the Tenant's GET /usage/machines with S(api, places) (1). 404 for anyone not a site administrator; 422 for an agent, whose machine counts against its owner.",
+      "{account, month, month_ends_at, limit_usd, own_limit_usd, used_usd, running, usd_per_hour}: what the account's cloud machines cost this month, and the most the site and the account itself let them. The caller, auth's site-admin check (1), the directory (1), the Tenant's GET /usage/machines with S(api, places) (1). 404 for anyone not a site administrator; 422 for an agent, whose machine counts against its owner.",
   },
   {
     aspect: "admin",
@@ -1100,6 +1100,24 @@ const REST_ROUTES: readonly Route[] = [
   {
     aspect: "rest",
     method: "GET",
+    path: "/api/v3/user/machine-time",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "What the caller's cloud machines cost this month, who used the most of it, and both limits (billing.md): the Tenant's GET /usage/machines/most (1), the names (1). 403 for an agent, whose machines count against its owner; 401 signed out.",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/user/machine-time",
+    accepts: [raw, anonymous],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{limit_usd}, the most the caller lets their own cloud machines cost a month, or null for none: the Tenant's PUT /usage/machines/own (1), the names (1). Answers as GET. A person's full credential; 422 a bad number.",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
     path: "/api/v3/user/orgs",
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 2,
@@ -1238,6 +1256,24 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3 + 4,
     summary:
       "{name?, description?, default_repository_permission?: none|read|write|admin, members_can_create_*: false} (owners; any other field, or another value of a fixed one, 422 and named, with nothing changed): org-v3 patchOrg (≤7: the org from the directory, auth's PATCH / for name and description on the caller's seal, the Tenant's PUT /reach/base on it, then rest getOrg's 4 for the answer).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/orgs/:org/machine-time",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "What the org's cloud machines cost this month, as GET /user/machine-time, for its owners: the org from the directory (1), its Tenant's GET /usage/machines/most (1), the names (1). 403 for others inside it, 404 outside.",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/orgs/:org/machine-time",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{limit_usd}, the most the org lets its own cloud machines cost a month, or null for none, by an owner in person, never an agent: the org (1), its Tenant's PUT /usage/machines/own (1), the names (1). Answers as GET; 422 a bad number.",
   },
   {
     aspect: "rest",
@@ -5032,6 +5068,78 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 3,
     summary:
       "Remove: auth revokes the credential (1), an org's id from the directory (1), then the RunnerQueue is revoked (1), so it takes nothing more. 204.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/user/runners/joins",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), which takes the owner signed in or on their own full-access token, never a fine-grained one, an agent's or a connector's. 201 {id, code, expires_at}; the code is shown this once.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/user/runners/joins/:join_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "How a join stands: auth's GET /joins/:id (1). {id, state, expires_at, computer: {name, system, ip, place, answered_at} | null, runner_id}, never the three words: a yes on a token brings them from the computer's terminal.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/user/runners/joins/:join_id/add",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "{words}: the yes, with the three words the computer's terminal shows (a string or a list): auth's POST /joins/:id/add (1). On a token a wrong word ends the code. Answers as GET; the computer collects its credential once its person has said yes there too. 404 for a code that doesn't work, whatever the reason.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/user/runners/joins/:join_id/refuse",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "Not this computer, or a code no longer wanted: auth's POST /joins/:id/refuse (1). The code is done. 204.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/orgs/:org/runners/joins",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), an org's id from the directory (1), which takes the owner signed in or on their own full-access token, never a fine-grained one, an agent's or a connector's. 201 {id, code, expires_at}; the code is shown this once.",
+  },
+  {
+    aspect: "principals",
+    method: "GET",
+    path: "/api/v3/orgs/:org/runners/joins/:join_id",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "How a join stands: auth's GET /joins/:id (1), an org's id from the directory (1). {id, state, expires_at, computer: {name, system, ip, place, answered_at} | null, runner_id}, never the three words: a yes on a token brings them from the computer's terminal.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/orgs/:org/runners/joins/:join_id/add",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "{words}: the yes, with the three words the computer's terminal shows (a string or a list): auth's POST /joins/:id/add (1), an org's id from the directory (1). On a token a wrong word ends the code. Answers as GET; the computer collects its credential once its person has said yes there too. 404 for a code that doesn't work, whatever the reason.",
+  },
+  {
+    aspect: "principals",
+    method: "POST",
+    path: "/api/v3/orgs/:org/runners/joins/:join_id/refuse",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Not this computer, or a code no longer wanted: auth's POST /joins/:id/refuse (1), an org's id from the directory (1). The code is done. 204.",
   },
   {
     aspect: "principals",

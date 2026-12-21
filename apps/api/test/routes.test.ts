@@ -52,6 +52,7 @@ import * as AdminOwners from "../src/admin/admin-owners.ts";
 import * as OrgCodespacesList from "../src/rest/org-codespaces-list-ops.ts";
 import * as OrgCodespaces from "../src/rest/org-codespaces-ops.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
+import * as MachineTimeOps from "../src/rest/machine-time-ops.ts";
 import * as ProjectsOps from "../src/rest/projects-ops.ts";
 import * as AdminOrgs from "../src/admin/admin-orgs.ts";
 import * as Credential from "@githost/auth/credential";
@@ -1975,6 +1976,7 @@ const RESTORE_CASES: readonly Case[] = (
           jobs: null,
           sessions: null,
           machineMicros: null,
+          ownMachineMicros: null,
         },
         issueTypes: null,
       },
@@ -2057,6 +2059,34 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/plan",
       undefined,
       OrgV3.BOUNDS.orgPlan,
+    ],
+    [
+      "GET",
+      "/api/v3/user/machine-time",
+      "/api/v3/user/machine-time",
+      undefined,
+      MachineTimeOps.BOUNDS.user,
+    ],
+    [
+      "PUT",
+      "/api/v3/user/machine-time",
+      "/api/v3/user/machine-time",
+      { limit_usd: 20 },
+      MachineTimeOps.BOUNDS.user,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/machine-time",
+      "/api/v3/orgs/acceptance/machine-time",
+      undefined,
+      MachineTimeOps.BOUNDS.org,
+    ],
+    [
+      "PUT",
+      "/api/v3/orgs/:org/machine-time",
+      "/api/v3/orgs/acceptance/machine-time",
+      { limit_usd: null },
+      MachineTimeOps.BOUNDS.org,
     ],
     [
       "GET",
@@ -3949,6 +3979,43 @@ const CASES: readonly Case[] = [
                 suffix
                   .replace("/:runner_id", "")
                   .replace(":login", "mona/scout")),
+          {
+            auth: "Bearer " + w.accounts.person.token,
+            ...(body === undefined ? {} : { body }),
+          },
+        );
+        return w;
+      },
+    })),
+  ),
+  // Adding a computer with a code, on a person's own token (runners-ops.ts joinsRoute).
+  ...(
+    [
+      ["POST", "", undefined],
+      ["GET", "/:join_id", undefined],
+      ["POST", "/:join_id/add", { words: "apple river stone" }],
+      ["POST", "/:join_id/refuse", undefined],
+    ] as const
+  ).flatMap(([method, suffix, body]) =>
+    (
+      [
+        ["/api/v3/user/runners/joins", "/api/v3/user/runners/joins"],
+        [
+          "/api/v3/orgs/:org/runners/joins",
+          "/api/v3/orgs/acceptance/runners/joins",
+        ],
+      ] as const
+    ).map(([base, path]): Case => ({
+      method,
+      route: base + suffix,
+      name: "a join on a person's own token",
+      exact: false,
+      async run() {
+        const w = fakeWorld();
+        await call(
+          w,
+          method,
+          path + suffix.replace(":join_id", "101-" + "ab".repeat(16)),
           {
             auth: "Bearer " + w.accounts.person.token,
             ...(body === undefined ? {} : { body }),

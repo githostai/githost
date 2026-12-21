@@ -76,6 +76,8 @@ async function receiveAccountMessage(
     case "budget/tell":
     case "budget/told":
       return await BudgetActor.receive(access, message);
+    case "codespace/ask":
+    case "codespace/expire":
     case "codespace/tell":
       return await CodespaceActor.receive(access, message);
     case "connector/prune":
@@ -86,7 +88,11 @@ async function receiveAccountMessage(
     case "notice/page":
       return await NoticeActor.receive(access, message);
     case "runner/removed":
+    case "runner/ends":
+    case "runner/added-by":
+    case "runner/adder-gone":
       return await RunnerActor.receive(access, message);
+    case "credential/runners-end":
     case "credential/retention":
     case "credential/carry":
     case "credential/ending":

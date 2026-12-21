@@ -4,20 +4,25 @@
 // gateway.internal; a CI job could be another, which is why nothing here outside `agentStart` says
 // agent.
 //
-//   POST /boot {kind, runnerId, ownerId, agentId, size?, image?}   have it up (repo's RunnerQueue,
+//   POST /boot {kind: agent, runnerId, ownerId, agentId, size?, image?}   have it up (repo's RunnerQueue,
 //                  `container.boot`); `size` and `image` are kept, and the container's next start is them
+//        {kind: codespace, runnerId, ownerId, codespace, idleMinutes, size?, image?}   a person's own
+//                  codespace (githost/program#474), sealed for its person
 //     200 {failed}   it's up or starting; how the one before it failed, or null
 //     422            it can't be started, and asking again won't help: why
 //     501            this githost runs no containers
 //     503            not now: why
-//   POST /forget, the same body    the agent is retired: end it for good and delete its saved folder
+//   POST /forget, the same body    the agent is retired, or the codespace deleted: end it for good and
+//                  delete its saved folder
 //     202            taken; the alarm does it, a page of the folder at a time
 //   GET|PUT /machine/<op>?…        a person in the agent's machine (machine-door.ts), under repo's seal
-//                  `container.machine` for the agent, who decided they may: carried to githostd's door
+//                  `container.machine` for the agent, who decided they may: carried to githostd's door.
+//                  A codespace's is sealed for its person, and opens only to them, named beside it
 //     101 | 2xx     the door's answer (a shell is a WebSocket)
 //     409            the machine isn't running
 //   POST /machine/down             {stopping}: a person's codespace stop, asked of githostd as an idle
-//                  container's is (SIGTERM: it saves and exits); auth sends it only for an asleep agent
+//                  container's is (SIGTERM: it saves and exits); auth sends it only for an asleep agent. A
+//                  codespace stops whatever runs in it
 //
 //   owe(of, used)   ContainerEgress, by RPC: what one of the agent's calls to Claude used, kept here until
 //                  githost has counted it (spend-outbox.ts)
@@ -52,7 +57,13 @@ import * as AgentKeys from "./agent-keys.ts";
 import * as AgentLogin from "./agent-login.ts";
 import * as CodespaceSecrets from "./codespace-secrets.ts";
 import type { EngineEnv } from "./cloudflare.ts";
-import { GATEWAY_HOST, agentStart, imageOf } from "./agent-start.ts";
+import {
+  GATEWAY_HOST,
+  agentStart,
+  codespaceStart,
+  imageOf,
+} from "./agent-start.ts";
+import type { ContainerStartupOptions } from "@cloudflare/workers-types";
 import { StartOnce } from "./container-start.ts";
 import * as ContainerLife from "./container-life.ts";
 import * as MachineDoor from "./machine-door.ts";
@@ -88,6 +99,8 @@ const RECORD = "container";
 const SIZE = "size";
 /** The image its next start runs, as the last boot that said one asked (lib's agent-image.ts). */
 const IMAGE = "image";
+/** A codespace's idle minutes before it sleeps, as the last boot said. */
+const IDLE = "idle-minutes";
 /**
  * Whose user-level codespace secrets the running container holds (CodespaceSecrets.forStart's userOf), set at
  * every start and deleted when it holds none: a machine call by anyone else is refused.
@@ -175,73 +188,25 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     if (container === undefined) return;
     const life = new ContainerLife.ContainerLife({
       container,
-      start: (of, claude) =>
+      start: (what) =>
         this.starts.ready(container, {
           name: "ContainerDomain",
           out: {
-            hosts: [GATEWAY_HOST, AgentLogin.LOGIN_HOST],
+            // The owner's sign-in is given to an agent's container alone (agent-login.ts).
+            hosts:
+              "claude" in what
+                ? [GATEWAY_HOST, AgentLogin.LOGIN_HOST]
+                : [GATEWAY_HOST],
             // A fresh boot id for each start of the Container, made only when it starts (startContainer makes the
             // egress then, and never for one already running): the sign-in is given once per start
             // (agent-login.ts), and a rebuilt object keeps the running Container's.
-            egress: () => this.egress(of, crypto.randomUUID()),
+            egress: () => this.egress(what.of, crypto.randomUUID()),
           },
           internet: true,
-          options: async () => {
-            // Before the start, so no call goes out before its host is the key door's.
-            const saved = await AgentKeys.agentKeys(
-              githostOf(env),
-              of,
-              env.KEYS_PRIVATE_KEYS,
-              AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
-            );
-            const secrets = await CodespaceSecrets.forStart(
-              githostOf(env),
-              of,
-              env.KEYS_PRIVATE_KEYS,
-            );
-            // Held-back codespace secrets (the wiki's How-an-agent-uses-a-key-it-never-sees): a stand-in each, their hosts on the same door. Only
-            // githost's own hosts (all of them: githostHosts) are kept from them: a person may hold their model login back toward
-            // Anthropic's API, which the agent's commands call directly (Claude Code's own calls go to the
-            // gateway, never there).
-            const heldBack =
-              secrets.held.length === 0 || env.KEYS_PRIVATE_KEYS === undefined
-                ? { env: {}, hosts: new Map() }
-                : await AgentKeys.keysFor(
-                    env.KEYS_PRIVATE_KEYS,
-                    { kind: "agent", of },
-                    secrets.held,
-                    AgentKeys.githostHosts(env),
-                  ).catch((error: unknown) => {
-                    console.error("held-back secrets: left out", error);
-                    return { env: {}, hosts: new Map() };
-                  });
-            const keys = AgentKeys.together(saved, heldBack);
-            for (const [host, standIns] of keys.hosts)
-              await container.interceptOutboundHttps(
-                host,
-                AgentKeys.keyDoor(this.ctx.exports, {
-                  caller: { kind: "agent", of },
-                  host,
-                  standIns,
-                }),
-              );
-            if (secrets.userOf === null) kv.delete(SECRETS_OF);
-            else kv.put(SECRETS_OF, secrets.userOf);
-            const door = MachineDoor.newDoorKey();
-            kv.put(DOOR_KEY, door);
-            return agentStart(
-              imageOf(
-                container.images,
-                kv.get<AgentImage>(IMAGE) ?? DEFAULT_AGENT_IMAGE,
-              ),
-              env.RUNNER_GATEWAY,
-              claude,
-              keys.env,
-              kv.get<AgentSize>(SIZE) ?? DEFAULT_AGENT_SIZE,
-              CodespaceSecrets.besides(secrets, keys.env),
-              door,
-            );
-          },
+          options: () =>
+            "claude" in what
+              ? this.agentOptions(container, what.of, what.claude)
+              : Promise.resolve(this.codespaceOptions(container)),
           idleMs: ContainerLife.INACTIVE_MS,
           healthy: null,
           waitsMs: [],
@@ -265,6 +230,12 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       maxMs: maxMsOf(env.AGENT_MAX_MINUTES),
       githost: githostOf(env),
       visiting: () => this.visits.under(Date.now()),
+      idleChecks: () => {
+        const minutes = kv.get<number>(IDLE);
+        return minutes === undefined
+          ? undefined
+          : Math.ceil((minutes * 60_000) / ContainerLife.CHECK_MS);
+      },
     });
     this.life = life;
     // Cloudflare stops a container shortly after its object goes idle unless told otherwise, and a
@@ -283,8 +254,96 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     });
   }
 
+  /** A fresh key for the machine door, kept for this start (machine-door.ts). */
+  private newDoor(): string {
+    const door = MachineDoor.newDoorKey();
+    this.ctx.storage.kv.put(DOOR_KEY, door);
+    return door;
+  }
+
+  /** The image its next start runs, as this deploy has it. */
+  private nextImage(container: ContainerOf): string | undefined {
+    return imageOf(
+      container.images,
+      this.ctx.storage.kv.get<AgentImage>(IMAGE) ?? DEFAULT_AGENT_IMAGE,
+    );
+  }
+
+  private nextSize(): AgentSize {
+    return this.ctx.storage.kv.get<AgentSize>(SIZE) ?? DEFAULT_AGENT_SIZE;
+  }
+
+  /** What a person's own codespace starts with: nothing of an agent's, and no secret. */
+  private codespaceOptions(container: ContainerOf): ContainerStartupOptions {
+    return codespaceStart(
+      this.nextImage(container),
+      this.env.RUNNER_GATEWAY,
+      this.nextSize(),
+      this.newDoor(),
+    );
+  }
+
+  /** What an agent's container starts with, its saved keys and its secrets on the key door first. */
+  private async agentOptions(
+    container: ContainerOf,
+    of: AgentGithost.Of,
+    claude: "key" | "token",
+  ): Promise<ContainerStartupOptions> {
+    const { env } = this;
+    const { kv } = this.ctx.storage;
+    // Before the start, so no call goes out before its host is the key door's.
+    const saved = await AgentKeys.agentKeys(
+      githostOf(env),
+      of,
+      env.KEYS_PRIVATE_KEYS,
+      AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
+    );
+    const secrets = await CodespaceSecrets.forStart(
+      githostOf(env),
+      of,
+      env.KEYS_PRIVATE_KEYS,
+    );
+    // Held-back codespace secrets (the wiki's How-an-agent-uses-a-key-it-never-sees): a stand-in each, their hosts on the same door. Only
+    // githost's own hosts (all of them: githostHosts) are kept from them: a person may hold their model login back toward
+    // Anthropic's API, which the agent's commands call directly (Claude Code's own calls go to the
+    // gateway, never there).
+    const heldBack =
+      secrets.held.length === 0 || env.KEYS_PRIVATE_KEYS === undefined
+        ? { env: {}, hosts: new Map() }
+        : await AgentKeys.keysFor(
+            env.KEYS_PRIVATE_KEYS,
+            { kind: "agent", of },
+            secrets.held,
+            AgentKeys.githostHosts(env),
+          ).catch((error: unknown) => {
+            console.error("held-back secrets: left out", error);
+            return { env: {}, hosts: new Map() };
+          });
+    const keys = AgentKeys.together(saved, heldBack);
+    for (const [host, standIns] of keys.hosts)
+      await container.interceptOutboundHttps(
+        host,
+        AgentKeys.keyDoor(this.ctx.exports, {
+          caller: { kind: "agent", of },
+          host,
+          standIns,
+        }),
+      );
+    if (secrets.userOf === null) kv.delete(SECRETS_OF);
+    else kv.put(SECRETS_OF, secrets.userOf);
+    return agentStart(
+      this.nextImage(container),
+      env.RUNNER_GATEWAY,
+      claude,
+      keys.env,
+      this.nextSize(),
+      CodespaceSecrets.besides(secrets, keys.env),
+      this.newDoor(),
+    );
+  }
+
   /** ContainerEgress, knowing whose container calls it. */
-  private egress(of: AgentGithost.Of, boot: string): Fetcher {
+  private egress(of: AgentGithost.MachineOf, boot: string): Fetcher {
     const egress: unknown = Reflect.get(this.ctx.exports, "ContainerEgress");
     const fetcher: unknown =
       typeof egress === "function"
@@ -395,6 +454,9 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   /**
    * A person in the agent's machine: repo decided they may, and sealed the call for the agent. Carried to
    * the door while the container runs; an asleep agent's machine is woken by repo, never here.
+   *
+   * A codespace opens to its person alone, checked here whoever sealed the call: the seal acts for them, and
+   * whoever asked, which auth names beside it, is them. Nobody named is refused.
    */
   private async machine(request: Request, op: string): Promise<Response> {
     const own = op === "down";
@@ -414,11 +476,19 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     );
     const { kv } = this.ctx.storage;
     const of = kv.get<ContainerLife.Record>(RECORD)?.of;
-    if (of === undefined || acting.kind !== "for" || acting.id !== of.agentId)
+    if (
+      of === undefined ||
+      acting.kind !== "for" ||
+      !MachineDoor.isFor(
+        of,
+        acting.id,
+        request.headers.get(MachineDoor.BY_HEADER),
+      )
+    )
       throw new HttpError({
         status: 403,
         type: "service-refused",
-        message: "A machine call is for the agent whose container this is",
+        message: "A machine call is for whose container this is",
       });
     const { container } = this;
     const key = kv.get<string>(DOOR_KEY);
@@ -504,11 +574,14 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     return await standIn.egress(scheme + host, out);
   }
 
-  /** Whose container the call is about, its seal checked for this call and that agent, and the body. */
+  /** Whose container the call is about, its seal checked for this call and whose it is, and the body. */
   private async sealed(
     request: Request,
     call: typeof BOOT | typeof FORGET,
-  ): Promise<{ readonly of: AgentGithost.Of; readonly body: unknown }> {
+  ): Promise<{
+    readonly of: AgentGithost.MachineOf;
+    readonly body: unknown;
+  }> {
     const keys = await importIssuerKeys(
       this.env.PRINCIPAL_PUBLIC_KEYS,
       this.env.SERVICE_PUBLIC_KEYS,
@@ -519,11 +592,11 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     );
     const body: unknown = await request.json();
     const of = this.bootOf(body);
-    if (acting.kind !== "for" || acting.id !== of.agentId)
+    if (acting.kind !== "for" || acting.id !== AgentGithost.accountOf(of))
       throw new HttpError({
         status: 403,
         type: "service-refused",
-        message: "A boot is for the agent its seal acts for",
+        message: "A boot is for whom its seal acts for",
       });
     return { of, body };
   }
@@ -544,11 +617,21 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         type: "contract",
         message: "A boot's image is one of lib's agent images",
       });
+    const idle: unknown = Reflect.get(Object(body), "idleMinutes");
+    if ("agentId" in of ? idle !== undefined : !isId(idle))
+      throw new HttpError({
+        status: 400,
+        type: "contract",
+        message: "A codespace's boot says its idleMinutes, 1 or more",
+      });
     if (this.ctx.storage.kv.get(FORGOTTEN) !== undefined)
       throw new HttpError({
         status: 422,
         type: "retired",
-        message: "this agent is retired, and its saved folder deleted",
+        message:
+          "agentId" in of
+            ? "this agent is retired, and its saved folder deleted"
+            : "this codespace was deleted",
       });
     if (this.life === undefined)
       throw new HttpError({
@@ -559,6 +642,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     // Taken at the container's next start: one running now keeps its size until it sleeps.
     if (size !== undefined) this.ctx.storage.kv.put(SIZE, size);
     if (image !== undefined) this.ctx.storage.kv.put(IMAGE, image);
+    // Taken at once: the next check goes by it.
+    if (idle !== undefined) this.ctx.storage.kv.put(IDLE, idle);
     const booted = await this.life.boot(of);
     switch (booted.kind) {
       case "up":
@@ -573,39 +658,60 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   /** The body, for this object's own name and whoever it was first booted for. */
-  private bootOf(body: unknown): AgentGithost.Of {
+  private bootOf(body: unknown): AgentGithost.MachineOf {
+    const of = this.namedOf(body);
+    const before = this.ctx.storage.kv.get<ContainerLife.Record>(RECORD)?.of;
+    if (before !== undefined && !sameMachine(before, of))
+      throw new HttpError({
+        status: 400,
+        type: "contract",
+        message: "This container is another's",
+      });
+    return of;
+  }
+
+  private namedOf(body: unknown): AgentGithost.MachineOf {
     const part = (name: string): unknown => Reflect.get(Object(body), name);
-    const [runnerId, ownerId, agentId] = [
+    const [kind, runnerId, ownerId, agentId, codespace] = [
+      part("kind"),
       part("runnerId"),
       part("ownerId"),
       part("agentId"),
+      part("codespace"),
     ];
     if (
-      part("kind") !== "agent" ||
-      typeof runnerId !== "string" ||
-      !isNamed(this.env.ContainerDomain, this.ctx.id, runnerId) ||
-      !isId(ownerId) ||
-      !isId(agentId)
-    )
-      throw new HttpError({
-        status: 400,
-        type: "contract",
-        message:
-          "A boot is {kind: agent, runnerId, ownerId, agentId}, for this container",
-      });
-    const before = this.ctx.storage.kv.get<ContainerLife.Record>(RECORD)?.of;
-    if (
-      before !== undefined &&
-      (before.agentId !== agentId || before.ownerId !== ownerId)
-    )
-      throw new HttpError({
-        status: 400,
-        type: "contract",
-        message: "This container is another agent's",
-      });
-    return { runnerId, ownerId, agentId };
+      typeof runnerId === "string" &&
+      isNamed(this.env.ContainerDomain, this.ctx.id, runnerId) &&
+      isId(ownerId)
+    ) {
+      if (kind === "agent" && isId(agentId) && codespace === undefined)
+        return { runnerId, ownerId, agentId };
+      if (
+        kind === "codespace" &&
+        typeof codespace === "string" &&
+        codespace !== "" &&
+        agentId === undefined
+      )
+        return { runnerId, ownerId, codespace };
+    }
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message:
+        "A boot is {kind: agent, runnerId, ownerId, agentId} or {kind: codespace, runnerId, ownerId, codespace}, for this container",
+    });
   }
 }
+
+/** Whether both name one agent's container, or one person's codespace. */
+const sameMachine = (
+  a: AgentGithost.MachineOf,
+  b: AgentGithost.MachineOf,
+): boolean =>
+  a.ownerId === b.ownerId &&
+  ("agentId" in a
+    ? "agentId" in b && a.agentId === b.agentId
+    : !("agentId" in b) && a.codespace === b.codespace);
 
 // Rows read and written per invocation, on a counting serve (lib/row-meter.ts).
 meterRows(ContainerDomain, ["owe"]);

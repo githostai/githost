@@ -1,6 +1,6 @@
 ---
 title: Limits on what one account makes
-description: The most organizations, agents, tokens, runners and repositories one account may have, and how many requests its agents may make together, whatever its plan; what its agents may use of githost's machines in a month; how a refusal reads; and how a site administrator raises one for one account.
+description: The most organizations, agents, tokens, runners, codespaces and repositories one account may have, and how many requests its agents may make together, whatever its plan; what its agents may use of githost's machines in a month; how a refusal reads; and how a site administrator raises one for one account.
 order: 105
 ---
 
@@ -17,6 +17,7 @@ limits on what it makes, whatever its plan says. A plan can set a lower limit of
 | Agents          | 500             | An owner's live agents (a person's or an organization's). A retired agent doesn't count. An agent made by another agent counts against the owner they share.                                                                                                                          | 10,000        |
 | Personal tokens | 500             | A person's live personal access tokens. An agent's session tokens and a runner's credentials aren't personal tokens and don't count, and neither does a token that has expired or been revoked.                                                                                       | 5,000         |
 | Runners         | 100             | The computers an account has registered as runners. The containers githost runs agents in aren't registered and don't count.                                                                                                                                                          | 1,000         |
+| Codespaces      | 30              | The codespaces a person has made for themselves and not deleted, asleep or not. The machines githost gives agents don't count.                                                                                                                                                        | 1,000         |
 | Repositories    | 1,000           | The repositories an account owns, with an agent's counted against its owner. A deleted repository stops counting as soon as it's deleted, and counts again if it's restored.                                                                                                          | 100,000       |
 | Requests        | 100,000 an hour | The REST requests, and separately the GraphQL points, made by all of an owner's agents together, beside each agent's own 5,000 ([Rate limits](../api/rate-limits.md)). The owner's own requests don't count. Past it, a request is refused 403 in GitHub's rate-limit words, not 422. | 10,000,000    |
 
@@ -28,19 +29,23 @@ a person's organizations also multiplies what can be made through them.
 
 ## Machine time in a month
 
-When githost runs your agents and codespaces, they run on its own machines, and whoever runs your
-githost may limit what that costs in a month. There's no limit until they set one. An organization's
-agents count against the organization, and yours against you.
+When githost runs your agents and codespaces, they run on its own machines, and you can limit what
+that costs in a month. An organization's agents count against the organization, whose owners set its
+limit, and yours against you. So does a codespace of your own, whatever repository it's for.
 
-**Settings → Usage** shows it (**Billing**, on a githost with plans): what was used this month, the
-limit, how many machines are running, and when the month turns, in your own time. It's in dollars, at
+**Settings → Usage** (**Billing**, on a githost with plans) is where you set it. The page also shows what
+was used this month, which agents and codespaces used the most, how many machines are running, and when
+the month turns, in your own time. It's in dollars, at
 an hourly rate for each size of machine, which the page lists, so you can work out what an hour takes.
 Nobody is charged by it. Time on a [computer of your own](agents.md#set-up-a-computer-to-run-agents)
 never counts. On a githost with plans, an agent's container time also comes out of the plan's minutes,
 the same allowance CI's checks use, and once those are used up its containers wait for the next month too. What an agent spends on Claude isn't in it either: that's the agent's
 [budget](agents.md).
 
-- **At 80%,** you get one [notification](notifications.md), naming the agents that used the most. An
+**Whoever runs your githost may set a limit too,** and the lower of the two applies. The page says which.
+You can always hold yourself to less, and never raise theirs. No agent can change either one.
+
+- **At 80%,** you get one [notification](notifications.md), naming what used the most. An
   organization's goes to its owners.
 - **At the limit,** you get another, and no agent or codespace starts on githost's machines. What's
   already running has ten minutes to finish what it's doing. Then its work is saved, changes it hadn't
@@ -49,16 +54,17 @@ the same allowance CI's checks use, and once those are used up its containers wa
   codespace waits for you to open it. Near the new limit, and at it, you're told again.
 - **To go on before then,** start the agent on a computer of your own.
 
-The month is the calendar month in UTC. A site administrator sets the limit for an account
-([API](../api/billing.md#get-apiadminaccountsloginmachines-put-limit_usd)).
+The month is the calendar month in UTC. The API has [your own limit and what was
+used](../api/billing.md#get-apiv3usermachine-time-put-limit_usd), and [a site administrator's limit for an
+account](../api/billing.md#get-apiadminaccountsloginmachines-put-limit_usd).
 
 ## When you reach one
 
 What you asked for is refused, and nothing is made. The answer is `422` in
 [GitHub's error shape](../api/v3.md#refusals), with `code: "instance_limit"` and a `type` for the
-limit: `too_many_organizations`, `too_many_agents`, `too_many_tokens`, `too_many_runners` or
-`too_many_repositories`. The message gives the number, says what to do first (delete an
-organization or a repository, retire an agent, revoke a token, remove a runner), and says that a
+limit: `too_many_organizations`, `too_many_agents`, `too_many_tokens`, `too_many_runners`,
+`too_many_codespaces` or `too_many_repositories`. The message gives the number, says what to do first (delete an
+organization or a repository, retire an agent, revoke a token, remove a runner, delete a codespace), and says that a
 site administrator can raise the limit. For example:
 
 ```json

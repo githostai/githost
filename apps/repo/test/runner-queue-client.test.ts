@@ -66,6 +66,11 @@ const CASES: Readonly<Record<keyof typeof F, Case>> = {
     f: F.theContainerEnded,
     call: (a) => RunnerQueueClient.ended(a, rn1, F.theContainerEnded.body),
   },
+  aPersonsCodespaceIsMade: {
+    f: F.aPersonsCodespaceIsMade,
+    call: (a) =>
+      RunnerQueueClient.putCodespace(a, F.aPersonsCodespaceIsMade.body),
+  },
   theOwnerRevokesTheRunner: {
     f: F.theOwnerRevokesTheRunner,
     call: (a) => RunnerQueueClient.revoke(a, rn1),

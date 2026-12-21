@@ -3,6 +3,7 @@
 
 pub mod api;
 pub mod cause;
+pub mod choice;
 pub mod claude_login;
 pub mod cli;
 pub mod clones;
@@ -24,6 +25,8 @@ pub mod runner;
 pub mod secrets;
 pub mod session_env;
 pub mod socket;
+#[cfg(unix)]
+pub mod standing_by;
 pub mod sweep;
 pub mod sys;
 pub mod trust;

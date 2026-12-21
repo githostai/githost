@@ -4,6 +4,7 @@
 // requirePerson), and its name is looked up nowhere but at the caller's own object, so somebody else's
 // is answered exactly as one that doesn't exist.
 import type { AgentSize } from "@githost/lib/agent-size";
+import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
 import { isAgentSize } from "@githost/lib/agent-size";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 
@@ -101,6 +102,49 @@ interface CodespaceVal extends CodespaceSettings {
   readonly orgSecrets: readonly string[];
   /** Null: nobody has looked, so there may be work that was never pushed. */
   readonly git: CodespaceGit | null;
+}
+
+/**
+ * POST /codespaces: what one press of "Create" asks for. `key` names the press, so the same one sent again
+ * answers what it made and makes no more.
+ */
+interface CodespaceMake {
+  readonly displayName: string;
+  readonly count: number;
+  /** Null: none, an empty folder. */
+  readonly repoId: number | null;
+  /** A branch by name; null: the repository's default. */
+  readonly ref: string | null;
+  readonly devcontainerPath: string | null;
+  /** Whether to run the repository's setup, as it is at that branch now. */
+  readonly setup: boolean;
+  readonly size: AgentSize;
+  readonly idleMinutes: number;
+  readonly retentionMinutes: number;
+  readonly standingBy: boolean;
+  readonly key: string | null;
+}
+
+/** PATCH /codespaces/:name: what's given changes. */
+interface CodespaceChange extends Partial<CodespaceSettings> {
+  /** Said once they were told that keeping it for less time deletes it now. */
+  readonly evenIfDue: boolean;
+}
+
+/** What one act did to each codespace it named, in the order they were named. */
+type CodespaceActed = { readonly name: string } & (
+  | { readonly done: true }
+  | { readonly done: false; readonly why: "not-found" }
+);
+
+/** Its machine's word of itself, or its queue's (Inbound.RunnerCodespaceMessage). */
+type CodespaceTold = Omit<RunnerCodespaceMessage, "kind" | "ownerId">;
+
+/** What its queue is still to be asked: up or down, and what they pressed about standing by. */
+interface CodespaceAsk {
+  readonly up: boolean | null;
+  readonly standing: boolean | null;
+  readonly asks: number;
 }
 
 /** A count, or that there are more than were counted. */
@@ -290,7 +334,12 @@ function parseCursor(text: string): CodespaceAfter | undefined {
 }
 
 export type {
+  CodespaceActed as Acted,
   CodespaceAfter as After,
+  CodespaceAsk as Ask,
+  CodespaceChange as Change,
+  CodespaceMake as Make,
+  CodespaceTold as Told,
   CodespaceCount as Count,
   CodespaceGit as Git,
   CodespaceOn as On,

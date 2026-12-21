@@ -24,6 +24,7 @@ import * as RateClient from "../../src/ratelimit/ratelimit-client.ts";
 import * as CapsClient from "../../src/caps/caps-client.ts";
 import type * as Caps from "../../src/caps/caps.ts";
 import * as CodespaceClient from "../../src/codespace/codespace-client.ts";
+import type * as Codespace from "../../src/codespace/codespace.ts";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceClient from "../../src/place/place-client.ts";
 import type * as Join from "../../src/join/join.ts";
@@ -246,6 +247,14 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return CredentialClient.addTokenAgent(access, ref, arg(f, 0), f.body);
+  },
+  "POST /tokens/:tokenId/runners": (
+    f: Fixture<Credential.TokenRunnerBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return CredentialClient.holdRunner(access, ref, arg(f, 0), f.body);
   },
   "POST /tokens/replace": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
@@ -628,6 +637,22 @@ const CALLS = {
     const ref = refOf(f);
     return RunnerClient.removeRunner(access, ref, arg(f, 0));
   },
+  "POST /runners/ended": (
+    f: Fixture<Runner.EndBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return RunnerClient.ended(access, ref, f.body);
+  },
+  "POST /runners/adder-gone": (
+    f: Fixture<Runner.AdderGoneBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return RunnerClient.adderGone(access, ref, f.body);
+  },
   "POST /runner/verify": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -660,6 +685,41 @@ const CALLS = {
     }),
   "GET /codespaces/:name": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.get(account(f, sent), refOf(f), arg(f, 0)),
+  "POST /codespaces": (f: Fixture<Codespace.Make, unknown>, sent: Sent[]) =>
+    CodespaceClient.make(account(f, sent), refOf(f), f.body),
+  "PATCH /codespaces/:name": (
+    f: Fixture<Codespace.Change, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.change(account(f, sent), refOf(f), arg(f, 0), f.body),
+  "POST /codespaces/start": (
+    f: Fixture<{ readonly names: readonly string[] }, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.act(account(f, sent), refOf(f), "start", f.body.names),
+  "POST /codespaces/stop": (
+    f: Fixture<{ readonly names: readonly string[] }, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.act(account(f, sent), refOf(f), "stop", f.body.names),
+  "POST /codespaces/delete": (
+    f: Fixture<{ readonly names: readonly string[] }, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.act(account(f, sent), refOf(f), "delete", f.body.names),
+  "POST /codespaces/standing": (
+    f: Fixture<
+      { readonly names: readonly string[]; readonly on: boolean },
+      unknown
+    >,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.stand(account(f, sent), refOf(f), f.body.names, f.body.on),
+  "POST /codespaces/told": (
+    f: Fixture<Inbound.RunnerCodespaceMessage, unknown>,
+    sent: Sent[],
+  ) => CodespaceClient.told(account(f, sent), refOf(f), f.body),
+  "POST /codespaces/machine": (
+    f: Fixture<{ readonly codespace: string }, unknown>,
+    sent: Sent[],
+  ) =>
+    CodespaceClient.verifyMachine(account(f, sent), refOf(f), f.body.codespace),
   "POST /codespaces/:id/look": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.look(account(f, sent), refOf(f), arg(f, 0)),
   "GET /places/:agentId": (f: AnyFixture, sent: Sent[]) =>
