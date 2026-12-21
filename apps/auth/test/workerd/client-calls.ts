@@ -767,6 +767,8 @@ const CALLS = {
     CodespaceClient.verifyMachine(account(f, sent), refOf(f), f.body.codespace),
   "GET /codespaces/held/:id": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.heldIn(account(f, sent), refOf(f), arg(f, 0)),
+  "POST /codespaces/opened": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.opened(account(f, sent), refOf(f)),
   "POST /codespaces/:id/look": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.look(account(f, sent), refOf(f), arg(f, 0)),
   "GET /places/:agentId": (f: AnyFixture, sent: Sent[]) =>

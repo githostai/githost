@@ -1220,7 +1220,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // as the person may have (Caps' ceiling), twice.
     rows: { read: 2300, written: 900 },
     summary:
-      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), and the branch (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
+      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), and the branch (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `codespaces-closed` where the instance hasn't opened them to people (PEOPLES_CODESPACES), `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
   },
   {
     aspect: "codespace",
@@ -1301,6 +1301,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 10, written: 0 },
     summary:
       "{name, displayName, held, why}: which of this person's codespaces an agent's start waits in, and why (sandbox, sign-in, not-standing-by, or null when nothing holds it), for that agent's page. Asked only by the agent's own object, for its own live session's runner (carryMachine). 404 for any id that isn't one of theirs.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/opened",
+    accepts: [runner],
+    subrequests: 3,
+    rows: { read: 12, written: 4 },
+    summary:
+      "What the codespace whose runner asks was opened on: {name, git: {name, email}, on: {repoId, ref}, refused, devcontainer}. Whether its person may still use codespaces there (the repository as them, 1; its owner's GET /codespaces/use, 1), then the setup they said to run, at the commit they saw (the Repo's GET /starts/setup as them, 1). 404 for a runner that's no codespace of theirs.",
   },
   {
     aspect: "codespace",
@@ -2986,7 +2996,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["web", "api"], "sign-in")],
     subrequests: 1,
     summary:
-      "What the sign-in page shows: the instance's name, the join mode, the providers.",
+      "What the sign-in page shows: the instance's name, the join mode, the providers; and what pages offer: machines, and codespaces of people's own (PEOPLES_CODESPACES).",
   },
   {
     aspect: "signin",

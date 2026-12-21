@@ -1251,8 +1251,9 @@ describe("starting", () => {
       null,
     );
     expect(field(list.body, "sessions")).toMatchObject([
-      { id: second, state: "ended" },
+      // The one it's back on leads: open, though the renewal's began after it.
       { id: first, state: "running" },
+      { id: second, state: "ended" },
     ]);
     // It's the agent's session again: what acts on "its session" by id finds it.
     const current = await call(
@@ -1401,8 +1402,8 @@ describe("starting", () => {
         "sessions",
       );
     expect(await sessions()).toMatchObject([
-      { id: refused, state: "ended", endedWhy: matching(/^failed: /) },
       { id: first, state: "starting" },
+      { id: refused, state: "ended", endedWhy: matching(/^failed: /) },
     ]);
     const second = text((await start({ fresh: true, goal: null })).body, "id");
     expect(
@@ -1417,9 +1418,9 @@ describe("starting", () => {
       ).status,
     ).toBe(204);
     expect(await sessions()).toMatchObject([
+      { id: first, state: "starting" },
       { id: second, state: "ended" },
       { id: refused, state: "ended" },
-      { id: first, state: "starting" },
     ]);
   });
 
@@ -1888,8 +1889,8 @@ describe("starting", () => {
       null,
     );
     expect(field(list.body, "sessions")).toMatchObject([
-      { id: second, state: "ended", endedWhy: "the queue didn't answer" },
       { id: first, state: "asleep" },
+      { id: second, state: "ended", endedWhy: "the queue didn't answer" },
     ]);
   });
 });
