@@ -1,5 +1,6 @@
 // What an agent's container starts as, and a person's codespace's (container-domain.ts).
 import { LOGIN_HOST } from "./agent-login.ts";
+import { startCommand, type MachineTools } from "./machine-tools.ts";
 import type { ContainerStartupOptions } from "@cloudflare/workers-types";
 import {
   AGENT_IMAGE_KEYS,
@@ -64,32 +65,46 @@ function agentStart(
   };
 }
 
+/** What a codespace is started from: its image the first time, and its saved disk ever after, never both. */
+type CodespaceFrom =
+  | { readonly image: string | undefined }
+  | {
+      readonly containerSnapshot: { readonly id: string };
+      /** githost's own programs as this deploy has them; undefined when they couldn't be had. */
+      readonly tools: MachineTools | undefined;
+    };
+
 /**
  * What a person's own codespace starts with (githost/program#474): where githost is, its size, and the door's
  * key. No Claude key, saved key or secret of anyone's: its person signs in to Claude in it themselves.
- * From its image the first time, and from its saved disk after that (saved-disk.ts), never both.
  */
 function codespaceStart(
-  from:
-    | string
-    | { readonly containerSnapshot: { readonly id: string } }
-    | undefined,
+  from: CodespaceFrom,
   origin: string,
   size: AgentSize,
   door: string,
 ): ContainerStartupOptions {
+  const env = {
+    GITHOST_MACHINE: "codespace",
+    GITHOST_URL: origin,
+    GITHOST_GATEWAY: "http://" + GATEWAY_HOST,
+    // githostd sends one with each call, and ContainerEgress drops it.
+    GITHOSTD_TOKEN: "added-outside",
+    GITHOST_SIZE: size,
+    GITHOSTD_DOOR_KEY: door,
+  };
+  if ("image" in from)
+    return {
+      ...(from.image !== undefined ? { image: from.image } : {}),
+      instance: size,
+      env,
+    };
+  const command = startCommand(from.tools);
   return {
-    ...(typeof from === "string" ? { image: from } : from),
+    containerSnapshot: from.containerSnapshot,
+    entrypoint: command.entrypoint,
     instance: size,
-    env: {
-      GITHOST_MACHINE: "codespace",
-      GITHOST_URL: origin,
-      GITHOST_GATEWAY: "http://" + GATEWAY_HOST,
-      // githostd sends one with each call, and ContainerEgress drops it.
-      GITHOSTD_TOKEN: "added-outside",
-      GITHOST_SIZE: size,
-      GITHOSTD_DOOR_KEY: door,
-    },
+    env: { ...env, ...command.env },
   };
 }
 

@@ -128,6 +128,7 @@ export class ContainerEgress extends WorkerEntrypoint<
         return await codespaceEgress(req, {
           of,
           githost: githostOf(this.env),
+          folders: this.env.folders,
           saveDisk: () =>
             this.env.ContainerDomain.getByName(of.runnerId).saveDisk(),
         });

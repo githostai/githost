@@ -24,6 +24,7 @@ import * as AgentGithost from "./agent-githost.ts";
 import { GATEWAY_HOST } from "./agent-start.ts";
 import * as ClaudeUsage from "./claude-usage.ts";
 import * as Door from "./door.ts";
+import * as MachineTools from "./machine-tools.ts";
 
 /**
  * The runner protocol, without CI's part, and without what's the engine's own: `claude`, whose answer
@@ -92,10 +93,14 @@ const notServed = (): HttpError =>
       "gateway.internal answers /api/runner, /claude and /disk; call githost by its public address",
   });
 
-/** What a codespace's container reaches here: the runner protocol and its own disk's save, and nothing of an agent's. */
+/**
+ * What a codespace's container reaches here: the runner protocol, its own disk's save, and githost's own programs as
+ * the machine image has them (machine-tools.ts), which anyone's machine has. Nothing of an agent's.
+ */
 interface CodespaceEgress {
   readonly of: AgentGithost.CodespaceOf;
   readonly githost: AgentGithost.Githost;
+  readonly folders: Pick<R2Bucket, "get">;
   /** Save its whole disk (ContainerDomain's saveDisk). */
   readonly saveDisk: () => Promise<{
     readonly size: number;
@@ -105,6 +110,24 @@ interface CodespaceEgress {
 
 /** Where githostd in a codespace asks for its disk to be saved: answered {size, at} once it is. */
 const SAVED_DISK = "/saved-disk";
+
+/** One image's set of githost's own programs. One R2 call. */
+async function machineTools(
+  request: Request,
+  digest: string,
+  egress: CodespaceEgress,
+): Promise<Response> {
+  if (request.method !== "GET")
+    throw new HttpError({ status: 405, type: "method", message: "GET" });
+  const found = await egress.folders.get(MachineTools.keyOf(digest));
+  if (found === null) throw notServed();
+  return new Response(found.body, {
+    headers: {
+      "content-length": String(found.size),
+      "content-type": "application/gzip",
+    },
+  });
+}
 
 async function saveDisk(
   request: Request,
@@ -594,6 +617,8 @@ async function codespaceEgress(
   try {
     if (url.hostname !== GATEWAY_HOST) throw notServed();
     if (url.pathname === SAVED_DISK) return await saveDisk(request, egress);
+    const tools = MachineTools.TOOLS_PATH.exec(url.pathname)?.[1];
+    if (tools !== undefined) return await machineTools(request, tools, egress);
     return await runner(request, url, egress);
   } catch (error) {
     if (!request.bodyUsed) await request.body?.cancel();

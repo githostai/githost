@@ -814,6 +814,15 @@ void describe("ContainerEgress", () => {
     assert.equal((await call("GET", "/saved-disk", {}, "Own")).status, 405);
     assert.equal((await call("POST", "/saved-disk", {}, "Own")).status, 503);
     assert.equal((await call("POST", "/saved-disk", {}, "Mine")).status, 404);
+    // githost's own programs, as the machine image has them, and nothing else kept in that bucket.
+    const set = "/machine-tools/" + "d".repeat(64);
+    assert.equal((await call("GET", set, {}, "Own")).status, 404);
+    await (
+      await mf.getR2Bucket("folders", "githost-engine")
+    ).put(`machine-tools/${"d".repeat(64)}.tar.gz`, "set");
+    assert.equal((await call("GET", set, {}, "Own")).body, "set");
+    assert.equal((await call("PUT", set, { body: "x" }, "Own")).status, 405);
+    assert.equal((await call("GET", set, {}, "Mine")).status, 404);
     // An agent's container names no codespace, whatever its call says.
     await call(
       "POST",

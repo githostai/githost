@@ -30,6 +30,9 @@
 //   saveDisk()     ContainerEgress, by RPC: githostd in a codespace asks for its disk to be saved now, as
 //                  when its setup is done or its person has signed in to Claude (saved-disk.ts)
 //
+//   makeTools()    ContainerDomain, by RPC, to the one named for it: githost's own programs read out of this
+//                  deploy's machine image, for codespaces woken from an older disk (machine-tools.ts)
+//
 // Its one alarm is the container's life's, the forgetting's, the reports' and the forgotten disks': the
 // earliest any of them asks.
 //
@@ -72,6 +75,7 @@ import { StartOnce } from "./container-start.ts";
 import * as ContainerLife from "./container-life.ts";
 import * as ForgottenDisks from "./forgotten-disks.ts";
 import * as MachineDoor from "./machine-door.ts";
+import * as MachineTools from "./machine-tools.ts";
 import { SavedDisk, type SavedAt } from "./saved-disk.ts";
 import {
   ASKED_HEADER,
@@ -163,6 +167,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   private readonly outbox: SpendOutbox;
   /** A codespace's saved disk; undefined where no Container is bound. An agent's container never saves one. */
   private readonly disk: SavedDisk | undefined;
+  /** The machine tools being read out (makeTools). */
+  private making: Promise<void> | undefined;
   /**
    * When the life's next check is due; null for none. Undefined in an object that started since it was
    * set: the alarm it finds may be that one, so it checks.
@@ -319,12 +325,63 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   private async codespaceOptions(
     container: ContainerOf,
   ): Promise<ContainerStartupOptions> {
+    // First, as the disk is asked for only as the container starts.
+    const tools =
+      this.disk?.newest() === undefined
+        ? undefined
+        : await this.currentTools(container);
+    const disk = await this.disk?.startFrom();
     return codespaceStart(
-      (await this.disk?.startFrom()) ?? this.nextImage(container),
+      disk === undefined
+        ? { image: this.nextImage(container) }
+        : { ...disk, tools },
       this.env.RUNNER_GATEWAY,
       this.nextSize(),
       this.newDoor(),
     );
+  }
+
+  /**
+   * githost's own programs as this deploy's machine image has them, for a disk that may hold older ones
+   * (machine-tools.ts). Undefined when they can't be had: the codespace runs what it has, and is still up.
+   */
+  private async currentTools(
+    container: ContainerOf,
+  ): Promise<MachineTools.MachineTools | undefined> {
+    const { folders, ContainerDomain: machines } = this.env;
+    const digest = MachineTools.digestOf(
+      imageOf(container.images, DEFAULT_AGENT_IMAGE),
+    );
+    if (digest === undefined) return undefined;
+    try {
+      const kept = await MachineTools.toolsOf(folders, digest);
+      if (kept !== undefined) return kept;
+      await machines.getByName(MachineTools.MAKER).makeTools();
+      return await MachineTools.toolsOf(folders, digest);
+    } catch (error) {
+      console.error("machine tools", this.ctx.id.name, error);
+      return undefined;
+    }
+  }
+
+  /** Read githost's own programs out of this deploy's machine image, once however many ask. The MAKER's alone. */
+  async makeTools(): Promise<void> {
+    const { container } = this.ctx;
+    if (this.ctx.id.name !== MachineTools.MAKER || container === undefined)
+      throw new Error("ContainerDomain: not the machine tools' own container");
+    const image = imageOf(container.images, DEFAULT_AGENT_IMAGE);
+    const digest = MachineTools.digestOf(image);
+    if (image === undefined || digest === undefined)
+      throw new Error("ContainerDomain: no machine image pinned by digest");
+    this.making ??= MachineTools.makeTools(
+      container,
+      this.env.folders,
+      image,
+      digest,
+    ).finally(() => {
+      this.making = undefined;
+    });
+    await this.making;
   }
 
   /** What an agent's container starts with, its saved keys and its secrets on the key door first. */
@@ -788,6 +845,6 @@ const sameMachine = (
     : !("agentId" in b) && a.codespace === b.codespace);
 
 // Rows read and written per invocation, on a counting serve (lib/row-meter.ts).
-meterRows(ContainerDomain, ["owe", "saveDisk"]);
+meterRows(ContainerDomain, ["owe", "saveDisk", "makeTools"]);
 
 export { ContainerDomain, STAND_IN_EGRESS, githostOf };

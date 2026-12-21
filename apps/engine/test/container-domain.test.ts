@@ -2,6 +2,7 @@
 // Miniflare, where no Container is bound. Who may boot what, and that a githost without containers says
 // so. A container's life is container-life.test.ts.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { Miniflare } from "miniflare";
@@ -9,6 +10,7 @@ import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
 import { makeKeys } from "../../../config/keys.ts";
 import { workerOptions } from "../../../scripts/workers.ts";
 import { agentStart, codespaceStart, imageOf } from "../src/agent-start.ts";
+import * as MachineTools from "../src/machine-tools.ts";
 import { builtWorker } from "./built-worker.ts";
 
 const keys = makeKeys();
@@ -266,7 +268,12 @@ void describe("ContainerDomain", () => {
 
   void it("starts a codespace with nothing secret but its own door's key", () => {
     assert.deepEqual(
-      codespaceStart("image", "https://githost.example", "standard-2", "door"),
+      codespaceStart(
+        { image: "image" },
+        "https://githost.example",
+        "standard-2",
+        "door",
+      ),
       {
         image: "image",
         instance: "standard-2",
@@ -280,5 +287,67 @@ void describe("ContainerDomain", () => {
         },
       },
     );
+  });
+
+  void it("starts a codespace that has a saved disk from it, never from the image too, with the current programs", () => {
+    const containerSnapshot = { id: "5f0c2f1e-0000-4000-8000-000000000001" };
+    const start = (tools: MachineTools.MachineTools | undefined) =>
+      codespaceStart(
+        { containerSnapshot, tools },
+        "https://githost.example",
+        "standard-1",
+        "door",
+      );
+    const with_ = start({ of: "a".repeat(64), sha256: "b".repeat(64) });
+    assert.deepEqual(with_.containerSnapshot, containerSnapshot);
+    assert.equal("image" in with_, false);
+    assert.equal(with_.env?.["GITHOST_TOOLS"], "a".repeat(64));
+    assert.equal(with_.env["GITHOST_TOOLS_SHA256"], "b".repeat(64));
+    // Without them it still starts, on what it has.
+    const without = start(undefined);
+    assert.deepEqual(without.entrypoint, with_.entrypoint);
+    assert.equal(without.env?.["GITHOST_TOOLS"], undefined);
+  });
+
+  void it("reads githost's programs out of the image once it's up, and keeps them by its digest", async () => {
+    const digest = "c".repeat(64);
+    const image = `registry.cloudflare.com/a/githost-agent@sha256:${digest}`;
+    assert.equal(MachineTools.digestOf(image), digest);
+    assert.equal(MachineTools.digestOf("githost-agent:main"), undefined);
+    const did: string[] = [];
+    let notYet = 2;
+    let exitCode = 0;
+    const container: MachineTools.MakerContainer = {
+      running: false,
+      start: (o) => did.push(`start ${o.image} ${String(o.enableInternet)}`),
+      exec: (cmd) => {
+        if (notYet-- > 0) return Promise.reject(new Error("not running"));
+        did.push(cmd.slice(0, 3).join(" "));
+        const stdout = new TextEncoder().encode("set").buffer;
+        return Promise.resolve({
+          output: () => Promise.resolve({ stdout, exitCode }),
+        });
+      },
+      destroy: () => {
+        did.push("destroy");
+        return Promise.resolve();
+      },
+    };
+    const folders = await mf.getR2Bucket("folders", "githost-engine");
+    const make = () =>
+      MachineTools.makeTools(container, folders, image, digest, () =>
+        Promise.resolve(),
+      );
+    exitCode = 2;
+    await assert.rejects(make(), /tar exited 2/);
+    assert.equal(await MachineTools.toolsOf(folders, digest), undefined);
+    exitCode = 0;
+    did.length = 0;
+    await make();
+    assert.deepEqual(did, [`start ${image} false`, "tar -czC /", "destroy"]);
+    const set = await MachineTools.toolsOf(folders, digest);
+    assert.equal(set?.of, digest);
+    assert.equal(set.sha256, createHash("sha256").update("set").digest("hex"));
+    await folders.delete(MachineTools.keyOf(digest));
   });
 });
