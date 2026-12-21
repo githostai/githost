@@ -165,12 +165,7 @@ async function relay(
     ["lately", "changes", "ports", "shell", "watch", "follow"].includes(op) ||
     (request.method === "GET" && search.get("auto") === "1");
   if (!byItself) visits.touch(now());
-  if (
-    op === "shell" ||
-    op === "tunnel" ||
-    op === "watch" ||
-    op === "follow"
-  ) {
+  if (op === "shell" || op === "tunnel" || op === "watch" || op === "follow") {
     headers.set("Upgrade", "websocket");
     // Whose terminals: githostd shows a person only their own.
     const by = request.headers.get(BY_HEADER);
