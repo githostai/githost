@@ -104,6 +104,7 @@ const WHAT: Readonly<Record<string, string>> = {
   machine: "agent's machine",
   export: "backup",
   run: "workflow run",
+  issue: "issue",
 };
 
 /** What a change followed from, in words; one not listed reads as its word. */
@@ -635,6 +636,15 @@ function sentenceOf(
           : `${by} changed the mods in ${r.on}`;
     case "bypass":
       return `${by} went past a branch rule on ${r.on}`;
+    case "issue": {
+      const n = (after ?? before)?.["number"];
+      const issue = typeof n === "number" ? `issue #${String(n)}` : "an issue";
+      return after === null
+        ? `${by} purged ${issue} from ${r.on}`
+        : after["deleted"] === true
+          ? `${by} deleted ${issue} in ${r.on}`
+          : `${by} restored ${issue} in ${r.on}`;
+    }
     case "run": {
       const n = before?.["number"];
       return `${by} deleted workflow run${typeof n === "number" ? ` #${String(n)}` : ""} from ${r.on}`;
@@ -807,7 +817,12 @@ function placeOf(
   if (after === null || what === "goal" || what === "machine") return null;
   if (on.kind === "agent" && l.names.some((n) => n.id === Number(on.id)))
     return { href: agentPath(named(on.id)), label: "Agent" };
-  if (on.kind === "repository" && l.repository !== null && what !== "run")
+  if (
+    on.kind === "repository" &&
+    l.repository !== null &&
+    what !== "run" &&
+    what !== "issue"
+  )
     return {
       href: `${repoPath(`${org}/${l.repository}`)}/settings`,
       label: "Settings",

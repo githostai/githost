@@ -1,0 +1,47 @@
+---
+// An issue a repository admin deleted (githost#551), answered 410 as GitHub answers a deleted issue:
+// who deleted it and when, and, while its window lasts, a Restore for an admin and, for one who's a
+// person, a Delete for good. Its title and text aren't shown: that's usually why it was deleted. The
+// issue's page rewrites here when its read answers 410; asked for directly it's not found.
+import Button from "../../components/Button.astro";
+import Time from "../../components/Time.astro";
+import Layout from "../../layouts/Layout.astro";
+
+const d = Astro.locals.issueDeleted;
+if (d === undefined) return Astro.rewrite("/404");
+Astro.response.status = 410;
+const { deleted } = d;
+const n = `#${String(deleted.number)}`;
+---
+<Layout title={`Issue ${n} was deleted`} repo={d.repo}>
+  <div class="stack-lg">
+    <h1>Issue {n} was deleted</h1>
+    <p>
+      <strong>{d.by.login}</strong> deleted it <Time at={deleted.deletedAt} />.
+      {deleted.restorableUntil !== null
+        ? <>An administrator of this repository can restore it, with its comments, until <Time at={deleted.restorableUntil} />. After that it's gone for good.</>
+        : <>It's gone for good, and its number won't be used again.</>}
+    </p>
+    {d.admin && deleted.restorableUntil !== null && (
+      <div class="id-acts">
+        <form method="post" action={d.here}>
+          <Button type="submit" name="action" value="restore-issue" icon="undo">Restore issue</Button>
+        </form>
+        {d.person && (
+          <details class="id-purge">
+            <summary>Delete for good now</summary>
+            <form method="post" action={d.here} class="stack">
+              <p class="hint">Its title, text and comments are removed now, rather than when the window ends. Nobody can restore it after this.</p>
+              <Button type="submit" variant="danger" name="action" value="purge-issue" icon="trash">Delete issue {n} for good</Button>
+            </form>
+          </details>
+        )}
+      </div>
+    )}
+  </div>
+</Layout>
+<style>
+  .id-acts { display: flex; flex-direction: column; gap: var(--space-parts); align-items: flex-start; }
+  .id-purge summary { cursor: pointer; color: var(--fg-danger); }
+  .id-purge form { margin-top: var(--space-inline); max-width: 40rem; }
+</style>

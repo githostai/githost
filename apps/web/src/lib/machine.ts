@@ -123,16 +123,26 @@ export async function startCodespace(s: Services, name: string): Promise<void> {
   const person = s.viewerId;
   if (person === null)
     throw new HttpError({ status: 401, message: "Sign in first" });
-  await s.withSeal(async (on) => {
+  const [acted] = await s.withSeal(async (on) => {
     s.budget.spend("auth codespaces act");
     const env = await s.env();
-    await CodespaceClient.act(
+    return await CodespaceClient.act(
       { AccountDomain: env.AccountDomain, token: on ?? undefined },
       { accountId: person },
       "start",
       [name],
     );
   });
+  // Started, or asked to be; else why not, as the page says it (lib/machine-view.ts refusalOf).
+  if (acted === undefined || acted.done) return;
+  if (acted.why === "access-ended")
+    throw new HttpError({
+      status: 403,
+      type: "access-ended",
+      message:
+        "Your access to this codespace's repository has ended, so it can't be started",
+    });
+  throw new HttpError({ status: 404, message: "Not found" });
 }
 
 /** Carry one call to the agent `login`'s Account, its answer as it comes. */

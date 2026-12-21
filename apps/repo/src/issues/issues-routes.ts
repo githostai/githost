@@ -244,6 +244,48 @@ const ISSUES_ROUTES: readonly Route[] = [
   },
   {
     aspect: "issues",
+    method: "DELETE",
+    path: "/issues/:number(\\d+)",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "Delete an issue (a repository admin, githost#551): hidden at once, 410 from then on, restorable until the repository's restore window ends, then purged by the issues sweep. 422 for a pull request. 200 {number, deletedAt, deletedBy, restorableUntil, purged}.",
+    // One issue's row moved and its audit entry and event written: a fixed number of rows, however
+    // large the issue, since its comments and the rest wait for the sweep's pages.
+    rows: { read: 120, written: 40 },
+  },
+  {
+    aspect: "issues",
+    method: "GET",
+    path: "/issues/:number(\\d+)/deleted",
+    accepts: read,
+    subrequests: 1,
+    summary:
+      "A deleted issue, for whoever may read the repository's issues: {number, deletedAt, deletedBy, restorableUntil, purged}. 404 for one that isn't deleted.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "issues",
+    method: "POST",
+    path: "/issues/:number(\\d+)/restore",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "Restore a deleted issue as it was (a repository admin), while its window lasts: 200 with the issue. 410 once it's purged or being purged; 404 for one that isn't deleted.",
+    rows: { read: 150, written: 40 },
+  },
+  {
+    aspect: "issues",
+    method: "POST",
+    path: "/issues/:number(\\d+)/purge",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "Purge a deleted issue now rather than at its window's end: a repository admin who is a person (403 for an agent). The sweep clears it in pages. 200 {number, deletedAt, deletedBy, restorableUntil: null, purged}.",
+    rows: { read: 40, written: 20 },
+  },
+  {
+    aspect: "issues",
     method: "PUT",
     path: "/issues/:number(\\d+)/lock",
     accepts: write,
