@@ -12,7 +12,7 @@ import * as EndingOps from "../credential/ending-ops.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as Machine from "./machine.ts";
-import * as MachineActor from "./machine-actor.ts";
+import type * as MachineActor from "./machine-actor.ts";
 import * as MachineClient from "./machine-client.ts";
 import * as MachineSql from "./machine-sql.ts";
 
