@@ -491,8 +491,9 @@ const res = await $.fetch("https://hooks.example.com/notify", {
   the default branch can send a granted secret to its origins in a request of their choosing, as they could
   from an Actions workflow. Grant a secret only to origins where that's safe.
 - `GET repos/{owner}/{repo}/mods/secrets` lists what the mods may send and where, never a value, and
-  `DELETE …/mods/secrets/TOKEN` takes it back. The Actions secret stays. All three need the right to change
-  Actions secrets. A repository's mods may be given at most 20 secrets, each to at most 5 origins.
+  `DELETE …/mods/secrets/TOKEN` takes it back. The Actions secret stays. Both need the right to change Actions
+  secrets, which a repository's writers have. Granting one, or changing its origins, takes an administrator.
+  A repository's mods may be given at most 20 secrets, each to at most 5 origins.
 
 ### Who it acts as
 

@@ -96,7 +96,7 @@ A hook with `fetch: ["githost"]` can call githost's API while it runs, as the re
 
 ### Secrets
 
-**A mod's secret is one of the repository's Actions secrets that an administrator granted to the mods, with the origins it may go to** (`pushhooks-secrets.ts`, table `push_hook_secrets`, githost#733). The value stays sealed in `ci_secrets`. A grant holds only the name and origins, and its triggers write the audit log as an Actions secret's do.
+**A mod's secret is one of the repository's Actions secrets that an administrator granted to the mods, with the origins it may go to** (`pushhooks-secrets.ts`, table `push_hook_secrets`, githost#733). The value stays sealed in `ci_secrets`. A grant holds only the name and origins, and its triggers write the audit log as an Actions secret's do. Granting one or changing its origins takes an administrator (`mods-secrets:admin`): a writer can land `register.ts`, so a writer who could also add an origin could send the secret anywhere. Listing grants and taking one back need only `secrets:write`.
 
 - **`begin` opens them for a run of a hook that may call outside,** the repository's own secrets only, with no call out (`ownSecretsFor`), and hands them to the hooks Worker in `CallRequest.secrets`. They live in the door's memory for that run. Neither the sandbox nor the run's record sees them.
 - **The door puts a value in only where it's allowed** (`withSecrets` in `door.ts`): a header value, or a JSON or form body, on a request to one of the secret's origins. A placeholder in the address, in a request to githost, in another body, or naming a secret it wasn't given, refuses the call. Refusals name the secret, never its value.

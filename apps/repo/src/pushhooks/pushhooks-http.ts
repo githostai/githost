@@ -133,7 +133,11 @@ async function routeSecrets(
   path: string,
   params: Readonly<Record<string, string>>,
 ): Promise<Response> {
-  await can(access, "secrets:write");
+  // Granting one, or changing where it goes, is an administrator's. Listing and taking back are a writer's.
+  await can(
+    access,
+    request.method === "PUT" ? "mods-secrets:admin" : "secrets:write",
+  );
   if (path === "/push-hooks/secrets")
     return json(
       { secrets: PushHooksSecrets.selectGrants(access.context.sql) },
