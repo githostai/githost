@@ -123,6 +123,8 @@ export function sweep(store: Store, login: string): void {
 export interface OpenTabs {
   readonly paths: readonly string[];
   readonly on: string | undefined;
+  /** The files typed in here, which a commit is offered with. */
+  readonly mine: readonly string[];
 }
 
 export function keepOpen(
@@ -147,7 +149,7 @@ export function keptOpen(
   const s = store.getItem(OPEN + agent);
   if (s === null || loginOf(s) !== login) return undefined;
   const d = JSON.parse(s) as Partial<OpenTabs>;
-  return Array.isArray(d.paths)
-    ? { paths: d.paths.filter((p) => typeof p === "string"), on: d.on }
-    : undefined;
+  const texts = (l: unknown): string[] =>
+    Array.isArray(l) ? l.filter((p) => typeof p === "string") : [];
+  return { paths: texts(d.paths), on: d.on, mine: texts(d.mine) };
 }

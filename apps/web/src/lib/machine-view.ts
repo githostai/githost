@@ -87,6 +87,7 @@ export function machineUrl(
     | "ls"
     | "file"
     | "draft"
+    | "commit"
     | "tar"
     | "lately"
     | "changes"

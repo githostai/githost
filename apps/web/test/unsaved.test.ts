@@ -35,12 +35,17 @@ const file = opened("a\n", "1");
 void test("what one person left is theirs alone, and goes when another opens a page", () => {
   const s = tab();
   assert.ok(keep(s, "ada/tide", "a.ts", { login: "ada", file, text: "b\n" }));
-  keepOpen(s, "ada/tide", "ada", { paths: ["a.ts", "b.ts"], on: "b.ts" });
+  keepOpen(s, "ada/tide", "ada", {
+    paths: ["a.ts", "b.ts"],
+    on: "b.ts",
+    mine: ["a.ts"],
+  });
   assert.equal(kept(s, "ada/tide", "a.ts", "ada")?.text, "b\n");
   assert.deepEqual(unsavedIn(s, "ada/tide", "ada"), ["a.ts"]);
   assert.deepEqual(keptOpen(s, "ada/tide", "ada"), {
     paths: ["a.ts", "b.ts"],
     on: "b.ts",
+    mine: ["a.ts"],
   });
   assert.equal(kept(s, "ada/tide", "a.ts", "bo"), undefined);
   assert.equal(keptOpen(s, "ada/tide", "bo"), undefined);
@@ -71,6 +76,6 @@ void test("saved, it goes; signed out, nothing is kept again by a page still ope
   keep(s, "o/n", "a", { login: "ada", file, text: "b" });
   clear(s);
   keep(s, "o/n", "a", { login: "ada", file, text: "b" });
-  keepOpen(s, "o/n", "ada", { paths: ["a"], on: "a" });
+  keepOpen(s, "o/n", "ada", { paths: ["a"], on: "a", mine: [] });
   assert.equal(s.length, 0);
 });

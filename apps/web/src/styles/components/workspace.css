@@ -147,7 +147,68 @@
   padding: 0;
   list-style: none;
 }
-.ws-changes button {
+.ws-changes li {
+  display: flex;
+  align-items: center;
+}
+.ws-changes li > input {
+  flex: none;
+  margin: 0 var(--space-pair);
+  accent-color: var(--fg-accent);
+}
+.ws-commit,
+.ws-commit form {
+  display: grid;
+  gap: var(--space-inline);
+}
+.ws-commit {
+  margin-block-start: var(--space-inline);
+}
+.ws :is(.ws-commit textarea, .ws-commit input) {
+  width: 100%;
+  min-height: var(--control-md);
+  padding: var(--space-pair) var(--space-inline);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--fg-default);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  resize: vertical;
+  field-sizing: content;
+  max-height: 12rem;
+}
+.ws-commit .btn-link {
+  justify-self: start;
+  margin-inline: var(--space-pair);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.ws-changes .ws-commit p {
+  margin: 0 var(--space-pair);
+  font-size: var(--text-sm);
+}
+.ws-changes .ws-commit .ws-good {
+  color: var(--fg-success);
+}
+.ws-changes .ws-commit .ws-bad {
+  color: var(--fg-danger);
+}
+.ws-commit pre {
+  margin: 0;
+  max-height: 12rem;
+  overflow: auto;
+  padding: var(--space-inline);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
+  background: var(--bg-inset);
+  border-radius: var(--radius-control);
+}
+.ws-changes li > button {
   display: flex;
   align-items: center;
   gap: var(--space-inline);
@@ -162,7 +223,7 @@
   text-align: start;
   cursor: pointer;
 }
-.ws-changes button:is(:hover, [aria-current]) {
+.ws-changes li > button:is(:hover, [aria-current]) {
   background: var(--bg-selected);
 }
 .ws-ch-n {
@@ -724,8 +785,13 @@
   .ws-side:not(:has(> .ws-tree:not([hidden]))) .ws-side-h {
     display: none;
   }
-  .ws-changes button {
+  .ws-changes li > button,
+  .ws-commit .btn {
     min-height: 2.75rem;
+  }
+  .ws-changes li > input {
+    width: 1.375rem;
+    height: 1.375rem;
   }
   .ws-side {
     border: 0;
@@ -769,7 +835,13 @@
     opacity: 1;
   }
   /* Safari zooms into a field whose letters are smaller than this. */
-  .ws :is(.ws-new, .ws-search) input {
+  .ws
+    :is(
+      .ws-new input,
+      .ws-search input,
+      .ws-commit input,
+      .ws-commit textarea
+    ) {
     min-height: 2.75rem;
     font-size: 1rem;
   }

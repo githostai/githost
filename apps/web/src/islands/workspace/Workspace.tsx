@@ -90,6 +90,8 @@ interface Props {
   lately: readonly MachineChange[];
   now: number;
   beside?: Beside | undefined;
+  /** A commit can go out from here as this person: their own codespace, and never an agent's machine. */
+  pushes?: boolean | undefined;
   /** The person opened or typed in something themselves. */
   onTheirOwn?: (() => void) | undefined;
   ref?: Ref<WorkspaceHandle>;
@@ -147,6 +149,7 @@ export default function Workspace({
   lately,
   now,
   beside,
+  pushes = false,
   onTheirOwn,
   ref,
 }: Props): ReactNode {
@@ -168,6 +171,8 @@ export default function Workspace({
   const [elsewhere, setElsewhere] = useState<ReadonlyMap<string, DraftAt>>(
     () => new Map(),
   );
+  /** Files this person typed in here, kept over a reload: a commit offers these first. */
+  const [mine, setMine] = useState<ReadonlySet<string>>(() => new Set());
   const [clonesFailed, setClonesFailed] = useState(false);
   const [searchFocus, setSearchFocus] = useState(0);
   const [finding, setFinding] = useState(false);
@@ -308,8 +313,11 @@ export default function Workspace({
       // Somebody else's, on a computer that people share, goes before anything is read.
       sweep(sessionStorage, login);
       const were = keptOpen(sessionStorage, agent, login);
-      const mine = unsavedIn(sessionStorage, agent, login);
-      const left = new Set([...(were?.paths ?? []), ...mine]);
+      if (were !== undefined) setMine(new Set(were.mine));
+      const left = new Set([
+        ...(were?.paths ?? []),
+        ...unsavedIn(sessionStorage, agent, login),
+      ]);
       arrived.current = true;
       if (left.size > 0) {
         for (const path of left) {
@@ -409,8 +417,9 @@ export default function Workspace({
       keepOpen(sessionStorage, agent, login, {
         paths: tabs.map((t) => t.path),
         on,
+        mine: [...mine],
       });
-  }, [agent, login, tabs, on]);
+  }, [agent, login, tabs, on, mine]);
 
   // Signed out in another tab: nothing of theirs stays here to be read, on the page or kept.
   useEffect(() => {
@@ -753,6 +762,19 @@ export default function Workspace({
           onOpen={(path, line) => opensTheirs({ path, line })}
         />
         <Changes
+          agent={agent}
+          mine={mine}
+          pushes={pushes}
+          before={async (paths) => {
+            await saveAll();
+            const left = unsavedIn(sessionStorage, agent, login).find((p) =>
+              paths.includes(p),
+            );
+            return left === undefined
+              ? undefined
+              : `${splitPath(left).name} has words that aren't in the file yet. Open it to see why, then commit.`;
+          }}
+          onCommitted={() => void lookAtChanges()}
           clones={clones}
           failed={clonesFailed}
           shown={side === "changes"}
@@ -936,6 +958,9 @@ export default function Workspace({
               onState={(path, s) => {
                 setStates((had) => new Map(had).set(path, s));
                 if (s.unsaved) {
+                  setMine((had) =>
+                    had.has(path) ? had : new Set(had).add(path),
+                  );
                   keepTab(path);
                   onTheirOwn?.();
                 }

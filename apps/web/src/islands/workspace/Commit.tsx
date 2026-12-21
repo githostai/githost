@@ -1,0 +1,166 @@
+// Committing what's changed in one clone, over its list: a message, and one press. What git and the repository's own
+// checks say is shown as it comes, since a check can take minutes.
+import { useId, useState, type ReactNode } from "react";
+import { commit, outcome, type Done } from "../../lib/workspace/commit";
+
+export function Commit({
+  agent,
+  clone,
+  branch,
+  files,
+  waiting,
+  pushes,
+  before,
+  onDone,
+}: {
+  agent: string;
+  clone: string;
+  branch: string | null;
+  /** The ones ticked, by their paths in the clone. */
+  files: readonly string[];
+  /** How many commits aren't pushed. */
+  waiting: number;
+  /** Whether it can go out from here as this person: not from an agent's machine. */
+  pushes: boolean;
+  /** Puts what's typed into the files first; what it answers is why that can't be done. */
+  before: () => Promise<string | undefined>;
+  onDone: () => void;
+}): ReactNode {
+  const id = useId();
+  const [message, setMessage] = useState("");
+  /** The new branch's name; undefined while it's to go on the one it's on. */
+  const [fresh, setFresh] = useState<string | undefined>();
+  const [going, setGoing] = useState<"commit" | "push" | undefined>();
+  const [said, setSaid] = useState("");
+  const [came, setCame] = useState<
+    | {
+        readonly text: string;
+        readonly good: boolean;
+        readonly printed: boolean;
+      }
+    | undefined
+  >();
+  const named = fresh?.trim() ?? "";
+  const on = named === "" ? (branch ?? "no branch") : named;
+
+  const go = async (what: "commit" | "push"): Promise<void> => {
+    setGoing(what);
+    setSaid("");
+    setCame(undefined);
+    const stop = what === "commit" ? await before() : undefined;
+    if (stop !== undefined) {
+      setGoing(undefined);
+      setCame({ text: stop, good: false, printed: false });
+      return;
+    }
+    const done: Done = await commit(
+      agent,
+      {
+        clone,
+        files: what === "commit" ? files : [],
+        message: message.trim(),
+        branch: what === "commit" && named !== "" ? named : undefined,
+        push: pushes,
+      },
+      (t) => setSaid((had) => (had + t).slice(-20_000)),
+    );
+    setGoing(undefined);
+    setCame(outcome(done, on));
+    if (done.commit !== null) {
+      setMessage("");
+      setFresh(undefined);
+    }
+    onDone();
+  };
+
+  const ready =
+    going === undefined && files.length > 0 && message.trim() !== "";
+  const n = `${String(files.length)} file${files.length === 1 ? "" : "s"}`;
+  return (
+    <div className="ws-commit">
+      {files.length > 0 || message !== "" ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (ready) void go("commit");
+          }}
+        >
+          <label htmlFor={`${id}-m`} className="sr-only">
+            What you changed, for the commit
+          </label>
+          <textarea
+            id={`${id}-m`}
+            rows={2}
+            placeholder="What you changed"
+            value={message}
+            onChange={(e) => setMessage(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ready) {
+                e.preventDefault();
+                void go("commit");
+              }
+            }}
+          />
+          {fresh === undefined ? null : (
+            <>
+              <label htmlFor={`${id}-b`} className="sr-only">
+                The new branch's name
+              </label>
+              <input
+                id={`${id}-b`}
+                autoFocus
+                autoCapitalize="off"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="New branch's name"
+                value={fresh}
+                onChange={(e) => setFresh(e.currentTarget.value)}
+              />
+            </>
+          )}
+          <button
+            type="submit"
+            className="btn btn-sm btn-primary"
+            disabled={!ready}
+          >
+            {going === "commit"
+              ? pushes
+                ? "Committing and pushing…"
+                : "Committing…"
+              : `Commit ${n}${pushes ? " and push" : ""}`}
+          </button>
+          <button
+            type="button"
+            className="btn-link"
+            onClick={() => setFresh(fresh === undefined ? "" : undefined)}
+          >
+            {fresh === undefined
+              ? "On a new branch…"
+              : `Stay on ${branch ?? "this commit"}`}
+          </button>
+        </form>
+      ) : (
+        pushes &&
+        waiting > 0 && (
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            disabled={going !== undefined}
+            onClick={() => void go("push")}
+          >
+            {going === "push"
+              ? "Pushing…"
+              : `Push ${String(waiting)} commit${waiting === 1 ? "" : "s"}`}
+          </button>
+        )
+      )}
+      <div role="status">
+        {came !== undefined && (
+          <p className={came.good ? "ws-good" : "ws-bad"}>{came.text}</p>
+        )}
+      </div>
+      {(going !== undefined || came?.printed === true) &&
+        said.trim() !== "" && <pre>{said.trimEnd()}</pre>}
+    </div>
+  );
+}
