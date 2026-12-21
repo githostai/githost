@@ -232,7 +232,7 @@ function briefSchema(value: unknown): unknown {
     Object.entries(value).map(([k, v]) => [
       k,
       k === "description" && typeof v === "string"
-        ? firstSentence(v, 160)
+        ? firstSentence(v, 80)
         : briefSchema(v),
     ]),
   );
@@ -246,7 +246,7 @@ function briefly(t: Tool): Tool {
   const schema = briefSchema(t.inputSchema);
   return {
     ...t,
-    description: firstSentence(t.description, 300),
+    description: firstSentence(t.description, 200),
     inputSchema:
       typeof schema === "object" && schema !== null && !Array.isArray(schema)
         ? Object.fromEntries(Object.entries(schema))
