@@ -673,7 +673,7 @@ const ENDED_PUSHES: Duration = Duration::from_secs(5 * 60);
 /// githost can't take (it refused the keep's token at the clone's refs, or the remote isn't on githost),
 /// which nothing will change, or `failed` for a save githost would have taken. `repository` is
 /// `owner/name` wherever the remote is on this githost; an `unkept` clone off it says its `url`.
-fn keep_answer(host: &str, repo: &Path, k: &ended::Kept) -> serde_json::Value {
+fn keep_answer(host: &str, own: Option<&str>, repo: &Path, k: &ended::Kept) -> serde_json::Value {
     let mut v = json!({ "path": repo.display().to_string() });
     let repository = k.url.as_deref().and_then(|u| {
         u.strip_prefix(host.trim_end_matches('/')).map(|p| {
@@ -684,6 +684,10 @@ fn keep_answer(host: &str, repo: &Path, k: &ended::Kept) -> serde_json::Value {
     });
     if let Some(r) = &repository {
         v["repository"] = json!(r);
+        // A clone of the codespace's own repository: what its owners are told of, and only that.
+        if own.is_some_and(|o| o.eq_ignore_ascii_case(r)) {
+            v["own"] = json!(true);
+        }
     }
     let why = || {
         if k.notes.is_empty() {
@@ -709,6 +713,9 @@ fn keep_answer(host: &str, repo: &Path, k: &ended::Kept) -> serde_json::Value {
     }
     v
 }
+
+/// Where a person's codespace clones its repository as it opens, as in Codespaces.
+const WORKSPACES: &str = "/workspaces";
 
 /// Whether the part of a ref after `refs/heads/ended/` is a name git takes: path parts of letters,
 /// digits, `-`, `_` and `.`, none empty or starting with `.`, and none ending in `.lock`.
@@ -3899,7 +3906,7 @@ impl Runner {
     ) {
         let live = || !self.stopping.load(Ordering::Relaxed);
         let machine = crate::own_codespace::Machine {
-            root: "/workspaces".into(),
+            root: WORKSPACES.into(),
             start: container_start(),
             missing: image_missing(),
             logs: vec![
@@ -6708,11 +6715,27 @@ impl Runner {
             bundle: false,
             taken: &taken,
         };
+        // The codespace's own repository, as githost says now, else as it said when the codespace opened.
+        let own = self
+            .api
+            .opened()
+            .ok()
+            .flatten()
+            .and_then(|o| o.repository.map(|r| r.name))
+            .or_else(|| self.own.as_ref().and_then(|o| o.repository()));
         let mut clones = Vec::new();
         // The person's own, less githost-runner's home, where the agents' folders are, and those folders.
         let mut except = vec![self.home.clone(), self.cfg.root(&self.home)];
         except.extend(agents.iter().cloned());
-        let mut folders = vec![(person, except)];
+        let mut folders = vec![(person.clone(), except.clone())];
+        // Where its repository is cloned as it opens, as in Codespaces: outside the person's home.
+        let workspaces = Path::new(WORKSPACES);
+        if workspaces.is_dir()
+            && !workspaces.starts_with(&person)
+            && !person.starts_with(workspaces)
+        {
+            folders.push((workspaces.to_path_buf(), except));
+        }
         folders.extend(
             agents
                 .into_iter()
@@ -6722,7 +6745,7 @@ impl Runner {
         for (folder, except) in &folders {
             for repo in ended::find_repos_except(folder, except) {
                 let k = ended::keep(folder, &repo, &ctx, &self.git_http);
-                clones.push(keep_answer(self.cfg.host(), &repo, &k));
+                clones.push(keep_answer(self.cfg.host(), own.as_deref(), &repo, &k));
             }
         }
         Ok(clones)

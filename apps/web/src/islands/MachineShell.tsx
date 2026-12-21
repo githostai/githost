@@ -17,6 +17,8 @@ interface Props {
   run?: AgentRun | undefined;
   onFill: () => void;
   onBeside: () => void;
+  /** What's listening in the machine, as links to open it (workspace/Running.tsx). */
+  running?: ReactNode;
 }
 
 /** The agent's command, as a tab of its own: it reads as the agent's, with its face, and is never a shell. */
@@ -56,6 +58,7 @@ export default function MachineShell({
   run,
   onFill,
   onBeside,
+  running,
 }: Props): ReactNode {
   const [asked, setAsked] = useState<Asked>({ n: 0, join: "", take: false });
   const [here, setHere] = useState<string | null>(null);
@@ -149,6 +152,7 @@ export default function MachineShell({
             </button>
           ))}
         </div>
+        {running}
         {/* title alone names an icon button: with aria-label too, it's read twice. */}
         <button
           type="button"

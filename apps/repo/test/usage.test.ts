@@ -219,6 +219,113 @@ describe("usage", () => {
     });
   });
 
+  it("holds what's left for a push of unknown size, never refusing it for its guess", async () => {
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, FREE);
+      store(sql, 1, 1_090_000_000);
+      // 10 MB left before 1.1 GB: a chunked push's 16 MiB guess holds those 10 MB, and the commit
+      // asks for anything more with the size it stored (git-receive.ts commitChecked).
+      const held = UsageOps.reserve(
+        sql,
+        { repoId: 1, bytes: 16 * 1024 * 1024, use: "push", guess: true },
+        () => [],
+        NOW,
+      );
+      expect(held.bytes).toBe(10_000_000);
+      expect(UsageOps.usage(sql, NOW).usage.reservedBytes).toBe(10_000_000);
+      // It stored 25 MB: the rest is refused naming the push's size and what was stored before it.
+      const rest = thrown(() =>
+        UsageOps.reserve(
+          sql,
+          { repoId: 1, bytes: 15_000_000, use: "push", along: 10_000_000 },
+          () => [],
+          NOW,
+        ),
+      );
+      expect(rest.message).toContain(
+        "This push would add 25 MB to mona's 1.09 GB of storage, past 1.1 GB",
+      );
+      // Room held by that guess isn't storage: another small chunked push started meanwhile holds
+      // nothing and isn't refused for it. The first stores 1 MB and settles; the second's commit
+      // then asks for its 1 MB, and both land.
+      const second = UsageOps.reserve(
+        sql,
+        { repoId: 2, bytes: 16 * 1024 * 1024, use: "push", guess: true },
+        () => [],
+        NOW,
+      );
+      expect(second.bytes).toBe(0);
+      UsageOps.settle(
+        sql,
+        {
+          repoId: 1,
+          reservationId: held.reservationId,
+          stored: { bytes: 1_091_000_000, at: at++ },
+        },
+        NOW,
+      );
+      expect(
+        UsageOps.reserve(
+          sql,
+          { repoId: 2, bytes: 1_000_000, use: "push", along: second.bytes },
+          () => [],
+          NOW,
+        ).bytes,
+      ).toBe(1_000_000);
+    });
+  });
+
+  it("refuses a guess once what's stored is past the limit, and a counted push past it at its commit", async () => {
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, FREE);
+      store(sql, 1, 1_100_000_000);
+      const e = thrown(() =>
+        UsageOps.reserve(
+          sql,
+          { repoId: 1, bytes: 16 * 1024 * 1024, use: "push", guess: true },
+          () => [],
+          NOW,
+        ),
+      );
+      expect(e.message).toContain("so pushes and uploads are refused");
+    });
+    await withUsage((sql) => {
+      UsageOps.setLimits(sql, FREE);
+      store(sql, 1, 700_000_000);
+      // A counted push under 80% holds nothing, and says so: its commit asks for all it stored.
+      const held = UsageOps.reserve(
+        sql,
+        {
+          repoId: 1,
+          bytes: 16 * 1024 * 1024,
+          use: "push",
+          guess: true,
+          counted: true,
+        },
+        () => [],
+        NOW,
+      );
+      expect(held).toMatchObject({ reservationId: "", bytes: 0 });
+      const rest = thrown(() =>
+        UsageOps.reserve(
+          sql,
+          {
+            repoId: 1,
+            bytes: 500_000_000,
+            use: "push",
+            along: held.bytes,
+            counted: true,
+          },
+          () => [],
+          NOW,
+        ),
+      );
+      expect(rest.message).toContain(
+        "This push would add 500 MB to mona's 700 MB of storage, past 1.1 GB",
+      );
+    });
+  });
+
   it("refuses any push once storage is at where refusing starts", async () => {
     await withUsage((sql) => {
       UsageOps.setLimits(sql, FREE);
