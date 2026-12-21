@@ -632,6 +632,21 @@ interface SessionById extends SessionDetail {
   } | null;
 }
 
+/** A starting session held on its person, as a list of its sessions says it (session-ops' heldOf). */
+interface SessionListHeld {
+  /** The person, by account id. */
+  readonly person: number;
+  readonly on: "codespace" | "computer";
+  readonly reason: MachineAskReason;
+  /** Which codespace or computer: to that person alone, null to anyone else. */
+  readonly machine: {
+    readonly name: string;
+    readonly displayName: string;
+  } | null;
+  /** Since when, in ms. */
+  readonly since: number;
+}
+
 interface SessionList {
   readonly sessions: readonly SessionDetail[];
   /** The model and effort chosen for it, which its next session starts on; null where nobody chose. */
@@ -641,6 +656,8 @@ interface SessionList {
    * to that person alone; false for anyone else, who reads nothing of whose login it is.
    */
   readonly yourLogin: boolean;
+  /** What its starting session waits on its person for; null when nothing holds it (program#474). */
+  readonly held: SessionListHeld | null;
   readonly next: number | null;
   /** Retention let sessions started at or before this go (KEEP_SESSIONS); null while none has. */
   readonly prunedBefore: number | null;
@@ -1749,6 +1766,7 @@ export type {
 export type {
   SessionRest as Rest,
   SessionRestOn as RestOn,
+  SessionListHeld as ListHeld,
   SessionMachineAsk as MachineAsk,
   SessionMachineAskBody as MachineAskBody,
   MachineAskReason,
