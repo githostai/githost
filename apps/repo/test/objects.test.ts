@@ -395,10 +395,15 @@ describe("POST /objects", () => {
             unreadable: p["unreadable"],
             lent: p["lent"],
             reach: p["reach"],
+            reachSha256: p["reachSha256"],
           }))
           .at(-1);
       // The fork's last scan, whose reachable set says what of the lent packs is its own.
-      PacksSql.setReach(sql, { key: `${own}scan.reach`, seq: 1 }, 0);
+      PacksSql.setReach(
+        sql,
+        { key: `${own}scan.reach`, seq: 1, sha256: "a".repeat(64) },
+        0,
+      );
       const made = (access: Repo.ContextAccess, object: Objects.Ask) =>
         ObjectsOps.make(access, { object, api: "https://x/api" }, 10);
       await made(as(new Set([8])), blob);
@@ -421,7 +426,12 @@ describe("POST /objects", () => {
     });
     expect(out.own).not.toBe("r7/");
     // Content alone names nothing: nobody is asked.
-    const none = { unreadable: [], lent: undefined, reach: undefined };
+    const none = {
+      unreadable: [],
+      lent: undefined,
+      reach: undefined,
+      reachSha256: undefined,
+    };
     expect(out.byContent).toEqual({ asked: [], fenced: none });
     // The parent can't be read by this writer: what only its packs hold is answered as not here,
     // but for what the fork's own last scan reached (make.rs `lent`).
@@ -431,6 +441,7 @@ describe("POST /objects", () => {
         unreadable: [],
         lent: ["r7/parent.pack"],
         reach: `${out.own}scan.reach`,
+        reachSha256: "a".repeat(64),
       },
     });
     expect(out.reading).toEqual({ asked: [7, 8], fenced: none });

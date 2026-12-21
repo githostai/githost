@@ -45,7 +45,7 @@ async function getCodespace(
   );
 }
 
-/** POST /codespace/tunnel {token}: a `ports` tunnel token's tunnel, for api's management routes. */
+/** POST /codespace/tunnel {token, ports?}: a `ports` tunnel token's tunnel, for api's management routes. */
 async function postCodespaceTunnel(
   access: Account.ContextAccess,
   request: Request,
@@ -61,7 +61,11 @@ async function postCodespaceTunnel(
       type: "invalid",
       message: "token: a tunnel token",
     });
-  return AccountOps.json(await SessionOps.tunnelOf(access, token));
+  const ports =
+    typeof body === "object" && body !== null
+      ? Reflect.get(body, "ports") === true
+      : false;
+  return AccountOps.json(await SessionOps.tunnelOf(access, token, ports));
 }
 
 /** POST /codespace/start: its machine woken, the agent left asleep; then its codespace. */

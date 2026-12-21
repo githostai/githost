@@ -115,12 +115,12 @@ async function use(
     above.map((id) => repoTenantQuery(id)),
   );
   const answers = await Promise.all(
-    above.map((id, i) => {
+    above.map(async (id, i) => {
       const owner = owners[i]?.[0];
       // Gone for good: nobody is left to answer for that one.
       return owner === undefined
         ? here
-        : TenantClient.codespacesUseHere(
+        : await TenantClient.codespacesUseHere(
             { TenantDomain: context.env.TenantDomain, token },
             { tenantId: owner.tenant },
             id,
@@ -129,9 +129,7 @@ async function use(
   );
   const no = answers.find((a) => !a.may);
   if (no === undefined) return here;
-  return !no.may && no.why === "no-access"
-    ? { may: false, why: "original" }
-    : no;
+  return no.why === "no-access" ? { may: false, why: "original" } : no;
 }
 
 /** `GET /codespaces/use/here?repoId=` (S(repo, codespace-use)): this owner's answer alone, for a fork's. */
