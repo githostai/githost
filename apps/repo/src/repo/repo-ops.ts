@@ -637,7 +637,7 @@ function beginPurge(
  */
 async function requirePersonOwner(access: Repo.ContextAccess): Promise<void> {
   const c = Can.decidingClaims(access.claims);
-  if (c?.kind !== "user" || !actsAsPerson(c))
+  if ((c?.kind !== "user" && c?.kind !== "connector") || !actsAsPerson(c))
     throw new HttpError({
       status: 403,
       type: "sign-in-required",

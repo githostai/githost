@@ -120,7 +120,11 @@ export function pageParam(url: URL, name = "page"): number {
   return Number.isInteger(v) && v >= 1 && v <= 100_000 ? v : 1;
 }
 
-/** This page's URL with `name` set to `value` (dropped for page 1 and for null), keeping the rest. */
+/**
+ * This page's URL with `name` set to `value` (dropped for null or ""), keeping the rest. Every other value is kept,
+ * 1 included: an id, a cursor or an offset of 1 means what it says. A page number, whose 1 is the default, goes
+ * through `withPage`.
+ */
 export function withParam(
   url: URL,
   name: string,
@@ -128,10 +132,19 @@ export function withParam(
   hash?: string,
 ): string {
   const u = new URL(url);
-  if (value === null || value === 1 || value === "1" || value === "")
-    u.searchParams.delete(name);
+  if (value === null || value === "") u.searchParams.delete(name);
   else u.searchParams.set(name, String(value));
   return `${u.pathname}${u.search}${hash !== undefined ? `#${hash}` : ""}`;
+}
+
+/** This page's URL at page `n` of `name` (dropped for page 1, the default), keeping the rest. */
+export function withPage(
+  url: URL,
+  name: string,
+  n: number,
+  hash?: string,
+): string {
+  return withParam(url, name, n === 1 ? null : n, hash);
 }
 
 /**
