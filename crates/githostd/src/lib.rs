@@ -37,6 +37,7 @@ pub mod first_shell;
 #[cfg(unix)]
 pub mod ports;
 pub mod runner;
+pub mod said;
 #[cfg(unix)]
 pub mod screen;
 pub mod secrets;

@@ -432,7 +432,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
     )
     .unwrap();
     assert!(
-        t.contains("\"type\":\"mcp\"") && t.contains("\"ok\":true"),
+        t.contains(r#"{\"type\":\"mcp\",\"server\":\"githost\",\"ok\":true"#),
         "transcript: {t}"
     );
 
@@ -462,7 +462,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
             .get("s-alice-1")
             .map(|v| {
                 String::from_utf8_lossy(v)
-                    .matches("\"type\":\"mcp\"")
+                    .matches(r#"\"type\":\"mcp\""#)
                     .count()
             })
             .unwrap_or(0)
@@ -555,7 +555,7 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         "the stopped session's transcript was sent again: {t}"
     );
     assert!(
-        t.contains("\"type\":\"mcp\",\"server\":\"githost\",\"ok\":true"),
+        t.contains(r#"{\"type\":\"mcp\",\"server\":\"githost\",\"ok\":true"#),
         "the resumed session's MCP got no token: {t}"
     );
     fake.push_job(json!({ "id": "j3s", "kind": "stop", "agent": { "login": "alice" }, "session": "s-alice-2", "by": "owner" }));

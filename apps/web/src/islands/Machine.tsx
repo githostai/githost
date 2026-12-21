@@ -5,6 +5,7 @@
 // to `/-/machine/<op>` (lib/machine.ts says what each answers), same origin. `gh codespace`
 // reaches it too; on githost's own pages a codespace is one that a person made.
 // The shell is islands/MachineShell.tsx, loaded only once someone opens one.
+import type { ImageAsked } from "@githost/lib/devcontainer";
 import type { MachineCrash } from "@githost/lib/machine-crash";
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import {
@@ -26,7 +27,6 @@ import {
   type MachineChange,
   type MachineListing,
   type HeldIn,
-  type ImageMissing,
   type MachineRefusal,
   placeOf,
   type StandIn,
@@ -60,7 +60,7 @@ interface Props {
   /** One's own codespace whose person's access to its repository ended: it says so, and nothing is asked of it. */
   ended?: boolean | undefined;
   /** What one's own codespace was asked to run on and isn't (islands/workspace/ImageLine.tsx). */
-  imageMissing?: ImageMissing | undefined;
+  imageMissing?: ImageAsked | undefined;
   /** The times one's own codespace stopped with nobody asking, that they haven't put away. */
   crashes?: readonly MachineCrash[] | undefined;
   /** Who's at work in one's own codespace. */
