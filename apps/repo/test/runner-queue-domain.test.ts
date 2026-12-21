@@ -5384,7 +5384,7 @@ describe("a container runner", () => {
     await later(60_000);
     expect(f.boots).toHaveLength(boots);
     expect(await ok(CN, "GET", "/", seal)).toMatchObject({ openJobs: 1 });
-    expect(JSON.stringify(f.sent)).toContain("have reached their limit");
+    expect(JSON.stringify(f.sent)).toContain("reached their limit");
     // The place it was given went back.
     expect(f.placeAsks.at(-1)).toEqual({ holds: false, wants: false });
     f.minutesRefused = null;
@@ -5550,17 +5550,21 @@ describe("a container runner", () => {
       {},
     );
 
-  for (const [limit, cause, why] of [
-    ["what its machines may cost", "machine-limit", LIMIT],
+  const MINUTES =
+    "ann has used 2,100 minutes of machine time and CI in December";
+  for (const [limit, cause, refusal, why] of [
+    // What the account may spend is its owners' to know, and more may read its agents' sessions.
     [
-      "its plan's minutes",
-      "machine-minutes",
-      "ann has used 2,100 minutes of machine time and CI in December",
+      "what its machines may cost",
+      "machine-limit",
+      LIMIT + " for the month, $20.00",
+      "failed: githost couldn't run it: its account's cloud machines reached their limit for the month",
     ],
+    ["its plan's minutes", "machine-minutes", MINUTES, MINUTES],
   ] as const) {
     it(`holds a new start at ${limit}, asleep and saying why, until the limit lifts`, async () => {
       const f = await fresh(CN);
-      f.minutesRefused = why;
+      f.minutesRefused = refusal;
       f.limited = cause === "machine-limit";
       await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
       await later(0);
@@ -5572,6 +5576,7 @@ describe("a container runner", () => {
         cause,
       });
       expect(JSON.stringify(f.sent.at(-1))).toContain(why);
+      expect(JSON.stringify(f.sent)).not.toContain("$");
       // It asks no more meanwhile: the Tenant says when.
       for (let i = 0; i < 3; i++) await later(60 * 60_000);
       expect(f.admits).toHaveLength(1);

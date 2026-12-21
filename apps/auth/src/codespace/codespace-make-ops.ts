@@ -169,7 +169,7 @@ async function make(
   const before = madeBefore();
   if (before.length > 0) return before;
   requireRoom(context, body.count);
-  await MachineLimitOps.requireRoom(context, context.entity.accountId, rid);
+  await MachineLimitOps.requireRoom(context, rid);
   const on =
     body.repoId === null
       ? null

@@ -80,7 +80,7 @@ async function start(
 ): Promise<readonly Codespace.Acted[]> {
   const { context, rid } = access;
   CodespaceOps.requirePerson(access);
-  await MachineLimitOps.requireRoom(context, context.entity.accountId, rid);
+  await MachineLimitOps.requireRoom(context, rid);
   const now = Date.now();
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
