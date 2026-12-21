@@ -249,11 +249,12 @@ if (Astro.request.method === "POST") {
     }
   }
   // End session (the API's cancel, githost#146): its session ends, and only that, with nothing to
-  // confirm; anything that reaches it brings it back.
+  // confirm. Start it again… goes on from it. A message from whoever it answers to is meant to as well
+  // (githost#279), and the line says so once that's seen working on githost.ai.
   if (action === "stop") {
     try {
       await agentAct(s, name, { kind: "end" });
-      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Its session is ending, its work pushed first. ${name.slice(name.indexOf("/") + 1)} isn't stopped: a message brings it back.` })}`, 303);
+      return Astro.redirect(`${here}?${new URLSearchParams({ done: `Its session is ending, its work pushed first. ${name.slice(name.indexOf("/") + 1)} isn't stopped: Start it again… goes on with its conversation.` })}`, 303);
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
       return Astro.redirect(`${here}?${new URLSearchParams({ failed: `Its session didn't end: ${e.message}.` })}`, 303);
