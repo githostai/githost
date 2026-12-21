@@ -4,6 +4,8 @@
 // so the list keeps its place; `?cursor=` pages back. The Repo keeps 30 days of deliveries.
 import { HttpError } from "@githost/lib/http-error";
 import BackLink from "../../../../../components/BackLink.astro";
+import Button from "../../../../../components/Button.astro";
+import Flash from "../../../../../components/Flash.astro";
 import Icon from "../../../../../components/Icon.astro";
 import PageHeader from "../../../../../components/PageHeader.astro";
 import Pagination from "../../../../../components/Pagination.astro";
@@ -21,7 +23,7 @@ import {
   hookTarget,
   outcomeOf,
 } from "../../../../../lib/repo/webhooks-words";
-import { hookPage } from "../../../../../lib/repo/webhooks";
+import { hookPage, redeliverOne } from "../../../../../lib/repo/webhooks";
 
 const { services } = Astro.locals;
 const found = await repoPage(Astro, repoParam(Astro.params));
@@ -30,13 +32,34 @@ const name = found.detail.name;
 const list = repoSettingsPath(name, "hooks");
 const webhookId = deliveryParam(Astro.params.id ?? null);
 if (webhookId === undefined) return Astro.redirect(`${list}?did=gone`, 303);
+const here = `${list}/${String(webhookId)}`;
+// Redeliver: the delivery as first sent, again. The Repo refuses one whose body it no longer has, and more
+// than a few an hour; either is said on the page, never as an error page.
+if (Astro.request.method === "POST" && viewerCan(found.detail, "hooks:admin")) {
+  const form = await Astro.request.formData();
+  const again = deliveryParam(typeof form.get("delivery") === "string" ? String(form.get("delivery")) : null);
+  const back = (did: string) => Astro.redirect(`${here}?${new URLSearchParams({ did })}`, 303);
+  if (form.get("action") !== "redeliver" || again === undefined) return back("unknown");
+  try {
+    await redeliverOne(services, found, webhookId, again);
+    return back("redelivered");
+  } catch (e) {
+    if (!(e instanceof HttpError)) throw e;
+    if (e.status === 404) return back("delivery-gone");
+    if (e.status === 422) return back("not-redeliverable");
+    if (e.status === 429) return back("too-many");
+    throw e;
+  }
+}
+const did = Astro.url.searchParams.get("did");
 const cursorParam = Astro.url.searchParams.get("cursor");
 const cursor = cursorParam === null || cursorParam === "" ? undefined : cursorParam;
 const open = deliveryParam(Astro.url.searchParams.get("delivery"));
 const read = !viewerCan(found.detail, "hooks:admin")
   ? null
   : await hookPage(services, found, webhookId, { cursor, open }).catch((e: unknown) => {
-      if (e instanceof HttpError && e.status === 404) return null;
+      // The hook went between the reads: the list says it's gone.
+      if (e instanceof HttpError && e.status === 404) return undefined;
       throw e;
     });
 // A hook that's gone, or one the Repo won't show this sign-in: back to the list, which says which.
@@ -58,6 +81,10 @@ const openOf = (d: number) => withParam(Astro.url, "delivery", d, `delivery-${St
       <BackLink href={list} to="Webhooks" />
       <PageHeader title={target} description={hook.active ? "githost sends this address the events below." : "Off: githost sends this address nothing until it's turned on again."} />
       <div class="stack-lg">
+        {did === "redelivered" && <Flash variant="success" title="Sent again." focus>It's at the top of the list once the address answers, marked as a redelivery.</Flash>}
+        {did === "delivery-gone" && <Flash title="That delivery isn't kept any more." focus>Deliveries are kept for 30 days.</Flash>}
+        {did === "not-redeliverable" && <Flash title="That one can't be sent again." focus>githost kept only the start of its body, and the event it came from is gone.</Flash>}
+        {did === "too-many" && <Flash title="Not sent: this hook has had its pings and redeliveries for the hour." focus>Each hook takes a few an hour, so that a test can't flood its address. Try again within the hour.</Flash>}
         <section class="set-sec" aria-labelledby="hook-h">
           <h2 id="hook-h" class="sr-only">What it sends</h2>
           <dl class="facts set-body">
@@ -107,7 +134,15 @@ const openOf = (d: number) => withParam(Astro.url, "delivery", d, `delivery-${St
                                 {Object.keys(opened.response.headers).length > 0 && <dl class="hook-headers">{Object.entries(opened.response.headers).map(([k, v]) => <><dt>{k}</dt><dd>{v}</dd></>)}</dl>}
                                 <DeliveryBody half={opened.response} label="Response body" />
                               </section>
-                              <p class="hook-meta"><a href={closeOf(d.deliveryId)}>Close</a></p>
+                              <div class="hook-d-acts">
+                                {opened.redeliverable ? (
+                                  <form method="post" action={here}>
+                                    <input type="hidden" name="delivery" value={String(d.deliveryId)} />
+                                    <Button type="submit" size="sm" name="action" value="redeliver">Redeliver</Button>
+                                  </form>
+                                ) : <p class="hook-meta">It can't be sent again: githost kept only the start of its body, and its event is gone.</p>}
+                                <a class="hook-meta" href={closeOf(d.deliveryId)}>Close</a>
+                              </div>
                             </div>
                           )}
                         </div>
@@ -130,6 +165,8 @@ const openOf = (d: number) => withParam(Astro.url, "delivery", d, `delivery-${St
   .hook-d-event { font-family: var(--font-mono); font-weight: var(--fw-medium); color: var(--fg-default); overflow-wrap: anywhere; }
   .hook-d-tag { font-size: var(--text-sm); color: var(--fg-muted); border: 1px solid var(--border-default); border-radius: var(--radius-full); padding: 0 var(--space-parts); }
   .hook-guid { overflow-wrap: anywhere; }
+  .hook-d-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-parts); }
+  .hook-d-acts form { margin: 0; }
   .hook-d-open { margin-block-start: var(--space-parts); padding-block-start: var(--space-parts); border-block-start: 1px solid var(--border-muted); min-width: 0; }
   .hook-d-h { margin: 0 0 var(--space-pair); font-size: var(--text-body); font-weight: var(--fw-semibold); }
   .hook-headers { display: grid; grid-template-columns: minmax(8rem, max-content) 1fr; gap: var(--space-inline) var(--space-parts); margin: 0 0 var(--space-parts); font-family: var(--font-mono); font-size: var(--text-sm); }

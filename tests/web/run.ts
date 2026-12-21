@@ -5160,6 +5160,24 @@ jobs:
           opened.html.includes('aria-label="Request body"'),
         `${page}?delivery=${delivery ?? ""}: ${String(opened.status)}`,
       );
+      const again = await b.post(page, {
+        action: "redeliver",
+        delivery: delivery ?? "",
+      });
+      expect(
+        again.status === 303 &&
+          (again.location ?? "").includes("did=redelivered"),
+        `redeliver: ${String(again.status)} ${again.location ?? ""}`,
+      );
+      let resent = "";
+      for (let i = 0; i < 40 && !resent.includes("hook-d-tag"); i++) {
+        if (i > 0) await new Promise((done) => setTimeout(done, 500));
+        resent = (await b.get(page)).html;
+      }
+      expect(
+        text(resent).includes("redelivery"),
+        "the redelivery isn't listed",
+      );
       for (const [at, html] of [
         [list, listed.html],
         [`${page}?delivery=${delivery ?? ""}`, opened.html],

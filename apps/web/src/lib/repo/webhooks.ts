@@ -1,9 +1,9 @@
 // A repository's webhooks and their deliveries for its Settings › Webhooks pages (githost#722): the reads,
-// on the viewer's seal, and the words the pages use. The Repo decides who may (hooks:admin) and answers
+// on the viewer's seal; their words are in webhooks-words.ts. The Repo decides who may (hooks:admin) and answers
 // anyone else as if there were no hook, so a page checks lib/can.ts first and says why it's shut.
 //
 // Bounds, in subrequests: hooksList 1 (the hooks); hookPage 2 (the hook, a page of its deliveries), and 1
-// more with a delivery opened.
+// more with a delivery opened; redeliverOne 1.
 import { HttpError } from "@githost/lib/http-error";
 import type * as Webhooks from "@githost/repo/webhooks";
 import * as WebhooksClient from "@githost/repo/webhooks-client";
@@ -73,4 +73,16 @@ export async function hookPage(
 function gone(e: unknown): undefined {
   if (e instanceof HttpError && e.status === 404) return undefined;
   throw e;
+}
+
+/** Send a delivery again, as it was first sent: 1 subrequest. The Repo allows a hook a few an hour. */
+export async function redeliverOne(
+  s: Services,
+  found: FoundRepo,
+  webhookId: number,
+  deliveryId: number,
+): Promise<void> {
+  await onRepo(s, "webhook redelivery", (a) =>
+    WebhooksClient.redeliver(a, found.repoId, webhookId, deliveryId),
+  );
 }
