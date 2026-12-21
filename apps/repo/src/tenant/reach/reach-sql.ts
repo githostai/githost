@@ -20,7 +20,7 @@ import migration0027 from "../../../migrations/reach/0027-team-places-paged.sql"
 import migration0028 from "../../../migrations/reach/0028-agent-keys-above.sql";
 import migration0029 from "../../../migrations/reach/0029-members-public.sql";
 import migration0030 from "../../../migrations/reach/0030-invitations-by-repo.sql";
-import migration0031 from "../../../migrations/reach/0031-grant-before-end.sql";
+import migration0032 from "../../../migrations/reach/0032-grant-before-end.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -74,9 +74,9 @@ const reachMigrations: readonly Migration[] = [
   },
   {
     aspect: "reach",
-    version: 31,
+    version: 32,
     name: "grant-before-end",
-    sql: migration0031,
+    sql: migration0032,
   },
   // After reach's own and the audit log's: it adds to `access` and reads the log.
   {
