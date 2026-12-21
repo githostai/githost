@@ -2,6 +2,7 @@
 // has said something about that. Pure, over a page's rows (./spoke.ts reads them).
 import { statusWords } from "../status-html.ts";
 import { whoDid } from "../format.ts";
+import { heldWords, type Held } from "../where.ts";
 
 /** The issue or pull request a status is indexed by. */
 export interface SpokeIssue {
@@ -95,29 +96,68 @@ export function asksYou(a: Spoke, selfId: number | null): boolean {
  */
 export function heldAsk(asks: Spoke["asks"]): {
   readonly head: string;
+  readonly line: string;
   readonly href: string;
   readonly place: string;
 } | null {
   if (asks === null || asks.machine === null) return null;
-  const d = asks.machine.displayName;
-  const head =
-    asks.thing === "sign-in"
-      ? `Waiting for you to sign in to Claude in ${d}`
-      : asks.thing === "runner"
-        ? `Waiting for you to run githost-runner in ${d}`
-        : asks.thing === "sandbox"
-          ? `Waiting: Claude Code's sandbox can't start in ${d}`
-          : asks.thing === "offline"
-            ? `Waiting for you to start ${d}`
-            : null;
-  if (head === null) return null;
-  return asks.on === "codespace"
-    ? {
-        head,
-        href: `/codespaces/${encodeURIComponent(asks.machine.name)}`,
-        place: d,
-      }
-    : { head, href: "/settings/runners", place: d };
+  const name = asks.machine.displayName;
+  const codespace = (
+    r: Partial<
+      Pick<
+        Extract<Held, { on: "codespace" }>,
+        "standingBy" | "signedIn" | "sandboxRefused"
+      >
+    >,
+  ): Held => ({
+    on: "codespace",
+    name,
+    waking: false,
+    standingBy: r.standingBy ?? true,
+    signedIn: r.signedIn ?? true,
+    sandboxRefused: r.sandboxRefused ?? null,
+  });
+  const held: Held | null =
+    asks.on === "computer" && asks.thing === "offline"
+      ? { on: "computer", name, waits: "offline", mine: true }
+      : asks.on !== "codespace"
+        ? null
+        : asks.thing === "runner"
+          ? codespace({ standingBy: false })
+          : asks.thing === "sign-in"
+            ? codespace({ signedIn: false })
+            : asks.thing === "sandbox"
+              ? codespace({ sandboxRefused: "" })
+              : null;
+  if (held === null) return null;
+  const words = heldWords(held);
+  return {
+    head: words.head,
+    // The sandbox's own reason is the machine page's to say: the row has only that it can't start.
+    line:
+      asks.thing === "sandbox"
+        ? `${words.head}. It starts by itself once it can.`
+        : words.line,
+    href:
+      asks.on === "codespace"
+        ? `/codespaces/${encodeURIComponent(asks.machine.name)}`
+        : "/settings/runners",
+    place: name,
+  };
+}
+
+/**
+ * Whether it waits on the viewer, and since when: what it asked them (asksYou), or a goal it says is met
+ * that they may answer Done or Not yet, as its page's header says Waiting for you (githost#681). Null:
+ * it doesn't.
+ */
+export function waitsOnYou(a: Spoke, selfId: number | null): number | null {
+  if (a.retired) return null;
+  if (asksYou(a, selfId)) return a.asks?.since ?? 0;
+  const g = a.goal;
+  return g !== null && g.state === "says_done" && g.mayCall
+    ? (g.claimedAt ?? g.setAt)
+    : null;
 }
 
 /** How long the viewer's words stay under a line once the agent has said something since. */

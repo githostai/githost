@@ -86,31 +86,6 @@ async function page(
   ).json<Page>();
 }
 
-/**
- * `GET …/:id/keys/:part?after=` (program#364): the repository's keys (`keys`), a page of their givings to
- * agents (`users`) or of their record of use (`used`), accounts by login (export-keys.ts). The JSON as it came.
- */
-async function keys(
-  access: ExportAccess,
-  owner: string,
-  name: string,
-  id: string,
-  part: string,
-  after: string | null,
-): Promise<unknown> {
-  return (
-    await call(
-      access,
-      base(owner, name) +
-        "/" +
-        seg(id) +
-        "/keys/" +
-        seg(part) +
-        (after === null ? "" : "?after=" + encodeURIComponent(after)),
-    )
-  ).json<unknown>();
-}
-
 /** `GET …/:id/objects?prefix=&cursor=`: a page of the objects under one of the manifest's prefixes. */
 async function objects(
   access: ExportAccess,
@@ -148,39 +123,5 @@ async function object(
   );
 }
 
-/**
- * `…/restore/:owner/:name/<rest>?<query>`: a restore's call (restore-service.ts), carried as it
- * came: its method, its body streamed with its length, and RepoService's answer as it is, errors
- * included, so each route's refusal is the one RepoService states.
- */
-async function restore(
-  access: ExportAccess,
-  owner: string,
-  name: string,
-  rest: readonly string[],
-  query: string,
-  request: {
-    readonly method: string;
-    readonly body: ReadableStream<Uint8Array> | null;
-    readonly length: string | null;
-  },
-): Promise<WorkersResponse> {
-  const url =
-    "https://repo/restore/" +
-    seg(owner) +
-    "/" +
-    seg(name) +
-    rest.map((r) => "/" + seg(r)).join("") +
-    query;
-  return await fetchDomainStream(access.RepoService, url, {
-    method: request.method,
-    headers: {
-      ...formatAuthorization(access.token),
-      ...(request.length === null ? {} : { "Content-Length": request.length }),
-    },
-    ...(request.body === null ? {} : { body: request.body }),
-  });
-}
-
 export type { ExportAccess };
-export { drop, keys, manifest, object, objects, page, restore, start };
+export { drop, manifest, object, objects, page, start };

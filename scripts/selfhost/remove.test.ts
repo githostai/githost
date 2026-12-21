@@ -105,7 +105,7 @@ void test("removing deletes the instance's names, and lists and leaves every oth
   assert.ok(!deleted.includes("walk-test-dead"));
 });
 
-void test("removing an instance never touches the account's backups, even under the prefix `githost`", async () => {
+void test("removing an instance leaves the bucket of old backups alone, even under the prefix `githost`", async () => {
   assert.ok(!instanceNames("githost").bucket.includes("githost-backups"));
   assert.ok(!instanceNames("walk").bucket.includes("walk-backups"));
   const a = account({

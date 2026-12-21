@@ -641,25 +641,13 @@ describe("an organization's agent whose creator leaves the organization", () => 
       reason: "creator_left",
       orgId: ACCOUNTS.org,
     });
-    // The instance's backup reads the whole stop, to restore it with; who left, no longer a member,
-    // reads nothing of it.
-    const readBy = async (seal: string): Promise<unknown> =>
-      field((await call(agent, seal, "GET", "/tree")).body, "stopped");
+    // Who left, no longer a member, reads nothing of it.
     expect(
-      await readBy(
-        await serviceSeal("api", "instance-export", { for: ACCOUNTS.admin }),
+      field(
+        (await call(agent, await seal("person"), "GET", "/tree")).body,
+        "stopped",
       ),
-    ).toEqual({
-      reason: "creator_left",
-      orgId: ACCOUNTS.org,
-      stop: {
-        at: expect.any(Number) as number,
-        by: "octo-org",
-        rank: "owner",
-        why: "the person it worked for left the organization",
-      },
-    });
-    expect(await readBy(await seal("person"))).toBeUndefined();
+    ).toBeUndefined();
 
     // An owner adopts it: the stop is lifted, and it may call Claude again.
     const adopted = await call(
@@ -678,54 +666,6 @@ describe("an organization's agent whose creator leaves the organization", () => 
         "stopped",
       ),
     ).toBeNull();
-  });
-
-  it("is restored from a backup stopped, its creator a member there or not, until an owner adopts it", async () => {
-    await world();
-    await setMembers("org", ["person", "stranger"], []);
-    const agent = await makeAgent("org", "org-lead");
-    await leave([agent]);
-    const stoppedAt = async (id: number): Promise<unknown> =>
-      field(
-        (await call(id, await seal("stranger"), "GET", "/tree")).body,
-        "stopped",
-      );
-    const was = await stoppedAt(agent);
-
-    // As a backup's line carries it, to an instance where the person is a member.
-    await setMembers("org", ["person", "stranger"], []);
-    const answer = await call(
-      ACCOUNTS.org,
-      await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
-      "POST",
-      "/agents/restore",
-      {
-        name: "restored",
-        displayName: null,
-        creator: "mona",
-        grant: null,
-        token: false,
-        mayStart: true,
-        stopped: field(was, "stop"),
-      },
-    );
-    expect(answer.status, JSON.stringify(answer.body)).toBe(201);
-    const restored = Number(field(answer.body, "agent", "accountId"));
-    expect(await stoppedAt(restored)).toEqual(was);
-    expect(was).toMatchObject({
-      reason: "creator_left",
-      stop: { by: "octo-org", rank: "owner" },
-    });
-
-    const adopted = await call(
-      restored,
-      await seal("stranger"),
-      "PUT",
-      "/creator",
-      { creatorId: ACCOUNTS.stranger },
-    );
-    expect(adopted.status, JSON.stringify(adopted.body)).toBeLessThan(300);
-    expect(await stoppedAt(restored)).toBeNull();
   });
 
   it("is stopped on the organization's computer", async () => {
@@ -1174,21 +1114,13 @@ describe("an organization's agent still being made as someone it answers to lose
   it("is left alone below an agent the organization itself heads", async () => {
     await world();
     await setMembers("org", ["stranger"], []);
-    // Restored where whoever made it is unknown: the organization heads it.
+    // Made by a site administrator: the organization heads it.
     const answer = await call(
       ACCOUNTS.org,
       await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
       "POST",
-      "/agents/restore",
-      {
-        name: "restored",
-        displayName: null,
-        creator: null,
-        grant: null,
-        token: true,
-        mayStart: true,
-        stopped: null,
-      },
+      "/agents/by-admin",
+      { name: "by-admin", displayName: null, token: true },
     );
     expect(answer.status, JSON.stringify(answer.body)).toBe(201);
     const root = {

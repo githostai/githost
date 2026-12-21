@@ -1,5 +1,5 @@
 // A wiki's pages by name, as GitHub addresses them: a page is a Markdown
-// file, named by the file's name without `.md` (`product/Product-Status.md` is `Product-Status`),
+// file (PAGE_FILE), named by the file's name without its ending (`product/Product-Status.md` is `Product-Status`),
 // wherever its folder. Its title is the name with hyphens read as spaces. `Home` is the front page;
 // `_Sidebar.md` and `_Footer.md` are the wiki's own, never listed as pages.
 //
@@ -12,29 +12,39 @@ const SIDEBAR = "_Sidebar";
 const FOOTER = "_Footer";
 const HOME = "Home";
 
+/** How a Markdown file's name ends, as GitHub's wikis read them. A new page's is `.md`. */
+const PAGE_FILE = /\.(?:md|markdown|mdown|mkdn?)$/i;
+
+/** Whether a file is Markdown by its name: a page, or one of the wiki's own files. */
+const isPageFile = (path: string): boolean => PAGE_FILE.test(path);
+
+/** A Markdown file's name without its folder and ending; any other name without its folder. */
+const bareName = (path: string): string =>
+  (path.split("/").at(-1) ?? path).replace(PAGE_FILE, "");
+
+/** A Markdown file's ending as written (`.md`, `.markdown`), or "" for a name without one. */
+const endingOf = (path: string): string => PAGE_FILE.exec(path)?.[0] ?? "";
+
 /** The page a file is (its name), or undefined for a file that isn't a page (an image, `_Sidebar.md`). */
 function nameOfFile(path: string): string | undefined {
-  if (!/\.md$/i.test(path)) return undefined;
-  const name = (path.split("/").at(-1) ?? path).replace(/\.md$/i, "");
+  if (!isPageFile(path)) return undefined;
+  const name = bareName(path);
   return name === "" || name.startsWith("_") ? undefined : name;
 }
 
 /** A page's title as people read it: its name, with GitHub's hyphens read as spaces. */
 const titleOf = (name: string): string => name.replace(/-/g, " ");
 
-/** The name a title or a link's target is written as: spaces become hyphens, a folder and `.md` drop. */
+/** The name a title or a link's target is written as: spaces become hyphens, a folder and a file's ending drop. */
 const nameOfTitle = (title: string): string =>
-  (title.trim().split("/").at(-1) ?? "")
-    .replace(/\.md$/i, "")
-    .trim()
-    .replace(/\s+/g, "-");
+  bareName(title.trim()).trim().replace(/\s+/g, "-");
 
 const fold = (name: string): string => name.toLowerCase();
 
 /**
  * The wiki's pages by name, each to its file: one walk of a file list. A name is unique across
- * folders (#395); where two files share one anyway, the one nearer the root wins, then the first by
- * path, so the answer doesn't change from read to read.
+ * folders (#395); where two files share one anyway, the one nearer the root wins, then a `.md`, then
+ * the first by path, so the answer doesn't change from read to read.
  */
 class WikiIndex {
   readonly files: ReadonlyMap<string, string>;
@@ -48,13 +58,16 @@ class WikiIndex {
     this.paths = new Set(paths);
     const files = new Map<string, string>();
     const own = new Map<string, string>();
-    const depth = (p: string): number => p.split("/").length;
-    const order = [...paths].sort((a, b) =>
-      depth(a) !== depth(b) ? depth(a) - depth(b) : a < b ? -1 : a > b ? 1 : 0,
-    );
+    // Nearer the root first, then a `.md` before another ending.
+    const rank = (p: string): number =>
+      p.split("/").length * 2 + (/\.md$/i.test(p) ? 0 : 1);
+    const order = paths
+      .filter(isPageFile)
+      .sort((a, b) =>
+        rank(a) !== rank(b) ? rank(a) - rank(b) : a < b ? -1 : a > b ? 1 : 0,
+      );
     for (const p of order) {
-      if (!/\.md$/i.test(p)) continue;
-      const base = (p.split("/").at(-1) ?? p).replace(/\.md$/i, "");
+      const base = bareName(p);
       if (base === SIDEBAR || base === FOOTER) {
         if (!own.has(base)) own.set(base, p);
         continue;
@@ -106,6 +119,9 @@ export {
   HOME,
   SIDEBAR,
   WikiIndex,
+  bareName,
+  endingOf,
+  isPageFile,
   nameOfFile,
   nameOfTitle,
   resolveLink,

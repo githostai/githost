@@ -47,7 +47,10 @@ function heldOf(
         why:
           stopped === undefined
             ? "it's suspended"
-            : "it was suspended by " + stopped.by + " at " + iso(stopped.at),
+            : stopped.ending === true
+              ? "the session it sent this from has been ending since " +
+                iso(stopped.at)
+              : "it was suspended by " + stopped.by + " at " + iso(stopped.at),
       };
     case "no-grant":
     case "grant-pending":

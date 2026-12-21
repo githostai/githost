@@ -295,6 +295,7 @@ function warningsOf(limits: Usage.Limits, m: Meters): Usage.Warning[] {
 function storageNotice(limits: Usage.Limits, used: number): string | undefined {
   if (limits.unlimited || levelOf(used, limits.storageBytes) === 0)
     return undefined;
+  const at = refusedAt(limits.storageBytes, limits.grace);
   return (
     "storage " +
     formatBytes(used) +
@@ -304,9 +305,12 @@ function storageNotice(limits: Usage.Limits, used: number): string | undefined {
     String(pct(used, limits.storageBytes)) +
     "%) on the " +
     limits.label +
-    " plan. Over " +
-    formatBytes(refusedAt(limits.storageBytes, limits.grace)) +
-    ", pushes and uploads are refused. Free space or upgrade: " +
+    " plan. " +
+    // Past where refusing starts, it says pushes are refused now, not that they would be.
+    (used >= at
+      ? "Pushes and uploads are refused until it's under " + formatBytes(at)
+      : "Over " + formatBytes(at) + ", pushes and uploads are refused") +
+    ". Free space or upgrade: " +
     limits.page
   );
 }
@@ -346,6 +350,7 @@ function reserve(
   checkReserve(body);
   const limits = limitsOf(sql);
   const before = metersOf(sql, now);
+  let bytes = body.bytes;
   // The instance's own cap holds whatever the plan says, plans off included.
   const making = body.repo === true && body.restored !== true;
   if (making) {
@@ -393,7 +398,12 @@ function reserve(
         included: limits.storageBytes,
         refusedAt: at,
       } as const;
-      if (used >= at)
+      // Past the limit is judged by what's stored and what other pushes hold, never by this push's
+      // own hold (`along`), which its size answers for below. A guess is judged by what's stored
+      // alone: room only held by other guesses isn't storage, and their commits settle it.
+      const past =
+        body.guess === true ? before.storageBytes : used - (body.along ?? 0);
+      if (past >= at)
         throw overLimit(
           limits,
           limits.account +
@@ -412,17 +422,21 @@ function reserve(
             ". Nothing stored has been removed; clones, fetches and the API keep working.",
           numbers,
         );
-      if (used + body.bytes > at)
+      // A guess holds no more than what's left, maybe nothing: the commit asks for the rest with the
+      // size it stored, and is refused then, in its true numbers, if it doesn't fit.
+      if (body.guess === true)
+        bytes = Math.max(0, Math.min(body.bytes, at - used));
+      else if (used + body.bytes > at)
         throw overLimit(
           limits,
           "This " +
             useWords(body.use) +
             " would add " +
-            formatBytes(body.bytes) +
+            formatBytes(body.bytes + (body.along ?? 0)) +
             " to " +
             limits.account +
             "'s " +
-            formatBytes(used) +
+            formatBytes(used - (body.along ?? 0)) +
             " of storage, past " +
             formatBytes(at) +
             ", where the " +
@@ -441,15 +455,21 @@ function reserve(
     body.counted === true &&
     (limits.unlimited ||
       levelOf(
-        before.storageBytes + before.reservedBytes + body.bytes,
+        before.storageBytes + before.reservedBytes + bytes,
         limits.storageBytes,
       ) === 0)
   )
-    return { reservationId: "", warnings: warningsOf(limits, before), notice };
+    return {
+      reservationId: "",
+      // Nothing is held, so the commit asks for everything it stored, and `along` is nothing.
+      bytes: 0,
+      warnings: warningsOf(limits, before),
+      notice,
+    };
   const held = UsageSql.insertReservation(sql, {
     reservationId: randomId(),
     repoId: body.repoId,
-    bytes: body.bytes,
+    bytes,
     repo: body.repo === true,
     use: body.use,
     createdAt: now,
@@ -457,6 +477,7 @@ function reserve(
   });
   return {
     reservationId: "r" + String(held.reservationId),
+    bytes,
     warnings: warningsOf(limits, metersOf(sql, now)),
     notice,
   };

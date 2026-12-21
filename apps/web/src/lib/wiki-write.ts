@@ -7,7 +7,15 @@ import * as WikiClient from "@githost/repo/wiki-client";
 import type * as Wiki from "@githost/repo/wiki";
 import type { Services } from "./services/request.ts";
 import { onRepo } from "./repo/collab.ts";
-import { FOOTER, HOME, nameOfFile, SIDEBAR, titleOf } from "./wiki.ts";
+import {
+  bareName,
+  endingOf,
+  FOOTER,
+  HOME,
+  isPageFile,
+  SIDEBAR,
+  titleOf,
+} from "./wiki.ts";
 
 /** What the editor posts. `base` is the blob it read; empty for a new page. */
 export interface WikiForm {
@@ -52,14 +60,13 @@ export const pageTitle = (name: string): string =>
 export const defaultMessage = (name: string, isNew: boolean): string =>
   `${isNew ? "Create" : "Update"} ${pageTitle(name)}`;
 
-/** A renamed page's file: beside the one it was, so a page in a folder stays there. */
+/** A renamed page's file: beside the one it was, with its ending, so a page in a folder stays there. */
 export const renamedFile = (file: string, name: string): string =>
-  [...file.split("/").slice(0, -1), `${name}.md`].join("/");
+  [...file.split("/").slice(0, -1), name + endingOf(file)].join("/");
 
 /** The file a deleted page was in, as its record's address says, when it's one of that page's name; else where a page is made. */
 export function goneFile(name: string, asked: string | null): string {
-  const base = asked?.split("/").at(-1) ?? "";
-  return asked !== null && (nameOfFile(asked) === name || base === `${name}.md`)
+  return asked !== null && isPageFile(asked) && bareName(asked) === name
     ? asked
     : `${name}.md`;
 }

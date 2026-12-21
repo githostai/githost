@@ -1269,7 +1269,11 @@ export function changeWords(
   /** How many changes to say: a line that says one reason (Notifications) asks for 1. */
   most = 2,
 ): string {
-  const said = s.change.items
+  // Work no longer blocked is said first: it's what to act on, and a one-change line keeps only the first.
+  const said = [
+    ...s.change.items.filter((c) => c.kind === "unblocked"),
+    ...s.change.items.filter((c) => c.kind !== "unblocked"),
+  ]
     .map((c) => changeOf(c, s.reason, s.repoName))
     .filter((p): p is string => p !== undefined)
     .slice(0, most);

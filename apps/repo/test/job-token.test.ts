@@ -575,11 +575,9 @@ const ADMINS = [
   "check",
   "construct",
   "export",
-  "instance-restore",
   "kept-expire",
   "reclaim-due",
   "reclaim-state",
-  "restore",
   "retell",
 ];
 

@@ -69,8 +69,8 @@ function creatorAdmin(sql: SqlStorage, project: Projects.ProjectVal): void {
 
 /**
  * After a request: an alarm now, when a copy is waiting. One already set stays only while a failed
- * send waits out its retry; any other is for later (auto-archive's, projects-domain.ts schedule, or
- * an export's hold, projects-export.ts), which a copy doesn't wait for.
+ * send waits out its retry; any other is for later (auto-archive's, projects-domain.ts schedule),
+ * which a copy doesn't wait for.
  */
 async function ensureSending(storage: DurableObjectStorage): Promise<void> {
   if (AuditSql.drained(storage.sql)) return;

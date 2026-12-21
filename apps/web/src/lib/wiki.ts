@@ -1,14 +1,17 @@
 // A repository's wiki, as its pages read it (program#395; how it works: docs/contributing/wikis.md).
 // The wiki of `owner/x` is the repository `owner/x.wiki`, and its pages are GitHub's:
 // a page is a Markdown file on the default branch, addressed by its name, the
-// file's name without `.md` (`/owner/x/wiki/Product-Status`), unique across the folders that may
+// file's name without its ending (`/owner/x/wiki/Product-Status`), unique across the folders that may
 // hold the files. Its title is that name with hyphens read as spaces. `Home` is the front page;
 // `_Sidebar.md` and `_Footer.md` are the wiki's own. Pure functions over what the pages already
 // read (the page's rendered HTML, the sidebar's source, the wiki's file list), so they cost no call
 // of their own.
 import {
+  bareName,
+  endingOf,
   FOOTER,
   HOME,
+  isPageFile,
   nameOfFile,
   nameOfTitle,
   type Resolved,
@@ -22,8 +25,11 @@ import { repoPath } from "./format.ts";
 // The name rules are the Repo object's (apps/repo/src/wiki/wiki-links.ts), so the pages, saves and
 // MCP read a name alike; re-exported for the pages that import them from here.
 export {
+  bareName,
+  endingOf,
   FOOTER,
   HOME,
+  isPageFile,
   nameOfFile,
   nameOfTitle,
   resolveLink,
@@ -140,7 +146,7 @@ export function routeOf(param: string | undefined): WikiRoute | null {
     /^[0-9a-f]{40}$/.test(second)
   )
     return {
-      name: first.replace(/\.md$/i, ""),
+      name: bareName(first),
       view: "version",
       arg: second,
     };
@@ -149,7 +155,7 @@ export function routeOf(param: string | undefined): WikiRoute | null {
     parts.every((p) => !p.startsWith("_") && p !== "." && p !== "..")
   )
     return {
-      name: last.replace(/\.md$/i, ""),
+      name: bareName(last),
       view: "read",
       arg: undefined,
       moved: true,
@@ -165,9 +171,9 @@ export function routeOf(param: string | undefined): WikiRoute | null {
     return { name: HOME, view: "pages", arg: undefined };
   if (first.startsWith("_") && !(isOwn(first) && second !== undefined))
     return null;
-  const name = first.replace(/\.md$/i, "");
+  const name = bareName(first);
   if (second === undefined)
-    return /\.md$/i.test(first)
+    return isPageFile(first)
       ? { name, view: "read", arg: undefined, moved: true }
       : { name, view: "read", arg: undefined };
   if (parts.length === 2 && second === "_edit")
@@ -505,7 +511,7 @@ export function renameLinks(src: string, from: string, to: string): string {
         }
         if (!is(path)) return all;
         const folder = url.slice(0, url.lastIndexOf("/") + 1);
-        return `](${folder}${encodeURIComponent(to)}${/\.md$/i.test(url) ? ".md" : ""}${hash ?? ""})`;
+        return `](${folder}${encodeURIComponent(to)}${endingOf(url)}${hash ?? ""})`;
       },
     );
 }
@@ -513,7 +519,7 @@ export function renameLinks(src: string, from: string, to: string): string {
 /** The files a wiki holds that were written as pages in a format githost doesn't show. */
 export const otherFormats = (paths: readonly string[]): string[] =>
   paths.filter((p) =>
-    /\.(?:markdown|mdown|mkdn?|textile|rst|rest|asciidoc|adoc|asc|mediawiki|wiki|org|creole|pod|rdoc)$/i.test(
+    /\.(?:textile|rst|rest|asciidoc|adoc|asc|mediawiki|wiki|org|creole|pod|rdoc)$/i.test(
       p,
     ),
   );

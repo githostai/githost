@@ -185,19 +185,9 @@ interface ServiceInvite {
   readonly usedAt: number | null;
 }
 
-/**
- * POST /signin/invites. `restored`: an invitation a backup carries (scripts/backup.ts), kept as it
- * was: who invited (an account id here; 0 for someone this instance doesn't have), when, and who
- * used it. Absent: the caller invites now.
- */
+/** POST /signin/invites. */
 interface ServiceInviteBody {
   readonly email: string;
-  readonly restored?: {
-    readonly invitedBy: number;
-    readonly createdAt: number;
-    readonly usedBy: number | null;
-    readonly usedAt: number | null;
-  };
 }
 
 /** POST /signin/links: a one-time sign-in link for an existing person, lasting `hours` (1 to 168; a day by default). */
@@ -267,27 +257,6 @@ interface ServiceIdentity {
   readonly lastUsedAt: number | null;
 }
 
-/**
- * POST /signin/accounts/:login/identities: a person's identity restored from a backup by a site
- * administrator, as it was linked (scripts/backup.ts). Its times are milliseconds since 1970;
- * absent, it's linked now and never used.
- */
-interface ServiceIdentityRestoreBody {
-  readonly provider: ServiceProvider;
-  readonly issuer: string;
-  readonly subject: string;
-  readonly email: string | null;
-  readonly createdAt?: number | undefined;
-  readonly lastUsedAt?: number | undefined;
-}
-
-/** The identity restored: `linked` (201), or `already` the person's (200). */
-interface ServiceIdentityRestored {
-  readonly provider: ServiceProvider;
-  readonly subject: string;
-  readonly status: "linked" | "already";
-}
-
 /** GET /signin/identities: the signed-in person's linked identities. */
 interface ServiceIdentityList {
   readonly identities: readonly ServiceIdentity[];
@@ -305,20 +274,10 @@ interface ServiceAccountCreateBody {
   /** The profile's bio (an organization's description) from the start; "" when absent. */
   readonly bio?: string | undefined;
   /**
-   * An organization made with no owner (a site administrator's only: a restore's, whose owners
-   * come back after it, scripts/backup.ts); otherwise the creator is its first owner.
+   * An organization made with no owner (a site administrator's only, who
+   * adds its owners after it); otherwise the creator is its first owner.
    */
   readonly ownerless?: boolean | undefined;
-  /**
-   * When it was made, on the instance a backup came from, in ms: an instance restore's alone (its
-   * seal), never after now. Absent: now.
-   */
-  readonly createdAt?: number | undefined;
-  /**
-   * Its ids on the instances a backup came from, oldest first: an instance restore's alone (its seal).
-   * A commit's noreply address that names one of them is this account's (githost#197).
-   */
-  readonly formerIds?: readonly number[] | undefined;
 }
 
 /** POST /accounts' answer. */
@@ -390,8 +349,6 @@ export type {
   ServiceInvite as Invite,
   ServiceInviteBody as InviteBody,
   ServiceSignInLinkBody as SignInLinkBody,
-  ServiceIdentityRestoreBody as IdentityRestoreBody,
-  ServiceIdentityRestored as IdentityRestored,
   ServiceSignInLink as SignInLink,
   ServiceInstanceName as InstanceName,
   ServiceInstanceVersion as InstanceVersion,

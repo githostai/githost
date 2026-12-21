@@ -7,7 +7,7 @@ import migration0007 from "../../migrations/said/0007-when-said.sql";
 import type * as Repo from "../repo/repo.ts";
 import type { Issue, Removed } from "../tenant/status/status.ts";
 import type { Names } from "./said-names-ops.ts";
-import * as Said from "./said.ts";
+import type * as Said from "./said.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "said", version: 5, name: "tables", sql: migration0005 },
@@ -146,62 +146,6 @@ function remove(
   );
 }
 
-/**
- * The same of a copy a restore brought back, which has a number of its own (Said.RESTORED): the one
- * its agent said then. One range of said_agent.
- */
-function removeRestored(
-  sql: SqlStorage,
-  said: {
-    readonly homeId: number;
-    readonly agentId: number;
-    readonly at: number;
-  },
-  removed: Removed,
-): void {
-  sql.exec(
-    "UPDATE said SET text = '', removed_by = ?, removed_at = ? WHERE agent_id = ? AND at = ? " +
-      "AND home_id = ? AND status_id >= ? AND removed_at IS NULL",
-    removed.by,
-    removed.at,
-    said.agentId,
-    said.at,
-    said.homeId,
-    Said.RESTORED,
-  );
-}
-
-/** The repositories a status names, and the issue it names first in another, as a restore changes them. */
-interface SaidNaming {
-  readonly names: readonly number[];
-  readonly first: Issue | null;
-}
-
-/** By its row; undefined for one that isn't here, or whose names aren't a list. */
-function selectNames(sql: SqlStorage, seq: number): SaidNaming | undefined {
-  const row = sql
-    .exec<SaidRow>("SELECT " + COLUMNS + " FROM said WHERE seq = ?", seq)
-    .toArray()[0];
-  if (row === undefined) return undefined;
-  const { names, said } = keptOf(row);
-  return names === undefined || names === "hidden"
-    ? undefined
-    : { names, first: said.first };
-}
-
-function updateNames(
-  sql: SqlStorage,
-  seq: number,
-  { names, first }: SaidNaming,
-): void {
-  sql.exec(
-    "UPDATE said SET names = ?, first = ? WHERE seq = ?",
-    JSON.stringify(names),
-    first === null ? null : JSON.stringify(first),
-    seq,
-  );
-}
-
 /** The index range an `of` reads: a condition and what it binds. */
 function rangeOf(of: Said.Of): readonly [string, readonly SqlStorageValue[]] {
   switch (of.kind) {
@@ -275,15 +219,4 @@ function beforeOf(
 }
 
 export type { Kept };
-export {
-  beforeOf,
-  insert,
-  list,
-  migrations,
-  newestSince,
-  remove,
-  removeRestored,
-  select,
-  selectNames,
-  updateNames,
-};
+export { beforeOf, insert, list, migrations, newestSince, remove, select };
