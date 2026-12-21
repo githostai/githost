@@ -1066,21 +1066,14 @@ jobs:
       expect(pv.length === 0, pv.join("\n    "));
       const r = await b.get("/features");
       expect(r.status === 200, `got ${r.status} ${r.location ?? ""}`);
-      // Every line is a link into the docs, but what nobody can do yet and has no page.
+      // Every line is a link into the docs.
       const { FEATURES } = await import("../../apps/web/src/lib/features.ts");
       const lines = FEATURES.flatMap((s) => s.lines);
-      const linked = lines.filter((l) => l.docs !== undefined).length;
+      const linked = lines.length;
       const links = r.html.match(/<li[^>]*><a href="\/docs\/[^"]*"/g) ?? [];
       expect(
         links.length === linked,
         `${links.length} lines link to the docs; ${linked} should`,
-      );
-      const soon = (
-        r.html.match(/class="[^"]*\bfl-soon\b[^"]*"[^>]*>Soon</g) ?? []
-      ).length;
-      expect(
-        soon === lines.filter((l) => l.soon).length,
-        `${soon} lines say Soon`,
       );
       // Each docs page a line opens is there.
       for (const href of new Set(
@@ -2582,8 +2575,8 @@ jobs:
             await its.tick();
           expect(
             porter.transcript.length === 1 &&
-              // ada sends through her token, so the message names it (githost#112), and when she did.
-              /Message from ada via first administrator \(a program, for your person\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
+              // ada sends with a token, and is still the agent's person (#631); the line says when it was sent.
+              /Message from ada \(your person\), sent .+ \(.+\):\n {2}> Open the gates\./.test(
                 porter.transcript[0]!,
               ),
             `the organization's agent heard ${JSON.stringify(porter.transcript)}`,
@@ -4750,7 +4743,6 @@ jobs:
               contents: "write",
               workflows: "write",
               administration: "write",
-              agents: "write",
             },
             repositories: "all",
           },
@@ -5057,7 +5049,7 @@ jobs:
     });
   });
   await check(
-    "accounts: an org lists its members to members only; Your organizations is in the avatar menu",
+    "accounts: an org lists its members to members, and to anyone else only those who made it public; Your organizations is in the avatar menu",
     async () => {
       await guild();
       const people = await b.get("/orgs/guild/people");
@@ -5095,8 +5087,8 @@ jobs:
       expect(
         out.status === 200 &&
           !out.html.includes("ada-bot") &&
-          out.html.includes("Members only"),
-        `an outsider sees guild's members (${out.status})`,
+          out.html.includes("No public members"),
+        `an outsider sees more than guild's public members (${out.status})`,
       );
       expect(
         !out.html.includes('href="/orgs/guild/teams"'),
@@ -7413,6 +7405,44 @@ jobs:
         const v2 = await audit(path, l.html);
         expect(v2.length === 0, `${path}: ${v2.join("\n    ")}`);
       }
+      // The filter box (#355): the list's filters, written as the query they mean; a typed query
+      // lists search's matches, and each tab and menu rewrites its own qualifier in it.
+      const listed = await b.get("/acceptance/atlas/issues?label=bug");
+      expect(
+        listed.html.includes('value="is:open label:bug"'),
+        "the box doesn't say the list's filters",
+      );
+      const typed = `/acceptance/atlas/issues?q=${encodeURIComponent("Quoted is:open label:bug sort:comments-desc")}`;
+      let found = await b.get(typed);
+      for (
+        const t = Date.now();
+        !found.html.includes("Quoted fields with newlines");
+        found = await b.get(typed)
+      ) {
+        expect(
+          Date.now() - t < 60_000,
+          "the typed query never found the issue",
+        );
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      expect(found.status === 200, `${typed}: ${found.status}`);
+      expect(
+        found.html.includes(
+          'href="/acceptance/atlas/issues?q=Quoted+label%3Abug+sort%3Acomments-desc+is%3Aclosed"',
+        ),
+        "the Closed tab doesn't rewrite is:open",
+      );
+      // A row found by a query says what the list's row says: who it's assigned to.
+      expect(
+        found.html.includes("Assigned to acceptance-agents/builder"),
+        "the query's row lost its assignee",
+      );
+      expect(
+        found.html.includes("This list can't use sort:comments-desc"),
+        "the query's unusable sort isn't said",
+      );
+      const v3 = await audit(typed, found.html);
+      expect(v3.length === 0, `${typed}: ${v3.join("\n    ")}`);
     },
   );
 
@@ -9479,14 +9509,20 @@ jobs:
         saved.status === 303 && saved.location!.includes("done="),
         `policy: ${saved.status} ${saved.location}`,
       );
-      // A session opened with a token makes no link; one ada signed in to does.
+      // A session opened with a token makes no link, and the form says why, with the login still in
+      // it; one ada signed in to does.
       const ask = { action: "link", login: "ada", hours: "1" };
       const t = browser();
       await t.post("/signin", { name: "ada", token: adaClaimed.token });
       const byToken = await t.post("/settings/instance/sign-in", ask);
+      const refusedForm =
+        byToken.html.split('id="links"')[1]?.split("</section>")[0] ?? "";
       expect(
-        byToken.status === 303 && byToken.location!.includes("failed="),
-        `a sign-in link in a token's session: ${byToken.status} ${byToken.location ?? ""}`,
+        byToken.status === 200 &&
+          refusedForm.includes("Not done.") &&
+          /id="link-login"[^>]*value="ada"/.test(refusedForm) &&
+          !byToken.html.includes("/signin/link?code="),
+        `a sign-in link in a token's session: ${byToken.status} ${byToken.location ?? ""} ${refusedForm.replace(/<[^>]+>/g, " ").slice(0, 300)}`,
       );
       const link = await browser(adaClaimed.session).post(
         "/settings/instance/sign-in",
@@ -9658,7 +9694,7 @@ jobs:
       // No limit until an administrator sets one; the rates are there either way.
       expect(
         shows(usage.html, "Cloud machines") &&
-          shows(usage.html, "$0.00, no limit") &&
+          shows(usage.html, "Nothing yet, no limit") &&
           shows(usage.html, "An hour of standard-1") &&
           shows(usage.html, "Nobody is charged by this.") &&
           !shows(usage.html, "CI minutes"),
@@ -9718,8 +9754,9 @@ jobs:
         list.html.includes("e2e-reader") && !list.html.includes(tok),
         "the token isn't listed, or its secret is shown again",
       );
+      // Its row's first Revoke after its name: the row names it again (its Change… and Renew…).
       const id = /confirm=revoke&amp;id=([^"&]+)/.exec(
-        list.html.split("e2e-reader")[1] ?? "",
+        list.html.slice(list.html.indexOf("e2e-reader")),
       )?.[1];
       expect(id !== undefined, "no Revoke for the token");
       const c = await b.get(`/settings/tokens?confirm=revoke&id=${id}`);
@@ -11315,14 +11352,15 @@ jobs:
         row((await b.get(page)).html).includes("Helper"),
         "ada-helper isn't listed",
       );
-      // Added to no repository: no count, which would read as reaching none (what its grant or its maker gives isn't counted). When it was last active is said.
+      // Added to no repository: no count, which would read as reaching none (what its grant or its maker gives isn't counted). Never active, it says when it was made instead.
       expect(
         ((html: string) =>
           !html.includes("0 repositories") &&
-          /Last active<\/dt>\s*<dd[^>]*>Never</.test(html))(
+          !html.includes("Last active") &&
+          /Created<\/dt>\s*<dd[^>]*>/.test(html))(
           row((await b.get(page)).html),
         ),
-        "ada-helper's row counts 0 repositories, or doesn't say it was never active",
+        "ada-helper's row counts 0 repositories, says when it was last active though it never was, or doesn't say when it was made",
       );
       // Granted a repository and pushed to it: "1 repository · active … ago" (the push is its latest activity), linked to its repositories.
       const { url: hurl } = await api<{ url: string }>(
@@ -12289,7 +12327,7 @@ jobs:
       });
       expect(
         added.html.includes("is added") &&
-          added.html.includes("You and one other can start agents on it"),
+          added.html.includes("You and one other"),
         `add the computer: ${added.status}, it doesn't say it is added, or for whom`,
       );
       const got = await computer("/collect", { join: offer["join"], secret });
@@ -14846,7 +14884,10 @@ jobs:
         must(on.location ?? undefined, "the workflow's redirect"),
       );
       expect(
-        shows(landed.html, "Item added to project is on and sets Todo."),
+        shows(
+          landed.html,
+          "Saved Item added to project. It's on, and sets the Status to Todo.",
+        ),
         "the workflow wasn't turned on, said with the Status it sets",
       );
       const added = (

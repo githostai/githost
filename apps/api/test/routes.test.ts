@@ -1773,6 +1773,14 @@ const REST_PATHS: readonly (readonly [string, string])[] = [
   ["/api/v3/orgs/:org", "/api/v3/orgs/acceptance"],
   ["/api/v3/orgs/:org/repos", "/api/v3/orgs/acceptance/repos"],
   ["/api/v3/orgs/:org/members", "/api/v3/orgs/acceptance/members"],
+  [
+    "/api/v3/orgs/:org/public_members",
+    "/api/v3/orgs/acceptance/public_members",
+  ],
+  [
+    "/api/v3/orgs/:org/public_members/:username",
+    "/api/v3/orgs/acceptance/public_members/mona",
+  ],
   ["/api/v3/orgs/:org/teams", "/api/v3/orgs/acceptance/teams"],
   [
     "/api/v3/orgs/:org/members/:username",
@@ -1814,6 +1822,7 @@ const REST_PATHS: readonly (readonly [string, string])[] = [
     "/api/v3/search/issues?q=wrap+author:mona+repo:acceptance/pin",
   ],
   ["/api/v3/search/repositories", "/api/v3/search/repositories?q=pin"],
+  ["/api/v3/search/wikis", "/api/v3/search/wikis?q=pin"],
 ];
 
 /** An organization backed up and restored (admin/admin-orgs.ts), each as a site administrator outside the org asks it. */
@@ -2005,6 +2014,31 @@ const RESTORE_CASES: readonly Case[] = (
   },
 }));
 
+/** A restored agent's home, set last by the instance's restore (#188): the agent, its owner and a repository. */
+const RESTORE_HOME: Case = {
+  method: "PUT",
+  route: "/api/admin/accounts/:login/home",
+  name: "the instance's restore, with a repository that gave the agent keys",
+  exact: false,
+  async run() {
+    const w = fakeWorld({
+      engine: (s) =>
+        s.path.startsWith("/restore/running")
+          ? { status: 200, body: { running: true } }
+          : undefined,
+    });
+    const seal = await instanceExportSeal({
+      purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d10",
+      forId: 101,
+    });
+    await call(w, "PUT", "/api/admin/accounts/mona%2Fscout/home", {
+      auth: "Bearer " + seal,
+      body: { endedAt: null, keyRepos: ["acceptance/pin"] },
+    });
+    return w;
+  },
+};
+
 /** GitHub's org writes and owner reads (rest/org-v3-ops.ts): each route, a path, a body, its bound. */
 const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
   [
@@ -2063,6 +2097,20 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/members/mona",
       undefined,
       OrgV3.BOUNDS.deleteMember,
+    ],
+    [
+      "PUT",
+      "/api/v3/orgs/:org/public_members/:username",
+      "/api/v3/orgs/acceptance/public_members/mona",
+      undefined,
+      OrgV3.BOUNDS.setPublicMember,
+    ],
+    [
+      "DELETE",
+      "/api/v3/orgs/:org/public_members/:username",
+      "/api/v3/orgs/acceptance/public_members/mona",
+      undefined,
+      OrgV3.BOUNDS.setPublicMember,
     ],
     [
       "PUT",
@@ -2401,6 +2449,7 @@ const TUNNEL_CASES: readonly Case[] = (
 const CASES: readonly Case[] = [
   ...ORG_PEOPLE_CASES,
   ...RESTORE_CASES,
+  RESTORE_HOME,
   ...TUNNEL_CASES,
   ...PROJECTS.map(([method, route, path, body]): Case => ({
     method,
@@ -3110,6 +3159,20 @@ const CASES: readonly Case[] = [
         },
       });
       expect(r.status).toBe(200);
+      return w;
+    },
+  },
+  {
+    method: "PUT",
+    route: "/api/v3/agents/:owner/:name/may_start",
+    name: "an owner turns an agent's switch off",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "PUT", "/api/v3/agents/acceptance/w/may_start", {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { may_start: false },
+      });
       return w;
     },
   },
@@ -4394,6 +4457,12 @@ const CASES: readonly Case[] = [
         "",
         { name: "t", permissions: {}, repositories: ["acceptance/pin"] },
       ],
+      [
+        "PATCH",
+        "/:token_id",
+        "/" + TOKEN_ID,
+        { name: "ci", repositories: ["acceptance/pin"] },
+      ],
       ["DELETE", "/:token_id", "/" + TOKEN_ID, undefined],
     ] as const
   ).flatMap(([method, suffix, rest, body]) =>
@@ -5341,6 +5410,9 @@ describe("each route's subrequest bound", () => {
       "/api/v3/orgs/:org": CALLER + Orgs.BOUNDS.getOrg,
       "/api/v3/orgs/:org/repos": CALLER + Orgs.BOUNDS.orgRepos,
       "/api/v3/orgs/:org/members": CALLER + Orgs.BOUNDS.orgMembers,
+      "/api/v3/orgs/:org/public_members": CALLER + Orgs.BOUNDS.orgPublicMembers,
+      "/api/v3/orgs/:org/public_members/:username":
+        CALLER + Orgs.BOUNDS.orgPublicMember,
       "/api/v3/orgs/:org/teams": CALLER + Orgs.BOUNDS.orgTeams,
       "/api/v3/orgs/:org/members/:username": CALLER + Orgs.BOUNDS.orgMember,
       "/api/v3/orgs/:org/memberships/:username":
@@ -5360,6 +5432,7 @@ describe("each route's subrequest bound", () => {
       "/api/v3/search/commits": CALLER + Search.BOUNDS.searchCommits,
       "/api/v3/search/issues": CALLER + Search.BOUNDS.searchIssues,
       "/api/v3/search/repositories": CALLER + Search.BOUNDS.searchRepositories,
+      "/api/v3/search/wikis": CALLER + Search.BOUNDS.searchWikis,
       // The path's last method, POST: the directory, then the Repo.
       "/api/v3/search/index/:owner/:repo": CALLER + 2,
       "/api/repos/:owner/:repo/keys/:name": CALLER + 2,
@@ -5902,6 +5975,8 @@ describe("each route's subrequest bound", () => {
       "GET /api/admin/accounts/:login/audit/names": 6 + FOUND_RETRIES,
       "POST /api/admin/accounts/:login/audit": 6 + FOUND_RETRIES,
       "POST /api/admin/accounts/:login/settings": 6 + FOUND_RETRIES,
+      // The caller's, auth's site-admin, the directory three times (the agent, its owner, the repositories), its home.
+      "PUT /api/admin/accounts/:login/home": 8 + FOUND_RETRIES,
       // The caller's and auth's ids-above.
       "POST /api/admin/ids-above": 4 + FOUND_RETRIES,
       "GET /api/admin/orgs/:org/invitations": 7 + FOUND_RETRIES,
@@ -5940,7 +6015,7 @@ describe("each route's subrequest bound", () => {
       "GET /api/me": CALLER + Me.BOUNDS.viewerMe,
       "PUT /api/admin/instance": 4 + FOUND_RETRIES,
       "GET /api/events": CALLER + Events.BOUNDS.feed,
-      "GET /api/admin/accounts/:name": 10 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:name": 11 + FOUND_RETRIES,
       "GET /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "PUT /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "DELETE /api/repos/:owner/:repo/keys/:name": CALLER + 2,

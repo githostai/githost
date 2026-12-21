@@ -1,9 +1,12 @@
 ---
 /**
- * A computer joining with a code, as its page shows it (lib/account/join.ts): waiting for it; the computer
- * that answered, as it says it is and from where, with the three words its terminal shows too; and Add this
- * computer or Not this computer, the same size, only the yes loud; once added, starting an agent on it. A yes is only ever to what this page showed: the
- * words go back with it.
+ * A computer joining with a code, as its page shows it (lib/account/join.ts). One sheet, whatever the
+ * state: where the join is, in three steps; a heading that says what's happening and names the computer
+ * as it described itself; what the computer said of itself and the three words githost-runner shows there; and
+ * what to do next, at the sheet's foot. The states: waiting for the computer; the computer asking its
+ * person there; ready for the yes here (Not this computer and Add this computer, the same size, only the
+ * yes loud); added; not added; and a code that no longer works. A yes is only ever to what this page
+ * showed: the words go back with it.
  *
  * Without script the page says what it waits for, with a link to look again; with it, it looks every few
  * seconds and loads again when the join moves on.
@@ -12,8 +15,10 @@
  */
 import Button from "../Button.astro";
 import Flash from "../Flash.astro";
+import Icon from "../Icon.astro";
 import Label from "../Label.astro";
 import Time from "../Time.astro";
+import type { IconName } from "../icons";
 import type { JoinView } from "../../lib/account/join";
 
 interface Props {
@@ -25,7 +30,7 @@ interface Props {
   typed?: string | undefined;
   /** This page, for the forms and the poll. */
   here: string;
-  /** The runners list. */
+  /** The runners list, whose form makes a new code. */
   list: string;
   /** Whose: "you" or the organization's login. */
   whose: string;
@@ -33,67 +38,150 @@ interface Props {
   agents: string;
 }
 const { view, said, typed = "", here, list, whose, agents } = Astro.props;
-const theirs = whose === "you" ? "your" : `${whose}'s`;
-const waits = view !== null && (view.state === "open" || view.state === "asking" || view.state === "adding");
+const yours = whose === "you";
+const theirs = yours ? "your" : `${whose}'s`;
+const state = view?.state ?? null;
+const waits = state === "open" || state === "asking" || state === "adding";
 const c = view?.computer ?? null;
+// The computer as it described itself, wherever the page speaks of it.
+const name = c !== null && c.name !== "" ? c.name : "the computer";
+const words = c?.words?.join(" ") ?? "";
+// Not this computer, just pressed (lib/account/join.ts says "Not added. …"): the refused page, whatever the
+// join reads as now, and without the name if it's gone. "Not added yet." is a name to put right, said above.
+const pressedNo = said !== null && said.startsWith("Not added. ");
+const refused = state === "refused" || pressedNo;
+const gone = view === null && !pressedNo;
+// Who said no: Not this computer here, or the person at the computer, answering githost-runner's question.
+const byPage = pressedNo || view?.refusedBy === "page";
+const byComputer = !pressedNo && view?.refusedBy === "computer";
+// What the page shows: a refusal just pressed reads as refused, whatever the join says now.
+const st = refused ? "refused" : state;
+/** Where the join is: the command run on the computer, its yes there, the yes here. */
+const step = st === "open" ? 1 : st === "asking" ? 2 : st === "ready" ? 3 : st === "added" || st === "adding" ? 4 : 0;
+const head: { icon: IconName; tone: string; title: string } = gone
+  ? { icon: "clock", tone: "muted", title: "This code no longer works" }
+  : refused
+    ? {
+        icon: "x-circle",
+        tone: "muted",
+        title: byPage ? `You didn't add ${name}` : byComputer ? `${name} said no` : c !== null ? `${name} wasn't added` : "The computer wasn't added",
+      }
+    : st === "open"
+      ? { icon: "clock", tone: "attention", title: "Waiting for the computer" }
+      : st === "asking"
+        ? { icon: "device-desktop", tone: "attention", title: `Waiting for a yes on ${name}` }
+        : st === "ready"
+          ? { icon: "device-desktop", tone: "accent", title: `Add ${name}?` }
+          : { icon: "check-circle", tone: "success", title: `${name} is added` };
+const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer"}`, "Add it here"];
 ---
-<div class="jc stack" data-join-poll={waits ? `${here}?poll=1` : undefined} data-join-state={view?.state}>
-  {said !== null && <Flash variant={view === null && said.startsWith("Not added") ? "success" : "danger"} focus>{said}</Flash>}
-  {view === null ? (
-    said === null && <p>This code has run out, was used, or isn't one of {theirs}. <a href={`${list}#add-computer`}>Make a new one</a>.</p>
-  ) : view.state === "open" ? (
-    <>
-      <p class="jc-lead">Waiting for the computer. Run the command there, in a terminal.</p>
-      <p class="jc-meta">The code runs out <Time at={view.expiresAt} format="words" />. <a href={here}>Look again</a></p>
-    </>
-  ) : view.state === "refused" ? (
-    <p class="jc-lead">Not added. Nothing on that computer changed. <a href={`${list}#add-computer`}>Make a new code</a> to add a computer.</p>
-  ) : view.state === "added" || view.state === "adding" ? (
-    <>
-      <p class="jc-lead"><strong>{c?.name}</strong> is added. It shows as online in <a href={list}>{theirs} computers</a> within a minute, and takes {theirs} agents' sessions while it's on.</p>
-      <p>{view.others === 0 ? "Only you can start agents on it." : `You and ${view.others === 1 ? "one other" : `${view.others} others`} can start agents on it.`}{view.state === "added" && view.runnerId !== null && <> <a href={`${list}/${encodeURIComponent(view.runnerId)}#allowed`}>Change who can</a></>}</p>
-      <div class="jc-next">
-        <Button href={agents} variant="primary">Start an agent on it</Button>
-        {view.runnerId !== null && <Button href={`${list}/${encodeURIComponent(view.runnerId)}`}>Open {c?.name}</Button>}
+<section class="jc" data-join-poll={waits ? `${here}?poll=1` : undefined} data-join-state={state ?? undefined} aria-labelledby="jc-h">
+  {said !== null && !refused && <Flash variant="danger" focus>{said}</Flash>}
+  <div class="set-sheet">
+    {step > 0 && (
+      <ol class="jc-steps" aria-label="Adding a computer">
+        {steps.map((s, i) => (
+          <li class:list={["jc-step", { done: i + 1 < step, now: i + 1 === step }]} aria-current={i + 1 === step ? "step" : undefined}>
+            <span class="jc-step-n" aria-hidden="true">{i + 1 < step ? <Icon name="check" size={12} /> : i + 1}</span>
+            <span>{s}</span>
+            {i + 1 < step && <span class="sr-only">(done)</span>}
+          </li>
+        ))}
+      </ol>
+    )}
+    <div class="set-body">
+      <div class="jc-head">
+        <span class:list={["jc-icon", `jc-${head.tone}`]} aria-hidden="true"><Icon name={head.icon} size={20} /></span>
+        <div class="jc-head-main">
+          <h2 id="jc-h" class="jc-h">{head.title}{st === "ready" && <> <Label size="sm" variant="attention" title="Any computer can call itself this; githost can't check.">Unverified</Label></>}</h2>
+          {gone ? (
+            <p class="jc-d">A code works once, for 15 minutes, and only for the account that made it. This one has run out, has been used, or was made by someone else.</p>
+          ) : refused ? (
+            <p class="jc-d">{byComputer ? `The person at ${name} answered no to githost-runner. ` : ""}Nothing on {name} changed, and this code can't be used again.{byPage ? ` githost-runner there says the same.` : ""} To add a computer, make a new code.</p>
+          ) : st === "open" ? (
+            <p class="jc-d">On the computer you're adding, run the command that came with this code. This page moves on by itself when the computer answers. A code is shown only once, when it's made, so if the command is lost, make a new code.</p>
+          ) : st === "asking" ? (
+            <p class="jc-d">{name} has the code. githost-runner there is asking whether {theirs} agents may work on it. It shows these three words with its question: answer yes there, and this page moves on.</p>
+          ) : st === "ready" ? (
+            <p class="jc-d">A computer that says it's {name} wants to run {theirs} agents. Any computer can call itself that, so check the words below before you add it.</p>
+          ) : (
+            <p class="jc-d">While githost-runner is running on {name}, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work there, in Claude Code, as the person signed in to {name}. When it stops, they stop. Claude Code has to be signed in on {name} for them to start.</p>
+          )}
+        </div>
       </div>
-    </>
-  ) : (
-    <form method="post" action={here} class="jc-ask stack">
-      {/* Enter in the field below presses a form's first submit button, and neither answer is to be given by accident: this one does nothing. */}
-      <button type="submit" disabled hidden></button>
-      <p class="jc-lead">
-        A computer that <strong>says it's {c?.name}</strong> <Label size="sm" variant="attention" title="Any computer can call itself this; githost can't check.">Unverified</Label> wants to run {theirs} agents.
-      </p>
-      <p>{theirs === "your" ? "Your" : `${whose}'s`} agents will run on it while it's on, with the Claude Code signed in there. They can use the network and read files you can read. You can take it off at any time.</p>
-      <dl class="jc-who">
-        <div><dt>System</dt><dd>{c?.system !== "" ? c?.system : "(it didn't say)"}</dd></div>
-        <div><dt>From</dt><dd>{c?.place !== "" ? `${c?.place}, ` : ""}<code>{c?.ip}</code></dd></div>
-        {c !== null && <div><dt>Asked</dt><dd><Time at={c.answeredAt} format="words" /></dd></div>}
-      </dl>
-      <div class="jc-words-box">
-        <p class="jc-words-h">Its terminal shows these words:</p>
-        <p class="jc-words" lang="en">{c?.words?.join(" ")}</p>
-      </div>
-      {view.state === "asking" ? (
-        <p>Waiting for the person at that computer to say yes there. <a href={here}>Look again</a></p>
-      ) : (
-        <p class="jc-warn">Add it only if it's the computer you're at, and its terminal shows the same words.</p>
+
+      {st === "open" && view !== null && (
+        <dl class="set-facts jc-facts">
+          <div><dt>The code runs out</dt><dd><Time at={view.expiresAt} format="words" /></dd></div>
+        </dl>
       )}
-      {view.state === "ready" && (
-        <div class="field">
-          <label for="jc-others">Who else can start agents on it</label>
-          <input id="jc-others" name="others" type="text" class="mono" value={typed} autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="jc-others-hint" aria-invalid={typed !== "" ? "true" : undefined} />
-          <p class="hint" id="jc-others-hint">Leave it empty, and only you can. Or name people, or agents as <code>owner/name</code>, with spaces between. Their agents can use what's on this computer, such as your files and keys, and they read what those agents read here. An agent does what the agents above it ask, so adding one means trusting all of them. You can change this later.</p>
+
+      {c !== null && (st === "asking" || st === "ready" || refused) && (
+        <dl class="set-facts jc-facts">
+          <div><dt>Calls itself</dt><dd>{c.name !== "" ? c.name : "(it didn't say)"}</dd></div>
+          <div><dt>System</dt><dd>{c.system !== "" ? c.system : "(it didn't say)"}</dd></div>
+          <div><dt>Answered from</dt><dd>{c.place !== "" ? `${c.place}, ` : ""}<code>{c.ip}</code></dd></div>
+          <div><dt>Answered</dt><dd><Time at={c.answeredAt} format="words" /></dd></div>
+        </dl>
+      )}
+
+      {(st === "asking" || st === "ready") && words !== "" && (
+        <div class="jc-words-box">
+          <p class="jc-words-h">githost-runner on {name} shows these words:</p>
+          <p class="jc-words" lang="en">{words}</p>
         </div>
       )}
-      <input type="hidden" name="words" value={c?.words?.join(" ")} />
-      <div class="jc-foot">
+
+      {st === "ready" && (
+        <>
+          <p class="jc-what">While githost-runner is running on {name}, agents {yours ? "you" : whose} allow{yours ? "" : "s"} can work there, in Claude Code. When it stops, they stop. Their commands run as the person signed in to {name}, so they can use the network and read what that person can, such as files and keys. What they do and read there is kept on githost, in their conversations. Joining marks the agents' folders as trusted in Claude Code's settings on {name}; <code>githost-runner leave</code> undoes it. You can take {name} off at any time.</p>
+          <p class="jc-warn">Add it only if it's the computer you're at, and githost-runner there shows the same words.</p>
+          <div class="field">
+            <label for="jc-others">Who else can start agents on it</label>
+            <input id="jc-others" name="others" form="jc-answer" type="text" class="mono" value={typed} autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="jc-others-hint" aria-invalid={typed !== "" ? "true" : undefined} />
+            <p class="hint" id="jc-others-hint">Leave it empty, and only you can. Or name people, or agents as <code>owner/name</code>, with spaces between. Their agents can use what's on {name}, such as files and keys, and they read what those agents read there. An agent does what the agents above it ask, so adding one means trusting all of them. You can change this later.</p>
+          </div>
+        </>
+      )}
+
+      {(st === "added" || st === "adding") && view !== null && (
+        <dl class="set-facts jc-facts">
+          <div><dt>Who can start agents on it</dt><dd>{view.others === 0 ? "Only you" : `You and ${view.others === 1 ? "one other" : `${view.others} others`}`}{st === "added" && view.runnerId !== null && <> · <a href={`${list}/${encodeURIComponent(view.runnerId)}#allowed`}>Change who can</a></>}</dd></div>
+          <div><dt>Where it's listed</dt><dd><a href={list}>Runners</a>, which says when githost-runner is running on {name}</dd></div>
+        </dl>
+      )}
+    </div>
+
+    {(st === "asking" || st === "ready") && (
+      <form method="post" action={here} id="jc-answer" class="set-foot jc-foot">
+        {/* Enter in the field above presses a form's first submit button, and neither answer is to be given by accident: this one does nothing. */}
+        <button type="submit" disabled hidden></button>
+        <input type="hidden" name="words" value={words} />
         <Button type="submit" name="action" value="refuse" size="lg">Not this computer</Button>
-        {view.state === "ready" && <Button type="submit" variant="primary" name="action" value="add" size="lg">Add this computer</Button>}
+        {st === "ready" && <Button type="submit" variant="primary" name="action" value="add" size="lg">Add this computer</Button>}
+      </form>
+    )}
+    {st === "open" && (
+      <form method="post" action={list} class="set-foot">
+        <Button type="submit" name="action" value="join">Make a new code</Button>
+        {/* Look again is the loud one: a new code throws away this one, which may be about to answer. */}
+        <Button href={here} variant="primary">Look again</Button>
+      </form>
+    )}
+    {(st === "added" || st === "adding") && (
+      <div class="set-foot">
+        {view?.runnerId !== null && view?.runnerId !== undefined && <Button href={`${list}/${encodeURIComponent(view.runnerId)}`}>Open {name}</Button>}
+        <Button href={agents} variant="primary">Start an agent on {name}</Button>
       </div>
-    </form>
-  )}
-</div>
+    )}
+    {(refused || gone) && (
+      <form method="post" action={list} class="set-foot">
+        <Button href={list}>Back to Runners</Button>
+        <Button type="submit" name="action" value="join" variant="primary">Make a new code</Button>
+      </form>
+    )}
+  </div>
+</section>
 <script>
   // While it waits, look every few seconds, and load the page again when the join moves on.
   const box = document.querySelector<HTMLElement>("[data-join-poll]");
@@ -121,18 +209,31 @@ const c = view?.computer ?? null;
   }
 </script>
 <style>
+  .jc { display: flex; flex-direction: column; gap: var(--gap-rows); max-width: 45rem; }
   .jc p { margin: 0; }
-  .jc-lead { font-size: var(--text-lg, 1.125rem); }
-  .jc-meta { color: var(--fg-muted); font-size: var(--text-sm); }
-  .jc-who { margin: 0; display: grid; gap: var(--space-pair); }
-  .jc-who div { display: grid; grid-template-columns: 6rem 1fr; gap: var(--space-inline); }
-  .jc-who dt { color: var(--fg-muted); }
-  .jc-who dd { margin: 0; overflow-wrap: anywhere; }
+  /* Where the join is, across the sheet's top: done steps checked, the current one strong. */
+  .jc-steps { display: flex; flex-wrap: wrap; gap: var(--space-pair) var(--space-parts); margin: 0; padding: var(--pad-row); list-style: none; border-bottom: 1px solid var(--border-default); background: var(--bg-subtle); font-size: var(--text-sm); color: var(--fg-muted); }
+  .jc-step { display: inline-flex; align-items: center; gap: var(--space-pair); }
+  .jc-step-n { display: inline-flex; align-items: center; justify-content: center; width: 1.25rem; height: 1.25rem; border-radius: var(--radius-full); border: 1px solid var(--border-default); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+  .jc-step.done .jc-step-n { border-color: var(--bg-success-emphasis); background: var(--bg-success-emphasis); color: var(--fg-on-emphasis); }
+  .jc-step.now { color: var(--fg-default); font-weight: var(--fw-semibold); }
+  .jc-step.now .jc-step-n { border-color: var(--fg-default); }
+  .jc-head { display: flex; align-items: flex-start; gap: var(--space-parts); }
+  .jc-head-main { display: flex; flex-direction: column; gap: var(--space-pair); min-width: 0; }
+  .jc-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: var(--radius-full); background: var(--bg-subtle); border: 1px solid var(--border-default); }
+  .jc-muted { color: var(--fg-muted); }
+  .jc-attention { color: var(--fg-attention); }
+  .jc-accent { color: var(--fg-accent); }
+  .jc-success { color: var(--fg-success); }
+  .jc-h { margin: 0; font-size: var(--text-lg); line-height: 1.3; overflow-wrap: anywhere; }
+  .jc-d { color: var(--fg-muted); }
+  .jc-facts { margin: 0; }
+  .jc-facts dd { margin: 0; overflow-wrap: anywhere; }
   .jc-words-box { padding: var(--space-parts); border: 1px solid var(--border-surface); border-radius: var(--radius-container); background: var(--bg-inset); display: grid; gap: var(--space-pair); }
   .jc-words-h { color: var(--fg-muted); font-size: var(--text-sm); }
-  .jc-words { font-family: var(--font-mono, monospace); font-size: var(--text-xl, 1.5rem); overflow-wrap: anywhere; }
-  .jc-next { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
-  .jc-warn { font-weight: var(--fw-semibold, 600); }
+  .jc-words { font-family: var(--font-mono); font-size: var(--text-xl); overflow-wrap: anywhere; }
+  .jc-warn { font-weight: var(--fw-semibold); }
+  .jc .field { margin: 0; }
   /* Not this computer and Add this computer side by side, the same size; only the yes is loud. */
-  .jc-foot { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-inline); }
+  .jc-foot { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
 </style>

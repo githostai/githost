@@ -77,7 +77,6 @@ import {
   type InvitationAsk,
   type InvitationsAnswer,
   type MemberRole,
-  type MembersAnswer,
   type RepoTeamsAnswer,
   type TeamReposAnswer,
   type TeamNamedAnswer,
@@ -93,6 +92,7 @@ import { normalizePattern, validPattern } from "../repo/patterns.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import * as ReviewsOps from "./reviews/reviews-ops.ts";
 import * as ReviewsSql from "./reviews/reviews-sql.ts";
+import * as WikiTextQuery from "./wiki-text/wiki-text-query.ts";
 import * as WikiTextSql from "./wiki-text/wiki-text-sql.ts";
 import * as StatusAroundOps from "./status/status-around-ops.ts";
 import * as StatusBackupOps from "./status/status-backup-ops.ts";
@@ -290,6 +290,28 @@ function loginCursorOf(
   return colon > 0 && Number.isSafeInteger(accountId)
     ? { accountId, login: v.slice(colon + 1) }
     : contract("cursor is not one this list gave");
+}
+
+/**
+ * A members page's query (`?after=&limit=&skip=&role=&sort=&cursor=`): by id after `after`, or with
+ * `sort=login` by login from `cursor`; `role` owner or member keeps that role alone.
+ */
+function membersPageOf(url: URL, publicOnly: boolean): ReachOps.MembersPage {
+  const role = url.searchParams.get("role");
+  if (role !== null && role !== "" && !isMemberRole(role))
+    return contract("role must be owner or member");
+  return {
+    role: role === null || role === "" ? null : role,
+    limit: limitParam(url, PAGE),
+    publicOnly,
+    from:
+      oneOf(url, "sort", ["id", "login"]) === "login"
+        ? {
+            by: "login",
+            cursor: loginCursorOf(url.searchParams.get("cursor")),
+          }
+        : { by: "id", after: intParam(url, "after", 0), skip: skipParam(url) },
+  };
 }
 
 /** A search's words (`q`, at most MAX_QUERY characters); null when absent. */
@@ -1303,6 +1325,16 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "GET /reach/grants/:accountId":
         return json(ReachOps.grantOf(context, param(params, "accountId")));
+      case "GET /reach/grants/:accountId/backup":
+        return json(ReachOps.endOf(context, param(params, "accountId")));
+      case "PUT /reach/grants/:accountId/backup":
+        return json(
+          ReachOps.restoreHome(
+            context,
+            param(params, "accountId"),
+            await readObject(request),
+          ),
+        );
       case "GET /reach/key-standing":
         return json(await ReachKeysOps.keyStanding(context, keyQueryOf(url)));
       case "GET /reach/key-saver":
@@ -1349,54 +1381,21 @@ class TenantDomain extends DurableObject<Env> {
           ReachOps.which(context, idsOf(await readObject(request)), caller),
         );
       }
-      case "GET /reach/members": {
+      case "GET /reach/members":
         // auth's `members` pages an org's owners to deliver its account notices.
         if (!isService(access.opened)) TenantAuth.requireInside(access);
-        const limit = limitParam(url, PAGE);
-        const role = url.searchParams.get("role");
-        if (role !== null && role !== "" && !isMemberRole(role))
-          return contract("role must be owner or member");
-        const asked = role === null || role === "" ? null : role;
-        const byLogin = oneOf(url, "sort", ["id", "login"]) === "login";
-        // One past the page, so the last page names no next.
-        const read = byLogin
-          ? ReachSql.listMembersByLogin(
-              context.sql,
-              loginCursorOf(url.searchParams.get("cursor")),
-              limit + 1,
-              asked,
-            )
-          : ReachSql.listMembers(
-              context.sql,
-              intParam(url, "after", 0),
-              limit + 1,
-              asked,
-              skipParam(url),
-            );
-        const rows = read.slice(0, limit);
-        const last = rows.at(-1);
-        const more = read.length > limit && last !== undefined;
-        const counts = ReachSql.selectCounts(context.sql);
-        const answer: MembersAnswer = {
-          members: rows.map((r) => ({
-            accountId: r.accountId,
-            role: r.role,
-            state: "active",
-          })),
-          next: more && !byLogin ? last.accountId : null,
-          cursor:
-            more && byLogin && "loginLc" in last
-              ? String(last.accountId) + ":" + last.loginLc
-              : null,
-          total:
-            role === "owner"
-              ? counts.owner
-              : role === "member"
-                ? counts.member
-                : counts.owner + counts.member,
-        };
-        return json(answer);
-      }
+        return json(ReachOps.members(context, membersPageOf(url, false)));
+      // GitHub's public members: to anyone, a stranger too.
+      case "GET /reach/public-members":
+        return json(ReachOps.members(context, membersPageOf(url, true)));
+      case "GET /reach/public-members/:accountId":
+        return json(ReachOps.publicMember(context, param(params, "accountId")));
+      case "PUT /reach/public-members/:accountId":
+        ReachOps.setPublic(access, param(params, "accountId"), true);
+        return noContent();
+      case "DELETE /reach/public-members/:accountId":
+        ReachOps.setPublic(access, param(params, "accountId"), false);
+        return noContent();
       case "GET /reach/members/:accountId/leaving":
         TenantAuth.requireOwner(access, "read");
         return json(
@@ -2267,14 +2266,19 @@ class TenantDomain extends DurableObject<Env> {
   ): Promise<Response> {
     const context = access.context;
     switch (key) {
-      case "GET /feed/pull": {
-        const kind = oneOf(url, "kind", [
-          "events",
-          "repos",
-          "reviews",
-          "waiting",
-          "search",
-        ]);
+      case "GET /feed/pull":
+      case "GET /feed/wikis": {
+        // A search across wikis is a route of its own, held to its own rows (tenant-routes.ts).
+        const kind =
+          key === "GET /feed/wikis"
+            ? "wikis"
+            : oneOf(url, "kind", [
+                "events",
+                "repos",
+                "reviews",
+                "waiting",
+                "search",
+              ]);
         const reviews = kind === "reviews" || kind === "waiting";
         const filter = oneOf(url, "filter", ["all", "involved", "authored"]);
         const state = oneOf(url, "state", ["open", "closed", "all"]);
@@ -2298,7 +2302,7 @@ class TenantDomain extends DurableObject<Env> {
               state: reviews ? state : null,
               after: kind === "events" ? optionalSeq(url, "after") : null,
               q:
-                kind === "search"
+                kind === "search" || kind === "wikis"
                   ? (optionalQuery(url) ?? "")
                   : reviews
                     ? optionalQuery(url)
@@ -2310,6 +2314,9 @@ class TenantDomain extends DurableObject<Env> {
               narrow: reviews ? ReviewsNarrow.narrowOf(url.searchParams) : null,
               ...(kind === "search"
                 ? { search: DirectoryNarrow.searchNarrowOf(url.searchParams) }
+                : {}),
+              ...(kind === "wikis"
+                ? { wikis: WikiTextQuery.narrowOf(url.searchParams) }
                 : {}),
             },
             Date.now(),

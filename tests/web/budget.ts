@@ -111,12 +111,12 @@ export const CEILINGS: Record<string, number> = {
   // Closed counts (1) and,
   // for a writer, the owner's Projects Link a project offers (1): 8 whatever the number linked.
   // A link that's refused draws the page after its write (+1); one that's made redirects first. New
-  // project makes the Project at the owner's Tenant (1) and links it (1), then redirects to it before
-  // any read (6); refused, the page after the make (+1). An organization's templates, for New project
+  // project makes the Project at the owner's Tenant (1), names its first view for its layout (1) and
+  // links it (1), then redirects to it before any read (6); refused, the page after the make (+1). An organization's templates, for New project
   // (1).
   "[owner]/[repo]/projects/index.astro": 11,
   "[owner]/[repo]/issues/[n].astro": 15, // +1 which of its images the viewer may delete (one read, only when it shows any); +2 a refused relationship, drawn with what was typed: the title search that found it (repo reads reviews) and its refused write; repo, …/issues/:n/page (issue, its timeline's window: head, Load more slice, tail), …/issues/:n/lists (menus), what agents said they're on about it (1), plus the shell's and page's fixed calls
-  "[owner]/[repo]/issues/index.astro": 12,
+  "[owner]/[repo]/issues/index.astro": 13, // a typed query: the repository 2, search at most 5, its issues by number 1 and their people 1, the label and milestone menus 2, who can be assigned 1, and the shell's
   "[owner]/[repo]/issues/new.astro": 13, // the repository (2), the labels, milestones and who can be assigned (3), and for triage the types (1) and the linked Projects (2); started from a Project, that Project (1); a post names its people (1), opens it (1) and adds it to the Projects chosen (at most 5, or the starting one and 4 more, which adds it and sets its place: 2), then redirects, or, refused, draws the form again; plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/index.astro": 8, // the repository (2) and the item with its Project's fields (1), saving it (1), plus the shell's fixed calls
   "[owner]/[repo]/issues/[n]/projects/[project]/fields/[field].astro": 9, // the repository (2), the Project's fields and the issue's place in it (2), setting it (1), plus the shell's fixed calls
@@ -187,12 +187,10 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/runners/join/[id].astro": 10, // the org, the join, or a press's one write and who it names (2), plus the shell's
   "settings/runners/computers/[id].astro": 4, // the person's computers, plus the shell's (an answer redirects after its one write)
   "settings/runners/[id].astro": 7, // the runner, who may start agents on it, plus the shell's (a write redirects before it)
-  // Home's rows: its calls declare at most 1,095 read, against a budget of 1,000 (the wiki's "What the main pages
-  // read"). Over only by your computers' read (at most 100, lib/home/computers.ts), which leaves when their
-  // question comes through your Inbox (githost/githost#481); without it, 995. Measured on a program-sized team: 671.
-  // Home's calls are at web's limit of 21, with no room: whatever Home reads next takes a call away first. Its
-  // computers' read is the one that goes when #481 lands, leaving 20.
-  "index.astro": 21, // the shell's 2; what's ready for you, from your Inbox, the repositories it's in and who mentioned you (3, lib/home/ready.ts), your computers waiting for your answer (1, lib/home/computers.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts); a first run's 1 comes only with no agents, so never with the orders
+  // Home's rows: its calls declare at most 995 read, within a budget of 1,000 (the wiki's "What the main pages
+  // read"). Measured on a program-sized team: 671. Its calls are 20 of web's 21: one to spare, so whatever
+  // Home reads next fits, and the one after it takes a call away first.
+  "index.astro": 20, // the shell's 2; what's ready for you, from your Inbox (your computers' questions among it, githost#481), the repositories it's in and who mentioned you (3, lib/home/ready.ts), when your last visit was (1), and whom you answer for (1); the same owners' agents' newest words and totals (up to HOME_OWNERS each, lib/home/agents.ts) and the owners' names (1, @githost/rest/home); which Projects the issues they name are on (up to ORDER_REPOS) and the orders shown (up to ORDERS_SHOWN, lib/home/order.ts); the people named (1) and which of the repositories the agents and the asks name you read (1, lib/home/read.ts); a first run's 1 comes only with no agents, so never with the orders
   "new.astro": 6,
   "notifications/index.astro": 18, // the shell's 2, the page's threads (2, or 4 for one repository's), what's ready on the first page (2 or 4) and the newest 100 (2), the reader's orgs (2), so their agents go by their own names, and on the first page the pull requests their agents have waiting on them (3: the review index, their authors' and repositories' names), and which of the asks' repositories are archived (1)
   "notifications/new.astro": 4, // the shell's 2; sending, the agent by name (1) and its Inbox (1), then a redirect
@@ -213,7 +211,7 @@ export const CEILINGS: Record<string, number> = {
   // the GET's ceiling: drawing it there would add the page (and a Load more's cell) to the write.
   // An owner's Projects (lib/projects/project-lists.ts): the shell's 2, the owner (an organization's
   // profile 3, a person's login 1), then the page with both counts (1), whatever the number of
-  // Projects, and an organization's templates for New project (1). New project makes it at the owner's Tenant (+1) and redirects. An owner of the other
+  // Projects, and an organization's templates for New project (1). New project makes it at the owner's Tenant (+1), names its first view for its layout (+1) and redirects. An owner of the other
   // kind redirects after one more lookup.
   "orgs/[org]/projects/index.astro": 8,
   "users/[user]/projects/index.astro": 5,
@@ -289,7 +287,7 @@ export const CEILINGS: Record<string, number> = {
   "pulls.astro": 5,
   "repos.astro": 7,
   // The search (one call), and, when a line links to your repositories, your repositories.
-  "search/index.astro": 7, // an issue search that names a repository: the directory, whether you read it, the reviews, then their people and repositories
+  "search/index.astro": 7, // an issue search that names a repository: the directory, whether you read it, the reviews, then their people and repositories; across wikis, one
   "settings/agents.astro": 9, // the viewer's agents (with stats), plus the orgs they're in and their names (2), and the shell's
   // The owner's connector: the shell's 2, then one call (the list, or a revoke that redirects).
   "settings/connections.astro": 4,

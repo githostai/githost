@@ -41,6 +41,7 @@ type JoinRow = {
   addedAt: number | null;
   runnerId: string | null;
   refusedAt: number | null;
+  refusedBy: JoinRefusedBy | null;
   others: string | null;
   /** The token the yes came on; null for a person signed in themselves. */
   addedThrough: string | null;
@@ -52,6 +53,9 @@ type JoinRow = {
  * collected (`adding`); it has (`added`); or either said no (`refused`).
  */
 type JoinState = "open" | "asking" | "ready" | "adding" | "added" | "refused";
+
+/** Who said no: the page that made the code, or the person at the computer. */
+type JoinRefusedBy = "page" | "computer";
 
 /** What a computer says of itself, and where it answered from. The first two are only its word. */
 interface JoinComputer {
@@ -78,6 +82,8 @@ interface JoinView {
   readonly runnerId: string | null;
   /** How many besides whoever said yes may start agents on it, as that yes said. */
   readonly others: number;
+  /** Who said no, once it's refused: null where neither side did, or before that was recorded. */
+  readonly refusedBy: JoinRefusedBy | null;
 }
 
 /** POST /joins: the code, shown this once. */
@@ -181,12 +187,14 @@ function viewOf(
           },
     runnerId: row.runnerId,
     others: othersOf(row).length,
+    refusedBy: row.refusedBy,
   };
 }
 
 export type {
   JoinRow as Row,
   JoinState as State,
+  JoinRefusedBy as RefusedBy,
   JoinComputer as Computer,
   JoinView as View,
   JoinMade as Made,

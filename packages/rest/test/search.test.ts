@@ -12,6 +12,7 @@ import {
   searchCommits,
   searchIssues,
   searchRepositories,
+  searchWikis,
   type CodeSearchQuery,
   type CommitSearchQuery,
   type MetaSearchQuery,
@@ -19,6 +20,7 @@ import {
 import { HEAD, PARENT, TREE } from "./code-fake.ts";
 import {
   AGENT,
+  DOCS,
   KIOSK,
   ORIGIN,
   READS_ASKED,
@@ -789,6 +791,71 @@ void describe("search issues and repositories", () => {
         ),
         refused(422, "first 100 results"),
       );
+  });
+
+  void it("gives the wiki pages the caller reads, narrowed, with no count, and says when another follows", async () => {
+    const { deps, counts } = world(mona);
+    const before = counts.reads;
+    const found = await searchWikis(
+      deps,
+      meta('"cut a" release in:body org:octo-org', { page: "2", perPage: "5" }),
+    );
+    assert.equal(counts.reads - before, BOUNDS.searchWikis);
+    assert.deepEqual(Object.fromEntries(lastAsked()), {
+      q: '"cut a" release',
+      in: "text",
+      owner: "octo-org",
+      page: "2",
+      perPage: "5",
+    });
+    assert.deepEqual(
+      { page: found.page, perPage: found.perPage, more: found.more },
+      { page: 2, perPage: 5, more: true },
+    );
+    assert.deepEqual(found.body, {
+      incomplete_results: false,
+      withheld: ["contents"],
+      items: [
+        {
+          name: "Release Process",
+          path: "ops/Release Process.md",
+          title: "Release process",
+          title_ranges: [[0, 7]],
+          html_url: ORIGIN + "/octo-org/docs/wiki/Release%20Process",
+          repository: {
+            id: DOCS,
+            name: "docs",
+            full_name: "octo-org/docs",
+            private: true,
+            visibility: "private",
+            html_url: ORIGIN + "/octo-org/docs",
+          },
+          lines: [
+            {
+              text: "cut a release",
+              ranges: [[6, 13]],
+              before: true,
+              after: false,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  void it("searches wikis for no qualifier it can't apply, a repository named among them, before it reads anything", async () => {
+    const { deps, counts } = world(mona);
+    const before = total(counts);
+    for (const q of [
+      "release repo:octo-org/docs",
+      "release updated:>2026-01-01",
+    ])
+      await assert.rejects(
+        searchWikis(deps, meta(q)),
+        refused(422, "can't apply " + (q.split(" ")[1] ?? "") + ":"),
+      );
+    await assert.rejects(searchWikis(deps, meta(" ")), refused(422, "missing"));
+    assert.equal(total(counts), before);
   });
 
   void it("pages a search with no words by the number its Link gives, past a page by number", async () => {

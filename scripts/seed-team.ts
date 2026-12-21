@@ -1062,7 +1062,6 @@ TEAM.forEach((m, i) =>
         issues: "write",
         pull_requests: "write",
         checks: "write",
-        agents: "write",
       },
       repositories: REPOS,
       ...(m.budget > 0
@@ -1784,11 +1783,11 @@ const makeCrewmate = async (
         contents: "write",
         issues: "write",
         pull_requests: "write",
-        ...(leads ? { agents: "write" } : {}),
       },
       repositories: REPOS,
       budget_usd: budget,
     },
+    may_start: leads,
   });
   const full = typeof made.login === "string" ? made.login : login(name);
   agentIds.set(full, idOf(made));

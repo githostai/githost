@@ -10,6 +10,11 @@
 // (NEW_STORE). The first write also starts the backfill, which marks every repository this Tenant
 // lists a page at a time, so the ones from before the writer get rows. Its marks rewrite (forget,
 // then index), so running it again rebuilds the Tenant's rows whatever versions the store holds.
+//
+// Its public wikis' pages go the same way (githost/githost#385), once a write has no more facts to send:
+// each page as it changes, and a wiki's every page when it becomes public, is turned on, or is
+// rebuilt. One that stops being public has its pages deleted there, a step at a time. Until then
+// the store's rows show nothing: a search asks this Tenant before it shows one.
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { reads, type Writer } from "@githost/directory/d1";
 import * as FactsD1 from "@githost/directory/facts";
@@ -17,9 +22,11 @@ import { factStoresOf } from "../../fact-stores.ts";
 import { FACTS_MIGRATIONS } from "@githost/directory/schema";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as WikiPages from "@githost/directory/wiki-pages";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as DirectorySql from "../directory/directory-sql.ts";
 import type * as Tenant from "../tenant.ts";
+import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import * as FactsSql from "./facts-sql.ts";
 
 /** Repositories one facts/write sends (indexFacts takes them in one statement each way). */
@@ -90,6 +97,7 @@ function changed(
   now: number,
 ): void {
   if (!SEARCHED.has(type)) return;
+  if (wikiFollows(context, repoId)) queueWrite(context.sql, now + COALESCE_MS);
   // The store holds only a mark for a private repository (write), which its facts don't change; going
   // public is an event of its own, and that write sends them as they stand then.
   if (
@@ -98,6 +106,29 @@ function changed(
   )
     return;
   FactsSql.markChanged(context.sql, repoId, stampOf(context.sql, now));
+  queueWrite(context.sql, now + COALESCE_MS);
+}
+
+/** Whether the store is to be given its wiki's pages now, or rid of them: it began or stopped being public. */
+function wikiFollows(context: Tenant.Context, repoId: number): boolean {
+  const { sql } = context;
+  const open = FactsSql.wikiIsPublic(sql, repoId);
+  const stored = FactsSql.selectWiki(sql, repoId);
+  if (open === (stored !== undefined && stored.dropping === 0)) return false;
+  if (!open && stored === undefined) return false;
+  FactsSql.walkWiki(sql, repoId, !open);
+  return true;
+}
+
+/** Ingest wrote or removed a page of `repoId`'s wiki: the store follows, where it has that wiki. */
+function wikiPageChanged(
+  context: Tenant.Context,
+  repoId: number,
+  path: string,
+  now: number,
+): void {
+  if (FactsSql.selectWiki(context.sql, repoId)?.dropping !== 0) return;
+  FactsSql.markWikiPage(context.sql, repoId, path);
   queueWrite(context.sql, now + COALESCE_MS);
 }
 
@@ -125,13 +156,63 @@ function writerOf(env: Tenant.Context["env"], store: number): Writer {
   };
 }
 
+/** One step of the wikis' pages: those that changed in one repository, or the next of a walk. */
+async function writeWiki(context: Tenant.Context, w: Writer): Promise<void> {
+  const { sql } = context;
+  const tenant = context.entity.tenantId;
+  const marks = FactsSql.pageWikiMarks(sql, WikiPages.WIKI_PAGES_SENT);
+  const [first] = marks;
+  if (first !== undefined) {
+    const pages = WikiTextSql.selectPages(
+      sql,
+      first.repoId,
+      marks.map((m) => m.path),
+    );
+    countItems(marks.length);
+    const here = new Set(pages.map((p) => p.path));
+    await WikiPages.syncWikiPages(w, tenant, first.repoId, {
+      pages,
+      gone: marks.flatMap((m) => (here.has(m.path) ? [] : [m.path])),
+    });
+    FactsSql.clearWikiMarks(sql, marks);
+    return;
+  }
+  const walk = FactsSql.nextWikiWalk(sql);
+  if (walk === undefined) return;
+  const { repoId } = walk;
+  if (walk.dropping === 1) {
+    if (!(await WikiPages.dropWikiPages(w, tenant, repoId)))
+      FactsSql.forgetWiki(sql, repoId);
+    return;
+  }
+  const after = walk.after ?? "";
+  const pages = WikiTextSql.selectPagesAfter(
+    sql,
+    repoId,
+    after,
+    WikiPages.WIKI_PAGES_SENT,
+  );
+  countItems(pages.length);
+  const to =
+    pages.length < WikiPages.WIKI_PAGES_SENT
+      ? null
+      : (pages.at(-1)?.path ?? null);
+  await WikiPages.syncWikiPages(w, tenant, repoId, {
+    pages,
+    gone: [],
+    range: { after, to },
+  });
+  FactsSql.wikiWalked(sql, walk, to);
+}
+
 /**
  * One facts/write: the store recorded (and the backfill started) at the first; a backfill page
  * marked if one runs; then a page of marks sent (≤ 2 subrequests: the forgotten, then the indexed)
  * and cleared unless they changed again meanwhile. A row to rewrite is forgotten and then indexed
  * afresh, a private repository's too: the store may hold it as public. A private repository's name
  * and owner are never sent: its row stays only as the mark that stops an older publicize. Throws on a failed
- * write, and the drain tries again; what's left queues the next.
+ * write, and the drain tries again; what's left queues the next. With no facts to send, a step of
+ * the wikis' pages instead (≤ 1 subrequest), which the store keeps only beside their repository's.
  */
 async function write(context: Tenant.Context): Promise<void> {
   const { sql } = context;
@@ -143,7 +224,12 @@ async function write(context: Tenant.Context): Promise<void> {
       const ids = FactsSql.repoIdsAfter(sql, backfillAfter, BACKFILL_PAGE);
       countItems(ids.length);
       const version = stampOf(sql, Date.now());
-      for (const repoId of ids) FactsSql.markRewrite(sql, repoId, version);
+      for (const repoId of ids) {
+        FactsSql.markRewrite(sql, repoId, version);
+        // A rebuild sends a public wiki's every page again, as it sends its repository's row.
+        if (FactsSql.wikiIsPublic(sql, repoId))
+          FactsSql.walkWiki(sql, repoId, false);
+      }
       FactsSql.setBackfill(
         sql,
         ids.length < BACKFILL_PAGE ? null : (ids.at(-1) ?? null),
@@ -203,13 +289,18 @@ async function write(context: Tenant.Context): Promise<void> {
     await FactsD1.forgetFacts(w, tenant, gone);
     await FactsD1.indexFacts(w, facts);
   }
+  // In a write of its own, so one message makes no more calls than its facts do, and a turn of this
+  // object still reaches what's queued behind it.
+  if (page.length === 0 && store !== null)
+    await writeWiki(context, writerOf(context.env, store));
   context.storage.transactionSync(() => {
     FactsSql.clearChanged(sql, page);
     // More to send goes on at once; what changed meanwhile waits its window.
     const at = Date.now();
     if (
       FactsSql.selectState(sql).backfillAfter !== null ||
-      page.length === FACTS_PAGE
+      page.length === FACTS_PAGE ||
+      FactsSql.wikisLeft(sql)
     )
       queueWrite(sql, at);
     else if (FactsSql.pageChanged(sql, 1).length > 0)
@@ -217,4 +308,12 @@ async function write(context: Tenant.Context): Promise<void> {
   });
 }
 
-export { BACKFILL_PAGE, FACTS_PAGE, changed, ownerChanged, resume, write };
+export {
+  BACKFILL_PAGE,
+  FACTS_PAGE,
+  changed,
+  ownerChanged,
+  resume,
+  wikiPageChanged,
+  write,
+};

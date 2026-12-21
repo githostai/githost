@@ -135,7 +135,9 @@ carries the Project's team ids, and the Tenant answers which of them the caller 
 with `teams`, so a deleted team counts for nothing), for a person inside the organization only, never an agent. So a
 team role costs no subrequest, and stays exact however many teams someone is in. The Project copies its teams to the
 directory (`project_teams`, keyed by owner, since team ids are an organization's own) for the team's page, which reads
-a page of them in one call. An export doesn't carry a Project's teams yet: an export has no way to name a team.
+a page of them in one call. A backup names each team by slug (the export's `teams` list, from the owner's Tenant), and
+a restore gives its role to the team of that slug in the organization, whose teams it makes first, and to no team
+when none has it.
 
 Add item's presets (the `v` it posts) are its column's, lane's and slice's values and then what the view's
 filter names (lib/projects/filter-fills.ts): the filter is read by the Project's own parser
@@ -177,8 +179,8 @@ before runs the link workflow.
 **Auto-add sub-issues to project** is the Repo's: when an issue gets a parent (`issues.parent_issue_added`), it offers
 the sub-issue, through its own queue, to each Project that holds the parent and doesn't hold it (`markSubOffered`).
 That's one `project-items/offer` call each, as auto-add makes. The Project adds it only while the workflow is on, as
-whoever last changed the workflow (`workflows.by_*`, migration 0027). It doesn't add a Project's existing sub-issues,
-and only sub-issues in the parent's own repository, as an item's facts know its parent only there.
+whoever last changed the workflow (`workflows.by_*`, migration 0027). The Repo finds the Projects that hold the
+parent among its own items, so it offers a sub-issue whose parent is in the same repository.
 
 An issue's news can arrive late. `contentChanged` ignores any that's older than what the item has.
 

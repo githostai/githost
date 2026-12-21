@@ -32,17 +32,12 @@ async function world(endsIn = HOUR): Promise<number> {
   await makeWorld(RUNNER_FIXTURES.joinOrg);
   const made = await construct("stranger");
   if (made.status !== 201) throw new Error(await made.text());
+  const endsAt = Date.now() + endsIn;
   await storeToken("person", "p", {
     full: true,
     revoked: false,
     tokenId: "t-full",
-  });
-  const endsAt = Date.now() + endsIn;
-  await runInDurableObject(stubOf("person"), (_i, state) => {
-    state.storage.sql.exec(
-      "UPDATE Token SET expiresAt = ? WHERE tokenId = 't-full'",
-      endsAt,
-    );
+    expiresAt: endsAt,
   });
   return endsAt;
 }
@@ -145,6 +140,18 @@ async function revoke(): Promise<void> {
   expect(revoked.status, JSON.stringify(revoked.body)).toBeLessThan(300);
 }
 
+/** `account`'s audit entries about computer `id`, oldest first. */
+const entries = (account: FixtureAccount, id: string) =>
+  runInDurableObject(stubOf(account), (_i, state) =>
+    state.storage.sql
+      .exec<{ entry: string }>(
+        "SELECT entry FROM audit_log WHERE json_extract(entry, '$.what') = 'computer' ORDER BY seq",
+      )
+      .toArray()
+      .map((row): unknown => JSON.parse(row.entry))
+      .filter((entry) => field(field(entry, "on"), "id") === id),
+  );
+
 /** `account`'s queue, run until it's empty or `max` alarms. */
 async function settle(account: FixtureAccount, max = 8): Promise<void> {
   for (let i = 0; i < max; i++)
@@ -171,6 +178,77 @@ describe("a computer added with a person's token", () => {
     await settle("person");
     const ended = await runner("person", id);
     expect(ended?.revokedBy).toBe("token");
+    // Its owner's log has it added, by the person and through the token, and ended as that token did.
+    const log = await entries("person", id);
+    expect(log).toHaveLength(2);
+    expect(log[0]).toMatchObject({
+      before: null,
+      after: { kind: "local", createdBy: ACCOUNTS.person, madeWith: "t-full" },
+      by: { kind: "user", id: ACCOUNTS.person },
+      through: { kind: "token", id: "t-full" },
+    });
+    expect(log[1]).toMatchObject({
+      before: {
+        createdBy: ACCOUNTS.person,
+        madeWith: "t-full",
+        removedAs: "token",
+      },
+      after: null,
+      from: { why: "token-ended" },
+    });
+    // The token by its id, and the computer's credential not at all.
+    expect(JSON.stringify(log)).not.toContain(token);
+  });
+
+  it("ends with the person's account, on their own account and on an organization's", async () => {
+    await world();
+    const own = await joinComputer("person", "person", "laptop", "full");
+    const orgs = await joinComputer("org", "person", "office", "full");
+    // A site administrator ends a person's account.
+    const revoked = await atObject(
+      "person",
+      await principalSeal("admin", "session"),
+      "POST",
+      "/revoke",
+    );
+    expect(revoked.status, JSON.stringify(revoked.body)).toBeLessThan(300);
+    expect(await verifies("person", own.token)).toBe(401);
+    await settle("person");
+    expect(await verifies("org", orgs.token)).toBe(401);
+    expect((await runner("org", orgs.id))?.revokedBy).toBe("token");
+    expect(await entries("org", orgs.id)).toHaveLength(2);
+  });
+
+  it("removed by its owner, or by itself, goes in the log by who did it", async () => {
+    await world();
+    const byOwner = await joinComputer("person", "person", "laptop", "full");
+    const removed = await atObject(
+      "person",
+      await principalSeal("person", "session"),
+      "DELETE",
+      "/runners/" + byOwner.id,
+    );
+    expect(removed.status).toBeLessThan(300);
+    expect((await entries("person", byOwner.id))[1]).toMatchObject({
+      before: { removedAs: "owner" },
+      by: { kind: "user", id: ACCOUNTS.person },
+    });
+    const byItself = await joinComputer("person", "person", "desk");
+    expect((await entries("person", byItself.id))[0]).toMatchObject({
+      after: { madeWith: null },
+      through: { kind: "signed-in" },
+    });
+    const left = await atObject(
+      "person",
+      byItself.token,
+      "POST",
+      "/runner/leave",
+    );
+    expect(left.status).toBeLessThan(300);
+    expect((await entries("person", byItself.id))[1]).toMatchObject({
+      before: { removedAs: "self" },
+      by: null,
+    });
   });
 
   it("on an organization's is removed as the person's queue tells it", async () => {
@@ -197,6 +275,28 @@ describe("a computer added with a person's token", () => {
     // Its runner/ends, queued for then, runs.
     await settle("org");
     expect((await runner("org", id))?.revokedBy).toBe("token");
+  });
+
+  it("ends earlier when its token is made to", async () => {
+    await world();
+    const own = await joinComputer("person", "person", "laptop", "full");
+    const orgs = await joinComputer("org", "person", "office", "full");
+    const sooner = Date.now() + HOUR / 2;
+    const changed = await atObject(
+      "person",
+      await principalSeal("person", "session"),
+      "PATCH",
+      "/tokens/t-full",
+      { expiresAt: sooner },
+    );
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    await settle("person");
+    expect((await runner("person", own.id))?.endsAt).toBe(sooner);
+    expect((await runner("org", orgs.id))?.endsAt).toBe(sooner);
+    // Revoked after, they still hear of it.
+    await revoke();
+    await settle("person");
+    expect((await runner("org", orgs.id))?.revokedBy).toBe("token");
   });
 
   it("takes an earlier end, and never a later one", async () => {
@@ -314,6 +414,10 @@ describe("a computer added to an organization", () => {
     for (const { id, token } of [signedIn, byToken]) {
       const ended: Runner.Val | undefined = await runner("org", id);
       expect(ended?.revokedBy).toBe("adder");
+      expect((await entries("org", id))[1]).toMatchObject({
+        before: { removedAs: "adder" },
+        from: { why: "adder-gone" },
+      });
       expect(await verifies("org", token)).toBe(401);
     }
   });

@@ -25,8 +25,7 @@ it:
   the [Projects](projects.md) linked to it.
 
 A plan is a document like any other, and you can keep one in the repository, the wiki or an issue.
-githost gives no file name a special meaning for it. To tell agents where it is, say so in the
-repository's `AGENTS.md`.
+To tell agents where it is, say so in the repository's `AGENTS.md`.
 
 ## Open questions
 

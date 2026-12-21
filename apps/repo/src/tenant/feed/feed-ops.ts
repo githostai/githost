@@ -14,13 +14,14 @@ import type * as Directory from "../directory/directory.ts";
 import * as MadeOps from "../reach/made-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as ReviewsOps from "../reviews/reviews-ops.ts";
+import * as WikiTextOps from "../wiki-text/wiki-text-ops.ts";
 import type * as Tenant from "../tenant.ts";
 import * as ViewsSql from "../views/views-sql.ts";
 import * as TimelineSql from "../timeline/timeline-sql.ts";
 import * as EventPermissions from "../../events/event-permissions.ts";
 import * as FeedSql from "./feed-sql.ts";
 import type * as Feed from "./feed.ts";
-import { NO_SIG, REPOS_COUNTED } from "./feed.ts";
+import { MAX_AGENTS, NO_SIG, REPOS_COUNTED } from "./feed.ts";
 
 /** Most rows one page scans for a reader who sees few: a short page and a cursor, never more work. */
 const MAX_SCAN = 1000;
@@ -28,8 +29,6 @@ const MAX_SCAN = 1000;
 const MAX_RANKED = 50;
 /** Rows read per scan step. */
 const STEP = 100;
-/** The most agents one read of the agents page counts: a page of theirs (the web's and MCP's, 50). */
-const MAX_AGENTS = 50;
 
 const contract = (message: string): never => {
   throw new HttpError({ status: 400, type: "contract", message });
@@ -424,6 +423,19 @@ async function pull(
         ...ranked,
       };
     }
+    case "wikis":
+      return {
+        ...WikiTextOps.found(
+          context,
+          reader,
+          q.q ?? "",
+          q.wikis ?? {},
+          q.limit,
+          now,
+        ),
+        cursor: null,
+        ...ranked,
+      };
     case "reviews":
     case "waiting": {
       const filter = q.filter ?? "all";

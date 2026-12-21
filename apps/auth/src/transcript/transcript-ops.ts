@@ -128,6 +128,15 @@ function parseCheckBody(body: unknown): Session.TranscriptCheckBody {
 }
 
 /**
+ * A session the caller may append to, and on a person's machine whether what was said there before
+ * the person's yes may go too (undefined for a runner's, which sends all of it).
+ */
+type Appending = {
+  readonly row: Session.Val;
+  readonly earlier: boolean | undefined;
+};
+
+/**
  * The session, when the caller may append to it: the runner that holds it (its runner claims name
  * the session's runner and owner), or the agent itself for its own session on a person's machine
  * (machinesSession). Otherwise why not.
@@ -135,7 +144,7 @@ function parseCheckBody(body: unknown): Session.TranscriptCheckBody {
 async function appendersSession(
   access: Account.ContextAccess,
   session: string,
-): Promise<Session.Val | Session.TranscriptRefusal> {
+): Promise<Appending | Session.TranscriptRefusal> {
   const { caller, context } = access;
   if (caller.kind === "claims" && AccountOps.isSelf(access))
     return await machinesSession(access, session);
@@ -153,7 +162,7 @@ async function appendersSession(
     row.runnerOwnerId !== claims.owner
   )
     return "no-session";
-  return row;
+  return { row, earlier: undefined };
 }
 
 /**
@@ -162,12 +171,13 @@ async function appendersSession(
  * otherwise `not-chosen`, and the plugin keeps them on the machine. The person's own object is asked
  * at every append (1 call, and 1 to see they're still in the organization that owns the agent), so
  * turning it off, or leaving, stops the next one. A runner's session is never the agent's
- * to append to: its runner holds it.
+ * to append to: its runner holds it. With the yes comes whether what was said before it may go too:
+ * the plugin sends from where it first hears the yes unless so (githost/githost#479).
  */
 async function machinesSession(
   access: Account.ContextAccess,
   session: string,
-): Promise<Session.Val | Session.TranscriptRefusal> {
+): Promise<Appending | Session.TranscriptRefusal> {
   const { context } = access;
   const agent = context.entity;
   if (agent.type !== "Bot") return "no-session";
@@ -184,9 +194,37 @@ async function machinesSession(
     id: on.machineId,
     name: on.name,
   });
-  if (answer !== "githost") return "not-chosen";
+  if (answer.answer !== "githost") return "not-chosen";
   // After the await: the session as it stands now.
-  return SessionSql.select(context.sql, ref) ?? "no-session";
+  const kept = SessionSql.select(context.sql, ref);
+  return kept === undefined
+    ? "no-session"
+    : { row: kept, earlier: answer.earlier };
+}
+
+/**
+ * Whether a session's transcript can go on (githost#315): one deleted, closed with its last piece, or
+ * past its days since the session ended (let go, or about to be) can't, and its conversation begins a
+ * new session. One with nothing sent yet has no row, and goes on.
+ */
+function goesOn(
+  context: Account.Context,
+  session: { readonly id: string; readonly endedAt: number | null },
+  now: number,
+): boolean {
+  const t = TranscriptSql.select(context.sql, {
+    accountId: context.entity.accountId,
+    session: session.id,
+  });
+  if (t !== undefined && (t.deletedAt !== null || t.finalAt !== null))
+    return false;
+  const days =
+    t?.keepDays !== undefined && t.keepDays !== null && t.keepDays > 0
+      ? t.keepDays
+      : Transcript.TRANSCRIPT_DAYS;
+  return (
+    session.endedAt === null || now - session.endedAt < days * Transcript.DAY_MS
+  );
 }
 
 /** May a part go now: the check, and a runner's closed a day after its session ended. */
@@ -242,11 +280,14 @@ async function checkTranscript(
   body: Session.TranscriptCheckBody,
   now: number,
 ): Promise<Session.TranscriptCheck> {
-  const row = await appendersSession(access, session);
-  if (typeof row === "string") return { refused: row };
+  const appending = await appendersSession(access, session);
+  if (typeof appending === "string") return { refused: appending };
   const t = transcriptOf(access.context, session);
   armIfFull(access.context, t);
-  return checkAt(row, t, body.start, body.length, now);
+  const c = checkAt(appending.row, t, body.start, body.length, now);
+  return "ok" in c && appending.earlier !== undefined
+    ? { ok: true, earlier: appending.earlier }
+    : c;
 }
 
 /**
@@ -275,8 +316,9 @@ async function appendTranscript(
   const start = offsetOf(params, "start", null);
   const final = params.get("final") === "true";
   const { context } = access;
-  const row = await appendersSession(access, session);
-  if (typeof row === "string") return { refused: row };
+  const appending = await appendersSession(access, session);
+  if (typeof appending === "string") return { refused: appending };
+  const { row } = appending;
   const length = bytes.byteLength;
   const before = transcriptOf(context, session);
   armIfFull(context, before);
@@ -358,7 +400,7 @@ async function appendTranscript(
 
 /**
  * Who may read its transcripts: the agent itself, its person owner, or its chain (still a member,
- * 1), and no one else: not a site administrator, not a deputy or an organization's owner outside the
+ * 1), and no one else: not a site administrator, not an organization's owner outside the
  * chain, and never because a repository is public (requirements.md, "Every mechanism"). Anyone else
  * is answered as if there were no such session, the same 404. Only a full credential reads one (a
  * session, or a full-access token): a fine-grained token names repositories and permissions, and
@@ -1034,6 +1076,7 @@ function isUploaded(v: unknown): v is R2UploadedPart {
 export {
   appendTranscript,
   deletionOf,
+  goesOn,
   deleteTranscript,
   askWhole,
   stepWholes,

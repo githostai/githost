@@ -8,6 +8,7 @@ import {
   runInDurableObject,
 } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
+import { NOBODY } from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as Account from "../../src/account/account.ts";
 import type { AccountDomain } from "../../src/account/account-domain.ts";
@@ -523,10 +524,7 @@ describe("a token with an end", () => {
   it("gives an agent that can't outlast it by any token of its own", async () => {
     const at = Date.now() + 30 * DAY;
     const { seal } = await makeToken("person", { expires: { kind: "at", at } });
-    const { id, token } = await makeAgent(seal, "worker", {
-      ...GRANT,
-      scopes: { ...GRANT.scopes, agents: "write" },
-    });
+    const { id, token } = await makeAgent(seal, "worker", GRANT);
     const own = await sealFor(id, token);
     const mint = (expires: unknown) =>
       call(id, own, "POST", "/tokens", { ...FINE, expires });
@@ -710,10 +708,7 @@ describe("the warning before agents' tokens run out", () => {
   it("comes a week before and the day before, once for all whose tokens end together", async () => {
     const at = Date.now() + 8 * DAY;
     const { seal } = await makeToken("person", { expires: { kind: "at", at } });
-    const a = await makeAgent(seal, "one", {
-      ...GRANT,
-      scopes: { ...GRANT.scopes, agents: "write" },
-    });
+    const a = await makeAgent(seal, "one", GRANT);
     const b = await makeAgent(seal, "two");
     const kid = await makeAgent(await sealFor(a.id, a.token), "kid");
     const ids = [a.id, b.id, kid.id];
@@ -765,10 +760,12 @@ describe("carrying an agent on", () => {
   /** Its tokens ran out: their end is put in the past, as time would. */
   const runOut = async (id: number, at: number): Promise<void> => {
     await runInDurableObject(stubOfId(id), (_instance, state) => {
-      state.storage.sql.exec(
-        "UPDATE Token SET expiresAt = ? WHERE expiresAt IS NOT NULL",
-        at,
-      );
+      AuditSql.act(state.storage, { actor: NOBODY, now: Date.now() }, () => {
+        state.storage.sql.exec(
+          "UPDATE Token SET expiresAt = ? WHERE expiresAt IS NOT NULL",
+          at,
+        );
+      });
     });
   };
 
@@ -886,10 +883,7 @@ describe("carrying an agent on", () => {
     const kept = await makeToken("person", ends);
     const stolen = await makeToken("person", ends);
     const mine = await makeAgent(kept.seal, "a-mine");
-    const theirs = await makeAgent(stolen.seal, "theirs", {
-      ...GRANT,
-      scopes: { ...GRANT.scopes, agents: "write" },
-    });
+    const theirs = await makeAgent(stolen.seal, "theirs", GRANT);
     const child = await makeAgent(
       await sealFor(theirs.id, theirs.token),
       "theirs-too",
@@ -1409,15 +1403,21 @@ describe("setting an organization's agent's grant", () => {
     }
   });
 
-  it("on agents: write, may let the agent make agents, and take it away", async () => {
+  it("never names agents: whether it may start them is its own switch, turned on the same token (#530)", async () => {
     const { seal } = await makeToken("person");
+    const { id } = await makeAgent(seal, "lead");
     const leads = { ...GRANT, scopes: { ...GRANT.scopes, agents: "write" } };
-    const { id } = await makeAgent(seal, "lead", leads);
-    expect((await set(id, seal, GRANT)).status).toBe(200);
-    expect((await set(id, seal, leads, 1)).status).toBe(200);
-    // Making agents has no lesser level.
-    const reads = { ...GRANT, scopes: { agents: "read" } };
-    expect((await set(id, seal, reads, 2)).status).toBe(422);
+    expect((await set(id, seal, leads)).status).toBe(422);
+    const turn = async (on: boolean) =>
+      (await call(id, seal, "PUT", "/may-start", { mayStart: on })).status;
+    expect(await turn(false)).toBe(200);
+    expect(await turn(true)).toBe(200);
+    // A token that manages another's agents, or none, doesn't.
+    const plain = await makeToken("person", { agentsOrg: null });
+    expect(
+      (await call(id, plain.seal, "PUT", "/may-start", { mayStart: false }))
+        .status,
+    ).toBe(403);
   });
 
   it("is recorded under the token that sets it, and only when it changes", async () => {
@@ -1645,6 +1645,7 @@ describe("an organization's agent on a member's own machine (requirements §7)",
       name: MACHINE.name,
       transcripts: "machine",
       choice: "machine",
+      earlier: false,
     });
     expect(await append(made.id, made.token, session, 7)).toEqual({
       refused: "not-chosen",

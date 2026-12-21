@@ -370,18 +370,36 @@ async function revokeToken(
   );
 }
 
+/** `PATCH /tokens/:tokenId`: a token renamed, narrowed, or made to end sooner; widened only by whoever could make it. */
+async function changeToken(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  tokenId: string,
+  body: Credential.TokenChangeBody,
+): Promise<Credential.View> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "PATCH",
+    "/tokens/" + segment(tokenId),
+    { json: body },
+  );
+  return response.json<Credential.View>();
+}
+
 /** `POST /tokens/:tokenId/rotate`: a new token in the old one's place; the old one and its sessions end. */
 async function rotateToken(
   access: Client.AccountAccess,
   ref: Account.Ref,
   tokenId: string,
+  body: Credential.RotateBody | null = null,
 ): Promise<Credential.TokenRotated> {
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
     "/tokens/" + segment(tokenId) + "/rotate",
-    null,
+    body === null ? null : { json: body },
   );
   return response.json<Credential.TokenRotated>();
 }
@@ -424,6 +442,7 @@ export {
   issueToken,
   createFullToken,
   revokeToken,
+  changeToken,
   recordTokenExport,
   revokeTokensMadeBy,
   rotateToken,

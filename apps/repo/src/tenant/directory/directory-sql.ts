@@ -4,6 +4,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0012 from "../../../migrations/directory/0012-tables.sql";
 import migration0013 from "../../../migrations/directory/0013-one-owner.sql";
 import migration0014 from "../../../migrations/directory/0014-no-archived-fill.sql";
+import migration0015 from "../../../migrations/directory/0015-has-wiki.sql";
 import topics0001 from "../../../migrations/directory-topics/0001-topics.sql";
 import sinceMigration0001 from "../../../migrations/directory-since/0001-initial.sql";
 import * as ChainSince from "@githost/lib/chain-since";
@@ -21,6 +22,7 @@ const directoryMigrations: readonly Migration[] = [
     name: "no-archived-fill",
     sql: migration0014,
   },
+  { aspect: "directory", version: 15, name: "has-wiki", sql: migration0015 },
   // Its own aspect, starting at 1, so it waits on no other change to the directory aspect's numbers.
   { aspect: "directory-topics", version: 1, name: "topics", sql: topics0001 },
   {
@@ -58,11 +60,16 @@ type RepoFacts = {
   readonly archived: boolean | null;
   /** Whether everyone who can read it reads what agents say about it; null: unchanged, as archived. */
   readonly publicStatuses: boolean | null;
+  /** Whether its wiki is on; null: unchanged, as archived. */
+  readonly hasWiki: boolean | null;
 };
 
 /** A repository as a list reads it: the row and its facts. */
 type RepoFull = RepoRow &
-  Omit<RepoFacts, "repoId" | "topics" | "archived" | "publicStatuses"> & {
+  Omit<
+    RepoFacts,
+    "repoId" | "topics" | "archived" | "publicStatuses" | "hasWiki"
+  > & {
     /** A JSON array of names. */
     readonly topics: string;
   };
@@ -82,7 +89,8 @@ const REPO_COLUMNS =
   "r.last_push_ref AS lastPushRef, r.last_push_id AS lastPushId, r.refs AS refs, r.open_pulls AS openPulls, r.topics AS topics";
 /** REPO_COLUMNS and what only the read by name shows. */
 const NAMED_COLUMNS =
-  REPO_COLUMNS + ", r.archived AS archived, r.checks AS checks";
+  REPO_COLUMNS +
+  ", r.archived AS archived, r.checks AS checks, r.has_wiki AS hasWiki";
 /** The same columns, unqualified, for RETURNING. */
 const REPO_RETURNING =
   "repo_id AS repoId, name, owner_id AS ownerId, visibility, created_at AS createdAt";
@@ -122,7 +130,7 @@ function setFacts(sql: SqlStorage, f: RepoFacts): RepoRow | undefined {
     .exec<RepoRow>(
       "UPDATE repos SET description = ?, topics = COALESCE(?, topics), default_branch = ?, parent_id = ?, updated_at = ?, " +
         "pushed_at = ?, last_push_ref = ?, last_push_id = ?, refs = ?, open_pulls = ?, archived = COALESCE(?, archived), " +
-        "public_statuses = COALESCE(?, public_statuses) " +
+        "public_statuses = COALESCE(?, public_statuses), has_wiki = COALESCE(?, has_wiki) " +
         "WHERE repo_id = ? RETURNING " +
         REPO_RETURNING,
       f.description,
@@ -137,6 +145,7 @@ function setFacts(sql: SqlStorage, f: RepoFacts): RepoRow | undefined {
       f.openPulls,
       f.archived === null ? null : f.archived ? 1 : 0,
       f.publicStatuses === null ? null : f.publicStatuses ? 1 : 0,
+      f.hasWiki === null ? null : f.hasWiki ? 1 : 0,
       f.repoId,
     )
     .toArray()[0];
@@ -222,7 +231,7 @@ function removeRepo(sql: SqlStorage, repoId: number): RepoRow | undefined {
     .toArray();
   sql
     .exec(
-      "DELETE FROM invitations WHERE repo_id = ? RETURNING invite_id",
+      "DELETE FROM invitations INDEXED BY invitations_repo WHERE repo_id = ? RETURNING invite_id",
       repoId,
     )
     .toArray();
@@ -283,6 +292,7 @@ type ListedRow = RepoFull & {
 /** A row of the read by name: whether its default branch passes besides, as JSON (null: not known yet). */
 type NamedRow = ListedRow & {
   readonly archived: number;
+  readonly hasWiki: number;
   readonly checks: string | null;
 };
 

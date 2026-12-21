@@ -6,6 +6,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0004 from "../../migrations/runner/0004-tables.sql";
 import migration0005 from "../../migrations/runner/0005-ends.sql";
+import back0001 from "../../migrations/runner-back/0001-by-agents.sql";
 import keyFound0001 from "../../migrations/runner-key-found/0001-initial.sql";
 import * as Runner from "./runner.ts";
 
@@ -19,6 +20,14 @@ const runnerMigrations: readonly Migration[] = [
     version: 1,
     name: "initial",
     sql: keyFound0001,
+  },
+  // The owner's own runner/back goes, now that the agents a computer stopped are told it's back: an
+  // aspect of its own, so it orders against no other change to the runner's tables.
+  {
+    aspect: "runner-back",
+    version: 1,
+    name: "by-agents",
+    sql: back0001,
   },
 ];
 

@@ -32,6 +32,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Construct the account (auth's create, after the directory claim). External resources go first: the Tenant's POST / (people and organizations; an agent's home is its owner's Tenant), then its Inbox's POST /, both S(auth, \"construct\"). Then its first facts on the Account stream to its home Tenant (account/created, and an agent's account/grant at version 0), S(auth, \"replication\").",
+    // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "account",
@@ -90,6 +92,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "Change the profile, its name and bio (an organization's description): the account itself, never a session's token, or an owner of the organization (its Tenant says, 1). An agent's is its bio alone: the agent itself, in a session too, an owner of its organization (1), or whoever may set its goal (SessionOps.requireMayRun, 3). A new name's `account/profile` fact goes to the Tenant (1).",
+    // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
+    rows: { read: 30, written: 6 },
   },
   {
     aspect: "account",
@@ -340,6 +344,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "credential",
+    method: "PATCH",
+    path: "/tokens/:tokenId",
+    // As DELETE /tokens/:tokenId: the token, its audit entry, and the web sessions it opened when what it may do moved.
+    rows: { read: 130, written: 60 },
+    accepts: [principal],
+    subrequests: 3,
+    summary:
+      "Change a live personal token (githost#548): its name, an earlier end, and a person's token's permissions and repositories. Asked as making one is (the account itself, its person owner, an owner of its organization (1) or an administrator (1), on a full credential; a person signed in), or by the token itself, which may narrow, rename itself or end sooner and never widen (403). A later end is rotate's (422). An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
+  },
+  {
+    aspect: "credential",
     method: "POST",
     path: "/tokens/:tokenId/exported",
     // The token and the audit entry: 15 R, 10 W.
@@ -358,7 +373,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3,
     summary:
-      "Rotate a token (the account itself, its person owner, an owner of its organization, 1, or an administrator, 1; a person's fine-grained one, only in a session they signed in to, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
+      "Rotate a token, with `{expires}` for a new end (Renew…, judged as making one is, and never asked by the token itself, 403) or none to keep its lifetime (the account itself, its person owner, an owner of its organization, 1, or an administrator, 1; a person's fine-grained one, only in a session they signed in to, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
   },
   {
     aspect: "ratelimit",
@@ -381,6 +396,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Charge a request whose cost was known only at its end. `for` must be this account.",
+    // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ratelimit",
@@ -400,6 +417,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The caps and buckets: an administrator (the caller's Account says it is one, 1), or api's S(api, instance-export) acting for one (the scheduled backup's read: that id's Account says, 1).",
+    // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "ratelimit",
@@ -409,6 +428,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Set the caps: an administrator any (the caller's Account says it is one, 1); an agent's person owner, or an owner of its organization (the org's Tenant, 1), core and graphql, up to the defaults.",
+    // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "caps",
@@ -432,6 +453,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "{caps: {organizations?, agents?, tokens?, runners?, repositories?}, reason?}, each a whole number up to its ceiling or null for the default: a site administrator in a web session they signed in to, or the instance's restore for the one who started it (the caller's Account says it is one, 1). Each change is kept with who made it. A repository cap goes to the Tenant as `account/caps`, acked (1), before this answers; 503 when it hasn't, with the change kept and its delivery queued. 422 for an agent.",
+    // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
+    rows: { read: 40, written: 14 },
   },
   {
     aspect: "agents",
@@ -561,7 +584,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 54 read and 41 written past the floor.
     rows: { read: 80, written: 54 },
     summary:
-      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. Or another agent of its owner with agents: write, not under it (DeputyOps, 2; #105), on its full credential, takes it as its report, its chain the adopter's, and tells it the choice a person made for the adopter, if any (1). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
+      "Adopt an agent (main's POST /users/:login/adopt): a person, its person owner or an owner of its organization (whichMembers, 1), on a full credential, becomes its creator, heading its chain. An agent adopts none (githost#530). Never a retired agent (409). The adopter's Account records the child first (1); the owner's list hears, and the directory through it (1, best effort); the old creator drops it (1, best effort). Its home hears on its own queue, and the list again after a failure.",
   },
   {
     aspect: "agents",
@@ -603,7 +626,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "tree")],
     subrequests: 6,
     summary:
-      "At an agent making another, before the child's Account exists: in one transaction, the maker is live with agents: write, the child's grant (null: the maker's own) lies within any choice a person made for the maker, which the child holds too, the chain has room, and the child is recorded. Then a budget asked for the child is written out of the one the maker spends from (POST /budget/give there, 1, and 1 for each it's passed on to). Answers the child's chain, the grant version it was checked against, its grant, the choice it holds, whose budget the maker spends from and where the token making it came from. 403 for a maker that may make none, 422 naming what's too wide, too deep or too much. Repeated for the same child, it gives nothing more; with another budget, 422.",
+      "At an agent making another, before the child's Account exists: in one transaction, the maker is live and may start agents (githost#530), the child's grant (null: the maker's own) lies within any choice a person made for the maker, which the child holds too, the chain has room, and the child is recorded. Then a budget asked for the child is written out of the one the maker spends from (POST /budget/give there, 1, and 1 for each it's passed on to). Answers the child's chain, the grant version it was checked against, its grant, the choice it holds, whose budget the maker spends from and where the token making it came from. 403 for a maker that may make none, 422 naming what's too wide, too deep or too much. Repeated for the same child, it gives nothing more; with another budget, 422.",
     rows: { read: 40, written: 10 },
   },
   {
@@ -647,7 +670,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 16,
     summary:
-      "What an agent's page reads here, in one answer (?sessions=&ledger=&tokens=1): its profile, its place in its tree, its grant, its goal, its newest sessions, its budget with the newest of its ledger, its tokens when asked, and `may`: whether the caller may set its goal, start, wake or stop it, fund it, hand it some of its own budget, revoke, restore or retire it, each by the check its own route runs first (an agent that would start it: its grant, 1). Each part is what its own route answers, judged as that route judges it, as {value} or {refused: 403|404} by itself. Who the caller is to the agent is asked once for all of them: the organization's Tenant (1), a deputy's grant (1) or whether they administer the site (1); whether who made it left the organization (1); and what it used from budgets it doesn't hold itself, by session and in all (12 at most). 404 for an account that isn't an agent.",
+      "What an agent's page reads here, in one answer (?sessions=&ledger=&tokens=1): its profile, its place in its tree, its grant, its goal, its newest sessions, its budget with the newest of its ledger, its tokens when asked, and `may`: whether the caller may set its goal, start, wake or stop it, fund it, hand it some of its own budget, revoke, restore or retire it, each by the check its own route runs first (an agent that would start it: its grant, 1). Each part is what its own route answers, judged as that route judges it, as {value} or {refused: 403|404} by itself. Who the caller is to the agent is asked once for all of them: the organization's Tenant (1), the grant of an agent above it (1) or whether they administer the site (1); whether who made it left the organization (1); and what it used from budgets it doesn't hold itself, by session and in all (12 at most). 404 for an account that isn't an agent.",
   },
   {
     aspect: "agents",
@@ -676,7 +699,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     ],
     subrequests: 3,
     summary:
-      "The agent's grant and its version: the agent itself or its person owner; an owner of its organization, on a full credential or their token with agents: write for it (its Tenant, 1); its chain (the same, 1); a deputy, an agent of its owner that may set it (DeputyOps, 2); a site administrator (their Account, 1), or api's S(api, instance-export) acting for one (the scheduled backup's read; that id's Account, 1). Or auth reading a setter's or deputy's grant and the choice it holds (`grant`). With `chosen`: the grant a person chose for it (#105), or null.",
+      "The agent's grant and its version: the agent itself or its person owner; an owner of its organization, on a full credential or their token with agents: write for it (its Tenant, 1); its chain (the same, 1); a site administrator (their Account, 1), or api's S(api, instance-export) acting for one (the scheduled backup's read; that id's Account, 1). Or auth reading a setter's grant and the choice it holds (`grant`). With `chosen`: the grant a person chose for it (#105), or null.",
     rows: { read: 10, written: 0 },
   },
   {
@@ -686,8 +709,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["mcp"], "agents"), service(["api"], "admin")],
     subrequests: 3,
     summary:
-      "Set the agent's grant, wider or narrower, on the version read (409 once it has changed): its person owner, or an owner of its organization (its Tenant, 1), on a full credential or their token with agents: write for it, which the old grant and the new both fit inside; a person's grant is their choice (#105), recorded with it, which holds against every agent's write after it and reaches the agents it made (tree/narrow). Or an agent above it in its chain (its Account, 1), or another agent of its owner with agents: write (DeputyOps: its Tenant and Account, 2), on its full credential or a session's: grants don't nest, so it narrows or widens past its own, adding only what lies within the choice a person made for this agent and for itself, if any (403 `chosen`). Never the agent itself, a person's session token or a connector. Recorded under the caller's token (their Account, 1). Or S(api, admin), a site administrator's restore: set once while it has the restore's empty grant (409 after), with `chosen`, the person's choice the backup kept, put back as it was; `chosen` from anyone else is 422. The new version reaches its home Tenant (1) before this answers.",
+      "Set the agent's grant, wider or narrower, on the version read (409 once it has changed): its person owner, or an owner of its organization (its Tenant, 1), on a full credential or their token that manages its organization's agents, which the old grant and the new both fit inside; a person's grant is their choice (#105), recorded with it, which holds against every agent's write after it and reaches the agents it made (tree/narrow). Or an agent above it in its chain (its Account, 1), never a peer outside it (githost#530), on its full credential or a session's: grants don't nest, so it narrows or widens past its own, adding only what lies within the choice a person made for this agent and for itself, if any (403 `chosen`). Never the agent itself, a person's session token or a connector. Recorded under the caller's token (their Account, 1). Or S(api, admin), a site administrator's restore: set once while it has the restore's empty grant (409 after), with `chosen`, the person's choice the backup kept, put back as it was; `chosen` from anyone else is 422. The new version reaches its home Tenant (1) before this answers.",
     rows: { read: 18, written: 10 },
+  },
+  {
+    aspect: "agents",
+    method: "PUT",
+    path: "/may-start",
+    accepts: [principal],
+    subrequests: 2,
+    summary:
+      "{mayStart}: whether the agent may make and start agents (githost#530), for itself alone; those it made keep theirs. Its person owner or an owner of its organization (its Tenant, 1) turns it either way; an agent above it in its chain turns it off, and on only while its own is on (its Account, 1). On a full credential, never a session's or a connector's, never the agent itself. Answers {mayStart} as it stands.",
+    rows: { read: 12, written: 6 },
   },
   {
     aspect: "agents",
@@ -718,7 +751,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 4 read and 5 written past the floor.
     rows: { read: 20, written: 9 },
     summary:
-      "At an organization, {name, createdAt}: a placeholder agent for an identity from before githost (an import's author), made already retired, with the empty grant and no credential, session or budget; every path that revives or empowers an agent refuses it. By an owner (its Tenant, 1) on a full credential or a token that manages its agents, or one of its agents with agents: write whose person is an owner (its Tenant, 1; its grant, 1), or a site administrator's restore (api asked auth first), for a retired agent a backup's history names. A reserved name is 422; a real agent's name, live or retired, 409 naming it; a placeholder there already 200. Then a name no team has (1), takeIdBlock (≤1), its POST / (1), and the directory's index and its retirement there (2): 201.",
+      "At an organization, {name, createdAt}: a placeholder agent for an identity from before githost (an import's author), made already retired, with the empty grant and no credential, session or budget; every path that revives or empowers an agent refuses it. By an owner (its Tenant, 1) on a full credential or a token that manages its agents, or one of its agents that may start agents whose person is an owner (its Tenant, 1; its grant, 1), or a site administrator's restore (api asked auth first), for a retired agent a backup's history names. A reserved name is 422; a real agent's name, live or retired, 409 naming it; a placeholder there already 200. Then a name no team has (1), takeIdBlock (≤1), its POST / (1), and the directory's index and its retirement there (2): 201.",
   },
   {
     aspect: "agents",
@@ -870,7 +903,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "Remove a runner; its credential stops working at once. Its RunnerQueue's revoke is queued with it (runner/removed), tried until the queue has it.",
     // The runner moved between its indexes and its queued revoke (runner/removed): 7 R, 4 W beside
     // one or 100 (runner-rows.test.ts).
-    rows: { read: 10, written: 7 },
+    rows: { read: 20, written: 25 },
   },
   {
     aspect: "runner",
@@ -914,7 +947,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "runners-end")],
     subrequests: 0,
     // The runner's row; revoked, its index entries and its queued close; or its join refused.
-    rows: { read: 10, written: 10 },
+    rows: { read: 20, written: 19 },
     summary:
       "{runnerId, tokenId, endsAt}: from the person's object whose token added computer `runnerId` here (githost#549). The token ends at `endsAt`, now for a revoke: the computer keeps the earlier end, and one whose end has come is removed as DELETE /runners/:id removes it (`token`), its queue closing its socket; one not collected yet has its join refused. A computer another person, or another token, added is left. This reaches an organization's computer soon after the revoke, not at its next use, which only a person's own computer has (POST /runner/verify). 204.",
   },
@@ -938,7 +971,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "A runner credential (the bearer) removes its own runner, found by the credential alone and checked as /runner/verify checks it, recorded as removed by itself. 204; the one 401 otherwise, and from then on.",
     // verify's reads; the runner's row with the two indexes its removal moves it between, and the
     // queued close of its RunnerQueue (runner/removed).
-    rows: { read: 10, written: 8 },
+    rows: { read: 20, written: 19 },
   },
   {
     aspect: "runner",
@@ -1023,7 +1056,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     rows: { read: 12, written: 4 },
     summary:
-      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row; back after being told offline, runner/back queued, which settles the line its going made (githost#229). 204.",
+      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. 204.",
   },
   {
     aspect: "place",
@@ -1063,7 +1096,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "session")],
     subrequests: 16,
     summary:
-      "Start the agent's session (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1; an agent's grant must include `agents: write`, read at its own Account, 1, where a person's checks don't run; what the session is chosen to run on lies within that grant's `models` and `effort`, else 403 naming what's allowed, and what its start fills in from its role's file or its maker is held to them too, so a start that would run past them ends failed saying so). A suspended agent isn't started (409 suspended): its suspension is lifted first (DELETE /stop). The owner's /runners/pick (1), which keeps a computer to whoever registered it and its list; for an agent that runs on a computer or else on githost, whether the computer has room is asked of its queue (GET /placement, 1), and githost's container of the owner (1). A goal's repository says how its transcript is kept (the directory 1, the Repo's GET /starts/transcripts 1; 503 when it doesn't answer), and whether the starter may have a role's guide is asked on their seal (the directory 1, the Repo's GET /starts/guide/check 1, which reads no role's file; 422 no-role). Recorded as starting and answered 202, `pending` the guide and the runner: the agent's own queue reads the guide and queues RunnerQueue's job (session/prepare), and a start it can't finish within ten minutes, or that's refused for good, ends `failed: …`. The same start asked again by the same caller while its session is live answers it, 200; another is 409 busy. An agent with no budget of its own isn't started while the one it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to).",
+      "Start the agent's session (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1; an agent must be one that may start agents, read at its own Account, 1, where a person's checks don't run; what the session is chosen to run on lies within that grant's `models` and `effort`, else 403 naming what's allowed, and what its start fills in from its role's file or its maker is held to them too, so a start that would run past them ends failed saying so). A suspended agent isn't started (409 suspended): its suspension is lifted first (DELETE /stop). The owner's /runners/pick (1), which keeps a computer to whoever registered it and its list; for an agent that runs on a computer or else on githost, whether the computer has room is asked of its queue (GET /placement, 1), and githost's container of the owner (1). A goal's repository says how its transcript is kept (the directory 1, the Repo's GET /starts/transcripts 1; 503 when it doesn't answer), and whether the starter may have a role's guide is asked on their seal (the directory 1, the Repo's GET /starts/guide/check 1, which reads no role's file; 422 no-role). Recorded as starting and answered 202, `pending` the guide and the runner: the agent's own queue reads the guide and queues RunnerQueue's job (session/prepare), and a start it can't finish within ten minutes, or that's refused for good, ends `failed: …`. The same start asked again by the same caller while its session is live answers it, 200; another is 409 busy. An agent with no budget of its own isn't started while the one it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to).",
     rows: { read: 30, written: 15 },
   },
   {
@@ -1350,11 +1383,15 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/session/wake",
     accepts: [principal, service(FRONTS, "session")],
-    subrequests: 10,
-    // Measured in auth's own tests (rows-from-units.ts): at most 4 read and 0 written past the floor.
-    rows: { read: 20, written: 0 },
+    // mayRun (2), the budget it spends from (7), and the wake (1), or in its place a move's: who
+    // started it (1), whether they still may (≤ 2), the owner's runner pick (1), the gone computer's
+    // queue asked (1), and githost's container (1).
+    subrequests: 15,
+    // Measured in auth's own tests (rows-from-units.ts), a move to another computer among them: at most
+    // 15 read and 0 written past the floor.
+    rows: { read: 30, written: 0 },
     summary:
-      "Wake the agent's asleep session now (mayRun, an administrator's check 1): RunnerQueue's wake. Not while it's out of money: nor while the budget above it that it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to). Renew is POST /session with `fresh`.",
+      "Wake the agent's asleep session now (mayRun, an administrator's check 1): RunnerQueue's wake. One asleep on a computer that went offline starts on another the person who started it may use, where one is online with room, in a new conversation, and the old one stops (githost#237). Not while it's out of money: nor while the budget above it that it spends from is spent (POST /budget/below/ask there, 1, and 1 for each it's passed on to). Renew is POST /session with `fresh`.",
   },
   {
     aspect: "session",
@@ -1487,6 +1524,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "A runner moved the session (githost-session-moved): applied if its seq is newer. A move to asleep tells the agent's Inbox (POST /asleep, 1); one asleep on its owner's Claude limit (`until`) also tells whoever made the agent (1), and its wakes wait till then. An end nobody asked for tells its maker (1), one nothing confirmed whoever hears above it (2), and one that left work its runner couldn't push, the agent's person (1).",
     rows: { read: 70, written: 22 },
+  },
+  {
+    aspect: "session",
+    method: "POST",
+    path: "/session/back",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 2,
+    rows: { read: 10, written: 0 },
+    summary:
+      "A computer whose going offline stopped the agent is back (githost-session-moved's runner/back, githost#229): the line its maker got, \"<computer> went offline…\", says \"<computer> is back online\" and leaves their list, linking to the computer's page: its owner's login from the directory (1), and one delivery (1), which changes only a line that's there. Nothing for a maker that's an agent, whose line doesn't fold. 204.",
   },
   {
     aspect: "session",
@@ -1687,6 +1734,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "The agent's spend by what its sessions were set on (goalKey): the top `limit` (10 when none is asked), the rest summed, and what it spent with no goal (not said). From each budget it has spent from (GET /budget/used, at most 6). Who may read its budget may read this (2).",
+    // The goals carried, by what they cost, at most a hundred (budget-spend-ops.ts GOALS_PAGE), and past
+    // them a row for each model, to sum the rest: 12 R for one, 17 R for six over 30 closed days (spend.test.ts).
+    rows: { read: 130, written: 0 },
   },
   {
     aspect: "usage",
@@ -1696,6 +1746,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "What the agent used and spent on each of the last `days` (UTC; 30 when none is asked, at most 92) it used anything, newest first: its tokens by model, and what they cost. From each budget it has spent from (GET /budget/used, at most 6). Who may read its budget may read this (2).",
+    // A carried row for each day and model it shows, at most 400 (budget-spend-ops.ts DAYS_PAGE): 11 R
+    // for one day, 40 R for 30 closed days (spend.test.ts).
+    rows: { read: 20, written: 0, each: { read: 1, written: 0, most: 400 } },
   },
   {
     aspect: "transcript",
@@ -1770,7 +1823,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "budget")],
     subrequests: 2,
     summary:
-      "Whether the caller may read this agent's budget, as GET /budget decides it (requireBudgetReader: the agent, its person owner, its chain or an organization owner, 1; or a deputy, 2), answered {reader} rather than refused: a page that shows what agents spent on its issues (program #389) asks it of each agent it would show, at most 8, and shows only those.",
+      "Whether the caller may read this agent's budget, as GET /budget decides it (requireBudgetReader: the agent, its person owner, its chain or an organization owner, 1), answered {reader} rather than refused: a page that shows what agents spent on its issues (program #389) asks it of each agent it would show, at most 8, and shows only those.",
+    // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "budget",
@@ -1779,7 +1834,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "budget")],
     subrequests: 2,
     summary:
-      "At an owner, person or organization: which of its agents (ids, at most 100) the caller may read the budget of, each answered as GET /budget/reader would at that agent (requireBudgetReader), from the owner's own record of whose agents they are and their chains; an id it doesn't hold answers false. Its Tenant once for the caller's standing and a deputy's person's (1), and a deputy's grant at its Account (1). One call per owner a page shows spend for (program #389).",
+      "At an owner, person or organization: which of its agents (ids, at most 100) the caller may read the budget of, each answered as GET /budget/reader would at that agent (requireBudgetReader), from the owner's own record of whose agents they are and their chains; an id it doesn't hold answers false. Its Tenant once for the caller's standing (1). One call per owner a page shows spend for (program #389).",
+    // The owner's record of each agent's chain, its agents above read once however many they're
+    // above: 21 R for one, 516 R for a hundred below seven they share, 1,902 R for a hundred with
+    // seven above each of their own (agents-making-agents.test.ts).
+    rows: { read: 20, written: 0, each: { read: 20, written: 0, most: 100 } },
   },
   {
     aspect: "budget",
@@ -1792,7 +1851,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     ],
     subrequests: 2,
     summary:
-      "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or an owner of its organization (the organization's Tenant says, 1), or a deputy, an organization's agent that may fund it (DeputyOps: its Tenant and Account, 2).",
+      "The budget, its spend and its allotments, with a page of its ledger: the agent itself, its person owner, an account in its chain or or an owner of its organization (the organization's Tenant says, 1). No agent outside its chain (githost#530).",
     rows: { read: 10, written: 0 },
   },
   {
@@ -1836,6 +1895,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "May a call to Claude go (auth's own for the agent's owner, POST /claude/spend)? `ended` once it was stopped or retired; `beyond` when the {model, effort} it names lies past the limit its live session's starter set (that session's row, 1 R); `spent` when nothing is left of the budget it spends from, its own or one above it (POST /budget/below/ask there, 1, and 1 for each it's passed on to); else `go` and which budget that is. Nothing is held for the call: what it costs is written when it's known.",
+    rows: { read: 20, written: 0 },
   },
   {
     aspect: "budget",
@@ -1864,7 +1924,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "budget")],
     subrequests: 3,
     summary:
-      "May the agent asking, on its own seal, hand this one money: it made it (or auth says so, for it), or it has agents: write in its organization and isn't under it (DeputyOps: its Tenant and Account, 2, and its chain, 1). Answers whether this one has a budget of its own. 409 when that isn't what the asker saw (`was`).",
+      "May the agent asking, on its own seal, hand this one money: it made it (or auth says so, for it); never a peer outside its chain (githost#530). Answers whether this one has a budget of its own. 409 when that isn't what the asker saw (`was`).",
     rows: { read: 20, written: 0 },
   },
   {
@@ -1875,6 +1935,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At the budget an agent spends from (auth `budget`, for that agent): some of what's left, at most all of it, is written out for another agent, once by its entry's id, and sent on to it from the queue (budget/land). Or who to ask instead, as POST /budget/below/ask answers.",
+    rows: { read: 40, written: 10 },
   },
   {
     aspect: "budget",
@@ -1895,7 +1956,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(FRONTS, "budget")],
     subrequests: 13,
     summary:
-      "The agent itself hands some of the budget it spends from to an agent it made, or to any of its organization's not above it when it has agents: write. That one judges it (POST /budget/fundable, 1 and 3 there), the budget writes it out, at most what's left (POST /budget/give, 1, and 1 for each it's passed on to), and it lands (POST /budget/land, the same). Should the answer be lost, the budget sends it on from its queue. Short of it, nothing moves and what's left is answered.",
+      "The agent itself hands some of the budget it spends from to an agent it made. That one judges it (POST /budget/fundable, 1 and 3 there), the budget writes it out, at most what's left (POST /budget/give, 1, and 1 for each it's passed on to), and it lands (POST /budget/land, the same). Should the answer be lost, the budget sends it on from its queue. Short of it, nothing moves and what's left is answered.",
     rows: { read: 40, written: 11 },
   },
   {
@@ -1926,6 +1987,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "At an agent below: the budget it spends from was raised (auth `budget`, for that budget's agent, from its queue's budget/raised). When it's the one this agent spends from, it's told so on its own Inbox (1), which wakes it.",
+    rows: { read: 30, written: 5 },
   },
   {
     aspect: "plan",
@@ -1940,6 +2002,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "Usage against the plan, with plans on (404 off): the payer's Tenant's GET /usage (1), after its reader rule: itself, an org's member (whichMembers, 1), one of its agents' Accounts (auth `plan`), or an administrator (1), on their credential or api's S(api, instance-export) acting for them (the scheduled backup's read). At an agent: itself, its person owner, an owner of its organization (1) or an administrator (1), then its payer's Account (1).",
+    // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "plan",
@@ -1949,6 +2013,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "Set a payer's plan: an administrator (1), or billing. `account/plan` reaches the Tenant, acked (1), before this answers; 503 when it hasn't, with the plan set and its delivery queued.",
+    // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
+    rows: { read: 30, written: 7 },
   },
   {
     aspect: "billing",
@@ -1958,6 +2024,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "The subscription: the person itself, or an org owner (whichMembers).",
+    // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "billing",
@@ -1967,6 +2035,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     summary:
       "A Stripe Checkout URL: the customer the first time (1) and the session (1), and whichMembers for an org (1).",
+    // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "billing",
@@ -1976,6 +2046,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A Stripe billing portal URL: Stripe, and whichMembers for an org.",
+    // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "billing",
@@ -1985,6 +2057,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A Stripe event whose signature auth's service scope checked: queued for the billing actor.",
+    // Measured in auth's own suite (rows-from-units, 2026-12-20): the account's own rows, nothing that grows.
+    rows: { read: 10, written: 10 },
   },
   {
     aspect: "notice",
@@ -2153,6 +2227,7 @@ const NARROWING: readonly {
   { method: "PUT", path: "/grant" },
   { method: "POST", path: "/tree/narrow" },
   { method: "DELETE", path: "/tokens/:tokenId" },
+  { method: "PATCH", path: "/tokens/:tokenId" },
   { method: "POST", path: "/tokens/:tokenId/rotate" },
   { method: "POST", path: "/tokens/made-by" },
   { method: "POST", path: "/tokens/owner-demoted" },

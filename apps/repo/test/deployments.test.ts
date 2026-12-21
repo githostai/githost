@@ -27,6 +27,7 @@ import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
 import { overDeclared, rowsOf, type Use } from "./rows-of.ts";
 import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
+import environmentCount from "../migrations/deployments/0003-filters-and-count.sql";
 
 const OWNER = 11;
 const STRANGER = 22;
@@ -392,6 +393,13 @@ describe("deployments", () => {
     expect(await list("?environment=STAGING")).toEqual([3, 2]);
     expect(await list("?sha=" + A)).toEqual([1]);
     expect(await list("?ref=dev&limit=1")).toEqual([3]);
+    // By task, and each filter beside another: one walks its index, the rest are checked on each row.
+    expect(await list("?task=deploy&limit=2")).toEqual([3, 2]);
+    expect(await list("?task=migrate")).toEqual([]);
+    expect(await list("?ref=dev&environment=Staging")).toEqual([3, 2]);
+    expect(await list("?ref=dev&environment=production")).toEqual([]);
+    expect(await list("?sha=" + B + "&ref=main")).toEqual([]);
+    expect(await list("?task=deploy&environment=production")).toEqual([1]);
     expect(await list("?before=3&limit=1")).toEqual([2]);
     // The owner's reads and writes ask no Tenant; only the stranger's are asked.
     expect(f.calls.filter((c) => c !== "role " + String(STRANGER))).toEqual([]);
@@ -662,10 +670,65 @@ describe("deployments", () => {
   });
 });
 
+describe("the environments' count (migrations/deployments/0003)", () => {
+  it("counts the environments there are when it's applied, then keeps the count as they're made and deleted", async () => {
+    const stub = await repo(nextRepo++, fakes());
+    for (const name of ["a", "b", "c"])
+      await as(stub, OWNER, "PUT", "/environments/" + name, { rules: [] });
+    const total = async (): Promise<unknown> =>
+      (
+        (await as(stub, OWNER, "GET", "/environments?limit=1")).body as {
+          total: number;
+        }
+      ).total;
+    const counted = (): Promise<number> =>
+      sqlOf(
+        stub,
+        (sql) =>
+          sql
+            .exec<{ n: number }>("SELECT count(*) AS n FROM environments")
+            .one().n,
+      );
+    // As it stood at 0002: no count kept, and an environment made and one deleted meanwhile.
+    await sqlOf(stub, (sql) => {
+      sql.exec("DROP TRIGGER environment_count_ai");
+      sql.exec("DROP TRIGGER environment_count_ad");
+      sql.exec("DROP TABLE environment_count");
+      sql.exec("DROP INDEX deployments_ref");
+      sql.exec("DROP INDEX deployments_task");
+    });
+    await as(stub, OWNER, "PUT", "/environments/d", { rules: [] });
+    await as(stub, OWNER, "DELETE", "/environments/a");
+    await sqlOf(stub, (sql) => {
+      sql.exec(environmentCount);
+    });
+    expect(await total()).toBe(3);
+    expect(await counted()).toBe(3);
+    // Made by a deployment, by PUT, and deleted: each counted as it happens.
+    await as(stub, OWNER, "POST", "/deployments", {
+      ref: "main",
+      requiredContexts: [],
+    });
+    await as(stub, OWNER, "PUT", "/environments/e", { rules: [] });
+    await as(stub, OWNER, "DELETE", "/environments/b");
+    // A PUT of one that's there makes none.
+    await as(stub, OWNER, "PUT", "/environments/c", { rules: [] });
+    expect(await total()).toBe(4);
+    expect(await counted()).toBe(4);
+  });
+});
+
 describe("what the deployments routes cost", () => {
-  /** `size` deployments to production, each made a success, so each marked the one before inactive. */
+  /**
+   * `size` deployments of main to production, each made a success, so each marked the one before
+   * inactive; and `size` more environments, made by PUT.
+   */
   async function world(size: number): Promise<Stub> {
     const stub = await repo(nextRepo++, fakes());
+    for (let i = 1; i <= size; i++)
+      await as(stub, OWNER, "PUT", "/environments/e" + String(i), {
+        rules: [],
+      });
     for (let i = 1; i <= size; i++) {
       await as(stub, OWNER, "POST", "/deployments", {
         ref: "main",
@@ -732,6 +795,28 @@ describe("what the deployments routes cost", () => {
       "GET",
       "/deployments?environment=production&limit=10",
     );
+    // A filter no deployment matches reads its own index's empty range, however many there are.
+    await at(
+      "a ref's page",
+      "GET /deployments",
+      0,
+      "GET",
+      "/deployments?ref=dev&limit=10",
+    );
+    await at(
+      "a task's page",
+      "GET /deployments",
+      0,
+      "GET",
+      "/deployments?task=migrate&limit=10",
+    );
+    await at(
+      "a ref's page in an environment",
+      "GET /deployments",
+      0,
+      "GET",
+      "/deployments?ref=dev&environment=production&limit=10",
+    );
     await at(
       "a deployment",
       "GET /deployments/:deploymentId(\\d+)",
@@ -746,12 +831,21 @@ describe("what the deployments routes cost", () => {
       "GET",
       "/deployments/1/statuses?limit=100",
     );
+    // Production and the world's own, each shown.
     await at(
       "environments",
       "GET /environments",
-      1,
+      size + 1,
       "GET",
       "/environments?limit=100",
+    );
+    // One shown: its total is kept, not counted.
+    await at(
+      "an environment's page of one",
+      "GET /environments",
+      1,
+      "GET",
+      "/environments?limit=1",
     );
     await at(
       "an environment",

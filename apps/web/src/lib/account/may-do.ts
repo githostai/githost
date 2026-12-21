@@ -84,24 +84,13 @@ const said = (
   ...rest,
 });
 
-// What agents: write allows (docs/using/agents.md): making agents, and being a deputy of its owner's
-// others (auth's deputy-ops.ts), which takes in setting their grants. An organization's agent is a
-// deputy only while the person its chain starts from is one of the organization's owners.
-const runsAgents = (org: boolean): readonly MaySentence[] =>
-  org
-    ? [
-        said(
-          "Can make agents, and start, steer, fund and retire those it made, and change what they may do",
-        ),
-        said(
-          "Can do the same for its organization's other agents that aren't above it, while the person it acts for is an owner",
-        ),
-      ]
-    : [
-        said(
-          "Can make agents, and start, steer, fund and retire any of its owner's agents that isn't above it, and change what they may do",
-        ),
-      ];
+// What may start agents allows (docs/using/agents.md, githost#530): making agents, and starting and
+// steering those it made. It's this agent's alone: those it made keep their own.
+const runsAgents = (): readonly MaySentence[] => [
+  said(
+    "Can make agents, and start, steer, fund and retire those it made, and change what they may do",
+  ),
+];
 
 /**
  * The sentences for `read` at `now`. `org` is whether an organization owns the agent: there its grant
@@ -119,16 +108,20 @@ export function mayDo(
   if (read === null) return null;
   const g = read.covers;
   const { version } = read;
-  const all = everything(g, nameOf, org, now);
+  const all = everything(g, read.mayStart, nameOf, org, now);
   const only = all[0];
-  if (only !== undefined && g !== null && (hasEnded(g, now) || hasNothing(g)))
+  if (
+    only !== undefined &&
+    g !== null &&
+    (hasEnded(g, now) || hasNothing(g, read.mayStart))
+  )
     return {
       works: { says: only, limits: [] },
       starts: null,
       all: [],
       version,
     };
-  const may = g === null || g.scopes["agents"] === "write";
+  const may = read.mayStart;
   const on =
     may && g !== null
       ? startsOnWords({ models: g.models ?? null, effortMax: g.effort ?? null })
@@ -162,7 +155,9 @@ type Covers = NonNullable<Agents.GrantAnswer["covers"]>;
 const hasEnded = (g: Covers, now: number): boolean =>
   g.expiresAt !== null && g.expiresAt <= now;
 
-const hasNothing = (g: Covers): boolean => Object.keys(g.scopes).length === 0;
+/** Nothing it may do: no permission, and it may not start agents either. */
+const hasNothing = (g: Covers, mayStart: boolean): boolean =>
+  Object.keys(g.scopes).length === 0 && !mayStart;
 
 // A person's agent needs a role too, which is set on each repository (its Access settings), never here.
 const ROLE_IN_EACH = said("Its role is set in each of", { roles: true });
@@ -225,13 +220,13 @@ function worksIn(
   }
   if (g.scopes["contents"] === "write") limits.push(...kept(g));
   if (!org) limits.push(ROLE_IN_EACH);
-  // Until a role alone decides where it works, the list in its grant is changed through the API only.
+  // The list in its grant is changed through the API.
   if (org || g.repos !== "all")
     limits.push(
       said(
         org
-          ? "Where it works, and what it can do there, is changed through the API for now"
-          : "Which repositories it's kept to is changed through the API for now",
+          ? "Where it works, and what it can do there, is changed through the API"
+          : "Which repositories it's kept to is changed through the API",
         { api: true },
       ),
     );
@@ -263,6 +258,7 @@ function kept(g: Covers): MaySentence[] {
 /** Everything `g` lets it do and doesn't, a sentence each. */
 function everything(
   g: Covers | null,
+  runs: boolean,
   nameOf: (repoId: number) => string | undefined,
   org: boolean,
   now: number,
@@ -270,7 +266,7 @@ function everything(
   if (g === null)
     return [
       said("Has no limits but its role in each of", { roles: true }),
-      ...runsAgents(org),
+      ...(runs ? runsAgents() : []),
     ];
   // Past its end, every request it signs is refused, reads of public repositories included (auth's
   // sealGrantVersion, repo's can), so nothing else the grant says is true any more. It isn't "can't do
@@ -286,12 +282,10 @@ function everything(
     ];
   const having = (access: "read" | "write") =>
     Object.entries(g.scopes)
-      // Making and starting agents has its own sentence.
-      .filter(([k, a]) => a === access && k !== "agents")
+      .filter(([, a]) => a === access)
       .map(([k]) => LABELS.get(k) ?? k.replaceAll("_", " "));
   const writes = having("write");
   const reads = having("read");
-  const runs = g.scopes["agents"] === "write";
   if (writes.length === 0 && reads.length === 0 && !runs)
     return [said("Has no permissions until its access is set")];
   const out: MaySentence[] = [];
@@ -339,7 +333,7 @@ function everything(
     ),
   );
   if (runs) {
-    out.push(...runsAgents(org));
+    out.push(...runsAgents());
     const on = startsOnWords({
       models: g.models ?? null,
       effortMax: g.effort ?? null,

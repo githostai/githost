@@ -65,8 +65,9 @@ const credentialPolicies: Queue.Policies<CredentialMessage> = {
     why: "Queued with a token's revoke, or the account's end: a computer the token added in an organization is in another object, and only this tells it, so a lost message would leave the computer taking work after its token ended. The receiver never throws, and queues its own successor while there's more, or later when an owner didn't answer.",
     cost: TokenRunnersOps.RUNNERS_END_PAGE,
     // A page of 5 rows read and deleted, and the next page queued; a person's own computer revoked here,
-    // with its queued close (RunnerOps.applyEnd), as many as the page.
-    rows: { read: 80, written: 60 },
+    // with its audit entry and queued close (RunnerOps.applyEnd), as many as the page: 20 R, 17 W for one
+    // (token-computers.test.ts), so 100 and 85 for a page, and a fifth more.
+    rows: { read: 120, written: 105 },
   },
   "credential/retention": {
     kind: "may-be-dropped",

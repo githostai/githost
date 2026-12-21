@@ -245,6 +245,10 @@ describe("adding a computer with a code", () => {
     expect(await collect("person", atComputer.join)).toMatchObject({
       body: { state: "refused" },
     });
+    // The page says who said no: here, the person at the computer.
+    expect(await look("person", atComputer.join)).toMatchObject({
+      body: { state: "refused", refusedBy: "computer" },
+    });
 
     const { join } = await bothSaidYes().then(async () => {
       const again = await make();
@@ -264,6 +268,9 @@ describe("adding a computer with a code", () => {
     ).toBe(204);
     expect(await collect("person", join)).toMatchObject({
       body: { state: "refused" },
+    });
+    expect(await look("person", join)).toMatchObject({
+      body: { state: "refused", refusedBy: "page" },
     });
   });
 
@@ -345,12 +352,7 @@ describe("adding a computer with a code", () => {
       full: true,
       revoked: false,
       tokenId: "t-full",
-    });
-    await runInDurableObject(stubOf("person"), (_i, state) => {
-      state.storage.sql.exec(
-        "UPDATE Token SET expiresAt = ? WHERE tokenId = 't-full'",
-        Date.now() + 3_600_000,
-      );
+      expiresAt: Date.now() + 3_600_000,
     });
     const token = await principalSeal("person", "full");
     const onToken = async (method: string, path: string, body?: unknown) =>

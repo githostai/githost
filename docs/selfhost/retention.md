@@ -66,5 +66,4 @@ At 10 GB, nothing more can be written to the repository.
 The repository's log of events leaves that database after 90 days: older ones are moved to object
 storage, where they're kept, and the API's lists of events don't show them.
 
-**Nothing moves old CI results out of it yet.** Each check run and job, with its steps and output, is
-kept there forever.
+Each check run and job, with its steps and output, is kept there forever.

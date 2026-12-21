@@ -18,6 +18,8 @@ const billingPolicies: Queue.Policies<BillingMessage> = {
     why: "A paid or lapsed subscription moves the payer's plan only through this: Stripe has its answer already and won't send the event again. Queued because Stripe delivers in no order, so events are applied one at a time from Stripe's current state, and a Stripe outage is retried for as long as Stripe retries its own deliveries.",
     // Stripe's subscription read, and the plan's delivery to the Tenant.
     cost: 2,
+    // One subscription's rows and the plan it sets: measured in auth's own suite (2026-12-20).
+    rows: { read: 70, written: 20 },
     // 10 s doubling to 6 h: about three and a half days in all, as long as Stripe retries.
     retry: { attempts: 24, baseMs: 10_000, capMs: 6 * 3600_000 },
   },

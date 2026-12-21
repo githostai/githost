@@ -10,6 +10,7 @@ import {
   type Host,
   register,
   type StepHook,
+  type KeptTurn,
   type Turn,
 } from "../hooks/register.ts";
 
@@ -266,11 +267,11 @@ void test("a conversation opened with /clear has its own run and transcript, the
   reached = false;
   await turn("the sixth");
   await fire("session.end", { reason: "prompt_input_exit", sessionId: FOUR });
-  const left = store.get("unsent/run-of-another-window") as {
-    turns: Turn[];
-  };
+  const left = [...store.entries()]
+    .filter(([k]) => k.startsWith("uncounted/"))
+    .flatMap(([, v]) => (v as { turns: KeptTurn[] }).turns);
   assert.deepEqual(
-    left.turns.flatMap((t) => t.usage.map((u) => u.input_tokens)),
-    [9000],
+    left.map((t) => [t.session, t.usage.map((u) => u.input_tokens)]),
+    [["run-of-another-window", [9000]]],
   );
 });

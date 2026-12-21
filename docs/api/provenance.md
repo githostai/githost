@@ -92,25 +92,24 @@ file.
 ### Where it shows
 
 - `GET /api/v3/repos/{owner}/{repo}/commits` and `…/commits/{ref}`:
-  each commit's `provenance` (beside `pushed_by` / `pushedBy`, unchanged). No added subrequest.
+  each commit's `provenance`, beside `pushed_by` / `pushedBy`. No added subrequest.
 - `GET …/pulls/{n}/commits` (v3 and `/api`): each commit's `provenance` (one more Repo DO call).
 - Blame (`GET /api/v3/repos/{owner}/{repo}/blame/{path}`): each
   `commits[oid]` has `provenance`, joined in one Repo DO call over the distinct commits shown, at
   most 2000 (past that, `provenance_truncated: true` and the rest have no `provenance`; use
   `ranges` to ask for the lines you need).
-- A pull request (`GET …/pulls/{n}`; not the list): `provenance: {sessions: [{id, pushed_by:
+- A pull request (`GET …/pulls/{n}`): `provenance: {sessions: [{id, pushed_by:
   {login, id}, attached_at}], total, truncated}`: the newest 20 sessions its commits were given, each
   `id` a session's URL, and `total` how many there are.
 - `GET /api/v3/repos/{owner}/{repo}/provenance/{ref}`: one commit's provenance without the
   commit, `{sha, commit_url, pushed_by, on_behalf_of, sessions, origin?}` (≤5 subrequests). Reading
   provenance follows reading the commit (`contents: read`): readers see it; outsiders get 404.
-- The `push` event and webhook (GitHub's `PushEvent`; `pusher` unchanged) gain `provenance:
+- The `push` event and webhook (GitHub's `PushEvent`, with its `pusher`) carry `provenance:
   {pushed_by, on_behalf_of, session, sessions, sessions_truncated}`: the push's option and its
   new commits' trailer sessions (≤20). `sessions` are the whole push's: a push that moves several refs
   lists the same sessions on each ref's `push`, not only those of the commits that ref gained. The feed (`/api/events`)
-  names who pushed. `GET /api/v3/repos/{owner}/{repo}/activity` gives each ref update and its `actor`, not whom they acted
-  for or their session. The acceptance
-  log (`/acceptance/repos/<name>/log`) is unchanged: exactly `agent, ref, old, new`.
+  names who pushed. `GET /api/v3/repos/{owner}/{repo}/activity` gives each ref update and its `actor`. The acceptance
+  log (`/acceptance/repos/<name>/log`) holds exactly `agent, ref, old, new`.
 - Each attachment by API emits a `provenance` event (`action: "session_attached"`, the actor,
   `session`, `commits`) in the repository's events, the feed and webhooks (subscribe to
   `provenance`, or `*`).

@@ -172,6 +172,7 @@ const ENDS: readonly (readonly [string, string, string, string])[] = [
     "restart",
   ],
   ["ended on its machine", "closed", "closed on its computer", "none"],
+  ["moved to another window", "moved", "went on in another window", "none"],
   ["something new", "ended", "its session ended on its machine", "restart"],
 ];
 
@@ -381,6 +382,7 @@ void describe("ending: one cause over many agents", () => {
         "revoked",
         "closed",
         "renewed",
+        "moved",
       ],
     );
   });

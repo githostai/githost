@@ -4,23 +4,25 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/join/0001-initial.sql";
 import migration0002 from "../../migrations/join/0002-others.sql";
-import migration0003 from "../../migrations/join/0003-added-through.sql";
+import migration0003 from "../../migrations/join/0003-refused-by.sql";
+import migration0004 from "../../migrations/join/0004-added-through.sql";
 import type * as Join from "./join.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "join", version: 1, name: "initial", sql: migration0001 },
   { aspect: "join", version: 2, name: "others", sql: migration0002 },
+  { aspect: "join", version: 3, name: "refused-by", sql: migration0003 },
   {
     aspect: "join",
-    version: 3,
+    version: 4,
     name: "added-through",
-    sql: migration0003,
+    sql: migration0004,
   },
 ];
 
 const COLUMNS =
   "accountId, id, codeHash, madeBy, madeAt, expiresAt, secretHash, name, system, capacity, ip, place, words, " +
-  "answeredAt, allowedAt, addedBy, addedAt, runnerId, refusedAt, others, addedThrough";
+  "answeredAt, allowedAt, addedBy, addedAt, runnerId, refusedAt, refusedBy, others, addedThrough";
 
 /** Neither refused nor run out. */
 const STANDS = "refusedAt IS NULL AND expiresAt > ?";
@@ -168,19 +170,24 @@ function add(
     .toArray()[0];
 }
 
-/** Either side said no, before the page said yes: undefined when it's too late or there's none. */
+/**
+ * Either side said no, before the page said yes, and which (null: neither, as for a code that couldn't be
+ * kept): undefined when it's too late or there's none.
+ */
 function refuse(
   sql: SqlStorage,
   ref: { readonly accountId: number; readonly id: string },
+  by: Join.RefusedBy | null,
   now: number,
 ): Join.Row | undefined {
   return sql
     .exec<Join.Row>(
-      "UPDATE ComputerJoin SET refusedAt = ? WHERE accountId = ? AND id = ? AND addedAt IS NULL AND " +
+      "UPDATE ComputerJoin SET refusedAt = ?, refusedBy = ? WHERE accountId = ? AND id = ? AND addedAt IS NULL AND " +
         STANDS +
         " RETURNING " +
         COLUMNS,
       now,
+      by,
       ref.accountId,
       ref.id,
       now,

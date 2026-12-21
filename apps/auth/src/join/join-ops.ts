@@ -15,11 +15,14 @@
 //
 // Interleaving: each op asks who may first, across an await, and then reads and writes the join in one
 // synchronous stretch by one conditional statement, so two that race can't both change it.
+import type * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import { write } from "@githost/directory/d1";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
 import * as Credential from "../credential/credential.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
 import * as TokenRunnersOps from "../credential/token-runners-ops.ts";
@@ -113,7 +116,7 @@ async function make(
       JoinD1.insertQuery({ codeHash, accountId, expiresAt }),
     ]);
     if (kept.length === 1) return { id, code: Join.shownCode(code), expiresAt };
-    JoinSql.refuse(context.sql, { accountId, id }, now);
+    JoinSql.refuse(context.sql, { accountId, id }, null, now);
   }
   throw new HttpError({
     status: 503,
@@ -177,7 +180,7 @@ async function add(
   if (asked.words === null || !sameText(asked.words, yes.words)) {
     // On a token, nothing showed the words: a wrong one is a guess, and it ends the code.
     if (through !== null && asked.words !== null && asked.addedAt === null)
-      JoinSql.refuse(context.sql, { accountId, id }, now);
+      JoinSql.refuse(context.sql, { accountId, id }, null, now);
     throw noJoin();
   }
   const row = JoinSql.add(
@@ -207,7 +210,7 @@ async function refuse(
   await RunnerOps.requireRole(access, "owner");
   const { context } = access;
   const { accountId } = context.entity;
-  const row = JoinSql.refuse(context.sql, { accountId, id }, now);
+  const row = JoinSql.refuse(context.sql, { accountId, id }, "page", now);
   if (row === undefined) throw noJoin();
   if (row.answeredAt === null)
     await write(signin(context), [JoinD1.deleteQuery(row.codeHash)]);
@@ -306,7 +309,7 @@ async function said(
   const { context } = access;
   const row = await mine(context, id, params.secret, now);
   if (params.yes) JoinSql.allow(context.sql, row, now);
-  else JoinSql.refuse(context.sql, row, now);
+  else JoinSql.refuse(context.sql, row, "computer", now);
 }
 
 /**
@@ -373,7 +376,17 @@ async function collect(
         );
   const token = Credential.mint("n", entity.accountId);
   const hash = await Credential.hash(token);
-  context.storage.transactionSync(() => {
+  // The computer's adding goes in its owner's audit log, by whoever said yes on the page, through what they
+  // said it on: their token's id, or signed in. One act with the runner's row, so it can't be left out.
+  const actor: Audit.Actor = {
+    by: { kind: "user", id: addedBy, owner: null, chain: [] },
+    through:
+      before.addedThrough === null
+        ? { kind: "signed-in", id: null, session: null }
+        : { kind: "token", id: before.addedThrough, session: null },
+    login: null,
+  };
+  AuditActs.act(context, { actor, now }, () => {
     const { accountId } = RunnerOps.requireLiveOwner(context);
     const row = find(context, id, now);
     if (row === undefined || row.refusedAt !== null) throw noJoin();
@@ -392,6 +405,17 @@ async function collect(
         createdAt: now,
         madeWith: before.addedThrough,
         endsAt: end?.endsAt ?? null,
+      });
+      AuditSql.entry(context.sql, {
+        what: "computer",
+        who: null,
+        on: { kind: "computer", id: runnerId },
+        before: null,
+        after: {
+          kind: "local",
+          createdBy: addedBy,
+          madeWith: before.addedThrough,
+        },
       });
       if (end !== null) RunnerOps.queueEnds(context, runnerId, end.endsAt);
       for (const allowedId of Join.othersOf(row))

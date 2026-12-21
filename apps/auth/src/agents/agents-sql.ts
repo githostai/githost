@@ -8,6 +8,7 @@ import migration0017 from "../../migrations/agents/0017-tables.sql";
 import migration0018 from "../../migrations/agents/0018-owner-demoted.sql";
 import migration0019 from "../../migrations/agents/0019-no-retell.sql";
 import migration0020 from "../../migrations/agents/0020-walks-kept.sql";
+import migration0021 from "../../migrations/agents/0021-may-start.sql";
 import since0001 from "../../migrations/chain-since/0001-initial.sql";
 import * as Agents from "./agents.ts";
 
@@ -17,6 +18,7 @@ const agentsMigrations: readonly Migration[] = [
   { aspect: "agents", version: 18, name: "owner-demoted", sql: migration0018 },
   { aspect: "agents", version: 19, name: "no-retell", sql: migration0019 },
   { aspect: "agents", version: 20, name: "walks-kept", sql: migration0020 },
+  { aspect: "agents", version: 21, name: "may-start", sql: migration0021 },
   // A table of its own, so an aspect of its own.
   { aspect: "chain-since", version: 1, name: "initial", sql: since0001 },
 ];
@@ -543,6 +545,37 @@ function upsertGrant(
   };
 }
 
+/**
+ * Whether the agent may make and start agents (githost#530); undefined when there's no grant row
+ * (not an agent). It applies to this agent alone.
+ */
+function selectMayStart(
+  sql: SqlStorage,
+  accountId: number,
+): boolean | undefined {
+  const row = sql
+    .exec<{ readonly mayStart: number }>(
+      "SELECT mayStart FROM AgentGrant WHERE accountId = ?",
+      accountId,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : row.mayStart === 1;
+}
+
+/** Turn the agent's switch on or off; whether it changed. */
+function setMayStart(sql: SqlStorage, accountId: number, on: boolean): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE AgentGrant SET mayStart = ? WHERE accountId = ? AND mayStart <> ? RETURNING accountId",
+        on ? 1 : 0,
+        accountId,
+        on ? 1 : 0,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** A person's choice of the agent's grant (#105), or undefined: none, or no grant row. */
 function selectChosen(
   sql: SqlStorage,
@@ -962,22 +995,32 @@ function selectChains(
   sql: SqlStorage,
   ids: readonly number[],
 ): ReadonlyMap<number, readonly number[]> {
+  // Each agent above is read once, however many of these it's above (UNION, not UNION ALL). The walk
+  // goes a level at a time, so LIMIT stops it only past every chain at its deepest: a row for each
+  // step, and one more for an asked agent that's also above another.
   const rows = sql
-    .exec<{ id: number; upId: number; depth: number }>(
-      "WITH RECURSIVE Up (id, upId, depth) AS (" +
+    .exec<{ id: number; upId: number; asked: number }>(
+      "WITH RECURSIVE Up (id, upId, asked) AS (" +
         "SELECT accountId, creatorId, 1 FROM OwnedAgent WHERE made = 1 AND accountId IN (SELECT value FROM json_each(?)) " +
-        "UNION ALL SELECT Up.id, o.creatorId, Up.depth + 1 FROM Up JOIN OwnedAgent o ON o.accountId = Up.upId " +
-        "WHERE Up.depth < ?) " +
-        "SELECT id, upId, depth FROM Up ORDER BY id, depth",
+        "UNION SELECT o.accountId, o.creatorId, 0 FROM Up JOIN OwnedAgent o ON o.accountId = Up.upId " +
+        "LIMIT ?) " +
+        "SELECT id, upId, asked FROM Up",
       JSON.stringify(ids),
-      MAX_CLAIMS_CHAIN,
+      ids.length * (MAX_CLAIMS_CHAIN + 1),
     )
     .toArray();
+  const creators = new Map(rows.map((r) => [r.id, r.upId]));
   const chains = new Map<number, number[]>();
-  for (const { id, upId } of rows) {
-    const chain = chains.get(id);
-    if (chain === undefined) chains.set(id, [upId]);
-    else chain.push(upId);
+  for (const { id, asked } of rows) {
+    if (asked !== 1) continue;
+    const chain: number[] = [];
+    for (
+      let up = creators.get(id);
+      up !== undefined && chain.length < MAX_CLAIMS_CHAIN;
+      up = creators.get(up)
+    )
+      chain.push(up);
+    chains.set(id, chain);
   }
   return chains;
 }
@@ -1091,6 +1134,8 @@ export {
   pathSegment,
   isBelow,
   selectGrant,
+  selectMayStart,
+  setMayStart,
   selectLiveByName,
   selectCreatedCount,
   selectLiveCount,

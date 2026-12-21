@@ -56,6 +56,15 @@ const view = (r: SessionRow): RunnerQueue.QueueSession => ({
   why: r.why,
 });
 
+/**
+ * How many rows this object's database has changed since it started (SQLite's total_changes): any
+ * write moves it, so an unchanged count says nothing was written in between. Reads no row.
+ */
+function changes(sql: SqlStorage): number {
+  return sql.exec<{ readonly n: number }>("SELECT total_changes() AS n").one()
+    .n;
+}
+
 function selectSession(sql: SqlStorage, id: string): SessionRow | undefined {
   return sql
     .exec<SessionRow>(
@@ -294,6 +303,7 @@ function selectFolders(sql: SqlStorage): FolderRow[] {
 
 export type { SessionRow };
 export {
+  changes,
   linkOfRow,
   ranOfRow,
   setRemoteControlLink,

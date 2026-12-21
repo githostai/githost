@@ -205,12 +205,20 @@ type AuditWhat =
   | "team-member"
   | "invitation"
   | "grant"
+  /** Whether an agent may make and start agents (githost#530). */
+  | "may-start"
   | "token"
   /** The key itself: saved, pasted again (its version), where it may go, deleted. */
   | "key"
   /** Who may use a key. */
   | "key-use"
   | "computer-use"
+  /**
+   * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own
+   * full-access token it was added with, null when they were signed in), and removed (`before`, with
+   * `removedAs`: `owner`, `self`, or what ended it: `token` or `adder`). Never a token's value (githost#549).
+   */
+  | "computer"
   | "rule"
   /** A rule skipped: a push or merge the branch's rule would refuse, let through because whoever made it may bypass the rule. */
   | "bypass"

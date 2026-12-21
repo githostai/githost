@@ -1,5 +1,5 @@
 // The claims credential: how a callee learns who is asking without a call (ARCHITECTURE.md,
-// "Who's asking, and what they may do", wins; githost's wiki, Secrets-variables-and-the-instance,
+// "Who's asking, and what they may do", wins; docs/contributing/secrets.md,
 // for the keys). One header carries everything a callee checks:
 //
 //   Authorization: Bearer v2.<b64url(JSON payload)>.<b64url(Ed25519 signature over "v2." + b64url(payload))>
@@ -99,10 +99,10 @@ const TOKEN_PERMISSIONS = [
   "deployments",
 ] as const;
 /**
- * What an agent's grant may name: a token's permissions, and `agents: "write"`, to make agents and
- * start them. A person's token says the same with the organization it's for (`agentsOrg`).
+ * What an agent's grant may name: a token's permissions. Whether it makes and starts agents is its
+ * own switch, `mayStart` (githost#530), never a permission.
  */
-const GRANT_PERMISSIONS = [...TOKEN_PERMISSIONS, "agents"] as const;
+const GRANT_PERMISSIONS = TOKEN_PERMISSIONS;
 /** What a job token may carry: write at most; never secrets, variables, repository_hooks, administration. */
 const JOB_PERMISSIONS = [
   "contents",

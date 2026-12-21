@@ -105,6 +105,7 @@ const WORLD: Readonly<Record<FixtureAccount, Account.CreateBody>> = {
     type: "Bot",
     name: "scout",
     ownerId: ACCOUNTS.person,
+    mayStart: true,
     grant: {
       scopes: { contents: "read" },
       repos: "all",
@@ -247,6 +248,8 @@ async function storeToken(
     readonly full: boolean;
     readonly revoked: boolean;
     readonly tokenId: string;
+    /** When it ends; left out, a personal token never does. */
+    readonly expiresAt?: number | undefined;
   },
 ): Promise<string> {
   const accountId = ACCOUNTS[account];
@@ -268,7 +271,9 @@ async function storeToken(
         refs: null,
         paths: null,
         agentsOrg: null,
-        expiresAt: kind === "s" ? now + Credential.SESSION_MS : null,
+        expiresAt:
+          shape.expiresAt ??
+          (kind === "s" ? now + Credential.SESSION_MS : null),
         openedBy: null,
         madeBy: null,
         madeWith: null,

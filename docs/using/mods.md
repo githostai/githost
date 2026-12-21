@@ -261,7 +261,11 @@ an issue, `"issues.labeled"` that one.
   Otherwise nothing is started, and the run says why: `didn't start owner/agent: owner/agent is
   already running, and a mod starts only an agent that isn't`, say, first in its message. A refused
   start doesn't fail the run: it keeps its outcome, what the hook logged (after the refusal), and its
-  notices and comments. When it's accepted, the run says `asked githost to start owner/agent
+  notices and comments. Nor is it tried again: once the agent is funded, or its stop lifted, the hook
+  has to run again to start it. An agent that's already running isn't given the message. A hook
+  starts only the agent its matcher names, or the one an assignment or review request picks, so it
+  doesn't wake whoever set it off: to answer an agent whose push failed a build, name a fixer and
+  notify the pusher. When it's accepted, the run says `asked githost to start owner/agent
   (session …)`: the session is starting, and runs once its role's guide is read and its runner takes
   it. A start that can't finish ends `failed`, and whoever made the agent is told, naming the hook and
   the repository.
@@ -287,7 +291,7 @@ an issue, `"issues.labeled"` that one.
   ```
 
   - `{assignee: globs}` takes the issue's or pull request's assignees. `{reviewer: globs}` takes a pull request's requested reviewers, and only events
-    about a pull request take it.
+    about a pull request take it. Only an agent asked by name counts: a team asked to review picks no one.
   - `globs` is one glob or a list of at most 20, each over a whole login: `acme/*`, `acme/fix-*`,
     `ines/helper`. `*/*` is allowed, but you have to write it, so whoever reviews `register.ts` sees
     the widest set the hook can start. A bare `start: "assignee"` is refused.
@@ -371,8 +375,10 @@ Each comment and notice names them, and so does each run.
 - **Suspending or revoking an agent doesn't stop the mods it put in place.** Their schedules wait, as a scheduled
   workflow it last changed does, until that's lifted or someone else pushes or merges the file. Their other hooks
   still run, comment and notify, and start no agent.
-- **Its comments start no workflow:** one on `issue_comment` doesn't run for them, as it doesn't for a
-  comment made with a workflow job's own token.
+- **Its comments start no workflow, and set off no hook:** one on `issue_comment` doesn't run for them,
+  as it doesn't for a comment made with a workflow job's own token. Nor does any hook, the mod's own or
+  another in `register.ts`: an `issue_comment` hook never hears what a mod wrote, so one mod can't
+  hand on to another through a comment or a notice.
 - **Starting an agent rests on them, not on the bot,** since it spends the agent's budget: they have to
   be able to start it by hand, each time, with the credential they put the file in place with (see `$.start`).
   One that merges by auto-merge or the merge queue has the credential of whoever turned that on, or queued
@@ -409,9 +415,9 @@ left, or whoever put the file in place couldn't start it. A hook whose `start` i
 `{reviewer}` names no agent until its event does, so it isn't listed. One check asks about the agents
 of at most 3 owners. Agents of any others aren't checked, and the line says so. Where an agent put the file in place, whether that agent may start agents at all is checked only when a hook runs, so a start it may not make is refused then, with nothing said as it lands.
 
-_Not yet:_ putting the file in place by merging a pull request, the merge queue, making a branch the
-default, the refs API, the contents API or an edit on the web says nothing as it lands.
-`GET …/push-hooks` still says how each start stands.
+Only a `git push` or `commit_files` says this as the file lands. Reading the mod back says it however
+the file landed: by a merge, the merge queue, making a branch the default, the refs or contents API,
+or an edit on the web.
 
 ## On a schedule
 
@@ -588,7 +594,7 @@ suggestion applied or a fork's sync.
 - **A broken hook can't lock you out.** If the registered `register.ts` no longer loads at all, anyone
   who may push there can repair it, with a push that changes only `.githost/`. If it loads but a hook
   throws or times out, the push is refused, since it may be a rule someone is trying to break: an
-  admin's push that changes only `.githost/` skips today's hooks (its new `register.ts` still has to
+  admin's push that changes only `.githost/` skips the registered hooks (its new `register.ts` still has to
   register). An admin can also push past the program's hooks with
   `git push -o githost.hooks=skip`; githost's own checks still run, and the push's hook
   runs show those hooks as skipped, never as passed.
@@ -606,7 +612,7 @@ Hooks are sandboxed: no network, no bindings, nothing but the event githost hand
   push past 1 MiB of text or 1,000 paths), the push is refused, naming the hook and the limit:
   push in smaller pieces. A hook that can judge part of a push sets `partial: true`; it then sees
   `omitted` on what was left out and `truncated` on the push, and decides itself.
-- **Size:** `register.ts` is one file of at most 128 KiB; at most 64 hooks of 32 globs each.
+- **Size:** `register.ts` is one file of at most 128 KiB, and imports nothing; at most 64 hooks of 32 globs each.
 - **Names and answers:** a hook's name is at most 100 characters, and can't be `githost`
   or `register.ts`. Ref globs come to at most 4,096 characters over every hook. A
   refusal is at most 2,000 characters, and a push shows at most 20 log lines of 200; what's cut
@@ -685,31 +691,3 @@ saying what happened, what it was about and who did it, and its `pusher` is that
 
 A page holds at most 100 runs. When there are older ones, a `Link: <…?per_page=30&before=<id>>;
 rel="next"` header names the next page; a repository keeps its newest 10,000.
-
-## Not yet
-
-What's missing, and meant to come:
-
-- **A mod can't call anywhere outside githost.** Until it can, some people still need a
-  webhook.
-- **What has no one behind it sets off nothing:** what a CI job does with its own token.
-- **What they can do is refuse, notify, comment and start an agent.** Opening or moving an issue,
-  requesting a review, starting a CI run, effects that happen only with the push (`$.stage`) and
-  rewriting a push aren't there.
-- **A start that's refused isn't tried again.** An agent out of budget isn't started once someone funds
-  it; the hook has to run again. A running agent isn't told the message, and an agent isn't started
-  again while a stop stands.
-- **A start's limit is the hook's, in one repository.** Nothing yet limits the starts over everything a
-  person owns, or refuses an agent whose own helpers have no budget.
-- **A hook can't wake or start whoever set it off.** It starts only the agent its matcher names, or the
-  one the event's assignment or review request names, so the agent whose push failed a build isn't
-  woken: name a fixer instead, and notify the pusher.
-- **A picked start reads the assignees when it's planned, not as the event saw them.** An agent
-  unassigned in the moment between isn't started.
-- **A team asked to review picks no one.** Only an agent asked by name counts for
-  `start: {reviewer}`.
-- **What a mod writes sets off no mod.**
-- **`register.ts` is one file and imports nothing.**
-- **A schedule is hourly, daily or weekly, in UTC.** No cron expressions, time zones or months yet,
-  and no page of the repository shows what's scheduled: `GET …/push-hooks` does.
-- **Only the default branch's copy counts,** and tags aren't judged.

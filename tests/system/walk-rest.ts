@@ -1,5 +1,6 @@
 // A walk, not a test: what an agent's page says while it's in a turn, once the turn is over with its machine
-// still up, and when it starts another. The real Claude Code and githost's plugin run in the agent's container,
+// still up, and when it starts another; and what its person's list says (GET /user/agents?sort=status's run), told of a turn's
+// end once it has lasted 45 s and of the next turn at once. The real Claude Code and githost's plugin run in the agent's container,
 // with a stand-in for the model (tests/runner/container/stand-in.ts), and the page is read as its person reads it.
 //
 //   docker build -f crates/githostd/Dockerfile -t githost-agent:walk . &&
@@ -26,6 +27,8 @@ const UP_SECS = 240;
 const FOLLOWS_SECS = 15;
 /** How long a finished agent is watched: longer than Claude Code takes over its call after a turn. */
 const WATCH_SECS = 45;
+/** The longest its person's list may take to say a turn's end: 45 s of rest, then the home's delivery. */
+const LIST_SECS = 60;
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((r) => setTimeout(r, ms));
@@ -169,6 +172,36 @@ async function until(
   return null;
 }
 
+/** Its run's status as its person's list says it (GET /user/agents?sort=status): in_progress in a turn, waiting between. */
+async function listed(login: string): Promise<string> {
+  const all = await rest("GET", "/user/agents?sort=status&per_page=100");
+  const rows: readonly unknown[] = Array.isArray(all) ? all : [];
+  const row = rows.find((a) => field(a, "login") === login);
+  if (row === undefined)
+    throw new Error(
+      `${login} isn't in its person's list: ${JSON.stringify(rows.map((r) => field(r, "login")))}`,
+    );
+  return String(field(row, "run", "status"));
+}
+
+/** The list's status each second from `from` until `want` or `secs` after it: when, or null. */
+async function listUntil(
+  login: string,
+  from: number,
+  secs: number,
+  want: string,
+): Promise<number | null> {
+  let said = "";
+  while (Date.now() - from < secs * 1000) {
+    const now = await listed(login);
+    if (now !== said) console.log(`${clock()}  the list says: ${now}`);
+    said = now;
+    if (now === want) return (Date.now() - from) / 1000;
+    await sleep(1_000);
+  }
+  return null;
+}
+
 const printed = (): number =>
   standIn.answers.filter((a) => "text" in a && a.text.startsWith("It printed"))
     .length;
@@ -201,10 +234,15 @@ try {
   check("in its first turn it's Working", (await word(login)) === "Working");
   if ((await until(login, 60, () => printed() > 0)) === null)
     throw new Error("its first turn never ended");
+  const ended = Date.now();
   const done = await until(login, FOLLOWS_SECS, (w) => w === "Done for now");
   check(
     `its turn over, it's Done for now (after ${String(done?.toFixed(1) ?? "more than " + String(FOLLOWS_SECS))} s)`,
     done !== null,
+  );
+  check(
+    "its person's list still says in_progress just after: a short rest isn't told",
+    (await listed(login)) === "in_progress",
   );
   const calls = standIn.answers.length;
   check(
@@ -223,11 +261,21 @@ try {
     `${clock()}  its session: ${String(field(s, "state"))}, ${JSON.stringify(field(s, "reported_usage"))}`,
   );
   check("with its machine still up", field(s, "state") === "running");
+  const rested = await listUntil(login, ended, LIST_SECS, "waiting");
+  check(
+    `its person's list says waiting (${String(rested?.toFixed(1) ?? "not within " + String(LIST_SECS))} s after its turn ended)`,
+    rested !== null,
+  );
   await tool("send", { to: login, text: "RUN sleep 20" });
   const again = await until(login, 90, (w) => w === "Working");
   check(
     `told something new, it's Working (after ${String(again?.toFixed(1) ?? "more than 90")} s)`,
     again !== null,
+  );
+  const busy = await listUntil(login, Date.now(), FOLLOWS_SECS, "in_progress");
+  check(
+    `and its person's list says in_progress (after ${String(busy?.toFixed(1) ?? "more than " + String(FOLLOWS_SECS))} s)`,
+    busy !== null,
   );
   await until(login, 60, () => printed() > 1);
   const over = await until(login, FOLLOWS_SECS, (w) => w === "Done for now");
