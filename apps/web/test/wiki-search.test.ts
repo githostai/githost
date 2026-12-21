@@ -280,3 +280,19 @@ void test("what a search across wikis leaves out is said with why, one reason on
     "wiki search has no such qualifier",
   );
 });
+
+void test("a table row cut short reads as cells, and a mark it cut from its partner is left out", () => {
+  // As FTS5's snippet() gives a row of "What we learned about Cloudflare Containers" on githost.ai.
+  const line =
+    "| The same, but didn't set the timeout again after a deploy | **Dead 5 minutes 40 seconds after the";
+  assert.deepEqual(passage(line, [at(line, "deploy")]), [
+    ["The same, but didn't set the timeout again after a ", false],
+    ["deploy", true],
+    [" · Dead 5 minutes 40 seconds after the", false],
+  ]);
+  const code = "run `wrangler deploy";
+  assert.deepEqual(passage(code, [at(code, "deploy")]), [
+    ["run wrangler ", false],
+    ["deploy", true],
+  ]);
+});

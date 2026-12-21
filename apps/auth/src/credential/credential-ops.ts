@@ -356,7 +356,9 @@ async function verify(
     rate,
     viewer:
       token.kind === "s"
-        ? { siteAdmin: entity.siteAdmin, signedIn: token.openedBy === null }
+        ? // A person's web session is the person, whether they signed in or their full-access token
+          // opened it (lib's actsAsPerson); an agent's never is.
+          { siteAdmin: entity.siteAdmin, signedIn: entity.type === "User" }
         : null,
     ...grantSaid(context),
   };
@@ -1554,15 +1556,15 @@ function requireTokenName(name: unknown): string {
 }
 
 /**
- * A full token on a seal, whoever's: one that made the next would outlive its own expiry and
- * revocation, so a person's is made at POST /tokens/full, on their session's own text.
+ * A full token asked for on a seal, whoever's: a person's is made at POST /tokens/full, on the text of
+ * their own web session or full-access token, so no service or front makes one in their name.
  */
 const fullIsMadeInASession = (): HttpError =>
   new HttpError({
     status: 403,
     type: "forbidden",
     message:
-      "A full-access token is made only by a person, from their own signed-in session: make a fine-grained one",
+      "A full-access token is made only by its person, on their own web session or full-access token: make a fine-grained one",
   });
 
 /** A token's repositories: "all", or at most lib's MAX_GRANT_REPOS ids, so every token seals. */
@@ -2010,8 +2012,8 @@ const DEVICE_PERMISSIONS: Readonly<Record<string, "read" | "write">> = {
 
 /**
  * gh's device-flow token, approved on /login/device: on the raw text of the person's own web
- * session, as a full-access token is (a session no token opened, so a token can't make one), with
- * DEVICE_PERMISSIONS over `repositories`, ending at `expiresAt`. Made signed in, so it may give keys:
+ * session, as a full-access token is (one they signed in to or their full-access token opened), with
+ * DEVICE_PERMISSIONS over `repositories`, ending at `expiresAt`. A person's token, so it may give keys:
  * the approval page names that.
  */
 async function createDeviceToken(
@@ -2031,13 +2033,6 @@ async function createDeviceToken(
       type: "forbidden",
       message: "A device is approved only by a person, signed in on the web",
     });
-  if (session.openedBy !== null)
-    throw new HttpError({
-      status: 403,
-      type: "token-session",
-      message:
-        "You signed in with a token, and a token can't approve a device. Sign in with your identity provider",
-    });
   return await createToken(
     context,
     {
@@ -2053,7 +2048,7 @@ async function createDeviceToken(
     now,
     {
       madeBy: context.entity.accountId,
-      madeWith: "signed-in",
+      madeWith: session.openedBy === null ? "signed-in" : "token",
       origin: null,
       end: null,
       actor: AuditActs.selfActor(context.entity),
@@ -2068,10 +2063,11 @@ async function createDeviceToken(
 }
 
 /**
- * A person's full-access token, on the raw text of the web session they signed in to themselves: a
- * live session row no token opened. Any other credential is refused (403), a token-opened session
- * too, since it's the token's reach: a leaked token mustn't make another that its own expiry and
- * revocation don't end. It always ends (expiryAt: a person's is never `never`).
+ * A person's full-access token, on the raw text of their own web session or full-access token: a
+ * session they signed in to, their full-access token, or a session it opened, which are all them
+ * (lib's actsAsPerson), the last two recorded as made with a token. Any other credential is refused
+ * (403). It always ends (expiryAt: a person's is never
+ * `never`).
  */
 async function createFullToken(
   context: Account.Context,
@@ -2080,15 +2076,9 @@ async function createFullToken(
   now: number,
 ): Promise<Credential.TokenCreated> {
   const session = await liveToken(context, credential, now);
-  if (context.entity.type !== "User" || session.kind !== "s")
-    throw fullIsMadeInASession();
-  if (session.openedBy !== null)
-    throw new HttpError({
-      status: 403,
-      type: "token-session",
-      message:
-        "You signed in with a token, and a token can't make a full-access one. Sign in with your identity provider",
-    });
+  const person =
+    context.entity.type === "User" && (session.kind === "s" || session.full);
+  if (!person) throw fullIsMadeInASession();
   return await createToken(
     context,
     {
@@ -2104,14 +2094,17 @@ async function createFullToken(
     now,
     {
       madeBy: context.entity.accountId,
-      madeWith: "signed-in",
+      madeWith:
+        session.kind === "s" && session.openedBy === null
+          ? "signed-in"
+          : "token",
       origin: null,
       end: null,
       actor: AuditActs.selfActor(context.entity),
     },
     false,
     () => {
-      // Signed out (here, or everywhere) while this was under way: nothing is made.
+      // Signed out (here, or everywhere), or the token revoked, while this was under way: nothing is made.
       const still = CredentialSql.selectByHash(context.sql, session.hash);
       if (still === undefined || !Credential.isLive(still, now))
         throw badCredentials();

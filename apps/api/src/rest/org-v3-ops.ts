@@ -277,8 +277,8 @@ async function patchOrg(call: RestCall, login: string): Promise<Response> {
  * @route DELETE /api/v3/orgs/:org
  *
  * GitHub's: an owner deletes the organization, and it answers 202 as its agents stop. auth decides on
- * the caller's own seal, and takes only a session an owner signed in to: a token is 403
- * `sign-in-required`, whoever's it is.
+ * the caller's own seal, and takes an owner themselves, signed in or on their full-access token: a
+ * fine-grained token, an agent or a connected app is 403 `sign-in-required`.
  */
 async function deleteOrg(call: RestCall, login: string): Promise<Response> {
   const deps = await depsOf(call, WRITE_METER);
