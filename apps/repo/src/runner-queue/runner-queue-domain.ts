@@ -658,15 +658,14 @@ class RunnerQueueDomain extends DurableObject<Env> {
             context.entity.ownerId,
             Minutes.minutesCharge(context.entity.runnerId, machine, ran, true),
           );
-        let first = false;
-        const moved = storage.transactionSync(() => {
+        const { first, moved } = storage.transactionSync(() => {
           // A container's githostd is gone with it, and so is any job it had taken and not answered:
           // offered again now, with a container booted to take it, rather than left until SILENT_MS
           // fails it ("took it and never answered") and its session is left refused. Once for each
           // container: an end told again must not free what the next container has taken since.
           // The next container's wait to be asked for its work starts now, not when the lease lapsed:
           // the end is heard up to SILENT_BUSY_MS after, and it gets its own GIVE_UP_MS to boot.
-          first =
+          const first =
             RunnerQueue.isCloud(context.entity.kind) &&
             ran !== undefined &&
             RunnerSql.endedFirst(context.sql, ran.start);
@@ -680,7 +679,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
             BootSql.settle(context.sql);
             BootActor.queueAsk(context, now);
           }
-          return [
+          const moved = [
             // Before the reconcile, which would put them to sleep as if they'd finished.
             ...(cut === undefined
               ? ran === undefined
@@ -699,18 +698,18 @@ class RunnerQueueDomain extends DurableObject<Env> {
               now,
             ).moved,
           ];
+          return { first, moved };
         });
         if (moved.length > 0) LinkOps.offer(context, Date.now());
         if (RunnerQueue.isCloud(context.entity.kind)) {
-          const again =
-            first && ran !== undefined && context.entity.kind === "codespace"
-              ? await CodespaceOps.ended(
-                  context,
-                  { ran, crash, failed: failed === true },
-                  now,
-                )
-              : false;
-          if (!again) await MachineOps.noteGone(context, failed === true, now);
+          let again = false;
+          if (first && ran !== undefined && context.entity.kind === "codespace")
+            again = await CodespaceOps.ended(
+              context,
+              { ran, crash, failed: failed === true },
+              now,
+            );
+          else await MachineOps.noteGone(context, failed === true, now);
           await BootActor.givePlaceBack(context);
           // Last: its start asks for a place of its own, and is told after its end.
           if (again) CodespaceOps.again(context);

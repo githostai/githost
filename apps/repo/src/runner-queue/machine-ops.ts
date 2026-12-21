@@ -102,7 +102,7 @@ async function tell(
   idleMinutes: number | null,
   now: number,
   why: string | null,
-  crash?: MachineCrash | undefined,
+  crash?: MachineCrash,
 ): Promise<void> {
   const { runnerId } = context.entity;
   const told = messageOf(context, state, idleMinutes, now, why, crash);

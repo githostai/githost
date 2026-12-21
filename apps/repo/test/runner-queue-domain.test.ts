@@ -4201,11 +4201,15 @@ describe("a person's own codespace", () => {
       await report();
       expect(states(f).at(-1)).toBe("Available");
     };
-    const dies = async (ran: number, crash: boolean): Promise<void> => {
+    const dies = async (
+      ran: number,
+      crash: boolean,
+      failed = true,
+    ): Promise<void> => {
       start += 1;
       await ok(CS, "POST", "/ended", seal, {
         ...(crash
-          ? { cut: "exit 137", failed: true, crash: { savedAt: start + 5 } }
+          ? { cut: "exit 137", failed, crash: { savedAt: start + 5 } }
           : {}),
         ran: { start, from: start, to: start + ran },
       });
@@ -4221,8 +4225,8 @@ describe("a person's own codespace", () => {
     await up();
     expect(f.boots).toHaveLength(2);
     expect(f.machines.filter((m) => "crash" in m)).toHaveLength(1);
-    // Again soon after: it's left, saying why.
-    await dies(60_000, true);
+    // Again soon after, without an error of its own: it's left, saying why.
+    await dies(60_000, true, false);
     expect(f.machines.at(-1)).toMatchObject({
       state: "Failed",
       why: "it stopped unexpectedly, and did again soon after githost started it",

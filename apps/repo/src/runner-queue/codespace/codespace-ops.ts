@@ -66,6 +66,7 @@ async function ended(
   const { crash, ran, failed } = end;
   if (crash === undefined) {
     CodespaceSql.setCrashes(context.sql, null);
+    await MachineOps.noteGone(context, failed, now);
     return false;
   }
   const before = CodespaceSql.selectCrashes(context.sql);

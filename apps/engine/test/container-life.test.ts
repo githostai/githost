@@ -1064,14 +1064,17 @@ void describe("an agent's container", () => {
     await settle();
     asked.exit();
     await settle();
-    assert.equal(Reflect.has(Object(asked.reports.at(-1)), "crash"), false);
+    assert.equal(Reflect.get(Object(asked.reports.at(-1)), "crash"), undefined);
     // An agent's container has no disk of its own to come back with.
     const agents = new World();
     agents.work = { open_jobs: 0, sessions: [{ state: "running" }] };
     await agents.life.boot(OF);
     agents.exit(new Error("exit 137"));
     await settle();
-    assert.equal(Reflect.has(Object(agents.reports.at(-1)), "crash"), false);
+    assert.equal(
+      Reflect.get(Object(agents.reports.at(-1)), "crash"),
+      undefined,
+    );
   });
 
   void it("saves a codespace's disk before it ends one that's stuck, and keeps it when it can't", async () => {
