@@ -1,23 +1,25 @@
 // A port grant (program#474): auth's word, for a minute, that one person may see one port of one
-// machine now. The ports Worker asks for it at the agent's Account and presents it at the machine's
-// ContainerDomain with every request of a page, so a page of hundreds of requests asks the accounts
-// once a minute, and someone who may no longer open the machine stops seeing it within that minute.
+// machine now. The ports Worker asks for it at the machine's Account (an agent's, or the person whose
+// codespace it is) and presents it at the machine's ContainerDomain with every request of a page, so a
+// page of hundreds of requests asks the accounts once a minute, and someone who may no longer open the
+// machine stops seeing it within that minute.
 //
-// `ghp1.<payload>.<signature>`: base64url JSON `{v, a, r, b, p, e, k}`, signed with auth's SERVICE_KEYS
+// `ghp1.<payload>.<signature>`: base64url JSON `{v, a | c, r, b, p, e, k}`, signed with auth's SERVICE_KEYS
 // key over a context of its own, so no claims seal or tunnel token verifies as one, nor one as those.
+import type { AppMachine } from "./app-address.ts";
+import { isCodespaceName } from "./app-address.ts";
 import { b64url, unb64url } from "./bytes.ts";
 import type { Key } from "./claims.ts";
 
-/** What a grant says. */
-interface PortGrant {
-  readonly agentId: number;
-  /** The machine: the runner the agent's codespace is on. */
+/** What a grant says: the machine, as its address names it, and who may look. */
+type PortGrant = AppMachine & {
+  /** The machine's runner: its ContainerDomain's name. */
   readonly runnerId: string;
   /** The person looking. */
   readonly by: number;
   readonly port: number;
   readonly exp: number;
-}
+};
 
 const PORT_GRANT_MS = 60_000;
 /** Clock skew allowed between the two Workers. */
@@ -30,7 +32,11 @@ const encoder = new TextEncoder();
 /** A grant, signed now with auth's service key. */
 async function signPortGrant(
   key: { readonly kid: string; readonly key: Key },
-  grant: Omit<PortGrant, "exp">,
+  grant: AppMachine & {
+    readonly runnerId: string;
+    readonly by: number;
+    readonly port: number;
+  },
   now: number,
 ): Promise<{ readonly grant: string; readonly exp: number }> {
   const exp = now + PORT_GRANT_MS;
@@ -38,7 +44,7 @@ async function signPortGrant(
     encoder.encode(
       JSON.stringify({
         v: 1,
-        a: grant.agentId,
+        ...("agentId" in grant ? { a: grant.agentId } : { c: grant.codespace }),
         r: grant.runnerId,
         b: grant.by,
         p: grant.port,
@@ -80,10 +86,16 @@ async function openPortGrant(
     return undefined;
   }
   if (typeof body !== "object" || body === null) return undefined;
-  const { v, a, r, b, p, e, k } = body as Record<string, unknown>;
+  const { v, a, c, r, b, p, e, k } = body as Record<string, unknown>;
+  const machine: AppMachine | undefined =
+    isId(a) && c === undefined
+      ? { agentId: a }
+      : a === undefined && isCodespaceName(c)
+        ? { codespace: c }
+        : undefined;
   if (
     v !== 1 ||
-    !isId(a) ||
+    machine === undefined ||
     typeof r !== "string" ||
     !isId(b) ||
     !isId(p) ||
@@ -101,7 +113,7 @@ async function openPortGrant(
     sig,
     encoder.encode(CONTEXT + payload),
   );
-  return ok ? { agentId: a, runnerId: r, by: b, port: p, exp: e } : undefined;
+  return ok ? { ...machine, runnerId: r, by: b, port: p, exp: e } : undefined;
 }
 
 export type { PortGrant };

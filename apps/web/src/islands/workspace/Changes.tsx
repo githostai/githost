@@ -171,8 +171,7 @@ export function Changes({
               <>
                 <h2>{many(waiting.length, "commit")} not pushed</h2>
                 {!pushes && whose.agent !== undefined && (
-                  // A person's own codespace pushes from here once its agents are walled off, and opens to them only
-                  // then (program#474, 1283), so it needs no line meanwhile.
+                  // An agent's machine doesn't push from the page; a person's own codespace does (pages/codespaces).
                   <p className="ws-ch-note">
                     It pushes its own commits; this page doesn't push them.
                   </p>
