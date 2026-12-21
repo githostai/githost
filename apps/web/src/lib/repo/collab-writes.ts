@@ -264,6 +264,18 @@ export function repoIssueWrites(
         IssuesClient.subscribeIssue(a, repo.repoId, number, on),
       );
     },
+    async lock(on, reason) {
+      await onRepo(s, "repo lock", (a) =>
+        IssuesClient.lock(
+          a,
+          repo.repoId,
+          number,
+          on
+            ? { locked: true, reason: reason ?? undefined }
+            : { locked: false },
+        ),
+      );
+    },
   };
 }
 

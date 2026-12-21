@@ -645,9 +645,11 @@ const handle = async (
       res.headers.set("x-githost-web-subrequests", String(budget.used));
       return res;
     }
-    // Our JSON reads (pages/-/read/) answer a script, which can't follow a sign-in page: a 401 it
-    // handles (the Activity island goes to sign in itself).
-    if (path.startsWith("/-/read/")) {
+    // Our JSON reads (pages/-/read/) and a machine's calls (pages/-/machine/) answer a script, which
+    // can't follow a sign-in page: a 401 it handles (the Activity island goes to sign in itself). Sent
+    // to sign in, fetch follows it, and a PUT saving a file came back 200 with the sign-in page, read
+    // as saved (program#489).
+    if (path.startsWith("/-/read/") || path.startsWith("/-/machine/")) {
       const res = new Response(
         JSON.stringify({ message: "Requires authentication" }),
         {

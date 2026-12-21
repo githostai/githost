@@ -145,7 +145,7 @@ const createRepository: Tool = {
         first_steps: [
           "It's empty: the first push makes its default branch. Clone it with `git clone " +
             clone +
-            "`, set git's user.name and user.email to the identity whoami gives, then commit and push.",
+            "`, commit as the identity whoami gives (a session githost's runner started does already; elsewhere `git -c user.name=… -c user.email=…`), then push.",
           "Or write files without a clone: commit_files with repo " +
             full +
             ".",
