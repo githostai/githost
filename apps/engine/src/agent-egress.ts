@@ -1,7 +1,7 @@
 // ContainerEgress for an agent's container (container-domain.ts): what answers it at
 // http://gateway.internal. The container is on the internet and calls githost's public address as
 // anyone does, with the agent's own token; here go only the calls that need something it mustn't hold
-// (the wiki's How-an-agent-uses-a-key-it-never-sees):
+// (docs/contributing/secrets.md):
 //
 //   /api/runner/…      the runner protocol, with the engine's claim for this agent's container
 //   /claude/v1/…       Claude's API, with the Claude key its owner gave
