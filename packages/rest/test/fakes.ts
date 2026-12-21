@@ -440,6 +440,7 @@ export const LISTED_ROW: Listing.Listed = {
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,
+  asks: null,
 };
 
 /**

@@ -428,7 +428,10 @@ function parseEvent(v: unknown): StreamEvent | null {
             session: v.session,
             resting: v.resting ?? null,
             asks: v.asks ?? null,
-            asksAt: v.asks === undefined || v.asks === null ? null : (v.asksAt ?? null),
+            asksAt:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksAt ?? null),
             goal: v.goal,
             stopped,
           }

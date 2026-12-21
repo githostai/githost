@@ -772,7 +772,10 @@ function recordRun(
  */
 function asksOf(rest: Session.Rest | null): number | null {
   if (rest === null || rest.as !== "waiting") return null;
-  return rest.what.find((w) => w.asks === true && w.account !== null)?.account ?? null;
+  return (
+    rest.what.find((w) => w.asks === true && w.account !== null)?.account ??
+    null
+  );
 }
 
 /**
