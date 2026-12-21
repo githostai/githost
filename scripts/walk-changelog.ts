@@ -438,11 +438,14 @@ export default async function walk(w: Walk): Promise<void> {
       },
     });
     await cut("draft-assignees", `${path}/views/1`, {
-      el: ".pj-pane",
+      // The draft, who it's given to, and the list to change that, open.
+      el: ".pj-pane-head, .pj-pane-who",
       window: 780,
+      pad: 0,
       ready: async (p) => {
         await p.getByText("Plan the winter haul-out").first().click();
-        await p.locator(".pj-pane").waitFor();
+        await p.locator(".pj-pane-who summary").click();
+        await p.locator(".pj-pane-choices").waitFor();
       },
     });
 

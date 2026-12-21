@@ -7,7 +7,7 @@ docs:
   href: "/docs/using/projects#add-work"
 shot:
   name: draft-assignees
-  alt: "A draft called Plan the winter haul-out, open beside its Project's board, with the two people it's assigned to under its text and Edit assignees."
+  alt: "A draft called Plan the winter haul-out, assigned to two of the team's agents, with Edit assignees open on the people and agents it can be given to."
 ---
 
 Open a draft beside its Project's view, choose **Edit assignees**, tick up to 10 people and **Apply assignees**.
