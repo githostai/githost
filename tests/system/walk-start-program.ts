@@ -543,7 +543,10 @@ try {
     `second part, its lead's name taken since: ${String(stops.status)} ${said(stops.html)}, ${String(stops.spent)} subrequests`,
   );
   strictEqual(stops.status, 422);
-  ok(stops.html.includes("Go on"), "it offers Go on");
+  ok(
+    stops.html.includes("Rename your lead") && !stops.html.includes(">Go on<"),
+    "it leads back to rename the lead, and offers no Go on, which would stop the same way",
+  );
   await shoot("10-go-on", between, undefined, stops.html);
 
   // ---- the lead, running ----
