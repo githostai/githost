@@ -7,6 +7,7 @@ import type { Env } from "../cloudflare.ts";
 import { json, openedOf, readBody } from "../issues/issues-http.ts";
 import * as Parse from "../issues/issues-parse.ts";
 import { can } from "../repo/can.ts";
+import { canOrProgram } from "../repo/program.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
@@ -238,7 +239,7 @@ async function routeCommits(
   const req = parseCommit(await readBody(request), () =>
     headBranch(context.sql, context.entity.defaultBranch),
   );
-  const answer = await can(access, "contents:write", {
+  const answer = await canOrProgram(access, "contents:write", {
     ref: "refs/heads/" + req.branch,
   });
   const committed = await CommitsOps.commitFiles(access, answer, req);

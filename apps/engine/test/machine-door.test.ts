@@ -27,7 +27,8 @@ void describe("machine door", () => {
         isMachineOp("file") &&
         isMachineOp("ports") &&
         isMachineOp("watch") &&
-        isMachineOp("follow"),
+        isMachineOp("follow") &&
+        isMachineOp("unpushed"),
     );
     assert.ok(!isMachineOp("rm") && !isMachineOp("../ls"));
     assert.ok(

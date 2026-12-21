@@ -1,0 +1,45 @@
+---
+/**
+ * A label's color: its code to type, and beside it the browser's own color picker, which shows the color and changes
+ * the code, as the code changes it. Only the code is sent; the picker is shown once the script that joins them runs.
+ *
+ * @example <LabelColor value="d73a4a" />
+ */
+interface Props {
+  /** The code, with or without its #, or whatever was typed when it was refused. */
+  value: string;
+  /** Whether to say what a code looks like, under it. */
+  hint?: boolean;
+}
+const { value, hint = false } = Astro.props;
+const code = value.replace(/^#/, "");
+---
+<div class="field">
+  <label for="lb-color">Color</label>
+  <div class="lc" data-label-color>
+    <input type="color" class="lc-pick" aria-label="Pick a color" value={/^[0-9a-f]{6}$/i.test(code) ? `#${code.toLowerCase()}` : "#000000"} hidden />
+    <input type="text" id="lb-color" name="color" required value={value === "" ? "" : `#${code}`} pattern="#?[0-9a-fA-F]{6}" maxlength="7" class="mono lc-code" autocomplete="off" autocapitalize="off" spellcheck="false" title="Six hex digits, such as #1d76db" aria-describedby={hint ? "lb-color-hint" : undefined} />
+  </div>
+  {hint && <span class="hint" id="lb-color-hint">Six hex digits, such as #1d76db.</span>}
+</div>
+<script>
+  for (const at of document.querySelectorAll<HTMLElement>("[data-label-color]")) {
+    const pick = at.querySelector<HTMLInputElement>('input[type="color"]');
+    const code = at.querySelector<HTMLInputElement>('input[type="text"]');
+    if (pick === null || code === null) continue;
+    pick.hidden = false;
+    pick.addEventListener("input", () => {
+      code.value = pick.value;
+    });
+    code.addEventListener("input", () => {
+      const typed = /^#?([0-9a-f]{6})$/i.exec(code.value.trim())?.[1];
+      if (typed !== undefined) pick.value = `#${typed.toLowerCase()}`;
+    });
+  }
+</script>
+<style>
+  .lc { display: flex; align-items: center; gap: var(--space-inline); }
+  .lc-code { width: 8rem; }
+  .lc-pick { flex: none; width: var(--control-md); height: var(--control-md); padding: var(--space-line); border: 1px solid var(--border-control); border-radius: var(--radius-control); background: none; cursor: pointer; }
+  .lc-pick[hidden] { display: none; }
+</style>
