@@ -6271,19 +6271,13 @@ async function deliverAbout(
 
 /**
  * A turn ran (its usage came in, priced: Claude answered it) on a session whose newest move was a
- * failure: it's back at work, and its home hears `resumed` (0 calls: delivered from the queue). The
- * runner says a failure as the session sleeps, and a return only at its next plain sleep, which an
- * agent working steadily may not reach for an hour, read meanwhile as failed. Only a turn since the
- * session last woke counts: one before it is the failed turn's own report. Said once: the failure is
- * cleared, so the next plain sleep says nothing more. Its maker isn't told, as a plain sleep would:
- * that's a call, and the home's timeline has it.
+ * failure: it's back at work, so the failure is cleared. The runner says a failure as the session
+ * sleeps, and a return only at its next plain sleep, which an agent working steadily may not reach for
+ * an hour, read meanwhile as failed. Only a turn since the session last woke counts: one before it is
+ * the failed turn's own report. Its home has its run as running already, and its maker isn't told, as
+ * a plain sleep would: that's a call.
  */
-function turnRan(
-  context: Account.Context,
-  ref: Session.Ref,
-  at: number,
-  now: number,
-): void {
+function turnRan(context: Account.Context, ref: Session.Ref, at: number): void {
   const session = SessionSql.select(context.sql, ref);
   if (
     session === undefined ||

@@ -289,7 +289,7 @@ interface SessionView {
   readonly place: Place | null;
 }
 
-/** Why a session can't go on by itself, as its supervisors read it (the home's session moments). */
+/** Why a session can't go on by itself, in the word its page and REST say. */
 type SessionFailedWhy = "turn" | "wake-refused" | "start";
 
 interface SessionFailed {

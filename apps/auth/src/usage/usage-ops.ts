@@ -274,7 +274,7 @@ function noteTurn(
     // A turn's end or start: its home hears, as SessionOps.activityMoved says when.
     if (written === "moved")
       SessionOps.activityMoved(context, ref, turn.state, now);
-    if (turn.answered) SessionOps.turnRan(context, ref, turn.at, now);
+    if (turn.answered) SessionOps.turnRan(context, ref, turn.at);
   });
 }
 
