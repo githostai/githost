@@ -173,18 +173,13 @@ notification says so. Each person told has their notification marked read, still
 
 When the repository changes hands, its asks end along with every use.
 
-Every route needs `secrets: write` on the repository. Saving, changing and giving a key also need a person
-who chose to do it: signed in to githost, or using a token they made while signed in, whether that token
-names `secrets: write` or has full access. A person chose to make a token that may set secrets, and answers
-for where they put it. Tokens that only carry authority someone delegated can't do these three things: an
-agent's token, one made for you by someone else, or a connected app's. Nobody who delegates work to an
-agent has chosen to let it hand their keys to others or send them somewhere new. Taking a use away needs
-only `secrets: write`, since it only makes things safer.
-
-A script gets a token that counts in either of two ways: make one in Settings → Tokens while you're signed in,
-or sign in by device, as `gh auth login` does ([Signing in](gh.md)): it asks `POST /login/device/code`, you
-approve the code in your signed-in browser, and the token it takes is yours, made signed in. Without one, saving
-or giving answers 403 `sign-in-needed`.
+Every route needs `secrets: write` on the repository. Saving, changing and giving a key also need a person:
+signed in to githost, or on a token of their own, whether that token names `secrets: write` or has full
+access. A person's token is that person, and they answer for where they put it. What carries authority
+someone delegated can't do these three things: an agent's token or a connected app's. Nobody who delegates
+work to an agent has chosen to let it hand their keys to others or send them somewhere new; an agent may
+save a value it holds and give it below itself, as above. Taking a use away needs only `secrets: write`,
+since it only makes things safer. Anyone else saving or giving answers 403 `sign-in-needed`.
 
 ### Kept tips (`…/archived-refs`)
 

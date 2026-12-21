@@ -249,22 +249,18 @@ describe("making a person's full-access token", () => {
     ).toBe(422);
   });
 
-  it("refuses every token, and a session a token opened", async () => {
+  it("makes one on their full-access token's text and a session it opened, never a fine-grained token's", async () => {
     await makeWorld(ACCOUNT_FIXTURES.theAccountItselfSeesEverything);
     const full = await rawToken("person", "personal", "person");
-    expect(await statusOf(await makeFull("person", full))).toBe(403);
+    expect(await statusOf(await makeFull("person", full))).toBe(201);
     const fine = await rawToken("person", "fine-grained", "person");
     expect(await statusOf(await makeFull("person", fine))).toBe(403);
-    const signedIn = await stubOf("person").fetch("https://auth/sessions", {
+    const opened = await stubOf("person").fetch("https://auth/sessions", {
       method: "POST",
       headers: { Authorization: "Bearer " + full },
     });
-    const { session } = await signedIn.json<Credential.SessionOpened>();
-    const refused = await makeFull("person", session);
-    expect(refused.status).toBe(403);
-    expect(await refused.json<unknown>()).toMatchObject({
-      type: "token-session",
-    });
+    const { session } = await opened.json<Credential.SessionOpened>();
+    expect(await statusOf(await makeFull("person", session))).toBe(201);
   });
 
   it("refuses an agent, its token and a session that token opened", async () => {
@@ -673,7 +669,7 @@ describe("a fine-grained token", () => {
     ]).toEqual([{ contents: "read" }, false]);
   });
 
-  it("a site administrator's makes no token for another account, nor their full one; they do, signed in", async () => {
+  it("a site administrator's fine-grained token makes no token for another account; they do, as themselves, never a full one", async () => {
     await makeWorld(ACCOUNT_FIXTURES.theAccountItselfSeesEverything);
     expect(
       await asToken(
@@ -688,8 +684,8 @@ describe("a fine-grained token", () => {
     const fine = { ...FULL_TOKEN, full: false };
     expect(
       await asToken("person", "admin", "full", "POST", "/tokens", fine),
-    ).toBe(403);
-    // Signed in, they make a fine-grained token, never a full one: that's the account's own.
+    ).toBe(201);
+    // As themselves, they make a fine-grained token, never a full one: that's the account's own.
     expect(
       await asToken(
         "person",
