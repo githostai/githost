@@ -67,11 +67,38 @@ function parse(filter: string): Term[] {
   });
 }
 
-/** What a filter needs of its surroundings: the caller (`@me`) and today (`@today`, `@current`). */
+/**
+ * What a filter needs of its surroundings: the caller (`@me`), today (`@today`, `@current`), and
+ * whose account each login it names is (`people`, lowercased), as the directory says now, so a card
+ * whose copy still has a person's old login matches their new one, and an old login finds them too.
+ * A login not there matches by name.
+ */
 interface FilterScope {
   readonly fields: readonly Projects.FieldVal[];
   readonly callerLogin: string | undefined;
   readonly now: number;
+  readonly people?: ReadonlyMap<string, number> | undefined;
+}
+
+/** The qualifiers that name people, whose logins a filter's scope resolves to accounts. */
+const PEOPLE_QUALIFIERS: ReadonlySet<string> = new Set([
+  "assignee",
+  "author",
+  "reviewers",
+]);
+
+/**
+ * The logins a filter names people by, lowercased, `@me` and patterns aside: those its scope's
+ * `people` should hold.
+ */
+function loginsNamed(filter: string | null): string[] {
+  if (filter === null) return [];
+  const logins = new Set<string>();
+  for (const t of parse(filter))
+    if (t.kind === "qualifier" && PEOPLE_QUALIFIERS.has(t.name))
+      for (const v of t.values)
+        if (v !== "@me" && !v.includes("*")) logins.add(lc(v));
+  return [...logins];
 }
 
 type Match = (item: Projects.ItemVal) => boolean;
@@ -437,6 +464,16 @@ function valueMatch(
 ): Match | string {
   const me = (login: string): string =>
     login === "@me" ? (scope.callerLogin ?? "") : login;
+  // A person: by account where the directory knows the login, else by name.
+  const person = (
+    v: string,
+  ): ((p: { readonly id: number; readonly login: string }) => boolean) => {
+    const login = me(v);
+    const id = scope.people?.get(lc(login));
+    if (id !== undefined) return (p) => p.id === id;
+    const is = named(login);
+    return (p) => is(p.login);
+  };
   switch (name) {
     case "is":
       switch (lc(v)) {
@@ -463,22 +500,19 @@ function valueMatch(
       return (i) => factsOf(i)?.stateReason === want;
     }
     case "assignee": {
-      const is = named(me(v));
-      return (i) => assigneesOf(i).some((p) => is(p.login));
+      const is = person(v);
+      return (i) => assigneesOf(i).some(is);
     }
     case "reviewers": {
-      const is = named(me(v));
-      return (i) =>
-        factsOf(i)?.reviewers.some((r) => is(r.person.login)) === true;
+      const is = person(v);
+      return (i) => factsOf(i)?.reviewers.some((r) => is(r.person)) === true;
     }
     case "author": {
-      const is = named(me(v));
+      const is = person(v);
       return (i) => {
-        const login =
-          i.content.type === "DraftIssue"
-            ? i.creator.login
-            : factsOf(i)?.author?.login;
-        return login !== undefined && is(login);
+        const who =
+          i.content.type === "DraftIssue" ? i.creator : factsOf(i)?.author;
+        return who !== undefined && who !== null && is(who);
       };
     }
     case "label": {
@@ -714,4 +748,4 @@ function compile(
 }
 
 export type { FilterScope, Match };
-export { compile, fieldNamed, iterationReach, parse, tokens };
+export { compile, fieldNamed, iterationReach, loginsNamed, parse, tokens };

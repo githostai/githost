@@ -101,10 +101,27 @@ function reworded(before: string, after: string): string {
     end += 1;
   const cut = (all: readonly string[]): string =>
     clip(all.slice(start, all.length - end).join(" "), 28);
-  const [old, now] = [cut(was), cut(is)];
+  // A full stop both end in says nothing of the change: "eight" is now "nine", not "eight." is now "nine.".
+  const [a, b] = [cut(was), cut(is)];
+  const mark = /[.,;:!?]$/.exec(a)?.[0];
+  const both =
+    mark !== undefined && a.length > 1 && b.length > 1 && b.endsWith(mark);
+  const [old, now] = both ? [a.slice(0, -1), b.slice(0, -1)] : [a, b];
   if (old === "" && now === "") return "";
   if (old === "") return `added “${now}”`;
   return now === "" ? `removed “${old}”` : `“${old}” is now “${now}”`;
+}
+
+/**
+ * The message of an edit that takes out `said`, an edit to the page `title`. One githost wrote, "Update
+ * <title>: <what changed>", is said as what changed, so the quotes don't nest; any other is quoted whole.
+ */
+export function undoMessage(title: string, said: string): string {
+  const own = `Update ${title}`;
+  if (said === own) return `Undo an edit to ${title}`;
+  return said.startsWith(own + ": ")
+    ? `Undo: ${said.slice(own.length + 2)}`
+    : `Revert "${said}"`;
 }
 
 /**

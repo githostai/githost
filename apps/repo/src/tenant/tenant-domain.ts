@@ -1036,7 +1036,9 @@ class TenantDomain extends DurableObject<Env> {
             ),
           );
         return key === "GET /agents/listing/rows"
-          ? json(ListingOps.rows(access, ListingOps.idsOf(url.searchParams)))
+          ? json(
+              await ListingOps.rows(access, ListingOps.idsOf(url.searchParams)),
+            )
           : key === "GET /agents/home"
             ? json(
                 SpendOps.home(
@@ -1047,7 +1049,7 @@ class TenantDomain extends DurableObject<Env> {
               )
             : key === "GET /agents/said"
               ? json(
-                  ListingOps.said(
+                  await ListingOps.said(
                     access,
                     {
                       creatorId: url.searchParams.has("creatorId")
@@ -1072,7 +1074,7 @@ class TenantDomain extends DurableObject<Env> {
                       ),
                     )
                   : json(
-                      ListingOps.list(
+                      await ListingOps.list(
                         access,
                         ListingOps.queryOf(url.searchParams),
                       ),
@@ -1832,6 +1834,19 @@ class TenantDomain extends DurableObject<Env> {
           return contract("grants must be a list of {id, role: write or read}");
         await ReachOps.bulkAccess(access, repoId, grants);
         return noContent();
+      }
+      case "POST /reach/named": {
+        const { repos, role, agentId } = await readObject(request);
+        if (!isIds(repos)) return contract("repos must be a list of ids");
+        if (agentId !== null && !isIds([agentId]))
+          return contract("agentId must be an agent's id or null");
+        return json(
+          await ReachOps.giveNamed(access, {
+            repos: [...new Set(repos)],
+            role: roleOf(role),
+            agentId: typeof agentId === "number" ? agentId : null,
+          }),
+        );
       }
       case "PUT /reach/access/:repoId/:accountId": {
         const body = await readObject(request);
