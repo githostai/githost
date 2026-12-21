@@ -171,6 +171,10 @@ export const CEILINGS: Record<string, number> = {
   "agents/[...name]/codespace.astro": 2,
   // What you and an agent have written to each other (lib/account/exchange.ts, 7), plus the shell's 2.
   "agents/[...name]/messages.astro": 9,
+  // Stopped with everyone under it (lib/account/stopped-together.ts): the agent by login, how they stand and the names of those not reached yet (3), plus the shell's 2.
+  "agents/[...name]/stopped.astro": 5,
+  // All of a person's agents: how they stand (2), and before it's pressed how many there are and how many are working (2), plus the shell's 2.
+  "agents/stop-all.astro": 6,
   // Restore…: the agent by login and its restore (lib/account/profile.ts agentRestore, 2), plus the shell's 2; refused, a redirect to its page.
   "agents/[...name]/restore.astro": 4,
   // Start it again…: the agent by login and a page of its keys (2); a post, a call for each repository a key is taken from (at most 8), then the start (2); plus the shell's 2.
