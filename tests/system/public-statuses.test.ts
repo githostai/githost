@@ -20,6 +20,7 @@ import {
   claimIdp,
   signInByLink,
 } from "../signin/claim.ts";
+import { readWindow, traceNow } from "./rows.ts";
 
 const ROOT = join(import.meta.dirname, "../..");
 const CODE = randomBytes(32).toString("base64url");
@@ -288,6 +289,7 @@ void describe("what agents say, read by strangers", () => {
         ...process.env,
         PORT: String(port),
         ADMIN_CLAIM: CODE,
+        GITHOST_COUNT_SUBREQUESTS: "1",
         ...provider.env,
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -465,6 +467,50 @@ void describe("what agents say, read by strangers", () => {
       look(rex, `GraphQL ${agent}`, r.text);
     }
     strictEqual(found.join("\n"), "");
+  });
+
+  void it("costs about the same for a thousand readers as for one", async (t) => {
+    const LISTS_READ = [
+      `/api/v3/repos/${OPEN}/agents/now?per_page=100`,
+      `/api/v3/orgs/${ORG}/agents/now?per_page=100`,
+    ];
+    const READERS = 1000;
+    const TOGETHER = 20;
+    await sleep(6000);
+    const since = await traceNow(base);
+    const began = Date.now();
+    let next = 0;
+    await Promise.all(
+      Array.from({ length: TOGETHER }, async () => {
+        while (next < READERS) {
+          next++;
+          for (const path of LISTS_READ) {
+            const r = await ask(NOBODY, path);
+            deepStrictEqual(heldIn(r.text), ["alone"], path);
+          }
+        }
+      }),
+    );
+    const took = Date.now() - began;
+    const uses = await readWindow(base, since);
+    // One copy each 5 seconds, asked for by at most those reading at the moment it ran out.
+    const copies = Math.floor(took / 5000) + 1;
+    for (const [cls, path] of [
+      ["RepoDomain", "/agents/now"],
+      ["TenantDomain", "/statuses/shown"],
+    ]) {
+      const asked = uses.filter(
+        (u) => u.class === cls && u.path?.split("?")[0] === path,
+      ).length;
+      t.diagnostic(
+        `${String(READERS)} readers in ${String(took)} ms: ${String(cls)} asked ${String(asked)} times, ${String(copies)} copies`,
+      );
+      ok(asked > 0, `${String(cls)} was never counted`);
+      ok(
+        asked <= copies * TOGETHER,
+        `${String(cls)} was asked ${String(asked)} times for ${String(READERS)} readers`,
+      );
+    }
   });
 
   void it("shows one that names two repositories only while both do", async () => {
