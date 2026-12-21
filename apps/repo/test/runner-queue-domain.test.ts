@@ -1828,6 +1828,51 @@ describe("a turn its computer stopped under", () => {
     expect(f.sent.at(-1)).not.toHaveProperty("cut");
   });
 
+  it("starts the row again at a crash after a turn that ended, which an idle session never sleeps for", async () => {
+    const f = await buildWorld();
+    await ackOk(await handed());
+    const CRASHED = "Claude Code crashed in the middle of its turn";
+    const crashed = async (afterTurn: boolean): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "asleep",
+        cut: "harness-failed",
+        ...(afterTurn ? { after_turn: true } : {}),
+      });
+      await drain();
+    };
+    const woken = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+    };
+    await crashed(false);
+    await woken();
+    await crashed(false);
+    await woken();
+    // It finished a turn after that wake, then crashed in the next: the first of a new row.
+    await crashed(true);
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      why: null,
+      cut: CRASHED,
+    });
+    await woken();
+    await crashed(false);
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      why: null,
+      cut: CRASHED,
+    });
+    await woken();
+    await crashed(false);
+    expect(f.sent.at(-1)).toMatchObject({
+      state: "asleep",
+      why:
+        "failed: stopped 3 times in a row while it worked, the last time because " +
+        CRASHED,
+    });
+  });
+
   it("moves nothing for a session that isn't running", async () => {
     const f = await buildWorld();
     await ackOk(await handed());
@@ -3157,26 +3202,27 @@ describe("a computer's socket (docs/contributing/runners.md)", () => {
     await settle();
   });
 
-  it("a computer that shuts down before it was told online is told offline, once", async () => {
+  it("a computer is told online as it connects, and offline once when it shuts down", async () => {
     const f = await fresh(RN1);
     await register(RN1, 2);
     let { ws } = await connect();
-    await pass(ToldActor.TELL_MS);
+    await pass(0);
+    expect(f.links.map((l) => l.online)).toEqual([true]);
     ws.close(1000, "shutdown");
     await settle();
     await pass(ToldActor.TELL_MS);
     expect(f.links.map((l) => l.online)).toEqual([true, false]);
-    // Its first call marked it used at the Account, whose list may say online already.
+    // Back and gone again at once: online is told as it connects, so its going is told too.
     ({ ws } = await connect());
     ws.close(1000, "shutdown");
     await settle();
     await pass(ToldActor.TELL_MS);
-    expect(f.links.map((l) => l.online)).toEqual([true, false, false]);
-    expect(f.links[2]?.at).toBeGreaterThan(f.links[1]?.at ?? Infinity);
+    expect(f.links.map((l) => l.online)).toEqual([true, false, true, false]);
+    expect(f.links[3]?.at).toBeGreaterThanOrEqual(f.links[2]?.at ?? Infinity);
     await leftLongAgo();
     await pass(0);
     await pass(ToldActor.TELL_MS);
-    expect(f.links).toHaveLength(3);
+    expect(f.links).toHaveLength(4);
   });
 
   it("an idle computer that goes silent, with nobody asking, is told offline", async () => {
@@ -3868,6 +3914,17 @@ describe("a person's own codespace", () => {
     });
   });
 
+  it("takes how many it runs at once from its own config file, as a computer does, and tells its person's Account", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    await report({ capacity: 6, budgets: true, conditions: [] });
+    await later(0);
+    expect(await ok(CS, "GET", "/", seal)).toMatchObject({
+      runner: { kind: "codespace", capacity: 6 },
+    });
+    expect(f.said.at(-1)).toMatchObject({ runner: "cs-1", capacity: 6 });
+  });
+
   it("starts nothing as it's made, and boots for its person with no job waiting", async () => {
     const f = await fresh(CS);
     await putOk();
@@ -3894,6 +3951,36 @@ describe("a person's own codespace", () => {
         signedIn: null,
       }),
     ]);
+  });
+
+  it("says it's up again when its person starts one that is", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    await report();
+    const before = Date.now();
+    await putOk({ start: true });
+    expect(states(f)).toEqual(["Starting", "Available", "Available"]);
+    expect(f.machines.at(-1)?.at).toBeGreaterThanOrEqual(before);
+    // Settings alone say nothing.
+    await putOk();
+    expect(f.machines).toHaveLength(3);
+  });
+
+  it("says whether it went down at the month's limit", async () => {
+    const f = await fresh(CS);
+    const limited = async (): Promise<unknown> => {
+      await putOk({ start: true });
+      await later(0);
+      await takeOne();
+      await report();
+      await ok(CS, "POST", "/ended", seal, {});
+      return Reflect.get(Object(f.machines.at(-1)), "limited");
+    };
+    expect(await limited()).toBe(false);
+    f.limitedAt = Date.now() - 1;
+    expect(await limited()).toBe(true);
   });
 
   it("asks again while its person waits, and says why when it gives up", async () => {
@@ -3995,7 +4082,7 @@ describe("a person's own codespace", () => {
     const f = await fresh(CS);
     await putOk();
     expect(await enqueue("a-1", 901)).toMatchObject({
-      waits: ["not-standing-by", "sign-in"],
+      waits: ["sign-in", "not-standing-by"],
       standing: { on: false, choice: 0 },
     });
     await later(24 * 60 * 60_000);
@@ -4015,6 +4102,27 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toMatchObject({ session: "a-1" });
     expect(await takeOne()).toMatchObject({ session: "b-1" });
     expect(await enqueue("c-1", 903)).toMatchObject({ waits: [] });
+  });
+
+  it("holds a start while Claude Code's sandbox can't start there, that first, and offers it once it can", async () => {
+    const f = await fresh(CS);
+    await putOk({ press: true, start: true });
+    await later(0);
+    await takeOne();
+    const why = "bubblewrap: can't make a namespace";
+    await report({ claude_signed_in: true, sandbox_refused: why });
+    expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: why });
+    expect(await enqueue("a-1", 901)).toMatchObject({ waits: ["sandbox"] });
+    expect(await takeOne()).toBeNull();
+    await report({ claude_signed_in: false, sandbox_refused: why });
+    expect(await enqueue("b-1", 902)).toMatchObject({
+      waits: ["sandbox", "sign-in"],
+    });
+    // A report that doesn't say it was refused says it runs.
+    await report({ claude_signed_in: true });
+    expect(f.machines.at(-1)).toMatchObject({ signedIn: true, sandbox: null });
+    expect(await takeOne()).toMatchObject({ session: "a-1" });
+    expect(await takeOne()).toMatchObject({ session: "b-1" });
   });
 
   it("asleep, starts its container for what it held once it's let go", async () => {

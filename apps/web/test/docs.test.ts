@@ -48,7 +48,7 @@ void test("the h1 leaves the article and becomes the title", () => {
   assert.equal(t.html, "<p>Text.</p>");
 });
 
-void test("a table's last cell is marked when it holds prose", () => {
+void test("a table's cell is marked when it holds prose", () => {
   const long = "Where the runner keeps its files, unless told otherwise.";
   const row = (a: string, b: string) =>
     `<tr>\n<td>${a}</td>\n<td align="right">${b}</td>\n</tr>`;
@@ -58,9 +58,26 @@ void test("a table's last cell is marked when it holds prose", () => {
   );
   assert.equal(
     t.html.match(/<td[^>]*class="prose">/g)?.join(),
-    '<td align="right" class="prose">',
+    '<td class="prose">,<td align="right" class="prose">',
   );
   assert.match(t.html, /<td align="right">3<\/td>/);
+});
+
+void test("a table of three columns with prose in it carries its headings for a phone's cards", () => {
+  const long = "The organizations a person has made that still exist.";
+  const t = transform(
+    `<table>\n<thead>\n<tr>\n<th>What</th>\n<th align="right">Default</th>\n<th>Counted</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Organizations</td>\n<td align="right">10</td>\n<td>${long}</td>\n</tr>\n</tbody>\n</table>`,
+    ctx(),
+  );
+  assert.match(t.html, /^<table class="docs-cards">/);
+  assert.match(t.html, /<td data-label="What">Organizations<\/td>/);
+  assert.match(t.html, /<td data-label="Default" align="right">10<\/td>/);
+  assert.match(t.html, /<td data-label="Counted" class="prose">/);
+  const two = transform(
+    `<table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>x</td>\n<td>${long}</td>\n</tr>\n</tbody>\n</table>`,
+    ctx(),
+  );
+  assert.doesNotMatch(two.html, /docs-cards|data-label/);
 });
 
 void test("relative links go to /docs routes, other files to the repository, fragments kept", () => {

@@ -71,9 +71,9 @@ function requireOwn(
 /** This person's own seal to repo, signed by their object, so what they may do is repo's to say. */
 async function personSeal(
   context: Account.Context,
-  person: Account.Val,
   rid: string,
 ): Promise<string> {
+  const person = requireLivePerson(context);
   const key = await importSigningKey(context.env.PRINCIPAL_KEYS, {
     iss: "auth",
     ring: "principal",
@@ -110,13 +110,11 @@ async function askRepo(
   repoId: number,
 ): Promise<Repo.Val | undefined> {
   const { context, rid } = access;
-  const person = requireLivePerson(context);
+  // Before the try: a person who isn't there is refused, never taken for a repository they can't read.
+  const token = await personSeal(context, rid);
   try {
     const { repo } = await RepoClient.get(
-      {
-        RepoDomain: context.env.RepoDomain,
-        token: await personSeal(context, person, rid),
-      },
+      { RepoDomain: context.env.RepoDomain, token },
       repoId,
     );
     return repo;
@@ -185,4 +183,12 @@ function list(
   };
 }
 
-export { askRepo, list, requireOwn, requirePerson, verifyMachine };
+export {
+  askRepo,
+  list,
+  personSeal,
+  requireLivePerson,
+  requireOwn,
+  requirePerson,
+  verifyMachine,
+};

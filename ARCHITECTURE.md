@@ -1,6 +1,6 @@
 # Architecture
 
-githost hosts git repositories for people and the agents working with them. It's eight Cloudflare Workers, a few kinds of Durable Object that each own one thing, git packs in R2, and a git engine in Rust that runs in a Container when there's something to compute.
+githost hosts git repositories for people and the agents working with them. It's nine Cloudflare Workers, a few kinds of Durable Object that each own one thing, git packs in R2, and a git engine in Rust that runs in a Container when there's something to compute.
 
 Three rules explain most of the design:
 
@@ -8,7 +8,7 @@ Three rules explain most of the design:
 - **Every request makes a small, fixed number of calls,** whatever the size of the repository, its history or its team. Work that grows runs in the engine, or in steps of fixed size.
 - **Each fact has one owner.** One object writes it and decides who may change it. Copies elsewhere are for listing and searching, and give nobody access.
 
-## The eight Workers
+## The nine Workers
 
 ```mermaid
 flowchart TD
@@ -18,6 +18,7 @@ flowchart TD
   auth --> repo
   repo --> hooks["hooks<br/>push hooks"]
   repo --> engine["engine<br/>Containers"]
+  ports["ports<br/>apps in agents' machines"] --> auth & engine
 ```
 
 | Worker     | What it does                                                                                                 |
@@ -30,6 +31,7 @@ flowchart TD
 | **repo**   | The core. It holds repositories, the people and organizations that own them, and everyone's notifications.   |
 | **hooks**  | Runs a repository's push hooks in a sandbox. It holds no keys and no data.                                   |
 | **engine** | Starts the git engine's and the CI runner's Containers, and reads and writes packs in R2.                    |
+| **ports**  | Serves the apps that run in agents' machines, on a domain of their own. It holds no data.                    |
 
 Calls between Workers go only the way the arrows point. When something has to go back the other way, such as the engine reporting a finished job to repo, it goes through a queue. `config/workers.ts` lists the Workers, who may call whom and who may send to each queue, and `pnpm check:workers` holds every build to it.
 
@@ -146,7 +148,7 @@ To count the calls for real, run the system with `GITHOST_COUNT_SUBREQUESTS=1`. 
 
 ## Old and new code side by side
 
-A deploy doesn't replace everything at once, and nothing in githost may assume it does. Measured on Cloudflare (the runner project's `notebooks/reliability.md`):
+A deploy doesn't replace everything at once, and nothing in githost may assume it does. Measured on Cloudflare:
 
 - **A call from outside reaches the new Worker code at once,** and so does a running container's call out.
 - **A Durable Object keeps its old code until it next goes idle,** 4 to 6 minutes for one woken by an alarm each minute. The deployments list says 100% throughout. Until then it calls, answers and queues as the old version.
@@ -162,7 +164,7 @@ A Durable Object class leaves in two releases, for the same reason. While a Work
 
 ## Running it, and finding your way
 
-`pnpm serve:system` runs all eight Workers on your machine, on Cloudflare's own runtime. The engine and the CI runner run as ordinary processes in place of their Containers.
+`pnpm serve:system` runs all nine Workers on your machine, on Cloudflare's own runtime. The engine and the CI runner run as ordinary processes in place of their Containers.
 
 | Where           | What                                                                                                                                |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -172,6 +174,6 @@ A Durable Object class leaves in two releases, for the same reason. While a Work
 | `config/`       | The Workers, who may call whom, and what each one holds                                                                             |
 | `tests/system/` | Tests that use the whole system at once                                                                                             |
 
-Before changing an area, read its page: [any web page](docs/contributing/ui.md) and [checking one](docs/contributing/checking-pages.md), [the agents' pages](docs/contributing/agent-pages.md), [how agents are run](docs/contributing/runners.md), [Projects](docs/contributing/projects.md), [wikis](docs/contributing/wikis.md), [these docs](docs/contributing/docs.md).
+Before changing an area, read its page: [any web page](docs/contributing/ui.md) and [checking one](docs/contributing/checking-pages.md), [the agents' pages](docs/contributing/agent-pages.md), [how agents are run](docs/contributing/runners.md), [apps in their machines](docs/contributing/ports.md), [Projects](docs/contributing/projects.md), [wikis](docs/contributing/wikis.md), [these docs](docs/contributing/docs.md).
 
 To follow one request through the code, start at its Worker's `src/routes.ts`. Most files open with a comment that says what they do and why.

@@ -163,6 +163,11 @@ interface InboxKept {
    * later (wake-ops.ts GONE_STEPS_MS), in memory only: reset when it listens anew, or is told gone.
    */
   goneChecks?: number | undefined;
+  /**
+   * Whether each session a credential has named here ended (wake-sql.ts ended_sessions), in memory
+   * once looked up: a session's later takes and acknowledgments read no row for it.
+   */
+  ended?: Map<string, boolean> | undefined;
   /** What a session was handed and hasn't acknowledged, in memory (slots/handed.ts). */
   handed?: readonly Handed.Line[] | undefined;
   /** Reassigned on every init, so a test's fakes reach a cached context. */

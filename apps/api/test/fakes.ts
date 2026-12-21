@@ -1348,6 +1348,7 @@ function capsView(
       agents: entry("agents"),
       tokens: entry("tokens"),
       runners: entry("runners"),
+      codespaces: entry("codespaces"),
       repositories: entry("repositories"),
       requests: entry("requests"),
     },
@@ -1414,6 +1415,7 @@ function fakeAccount(s: Sent): Answer {
             createdAt: Date.UTC(2026, 11, 1),
             creatorId: 101,
             creatorLeft: false,
+            asks: null,
             session: { state: "none", since: null, session: null },
             usage: null,
             budget: null,
@@ -2667,6 +2669,7 @@ async function fakeTenant(
             goalWithheld: false,
             mayCall: false,
             creatorLeft: false,
+            asks: null,
           },
         ],
         next: null,
@@ -2796,6 +2799,22 @@ async function fakeTenant(
         })),
         open: null,
       } satisfies Status.Newest,
+    };
+  // What an organization's agents are doing (repo-agents-ops.ts).
+  if (s.method === "GET" && s.path === "/statuses/shown")
+    return {
+      status: 200,
+      body: {
+        statuses: [
+          {
+            id: 4,
+            at: Date.UTC(2026, 11, 3),
+            agentId: 2 ** 40 + 1025,
+            text: "On the carriers",
+            issue: { repoId: 501, repo: "pin", number: 7 },
+          },
+        ],
+      } satisfies Status.Shown,
     };
   // What agents said they were on (statuses-ops.ts): mona/scout's one status.
   if (s.path.startsWith("/statuses")) {

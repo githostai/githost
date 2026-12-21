@@ -13,6 +13,12 @@ import { MAX_REVIEW_COMMENTS, MAX_TRACKING } from "./pulls-routes.ts";
 
 type PullMergeMethod = "merge" | "squash" | "rebase";
 
+/**
+ * How a merged pull's commits reached its base: a merge's method, or `push`, when somebody pushed them
+ * to the base and nobody merged it here (#536).
+ */
+type PullMergedMethod = PullMergeMethod | "push";
+
 /** The most reviewers and teams one request names (GitHub's cap), so a request stays bounded. */
 const MAX_REVIEWERS = 15;
 /** The most reviewers and teams one pull request has requested at a time, so every read of them is bounded. */
@@ -133,7 +139,7 @@ interface PullMerged {
   readonly at: Repo.Millis;
   readonly by: Repo.Actor;
   readonly oid: Repo.Oid;
-  readonly method: PullMergeMethod;
+  readonly method: PullMergedMethod;
 }
 
 /** Whether the head merges into the base cleanly, as last computed for the current head. */
@@ -561,6 +567,7 @@ interface PullView {
 
 export type {
   PullMergeMethod as MergeMethod,
+  PullMergedMethod as MergedMethod,
   PullBranch as Branch,
   PullBranchAsked as BranchAsked,
   PullHead as Head,

@@ -477,6 +477,10 @@ function parseState(body: Json): StateBody {
             body.cut === "credential")
             ? body.cut
             : undefined,
+        after_turn:
+          body.state === "asleep" && body.after_turn === true
+            ? true
+            : undefined,
       }
     : contract("state must be running or asleep");
 }
@@ -546,6 +550,7 @@ function parseReport(body: Json): Report {
       typeof body.claude_signed_in === "boolean"
         ? body.claude_signed_in
         : undefined,
+    sandbox_refused: cutStr(body, "sandbox_refused", MAX_WHY),
     standing_by: choiceSaid(body.standing_by),
     // Never refused: a number out of range leaves it as it is.
     capacity:

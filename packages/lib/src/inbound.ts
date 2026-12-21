@@ -7,7 +7,7 @@
 //
 // The producers' contract: repo's Inbox puts `WakeMessage` and `TookMessage` on `githost-wake`,
 // repo's RunnerQueue puts `SessionMovedMessage` and its machine's messages (`runner/…`) on `githost-session-moved`, and repo's Tenant puts
-// `MemberLeftMessage` and `OwnerDemotedMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
+// `MemberLeftMessage`, `OwnerDemotedMessage` and `CodespaceLookMessage` on `githost-member-left` and `UsageNoticeMessage` on `githost-usage-notice`.
 // repo's push hooks put `ModStartMessage` on `githost-mod-start`, and auth answers each on the
 // repository's `POST /push-hooks/start-answer`; repo's issues put `AssignStartMessage` there too. repo's receive puts `CredentialLeakedMessage` on
 // `githost-credential-leaked` for the githost tokens a refused push held.
@@ -291,8 +291,12 @@ interface InboundRunnerCodespaceMessage {
   readonly state: MachineState;
   /** Why it failed, in words its person reads; null otherwise, or when nobody knows. */
   readonly why: string | null;
+  /** Whether it went down at its account's limit for the month. */
+  readonly limited: boolean;
   /** Null: its machine hasn't said. */
   readonly signedIn: boolean | null;
+  /** Why Claude Code's sandbox can't start there, in the sandbox's own words; null: it started, or nothing said. */
+  readonly sandbox: string | null;
   /** Whether it stands by for its person's agents, and the number of that choice: the highest is the newest. */
   readonly standing: { readonly on: boolean; readonly choice: number };
   readonly at: number;
@@ -526,10 +530,31 @@ interface InboundOwnerDemotedMessage {
   readonly at: number;
 }
 
+/**
+ * Whether a person may still use codespaces on a repository may have changed: their Account asks the
+ * rule again for this one (GET /codespaces/use). It says nothing of the answer, so order doesn't matter.
+ */
+interface InboundCodespaceLookMessage {
+  readonly kind: "codespace-look";
+  readonly accountId: number;
+  readonly codespaceId: string;
+}
+
+const CODESPACE_ID = /^[0-9a-z-]{1,40}$/;
+
 /** Is `v` a message auth's `githost-member-left` consumer accepts? */
 function isMemberLeftMessage(
   v: unknown,
-): v is InboundMemberLeftMessage | InboundOwnerDemotedMessage {
+): v is
+  | InboundMemberLeftMessage
+  | InboundOwnerDemotedMessage
+  | InboundCodespaceLookMessage {
+  if (isRecord(v) && v["kind"] === "codespace-look")
+    return (
+      isId(v["accountId"]) &&
+      typeof v["codespaceId"] === "string" &&
+      CODESPACE_ID.test(v["codespaceId"])
+    );
   return (
     isRecord(v) &&
     (v["kind"] === "member-left" || v["kind"] === "owner-demoted") &&
@@ -737,7 +762,9 @@ function isRunnerCodespaceMessage(
     typeof v["runner"] === "string" &&
     isMachineState(v["state"]) &&
     (v["why"] === null || typeof v["why"] === "string") &&
+    typeof v["limited"] === "boolean" &&
     (v["signedIn"] === null || typeof v["signedIn"] === "boolean") &&
+    (v["sandbox"] === null || typeof v["sandbox"] === "string") &&
     isRecord(v["standing"]) &&
     typeof v["standing"]["on"] === "boolean" &&
     isBytes(v["standing"]["choice"]) &&
@@ -904,6 +931,7 @@ export type {
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
+  InboundCodespaceLookMessage as CodespaceLookMessage,
   InboundMemberLeftMessage as MemberLeftMessage,
   InboundOwnerDemotedMessage as OwnerDemotedMessage,
   InboundUsageBy as UsageBy,

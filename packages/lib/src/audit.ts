@@ -65,6 +65,8 @@ type AuditWhy =
   | "repository-transferred"
   /** A deleted repository's window ended; `act` is the deletion's. */
   | "window-ended"
+  /** A person's codespace, asleep for as long as they keep one; it's deleted. */
+  | "codespace-kept"
   /** A wiki following the repository it belongs to, whose own log says who changed it. */
   | "with-repository"
   | "key-deleted"
@@ -87,6 +89,8 @@ type AuditWhy =
   | "started-above"
   /** A deleted team's memberships and grants, gone after it from the queue; `act` is the deletion's. */
   | "team-deleted"
+  /** An agent its person brought, gone after the organization said no to them from the queue; `act` is the no's. */
+  | "writers-said-no"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */
   | "agent-retired"
   /** A revoked or retired agent's role on the repositories it made, taken back. */
@@ -229,9 +233,27 @@ type AuditWhat =
   | "key"
   /** Who may use a key. */
   | "key-use"
+  /**
+   * A secret that machines or workflows get (`for`: `codespaces` or `actions`), `on` the repository or the account
+   * it's kept at: its name, its version (or `updatedAt`), and which repositories and agents get it, by rule. Its
+   * name is in the entry, not in audit_names, since it has no other id: whoever names one after something
+   * private puts that here. Never its value.
+   */
+  | "secret"
+  /** A repository, or a person's agent, a secret is selected for (`name`, `for`), given or taken away. */
+  | "secret-use"
+  /**
+   * The repository's mods, `on` it: the register.ts that landed (`file`, its blob), what they may do (and whether it
+   * `declared` that, or gets the default), the agents they start, and the commit and pull request it came by. By whoever landed it, since they answer for what its hooks do.
+   */
+  | "mods"
   | "computer-use"
   /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
   | "codespaces"
+  /** Whether people who write to an organization's private repositories may bring their own agents there (githost#648): its setting (everyone). */
+  | "writers-bring"
+  /** A person's codespace on an organization's repository, `on` the repository: `{op: "stop"}`, by one of its owners, and which, by the number they know it by. */
+  | "codespace"
   /**
    * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own
    * full-access token it was added with, null when they were signed in), and removed (`before`, with
@@ -314,9 +336,16 @@ type AuditWhat =
 interface AuditWho {
   /**
    * `workflows`: a repository's CI workflows, by the repository's keys scope (`r12`), given a key. `mirror`:
-   * its mirror (githost's own push of it to GitHub), by the same scope, given a key.
+   * its mirror (githost's own push of it to GitHub), by the same scope, given a key. `repository`: one a
+   * secret is selected for.
    */
-  readonly kind: "account" | "team" | "everyone" | "workflows" | "mirror";
+  readonly kind:
+    | "account"
+    | "team"
+    | "everyone"
+    | "workflows"
+    | "mirror"
+    | "repository";
   readonly id: number | string;
 }
 
@@ -402,6 +431,7 @@ interface AuditListed {
   readonly teams: readonly AuditNamedAccount[];
   /** The Project it's `on`, by its title as now: the Tenant reads it from the directory (none when it's gone). */
   readonly projects: readonly AuditNamedAccount[];
+  /** The repository it's on, or the one a secret is selected for (`who`), by name; null when it names none, or its name isn't known. */
   readonly repository: string | null;
   /** The email of the way to sign in it's about; null when it's about none, or that's not known. */
   readonly signIn: string | null;

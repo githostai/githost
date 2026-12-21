@@ -16,6 +16,7 @@ import type * as Inbound from "@githost/lib/inbound";
 import type { MachineState } from "@githost/lib/machine-state";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as BootSql from "./boot/boot-sql.ts";
 import * as CodespaceSql from "./codespace/codespace-sql.ts";
 import * as StandingBy from "./codespace/standing-by.ts";
 import type * as Ctx from "./runner-queue-context.ts";
@@ -57,17 +58,22 @@ function messageOf(
   why: string | null,
 ): MachineMessage["told"] | undefined {
   const { kind, agentId, ownerId, runnerId } = context.entity;
-  if (kind === "codespace")
+  if (kind === "codespace") {
+    const row = CodespaceSql.select(context.sql);
     return {
       kind: "runner/codespace",
       ownerId,
       runner: runnerId,
       state,
       why: state === "Failed" ? why : null,
-      signedIn: CodespaceSql.select(context.sql)?.signedIn ?? null,
+      limited:
+        isDown(state) && isPast(BootSql.selectLimitedAt(context.sql), at),
+      signedIn: row?.signedIn ?? null,
+      sandbox: row?.sandboxRefused ?? null,
       standing: StandingBy.standing(context) ?? { on: false, choice: 0 },
       at,
     };
+  }
   if (kind !== "container" || agentId === null) return undefined;
   return {
     kind: "runner/machine",
@@ -78,6 +84,9 @@ function messageOf(
     at,
   };
 }
+
+const isPast = (limitedAt: number | null, now: number): boolean =>
+  limitedAt !== null && limitedAt <= now;
 
 /** Told and kept, whether or not it's a transition. Never throws. */
 async function tell(
@@ -129,6 +138,16 @@ async function noteAsked(context: Ctx.Context, now: number): Promise<void> {
 }
 
 /**
+ * Its person asked for it up, and it is: said again, as their Account says it's waiting from that press on,
+ * and an older word of its being up changes nothing there.
+ */
+async function noteStillUp(context: Ctx.Context, now: number): Promise<void> {
+  const { machineState, machineIdleMinutes } = context.entity;
+  if (machineState === "Available")
+    await tell(context, machineState, machineIdleMinutes, now, null);
+}
+
+/**
  * It's asked for, and waits for a place among its owner's agents running at once. One that's up, or going
  * down, says so itself: it can be up without a place, its lease having lapsed.
  */
@@ -147,7 +166,7 @@ const isDown = (state: MachineState | null): boolean =>
  * (Shutdown or Failed), or while the next waits for a place (Queued), no report counts until it's asked up again (noteAsked, the only way a
  * container starts): a gone githostd's last report can reach here after the engine's word that it's
  * gone, and a retried one later still, and neither may bring it back (githostd-edge on #471).
- * Answers whether a codespace's standing by or its sign-in changed, so what it held may go.
+ * Answers whether a codespace's standing by, its sign-in or its sandbox changed, so what it held may go.
  */
 async function noteReport(
   context: Ctx.Context,
@@ -172,7 +191,9 @@ async function noteReport(
   const state = report.machine?.state ?? "Available";
   const idleMinutes = report.machine?.idle_timeout_minutes ?? null;
   // One message says all of it: the Account takes the newest by `at`, so a second at the same moment is dropped.
-  const moved = signedInMoved(context, report.claude_signed_in) || chose;
+  const signedIn = signedInMoved(context, report.claude_signed_in);
+  const sandbox = sandboxMoved(context, report.sandbox_refused ?? null);
+  const moved = signedIn || sandbox || chose;
   if (moved) await tell(context, state, idleMinutes, now, null);
   else await noteMachine(context, state, idleMinutes, now);
   return moved;
@@ -187,6 +208,18 @@ function signedInMoved(
     return false;
   if (CodespaceSql.select(context.sql)?.signedIn === signedIn) return false;
   CodespaceSql.setSignedIn(context.sql, signedIn);
+  return true;
+}
+
+/**
+ * Whether a codespace's report changed why Claude Code's sandbox can't start there (null: it runs); kept
+ * if so, and its held starts are offered again once it clears (1 R, 1 W).
+ */
+function sandboxMoved(context: Ctx.Context, why: string | null): boolean {
+  if (context.entity.kind !== "codespace") return false;
+  const row = CodespaceSql.select(context.sql);
+  if (row === undefined || row.sandboxRefused === why) return false;
+  CodespaceSql.setSandboxRefused(context.sql, why);
   return true;
 }
 
@@ -248,5 +281,6 @@ export {
   noteGone,
   noteQueued,
   noteReport,
+  noteStillUp,
   receiveMachineMessage as receive,
 };

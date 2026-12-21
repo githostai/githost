@@ -13,7 +13,7 @@
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?} → {stop, unknown}
-//        a codespace's: {standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//        a codespace's: {sandbox_refused?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
@@ -673,6 +673,10 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       typeof b["claude_signed_in"] === "boolean"
         ? b["claude_signed_in"]
         : undefined,
+    sandbox_refused:
+      typeof b["sandbox_refused"] === "string"
+        ? b["sandbox_refused"]
+        : undefined,
     standing_by: chosenOf(b["standing_by"]),
     // How many it runs at once, from its own config file; its queue checks the range.
     capacity: typeof b["capacity"] === "number" ? b["capacity"] : undefined,
@@ -949,6 +953,12 @@ async function state(
             // A codespace's wakes again once its person has signed in; anywhere else its queue goes by `why`.
             b["cause"] === "credential")
             ? b["cause"]
+            : undefined,
+        after_turn:
+          to === "asleep" &&
+          b["cause"] === "harness-failed" &&
+          b["after_turn"] === true
+            ? true
             : undefined,
       },
     );

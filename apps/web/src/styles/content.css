@@ -776,6 +776,11 @@ table.code tr.note td {
   white-space: pre;
   overflow-wrap: normal;
 }
+/* A frame that scrolls sideways fades where more is hidden, so a reader sees there's more to it
+   (Layout.astro sets data-more as it scrolls). Not while it has focus, where its ring has to show. */
+.markdown :is(pre, table)[data-more="end"]:not(:focus-visible) { mask-image: linear-gradient(to left, transparent, #000 3rem); }
+.markdown :is(pre, table)[data-more="start"]:not(:focus-visible) { mask-image: linear-gradient(to right, transparent, #000 3rem); }
+.markdown :is(pre, table)[data-more="both"]:not(:focus-visible) { mask-image: linear-gradient(to right, transparent, #000 3rem, #000 calc(100% - 3rem), transparent); }
 /* A table scrolls sideways inside its own frame; the page never does. */
 .markdown table {
   display: block;
@@ -796,7 +801,7 @@ table.code tr.note td {
 /* A cell keeps its code spans whole, so a table too wide for the column scrolls in its frame
    rather than squeezing an option name into fragments. */
 .markdown :is(th, td) > code { white-space: nowrap; overflow-wrap: normal; }
-/* On a phone, a last column that holds prose (a name-and-description table's) keeps about 35
+/* On a phone, a column that holds prose (a name-and-description table's) keeps about 35
    characters a line: rather than squeezing it to a word a line beside unbreakable names, the table
    scrolls sideways in its frame. A wider page has room, so it's left alone there. Which cells are
    prose is marked as they're rendered (crates/engine/src/markdown.rs prose_cells, lib/docs/html.ts):
