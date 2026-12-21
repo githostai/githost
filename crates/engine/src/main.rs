@@ -1311,7 +1311,11 @@ fn handle(cfg: &Cfg, mut req: tiny_http::Request) {
                 let bytes = match pack.metadata() {
                     Ok(m) => m.len(),
                     Err(e) => {
-                        return respond_json(req, 500, &serde_json::json!({"error": e.to_string()}));
+                        return respond_json(
+                            req,
+                            500,
+                            &serde_json::json!({"error": e.to_string()}),
+                        );
                     }
                 };
                 let ctype =
