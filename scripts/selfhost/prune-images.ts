@@ -23,8 +23,8 @@ import type { LiveContainer } from "./keep-live.ts";
 
 /** How many of each Worker's newest versions keep their images. Deploys only go forward (upgrading.md). */
 export const KEEP_VERSIONS = 10;
-/** How long an image is kept after it's made, whether or not anything uses it. */
-export const KEEP_DAYS = 2;
+/** How long an image is kept after it's made, whether or not anything uses it: a deploy can wait days for it. */
+export const KEEP_DAYS = 7;
 
 /**
  * How long to wait between reading the running containers and the saved disks. A new disk takes up to a
@@ -142,19 +142,30 @@ async function pinnedBy(run: Run, worker: string): Promise<string[]> {
   );
 }
 
+/** The images in use: what Workers' versions and running containers name, and what saved disks were made from. */
+export interface InUse {
+  refs: Set<string>;
+  disks: Set<string>;
+}
+
 /**
- * The digest of every image in use anywhere in the account. Throws if any of it can't be read. `saved`
+ * Every image in use anywhere in the account. Throws if any of it can't be read. `saved`
  * waits until a disk saved before now is listed (SAVED_MS).
  */
 export async function imagesInUse(
   run: Run,
   saved: () => Promise<unknown>,
-): Promise<Set<string>> {
-  const used = new Set<string>();
+): Promise<InUse> {
+  const refs = new Set<string>();
+  const disks = new Set<string>();
+  const add = (ref: string) => {
+    digestOf(ref);
+    refs.add(ref);
+  };
   for (const w of await workers(run))
-    for (const ref of await pinnedBy(run, w)) used.add(digestOf(ref));
+    for (const ref of await pinnedBy(run, w)) add(ref);
   // A Worker without containers names none, but githost's name some. None at all means cf left them out.
-  if (used.size === 0)
+  if (refs.size === 0)
     throw new Error(
       "no Worker in the account names an image, so what's in use can't be told",
     );
@@ -166,16 +177,16 @@ export async function imagesInUse(
       ...["containers", "applications", "instances", "list"],
       ...["--application-id", id, "--state", "active"],
     ]))
-      used.add(digestOf(image));
+      add(image);
   await saved();
   for (const s of await byToken<{ image_digest: string }>(run, [
     ...["containers", "snapshots", "list"],
   ])) {
     if (!/^sha256:[0-9a-f]{64}$/.test(s.image_digest))
       throw new Error("a saved disk doesn't say which image it was made from");
-    used.add(s.image_digest);
+    disks.add(s.image_digest);
   }
-  return used;
+  return { refs, disks };
 }
 
 /** Run `f` over `items`, a few at once. */
@@ -188,29 +199,62 @@ async function each<T>(items: T[], f: (item: T) => Promise<void>) {
   );
 }
 
-/** Of githost's tags, those whose image nothing uses and that are older than KEEP_DAYS, in order. */
-export async function prunable(
-  reg: Pick<RegistryClient, "manifest" | "created">,
+/** Every githost tag there is, with the image it names. */
+export async function tagged(
+  reg: Pick<RegistryClient, "manifest">,
   account: string,
   tags: { repo: string; tag: string }[],
-  used: ReadonlySet<string>,
-  now: number,
 ): Promise<TaggedImage[]> {
-  const old: TaggedImage[] = [];
+  const all: TaggedImage[] = [];
   await each(
     tags.filter((t) => isOurs(t.repo, t.tag)),
     async ({ repo, tag }) => {
       const m = await reg.manifest(`${account}/${repo}`, tag);
-      if (m === null || used.has(m.digest)) return;
-      const made = await reg.created(`${account}/${repo}`, tag);
-      // An image that doesn't say when it was made may be new.
-      if (made === undefined || now - made < KEEP_DAYS * DAY_MS) return;
-      old.push({ repo, tag, digest: m.digest });
+      if (m !== null) all.push({ repo, tag, digest: m.digest });
     },
   );
-  return old.sort((a, b) =>
+  return all.sort((a, b) =>
     `${a.repo}:${a.tag}`.localeCompare(`${b.repo}:${b.tag}`),
   );
+}
+
+/**
+ * What's in use that no tag names. Either its image is gone already, or the lists name images differently
+ * and everything would look unused. A disk doesn't say its repository, so it may be another program's.
+ */
+export function untagged(
+  used: InUse,
+  images: TaggedImage[],
+): { refs: string[]; disks: string[] } {
+  const digests = new Set(images.map((t) => t.digest));
+  return {
+    refs: [...used.refs]
+      .filter((r) => !digests.has(digestOf(r)))
+      .map((r) => r.slice(r.lastIndexOf("/") + 1))
+      .filter((r) => r.startsWith("githost-")),
+    disks: [...used.disks].filter((d) => !digests.has(d)),
+  };
+}
+
+/** Of `images`, those nothing uses that are older than KEEP_DAYS. */
+export async function prunable(
+  reg: Pick<RegistryClient, "created">,
+  account: string,
+  images: TaggedImage[],
+  used: InUse,
+  now: number,
+): Promise<TaggedImage[]> {
+  const digests = new Set([...[...used.refs].map(digestOf), ...used.disks]);
+  const old = new Set<TaggedImage>();
+  await each(
+    images.filter((t) => !digests.has(t.digest)),
+    async (t) => {
+      const made = await reg.created(`${account}/${t.repo}`, t.tag);
+      // An image that doesn't say when it was made may be new.
+      if (made !== undefined && now - made >= KEEP_DAYS * DAY_MS) old.add(t);
+    },
+  );
+  return images.filter((t) => old.has(t));
 }
 
 async function main(): Promise<void> {
@@ -238,9 +282,18 @@ async function main(): Promise<void> {
   });
   // What's in use is read after the tags, so an image that came into use meanwhile counts.
   const used = await imagesInUse(run, () => sleep(SAVED_MS));
-  const old = await prunable(reg, account, tags, used, Date.now());
+  const ours = await tagged(reg, account, tags);
+  const lost = untagged(used, ours);
+  for (const d of lost.disks)
+    console.log(`a saved disk was made from ${d}, which no githost tag names`);
+  for (const ref of lost.refs)
+    console.log(`${ref} is in use, and no tag names it`);
+  if (lost.refs.length > 0 && values.delete)
+    throw new Error(
+      "nothing was deleted: find out why those have no tag first",
+    );
+  const old = await prunable(reg, account, ours, used, Date.now());
 
-  const ours = tags.filter((t) => isOurs(t.repo, t.tag));
   for (const repo of [...new Set(ours.map((t) => t.repo))].sort()) {
     const all = ours.filter((t) => t.repo === repo).length;
     const go = old.filter((t) => t.repo === repo).length;
