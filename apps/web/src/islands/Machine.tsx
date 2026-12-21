@@ -363,11 +363,25 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "not-yours" && (
         <>
-          <h1 id="mc-refused-h">{short}'s machine isn't yours to open</h1>
-          <p>
-            Only the people who may steer {short} can open its machine. Ask
-            whoever runs it.
-          </p>
+          {own ? (
+            // The page opens only for its person (pages/codespaces/[name].astro), so a refusal here is a codespace
+            // that isn't running: still being made, stopped by a failure, or with no container.
+            <>
+              <h1 id="mc-refused-h">{short} can't be opened yet</h1>
+              <p>
+                It isn't running. <a href="/codespaces">Your codespaces</a> says
+                how it stands, and can start it again.
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 id="mc-refused-h">{short}'s machine isn't yours to open</h1>
+              <p>
+                Only the people who may steer {short} can open its machine. Ask
+                whoever runs it.
+              </p>
+            </>
+          )}
           <div className="mc-acts">
             <a className="btn" href={back}>
               Back to {backTo}

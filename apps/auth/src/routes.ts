@@ -264,7 +264,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "issue")],
     subrequests: 2,
     summary:
-      "Make a fine-grained token, shown once. A person's: themselves or an administrator, in a session they signed in to (403 for any token, a session a token opened, or a connector). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1), or auth's own issue (an agent's first token, the one full token made here). An organization holds none (422).",
+      "Make a fine-grained token, shown once. A person's: themselves or an administrator, in a session they signed in to (403 for any token, a session a token opened, or a connector). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1) signed in (403 sign-in-required for a token of theirs), or auth's own issue (an agent's first token, the one full token made here). An organization holds none (422).",
     // Measured over the API suite: 14 R and 21 W. The writes are the token, its indexes, its audit entry and, for one
     // that expires, the wake at its end. It also reads each live token once, to hold the account to its cap.
     rows: { read: 40, written: 25 },
@@ -370,7 +370,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3,
     summary:
-      "Change a live personal token (githost#548): its name, an earlier end, and a person's token's permissions and repositories. Asked as making one is (the account itself, its person owner, an owner of its organization (1) or an administrator (1), on a full credential; a person signed in), or by the token itself, which may narrow, rename itself or end sooner and never widen (403). A later end is rotate's (422). An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
+      "Change a live personal token (githost#548): its name, an earlier end, and a person's token's permissions and repositories. Asked as making one is (the account itself, its person owner, an owner of its organization (1) or an administrator (1) signed in (403 sign-in-required for a token of theirs), on a full credential; a person signed in), or by the token itself, which may narrow, rename itself or end sooner and never widen (403). A later end is rotate's (422). An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
   },
   {
     aspect: "credential",
@@ -381,7 +381,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 3,
     summary:
-      "Rotate a token, with `{expires}` for a new end (Renew…, judged as making one is, and never asked by the token itself, 403) or none to keep its lifetime (the account itself, its person owner, an owner of its organization, 1, or an administrator, 1; a person's fine-grained one, only in a session they signed in to, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
+      "Rotate a token, with `{expires}` for a new end (Renew…, judged as making one is, and never asked by the token itself, 403) or none to keep its lifetime (the account itself, its person owner, an owner of its organization, 1, or an administrator, 1, signed in (403 sign-in-required for a token of theirs); a person's fine-grained one, only in a session they signed in to, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
   },
   {
     aspect: "ratelimit",
@@ -629,7 +629,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 56 read and 43 written past the floor.
     rows: { read: 80, written: 56 },
     summary:
-      "Restore a revoked agent, that agent only, with a new token shown once: its person owner, an owner of its organization (1) or a site administrator (1), never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Its grant version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
+      "Restore a revoked agent, that agent only, with a new token shown once: its person owner, an owner of its organization (1) or a site administrator (1) signed in (403 sign-in-required for a token of theirs), never the agents above it. Recorded under the caller's personal token when one was used (their Account, 1). Its grant version reaches its home Tenant (1) before this answers; the `tree/step` saga tells its owner's list.",
   },
   {
     aspect: "tree",
@@ -1436,7 +1436,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 4,
     rows: { read: 20, written: 0 },
     summary:
-      "{pass, port}, at the agent: {grant, exp}, a minute's signed word that the pass's person may see that port (lib's port-grant.ts). The pass checked at their Account (1), then the machine rule asked now for them (their organization standing 1; whose login, only on a refusal, 1). 404 for a pass that doesn't stand or a person who may not open it; 409 `not-running` while the machine isn't up.",
+      "{pass, port, codespace?}, at the machine's Account: {grant, runnerId, exp}, a minute's signed word that the pass's person may see that port (lib's port-grant.ts). At an agent's: the pass checked at their Account (1), then the machine rule asked now for them (their organization standing 1; whose login, only on a refusal, 1). At a person's own, for a codespace of theirs: the pass and the codespace read here, no call out. 404 for a pass that doesn't stand or a person who may not open it; 409 `not-running` while the machine isn't up.",
   },
   {
     aspect: "proposal",

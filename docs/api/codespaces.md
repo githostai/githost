@@ -148,9 +148,10 @@ agent's machine you may open. A fine-grained token gets no `connection`.
   `http://localhost:<local port>` on your computer, live updates included, for as long as it runs. It can be
   started before the app is, and carries on while the app restarts.
 - **In your browser,** where this githost has a domain for apps: an app on port 5173 of the machine
-  `mona-helper-9ix` opens at `https://m9ix-5173.<apps domain>`, live updates included. The app needs no changes
-  and can listen on `localhost`. githost signs you in on the way, and only someone who may open the machine gets
-  there. Each port is a site of its own, apart from githost, so a page there can't act as you. It takes requests
+  `mona-helper-9ix` opens at `https://m9ix-5173.<apps domain>`, live updates included, and one on port 3000 of a
+  codespace of your own opens at `https://<its name>-3000.<apps domain>`, as GitHub's would. The app needs no
+  changes and can listen on `localhost`. githost signs you in on the way, and only someone who may open the
+  machine gets there: for your own codespace, you alone, and not once your access to its repository has ended. Each port is a site of its own, apart from githost, so a page there can't act as you. It takes requests
   from its own pages only: if a front end calls an API on another port, have the front end's server pass those
   requests on (in Vite, `server.proxy`). Without a domain for apps, use `ports forward`.
   [How it works](../contributing/ports.md).
