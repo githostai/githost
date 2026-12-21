@@ -41,6 +41,8 @@ const OPS = new Set([
   "file",
   "tar",
   "lately",
+  "names",
+  "search",
   "ports",
   "health",
 ]);
@@ -51,8 +53,17 @@ type MachineOp =
   | "file"
   | "tar"
   | "lately"
+  | "names"
+  | "search"
   | "ports"
   | "health";
+
+/** What a page left open asks by itself (what changed, what's listening, the files' names): that's nobody in it. */
+const ASKED_BY_THE_PAGE: ReadonlySet<MachineOp> = new Set([
+  "lately",
+  "ports",
+  "names",
+]);
 
 const isMachineOp = (v: string): v is MachineOp => OPS.has(v);
 
@@ -83,7 +94,21 @@ interface DoorPort {
 }
 
 /** The query a machine call may pass to the door: only these names, each once. */
-const PASSED = ["path", "offset", "length", "within", "cols", "rows"];
+const PASSED = [
+  "path",
+  "offset",
+  "length",
+  "within",
+  "cols",
+  "rows",
+  // How `names` and `search` look (crates/githostd/src/find.rs); what for is a header (relay).
+  "case",
+  "word",
+  "regex",
+  "include",
+  "ignored",
+  "page",
+];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {
   const out = new URLSearchParams();
@@ -135,8 +160,7 @@ async function relay(
 ): Promise<Response> {
   const url = doorUrl(op, new URL(request.url).searchParams);
   const headers = new Headers({ [DOOR_HEADER]: key });
-  // A page left open asks what changed lately, and what's listening, by itself: that's nobody in it.
-  if (op !== "lately" && op !== "ports") visits.touch(now());
+  if (!ASKED_BY_THE_PAGE.has(op)) visits.touch(now());
   if (op === "shell" || op === "tunnel") {
     headers.set("Upgrade", "websocket");
     const res = await port.fetch(url, { headers });
@@ -154,12 +178,13 @@ async function relay(
     });
   }
   // `content-digest` both ways: the door keeps nothing damaged on its way in, and the page checks
-  // what it reads.
+  // what it reads. `x-githost-find` is what to find: never in the address, which logs keep.
   for (const name of [
     "content-type",
     "content-length",
     "content-digest",
     "if-none-match",
+    "x-githost-find",
   ]) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
@@ -178,6 +203,7 @@ async function relay(
     "x-size",
     "x-mtime",
     "x-truncated",
+    "etag",
   ]) {
     const value = res.headers.get(name);
     if (value !== null) out.set(name, value);
