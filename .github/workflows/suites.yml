@@ -72,17 +72,34 @@ jobs:
           rustup toolchain install 1.98.1 --profile minimal --component clippy,rustfmt --target wasm32-unknown-unknown
           rustup default 1.98.1
           echo "RUST=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_ENV"
-      # What cargo fetched and built, and githost's own cache of finished binaries. Keyed by the Rust
-      # sources, so a change that leaves them alone compiles nothing.
-      - uses: actions/cache@v6
+      # What cargo fetched, and githost's own cache of finished binaries. Keyed by the Rust sources, so a
+      # change that leaves them alone compiles nothing.
+      - id: built
+        uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             ~/.cache/githost
-            target
-          key: rust-${{ env.RUST }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**') }}
-          restore-keys: rust-${{ env.RUST }}-
+          key: built-${{ env.RUST }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**') }}
+          restore-keys: built-${{ env.RUST }}-
+      # Cargo's build folder, for what checks Rust: its own suites, and a change to crates/ (away.ts names the
+      # files in the command). It's most of 2.7 GB, and fetching it took 69 of the 112 seconds every machine
+      # spent getting ready (2026-12-20). Only these save it: a saved cache is never replaced, and one from a job
+      # that built no Rust test (240 MB) would leave every later one compiling them all.
+      - uses: actions/cache@v6
+        if: contains(matrix.command, 'cargo') || contains(matrix.command, 'clippy') || contains(matrix.command, 'crates/') || contains(matrix.command, '--all')
+        with:
+          path: target
+          key: target-${{ env.RUST }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**') }}
+          restore-keys: target-${{ env.RUST }}-
+      # Any other job compiles only when nobody has built these sources, and starts from what the last ones left.
+      - uses: actions/cache/restore@v6
+        if: steps.built.outputs.cache-hit != 'true' && !(contains(matrix.command, 'cargo') || contains(matrix.command, 'clippy') || contains(matrix.command, 'crates/') || contains(matrix.command, '--all'))
+        with:
+          path: target
+          key: target-${{ env.RUST }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/**') }}
+          restore-keys: target-${{ env.RUST }}-
       # Ubuntu keeps unprivileged programs from making the namespaces bubblewrap needs. A kernel
       # without AppArmor (githost's machines) has nothing to relax, and an image whose package lists
       # were cleaned fetches them first.
