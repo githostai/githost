@@ -58,7 +58,12 @@ export default async function walk(w: Walk): Promise<void> {
 
   await says("harbor/floor-schema", "merged", /Merged .+files? changed/s);
   await four("where-1-merged");
-  await says("harbor/agent-page", "open", /open pull request, not merged/);
+  // Pushed to again since it opened the pull request: the branch, and the pull request its commits are in.
+  await says(
+    "harbor/agent-page",
+    "open, and pushed to since",
+    /open pull request, not merged|aren't on main\. They're in An agent's page/,
+  );
   await four("where-2-open");
 
   await call("POST", "/api/v3/user/repos", seed.token, {
@@ -66,8 +71,13 @@ export default async function walk(w: Walk): Promise<void> {
     auto_init: true,
     private: true,
   });
+  // Made after the repository, so its grant can name it.
   const made = await call("POST", "/api/v3/user/agents", seed.token, {
     name: "almanac",
+    grant: {
+      permissions: { contents: "write", pull_requests: "write" },
+      repositories: ["mara/tides"],
+    },
   });
   const its = typeof made.token === "string" ? made.token : "";
   const repo = "/api/v3/repos/mara/tides";
