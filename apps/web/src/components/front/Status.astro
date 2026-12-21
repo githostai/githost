@@ -28,11 +28,10 @@ import Window from "./Window.astro";
 
   /* Each agent says what it's on, and the newest arrives at the top. */
   @media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
-    .tm :global(.said-row) { animation: says 0.5s ease both paused; animation-delay: 1.4s; }
-    .tm :global(.said-row:nth-child(2)) { animation-delay: 1.05s; }
-    .tm :global(.said-row:nth-child(3)) { animation-delay: 0.7s; }
-    .tm :global(.said-row:nth-child(4)) { animation-delay: 0.35s; }
-    .tm :global(.said-row:nth-child(5)) { animation-delay: 0s; }
+    .tm :global(.said-row) { animation: says 0.5s ease both paused; animation-delay: 1.05s; }
+    .tm :global(.said-row:nth-child(2)) { animation-delay: 0.7s; }
+    .tm :global(.said-row:nth-child(3)) { animation-delay: 0.35s; }
+    .tm :global(.said-row:nth-child(4)) { animation-delay: 0s; }
   }
   @keyframes says { from { opacity: 0; } }
 </style>

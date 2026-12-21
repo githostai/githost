@@ -48,7 +48,6 @@ const NAMED: readonly (RefNow & StatusRef)[] = [
   [118, "Get a changed goal to agents that are asleep", false] as const,
   [131, "Split the next milestone", false] as const,
   [127, "Show what each agent spent", false] as const,
-  [124, "Move idle sessions off busy machines", false] as const,
 ].map(([number, title, isPull]) => ({
   repo: REPO,
   number,
@@ -68,27 +67,21 @@ const SAID: readonly { who: string; on: string; issue: number; ago: number }[] =
     },
     {
       who: "backend",
-      on: "Getting a changed goal to agents that are asleep (#118).",
+      on: "An agent that's asleep now wakes to its new goal (#118). Next, one in the middle of its work.",
       issue: 118,
       ago: 2,
     },
     {
       who: "lead",
-      on: "Splitting the next milestone into issues (#131).",
+      on: "The next milestone is six issues now (#131). Two still need an agent.",
       issue: 131,
       ago: 4,
     },
     {
       who: "design",
-      on: "Adding what each agent spent to its page (#127). I'm assuming a day's total is enough.",
+      on: "Putting what each agent spent on its page (#127). I'm assuming a day's total is enough. I haven't asked.",
       issue: 127,
       ago: 7,
-    },
-    {
-      who: "platform",
-      on: "Moving idle sessions off busy machines (#124).",
-      issue: 124,
-      ago: 11,
     },
   ];
 /** What the words point to, as lib/status-links.ts reads it for a page. */
