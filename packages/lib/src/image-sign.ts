@@ -3,7 +3,7 @@
 //
 // The engine's renderer writes every external `<img src>` and `srcset` candidate as an unsigned
 // marker, `/-/img/-/<b64url(url)>`, so rendered HTML holds no MAC and can be cached for any time.
-// Whoever serves the HTML (web, api, mcp) signs each marker as it goes out:
+// Whoever serves the HTML (web its pages, api its `body_html`) signs each marker as it goes out:
 //
 //   /-/img/<kid>.<exp>.<mac>/<b64url(url)>
 //
@@ -16,9 +16,9 @@
 // URL for an image (browsers and the edge cache keep it), and each URL lasts 7 to 8 days. Rotating
 // the ring: prepend a new kid, deploy every holder, and drop the old kid 8 days later.
 //
-// This module has no Env and no I/O: it's bound for @githost/lib, where api and mcp take it too.
+// This module has no Env and no I/O.
 
-import { b64url, unb64url } from "@githost/lib/bytes";
+import { b64url, unb64url } from "./bytes.ts";
 
 /** Where every proxied image lives on the page host. */
 export const PROXY_PREFIX = "/-/img/";
@@ -208,6 +208,51 @@ export async function signImageMarkers(
   return html.replace(MARKERS, (whole, b: string) => signed.get(b) ?? whole);
 }
 
+/** An `<img>` or `<source>` tag as the renderer writes it: every attribute's value in double quotes. */
+const IMAGE_TAG = /<(?:img|source)\b(?:[^>"]|"[^"]*")*>/gi;
+/** One attribute of such a tag, read in order, so a value that looks like an attribute isn't one. */
+const ATTRIBUTE = /([a-z-]+)="([^"]*)"/gi;
+
+/**
+ * Rendered `html` as a client outside the site can show it (the API's `body_html`): every image
+ * signed as signImageMarkers does, and its address whole, on `own.origin`, as GitHub's carries
+ * them. Only `src` and `srcset` of `<img>` and `<source>` change, so text that looks like a marker
+ * stays as written.
+ */
+export async function wholeImages(
+  html: string,
+  ring: ImageProxyRing,
+  now: number,
+  own: OwnSite,
+): Promise<string> {
+  const tags = html.match(IMAGE_TAG);
+  if (tags === null) return html;
+  // Signed together, so an image shown twice is worked out once. HTML can hold no "\0", so it parts
+  // the tags.
+  const signed = (
+    await signImageMarkers(tags.join("\0"), ring, now, own)
+  ).split("\0");
+  let at = 0;
+  return html.replace(IMAGE_TAG, (tag) =>
+    (signed[at++] ?? tag).replace(
+      ATTRIBUTE,
+      (whole, name: string, value: string) => {
+        const attribute = name.toLowerCase();
+        if (attribute === "src")
+          return /^\/(?!\/)/.test(value)
+            ? `${name}="${own.origin}${value}"`
+            : whole;
+        if (attribute !== "srcset") return whole;
+        const candidates = value.replace(
+          /(^|,\s+)\/(?!\/)/g,
+          (_m, before: string) => `${before}${own.origin}/`,
+        );
+        return `${name}="${candidates}"`;
+      },
+    ),
+  );
+}
+
 /**
  * How much of `text` can be signed now without cutting a marker in two: up to the start of a
  * marker (or of what may become one) that runs to the end of the text.
@@ -223,31 +268,6 @@ export function safeCut(text: string): number {
   for (let k = Math.min(text.length, MARKER.length - 1); k > 0; k--)
     if (text.endsWith(MARKER.slice(0, k))) return text.length - k;
   return text.length;
-}
-
-/**
- * A stream transform that signs the markers in text as it passes, holding back at most one
- * marker's worth of text at a chunk's end. For responses that stream (a page as Astro renders it).
- */
-export function imageMarkerSigner(
-  ring: ImageProxyRing,
-  now: number,
-  own?: OwnSite,
-): TransformStream<string, string> {
-  let carry = "";
-  return new TransformStream<string, string>({
-    async transform(chunk, out) {
-      const text = carry + chunk;
-      const cut = safeCut(text);
-      carry = text.slice(cut);
-      if (cut > 0)
-        out.enqueue(await signImageMarkers(text.slice(0, cut), ring, now, own));
-    },
-    async flush(out) {
-      if (carry !== "")
-        out.enqueue(await signImageMarkers(carry, ring, now, own));
-    },
-  });
 }
 
 /** Constant-time comparison of two strings of the same alphabet. */

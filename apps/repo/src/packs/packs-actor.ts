@@ -42,7 +42,8 @@ interface PacksSettleMessage {
   readonly type: "packs/settle";
   /** The settle's id at the Tenant, which makes a repeat a no-op: `receive:<id>`, `create:<repoId>`. */
   readonly id: string;
-  readonly reservationId: string;
+  /** Absent for a change nothing was held for: then `id` alone makes a repeat a no-op. */
+  readonly reservationId?: string | undefined;
   /** What the push added to the repository; 0 releases the reservation. */
   readonly bytes: number;
   /**
@@ -74,11 +75,11 @@ type PacksMessage =
 const SETTLE_FIRST_MS = 2_000;
 const SETTLE_MAX_MS = 3_600_000;
 
-/** Settle a reservation by `id`: in the caller's transaction, beside the write that decided it. */
+/** Settle a reservation, or a change that held none, by `id`: in the caller's transaction, beside the write that decided it. */
 function enqueueSettleOf(
   sql: SqlStorage,
   id: string,
-  reservationId: string,
+  reservationId: string | undefined,
   bytes: number,
   repos?: 1,
 ): void {
@@ -395,12 +396,12 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "Reclaim's next step (a scan, or a rewrite of the pack it picked): how a pushed-away object leaves storage. Lost, its mark stays set and nothing sends it again until the next deletion or forced update. Two calls: the job's roots stored (EngineService put), then the Container job started; a failed start is recorded and retried by itself, never thrown.",
     cost: 2,
-    // Its items are the pages its sync of the roots takes (ReclaimOps.SYNC_PAGE): none on most
+    // Its items are the roots its sync takes and stores (ReclaimOps.SYNC_ROW): none on most
     // steps, a seed's on the first and after a deploy that changes the root queries.
     rows: {
       read: 100 + ReclaimOps.SYNC_CURSORS,
       written: 27 + ReclaimOps.SYNC_CURSORS,
-      each: ReclaimOps.SYNC_PAGE,
+      each: ReclaimOps.SYNC_ROW,
     },
   },
   "packs/index": {
@@ -450,6 +451,13 @@ const packsPolicies: Queue.Policies<PacksMessage> = {
     kind: "must-not-be-lost",
     why: "An administrator's connectivity check, recorded as the running pack job: lost, its job holds the repository's one job slot until its deadline swap refuses it. Two calls: the roots object's put, then the Container job's start; a failed start ends the job refused, never thrown.",
     cost: 2,
+    // Its items are its sync's roots, as packs/reclaim's: a check whose roots are stored reads 14
+    // rows and writes 1, with 1 branch or 5,000 (check.test.ts).
+    rows: {
+      read: 80 + ReclaimOps.SYNC_CURSORS,
+      written: 15 + ReclaimOps.SYNC_CURSORS,
+      each: ReclaimOps.SYNC_ROW,
+    },
   },
   "packs/removal": {
     kind: "must-not-be-lost",

@@ -256,6 +256,7 @@ export function sessionFrom(
     effort: d.effort,
     modelFrom: d.modelFrom,
     effortFrom: d.effortFrom,
+    ran: d.ran,
     remoteControl: d.remoteControl,
     remoteControlUrl: remoteControlUrlOf(d.remoteControlUrl),
     resumed: d.resumed,

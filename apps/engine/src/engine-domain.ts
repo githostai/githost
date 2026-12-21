@@ -38,6 +38,7 @@ import {
   type StoredPackJobReport,
   LAST_CHOICE,
   MAX_ROOTS_DELTA,
+  REACH_CHANGED,
   rootsDigest,
   SEARCH_MAX_SEGMENTS,
 } from "./engine.ts";
@@ -50,6 +51,7 @@ import type {
   JobAccepted,
   MirrorResult,
   PackJobReport,
+  ReachChanged,
   TokensRule,
   Purpose,
   ReceiveHead,
@@ -2245,9 +2247,31 @@ export class EngineDomain extends DurableObject<EngineEnv> {
     }
     const target = path.startsWith("/engine/") ? path : `/repos/${repo}${path}`;
     const res = await this.send(target, headers, body);
+    const changed = res.headers.get(REACH_CHANGED);
+    if (changed !== null) this.tellReachChanged(repo, changed);
     const out = new Headers(res.headers);
     out.set("x-githost-forgotten", JSON.stringify(v.scope.forget));
     return new Response(res.body, { status: res.status, headers: out });
+  }
+
+  /** The last reachable set told of (tellReachChanged): reads that find the same one say it once. */
+  private toldReachChanged: string | undefined;
+
+  /**
+   * The engine found the repository's reachable set changed: repo hears on githost-pack-jobs and has
+   * a new one made (ReachChanged), one queue send for a set, whatever reads find it. The read's own
+   * answer doesn't wait for the send; one that fails is sent again by the next read that finds it.
+   */
+  private tellReachChanged(repo: string, key: string): void {
+    if (this.toldReachChanged === key) return;
+    this.toldReachChanged = key;
+    const told: ReachChanged = { repo, reach_changed: key };
+    this.ctx.waitUntil(
+      this.env.PackJobQueue.send(told).catch((e: unknown) => {
+        console.error(`engine ${repo}: ${key} changed, not told:`, e);
+        if (this.toldReachChanged === key) this.toldReachChanged = undefined;
+      }),
+    );
   }
 
   // ---- The Container's lifecycle (container.ts, copied), or the native stand-in ----

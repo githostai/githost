@@ -3554,6 +3554,18 @@ void describe("server rendering", () => {
     );
     assert.equal(await at("tree/main"), ours("tree", "refs/heads/main", ""));
     assert.equal(
+      await at("commits/agents/builder-1/csv/src"),
+      ours("commits", "refs/heads/agents/builder-1/csv", "src"),
+    );
+    assert.equal(
+      await at("commits/main"),
+      ours("commits", "refs/heads/main", ""),
+    );
+    assert.equal(
+      await at("blame/main/README.md"),
+      ours("blame", "refs/heads/main", "README.md"),
+    );
+    assert.equal(
       await at("blob/HEAD/a%20b%23.md"),
       ours("blob", "", "a b#.md"),
     );
@@ -4373,7 +4385,7 @@ void describe("server rendering", () => {
     assert.match(one, /<dt[^>]*>Claude Code<\/dt><dd[^>]*>2\.1\.300<\/dd>/);
     assert.match(
       one,
-      /githost-runner 0\.2\.0 is installed on this computer, but 0\.1\.0 is still running\. It goes on as the new one once no job is under way\. If this stays, stop githost-runner there \(Ctrl-C\) and run <code[^>]*>githost-runner run<\/code> again\./,
+      /githost-runner 0\.2\.0 is installed on this computer, but 0\.1\.0 is still running\. It goes on as the new one once no job is under way\. If this stays, stop githost-runner there \(Ctrl-C\) and run <code[^>]*>githost-runner<\/code> again\./,
     );
     assert.match(
       one,
@@ -4433,6 +4445,11 @@ void describe("server rendering", () => {
     );
     const joinPath = `/settings/runners/join/101-${"0".repeat(31)}1`;
     assert.match(madeHtml, new RegExp(`href="${joinPath}"`));
+    // The three words are compared before the yes at the computer, not after it.
+    assert.match(
+      madeHtml,
+      /shows three words too\. If they(?:'|&#39;)re the same, answer yes there\. If not, answer no\./,
+    );
     // How to take it off again, and the page moves on by itself once the computer answers.
     assert.match(
       madeHtml,
@@ -4458,7 +4475,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       joining,
-      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, in Claude Code\. When it stops, they stop\./,
+      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, in Claude Code, as the person signed in to it\. They run commands without asking first\. On githost they work under their own names, not yours\./,
     );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {
@@ -5579,6 +5596,16 @@ void describe("server rendering", () => {
     );
     assert.match(ended, /couldn(&#39;|')t be kept/);
     assert.match(ended, /githost refused the push/);
+    // What it ran on, beside what it was set to: in sight where they differ, on its page and in the list.
+    const other = await (await get("/agents/ada/builder-1/sessions/s3")).text();
+    assert.match(other, /ss-differs[^>]*>Ran at medium effort, not hihg</);
+    assert.match(
+      other,
+      /Model<\/dt><dd[^>]*>Opus 5\.5, medium effort \(set to Opus 5\.5, hihg effort\)</,
+    );
+    assert.doesNotMatch(live, /<span[^>]*ss-differs/);
+    const list = await (await get("/agents/ada/builder-1?tab=sessions")).text();
+    assert.equal(list.split("Ran at medium effort, not hihg").length, 2);
     assert.equal((await get("/agents/ada/builder-1/sessions/s9")).status, 404);
     // Waiting on someone reads as attention, never danger: asleep, not getting messages, out of budget.
     for (const [path, word] of [
@@ -5667,6 +5694,7 @@ void describe("server rendering", () => {
       from: 0,
       rows: [],
       answers: [],
+      sentLater: [],
       line: 1,
       next: null,
       final: false,
@@ -5681,6 +5709,7 @@ void describe("server rendering", () => {
         from: 0,
         rows: [],
         answers: [],
+        sentLater: [],
         line: 2,
         next: 47,
         final: false,
