@@ -616,6 +616,31 @@ function windowOf(
   return "newer";
 }
 
+/**
+ * Whether a credential's session has ended (githost#279): it takes, listens to and acknowledges
+ * nothing here, as a window the agent has moved from doesn't. Null (not a session's) never has.
+ */
+function hasEnded(context: Ctx.Kept, session: string | null): boolean {
+  if (session === null) return false;
+  context.ended ??= WakeSql.selectEnded(context.sql);
+  return context.ended.has(session);
+}
+
+/** The session ended at `at`: kept, so what its credential says from now on is refused. In a transaction. */
+function ended(context: Ctx.Kept, session: string, at: number): void {
+  context.ended ??= WakeSql.selectEnded(context.sql);
+  if (context.ended.has(session)) return;
+  // What's past a day goes as each end comes: past any credential a stopping session still holds.
+  WakeSql.pruneSessions(context.sql, at - SESSIONS_KEEP_MS);
+  for (const [s, endedAt] of context.ended)
+    if (endedAt < at - SESSIONS_KEEP_MS) context.ended.delete(s);
+  WakeSql.insertEnded(context.sql, session, at);
+  context.ended.set(session, at);
+}
+
+/** How long an ended session, and what its acknowledgments changed, are kept (githost#279). */
+const SESSIONS_KEEP_MS = 86_400_000;
+
 export type { JudgeMessage };
 /**
  * A take or an offer handed a line for the first time: whether it's taken in is judged UNHEARD_AFTER_MS
@@ -637,6 +662,8 @@ function heardAgain(context: Ctx.Context, at: number): void {
 }
 
 export {
+  ended,
+  hasEnded,
   windowOf,
   GONE_AFTER_MS,
   LISTEN_GAP_MS,

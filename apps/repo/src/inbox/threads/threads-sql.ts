@@ -428,6 +428,19 @@ function withdrawThread(sql: SqlStorage, key: string): void {
 }
 
 /** The subjects behind `keys` were read (a look, an ack, a page view): their threads are read. */
+/**
+ * What an ended session read is unread again (githost#279: slots-ops.ts putBackEnded). Its
+ * last_read_at stays: when that session read it.
+ */
+function unreadKey(sql: SqlStorage, key: string): void {
+  sql
+    .exec(
+      "UPDATE threads SET unread = 1 WHERE key = ? AND unread = 0 AND done = 0 RETURNING thread_id",
+      key,
+    )
+    .toArray();
+}
+
 function readKeys(sql: SqlStorage, keys: readonly string[], now: number): void {
   for (const key of keys)
     sql
@@ -797,6 +810,7 @@ function oldestThread(sql: SqlStorage): number | null {
 
 export type { ThreadState, ThreadWrite };
 export {
+  unreadKey,
   unreadNotices,
   UNREAD_MOST,
   oldestThread as oldest,

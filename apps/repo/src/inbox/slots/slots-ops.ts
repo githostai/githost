@@ -73,6 +73,7 @@ import * as AsksSql from "../asks/asks-sql.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
 import * as TimelineOps from "../timeline/timeline-ops.ts";
 import * as WakeOps from "../wake/wake-ops.ts";
+import * as WakeSql from "../wake/wake-sql.ts";
 import * as Asks from "./asks.ts";
 import * as Handed from "./handed.ts";
 import * as SlotsSql from "./slots-sql.ts";
@@ -1737,6 +1738,11 @@ function hand(
     const threads: Inbox.Thread[] = [];
     // The id names only what's said: an acknowledgment of it hears nothing else.
     const told: SlotsSql.ReadyRow[] = [];
+    // Put back from a session that ended: said, so this session can check what was done (githost#279).
+    const putBack = WakeSql.selectPutBack(
+      sql,
+      rows.map((r) => r.key),
+    );
     for (const r of rows) {
       const held = ThreadsSql.getByKey(sql, r.key);
       if (held === undefined) continue;
@@ -1754,7 +1760,13 @@ function hand(
         since: t,
         said: { id: saidId(facets), facets },
       });
-      threads.push(placed(context, chain, thread));
+      const endedAt = putBack.get(r.key);
+      const shown = placed(context, chain, thread);
+      threads.push(
+        endedAt === undefined
+          ? shown
+          : { ...shown, handedToEnded: { endedAt } },
+      );
     }
     if (threads.length === 0) return null;
     return { deliveryId: deliveryIdOf(told), threads, more, leaseUntil };
@@ -1790,6 +1802,40 @@ function placed(
 
 /** A message's slot key, before its id: subjectKey's for a Message subject with no repository. */
 const MESSAGE_KEY = "0|Message|";
+
+/**
+ * A session's end was heard (githost#279): what it acknowledged at or after it ended goes back to
+ * waiting, so the next session is handed it and, while none runs, a wake is judged. Only a slot that
+ * nothing has heard since: its `delivered` still the ring that session heard. Its next delivery says
+ * it was handed to a session that ended first. The session's kept acknowledgments go. Returns how
+ * many were put back. In a transaction.
+ */
+function putBackEnded(
+  context: Ctx.Context,
+  session: string,
+  endedAt: number,
+  t: number,
+): number {
+  const { sql } = context;
+  let back = 0;
+  for (const ack of WakeSql.takeAcks(sql, session, endedAt)) {
+    const r = SlotsSql.selectHeard(sql, ack.key, null);
+    if (r === undefined || r.fired === null || r.delivered !== ack.fired)
+      continue;
+    const b = ack.before;
+    SlotsSql.hear(sql, ack.key, {
+      ...b,
+      ask: rowAsk(r, SlotsSql.heldOf(b.seen), SlotsSql.heldOf(r.now)),
+      t,
+    });
+    // A goal or message it heard was marked read (ack): unread again, so it's ready.
+    ThreadsSql.unreadKey(sql, ack.key);
+    WakeSql.putBack(sql, ack.key, endedAt);
+    back++;
+  }
+  if (back > 0) settleAt(sql, t);
+  return back;
+}
 
 /** `POST /deliveries/take`: what's ready now within the token's scope; no wait. `turn`: one is starting. */
 async function take(
@@ -1997,6 +2043,21 @@ function ack(
         // only counted it (githost#287).
         if (agent) ThreadsSql.readKeys(sql, [key], t);
       }
+      // Kept for its session, so an end heard after this can put it back (githost#279).
+      if (agent && session !== null)
+        WakeSql.insertAck(sql, session, {
+          key,
+          at: t,
+          fired: r.fired,
+          before: {
+            delivered: r.delivered,
+            seen: r.seen,
+            by: r.by,
+            reach: r.reach,
+            due: r.due,
+            firstAt: r.firstAt,
+          },
+        });
       SlotsSql.hear(sql, key, {
         delivered: r.fired,
         seen,
@@ -2021,6 +2082,7 @@ function ack(
         });
     }
     if (again) settleAt(sql, t);
+    if (agent) WakeSql.clearPutBack(sql, [...done]);
     if (taken > 0) {
       PushSql.count(sql, { takes: 1, taken }, t);
     }
@@ -2131,6 +2193,7 @@ function messageState(
 }
 
 export {
+  putBackEnded,
   LEASE_MS,
   SETTLE_CEILING_MS,
   SETTLE_MS,

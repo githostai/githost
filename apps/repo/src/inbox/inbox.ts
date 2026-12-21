@@ -358,6 +358,12 @@ interface Thread {
   readonly change: NetChange | null;
   /** A message's whole text. */
   readonly text: string | null;
+  /**
+   * In a delivery only: it was handed to a session of the agent's that had ended, which took it in, and
+   * is offered again (githost#279). `endedAt`: when that session ended. Whoever takes it may check
+   * whether anything was done about it.
+   */
+  readonly handedToEnded?: { readonly endedAt: number } | undefined;
 }
 
 interface ThreadsQuery {

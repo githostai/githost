@@ -1168,6 +1168,95 @@ describe("the Inbox's edge", () => {
     ]);
   });
 
+  it("refuses a session that ended, and puts back what it took in after its end for the next (githost#279)", async () => {
+    await addAccount(env.directory, { id: A.person, login: LOGINS.person });
+    await env.directory
+      .prepare(
+        "INSERT OR REPLACE INTO agents (id, owner_id, name, name_lc) VALUES (?, ?, 'helper', 'helper')",
+      )
+      .bind(A.agent, A.person)
+      .run();
+    const name = await fresh("agent");
+    const sessionSend = async (session: string) => {
+      const seal = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: { ...principal("agent"), session },
+      });
+      return async (
+        path: string,
+      ): Promise<{ status: number; body: unknown }> => {
+        const res = await stubOf(name).fetch("https://inbox.local" + path, {
+          method: "POST",
+          headers: { Authorization: "Bearer " + seal },
+        });
+        const text = await res.text();
+        return {
+          status: res.status,
+          body: text === "" ? null : JSON.parse(text),
+        };
+      };
+    };
+    type Taken = {
+      delivery: {
+        deliveryId: string;
+        threads: { text: string | null; handedToEnded?: { endedAt: number } }[];
+      } | null;
+      moved?: true;
+    };
+    const ending = await sessionSend("s-7");
+    await ok(name, "POST", "/messages", as("person"), {
+      text: "Pick up the parser.",
+      repoId: null,
+    });
+    await settle(name, 2 * 60_000);
+    // The ending session takes and acknowledges it before its end is heard here.
+    const late = (await ending("/deliveries/take")).body as Taken;
+    expect(late.delivery?.threads[0]?.text).toBe("Pick up the parser.");
+    expect(late.delivery?.threads[0]?.handedToEnded).toBeUndefined();
+    const acked = await ending(
+      "/deliveries/" + (late.delivery?.deliveryId ?? "") + "/ack",
+    );
+    expect(acked.status).toBe(204);
+    // Its end arrives, from before that acknowledgment: what it took in waits again.
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-7",
+      at: 0,
+      ended: true,
+    });
+    // From now on it takes and acknowledges nothing, and is told so.
+    expect((await ending("/deliveries/take")).body).toMatchObject({
+      delivery: null,
+      moved: true,
+    });
+    const refused = await ending(
+      "/deliveries/" + (late.delivery?.deliveryId ?? "") + "/ack",
+    );
+    expect(refused.status).toBe(409);
+    // The next session is handed it, saying it went to one that ended first.
+    const next = await sessionSend("s-8");
+    const again = (await next("/deliveries/take")).body as Taken;
+    expect(again.delivery?.threads[0]?.text).toBe("Pick up the parser.");
+    expect(again.delivery?.threads[0]?.handedToEnded).toEqual({ endedAt: 0 });
+    expect(
+      (await next("/deliveries/" + (again.delivery?.deliveryId ?? "") + "/ack"))
+        .status,
+    ).toBe(204);
+    // Heard by a live session: nothing waits, and nothing more says it was put back.
+    expect(
+      ((await next("/deliveries/take")).body as Taken).delivery,
+    ).toBeNull();
+    // An end heard again, or of a session that took nothing after it, puts nothing back.
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-7",
+      at: 0,
+      ended: true,
+    });
+    expect(
+      ((await next("/deliveries/take")).body as Taken).delivery,
+    ).toBeNull();
+  });
+
   it("says which of a person's messages a program sent through their token, at the line and the home (githost#112)", async () => {
     await addAccount(env.directory, { id: A.person, login: LOGINS.person });
     await env.directory
