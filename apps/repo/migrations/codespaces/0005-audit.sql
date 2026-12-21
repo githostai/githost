@@ -49,13 +49,18 @@ WHEN EXISTS (SELECT 1 FROM codespaces_secrets WHERE name = old.name) BEGIN
     json_object('name', old.name, 'for', used_for), NULL FROM codespaces_level;
 END;
 
-CREATE TRIGGER audit_codespaces_selected_agents_ai AFTER INSERT ON codespaces_selected_agents BEGIN
+-- An agent can be given one secret by several (0004): its entries say when it first gets it, and when nobody who
+-- gave it is left.
+CREATE TRIGGER audit_codespaces_agent_givings_ai AFTER INSERT ON codespaces_agent_givings
+WHEN NOT EXISTS (SELECT 1 FROM codespaces_agent_givings
+  WHERE name = new.name AND agent_id = new.agent_id AND giver_id <> new.giver_id) BEGIN
   INSERT INTO audit_entry SELECT 'secret-use', 'account', new.agent_id, kind, id, NULL,
     json_object('name', new.name, 'for', used_for) FROM codespaces_level;
 END;
 
-CREATE TRIGGER audit_codespaces_selected_agents_ad AFTER DELETE ON codespaces_selected_agents
-WHEN EXISTS (SELECT 1 FROM codespaces_secrets WHERE name = old.name) BEGIN
+CREATE TRIGGER audit_codespaces_agent_givings_ad AFTER DELETE ON codespaces_agent_givings
+WHEN EXISTS (SELECT 1 FROM codespaces_secrets WHERE name = old.name)
+  AND NOT EXISTS (SELECT 1 FROM codespaces_agent_givings WHERE name = old.name AND agent_id = old.agent_id) BEGIN
   INSERT INTO audit_entry SELECT 'secret-use', 'account', old.agent_id, kind, id,
     json_object('name', old.name, 'for', used_for), NULL FROM codespaces_level;
 END;

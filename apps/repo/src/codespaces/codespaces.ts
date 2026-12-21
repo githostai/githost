@@ -131,7 +131,7 @@ interface PutBody {
 }
 
 /**
- * What every write says, for the entry written with it (migrations/codespaces 0004): who makes it, as whoever
+ * What every write says, for the entry written with it (migrations/codespaces 0005): who makes it, as whoever
  * decided saw them (auth for an account's, Repo for a repository's), and, at a repository's level only, whose the
  * repository is now, as with a key's.
  */

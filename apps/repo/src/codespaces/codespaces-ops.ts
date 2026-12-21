@@ -62,7 +62,7 @@ const unavailable = (message: string): never => {
 
 /**
  * A write of these secrets, or of who gets them, in one transaction with the entries that say who made it: the
- * triggers write those (migrations/codespaces 0004), and refuse a change made outside one of these. A
+ * triggers write those (migrations/codespaces 0005), and refuse a change made outside one of these. A
  * repository's settles whose it is first, as a key's write does (keys-ops.ts).
  */
 function act<T>(
