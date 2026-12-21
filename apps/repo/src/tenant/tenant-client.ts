@@ -1958,6 +1958,16 @@ async function tenantReceivedInvitations(
   ).json<Views.ReceivedAnswer>();
 }
 
+/** `GET /views/held` (S(auth, remove)): what the person whose home this is holds elsewhere. */
+async function tenantHeld(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Views.HeldAnswer> {
+  return (
+    await callTenant(access, ref, "GET", "/views/held")
+  ).json<Views.HeldAnswer>();
+}
+
 /** `GET /views/sources` (a principal). */
 async function tenantViewSources(
   access: Tenant.DomainAccess,
@@ -2480,6 +2490,7 @@ export {
   bulkTenantAccess as bulkAccess,
   tenantReceivedInvitations as receivedInvitations,
   tenantViewSources as viewSources,
+  tenantHeld as held,
   unlistTenantRepo as unlist,
   keepTenantAudit as audit,
   listTenantAudit as auditLog,

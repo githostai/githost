@@ -1091,10 +1091,10 @@ const TENANT_ROUTES: readonly Route[] = [
     aspect: "reach",
     method: "DELETE",
     path: "/reach/invitations/:inviteId",
-    accepts: [principal],
+    accepts: [principal, service(["auth"], "remove")],
     subrequests: 4,
     summary:
-      "Revoke an invitation, or decline it as the invitee or whoever answers for the invited agent: its person, or an owner of its organization (a directory read when the Tenant doesn't hold the agent, 1; the owning org's Tenant asked, 1). The invitee's home is told before the answer (1), so it's gone from their list at once.",
+      "Revoke an invitation (auth's S(auth, remove), for an account being removed, only one of its own), or decline it as the invitee or whoever answers for the invited agent: its person, or an owner of its organization (a directory read when the Tenant doesn't hold the agent, 1; the owning org's Tenant asked, 1). The invitee's home is told before the answer (1), so it's gone from their list at once.",
     // Measured 30 read and 14 written at 5 and 120 of everything: the invitation, its audit row, and the
     // invitee's home's outbox, delivered.
     rows: { read: 35, written: 18 },
@@ -1625,6 +1625,16 @@ const TENANT_ROUTES: readonly Route[] = [
     // Each kind asked (≤ MAX_ACTIVITY_KINDS, 20) reads its own range, a page (≤ 100) + 1 at most;
     // none asked reads one. From the code, not measured.
     rows: { read: 50 + 20 * 101, written: 0 },
+  },
+  {
+    aspect: "views",
+    method: "GET",
+    path: "/views/held",
+    accepts: [service(["auth"], "remove")],
+    subrequests: 0,
+    summary:
+      "At a person's home, for auth to remove an account nobody used: how many other Tenants give them a role, and the invitations waiting for them, oldest first, at most 100: {tenants, invitations: [{tenantId, inviteId}]}. 404 where it isn't their home.",
+    rows: { read: 210, written: 0 },
   },
   {
     aspect: "views",

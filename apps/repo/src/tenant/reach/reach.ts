@@ -147,6 +147,8 @@ interface AgentStop {
   readonly by: string;
   /** Why, in the words of who stopped it ('' when none; absent from an Account before it said). */
   readonly why?: string;
+  /** The agent, or person, it was stopped with, by login; null or absent for a stop of its own. */
+  readonly top?: string | null;
 }
 
 /** A grant as /reach/role answers it: with its version. */
@@ -582,8 +584,18 @@ interface Person {
   readonly accountId: number;
   readonly role: Role | null;
   readonly sources: readonly Source[];
-  /** For an agent: the person or agent that made it. Absent for a person, or where no one here knows. */
+  /**
+   * For an agent: the person or agent that made it. Absent for a person, where no one here knows, and
+   * on a trimmed page: it's for the owning organization's people and those who can write here, who work
+   * beside the agent, not for someone outside who only reads.
+   */
   readonly maker?: number;
+  /**
+   * For an agent: whose role here it's held to, the person at the top of its chain. Where no one here
+   * knows the chain, its owner, which may be an organization: the directory says which. Absent for a
+   * person, and on a trimmed page.
+   */
+  readonly person?: number;
   /** A direct grant's narrowing, if it has one (null: every ref, every path). */
   readonly refs: readonly string[] | null;
   readonly paths: readonly string[] | null;
@@ -626,17 +638,22 @@ interface AssignableAnswer {
   readonly more: boolean;
 }
 
+/** An agent with "all of" the owner's repositories that's kept out of this one. */
+interface ShutOut {
+  readonly accountId: number;
+  readonly maker: number;
+  readonly person?: number;
+}
+
 /** `GET /reach/people`: a page by login, case-insensitive. */
 interface PeopleAnswer {
   readonly people: readonly Person[];
   /**
    * For the repository's administrators, the agents of this page that would act with their maker's
-   * role here but are shut out (DELETE /reach/access), with who made each: PUT lets one back in.
+   * role here but are shut out (DELETE /reach/access), with who made each and the person at the top
+   * of its chain, where this Tenant knows it: PUT lets one back in.
    */
-  readonly shutOut: readonly {
-    readonly accountId: number;
-    readonly maker: number;
-  }[];
+  readonly shutOut: readonly ShutOut[];
   /** The cursor after this page; null at the end. A page may be short, or empty, with more to come. */
   readonly next: string | null;
   /**
@@ -749,10 +766,7 @@ interface PeopleByRoleAnswer {
   /** Highest role first; a group with nobody in it, and nothing to follow, is left out. */
   readonly groups: readonly PeopleGroup[];
   /** As PeopleAnswer's, for the people this read looked at. */
-  readonly shutOut: readonly {
-    readonly accountId: number;
-    readonly maker: number;
-  }[];
+  readonly shutOut: readonly ShutOut[];
   readonly trimmed: boolean;
 }
 
@@ -1049,6 +1063,7 @@ export type {
   Source,
   Affiliation,
   LimitedBy,
+  ShutOut,
   Person,
   PeopleAnswer,
   PeopleByRoleAnswer,

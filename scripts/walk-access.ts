@@ -106,10 +106,14 @@ export default async function walk(w: Walk): Promise<void> {
       { permission: to },
     );
   const shots = async (name: string): Promise<void> => {
-    for (const width of [1440, 390]) {
-      await page.setViewportSize({ width, height: 900 });
-      await shot(`${name}-${String(width)}`, true);
+    for (const theme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      for (const width of [1440, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await shot(`${name}-${String(width)}-${theme}`, true);
+      }
     }
+    await page.emulateMedia({ colorScheme: "light" });
     await page.setViewportSize({ width: 1440, height: 900 });
   };
 
@@ -214,6 +218,12 @@ export default async function walk(w: Walk): Promise<void> {
     people.includes("desk") && people.includes("desk-helper"),
     people.slice(0, 1500),
   );
+  check(
+    "each says who made it, and the helper for whom",
+    people.includes("Made by mara\n") &&
+      people.includes("Made by harbor/desk for mara"),
+    people.slice(0, 1500),
+  );
   await shots("access-before");
   await must(
     "DELETE",
@@ -298,6 +308,24 @@ export default async function walk(w: Walk): Promise<void> {
     (await set("ines/scribe", "bravo", "write", ines.token)).status < 300,
   );
   await until("ines's agent in bravo", "write", () => can(scribe, "bravo"));
+  // An owner no more, ines only reads bravo, and so does their agent, whatever role it was given.
+  await must("PUT", "/api/admin/orgs/harbor/members/ines", seed.token, {
+    role: "member",
+  });
+  await until("ines's agent, once ines only reads bravo", "read", () =>
+    can(scribe, "bravo"),
+  );
+  await page.goto(`${base}/harbor/bravo/settings/access`);
+  await page.waitForLoadState();
+  const limited = await page.locator("main").innerText();
+  check(
+    "its line says whose role holds it back",
+    limited.includes(
+      "Made by ines, who has only Read here, so it can't use the Write it was given.",
+    ),
+    limited.slice(0, 1500),
+  );
+  await shots("access-limited");
   await must("DELETE", "/api/v3/orgs/harbor/members/ines", seed.token);
   check(
     "ines's agent has nothing in bravo at once",
