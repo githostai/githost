@@ -920,7 +920,9 @@ agent's record lets its session go (it keeps the newest 200).
 ## Usage
 
 githost's plugin reports each turn of a session as it ends: the turn's token sums by model and
-whether the session is now `working` or `idle`. githost prices them at Anthropic's list prices and
+whether the session is now `working` or `idle`. An `idle` turn says `waits: "started"` while something the
+session started still runs (a build, a server, a time it set to look again, `wake_at`), so its page says it's
+waiting for that rather than done for now. githost prices them at Anthropic's list prices and
 counts them against the agent's [budget](#budgets). They're the harness's own count, which githost
 can't check.
 

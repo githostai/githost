@@ -605,6 +605,10 @@ interface SessionUsage {
   readonly activitySince: number;
   /** Its latest turn's own time. */
   readonly activityAt: number;
+  /** Between turns, what it still has going of its own; null otherwise. */
+  readonly waits: UsageWaits | null;
+  /** When it set itself to look again, if it did. */
+  readonly wakeAt: number | null;
   readonly models: readonly UsageModelTokens[];
 }
 
@@ -850,6 +854,10 @@ interface SessionListedStop {
 
 type UsageActivity = "working" | "idle";
 
+/** What a session between turns still has going of its own, as its plugin said at the turn's end: `started`, a
+ * build, a server or a time it set to look again. */
+type UsageWaits = "started";
+
 /** Token counts, by what they cost: read afresh, read from the cache, and written. */
 interface UsageTokens {
   readonly uncached: number;
@@ -879,6 +887,10 @@ interface UsageTurn {
   readonly state: UsageActivity;
   readonly at: number;
   readonly usage: readonly UsageTurnTokens[];
+  /** At an idle turn's end, what it still has going of its own. */
+  readonly waits?: UsageWaits | undefined;
+  /** When it set itself to look again, if it did. */
+  readonly wakeAt?: number | undefined;
 }
 
 /** POST /session/usage. */
@@ -1115,6 +1127,8 @@ type SessionRow = {
   readonly activity: string | null;
   readonly activitySince: number | null;
   readonly activityAt: number | null;
+  readonly activityWaits: string | null;
+  readonly activityWakeAt: number | null;
   readonly metered: number;
   readonly model: string | null;
   readonly effort: string | null;
@@ -1154,6 +1168,10 @@ interface SessionDoing {
   readonly activity: UsageActivity;
   readonly activitySince: number;
   readonly activityAt: number;
+  /** Between turns, what it still has going of its own; null otherwise. */
+  readonly waits: UsageWaits | null;
+  /** When it set itself to look again, if it did. */
+  readonly wakeAt: number | null;
 }
 
 const STATES: readonly SessionState[] = [
@@ -1373,6 +1391,11 @@ function fromSessionRow(row: SessionRow): SessionVal {
             activity: row.activity,
             activitySince: row.activitySince,
             activityAt: row.activityAt,
+            waits:
+              row.activity === "idle" && row.activityWaits === "started"
+                ? "started"
+                : null,
+            wakeAt: row.activity === "idle" ? row.activityWakeAt : null,
           }
         : null,
     metered: row.metered === 1,
@@ -1726,6 +1749,7 @@ export type {
   UsageActivity as Activity,
   UsageTokens as Tokens,
   UsageModelTokens as ModelTokens,
+  UsageWaits as Waits,
   UsageTurnTokens as TurnTokens,
   UsageDay as Day,
   UsageDays as Days,

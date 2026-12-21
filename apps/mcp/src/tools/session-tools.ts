@@ -419,14 +419,27 @@ function turnOf(v: unknown): Session.Turn | string {
     if (typeof m === "string") return m;
     usage.push(m);
   }
-  return { turn, state, at, usage };
+  const waits = v.waits;
+  if (waits !== undefined && waits !== "started")
+    return 'waits is "started", or absent';
+  const wake = typeof v.wake_at === "string" ? Date.parse(v.wake_at) : undefined;
+  if (v.wake_at !== undefined && (wake === undefined || Number.isNaN(wake)))
+    return "wake_at is when it looks again, ISO 8601";
+  return {
+    turn,
+    state,
+    at,
+    usage,
+    ...(waits === undefined ? {} : { waits }),
+    ...(wake === undefined ? {} : { wakeAt: wake }),
+  };
 }
 
 const reportUsage: Tool = {
   name: "report_usage",
   title: "Report usage",
   description:
-    "For githost's plugin: report your session's turns, each with its token sums by model and whether you're working or idle. Counted at list prices; a turn already reported counts once. The answer has the budget you spend from: `exhausted` when it's used up.",
+    "For githost's plugin: report your session's turns, each with its token sums by model and whether you're working or idle; an idle one says `waits: \"started\"` while something it started still runs, and `wake_at` when it set itself to look again. Counted at list prices; a turn already reported counts once. The answer has the budget you spend from: `exhausted` when it's used up.",
   inputSchema: object(
     {
       session: {
@@ -442,6 +455,8 @@ const reportUsage: Tool = {
             turn: { type: "string" },
             state: { type: "string", enum: ["working", "idle"] },
             at: { type: "string" },
+            waits: { type: "string", enum: ["started"] },
+            wake_at: { type: "string" },
             usage: {
               type: "array",
               maxItems: MAX_MODELS * 2,
