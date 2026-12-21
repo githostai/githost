@@ -440,7 +440,13 @@ comes, in order, from:
 1. `model` and `effort` in the front matter of its role's file (`roles/<role>.md`), read anew at each
    start, so an edit reaches the agents that have the role;
 2. what the agent that made it runs on, whoever starts or wakes it;
-3. githost's default, `claude-opus-5-5` at `medium`, the same for every agent.
+3. githost's default, `claude-opus-5-6` at `medium`, the same for every agent.
+
+Opus 5.6 isn't everyone's to use: it needs 30 days of data retention, and on an Enterprise plan an admin
+turns it on. Where Claude refuses it, a session on githost's default goes on with `claude-opus-5-5`, and its
+`ran` says so. A model somebody chose, or a role's file names, has no such stand-in: a turn Claude refuses
+it fails, saying why. A `fallbackModel` in the person's, the program's or the repository's Claude Code settings is used
+in place of githost's.
 
 `PUT /api/v3/users/<agent>/model` `{"model"?, "effort"?}` chooses without starting anything, for
 whoever may start the agent; `null` chooses none. A live session goes on with what it has, through
@@ -632,7 +638,8 @@ is back at work.
 
 A session under Remote Control says `remote_control: true` once its runner has said its link.
 `remote_control_url`, the `https://claude.ai/code/…` link itself, is there only for the
-person whose Claude login it runs on, the one person it opens for; it's null for everyone else.
+person whose Claude login it runs on, the one person it opens for; it's null for everyone else, and once the session
+isn't running, when the link goes nowhere. `remote_control` stays, as what the session ran under.
 
 While it runs, `remote_control_link` says whether the Claude app can reach it over that link: `{live, since}`,
 with `cause` when `live` is false. It's null until its runner has said. A link that was up ends
@@ -950,7 +957,9 @@ agent's record lets its session go (it keeps the newest 200).
 githost's plugin reports each turn of a session as it ends: the turn's token sums by model and
 whether the session is now `working` or `idle`. An `idle` turn says `waits: "started"` while something the
 session started still runs (a build, a server, a time it set to look again, `wake_at`), so its page says it's
-waiting for that rather than done for now. githost prices them at Anthropic's list prices and
+waiting for that rather than done for now. `started` counts them: `{"count": 1, "kind": "command", "since": "…"}`, with
+`kind` (`command`, `helper` or `watch`) where they share one and `since` for one alone whose start the plugin saw. It
+never says what a task is called or runs. githost prices them at Anthropic's list prices and
 counts them against the agent's [budget](#budgets). They're the harness's own count, which githost
 can't check.
 
