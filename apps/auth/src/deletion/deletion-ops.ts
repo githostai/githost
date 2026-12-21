@@ -252,10 +252,10 @@ function queueStep(context: Account.Context, scheduled: number): void {
 /**
  * deletion/agents: one step of the walk the last act started, up to DELETION_PAGE agents (1 each), in id
  * order. A pause's stops each that has a session open. A delete's stops and revokes each of the organization's agents, and keeps which it revoked; a
- * restore's un-revokes those, and no other. The page is asked together, and the cursor moves past every
- * agent before the first that didn't answer, to try again from there in STEP_RETRY_MS. A full page
- * queues the next at once; a short one
- * ends the walk. A newer act's walk replaces this one, and leaves its cursor alone. Never throws.
+ * restore's un-revokes those, and no other. The page is asked together, and the walk goes on past one
+ * that doesn't answer, so it holds up nobody after it: once through, the walk comes back to each every
+ * STEP_RETRY_MS until all have answered, and then ends. A newer act's walk replaces this one, and
+ * leaves its cursor alone. Never throws.
  */
 async function step(context: Account.Context): Promise<void> {
   const { sql, env, entity } = context;
@@ -268,10 +268,22 @@ async function step(context: Account.Context): Promise<void> {
     DeletionSql.finishWalk(sql, orgId, walk.at);
     return;
   }
-  const ids =
+  const page =
     walk.kind === "restore"
       ? DeletionSql.revokedAfter(sql, walk.after, DELETION_PAGE)
       : AgentsSql.ownedIdsAfter(sql, walk.after, DELETION_PAGE);
+  const last = page.at(-1);
+  // Once through them all, those to come back to.
+  const ids =
+    last === undefined
+      ? DeletionSql.missedDue(sql, Date.now(), DELETION_PAGE)
+      : page;
+  if (ids.length === 0) {
+    const next = DeletionSql.nextMissed(sql);
+    if (next === undefined) DeletionSql.finishWalk(sql, orgId, walk.at);
+    else queueStep(context, next);
+    return;
+  }
   const agents = {
     AccountDomain: env.AccountDomain,
     token: await signService({
@@ -310,39 +322,27 @@ async function step(context: Account.Context): Promise<void> {
       }
     }),
   );
-  // Past every agent before the first that didn't answer; from there it's asked again.
-  const missed = answers.indexOf(false);
-  const after =
-    missed === -1 ? ids.at(-1) : missed === 0 ? undefined : ids[missed - 1];
-  if (missed !== -1) {
-    if (after !== undefined)
-      DeletionSql.advanceWalk(sql, orgId, walk.at, after);
-    queueStep(context, Date.now() + STEP_RETRY_MS);
-    return;
-  }
-  if (ids.length < DELETION_PAGE) {
-    // Rewound meanwhile by an agent made as this passed it by (made): it goes on from there.
-    if (DeletionSql.selectWalk(sql, orgId)?.after === walk.after) {
-      DeletionSql.finishWalk(sql, orgId, walk.at);
-      return;
-    }
-    queueStep(context, Date.now());
-    return;
-  }
-  if (after !== undefined) DeletionSql.advanceWalk(sql, orgId, walk.at, after);
+  // A newer act's walk replaced this one as it waited: its own step goes through them all.
+  if (DeletionSql.selectWalk(sql, orgId)?.at !== walk.at) return;
+  const askAt = Date.now() + STEP_RETRY_MS;
+  ids.forEach((id, i) => {
+    if (answers[i] === true) DeletionSql.deleteMissed(sql, id);
+    else DeletionSql.putMissed(sql, id, askAt);
+  });
+  if (last !== undefined) DeletionSql.advanceWalk(sql, orgId, walk.at, last);
   queueStep(context, Date.now());
 }
 
 /**
  * In the transaction that finishes making `agentId`, begun before the organization was deleted: its
- * walk may have passed it by, so it goes back to it, or starts again where it had ended.
+ * walk may have passed it by, so it comes back to it, or starts again where it had ended.
  */
 function made(context: Account.Context, agentId: number, now: number): void {
   if (markOf(context) === undefined) return;
   const { sql, entity } = context;
   if (DeletionSql.selectWalk(sql, entity.accountId) === undefined)
     DeletionSql.putWalk(sql, entity.accountId, "stop", now);
-  else DeletionSql.rewindWalk(sql, entity.accountId, agentId);
+  else DeletionSql.putMissed(sql, agentId, now);
   queueStep(context, now);
 }
 
@@ -399,18 +399,26 @@ async function tell(access: Account.ContextAccess): Promise<void> {
   await StreamOps.deliverNow(context, rid);
 }
 
-/** The directory's copy of the mark as it stands now: set, or cleared. One subrequest. */
+/**
+ * The directory's copy of the mark as it stands now: set, or cleared. One subrequest. An act that came
+ * while it was written may have written its own first, and been undone by this one, so then
+ * `deletion/told` writes it again.
+ */
 async function writeDirectory(context: Account.Context): Promise<void> {
   const w = { reads: context.directory, expected: DIRECTORY_MIGRATIONS };
   const mark = markOf(context);
   const id = context.entity.accountId;
-  if (mark === undefined) await clearOrgDeleted(w, id);
-  else
-    await markOrgDeleted(w, id, {
-      at: mark.at,
-      by: mark.byId,
-      until: mark.until,
-    });
+  try {
+    if (mark === undefined) await clearOrgDeleted(w, id);
+    else
+      await markOrgDeleted(w, id, {
+        at: mark.at,
+        by: mark.byId,
+        until: mark.until,
+      });
+  } finally {
+    if (markOf(context)?.at !== mark?.at) queueTold(context, Date.now());
+  }
 }
 
 /** deletion/told: the directory's copy again, as the mark stands when it runs. Throws to be retried. */

@@ -440,7 +440,9 @@ async function revokeForOrg(
       now,
     ),
   );
-  await revoke(access, now);
+  // Never before the deletion by this object's clock: asked again after an answer that was lost, it
+  // still says the deletion took it.
+  await revoke(access, Math.max(now, deleted.at));
   return { revoked: was === null || was >= deleted.at };
 }
 

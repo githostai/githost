@@ -1012,14 +1012,14 @@ function applyEvent(
       UsageOps.setLimits(sql, e.limits);
       return true;
     case "account/deletion":
-      // Only an organization's own Tenant holds its mark. A change bumps the epoch, so no page or
-      // reach answer signed before it is served after it.
+      // Only an organization's own Tenant holds its mark. Everyone's role goes with it, or comes back,
+      // so the epoch moves and the repositories that hold an answer forget it.
       if (e.accountId !== context.entity.tenantId) return false;
       if (
         TenantSql.setDeletion(sql, e.deletion) &&
         context.entity.kind === "Organization"
       ) {
-        TenantSql.bumpEpoch(sql);
+        ReachAskersOps.changed(context);
         context.entity = TenantSql.select(sql) ?? context.entity;
         ViewsOps.deletionChanged(context, Date.now());
       }

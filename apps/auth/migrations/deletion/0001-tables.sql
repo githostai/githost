@@ -25,3 +25,10 @@ CREATE TABLE OrgDeletionWalk (
 CREATE TABLE OrgDeletionRevoked (
   agentId INTEGER PRIMARY KEY NOT NULL
 ) STRICT;
+-- The agents a walk comes back to once it has gone through the rest: one that didn't answer, asked again
+-- from `askAt` until it does, and one made as the walk passed it by. A new walk starts with none.
+CREATE TABLE OrgDeletionMissed (
+  agentId INTEGER PRIMARY KEY NOT NULL,
+  askAt INTEGER NOT NULL
+) STRICT;
+CREATE INDEX OrgDeletionMissedByAskAt ON OrgDeletionMissed (askAt);

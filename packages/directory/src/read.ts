@@ -1454,7 +1454,7 @@ export async function peopleAbove(
 /**
  * Owned agents by `owner/name` login, any case: one query, for display (a mention's link). The
  * owner goes by its login or an old one; an agent's current name only. Retired agents are left
- * out, unless they're asked for too: what's addressed to one goes to who stands in for it, which
+ * out, and a deleted organization's always are, unless retired ones are asked for too: what's addressed to one goes to who stands in for it, which
  * its Inbox settles. Resolving a name for anything but display goes to the owner's object, which is
  * the authority.
  */
@@ -1476,7 +1476,7 @@ export function agentsByLoginsQuery(
       "JOIN accounts a ON a.id = coalesce(" +
       "(SELECT id FROM accounts WHERE login_lc = p.value ->> 0), " +
       "(SELECT account_id FROM owner_redirects WHERE login_lc = p.value ->> 0)) " +
-      "JOIN agents g ON g.owner_id = a.id AND g.name_lc = p.value ->> 1" +
+      "JOIN agents g ON g.owner_id = a.id AND a.deleted_at IS NULL AND g.name_lc = p.value ->> 1" +
       (which === "live" ? " AND g.retired_at IS NULL" : ""),
     params: [JSON.stringify(pairs)],
   };

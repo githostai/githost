@@ -69,7 +69,7 @@ function selectWalk(
     .toArray()[0];
 }
 
-/** Start a walk from the first agent, in place of any that runs. */
+/** Start a walk from the first agent, in place of any that runs and what it was to come back to. */
 function putWalk(
   sql: SqlStorage,
   accountId: number,
@@ -83,6 +83,7 @@ function putWalk(
     kind,
     at,
   );
+  sql.exec("DELETE FROM OrgDeletionMissed");
 }
 
 /** Move the walk begun at `at` past `after`; nothing when a newer one replaced it. */
@@ -100,13 +101,44 @@ function advanceWalk(
   );
 }
 
-/** Walk back to just before `agentId`, so a step reaches it: one made while the walk passed by. */
-function rewindWalk(sql: SqlStorage, accountId: number, agentId: number): void {
+/** Have the walk come back to `agentId`, from `askAt`. */
+function putMissed(sql: SqlStorage, agentId: number, askAt: number): void {
   sql.exec(
-    "UPDATE OrgDeletionWalk SET after = min(after, ?) WHERE accountId = ? AND kind = 'stop'",
-    agentId - 1,
-    accountId,
+    "INSERT INTO OrgDeletionMissed (agentId, askAt) VALUES (?, ?) " +
+      "ON CONFLICT (agentId) DO UPDATE SET askAt = excluded.askAt",
+    agentId,
+    askAt,
   );
+}
+
+/** An agent that has answered: nothing to come back to. */
+function deleteMissed(sql: SqlStorage, agentId: number): void {
+  sql.exec("DELETE FROM OrgDeletionMissed WHERE agentId = ?", agentId);
+}
+
+/** The agents to come back to by `now`, longest waiting first, at most `limit`. */
+function missedDue(
+  sql: SqlStorage,
+  now: number,
+  limit: number,
+): readonly number[] {
+  return sql
+    .exec<{ agentId: number }>(
+      "SELECT agentId FROM OrgDeletionMissed WHERE askAt <= ? ORDER BY askAt LIMIT ?",
+      now,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.agentId);
+}
+
+/** When the next agent to come back to is due, or undefined with none left. */
+function nextMissed(sql: SqlStorage): number | undefined {
+  return sql
+    .exec<{ askAt: number }>(
+      "SELECT askAt FROM OrgDeletionMissed ORDER BY askAt LIMIT 1",
+    )
+    .toArray()[0]?.askAt;
 }
 
 /** End the walk begun at `at`; nothing when a newer one replaced it. */
@@ -155,7 +187,10 @@ export {
   selectWalk,
   putWalk,
   advanceWalk,
-  rewindWalk,
+  putMissed,
+  deleteMissed,
+  missedDue,
+  nextMissed,
   finishWalk,
   insertRevoked,
   revokedAfter,

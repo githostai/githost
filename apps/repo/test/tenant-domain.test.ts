@@ -17678,6 +17678,51 @@ describe("a role change holds on the next read of every repository that held the
     return path;
   }
 
+  it("deleting the organization takes everyone's role on it, on a request that already has the repository's id, until it's restored (githost/githost#362)", async () => {
+    await repository(7110);
+    await grantByInvitation(t(), 7110, "stranger", { role: "write" });
+    const asked = ["person", "member", "stranger"] as const;
+    const all = async (): Promise<number[]> => {
+      const got: number[] = [];
+      for (const who of asked) got.push(await reads(7110, who));
+      return got;
+    };
+    expect(await all()).toEqual([200, 200, 200]);
+    const marked = (
+      seq: number,
+      deletion: { at: number; by: number; until: number } | null,
+    ) =>
+      deliver(t(), { kind: "account", id: A.org }, [
+        {
+          type: "account/deletion",
+          seq,
+          at: 0,
+          accountId: A.org,
+          deletion,
+        },
+      ]);
+    await marked(2, { at: 1_000, by: A.person, until: 2_000 });
+    // The queue's telling, for the answers the repository holds.
+    await runInDurableObject(
+      env.TenantDomain.getByName(t()),
+      (instance: TenantDomain) => instance.alarm(),
+    );
+    expect(await all()).toEqual([404, 404, 404]);
+    // And whom it would ask of several, or tell.
+    const authorize = repoSvc("authorize");
+    expect(
+      await ok(t(), "POST", "/reach/roles", authorize, {
+        repos: [7110],
+        accounts: asked.map((who) => A[who]),
+      }),
+    ).toEqual({ roles: [] });
+    expect(
+      await ok(t(), "GET", "/reach/approvers?repoId=7110", authorize),
+    ).toEqual({ ids: [] });
+    await marked(3, null);
+    expect(await all()).toEqual([200, 200, 200]);
+  });
+
   it("a status removed at its home, or in one repository that has a copy, is removed in every other, and asked again after one failed", async () => {
     const repos = [7101, 7102, 7103] as const;
     for (const id of repos) await repository(id);

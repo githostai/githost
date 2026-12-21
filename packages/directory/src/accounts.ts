@@ -280,7 +280,8 @@ export async function setRetired(
 /**
  * Mark an organization deleted, restorable until `until` (githost/githost#362), a copy of its auth
  * Account's mark: from now its login resolves to nothing and none of its repositories is found
- * (read.ts). The row stays, holding its login. A repeat leaves the first mark. One subrequest.
+ * (read.ts). The row stays, holding its login. The same mark again changes nothing; a later
+ * deletion's replaces one whose clearing was lost. One subrequest.
  * Whether it changed.
  */
 export async function markOrgDeleted(
@@ -292,8 +293,8 @@ export async function markOrgDeleted(
     statement<{ id: number }[]>({
       sql:
         "UPDATE accounts SET deleted_at = ?, deleted_by = ?, restorable_until = ? " +
-        "WHERE id = ? AND type = 'Organization' AND deleted_at IS NULL RETURNING id",
-      params: [mark.at, mark.by, mark.until, id],
+        "WHERE id = ? AND type = 'Organization' AND deleted_at IS NOT ? RETURNING id",
+      params: [mark.at, mark.by, mark.until, id, mark.at],
     }),
   ]);
   return rows.length > 0;

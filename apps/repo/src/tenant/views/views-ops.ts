@@ -700,19 +700,20 @@ function sources(
 ): Views.SourcesAnswer {
   // An agent another agent made reaches what the agent above it that a person made is given.
   const from = MadeOps.of(context, accountId)?.anchorId ?? accountId;
+  const all = ViewsSql.selectSources(context.sql, from);
+  const read = all.filter((s) => s.deleted === 0);
   return {
-    deleted: ViewsSql.selectSources(context.sql, from, MAX_SOURCES, true).map(
-      (s) => ({ sourceId: s.sourceId, role: s.role }),
-    ),
-    sources: ViewsSql.selectSources(context.sql, from, MAX_SOURCES, false).map(
-      (s) => ({
-        sourceId: s.sourceId,
-        role: s.role,
-        sig: s.sig,
-        epoch: s.epoch,
-      }),
-    ),
-    total: ViewsSql.countSources(context.sql, from),
+    deleted: all
+      .filter((s) => s.deleted !== 0)
+      .slice(0, MAX_SOURCES)
+      .map((s) => ({ sourceId: s.sourceId, role: s.role })),
+    sources: read.slice(0, MAX_SOURCES).map((s) => ({
+      sourceId: s.sourceId,
+      role: s.role,
+      sig: s.sig,
+      epoch: s.epoch,
+    })),
+    total: read.length,
   };
 }
 

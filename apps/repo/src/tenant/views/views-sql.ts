@@ -22,17 +22,9 @@ type SourceRow = {
   readonly role: Reach.MemberRole | null;
   readonly sig: string | null;
   readonly epoch: number;
+  /** 1 while its organization is deleted. */
+  readonly deleted: number;
 };
-
-/** How many sources an account reads (its primary key's range), deleted organizations left out. */
-function countSources(sql: SqlStorage, accountId: number): number {
-  return sql
-    .exec<{ readonly n: number }>(
-      "SELECT COUNT(*) AS n FROM sources WHERE account_id = ? AND deleted = 0",
-      accountId,
-    )
-    .one().n;
-}
 
 /** The Tenants that count this account among their members. */
 function selectMemberSources(sql: SqlStorage, accountId: number): number[] {
@@ -45,20 +37,16 @@ function selectMemberSources(sql: SqlStorage, accountId: number): number[] {
     .map((r) => r.sourceId);
 }
 
-/** An account's sources, by id: at most `limit`, those of a deleted organization or the others. */
+/** An account's sources, by id: one pass of its primary key's range. */
 function selectSources(
   sql: SqlStorage,
   accountId: number,
-  limit: number,
-  deleted: boolean,
-): SourceRow[] {
+): readonly SourceRow[] {
   return sql
     .exec<SourceRow>(
-      "SELECT source_id AS sourceId, role, sig, epoch FROM sources WHERE account_id = ? " +
-        "AND deleted = ? ORDER BY source_id LIMIT ?",
+      "SELECT source_id AS sourceId, role, sig, epoch, deleted FROM sources WHERE account_id = ? " +
+        "ORDER BY source_id",
       accountId,
-      deleted ? 1 : 0,
-      limit,
     )
     .toArray();
 }
@@ -741,7 +729,6 @@ export {
   removeGrantsFrom,
   selectGrants,
   patterns,
-  countSources,
   viewsMigrations as migrations,
   ackThrough,
   append,

@@ -12,6 +12,7 @@ import { Conflict, Refused, query, reads, type Writer } from "../src/d1.ts";
 import {
   accountByLogin,
   accountsByIds,
+  agentsByLogins,
   deletedOrgByLogin,
   deletedRepos,
   deletedReposQuery,
@@ -539,11 +540,14 @@ void describe("a deleted organization (githost/githost#362)", () => {
     const r = w.reads;
     const mark = { at: 1_000, by: octo, until: 91_000 };
     assert.equal(await markOrgDeleted(w, harbor, mark), true);
-    // A repeat keeps the first mark.
+    // The same again changes nothing; a later deletion's replaces one never cleared.
+    assert.equal(await markOrgDeleted(w, harbor, mark), false);
     assert.equal(
-      await markOrgDeleted(w, harbor, { ...mark, at: 2_000, until: 92_000 }),
-      false,
+      await markOrgDeleted(w, harbor, { ...mark, at: 500, until: 90_500 }),
+      true,
     );
+    assert.equal(await markOrgDeleted(w, harbor, mark), true);
+    assert.equal((await agentsByLogins(r, ["harbor/mate"])).size, 0);
     assert.equal(await accountByLogin(r, "Harbor"), undefined);
     assert.equal(await repoByName(r, "harbor", "dock"), undefined);
     assert.equal(
