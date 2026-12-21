@@ -1569,6 +1569,7 @@ describe("the Inbox's edge", () => {
     const sent = (await ok(bot, "POST", "/messages", as("agent"), {
       text: "Rebased on main.\nReady for you.",
       repoId: null,
+      asks: true,
     })) as Inbox.MessageAnswer;
     const waiting = async (): Promise<number> =>
       runInDurableObject(
@@ -1599,7 +1600,9 @@ describe("the Inbox's edge", () => {
     };
     expect(
       fake.recorded.find((r) => r.homeId === A.person)?.body.messages,
-    ).toMatchObject([{ ...base, accountId: A.agent, direction: "sent" }]);
+    ).toMatchObject([
+      { ...base, accountId: A.agent, direction: "sent", asks: true },
+    ]);
     expect(
       fake.recorded.find((r) => r.homeId === A.org)?.body.messages,
     ).toMatchObject([
@@ -7962,7 +7965,7 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
 
   it("holds nothing for any other call, nor for a seal the front refreshes", async () => {
     const suspended = await agentSeal("suspended");
-    // Its own Inbox's writes stay refused while it's suspended; its reads don't.
+    // Its own Inbox stays refused while it's suspended, reads too: they quote what it could read.
     const mark = await stubOf(inboxName("agent")).fetch(
       "https://inbox.local/marks/feed",
       {
@@ -7980,8 +7983,8 @@ describe("an agent whose other acts are refused, messaging whoever answers for i
       "https://inbox.local/threads/count",
       { headers: { Authorization: "Bearer " + suspended } },
     );
-    expect(read.status).toBe(200);
-    await read.text();
+    expect(read.status).toBe(403);
+    expect(await read.json()).toMatchObject({ type: "agent-stopped" });
     // An older seal than the home's grant is refused for the front to fetch a fresh one.
     fake.grantVersion = AGENT_GRANT + 1;
     const stale = await send("i" + String(A.person), await agentSeal("well"));

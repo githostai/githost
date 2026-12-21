@@ -1,12 +1,12 @@
-// The backup test's reader (tests/backup/run.ts): read back everything seed.ts made, as a plain
-// object, so the original and each restored copy can be compared.
+// The upgrade test's reader (run.ts): read back everything seed.ts made, as a plain object, so what one
+// version answers and what the next does can be compared.
 //
 //   snapshot({ base, admin, manifest, work }) → object
 //   compare(before, after) → [difference] (human-readable strings; [] when nothing seeded was lost)
 //
 // CLI (debugging):
-//   node tests/backup/snapshot.ts <base> <admin> <manifest.json> <work>   → the snapshot on stdout
-//   node tests/backup/snapshot.ts --compare <before.json> <after.json>    → differences, exit 1 if any
+//   node tests/upgrade/snapshot.ts <base> <admin> <manifest.json> <work>   → the snapshot on stdout
+//   node tests/upgrade/snapshot.ts --compare <before.json> <after.json>    → differences, exit 1 if any
 //
 // What differs legitimately between two serves is normalized here: the origin inside URLs is
 // replaced with <BASE> (and host:port with <HOST>), arrays of objects are sorted (and compared) by
@@ -16,9 +16,10 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Manifest } from "./seed.ts";
 import { pairOf } from "../../packages/github-shapes/src/ids.ts";
-import { fetchSaying } from "../../scripts/backup.ts";
+import { fetchSaying } from "./client.ts";
 
 /** A JSON object whose fields aren't named: the snapshot's structure is the API's, read as unknown. */
 type Rec = Record<string, unknown>;
@@ -94,12 +95,20 @@ export async function snapshot({
     sha256?: string | null;
     bytes?: number;
   }> {
-    const r = await fetchSaying(path.startsWith("http") ? path : base + path, {
-      headers: {
-        authorization: `Bearer ${token}`,
-        ...(accept !== undefined ? { accept } : {}),
-      },
-    });
+    const ask = (): Promise<Response> =>
+      fetchSaying(path.startsWith("http") ? path : base + path, {
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(accept !== undefined ? { accept } : {}),
+        },
+      });
+    let r = await ask();
+    // Past a limit a fast machine reaches: wait as told and ask again, as backup.ts does.
+    for (let attempt = 0; r.status === 429 && attempt < 5; attempt++) {
+      await r.arrayBuffer();
+      await sleep(1000 * Number(r.headers.get("retry-after") ?? 2 ** attempt));
+      r = await ask();
+    }
     if (raw) {
       const b = Buffer.from(await r.arrayBuffer());
       return {
@@ -775,7 +784,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const [, beforePath = "", afterPath = ""] = args;
     if (beforePath === "" || afterPath === "") {
       console.error(
-        "usage: node tests/backup/snapshot.ts --compare <a.json> <b.json>",
+        "usage: node tests/upgrade/snapshot.ts --compare <a.json> <b.json>",
       );
       process.exit(2);
     }
@@ -790,7 +799,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const [base = "", admin = "", manifestPath = "", work = ""] = args;
   if (base === "" || admin === "" || manifestPath === "" || work === "") {
     console.error(
-      "usage: node tests/backup/snapshot.ts <base> <admin> <manifest.json> <work> | --compare <a.json> <b.json>",
+      "usage: node tests/upgrade/snapshot.ts <base> <admin> <manifest.json> <work> | --compare <a.json> <b.json>",
     );
     process.exit(2);
   }

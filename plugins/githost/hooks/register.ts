@@ -1821,7 +1821,7 @@ export function parseTurnEnd(x: unknown): TurnEnd | undefined {
 /** Whose or what a pending thing is, as `turn_rest` takes it; undefined where githost didn't say. */
 function whatOf(w: Obj): Obj | undefined {
   const of = Object.fromEntries(
-    ["account", "repo_id", "thing"].flatMap((k) =>
+    ["account", "repo_id", "thing", "asks"].flatMap((k) =>
       w[k] === undefined ? [] : [[k, w[k]]],
     ),
   );
@@ -2981,6 +2981,7 @@ export interface Host {
       options: { as: "bytes"; offset?: number; length?: number },
     ): Promise<string | { base64: string }>;
     stat(path: string): Promise<{ size: number }>;
+    exists(path: string): Promise<boolean>;
   };
   process: {
     run(
@@ -3035,17 +3036,41 @@ export class Refused extends Error {
 const isGone = (e: Refused): boolean =>
   e.status === 410 || (e.status === 404 && e.type === "no-session");
 
+/**
+ * What an error result means: githost's no (Refused), or that it couldn't say now, which may pass. Claude
+ * Code hands a plugin both alike, an outage, a rate limit and a cut connection included, with only the
+ * text to go by: it leaves out an error's structured content. githost's own no ends in a line of JSON
+ * that says what and why (apps/mcp toolResult), or is that this connection has no such tool.
+ */
+export function errorOf(
+  tool: string,
+  text: string,
+  structured: unknown,
+): Error {
+  const said = `${tool}: ${text}`;
+  let no: unknown = structured;
+  if (!isObj(no))
+    try {
+      no = JSON.parse(text.slice(text.lastIndexOf("\n") + 1));
+    } catch {
+      no = undefined;
+    }
+  if (!isObj(no) || typeof no.error !== "string")
+    return /unknown tool/i.test(text) ? new Refused(said) : new Error(said);
+  const status = typeof no.status === "number" ? no.status : undefined;
+  if (status !== undefined && (status === 429 || status >= 500))
+    return new Error(said);
+  return new Refused(
+    said,
+    status,
+    typeof no.type === "string" ? no.type : undefined,
+  );
+}
+
 async function call($: Host, tool: string, args: Obj): Promise<unknown> {
   const r = await $.mcp.call(SERVER, tool, args);
   const text = r.content.find((c) => c.type === "text")?.text ?? "";
-  if (r.isError) {
-    const sc = isObj(r.structuredContent) ? r.structuredContent : {};
-    throw new Refused(
-      `${tool}: ${text}`,
-      typeof sc.status === "number" ? sc.status : undefined,
-      typeof sc.type === "string" ? sc.type : undefined,
-    );
-  }
+  if (r.isError) throw errorOf(tool, text, r.structuredContent);
   // githost's tools answer with structured content, and the same JSON as
   // text, after a lead line when there is one.
   if (isObj(r.structuredContent)) return r.structuredContent;
@@ -3251,6 +3276,8 @@ export interface Running {
   cut?: true;
   /** When it began, in this computer's milliseconds. */
   at: number;
+  /** It went on in the background: its result is in, and it runs until this entry goes. */
+  background?: true;
   /** The subagent that made it, absent for the main conversation's. */
   helper?: string;
 }
@@ -3267,7 +3294,127 @@ export interface Doing {
   waiting_since?: number;
   /** The model is thinking: a piece of it has come, and no word or call yet. That it is, never what. */
   thinking_since?: number;
+  /** The call whose arguments the model is writing: not made yet, and it may never be. */
+  writing?: Writing;
   running: Running[];
+}
+
+/** A call being written, as the runner reads it (Doing). */
+export interface Writing {
+  /** The `tool_use_id` it will have. */
+  id: string;
+  tool: string;
+  /** The file it's for, once that's written whole; models write it first. */
+  path?: string;
+  /**
+   * What's been written so far of its command, or of the text an edit puts in: the script being
+   * written. Only while somebody follows, and from its first letter.
+   */
+  text?: string;
+  since: number;
+}
+
+/** The arguments whose text is what there is to watch: a command, and what an edit writes. */
+const WATCHED_TEXT = new Set([
+  "command",
+  "new_string",
+  "content",
+  "new_source",
+]);
+
+/** The letter a JSON escape stands for, but \u's. */
+const ESCAPED: Readonly<Record<string, string>> = {
+  n: "\n",
+  t: "\t",
+  r: "\r",
+  b: "\b",
+  f: "\f",
+};
+
+/**
+ * Follows a call's arguments as they come: the file they name, the text of the one worth watching as
+ * it's written, and when they're whole.
+ */
+class Arguments {
+  /** What came until the file was named, and nothing after. */
+  #head: string | undefined = "";
+  #depth = 0;
+  #isInString = false;
+  #isEscaped = false;
+  /** The hex digits of a \u escape so far, while in one. */
+  #hex: string | undefined;
+  /** At the top level, after a key's colon: the next string is a value. */
+  #isValueNext = false;
+  /** The top-level key being read, while in it. */
+  #key: string | undefined;
+  /** The last top-level key read. */
+  #lastKey = "";
+  #isInText = false;
+  /** What's been written of the watched argument's text. */
+  text: string | undefined;
+
+  #letter(c: string): void {
+    if (this.#key !== undefined) this.#key += c;
+    else if (this.#isInText) this.text += c;
+  }
+
+  /** The next piece of their JSON: the file, where this piece ends its name, and whether it's all. */
+  add(json: string): { path?: string; isWhole: boolean } {
+    let isWhole = false;
+    for (const c of json) {
+      if (this.#hex !== undefined) {
+        this.#hex += c;
+        if (this.#hex.length === 4) {
+          this.#letter(String.fromCharCode(Number.parseInt(this.#hex, 16)));
+          this.#hex = undefined;
+        }
+      } else if (this.#isEscaped) {
+        this.#isEscaped = false;
+        if (c === "u") this.#hex = "";
+        else this.#letter(ESCAPED[c] ?? c);
+      } else if (this.#isInString) {
+        if (c === "\\") this.#isEscaped = true;
+        else if (c === '"') {
+          this.#isInString = false;
+          this.#isInText = false;
+          if (this.#key !== undefined) {
+            this.#lastKey = this.#key;
+            this.#key = undefined;
+          }
+        } else this.#letter(c);
+      } else if (c === '"') {
+        this.#isInString = true;
+        if (this.#depth === 1 && !this.#isValueNext) this.#key = "";
+        else if (this.#depth === 1 && WATCHED_TEXT.has(this.#lastKey)) {
+          this.#isInText = true;
+          this.text = "";
+        }
+        this.#isValueNext = false;
+      } else if (c === ":" && this.#depth === 1) this.#isValueNext = true;
+      else if (c === "," && this.#depth === 1) this.#isValueNext = false;
+      else if (c === "{" || c === "[") {
+        this.#depth++;
+        this.#isValueNext = false;
+      } else if (c === "}" || c === "]") isWhole = --this.#depth === 0;
+    }
+    if (this.#head === undefined) return { isWhole };
+    this.#head += json;
+    // Inside another argument's text these quotes would be escaped, and match nothing.
+    const named =
+      /"(?:file_path|notebook_path)"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(
+        this.#head,
+      )?.[1];
+    if (named === undefined) {
+      if (this.#head.length > MAX_CUT_ARGUMENT_CHARS) this.#head = undefined;
+      return { isWhole };
+    }
+    this.#head = undefined;
+    try {
+      return { path: String(JSON.parse(named)), isWhole };
+    } catch {
+      return { isWhole };
+    }
+  }
 }
 
 /** An input whose JSON is longer than this goes without its long arguments, to stay a small file. */
@@ -3275,100 +3422,238 @@ export const MAX_INPUT_CHARS = 64 * 1024;
 /** What an argument of a cut input may take: a path fits, a file's text doesn't. */
 const MAX_CUT_ARGUMENT_CHARS = 4096;
 
+/** How often the text being written is said again, at most: about as often as a person can see. */
+export const TEXT_EVERY_MS = 100;
+
 /** The tools whose start and end are told: commands and edits, which take time or change files. */
 export const FOLLOWED_TOOLS = ["Bash", "Edit", "Write", "NotebookEdit"];
 
-/** Keeps what the agent is doing now, saying it whole each time it changes. */
+/**
+ * Keeps what the agent is doing now, saying it whole each time it changes, while somebody follows it.
+ * With nobody following, it says nothing and reads no call's arguments: whether anybody is (`wanted`)
+ * is looked at once as each request goes to the model and once as each call begins, never between.
+ */
 export class Now {
   readonly #say: (doing: Doing) => unknown;
   readonly #clock: () => number;
+  readonly #wanted: (() => Promise<boolean>) | undefined;
+  #isWanted: boolean;
   readonly #running = new Map<string, Running>();
+  /** Calls kept as they came while nobody followed, put in the file's shape when somebody does. */
+  readonly #unshaped = new Set<string>();
+  #textAt = Number.NEGATIVE_INFINITY;
+  /** The calls that went on in the background, by the id Claude Code gave each. */
+  readonly #background = new Map<string, string>();
+  #writing: { call: Writing; index: unknown; input: Arguments } | undefined;
   #turn: number | undefined;
   #waiting: number | undefined;
   #thinking: number | undefined;
 
+  /** With no `wanted`, somebody always follows. */
   constructor(
     say: (doing: Doing) => unknown,
     clock: () => number = () => Date.now(),
+    wanted?: () => Promise<boolean>,
   ) {
     this.#say = say;
     this.#clock = clock;
+    this.#wanted = wanted;
+    this.#isWanted = wanted === undefined;
     // What a process that died here left in the file isn't so any more.
     this.#tell();
+    this.#look();
+  }
+
+  /** Whether somebody follows now; never waited for. Somebody who's just come is told all of it. */
+  #look(): void {
+    if (this.#wanted === undefined) return;
+    void this.#wanted().then(
+      (isWanted) => {
+        if (isWanted === this.#isWanted) return;
+        this.#isWanted = isWanted;
+        if (isWanted) this.#tell();
+      },
+      () => undefined,
+    );
   }
 
   turn(isOn: boolean): void {
     this.#turn = isOn ? this.#clock() : undefined;
     this.#waiting = undefined;
     this.#thinking = undefined;
-    // A helper in the background can outlive the turn; the main conversation's calls can't.
+    this.#writing = undefined;
+    // A helper and a command in the background can outlive the turn; the main conversation's own
+    // calls can't.
     for (const [id, call] of this.#running)
-      if (call.helper === undefined) this.#running.delete(id);
+      if (call.helper === undefined && call.background !== true)
+        this.#running.delete(id);
     this.#tell();
   }
 
   /** The main conversation's request is going to the model. */
   asked(): void {
+    this.#look();
     this.#waiting = this.#clock();
     this.#thinking = undefined;
     this.#tell();
   }
 
-  /** A piece of its answer came, of this kind (Claude Code's `turn.step`). */
-  piece(kind: unknown): void {
-    if (kind === "thinking") {
+  /** A piece of its answer came (Claude Code's `turn.step`). */
+  piece(e: unknown): void {
+    if (!isObj(e)) return;
+    if (e.kind === "thinking") {
       if (this.#waiting === undefined) return;
       this.#waiting = undefined;
       this.#thinking = this.#clock();
       this.#tell();
-    } else if (kind === "text" || kind === "tool" || kind === "stop")
-      this.answered();
+    } else if (e.kind === "tool") {
+      this.#waiting = undefined;
+      this.#thinking = undefined;
+      // Nobody following: its arguments go unread.
+      this.#writing = this.#isWanted
+        ? {
+            call: {
+              id: String(e.id),
+              tool: String(e.name),
+              since: this.#clock(),
+            },
+            index: e.index,
+            input: new Arguments(),
+          }
+        : undefined;
+      this.#tell();
+    } else if (e.kind === "input") {
+      const w = this.#writing;
+      if (w === undefined || w.index !== e.index || typeof e.json !== "string")
+        return;
+      const { input } = w;
+      const before = input.text;
+      const { path, isWhole } = input.add(e.json);
+      if (path !== undefined) w.call.path = path;
+      if (input.text !== undefined) w.call.text = input.text;
+      // Written, it waits its turn to run: neither being written nor running.
+      if (isWhole) this.#writing = undefined;
+      const isMore = input.text !== before;
+      const at = isMore ? this.#clock() : 0;
+      if (isWhole || path !== undefined) this.#tell();
+      else if (isMore && at - this.#textAt >= TEXT_EVERY_MS) {
+        this.#textAt = at;
+        this.#tell();
+      }
+    } else if (e.kind === "text" || e.kind === "stop") this.answered();
   }
 
-  /** Its answer is being written, or is over. */
+  /** It says something, or its answer is over: nothing is awaited, thought or being written. */
   answered(): void {
-    if (this.#waiting === undefined && this.#thinking === undefined) return;
+    if (
+      this.#waiting === undefined &&
+      this.#thinking === undefined &&
+      this.#writing === undefined
+    )
+      return;
     this.#waiting = undefined;
     this.#thinking = undefined;
+    this.#writing = undefined;
     this.#tell();
   }
 
-  /** A call (`tool.run`'s event) begins; what it answers is called at its end. */
-  began(e: unknown): () => void {
+  /** A call (`tool.run`'s event) begins; what it answers is called at its end, with its result. */
+  began(e: unknown): (result?: unknown) => void {
     if (!isObj(e) || typeof e.tool_use_id !== "string") return () => undefined;
+    this.#look();
     const { tool, tool_use_id: id, agentId, requestMeta: _, ...input } = e;
-    const isCut = JSON.stringify(input).length > MAX_INPUT_CHARS;
     const call: Running = {
       id,
       tool: String(tool),
-      input: isCut
-        ? Object.fromEntries(
-            Object.entries(input).filter(
-              ([, value]) =>
-                (JSON.stringify(value) ?? "").length <= MAX_CUT_ARGUMENT_CHARS,
-            ),
-          )
-        : input,
-      ...(isCut ? { cut: true } : {}),
+      input,
       at: this.#clock(),
       ...(typeof agentId === "string" ? { helper: agentId } : {}),
     };
     this.#running.set(id, call);
+    this.#unshaped.add(id);
     this.#tell();
-    return () => {
-      if (this.#running.get(id) !== call) return;
-      this.#running.delete(id);
+    return (result) => {
+      const made = isObj(result) ? result.result : undefined;
+      const task = isObj(made) ? made.backgroundTaskId : undefined;
+      if (typeof task === "string") {
+        // Put back where its turn ended first, as at a stop.
+        this.#running.set(id, {
+          ...(this.#running.get(id) ?? call),
+          background: true,
+        });
+        this.#background.set(task, id);
+      } else if (this.#running.get(id) === call) this.#running.delete(id);
+      else return;
       this.#tell();
     };
   }
 
+  /** Claude Code told the session that work in the background ended (its notification's text). */
+  notified(text: string): void {
+    // One without a status says how it's going, not that it ended.
+    if (!text.includes("<status>")) return;
+    this.#over(
+      (task, id) => text.includes(`>${task}<`) || text.includes(`>${id}<`),
+    );
+  }
+
+  /** What still runs in the background as a turn ends (Stop's `background_tasks`), where it says. */
+  inBackground(tasks: unknown): void {
+    if (!Array.isArray(tasks)) return;
+    const going = new Set(
+      tasks.flatMap((t) =>
+        isObj(t) && (t.status === "running" || t.status === "pending")
+          ? [t.id]
+          : [],
+      ),
+    );
+    this.#over((task) => !going.has(task));
+  }
+
+  #over(isOver: (task: string, id: string) => boolean): void {
+    let some = false;
+    for (const [task, id] of this.#background) {
+      if (!isOver(task, id)) continue;
+      this.#background.delete(task);
+      this.#running.delete(id);
+      some = true;
+    }
+    if (some) this.#tell();
+  }
+
+  /** A call's input as the file has it: one over 64 KB without its long arguments. */
+  #shape(): void {
+    for (const id of this.#unshaped) {
+      this.#unshaped.delete(id);
+      const call = this.#running.get(id);
+      if (call === undefined) continue;
+      if (JSON.stringify(call.input).length <= MAX_INPUT_CHARS) continue;
+      this.#running.set(id, {
+        ...call,
+        input: Object.fromEntries(
+          Object.entries(call.input).filter(
+            ([, value]) =>
+              value === undefined ||
+              JSON.stringify(value).length <= MAX_CUT_ARGUMENT_CHARS,
+          ),
+        ),
+        cut: true,
+      });
+    }
+  }
+
   #tell(): void {
+    if (!this.#isWanted) return;
+    this.#shape();
     void this.#say({
       ...(this.#turn === undefined ? {} : { turn_since: this.#turn }),
       ...(this.#waiting === undefined ? {} : { waiting_since: this.#waiting }),
       ...(this.#thinking === undefined
         ? {}
         : { thinking_since: this.#thinking }),
+      ...(this.#writing === undefined
+        ? {}
+        : { writing: { ...this.#writing.call } }),
       running: [...this.#running.values()],
     });
   }
@@ -5638,7 +5923,11 @@ export function register(on: On): void {
         uncounted === "" ? undefined : journaler($, uncounted).journal;
       // Where a runner whose session can be followed live reads what the agent is doing now.
       const doing = (await $.env.get("GITHOST_NOW")) ?? "";
-      if (doing !== "") now = new Now(newestIn<Doing>($, doing).say);
+      // Its runner keeps `.wanted` beside it while somebody follows; until then nothing is written.
+      if (doing !== "")
+        now = new Now(newestIn<Doing>($, doing).say, undefined, () =>
+          $.fs.exists(`${doing}.wanted`),
+        );
       // Whose this session's use is, and on which githost, for what it keeps on disk: its run's, once
       // begun here; a runner's session begins none, and its runner names both.
       const runnerWho = runnersWho(
@@ -5777,6 +6066,13 @@ export function register(on: On): void {
   // A prompt starting a turn anyway (the person's, an agent's message, a task returning, a schedule),
   // or entering the running one: what piled up goes in beside it, as one summary the model reads.
   on("prompt.submit", async ($, e, next) => {
+    if (
+      isObj(e) &&
+      isObj(e.origin) &&
+      e.origin.kind === "task-notification" &&
+      typeof e.text === "string"
+    )
+      now?.notified(e.text);
     await follow($).catch(() => undefined);
     // Its person typed in a window the agent had left: it comes back here first, before anything
     // of the prompt is taken or written.
@@ -5839,6 +6135,7 @@ export function register(on: On): void {
 
   // Before the turn is over: an agent stopping with its goal unmet and nothing pending goes on once.
   on("classic.Stop", async (_$, e, next) => {
+    if (isObj(e)) now?.inBackground(e.background_tasks);
     const below = await next(e);
     // Another hook already keeps it going, or ends it; a subagent's end isn't the session's.
     if (
@@ -5956,7 +6253,7 @@ export function register(on: On): void {
     try {
       for (;;) {
         const r = await stream.next();
-        if (!helper && isObj(r.value)) now?.piece(r.value.kind);
+        if (!helper && r.done !== true) now?.piece(r.value);
         if (r.done === true) {
           const uses: unknown = isObj(r.value) ? r.value.toolUses : undefined;
           if (!helper && Array.isArray(uses) && uses.length > 0)
@@ -5982,10 +6279,12 @@ export function register(on: On): void {
   // call is allowed. Only these tools: for some others, a hook here changes how Claude Code runs them.
   on("tool.run", { tool: FOLLOWED_TOOLS }, async (_$, e, next) => {
     const ended = now?.began(e);
+    let result: unknown;
     try {
-      return await next(e);
+      result = await next(e);
+      return result;
     } finally {
-      ended?.();
+      ended?.(result);
     }
   });
 

@@ -10,8 +10,10 @@
 //! - no `Origin` header at all: a browser sends one on every cross-origin request and every
 //!   WebSocket; the DO sends none.
 //!
-//! The agent itself reaching the door gets nothing it hasn't: the same files and a shell as the
-//! same user.
+//! **The key keeps out pages, not the machine's own programs.** All of them run as one user, and the key
+//! stays readable to it in `/proc/<githostd>/environ`. So the agent can reach the files and a shell, which
+//! it has anyway, and also a person's terminal, naming them: what's on its screen, and typing in it.
+//! Terminals are kept apart by person through githost, never from a process inside.
 //!
 //! Routes (plain HTTP/1.1, one request a connection):
 //! - `GET /health`: 200.
@@ -28,13 +30,41 @@
 //!   `{entries: [{path, type, size, mtime}], truncated}` with `path` relative to the folder.
 //!
 //! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
+//! - `GET /changes`: what the agent changed in each clone there, and its commits, since it left the default
+//!   branch (`changes.rs`). `GET /diff?path=<clone>&file=<path in it>`: one file's, as
+//!   `{diff, truncated}`, a unified diff.
 //! - `GET /machine`, `POST /machine/rest`, `POST /machine/rise`: in a person's codespace, what githost asks
 //!   before it saves the disk and stops the machine (runner.rs `rest`). None of them counts as a visit.
+//!
+//! `/ls`, `/file`, `/tar`, `/lately`, `/changes` and `/diff` are of the machine's own folder, or with
+//! `as=<session>` of that agent's, as `/shell` has it.
+//!
+//! Every `mtime` (in `/ls`, `/lately` and `x-mtime`) is milliseconds since the epoch.
+//!
 //! - `GET /ports`: what listens in the machine, githost's own left out (ports.rs), as
 //!   `{ports: [{port, program, since}]}`, `since` when the program started.
-//! - `GET /shell?cols=&rows=`: a WebSocket to a login shell on a pty, in the agent's folder, with
-//!   its session's environment. Binary frames are the pty's bytes both ways; a text frame
-//!   `{"resize":[cols,rows]}` resizes it. Closing the socket hangs the shell up.
+//! - `GET /shell?terminal=&as=&cols=&rows=`: a WebSocket that joins one of this person's terminals
+//!   (terminals.rs), a login shell in the machine's folder.
+//!   `as=<session>`, githost's id for it, is a shell that works as that agent: its folder, its name, its
+//!   access. With none it's the machine's own: its person's in a codespace, its agent's in an agent's
+//!   machine. `as` is read for a new terminal, and to tell which is their first.
+//!   `terminal=<id>` joins that one, `terminal=new` starts another, and with none it's their first,
+//!   started if there isn't one. `terminal=agent` steps into the agent's own session, beside it, and
+//!   `terminal=agent:<session>` into that one; leaving never stops the agent. `cols` and `rows` are a new one's size. `x-githost-by` names the
+//!   person, and a call that names nobody is refused. Closing the socket leaves the terminal running.
+//!   - Binary frames are what to draw, and what's typed. On joining, the first draws the whole screen.
+//!   - Text frames to the page: `{"terminal":id}`, the one joined; `{"terminals":[{id,title,agent,as}]}`, all of
+//!     theirs, again at each change (`agent`: it shows an agent's session; `as`: the session it works
+//!     as, null when it's the machine's own); `{"size":[cols,rows]}`, the size to draw it at; `{"ended":true}`,
+//!     it's over, or isn't there, with `why` when there's no such session to step into or work as. A close without that is only the connection's.
+//!   - Text frames from the page: `{"resize":[cols,rows]}`; `{"ack":n}`, the bytes drawn so far on this
+//!     socket, without which it's sent only so many; `{"colors":{foreground,background}}`, `#rrggbb`,
+//!     for programs that ask; `{"end":true}`, end the terminal.
+//! - `GET /used`: `{"acted_secs","stirred_secs"}`: how long since a person last clearly did something here, and
+//!   since the last sign of any use. Typing, opening a terminal, saving a file and connecting over SSH are
+//!   acts, and so is a read whose request says `asked=1`, since only the page knows that somebody pressed for
+//!   it. A printed line, any other read and an SSH connection's bytes are signs. An open page is neither,
+//!   nor a size, nor what a program prints to draw itself again at a new one.
 //!
 //! Every path is relative to the agent's folder, and stays in it: no absolute path, no `..`, and
 //! nothing that resolves (through a link) outside it. A shell can read more; the file views can't.
@@ -55,7 +85,7 @@ pub const KEY_ENV: &str = "GITHOSTD_DOOR_KEY";
 static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// Read the door's key from the environment and take it out, so no process githostd starts (a
-/// shell, Claude Code, its hooks, git) inherits it. Called first thing in `main`, before any thread
+/// shell, Claude Code, its hooks, git) inherits it, though one that looks can still find it. Called first thing in `main`, before any thread
 /// exists, which is what makes removing a variable sound.
 pub fn take_key() {
     let key = std::env::var(KEY_ENV).unwrap_or_default();
@@ -70,7 +100,7 @@ pub fn key() -> &'static str {
 }
 
 /// Connections the door answers at once (shells included).
-const MAX_OPEN: usize = 32;
+const MAX_OPEN: usize = 256;
 /// Entries `/ls` lists.
 const MAX_ENTRIES: usize = 2000;
 /// Bytes `/file` reads at once.
@@ -86,98 +116,203 @@ const MAX_FRAME: u64 = 1 << 20;
 /// Folders `/lately` and `/tar` pass over.
 const SKIP: &[&str] = &[".git", "node_modules", "target"];
 
-/// What githost asks of a person's codespace itself (`Door::on_machine`).
+/// The machine the door opens: what it shows, and what a terminal there runs.
+pub trait Machine: Send + Sync {
+    /// The folder whose files it shows, and a shell starts in: that of the agent's `session`, as githost
+    /// names it, or the machine's own.
+    fn folder(&self, session: Option<&str>) -> Result<PathBuf, String>;
+    /// A shell's environment: one that works as the agent's `session`, or the machine's own. Err when
+    /// that session's can't be had, since any other would be someone else's.
+    fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String>;
+    /// What a person's first terminal says before its shell does, as lines.
+    fn greeting(&self) -> Option<String> {
+        None
+    }
+    /// What to type into it, if anything. It may run a program to find out.
+    fn first(&self) -> Option<String> {
+        None
+    }
+    /// Its person ended the terminal `id` on purpose, from a page. Told before anything in it is hung up, and
+    /// for nothing else that ends one: its shell, the machine, a right that was lost. A window that only
+    /// goes ends no terminal. What runs in one knows it as `GITHOST_TERMINAL`.
+    fn ended(&self, id: &str) {
+        let _ = id;
+    }
+    /// What githost asks of a person's codespace itself. None where the machine isn't one.
+    fn asked(&self, ask: OfCodespace) -> Option<Result<serde_json::Value, String>> {
+        let _ = ask;
+        None
+    }
+    /// The agent's session a person steps into: `session` as githost names it, or the newest. Err
+    /// says why there's none to step into.
+    fn agent(&self, session: Option<&str>) -> Result<Agent, String> {
+        let _ = session;
+        Err("no agent runs here".into())
+    }
+}
+
+/// An agent's session at work here, as a terminal shows it.
+pub struct Agent {
+    /// The session as Claude Code names it here, which changes when it's started again.
+    pub id: String,
+    /// The session as githost names it.
+    pub session: String,
+    /// The program that shows it, and its arguments.
+    pub show: Vec<String>,
+}
+
+/// How the machine was used.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Use {
+    /// Something a person clearly did: typed, opened a terminal or a file, saved one, connected over SSH.
+    Act,
+    /// What may be a person or a program left running: a printed line, a connection's bytes.
+    Sign,
+}
+
+/// When it was last used, each way. An act is a sign too.
+struct Used {
+    acted: Instant,
+    stirred: Instant,
+}
+
+impl Used {
+    fn note(&mut self, how: Use) {
+        self.stirred = Instant::now();
+        if how == Use::Act {
+            self.acted = self.stirred;
+        }
+    }
+}
+
+/// What githost asks of a person's codespace itself (`Machine::asked`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Ask {
+pub enum OfCodespace {
     State,
     Rest,
     Rise,
 }
 
-type OnMachine = Box<dyn Fn(Ask) -> Result<serde_json::Value, String> + Send + Sync>;
-
-/// Where the door finds the agent's folder, and the environment a shell gets.
 pub struct Door {
     key: String,
-    folder: Box<dyn Fn() -> Result<PathBuf, String> + Send + Sync>,
-    // For the shell and the tunnels, which only Linux's containers serve.
-    #[cfg_attr(not(unix), expect(dead_code, reason = "no shell or tunnel on Windows"))]
-    env: Box<dyn Fn() -> Vec<(String, String)> + Send + Sync>,
-    last: Mutex<Instant>,
-    shells: AtomicUsize,
+    machine: Arc<dyn Machine>,
+    used: Arc<Mutex<Used>>,
+    tunnels: AtomicUsize,
     open: AtomicUsize,
-    machine: std::sync::OnceLock<OnMachine>,
+    #[cfg(unix)]
+    terminals: Arc<crate::terminals::Terminals>,
 }
 
 impl Door {
     /// A door with `key`, None when the key is empty (the door then doesn't open).
-    pub fn new(
-        key: &str,
-        folder: impl Fn() -> Result<PathBuf, String> + Send + Sync + 'static,
-        env: impl Fn() -> Vec<(String, String)> + Send + Sync + 'static,
-    ) -> Option<Arc<Door>> {
+    pub fn new(key: &str, machine: impl Machine + 'static) -> Option<Arc<Door>> {
         if key.is_empty() {
             return None;
         }
+        let now = Instant::now();
+        let used = Arc::new(Mutex::new(Used {
+            acted: now,
+            stirred: now,
+        }));
+        #[cfg(unix)]
+        let noted = used.clone();
         Some(Arc::new(Door {
             key: key.to_string(),
-            folder: Box::new(folder),
-            env: Box::new(env),
-            last: Mutex::new(Instant::now()),
-            shells: AtomicUsize::new(0),
+            machine: Arc::new(machine),
+            used,
+            tunnels: AtomicUsize::new(0),
             open: AtomicUsize::new(0),
-            machine: std::sync::OnceLock::new(),
+            #[cfg(unix)]
+            terminals: Arc::new(crate::terminals::Terminals::new(move |how| {
+                noted.lock().unwrap_or_else(|e| e.into_inner()).note(how);
+            })),
         }))
     }
 
-    /// Answer what githost asks of the machine, in a codespace. Once, before the door is served.
-    pub fn on_machine(
-        &self,
-        answer: impl Fn(Ask) -> Result<serde_json::Value, String> + Send + Sync + 'static,
-    ) {
-        let _ = self.machine.set(Box::new(answer));
-    }
-
-    /// When anyone last used the door: a request, or a frame on an open shell.
+    /// When the machine last showed any sign of use: an act, something printed in a terminal, a read by a
+    /// page, bytes over SSH.
     pub fn last_activity(&self) -> Instant {
-        *self.last.lock().unwrap_or_else(|e| e.into_inner())
+        self.used.lock().unwrap_or_else(|e| e.into_inner()).stirred
     }
 
-    /// How many shells are open.
-    pub fn shells(&self) -> usize {
-        self.shells.load(Ordering::SeqCst)
+    /// When a person last clearly did something here.
+    pub fn last_act(&self) -> Instant {
+        self.used.lock().unwrap_or_else(|e| e.into_inner()).acted
     }
 
-    pub(crate) fn touch(&self) {
-        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    /// Whether an SSH connection is open: that keeps the machine up, however quiet. A page's doesn't.
+    pub fn held(&self) -> bool {
+        self.tunnels.load(Ordering::SeqCst) > 0
     }
 
-    /// The environment a shell from the door gets.
+    /// Tell every open terminal's windows `{name: value}`, whoever's they are, and each one that joins from
+    /// now on. The same value again says nothing.
+    pub fn say(&self, name: &'static str, value: serde_json::Value) {
+        #[cfg(unix)]
+        self.terminals.say(name, value);
+        #[cfg(not(unix))]
+        let _ = (name, value);
+    }
+
+    /// Whether a person is at work in a terminal here: one is open, and it was typed in or printed to
+    /// within `lately`.
+    pub fn at_work(&self, lately: Duration) -> bool {
+        #[cfg(unix)]
+        return self.terminals.any() && self.last_activity().elapsed() < lately;
+        #[cfg(not(unix))]
+        {
+            let _ = lately;
+            false
+        }
+    }
+
+    /// Whether a person has the agent's session `id` open and typed in it within `lately`.
+    pub fn with_agent(&self, id: &str, lately: Duration) -> bool {
+        #[cfg(unix)]
+        return self
+            .terminals
+            .last_told(id)
+            .is_some_and(|at| at.elapsed() < lately);
+        #[cfg(not(unix))]
+        {
+            let _ = (id, lately);
+            false
+        }
+    }
+
+    pub(crate) fn note(&self, how: Use) {
+        self.used
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .note(how);
+    }
+
+    /// The environment a shell from the door gets (`Machine::env`).
     #[cfg(unix)]
-    pub(crate) fn env(&self) -> Vec<(String, String)> {
-        let mut env = (self.env)();
+    pub(crate) fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String> {
+        let mut env = self.machine.env(session)?;
         env.retain(|(k, _)| k != KEY_ENV);
-        env
+        Ok(env)
     }
 
-    /// Count something open on the door as a shell is counted, until the guard is dropped.
+    /// Keep the machine up until the guard is dropped.
     #[cfg(unix)]
     pub(crate) fn hold(self: &Arc<Self>) -> Held {
-        self.shells.fetch_add(1, Ordering::SeqCst);
-        self.touch();
+        self.tunnels.fetch_add(1, Ordering::SeqCst);
+        self.note(Use::Act);
         Held(self.clone())
     }
 }
 
-/// Something open on the door (a tunnel): it keeps the machine up as an open shell does.
+/// A tunnel open on the door, which keeps the machine up.
 #[cfg(unix)]
 pub(crate) struct Held(Arc<Door>);
 
 #[cfg(unix)]
 impl Drop for Held {
     fn drop(&mut self) {
-        self.0.shells.fetch_sub(1, Ordering::SeqCst);
-        self.0.touch();
+        self.0.tunnels.fetch_sub(1, Ordering::SeqCst);
+        self.0.note(Use::Sign);
     }
 }
 
@@ -319,6 +454,11 @@ fn guard(door: &Door, h: &Head) -> Result<(), Vec<u8>> {
     }
 }
 
+/// The agent's session a call is for: none for the machine's own.
+fn whose(h: &Head) -> Option<&str> {
+    h.param("as").filter(|s| !s.is_empty())
+}
+
 fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(30)))?;
     let mut w = s.try_clone()?;
@@ -331,27 +471,37 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     }
     // githost's own, about the machine: nobody is in it for that, so it isn't a visit.
     let ask = match (h.method.as_str(), h.path.as_str()) {
-        ("GET", "/machine") => Some(Ask::State),
-        ("POST", "/machine/rest") => Some(Ask::Rest),
-        ("POST", "/machine/rise") => Some(Ask::Rise),
+        ("GET", "/machine") => Some(OfCodespace::State),
+        ("POST", "/machine/rest") => Some(OfCodespace::Rest),
+        ("POST", "/machine/rise") => Some(OfCodespace::Rise),
         _ => None,
     };
     if let Some(ask) = ask {
-        let said = match door.machine.get() {
+        let said = match door.machine.asked(ask) {
             None => plain(404, "this machine isn't a codespace of someone's own"),
-            Some(answer) => match answer(ask) {
-                Ok(v) => json_answer(&v),
-                Err(why) => plain(503, &why),
-            },
+            Some(Ok(v)) => json_answer(&v),
+            Some(Err(why)) => plain(503, &why),
         };
         return w.write_all(&said);
     }
-    // A page left open asks these by itself, to hear of the month's limit or a new port: that's nobody in it.
-    if h.path != "/lately" && h.path != "/ports" {
-        door.touch();
+    match (h.method.as_str(), h.path.as_str()) {
+        // What a page left open or githost asks by itself is nobody in it: whether it's up, what changed lately
+        // (to hear of the month's limit), the agent's changes, a new port, whether anyone is here, and a terminal
+        // joined again.
+        (_, "/health" | "/lately" | "/changes" | "/ports" | "/shell" | "/used") => {}
+        ("PUT", "/file") => door.note(Use::Act),
+        // A read somebody asked for and one the page made by itself look the same here, so the page says.
+        _ if h.param("asked") == Some("1") => door.note(Use::Act),
+        _ => door.note(Use::Sign),
     }
     if h.path == "/health" {
         return w.write_all(&plain(200, "ok"));
+    }
+    if (h.method.as_str(), h.path.as_str()) == ("GET", "/used") {
+        return w.write_all(&json_answer(&serde_json::json!({
+            "acted_secs": door.last_act().elapsed().as_secs(),
+            "stirred_secs": door.last_activity().elapsed().as_secs(),
+        })));
     }
     // githost's containers are Linux: neither a tunnel nor a shell is served anywhere else.
     #[cfg(unix)]
@@ -362,7 +512,13 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
     if (h.method.as_str(), h.path.as_str()) == ("GET", "/ports") {
         return w.write_all(&json_answer(&crate::ports::json()));
     }
-    let folder = match (door.folder)() {
+    #[cfg(unix)]
+    if (h.method.as_str(), h.path.as_str()) == ("GET", "/shell") {
+        let cols = h.param("cols").and_then(|v| v.parse().ok()).unwrap_or(80);
+        let rows = h.param("rows").and_then(|v| v.parse().ok()).unwrap_or(24);
+        return shell(door, &h, (cols, rows), r, w);
+    }
+    let folder = match door.machine.folder(whose(&h)) {
         Ok(f) => f,
         Err(e) => return w.write_all(&plain(503, &e)),
     };
@@ -401,11 +557,15 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 .unwrap_or(3600);
             w.write_all(&json_answer(&lately(&folder, within)))
         }
-        #[cfg(unix)]
-        ("GET", "/shell") => {
-            let cols = h.param("cols").and_then(|v| v.parse().ok()).unwrap_or(80);
-            let rows = h.param("rows").and_then(|v| v.parse().ok()).unwrap_or(24);
-            shell(door, &h, &folder, cols, rows, r, w)
+        ("GET", "/changes") => w.write_all(&json_answer(&crate::changes::changes(&folder))),
+        ("GET", "/diff") => {
+            let file = h.param("file").unwrap_or("");
+            w.write_all(&match crate::changes::diff(&folder, rel, file) {
+                Some((b, cut)) => json_answer(&serde_json::json!({
+                    "diff": String::from_utf8_lossy(&b), "truncated": cut,
+                })),
+                None => plain(404, "no such file in a clone here"),
+            })
         }
         _ => w.write_all(&plain(404, "no such route on the machine door")),
     }
@@ -1056,6 +1216,10 @@ fn tunnel(
     let Some(key) = h.header("sec-websocket-key").filter(|_| upgrade) else {
         return w.write_all(&plain(426, "the tunnel is a WebSocket"));
     };
+    let env = match door.env(None) {
+        Ok(env) => env,
+        Err(e) => return w.write_all(&plain(503, &e)),
+    };
     let protocol = h
         .header("sec-websocket-protocol")
         .is_some_and(|p| p.split(',').any(|p| p.trim() == crate::tunnel::SUBPROTOCOL));
@@ -1076,7 +1240,7 @@ fn tunnel(
     let read = r.buffer().to_vec();
     let stream = r.into_inner();
     drop(w);
-    crate::tunnel::serve(door.clone(), stream, read, door.env());
+    crate::tunnel::serve(door.clone(), stream, read, env);
     Ok(())
 }
 
@@ -1089,9 +1253,10 @@ pub struct Pty {
 
 #[cfg(unix)]
 impl Pty {
-    /// `program -l` on a new pty, in `cwd`, with exactly `env`.
+    /// `program` as a login shell with `args` on a new pty, in `cwd`, with exactly `env`.
     pub fn spawn(
         program: &str,
+        args: &[String],
         cwd: &Path,
         env: &[(String, String)],
         cols: u16,
@@ -1119,7 +1284,13 @@ impl Pty {
             .collect::<Result<_, _>>()?;
         let mut envp: Vec<*const libc::c_char> = envs.iter().map(|e| e.as_ptr()).collect();
         envp.push(std::ptr::null());
-        let argv = [argv0.as_ptr(), std::ptr::null()];
+        let args: Vec<CString> = args
+            .iter()
+            .map(|a| c(a.as_bytes()))
+            .collect::<Result<_, _>>()?;
+        let mut argv = vec![argv0.as_ptr()];
+        argv.extend(args.iter().map(|a| a.as_ptr()));
+        argv.push(std::ptr::null());
         let mut ws = libc::winsize {
             ws_row: rows,
             ws_col: cols,
@@ -1141,6 +1312,11 @@ impl Pty {
         };
         if r != 0 {
             return Err(std::io::Error::last_os_error());
+        }
+        // Nothing else githostd starts may hold this terminal open.
+        for fd in [master, slave] {
+            // SAFETY: both descriptors are ours and open. The child's copies, made by dup2, stay open.
+            unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
         }
         // SAFETY: the child calls only async-signal-safe functions before exec or _exit.
         let pid = unsafe { libc::fork() };
@@ -1191,21 +1367,45 @@ impl Pty {
         unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ as _, &ws) };
     }
 
-    /// Hang the shell up (its whole group), and reap it.
-    pub fn hang_up(&self) {
-        // SAFETY: signalling and reaping our own child.
+    /// Whether what runs here reads each key itself, as a shell's prompt does.
+    pub fn editing(&self) -> bool {
+        use std::os::fd::AsRawFd;
+        // SAFETY: a termios is plain numbers, and tcgetattr fills it in; the descriptor is the pty's.
         unsafe {
-            libc::kill(-self.pid, libc::SIGHUP);
-            let mut status = 0;
-            for _ in 0..20 {
-                if libc::waitpid(self.pid, &mut status, libc::WNOHANG) != 0 {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            libc::kill(-self.pid, libc::SIGKILL);
-            libc::waitpid(self.pid, &mut status, 0);
+            let mut t: libc::termios = std::mem::zeroed();
+            libc::tcgetattr(self.master.as_raw_fd(), &mut t) == 0 && t.c_lflag & libc::ICANON == 0
         }
+    }
+
+    /// Wait for the shell to end, leaving it to `reap`, so its process id stays its own until then.
+    pub fn wait(&self) {
+        loop {
+            // SAFETY: waiting for our own child, into a siginfo of our own.
+            let r = unsafe {
+                let mut info: libc::siginfo_t = std::mem::zeroed();
+                libc::waitid(
+                    libc::P_PID,
+                    self.pid as libc::id_t,
+                    &mut info,
+                    libc::WEXITED | libc::WNOWAIT,
+                )
+            };
+            if r == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                return;
+            }
+        }
+    }
+
+    pub fn reap(&self) {
+        let mut status = 0;
+        // SAFETY: reaping our own child.
+        unsafe { libc::waitpid(self.pid, &mut status, 0) };
+    }
+
+    /// Signal the shell and its group, before it's reaped.
+    pub fn signal(&self, signal: libc::c_int) {
+        // SAFETY: signalling our own child's group.
+        unsafe { libc::kill(-self.pid, signal) };
     }
 }
 
@@ -1219,109 +1419,166 @@ fn login_shell(env: &[(String, String)]) -> String {
         .unwrap_or_else(|| "/bin/bash".into())
 }
 
+/// How long a window may take to read what it's sent before it's taken as gone.
+#[cfg(unix)]
+const UNREAD: Duration = Duration::from_secs(60);
+
+/// The answer that makes the connection a WebSocket.
+#[cfg(unix)]
+fn switching(key: &str) -> String {
+    format!(
+        "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+        accept_key(key)
+    )
+}
+
+/// Say there's no such terminal, and why: in the socket, since a browser can't read a refused one.
+#[cfg(unix)]
+fn refuse(mut w: TcpStream, key: &str, why: Option<String>) -> std::io::Result<()> {
+    let mut ended = serde_json::json!({ "ended": true });
+    if let Some(why) = why {
+        ended["why"] = why.into();
+    }
+    w.write_all(switching(key).as_bytes())?;
+    w.write_all(&frame(1, ended.to_string().as_bytes()))?;
+    w.write_all(&frame(8, &1000u16.to_be_bytes()))
+}
+
 #[cfg(unix)]
 fn shell(
     door: &Arc<Door>,
     h: &Head,
-    folder: &Path,
-    cols: u16,
-    rows: u16,
+    (cols, rows): (u16, u16),
     mut r: BufReader<TcpStream>,
     mut w: TcpStream,
 ) -> std::io::Result<()> {
+    use crate::terminals::{Ask, Setup, Which, ask};
     let upgrade = h
         .header("upgrade")
         .is_some_and(|u| u.eq_ignore_ascii_case("websocket"));
     let Some(key) = h.header("sec-websocket-key").filter(|_| upgrade) else {
         return w.write_all(&plain(426, "the shell is a WebSocket"));
     };
-    let mut env = (door.env)();
-    env.retain(|(k, _)| k != KEY_ENV);
-    if !env.iter().any(|(k, _)| k == "TERM") {
-        env.push(("TERM".into(), "xterm-256color".into()));
-    }
-    let pty = match Pty::spawn(&login_shell(&env), folder, &env, cols, rows) {
-        Ok(p) => p,
-        Err(e) => return w.write_all(&plain(500, &format!("the shell couldn't start: {e}"))),
+    let Some(by) = h.header("x-githost-by").filter(|by| !by.is_empty()) else {
+        return w.write_all(&plain(
+            403,
+            "a terminal is opened by someone, and nobody is named",
+        ));
     };
-    w.write_all(
-        format!(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
-            accept_key(key)
-        )
-        .as_bytes(),
-    )?;
-    door.shells.fetch_add(1, Ordering::SeqCst);
-    // No read timeout on an open shell: the page may sit quiet for as long as it likes.
+    let asked = h.param("terminal");
+    let agent = asked.and_then(|a| match a.split_once(':') {
+        None if a == "agent" => Some(None),
+        Some(("agent", session)) => Some(Some(session)),
+        _ => None,
+    });
+    let (agent, why) = match agent.map(|session| door.machine.agent(session)) {
+        None => (None, None),
+        Some(Ok(a)) => (Some(a), None),
+        Some(Err(why)) => (None, Some(why)),
+    };
+    // Whose it is: the agent stepped into, the one asked for, or the machine's own.
+    let session = match &agent {
+        Some(a) => Some(a.session.as_str()),
+        None => whose(h),
+    };
+    let which = match asked {
+        _ if agent.is_some() => Which::Agent(agent.as_ref().map_or("", |a| &a.id)),
+        None | Some("") => Which::First,
+        Some("new") => Which::New,
+        Some(id) => Which::Named(id),
+    };
+    let place = door
+        .machine
+        .folder(session)
+        .and_then(|folder| Ok((folder, door.env(session)?)));
+    let (folder, mut env) = match place {
+        Ok(p) => p,
+        // Never the machine's own in its place: that would be somebody else's name and access.
+        Err(e) if session.is_some() => return refuse(w, key, Some(e)),
+        Err(e) => return w.write_all(&plain(503, &e)),
+    };
+    for (name, value) in [("TERM", "xterm-256color"), ("COLORTERM", "truecolor")] {
+        if !env.iter().any(|(k, _)| k == name) {
+            env.push((name.into(), value.into()));
+        }
+    }
+    let program = login_shell(&env);
+    let terminals = &door.terminals;
+    let machine = door.machine.clone();
+    let opened = terminals.open(by, &which, session, |first| {
+        // The agent's isn't where a person is told what's here.
+        let mine = first && session.is_none();
+        Setup {
+            shell: &program,
+            run: agent.as_ref().map(|a| a.show.clone()),
+            folder: &folder,
+            env: &env,
+            cols: cols.clamp(2, 1000),
+            rows: rows.clamp(1, 1000),
+            greeting: mine.then(|| machine.greeting()).flatten(),
+            first: mine.then(|| Box::new(move || machine.first()) as _),
+        }
+    });
+    let terminal = match opened {
+        Ok(t) => t,
+        Err(why) => return w.write_all(&plain(503, &why)),
+    };
+    let Some(t) = terminal else {
+        return refuse(w, key, why);
+    };
+    w.write_all(switching(key).as_bytes())?;
+    // No read timeout: the page may sit quiet for as long as it likes.
     r.get_ref().set_read_timeout(None)?;
+    w.set_write_timeout(Some(UNREAD))?;
+    let (window, frames) = terminals.join(&t);
     let out = Arc::new(Mutex::new(w));
-    let pumping = {
+    let sending = {
         let out = out.clone();
-        let mut master = pty.master.try_clone()?;
-        let door = door.clone();
         std::thread::spawn(move || {
-            let mut buf = [0u8; 16 << 10];
-            loop {
-                match master.read(&mut buf) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => {
-                        door.touch();
-                        let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
-                        if o.write_all(&frame(2, &buf[..n])).is_err() {
-                            break;
-                        }
-                    }
+            for f in frames {
+                let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
+                if o.write_all(&f).is_err() {
+                    break;
                 }
             }
-            // The shell ended: say so and close.
-            let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = o.write_all(&frame(8, &1000u16.to_be_bytes()));
+            let o = out.lock().unwrap_or_else(|e| e.into_inner());
             let _ = o.shutdown(std::net::Shutdown::Both);
         })
     };
-    let mut input = pty.master.try_clone()?;
+    let answer = |f: &[u8]| {
+        let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = o.write_all(f);
+    };
     while let Ok(f) = read_frame(&mut r) {
-        door.touch();
         match f.opcode {
             1 => {
-                if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&f.payload)
-                    && let Some([c, r]) = v["resize"].as_array().map(|a| {
-                        [
-                            a.first().and_then(|x| x.as_u64()).unwrap_or(0),
-                            a.get(1).and_then(|x| x.as_u64()).unwrap_or(0),
-                        ]
-                    })
-                    && c > 0
-                    && r > 0
-                {
-                    pty.resize(c.min(1000) as u16, r.min(1000) as u16);
+                if let Some(a) = ask(&f.payload) {
+                    if a == Ask::End {
+                        door.machine.ended(&t.id);
+                    }
+                    terminals.asked(&t, window, a);
                 }
             }
             2 => {
-                if input.write_all(&f.payload).is_err() {
+                if !terminals.typed(&t, f.payload) {
                     break;
                 }
             }
             8 => {
-                let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = o.write_all(&frame(8, &f.payload[..f.payload.len().min(2)]));
+                // githost found this person may no longer open the machine (auth's relayShell), and a
+                // terminal doesn't outlive the right to it.
+                if f.payload.starts_with(&4403u16.to_be_bytes()) {
+                    terminals.end_all(by);
+                }
+                answer(&frame(8, &f.payload[..f.payload.len().min(2)]));
                 break;
             }
-            9 => {
-                let mut o = out.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = o.write_all(&frame(10, &f.payload));
-            }
+            9 => answer(&frame(10, &f.payload)),
             _ => {}
         }
     }
-    pty.hang_up();
-    {
-        let o = out.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = o.shutdown(std::net::Shutdown::Both);
-    }
-    let _ = pumping.join();
-    door.shells.fetch_sub(1, Ordering::SeqCst);
-    door.touch();
+    terminals.leave(&t, window);
+    let _ = sending.join();
     Ok(())
 }
 
@@ -1336,22 +1593,55 @@ mod tests {
         d.canonicalize().unwrap()
     }
 
+    struct Here(PathBuf);
+
+    impl Machine for Here {
+        fn folder(&self, session: Option<&str>) -> Result<PathBuf, String> {
+            match session {
+                None => Ok(self.0.clone()),
+                Some("s1") => Ok(self.0.join("s1")),
+                Some(_) => Err("no agent has that session here".into()),
+            }
+        }
+        fn env(&self, session: Option<&str>) -> Result<Vec<(String, String)>, String> {
+            Ok(vec![
+                ("WHO".into(), session.unwrap_or("the-person").into()),
+                ("PATH".into(), "/usr/bin:/bin".into()),
+                ("HOME".into(), "/tmp".into()),
+                ("PS1".into(), "$ ".into()),
+                (KEY_ENV.into(), "leak".into()),
+                ("DB_URL".into(), "postgres://s3cret".into()),
+            ])
+        }
+        fn greeting(&self) -> Option<String> {
+            Some("two\nlines\n".into())
+        }
+        fn first(&self) -> Option<String> {
+            Some("echo first-$((1+1))".into())
+        }
+        fn ended(&self, id: &str) {
+            std::fs::write(self.0.join(format!("ended-{id}")), "").unwrap();
+        }
+        fn agent(&self, session: Option<&str>) -> Result<Agent, String> {
+            if session.is_some_and(|s| s != "s1") {
+                return Err("it's asleep".into());
+            }
+            let show = [
+                "sh",
+                "-c",
+                "echo \"it's $0\"; read x; echo \"told $x\"",
+                "at work",
+            ];
+            Ok(Agent {
+                id: "a1".into(),
+                session: "s1".into(),
+                show: show.map(String::from).to_vec(),
+            })
+        }
+    }
+
     fn door_on(folder: &Path) -> (Arc<Door>, u16) {
-        let f = folder.to_path_buf();
-        let door = Door::new(
-            "k3y",
-            move || Ok(f.clone()),
-            || {
-                vec![
-                    ("PATH".into(), "/usr/bin:/bin".into()),
-                    ("HOME".into(), "/tmp".into()),
-                    ("PS1".into(), "$ ".into()),
-                    (KEY_ENV.into(), "leak".into()),
-                    ("DB_URL".into(), "postgres://s3cret".into()),
-                ]
-            },
-        )
-        .unwrap();
+        let door = Door::new("k3y", Here(folder.to_path_buf())).unwrap();
         let port = serve(door.clone(), 0).unwrap();
         (door, port)
     }
@@ -1397,26 +1687,42 @@ mod tests {
 
     #[test]
     fn a_codespace_answers_about_itself_and_no_other_machine_does() {
+        /// A codespace with a job under way, so it can't rest yet.
+        struct Busy(PathBuf);
+        impl Machine for Busy {
+            fn folder(&self, _: Option<&str>) -> Result<PathBuf, String> {
+                Ok(self.0.clone())
+            }
+            fn env(&self, _: Option<&str>) -> Result<Vec<(String, String)>, String> {
+                Ok(Vec::new())
+            }
+            fn asked(&self, ask: OfCodespace) -> Option<Result<serde_json::Value, String>> {
+                Some(match ask {
+                    OfCodespace::State => Ok(serde_json::json!({ "resting": false })),
+                    OfCodespace::Rest => Err("a job here is still under way".into()),
+                    OfCodespace::Rise => Ok(serde_json::json!({})),
+                })
+            }
+        }
         let d = tmp("machine");
-        let (door, port) = door_on(&d);
-        assert_eq!(get(port, "/machine").0, 404);
-        door.on_machine(|a| match a {
-            Ask::State => Ok(serde_json::json!({ "resting": false })),
-            Ask::Rest => Err("a job here is still under way".into()),
-            Ask::Rise => Ok(serde_json::json!({})),
-        });
+        let (_, agents) = door_on(&d);
+        assert_eq!(get(agents, "/machine").0, 404);
+        let door = Door::new("k3y", Busy(d.clone())).unwrap();
+        let port = serve(door.clone(), 0).unwrap();
+        let before = door.last_activity();
         let (status, _, body) = get(port, "/machine");
         assert_eq!((status, &body[..]), (200, &br#"{"resting":false}"#[..]));
         let rest = "POST /machine/rest HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\nx-githost-door: k3y\r\n\r\n";
         assert_eq!(ask(port, rest, b"").0, 503);
         // Only through githost, which has the key.
         assert_ne!(ask(port, &rest.replace("k3y", "no"), b"").0, 503);
+        assert_eq!(door.last_activity(), before, "githost asking isn't a visit");
         let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn no_key_no_door() {
-        assert!(Door::new("", || Ok(PathBuf::new()), Vec::new).is_none());
+        assert!(Door::new("", Here(PathBuf::new())).is_none());
     }
 
     #[test]
@@ -1712,71 +2018,418 @@ mod tests {
         (e.kind() == std::io::ErrorKind::PermissionDenied).then_some(e)
     }
 
+    /// A window on a terminal, as the page has one: what it was sent, and what's typed into it.
+    struct Win {
+        s: TcpStream,
+        r: BufReader<TcpStream>,
+        told: Vec<serde_json::Value>,
+        seen: Vec<u8>,
+        acks: bool,
+        closed: bool,
+    }
+
+    impl Win {
+        fn open(port: u16, by: &str, query: &str) -> Win {
+            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            s.write_all(format!("GET /shell?{query} HTTP/1.1\r\nx-githost-door: k3y\r\nx-githost-by: {by}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").as_bytes()).unwrap();
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut head = String::new();
+            while !head.ends_with("\r\n\r\n") {
+                assert!(r.read_line(&mut head).unwrap() > 0, "{head}");
+            }
+            assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+            assert!(head.contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="), "{head}");
+            Win {
+                s,
+                r,
+                told: Vec::new(),
+                seen: Vec::new(),
+                acks: true,
+                closed: false,
+            }
+        }
+
+        /// Read until `done`, or fail after ten seconds.
+        fn until(&mut self, what: &str, done: impl Fn(&Win) -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !done(self) {
+                let left = deadline.saturating_duration_since(Instant::now());
+                let shown = String::from_utf8_lossy(&self.seen).to_string();
+                assert!(!left.is_zero(), "{what}: {:?} {shown:?}", self.told);
+                self.s.set_read_timeout(Some(left)).unwrap();
+                let Some((op, p)) = server_frame(&mut self.r) else {
+                    panic!("{what}: the socket ended: {:?} {shown:?}", self.told);
+                };
+                match op {
+                    1 => self.told.push(serde_json::from_slice(&p).unwrap()),
+                    2 => {
+                        self.seen.extend_from_slice(&p);
+                        if self.acks {
+                            self.ask(&format!(r#"{{"ack":{}}}"#, self.seen.len()));
+                        }
+                    }
+                    8 => self.closed = true,
+                    _ => {}
+                }
+            }
+        }
+
+        fn shows(&mut self, text: &str) {
+            self.until(text, |w| String::from_utf8_lossy(&w.seen).contains(text));
+        }
+
+        fn last(&self, name: &str) -> serde_json::Value {
+            let found = self.told.iter().rev().find(|v| !v[name].is_null());
+            found.map_or(serde_json::Value::Null, |v| v[name].clone())
+        }
+
+        fn listed(&mut self, n: usize) {
+            self.until("the list", |w| {
+                w.last("terminals").as_array().map(Vec::len) == Some(n)
+            });
+        }
+
+        fn id(&mut self) -> String {
+            self.until("its id", |w| !w.last("terminal").is_null());
+            self.last("terminal").as_str().unwrap().to_string()
+        }
+
+        fn types(&mut self, text: &str) {
+            self.s.write_all(&client_frame(2, text.as_bytes())).unwrap();
+        }
+
+        fn ask(&mut self, text: &str) {
+            // The terminal may have ended meanwhile, which the test reads next.
+            let _ = self.s.write_all(&client_frame(1, text.as_bytes()));
+        }
+    }
+
+    /// Say why and return true where no pty can be had. The program's agents may run their gates in a
+    /// macOS sandbox that refuses every one, which isn't githostd's to fix. Linux runs these whole.
+    fn skipped() -> bool {
+        no_pty_here().is_some_and(|e| {
+            eprintln!("skipped: this process may not open a pseudo-terminal ({e})");
+            true
+        })
+    }
+
     #[test]
-    fn a_shell_answers_and_hangs_up_with_its_socket() {
-        // The program's agents run their gates in a macOS sandbox that refuses every pty (openpty:
-        // EPERM), so no shell can start there. Not githostd's to fix: the sandbox profile is the
-        // program's (platform-head asks the owner for /dev/ptmx). Anywhere a pty can be had, Linux
-        // or a Mac outside that sandbox, this runs whole, and any other openpty failure still fails.
-        if let Some(e) = no_pty_here() {
-            eprintln!(
-                "skipped: this process may not open a pseudo-terminal ({e}): the agents' sandbox"
-            );
+    fn a_terminal_outlives_its_window_and_comes_back_as_it_was() {
+        if skipped() {
             return;
         }
-        let d = tmp("shell");
-        let (door, port) = door_on(&d);
-        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
-        s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-        s.write_all(b"GET /shell?cols=100&rows=30 HTTP/1.1\r\nx-githost-door: k3y\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n").unwrap();
-        let mut r = BufReader::new(s.try_clone().unwrap());
-        let mut head = String::new();
-        loop {
-            let mut l = String::new();
-            r.read_line(&mut l).unwrap();
-            if l == "\r\n" {
-                break;
-            }
-            head.push_str(&l);
-        }
-        assert!(head.starts_with("HTTP/1.1 101"), "{head}");
-        assert!(head.contains("s3pPLMBiTxaQ9kYGzzhZRbK+xOo="), "{head}");
-        s.write_all(&client_frame(1, br#"{"resize":[120,40]}"#))
-            .unwrap();
-        s.write_all(&client_frame(
-            2,
-            b"echo h\"\"i k=${GITHOSTD_DOOR_KEY:-none}; printenv DB_URL; pwd\n",
-        ))
-        .unwrap();
-        let mut seen = Vec::new();
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
-            let Some((op, p)) = server_frame(&mut r) else {
-                break;
-            };
-            assert_eq!(op, 2);
-            seen.extend_from_slice(&p);
-            let text = String::from_utf8_lossy(&seen);
-            if text.contains("\nhi k=") && text.contains(d.to_str().unwrap()) {
-                break;
-            }
-        }
-        let text = String::from_utf8_lossy(&seen).to_string();
-        assert!(
-            text.contains("hi k=none"),
-            "the door's key reached the shell: {text}"
-        );
+        let d = tmp("outlives");
+        let (_door, port) = door_on(&d);
+        let mut w = Win::open(port, "7", "cols=100&rows=30");
+        let id = w.id();
+        w.until("the size", |w| {
+            w.last("size") == serde_json::json!([100, 30])
+        });
+        w.types("echo h\"\"i k=${GITHOSTD_DOOR_KEY:-none}; printenv DB_URL; pwd; stty size\r");
+        w.shows("30 100");
+        let text = String::from_utf8_lossy(&w.seen).to_string();
+        assert!(text.contains("hi k=none"), "the key reached it: {text}");
         assert!(!text.contains("leak"), "{text}");
-        assert!(text.contains("\npostgres://s3cret"), "{text}");
+        assert!(text.contains("postgres://s3cret"), "{text}");
         assert!(text.contains(d.to_str().unwrap()), "{text}");
-        assert_eq!(door.shells(), 1);
-        s.write_all(&client_frame(8, &1000u16.to_be_bytes()))
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while door.shells() > 0 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(50));
+        // Halfway through answering a question, as someone signing in is, the page goes.
+        // The quotes keep the command's own echo from reading as the question: what's typed before it's
+        // asked shows ahead of it.
+        w.types("read -p 'Paste the c''ode: ' c; echo \"got $c\"\r");
+        w.shows("Paste the code: ");
+        w.types("made-");
+        w.shows("Paste the code: made-");
+        drop(w);
+        std::thread::sleep(Duration::from_millis(300));
+        // Any other size: joining changes nothing.
+        let mut w = Win::open(port, "7", "cols=40&rows=10");
+        assert_eq!(w.id(), id);
+        w.shows("Paste the code: made-");
+        assert_eq!(w.last("size"), serde_json::json!([100, 30]));
+        assert!(String::from_utf8_lossy(&w.seen).contains("hi k=none"));
+        w.types("up\r");
+        w.shows("got made-up");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn two_windows_share_one_terminal_and_its_size() {
+        if skipped() {
+            return;
         }
-        assert_eq!(door.shells(), 0);
+        let d = tmp("share");
+        let (_door, port) = door_on(&d);
+        let mut a = Win::open(port, "7", "cols=100&rows=30");
+        let id = a.id();
+        let mut b = Win::open(port, "7", &format!("terminal={id}&cols=40&rows=10"));
+        assert_eq!(b.id(), id);
+        a.types("echo from-\"\"a\r");
+        b.shows("from-a");
+        b.types("echo from-\"\"b\r");
+        a.shows("from-b");
+        b.ask(r#"{"resize":[40,12]}"#);
+        a.until("the size", |w| {
+            w.last("size") == serde_json::json!([40, 12])
+        });
+        b.until("the size", |w| {
+            w.last("size") == serde_json::json!([40, 12])
+        });
+        b.types("stty size\r");
+        a.shows("12 40");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn what_is_said_of_the_machine_reaches_every_window_and_those_that_join() {
+        if skipped() {
+            return;
+        }
+        let d = tmp("say");
+        let (door, port) = door_on(&d);
+        let mut a = Win::open(port, "7", "");
+        a.listed(1);
+        let said = |n: u64| move |w: &Win| w.last("ports") == serde_json::json!([n]);
+        for n in [1, 1, 2] {
+            door.say("ports", serde_json::json!([n]));
+            a.until("the ports", said(n));
+        }
+        assert_eq!(a.told.iter().filter(|v| !v["ports"].is_null()).count(), 2);
+        let mut b = Win::open(port, "8", "");
+        b.until("the ports", said(2));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn terminals_are_listed_ended_and_kept_to_their_person() {
+        if skipped() {
+            return;
+        }
+        let d = tmp("list");
+        let (_door, port) = door_on(&d);
+        let mut a = Win::open(port, "7", "");
+        let mut b = Win::open(port, "7", "terminal=new");
+        assert_ne!(a.id(), b.id());
+        a.listed(2);
+        // Only the first starts with something, typed as its person would.
+        a.shows("first-2");
+        let seen = String::from_utf8_lossy(&a.seen).to_string();
+        assert!(seen.contains("two\r\nlines\r\n"), "{seen:?}");
+        b.types("echo ready-$((1+1))\r");
+        b.shows("ready-2");
+        let seen = String::from_utf8_lossy(&b.seen).to_string();
+        assert!(
+            !seen.contains("first-") && !seen.contains("lines"),
+            "{seen:?}"
+        );
+        b.types("printf '\\033]0;a title\\007'\r");
+        a.until("the title", |w| {
+            w.last("terminals")[1]["title"] == "a title"
+        });
+        // Someone else sees neither, by asking or by name.
+        let mut other = Win::open(port, "8", "");
+        other.listed(1);
+        let theirs = other.id();
+        assert!(theirs != a.id() && theirs != b.id());
+        let mut no = Win::open(port, "8", &format!("terminal={}", a.id()));
+        no.until("refused", |w| w.closed);
+        assert_eq!(no.told, [serde_json::json!({ "ended": true })]);
+        assert!(no.seen.is_empty());
+        let ended = |id: &str| d.join(format!("ended-{id}")).exists();
+        let (one, two) = (a.id(), b.id());
+        a.types("echo \"in $GITHOST_TERMINAL\"\r");
+        a.shows(&format!("in {one}"));
+        // One ends by its shell, with something left in the background holding its pty.
+        b.types("sleep 30 & exit 3\r");
+        b.until("ended", |w| w.closed);
+        assert_eq!(b.last("ended"), true);
+        a.listed(1);
+        // The other because someone asked.
+        a.ask(r#"{"end":true}"#);
+        a.until("ended", |w| w.closed);
+        assert_eq!(a.last("ended"), true);
+        // Only that one was ended on purpose.
+        assert!(ended(&one) && !ended(&two));
+        // Nobody may keep one past the right to open the machine.
+        other
+            .s
+            .write_all(&client_frame(8, &4403u16.to_be_bytes()))
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        let mut gone = Win::open(port, "8", &format!("terminal={theirs}"));
+        gone.until("gone", |w| w.closed);
+        assert!(!ended(&theirs));
+        // A call that names nobody opens nothing.
+        let (status, _, _) = ask(
+            port,
+            "GET /shell HTTP/1.1\r\nx-githost-door: k3y\r\nUpgrade: websocket\r\nSec-WebSocket-Key: a\r\n\r\n",
+            b"",
+        );
+        assert_eq!(status, 403);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn stepping_into_an_agent_is_a_terminal_of_its_own() {
+        if skipped() {
+            return;
+        }
+        let d = tmp("agent");
+        let (door, port) = door_on(&d);
+        let mut a = Win::open(port, "7", "terminal=agent&cols=80&rows=24");
+        a.shows("it's at work");
+        a.until("the list", |w| w.last("terminals")[0]["agent"] == true);
+        // The same one from another window, and by its session's name; someone else gets their own.
+        let mut b = Win::open(port, "7", "terminal=agent:s1");
+        assert_eq!(b.id(), a.id());
+        let mut other = Win::open(port, "8", "terminal=agent");
+        assert_ne!(other.id(), a.id());
+        // It isn't the first of a person's shells, which starts as ever.
+        let mut shell = Win::open(port, "7", "");
+        assert_ne!(shell.id(), a.id());
+        shell.shows("first-2");
+        let lately = Duration::from_secs(60);
+        assert!(door.with_agent("a1", lately) && !door.with_agent("a2", lately));
+        assert!(!door.with_agent("a1", Duration::ZERO) && door.at_work(lately));
+        a.types("hello\r");
+        b.shows("told hello");
+        a.until("ended", |w| w.closed);
+        shell.listed(1);
+        let mut no = Win::open(port, "7", "terminal=agent:s2");
+        no.until("refused", |w| w.closed);
+        assert_eq!(no.last("why"), "it's asleep");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_shell_works_as_the_agent_its_asked_for_and_as_nobody_else() {
+        if skipped() {
+            return;
+        }
+        let d = tmp("whose");
+        std::fs::create_dir_all(d.join("s1")).unwrap();
+        let (_door, port) = door_on(&d);
+        // The agent's is opened first, and isn't the person's first.
+        let mut agents = Win::open(port, "7", "as=s1");
+        agents.types("echo \"[$WHO $(basename \"$PWD\")]\"\r");
+        agents.shows("[s1 s1]");
+        let mut mine = Win::open(port, "7", "");
+        assert_ne!(mine.id(), agents.id());
+        mine.shows("first-2");
+        mine.types("echo \"[$WHO]\"\r");
+        mine.shows("[the-person]");
+        assert!(!String::from_utf8_lossy(&agents.seen).contains("first-"));
+        // Each is joined again by what it works as, and the list says which is which.
+        let mut again = Win::open(port, "7", "as=s1");
+        assert_eq!(again.id(), agents.id());
+        let mut again = Win::open(port, "7", "");
+        assert_eq!(again.id(), mine.id());
+        let mut stepped = Win::open(port, "7", "terminal=agent");
+        stepped.listed(3);
+        let list = stepped.last("terminals");
+        let each: Vec<_> = (0..3)
+            .map(|i| (&list[i]["as"], &list[i]["agent"]))
+            .collect();
+        let (s1, none) = (serde_json::json!("s1"), serde_json::Value::Null);
+        let (yes, no) = (serde_json::json!(true), serde_json::json!(false));
+        assert_eq!(each, [(&s1, &no), (&none, &no), (&s1, &yes)]);
+        // One that isn't here is refused, a new one too, and opens nothing in the person's name.
+        for asked in ["as=s2", "terminal=new&as=s2"] {
+            let mut gone = Win::open(port, "7", asked);
+            gone.until("refused", |w| w.closed);
+            assert_eq!(gone.last("why"), "no agent has that session here");
+        }
+        assert_eq!(stepped.last("terminals").as_array().unwrap().len(), 3);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_window_that_falls_behind_is_sent_the_screen_when_it_catches_up() {
+        if skipped() {
+            return;
+        }
+        let d = tmp("behind");
+        let (_door, port) = door_on(&d);
+        let mut slow = Win::open(port, "7", "cols=80&rows=24");
+        slow.id();
+        slow.acks = false;
+        let mut quick = Win::open(port, "7", "");
+        slow.types("seq 1 400000; echo all-\"\"done\r");
+        quick.shows("all-done");
+        // It was sent its share, and no more waits for it anywhere.
+        slow.s
+            .set_read_timeout(Some(Duration::from_millis(500)))
+            .unwrap();
+        while let Some((op, p)) = server_frame(&mut slow.r) {
+            if op == 2 {
+                slow.seen.extend_from_slice(&p);
+            }
+        }
+        assert!(slow.seen.len() < 700 << 10, "{}", slow.seen.len());
+        assert!(!String::from_utf8_lossy(&slow.seen).contains("all-done"));
+        slow.acks = true;
+        let n = slow.seen.len();
+        slow.ask(&format!(r#"{{"ack":{n}}}"#));
+        slow.shows("all-done");
+        assert!(slow.seen[n..].starts_with(b"\x1bc"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn typing_and_printing_are_use_and_an_open_page_isnt() {
+        if skipped() {
+            return;
+        }
+        let d = tmp("used");
+        let (door, port) = door_on(&d);
+        let mut w = Win::open(port, "7", "cols=80&rows=24");
+        w.id();
+        // Its prompt is drawn.
+        std::thread::sleep(Duration::from_millis(700));
+        let quiet = door.last_activity();
+        w.ask(r#"{"ack":1}"#);
+        w.ask(r#"{"resize":[60,20]}"#);
+        w.until("the size", |w| {
+            w.last("size") == serde_json::json!([60, 20])
+        });
+        let mut again = Win::open(port, "7", "");
+        again.id();
+        let (status, _, body) = ask(
+            port,
+            "GET /used HTTP/1.1\r\nx-githost-door: k3y\r\n\r\n",
+            b"",
+        );
+        assert_eq!(status, 200);
+        let used: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(used["acted_secs"].is_u64() && used["stirred_secs"].is_u64());
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(door.last_activity(), quiet);
+        // A command that prints with no window open is use.
+        w.types("sleep 2; echo later\r");
+        std::thread::sleep(Duration::from_millis(300));
+        drop(w);
+        drop(again);
+        let left = Instant::now();
+        std::thread::sleep(Duration::from_millis(2500));
+        assert!(door.last_activity() > left);
+        assert!(
+            door.last_act() < left,
+            "printing alone isn't something a person did"
+        );
+        let get = |target: &str| {
+            ask(
+                port,
+                &format!("GET {target} HTTP/1.1\r\nx-githost-door: k3y\r\n\r\n"),
+                b"",
+            )
+        };
+        get("/ls?path=");
+        assert!(door.last_act() < left, "a page may look by itself");
+        get("/ls?path=&asked=1");
+        assert!(door.last_act() > left, "a person asked for this one");
+        let acted = door.last_act();
+        Win::open(port, "7", "terminal=new").id();
+        assert!(door.last_act() > acted, "and opened this one");
+        assert!(!door.held());
         let _ = std::fs::remove_dir_all(&d);
     }
 }

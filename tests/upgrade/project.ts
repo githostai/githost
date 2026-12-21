@@ -1,7 +1,6 @@
-// A Project for the backup's suites (githost/githost#190), with what one holds: fields of its own,
-// views, issues of two repositories, a draft, values on each, one archived. Private, as a restored
-// one is, so nothing about it should differ.
-import type { Client } from "../../scripts/backup.ts";
+// A Project for the upgrade test, with what one holds: fields of its own, views, issues, a draft, and
+// values on each.
+import type { Client } from "./client.ts";
 
 const OWNER = "uporg";
 
