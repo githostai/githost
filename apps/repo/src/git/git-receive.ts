@@ -619,7 +619,11 @@ async function commitReceive(
     !o.stored ||
     o.bytes <= reserved
   )
-    return withStarts(access, before, applyReceive(access, req, sent));
+    return withStarts(
+      access,
+      before,
+      applyReceive(access, req, sent, undefined, undefined, true),
+    );
   const repo = context.entity;
   const more = await context.ports.tenant.reserve(repo.tenantId, {
     repoId: repo.repoId,
@@ -636,7 +640,7 @@ async function commitReceive(
   const report = await withStarts(
     access,
     before,
-    applyReceive(access, req, sent),
+    applyReceive(access, req, sent, undefined, undefined, true),
   );
   if (more.reservationId !== "")
     PacksActor.enqueueSettleOf(context.sql, more.reservationId);
@@ -681,6 +685,8 @@ function applyReceive(
   overLimit?: string,
   /** The receive, from a caller that held it itself and stored no pack for it (openReceive's `hold`). */
   held?: PacksSql.Receive,
+  /** The caller tells the pusher which starts would be refused (withStarts, PushHooksOps.register). */
+  tells = false,
 ): Report {
   const { context } = access;
   const { sql } = context;
@@ -1011,6 +1017,7 @@ function applyReceive(
             pull: null,
           },
           now,
+          tells,
         );
       }
     }
