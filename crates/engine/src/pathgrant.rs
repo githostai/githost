@@ -168,6 +168,10 @@ pub struct RefCheck {
     /// Something outside the scopes didn't count because the merge base has it too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excused: Option<Excused>,
+    /// The branch and the default branch have more than one best merge base (a criss-cross merge), so
+    /// nothing was excused: `outside` may hold paths the writer never changed.
+    #[serde(rename = "crissCross", skip_serializing_if = "std::ops::Not::not")]
+    pub criss_cross: bool,
 }
 
 /// What a check took the merge base's word for: the base, and the first path (sorted).
@@ -199,7 +203,11 @@ pub fn check(db: impl Find + Copy, spec: &Spec, wants: Vec<Want>) -> Vec<RefChec
                 };
             }
             match one(db, spec, &w, &mut trees, &mut commits) {
-                Some((mut paths, excused)) => {
+                Some(Found {
+                    mut paths,
+                    excused,
+                    criss_cross,
+                }) => {
                     paths.sort();
                     let count = paths.len();
                     paths.truncate(REPORT);
@@ -209,6 +217,7 @@ pub fn check(db: impl Find + Copy, spec: &Spec, wants: Vec<Want>) -> Vec<RefChec
                         count,
                         unknown: false,
                         excused,
+                        criss_cross,
                     }
                 }
                 None => RefCheck {
@@ -221,6 +230,15 @@ pub fn check(db: impl Find + Copy, spec: &Spec, wants: Vec<Want>) -> Vec<RefChec
         .collect()
 }
 
+/// One ref's answer: its paths outside the scopes, what its merge base excused of them, and whether
+/// it had more than one best base, so that nothing was.
+#[derive(Debug, PartialEq)]
+struct Found {
+    paths: Vec<String>,
+    excused: Option<Excused>,
+    criss_cross: bool,
+}
+
 /// The ref's paths outside the scopes, and what its merge base excused of them; None: unknown.
 fn one(
     db: impl Find + Copy,
@@ -228,7 +246,7 @@ fn one(
     w: &Want,
     trees: &mut usize,
     commits: &mut usize,
-) -> Option<(Vec<String>, Option<Excused>)> {
+) -> Option<Found> {
     let mut walk = Walk {
         db,
         budget: trees,
@@ -252,20 +270,20 @@ fn one(
     walk.diff(&mut BString::default(), Some(new), against)?;
     let candidates = walk.out;
     if candidates.is_empty() {
-        return Some((candidates, None));
+        return Some(Found { paths: candidates, excused: None, criss_cross: false });
     }
     // A branch: what its merge base with the default branch already had isn't the writer's change.
     let Some(default) = w.default else {
-        return Some((candidates, None));
+        return Some(Found { paths: candidates, excused: None, criss_cross: false });
     };
     let Some(bases) = merge_bases(db, tip, default, commits)? else {
-        return Some((candidates, None));
+        return Some(Found { paths: candidates, excused: None, criss_cross: false });
     };
     // After a criss-cross merge there's more than one best base, and the excuse names one, which the
     // gateway checks was a tip here (git-push-checks.ts pathRefusal): excuse nothing, so none goes
     // unchecked. It errs closed.
     if bases.len() > 1 {
-        return Some((candidates, None));
+        return Some(Found { paths: candidates, excused: None, criss_cross: true });
     }
     let base = *bases.first()?;
     let base_tree = walk_root(db, base)?;
@@ -282,7 +300,11 @@ fn one(
         }
     }
     let base = base.to_string();
-    Some((out, excused.map(|path| Excused { base, path })))
+    Some(Found {
+        paths: out,
+        excused: excused.map(|path| Excused { base, path }),
+        criss_cross: false,
+    })
 }
 
 /// The object `id` names once its tags are followed (at most TAGS of them); None: unreadable.
@@ -682,6 +704,11 @@ mod tests {
         // billing is v1 at the tip, as at y: one best base would excuse it, two don't.
         assert_eq!(got[0].outside, ["projects/billing/plan.md"], "{got:?}");
         assert_eq!(got[0].excused, None);
+        assert!(got[0].criss_cross);
+        assert_eq!(
+            serde_json::to_value(&got[0]).unwrap()["crissCross"],
+            serde_json::json!(true)
+        );
     }
 
     #[test]

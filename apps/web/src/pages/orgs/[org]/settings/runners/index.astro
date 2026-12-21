@@ -36,6 +36,6 @@ const note = flash(Astro.url);
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-    <RunnerList runners={runners} removed={removed} here={here} formError={formError} made={made} host={Astro.url.origin} whose={o.login} />
+    <RunnerList runners={runners} removed={removed} here={here} formError={formError} made={made} host={Astro.url.origin} signedIn={Astro.locals.me?.signedIn === true} whose={o.login} />
   </div>
 </SettingsLayout>

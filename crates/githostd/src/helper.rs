@@ -182,6 +182,25 @@ fn answer(r: impl std::io::Read, mut w: impl Write, lookup: &Lookup) -> std::io:
 }
 
 /// Ask the runner for the session's current credential.
+/// Whether the runner answers at `addr`, trying for `within`: long enough to ride out its restart
+/// into a new version, which leaves the address unanswered for a moment.
+pub fn answers(addr: &str, within: Duration) -> bool {
+    let until = std::time::Instant::now() + within;
+    loop {
+        let up = match addr.strip_prefix("tcp:") {
+            Some(a) => std::net::TcpStream::connect(a).is_ok(),
+            #[cfg(unix)]
+            None => UnixStream::connect(addr).is_ok(),
+            #[cfg(windows)]
+            None => false,
+        };
+        if up || std::time::Instant::now() >= until {
+            return up;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 pub fn ask(addr: &str, nonce: &str, asker: Asker) -> Result<(String, String), String> {
     let req = format!(
         "{}\n",

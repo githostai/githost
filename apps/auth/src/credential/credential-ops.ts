@@ -386,20 +386,26 @@ function grantSaid(
 /**
  * A principal seal for `principal`, addressed as verify was asked, expiring CLAIMS_MS from now or
  * when its token does, whichever is first: an expired token's seal stops with it, as main's check
- * at every request did. A stopped agent's says so, whichever of its tokens was presented.
+ * at every request did. A stopped agent's says so, whichever of its tokens was presented; so does
+ * the token of a session that's ending (`endingSince`, endingOf), which may only save its work.
  */
 async function signPrincipal(
   context: Account.Context,
   principal: Principal,
   params: CredentialVerifyParams,
   tokenExpiresAt: number | null,
+  endingSince: number | null = null,
 ): Promise<string> {
   const key = await importSigningKey(context.env.PRINCIPAL_KEYS, {
     iss: "auth",
     ring: "principal",
   });
-  // After the await: the stop as it stands when this is signed.
-  const stopped = StopOps.factOf(context);
+  // After the await: the stop as it stands when this is signed. The agent's own stop says more.
+  const stopped =
+    StopOps.factOf(context) ??
+    (endingSince === null
+      ? null
+      : { at: endingSince, by: "githost", ending: true as const });
   return await signClaims(
     key,
     {
@@ -491,6 +497,7 @@ async function verifySessionToken(
     },
     params,
     token.expiresAt,
+    Session.endingSince(session),
   );
   return { seal, ...answer };
 }
@@ -2675,6 +2682,24 @@ function endCredentials(
 }
 
 /**
+ * Whether a cached seal says less than its session now does: it names a session that has begun ending
+ * since it was signed, and isn't `stopped`. Its front verifies afresh (401 grant-stale at POST
+ * /rate/charge), and the new seal may only save its work. Reads one row.
+ */
+function sealBehindSession(
+  context: Account.Context,
+  principal: { readonly session: string | null; readonly stopped?: unknown },
+): boolean {
+  if (principal.session === null || principal.stopped !== undefined)
+    return false;
+  const session = SessionSql.select(context.sql, {
+    accountId: context.entity.accountId,
+    id: principal.session,
+  });
+  return Session.endingSince(session) !== null;
+}
+
+/**
  * Whether the credential whose hash is `hash` (Credential.hash: SHA-256, hex) still stands for
  * this account: the account live, and the hash a live token of its own (a personal token or a web
  * session), an agent's session token whose session may still hold one (a retired agent's while its
@@ -2749,6 +2774,7 @@ export {
   parseBrowserCodeBody,
   parseBrowserSignInBody,
   standsByHash,
+  sealBehindSession,
   endCredentials,
   fullIsMadeInASession,
   createFullToken,

@@ -432,10 +432,11 @@ type RunnerPick =
       /** A computer, for an agent that goes to githost when it's offline or full, and can. */
       readonly overflows?: boolean;
       /**
-       * Another computer than the one its conversation is on, because that one is offline (githost#237):
-       * the start begins a new conversation here, and says why.
+       * Another computer than the one its conversation is on, because that one is offline; or githost,
+       * because the computer it ran on was removed with none left and nobody chose where it runs
+       * (githost#237): the start begins a new conversation here, and says why.
        */
-      readonly moved?: "offline";
+      readonly moved?: "offline" | "removed";
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
   | {

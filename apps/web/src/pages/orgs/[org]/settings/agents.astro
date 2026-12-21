@@ -4,6 +4,7 @@
 // (Settings › Agents, AgentsPanel). What they're doing is the org's Agents tab (../agents.astro). On
 // the org's Account's agents (auth, through lib/account/agents.ts), after readOrg (who you are in
 // it); auth decides who may manage them.
+import SignInFirst from "../../../../components/SignInFirst.astro";
 import PageHeader from "../../../../components/PageHeader.astro";
 import AgentsPanel from "../../../../components/AgentsPanel.astro";
 import Button from "../../../../components/Button.astro";
@@ -35,16 +36,19 @@ const at = keyAt(Astro.url, nameKey);
 const agents = await listOwned(services, o, at.after, { stats: true });
 const links = keyLinks(Astro.url, at, agents.next);
 const q = Astro.url.searchParams;
-const showForm = q.get("new") === "1" || refused !== null;
+// Making an agent takes the person signed in themselves, not a browser a token opened (auth's OWN_PRESS, githost#677).
+const ownPress = Astro.locals.me?.signedIn === true;
+const showForm = ownPress && (q.get("new") === "1" || refused !== null);
 const note = flash(Astro.url);
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="Agents" current="agents">
   <PageHeader title="Agents">
     <Fragment slot="description">Agents started in {o.login}. Each has its own login, tokens and history; it reaches what its grant allows here. Teams and base permissions give it nothing. What they're doing is on <a href={orgAgentsPath(o.login)}>{o.login}'s Agents tab</a>.</Fragment>
-    {!showForm && <Button slot="actions" variant="primary" href={`${here}?new=1`} icon="cpu">New agent</Button>}
+    {ownPress && !showForm && <Button slot="actions" variant="primary" href={`${here}?new=1`} icon="cpu">New agent</Button>}
   </PageHeader>
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    {!ownPress && Astro.locals.me?.kind === "user" && <div class="set-sheet"><div class="set-body"><SignInFirst what="Making an agent" here={here} /></div></div>}
     <AgentsPanel
       agents={agents.items}
       total={exactly(agents.total)}
