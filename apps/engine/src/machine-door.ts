@@ -15,6 +15,7 @@
 
 import * as AgentGithost from "./agent-githost.ts";
 import type { Used } from "./codespace-awake.ts";
+import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 
 /** The door's port in the container (machine_door.rs). */
@@ -134,6 +135,29 @@ type ShellPipe = (
 /** What a relay uses of the container's port: workers-types' `Fetcher` from `getTcpPort`. */
 interface DoorPort {
   fetch(input: string, init?: RequestInit): Promise<Response>;
+}
+
+/**
+ * The door asked, where a container that runs may still have nothing listening on it: githostd not up yet, or
+ * gone. The runtime throws then, and a throw would leave this object as a bare 500 nobody logs (githost#683), so
+ * it's said here, and answered as a 503 `door-unanswered`.
+ */
+async function askDoor(
+  port: DoorPort,
+  url: string,
+  init: RequestInit,
+  what: string,
+): Promise<Response> {
+  try {
+    return await port.fetch(url, init);
+  } catch (error) {
+    console.error("machine-door: the door didn't answer", what, error);
+    throw new HttpError({
+      status: 503,
+      type: "door-unanswered",
+      message: "The machine's door didn't answer: try again in a moment",
+    });
+  }
 }
 
 /** The query a machine call may pass to the door: only these names, each once. */
@@ -271,7 +295,7 @@ async function relay(
   if (by !== null) headers.set(BY_HEADER, by);
   if (op === "shell" || op === "tunnel" || op === "watch" || op === "follow") {
     headers.set("Upgrade", "websocket");
-    const res = await port.fetch(url, { headers });
+    const res = await askDoor(port, url, { headers }, op);
     const door: unknown = Reflect.get(res, "webSocket");
     if (res.status !== 101 || door === null || door === undefined) {
       return new Response(await res.text(), {
@@ -300,11 +324,16 @@ async function relay(
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }
-  const res = await port.fetch(url, {
-    method: request.method,
-    headers,
-    ...(request.method === "PUT" ? { body: request.body } : {}),
-  });
+  const res = await askDoor(
+    port,
+    url,
+    {
+      method: request.method,
+      headers,
+      ...(request.method === "PUT" ? { body: request.body } : {}),
+    },
+    op,
+  );
   // Only what the page needs of the door's answer: never anything it sets for itself.
   const out = new Headers();
   for (const name of [
@@ -384,12 +413,17 @@ async function relayApp(
     headers.set(VISIT_HEADER, "1");
     visits.touch(now());
   }
-  const res = await door.fetch("http://door/port", {
-    method: request.method,
-    headers,
-    redirect: "manual",
-    ...(request.body === null ? {} : { body: request.body }),
-  });
+  const res = await askDoor(
+    door,
+    "http://door/port",
+    {
+      method: request.method,
+      headers,
+      redirect: "manual",
+      ...(request.body === null ? {} : { body: request.body }),
+    },
+    "port",
+  );
   if (res.status !== 101) return res;
   // The subprotocol the app chose: a browser that offered some drops a connection that names none.
   const chosen = new Headers();
