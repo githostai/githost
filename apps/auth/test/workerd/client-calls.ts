@@ -1330,6 +1330,17 @@ const CALLS = {
     const access = service(f, sent);
     return ServiceClient.setInstanceName(access, f.body);
   },
+  "GET /service/version": (f: AnyFixture, sent: Sent[]) => {
+    const access = service(f, sent);
+    return ServiceClient.getVersion(access);
+  },
+  "PUT /service/version": (
+    f: Fixture<Service.InstanceVersionChange, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = service(f, sent);
+    return ServiceClient.setVersionReading(access, f.body);
+  },
   "POST /service/signin/invites": (
     f: Fixture<Service.InviteBody, unknown>,
     sent: Sent[],

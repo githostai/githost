@@ -962,6 +962,23 @@ void describe("delivery, against githost's wire", () => {
     ...extra,
   });
 
+  void test("a delivery offered again while it's on its way in goes in once, under its own id", async () => {
+    const s = await stub();
+    const session = new Session();
+    const { c, acked } = offering(s, session, "d-in", [
+      inIt(1, [comment(1, "acme/ana", "I'd keep the old route.")]),
+    ]);
+    await c.tick();
+    const p = await c.beside();
+    assert.ok(p !== undefined);
+    // githost offers it again before the session has it in its transcript.
+    await c.tick();
+    await p.commit();
+    assert.deepEqual(acked, ["d-in"]);
+    assert.equal(c.inbox.size, 0, "nothing left over to repeat");
+    assert.equal(await c.beside(), undefined, "no second copy, with no id");
+  });
+
   void test("in it waits, unacknowledged, and goes in beside the next turn's prompt as one summary", async () => {
     const s = await stub();
     const session = new Session();

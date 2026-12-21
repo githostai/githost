@@ -14,13 +14,13 @@
 # token: what a person saves on a machine where agents work is where the agents read. That holds in a
 # person's own terminal in their codespace too, while agents there run outside Claude Code's sandbox as
 # the same user (githost/program#474, 1282). Once a walls test shows agents there can't read it, a
-# person's own terminal can sign in to gh as on their laptop. Until then, signing in there says why, in
-# a person's words, for any host: a GitHub sign-in saved there is as readable as githost's.
+# person's own terminal can sign in to gh as on their laptop, and this refusal goes. Until then it's
+# refused for any host, since a GitHub sign-in saved there is as readable as githost's. Nobody but those
+# trying codespaces meets it, as none opens to people before the walls, so it says no more than that.
 if [ "${GITHOST_OWN_TERMINAL:-}" = 1 ]; then
   case "${1:-} ${2:-}" in
     "auth login" | "auth refresh")
-      echo "gh can't sign in here yet: agents working in this codespace could read what it saves, and act as you." >&2
-      echo "It will once githost keeps them away from your sign-ins." >&2
+      echo "Signing in to gh isn't available in this terminal." >&2
       exit 1
       ;;
   esac

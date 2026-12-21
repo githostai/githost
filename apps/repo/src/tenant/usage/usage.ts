@@ -53,7 +53,7 @@ interface ReserveBody {
    */
   readonly deletes?: boolean | undefined;
   /**
-   * What's stored will reach the Tenant in the repository's count of pushed bytes, so there's
+   * What's stored will reach the Tenant in the total the repository's facts tell, so there's
    * nothing to settle: room is held only when this takes the payer past 80% of its storage.
    */
   readonly counted?: boolean | undefined;
@@ -91,15 +91,27 @@ interface ReserveAnswer {
   readonly notice?: string | undefined;
 }
 
-/** A change to the counters, idempotent by `id`: a reservation settled, a repack, a create, a delete (uncount). */
+/**
+ * What a repository stores that its payer pays for, whole, and when that last changed at the
+ * repository: a total told late, older than the last one heard, changes nothing.
+ */
+interface Stored {
+  readonly bytes: number;
+  readonly at: number;
+}
+
+/**
+ * What a repository tells its payer's counters: its stored total, a reservation settled, a slot
+ * counted or released, or that it's gone from here.
+ */
 interface SettleBody {
   readonly repoId: number;
-  /** The change's own name: a repeat of it is a no-op. */
-  readonly id: string;
+  /** Names a change of `repos` that no reservation holds: a repeat of it is a no-op. */
+  readonly id?: string | undefined;
   /** The reservation it settles, which no other settle names: gone already, this is a repeat. */
   readonly reservationId?: string | undefined;
-  /** The repository's size change (negative: an uncount). */
-  readonly bytes: number;
+  /** All it stores now. Absent: unchanged. */
+  readonly stored?: Stored | undefined;
   /** -1 releases the repository's slot (a delete, a transfer out). Its bytes still count. */
   readonly repos?: -1 | 0 | 1 | undefined;
   /** The repository is gone from here (a purge, a transfer out): all it still counts goes too. */
@@ -175,6 +187,7 @@ interface UsageAnswer {
 }
 
 export type {
+  Stored,
   Limits,
   Use,
   Warning,
