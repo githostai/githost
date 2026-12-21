@@ -19,7 +19,7 @@ import MaySentence from "../agents/MaySentence.astro";
 import RunsOnFields from "../agents/RunsOnFields.astro";
 import { repoPath, repoSettingsPath } from "../../lib/format";
 import WhereFields from "../agents/WhereFields.astro";
-import { markedIn, ON_GITHOST, STOPS, noComputerWords, whereChoices, type ClaudeHere } from "../../lib/where";
+import { markedIn, ON_GITHOST, STOPS, noComputerWords, whereChoices, type ClaudeHere, type WhereCodespace } from "../../lib/where";
 import type { FirstStart } from "../../lib/first-start";
 import type { RolesHere } from "../../lib/roles";
 import { withRole, type NextRunsOn } from "../../lib/runs-on";
@@ -33,6 +33,10 @@ interface Props {
   owner: { login: string; org: boolean; mine: boolean };
   /** The owner's computers, as the page read them. */
   runners: readonly Runner[];
+  /** The viewer's own codespaces, where it's their own agent (program#474). */
+  codespaces: readonly WhereCodespace[];
+  /** Where the viewer makes a codespace of their own and comes back here; null where none is offered. */
+  newCodespace: string | null;
   /** Whether it could run in githost's containers now; null where that can't be read here. */
   claude: ClaudeHere | null;
   /** Whether the viewer may set the owner's secrets: the person themselves, or an org's owner, signed in. */
@@ -60,7 +64,7 @@ interface Props {
   action: string;
   cancel: string;
 }
-const { short, owner, runners, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, cancel } = Astro.props;
+const { short, owner, runners, codespaces, newCodespace, claude, maySet, left, budget, place, runsOn, runsOnNoRole, roles, had, keepsUnread, first, values, refused, action, cancel } = Astro.props;
 const containers = claude?.containers === true;
 const state = claude?.credential?.state ?? null;
 // githost is a choice when a start there would go, or when the viewer can make it go in another tab first: the start
@@ -69,7 +73,7 @@ const unset = containers && state === "none";
 const notFor = containers && claude?.credential?.state === "not-chosen" ? claude.credential.secret : null;
 const githost = containers && (state === "kept" || state === "unsure" || ((unset || notFor !== null) && maySet));
 const whose = owner.mine ? "your" : `${owner.login}'s`;
-const choices = whereChoices({ runners, claude, maySet, whose, starting: true });
+const choices = whereChoices({ runners, codespaces, claude, maySet, whose, starting: true });
 const valid = (v: string | null | undefined) => v !== null && v !== undefined && choices.some((c) => c.value === v);
 // What was sent; else where its next start goes, as its page says it, and nothing in its stead where that can't be had.
 const chosen = valid(values?.where) ? values!.where : markedIn(choices, place);
@@ -137,7 +141,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
         {place?.next === "no-computer" && <p class="sf-kept">{noComputerWords(place)} Choose where it runs.</p>}
         <WhereFields choices={choices} chosen={chosen} />
         <input type="hidden" name="choose" value="1" />
-        <p class="hint sf-kept">{short} keeps this for its later starts, and the agents it starts run there too.</p>
+        <p class="hint sf-kept">{short} keeps this for its later starts, and the agents it starts run there too.{newCodespace !== null && <> Or <a href={newCodespace}>make a codespace</a> for it to run in.</>}</p>
       </div>
     ) : chosen !== null && (
       <>
@@ -156,7 +160,7 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
       <p class="sf-plain" data-sf-githost>{short} can't run on githost yet: <code>{notFor}</code> isn't for it. {owner.mine ? <><a href={secretPath(notFor)} target="_blank" rel="noopener">Choose it under “Which of your agents”</a> (it opens beside this page), then start {short} here.</> : `${owner.login} can choose it, on that secret in their settings.`}</p>
     )}
     {!canStart && !unset && notFor === null && (
-      <p class="sf-plain">{owner.mine ? <>You have no computer connected yet. <a href={computersPage}>Connect one</a> to run {short}.</> : <>No computer of {owner.login}'s is readable here.</>}</p>
+      <p class="sf-plain">{owner.mine ? <>You have no computer connected yet. <a href={computersPage}>Connect one</a>{newCodespace !== null && <>, or <a href={newCodespace}>make a codespace</a>,</>} to run {short}.</> : <>No computer of {owner.login}'s is readable here.</>}</p>
     )}
 
     {canStart && <RunsOnFields id="start" next={next} base={runsOnNoRole} sent={values} />}
@@ -175,9 +179,9 @@ const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? re
   </div>
   <div class="set-foot sf-foot">
     {!asks && (githost || !containers) && canStart && (
-      <span class="sf-on">{state === "kept" ? <>On githost, on {whose} Claude credential. </> : null}{githost && <a href={computersPage}>Run it on your own computer instead</a>}</span>
+      <span class="sf-on">{state === "kept" ? <>On githost, on {whose} Claude credential. </> : null}{githost && <><a href={computersPage}>Run it on your own computer</a>{newCodespace !== null && <> or <a href={newCodespace}>in a codespace</a></>} instead</>}</span>
     )}
-    {(unset || notFor !== null) && !canStart && owner.mine && <span class="sf-on"><a href={computersPage}>Run it on your own computer instead</a></span>}
+    {(unset || notFor !== null) && !canStart && owner.mine && <span class="sf-on"><><a href={computersPage}>Run it on your own computer</a>{newCodespace !== null && <> or <a href={newCodespace}>in a codespace</a></>} instead</></span>}
     <Button href={cancel}>{first?.made === true ? "Not now" : "Cancel"}</Button>
     <Button type="submit" variant="primary" name="action" value="start" disabled={!canStart} data-sf-go>{canStart ? label(amountNow) : "Start"}</Button>
   </div>

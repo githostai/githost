@@ -689,7 +689,8 @@ jobs:
 **Offering a computer is its person's choice, one repository at a time.** Adding a computer for agents
 doesn't offer it for workflows. On the computer's page, under **Workflows**, name a repository you
 administer. Only the person who added the computer can offer it, and only to a repository they administer:
-never an agent. For an organization's computer they have to be one of its owners too. Any admin of the repository can take a computer off it, from the
+never an agent. For an organization's computer they have to be one of its owners too. A script can do the same
+on that person's own full-access token ([Runners](../api/runners.md#workflows-it-runs)). Any admin of the repository can take a computer off it, from the
 repository's **Settings › Actions**, and then its jobs running there are cancelled. Both are in the audit
 log.
 

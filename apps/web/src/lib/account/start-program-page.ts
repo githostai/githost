@@ -269,6 +269,9 @@ export async function programPage(
   ]);
   const choices = whereChoices({
     runners,
+    // A program's lead is an organization's or a person's agent; its start form offers the computers it may use, and
+    // a person's own codespace is chosen on its lead's page once it's made.
+    codespaces: [],
     claude,
     maySet: true,
     whose: owner.org ? `${owner.login}'s` : "your",
