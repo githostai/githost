@@ -593,7 +593,7 @@ mod tests {
         assert_eq!(home.parent().unwrap(), own.join("projects"));
         assert!(home.to_string_lossy().ends_with("-harbor"));
         // The longest socket Claude Code's sandbox makes there fits, with room for a long user name.
-        let deep = PathBuf::from("/home/christopher.montgomery/.githost-runner");
+        let deep = PathBuf::from("/home/a-long-name-of-somebody/.githost-runner"); // paths-ok: nobody's
         let deep = project_home(&deep, &person.join("a-project-with-quite-a-long-name"));
         let socket =
             session_tmp(&deep, "0123456789abcdef0123").join("claude-socks-0123456789abcdef.sock");
