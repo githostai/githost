@@ -3992,6 +3992,35 @@ describe("a turn the model proxy refused for a spent budget (githost#126)", () =
   });
 });
 
+describe("an agent whose Claude Code kept crashing (githost#240)", () => {
+  it("started again, wakes the same session where it stopped rather than answering busy", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "failed: stopped 3 times in a row while it worked, the last time because Claude Code crashed in the middle of its turn",
+      }),
+    );
+    expect(await newest()).toMatchObject({ state: "asleep" });
+    const queued = (await jobs()).length;
+    const again = await start({ message: "Carry on." });
+    expect(again.status, JSON.stringify(again.body)).toBe(202);
+    expect(again.body).toMatchObject({ id, again: false, wokenBy: 101 });
+    const woken = (await jobs()).slice(queued);
+    expect(woken).toMatchObject([{ spec: { kind: "wake", session: id } }]);
+  });
+
+  it("asleep for nothing it can't get past, is still busy to a start", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep"));
+    const again = await start({ message: "Carry on." });
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+  });
+});
+
 describe("a turn githost refused for want of a Claude secret", () => {
   const why =
     "failed: its last turn failed: There's no secret for its model that it can use.";

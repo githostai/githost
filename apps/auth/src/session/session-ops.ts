@@ -1644,6 +1644,10 @@ async function startAs(
     // woken where it stopped, with its memory, rather than refused as busy (githost#126).
     if (live !== undefined && Session.waitsOnBudget(live))
       return await wakeHeld(access, live, by);
+    // Failed because its Claude Code kept crashing: started again where it stopped, with its memory,
+    // as its page's Start it again does (githost#240).
+    if (live !== undefined && Session.keptCrashing(live))
+      return await wakeHeld(access, live, by);
     // Asleep only for want of a Claude secret: the same, once its owner keeps one it can use. Until
     // then the pick refuses, saying which to choose (1 call).
     if (live !== undefined && Session.waitsOnKey(live)) {
@@ -2930,7 +2934,10 @@ function requireUnspent(
   });
 }
 
-/** A start on a session asleep for want of a budget or a secret it has since: its wake, and the session. */
+/**
+ * A start on a session asleep for want of a budget or a secret it has since, or Failed because its Claude
+ * Code kept crashing: its wake, and the session.
+ */
 async function wakeHeld(
   access: Account.ContextAccess,
   live: Session.Val,
