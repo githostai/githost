@@ -45,6 +45,24 @@ describe("the daily step", () => {
     });
   });
 
+  it("stops in a repository that has gone quiet, whose newest event is past its window", async () => {
+    await withCollab(async (access) => {
+      const { context } = access;
+      const quiet = NOW + 91 * RetentionOps.DAY_MS;
+      ReplicationOps.forgetPending(context);
+      take(access);
+      // The first moves what may leave; then only the newest is left, and nothing is queued.
+      await RetentionOps.step(context, quiet);
+      ReplicationOps.forgetPending(context);
+      take(access);
+      await RetentionOps.step(context, quiet + 1);
+      expect(steps(access)).toEqual([]);
+      expect(
+        context.sql.exec("SELECT COUNT(*) AS n FROM repo_events").one().n,
+      ).toBe(1);
+    });
+  });
+
   it("leaves one step waiting when it runs twice", async () => {
     await withCollab(async (access) => {
       take(access);
