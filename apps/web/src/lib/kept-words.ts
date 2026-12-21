@@ -151,6 +151,9 @@ export function wordsOf(
   const untouched = (name: string, value: string) =>
     was.get(`${name}_was`) === lines(value);
   const said = saidTyped(sent);
+  // Once the page has said what was typed, a field named as prose that isn't in it is carried unseen: a comment
+  // form's `reason` is the one a close was given, not something they wrote.
+  const byName = said.size === 0;
   for (const [name, value] of sent) {
     if (typeof value !== "string" || name === KEPT_AS || name === TYPED)
       continue;
@@ -170,7 +173,8 @@ export function wordsOf(
           ? { as: "prose" }
           : { as: "line", type: typed.kind }),
       });
-    else if (PROSE.has(name)) fields.push({ name, value, as: "prose" });
+    else if (byName && PROSE.has(name))
+      fields.push({ name, value, as: "prose" });
     else if (TITLES.has(name))
       fields.push({ name, value, as: "line", label: "Title" });
     else fields.push({ name, value, as: "hidden" });

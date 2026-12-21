@@ -39,7 +39,7 @@ That leaves a small chance that two good changes break each other's tests, which
 
 - **A test that serves githost, even one you just changed.** Anything in `tests/web`, `tests/ui` or `tests/system` that does is checked for types and never run. `tests/api` is the exception where the check runs on GitHub's machines: `gate.ts --plan` adds the API shard that holds each changed part, and for a helper the shards of the parts that import it. Changing `run.ts`, or a file it imports, adds all three. Checked here (`--here`, or without the program's `away.ts`), an API test still doesn't run: use `node scripts/gate.ts --only api/2`.
 - **The web pages your change reaches.** A pull request runs their checks and `check.ts` doesn't, so a plain push to `main` hasn't had them.
-- **What keeps agents to their own files on someone's computer.** It's in no suite, since a sandbox can't start inside another. Before you merge a change to `crates/githostd/src/walls.rs`, to how githostd starts a session or to the plugin's hooks, run `.github/workflows/walls.yml` on your branch.
+- **An agent with a real Claude Code on someone's computer.** It's in no suite, since Claude Code's sandbox can't start inside another. Before you merge a change to how githostd starts a session or to the plugin's hooks, run `.github/workflows/claude.yml` on your branch.
 - **A test that reaches your change over HTTP** without importing it or being named for it.
 - **Two changes that each pass and break each other** through a third file.
 

@@ -79,6 +79,7 @@ import * as ProposalLead from "../proposal/proposal-lead.ts";
 import * as ProposalOps from "../proposal/proposal-ops.ts";
 import * as ProposalSql from "../proposal/proposal-sql.ts";
 import * as SessionSql from "../session/session-sql.ts";
+import * as ShellRelay from "../session/shell-relay.ts";
 import * as GoalDomain from "../goal/goal-domain.ts";
 import * as PageDomain from "../page/page-domain.ts";
 import * as GoalSql from "../goal/goal-sql.ts";
@@ -213,6 +214,8 @@ class AccountDomain extends DurableObject<Env> {
     } catch (error) {
       return errorResponse(error);
     } finally {
+      // First, before anything here waits: what this ended closes what it had opened.
+      ShellRelay.askAll(this.ctx.storage);
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());
       if (this.context !== undefined) {
         if (mayWrite(request))
@@ -255,6 +258,7 @@ class AccountDomain extends DurableObject<Env> {
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
       });
     } finally {
+      ShellRelay.askAll(this.ctx.storage);
       CodespaceActor.queueTell(context.sql, Date.now());
       await QueueOps.scheduleNextAlarm(context, Date.now());
     }
@@ -449,6 +453,8 @@ class AccountDomain extends DurableObject<Env> {
         return await CredentialDomain.postTokensEnding(access, request);
       case "POST /audit/sign-ins":
         return await AuditSignIns.postSignInChanges(access, request);
+      case "POST /tokens/stands":
+        return await CredentialDomain.postTokensStands(access, request);
       case "POST /tokens/made-with":
         return await CredentialDomain.postTokensMadeWith(access, request);
       case "POST /credential/leaked":

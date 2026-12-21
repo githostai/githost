@@ -3998,6 +3998,18 @@ function selectHidden(sql: SqlStorage, number: number): HiddenRow | undefined {
     .toArray()[0];
 }
 
+/** The parent a deleted issue had, from the row kept for a restore; null when it had none, or is purged. */
+function selectHiddenParent(sql: SqlStorage, number: number): number | null {
+  return (
+    sql
+      .exec<{ parent: number | null }>(
+        "SELECT json_extract(row, '$.parent') AS parent FROM issues_hidden WHERE number = ?",
+        number,
+      )
+      .toArray()[0]?.parent ?? null
+  );
+}
+
 /**
  * Hide issue `number`: its row moves to issues_hidden (the count triggers take it off), and a parent
  * stops counting it among its sub-issues. Whether it was there to hide.
@@ -4585,6 +4597,7 @@ function withMentionedPage<
 export type { FinishedRow, LabelOrder, MentionHeard };
 export {
   selectHidden,
+  selectHiddenParent,
   hideIssue,
   restoreIssue,
   purgeSoon,

@@ -872,7 +872,8 @@ function accountAnswer(s: Sent): Answer {
       status: 200,
       body: {
         from: 0,
-        text: '{"type":"user"}\n',
+        // As githost stores it: each line at the length it came in.
+        text: '{"type":"user"}      \n          \n{"type":"user","message":"a ',
         next: null,
         final: false,
       } satisfies Session.TranscriptPage,
@@ -5907,7 +5908,7 @@ describe("the supervisor tools", () => {
       session: SCOUT_SESSION.id,
       offset: 0,
       next: null,
-      text: '{"type":"user"}\n',
+      text: '{"type":"user"}\n\n{"type":"user","message":"a ',
     });
     expect(
       w

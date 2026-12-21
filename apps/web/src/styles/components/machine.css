@@ -831,7 +831,13 @@ tr.ch-del {
 }
 .mc-xterm-in {
   position: absolute;
-  inset: var(--space-inline) var(--space-parts);
+  inset: 0;
+}
+/* Its own background to the edges, with room between them and the words. */
+.mc-xterm .xterm {
+  height: 100%;
+  padding: var(--space-inline) var(--space-parts);
+  background: var(--bg-inset);
 }
 /* Where typing goes, unseen: without a text box's own least height, which would give the box a scroll. */
 .mc-xterm .xterm-helper-textarea {
@@ -1394,4 +1400,12 @@ tr.ch-del {
     inset-block-start: var(--space-inline);
     inset-inline-end: var(--space-inline);
   }
+}
+/* A codespace on the page of terminals that's waiting for its person to sign in. */
+.tt-tile:has([data-standing="sign_in"]) {
+  border-color: color-mix(
+    in oklab,
+    var(--fg-attention) 45%,
+    var(--border-default)
+  );
 }
