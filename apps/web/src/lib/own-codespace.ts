@@ -18,7 +18,10 @@ export async function ownCodespace(
     return await s.withSeal(async (on) => {
       s.budget.spend("auth codespace");
       return await CodespaceClient.get(
-        { AccountDomain: (await s.env()).AccountDomain, token: on ?? undefined },
+        {
+          AccountDomain: (await s.env()).AccountDomain,
+          token: on ?? undefined,
+        },
         { accountId: person },
         name,
       );
