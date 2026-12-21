@@ -5,6 +5,7 @@ import { marked } from "marked";
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useMemo,
@@ -81,7 +82,7 @@ interface Props {
   /** Counts up each time the keyboard is to go in it. */
   focus: number;
   onState: (path: string, state: FileState) => void;
-  ref: Ref<OpenFile>;
+  ref: Ref<FileHandle>;
 }
 
 /** Whether this file is edited here, going by its name; its bytes have the last word. */
@@ -93,6 +94,11 @@ const typedIn = (path: string): boolean => {
     path.toLowerCase().endsWith(".svg")
   );
 };
+
+/** A file open in a tab, and asking it to look again when its folder shows it. */
+export interface FileHandle extends OpenFile {
+  there: () => void;
+}
 
 export function FileView(p: Props): ReactNode {
   return typedIn(p.path) ? (
@@ -138,6 +144,19 @@ function TextFile({
   const editor = useRef<OpenFile>(null);
   /** The newest the machine has said of it while there was no editor to tell. */
   const heard = useRef<string | null | undefined>(undefined);
+  /** Whether it has been read as there, so that one gone is told from one not made yet. */
+  const [wasThere, setWasThere] = useState(false);
+  const goneNow = useRef(false);
+  useEffect(() => {
+    goneNow.current = read?.kind === "gone";
+    if (read !== undefined && read.kind !== "gone") setWasThere(true);
+  }, [read]);
+  /** Read again, by itself, for a file that wasn't there: following opens one as the agent starts to make it. */
+  const readAgain = useCallback((): void => {
+    if (!goneNow.current) return;
+    goneNow.current = false;
+    void readFile(whose, path, "again").then(setRead);
+  }, [whose, path]);
   useEffect(() => {
     const run = { gone: false };
     void (async () => {
@@ -178,13 +197,16 @@ function TextFile({
     () => ({
       save: async () => editor.current?.save(),
       changed: (etag) => {
-        if (editor.current === null) heard.current = etag;
-        else editor.current.changed(etag);
+        if (editor.current === null) {
+          heard.current = etag;
+          if (etag !== null) readAgain();
+        } else editor.current.changed(etag);
       },
+      there: readAgain,
       goTo: (line, end) => editor.current?.goTo(line, end),
       focus: () => editor.current?.focus(),
     }),
-    [],
+    [readAgain],
   );
   const views: readonly View[] = [
     ...(isMd && read?.kind === "text" ? (["read"] as const) : []),
@@ -264,7 +286,11 @@ function TextFile({
         </p>
       )}
       {read?.kind === "gone" && view !== "changes" && (
-        <p className="ws-note">{name} isn't there any more.</p>
+        <p className="ws-note">
+          {wasThere
+            ? `${name} isn't there any more.`
+            : `${name} isn't there yet. It opens here once it's made.`}
+        </p>
       )}
       {read?.kind === "not-text" && (
         <p className="ws-note">

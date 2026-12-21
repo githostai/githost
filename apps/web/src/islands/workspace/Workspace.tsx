@@ -42,8 +42,8 @@ import {
 } from "../../lib/workspace/unsaved";
 import type { Clone } from "../MachineChanges.tsx";
 import { Changes } from "./Changes.tsx";
-import type { FileState, OpenFile } from "./CodeEditor.tsx";
-import { FileView, type At } from "./FileView.tsx";
+import type { FileState } from "./CodeEditor.tsx";
+import { FileView, type At, type FileHandle } from "./FileView.tsx";
 import { FindFile } from "./FindFile.tsx";
 import { Ico } from "./Ico.tsx";
 import { Lately } from "./Lately.tsx";
@@ -228,7 +228,7 @@ export default function Workspace({
   >();
   const [fresh, setFresh] = useState<ReadonlySet<string>>(() => new Set());
   const putInput = useRef<HTMLInputElement>(null);
-  const files = useRef(new Map<string, OpenFile>());
+  const files = useRef(new Map<string, FileHandle>());
   const folders = useRef<readonly string[]>([]);
   const watch = useRef<Watch | undefined>(undefined);
   const count = useRef(0);
@@ -489,6 +489,14 @@ export default function Workspace({
     watch.current = w;
     return () => w.close();
   }, [whose, refresh, changedHere]);
+  // A tab whose file wasn't there yet looks again once its folder lists it.
+  useEffect(() => {
+    for (const t of tabs) {
+      const { dir, name } = splitPath(t.path);
+      if (listings.get(dir)?.entries.some((e) => e.name === name) === true)
+        files.current.get(t.path)?.there();
+    }
+  }, [listings, tabs]);
   const watched = useMemo(
     () => ({
       files: tabs.flatMap((t) => {
