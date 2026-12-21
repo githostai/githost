@@ -4,6 +4,7 @@
 // (`stopped`, where the reader may put it right), and on its own row. A failed read says so, with
 // Reload; an empty list says so in the `empty` slot. The page reads (lib/account/spoke.ts) and
 // passes them in, with where its own pages are (`here`).
+import { NONE_ASKED, type AskedIn } from "../../lib/account/asked-in";
 import AgentStatus from "./AgentStatus.astro";
 import Icon from "../Icon.astro";
 import Pagination from "../Pagination.astro";
@@ -20,7 +21,7 @@ interface Props {
   page: SpokePage | null;
   links: RefsNow;
   /** Where the rows waiting for the viewer asked them in a comment: each repository by id, named as they read it (lib/account/asked-in.ts). */
-  askedIn?: ReadonlyMap<number, string>;
+  askedIn?: AskedIn;
   /** What stopped by itself, for those who may put it right; null where it isn't shown. */
   stopped: StoppedNow | null;
   /** The cursor this page starts at; undefined for the newest. */
@@ -41,7 +42,7 @@ interface Props {
   steer: { readonly writerAgent: boolean; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: string | null };
 }
 
-const { page, links, askedIn = new Map<number, string>(), stopped, before, self, selfId, only, mayActOn, here, called = null, steer } = Astro.props;
+const { page, links, askedIn = NONE_ASKED, stopped, before, self, selfId, only, mayActOn, here, called = null, steer } = Astro.props;
 // Answers to goals post to this page as it's open, and come back to it.
 const action = here(before !== undefined ? { before } : {});
 const goalsOf = (a: Spoke) => ({ viewer: self, action, acted: called !== null && called.agent.toLowerCase() === a.login.toLowerCase() ? called : null });
