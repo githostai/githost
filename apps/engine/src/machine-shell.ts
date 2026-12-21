@@ -35,8 +35,11 @@ function pipeShell(
         // Already closed.
       }
   };
+  const heard = (event: MessageEvent): void => {
+    if (typeof event.data !== "string") on.touch();
+  };
   server.addEventListener("message", (event: MessageEvent) => {
-    on.touch();
+    heard(event);
     try {
       door.send(event.data as string | ArrayBuffer);
     } catch {
@@ -44,6 +47,7 @@ function pipeShell(
     }
   });
   door.addEventListener("message", (event: MessageEvent) => {
+    heard(event);
     try {
       server.send(event.data as string | ArrayBuffer);
     } catch {
