@@ -262,13 +262,17 @@ may steer, while it's working or asleep, choose **Open its machine**.
 - **If it's asleep,** **Wake its machine** brings its folder back, in about a minute. The agent itself stays
   asleep and spends nothing from its budget. It starts working only when something reaches it, such as a comment,
   a message or an assignment.
+- **If it isn't running,** it has no machine: one comes with a session. **Start** it from there, and its files and
+  terminals open once it's up.
 - **If the month's machine time runs out** while it's open, the page says when it stops. Its work is
   saved first, and it waits to be opened again
   ([Machine time in a month](limits.md#machine-time-in-a-month)).
 
 Only a signed-in person can open its machine. If its keys include someone's own secrets, only that person can,
 since a terminal there could read them. Each visit shows on the agent's page, with who opened it. An agent on a
-computer of yours has its files there, and githost doesn't open them.
+computer of yours, through githost-runner, opens here for you alone, while that computer is connected to githost.
+One working in your own Claude Code window, through githost's plugin, has its files on that computer and nothing to
+open here.
 
 ### Choose where it runs
 
