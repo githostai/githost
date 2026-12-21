@@ -75,13 +75,22 @@ function act<T>(
   );
 }
 
-/** Run `change` in one transaction, as the request's caller; its copies queued with it. */
+/** Run `change` in one transaction, as the request's caller, or as part of the press it follows from; its copies queued with it. */
 function byCaller<T>(
   access: Account.ContextAccess,
   now: number,
   change: () => T,
   given: CallerAct = PLAIN,
 ): T {
+  // A program's start: its person's press, which began it.
+  if (access.press !== undefined)
+    return following(
+      access.context,
+      now,
+      "program-started",
+      change,
+      access.press,
+    );
   return act(
     access.context,
     {

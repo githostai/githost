@@ -4,6 +4,7 @@
 // which answer as their contracts do and keep what they were sent. Everything else in auth runs
 // under node --test.
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
+import { kCurrentWorker } from "miniflare";
 import { defineConfig } from "vitest/config";
 import { makeKeys } from "../../config/keys.ts";
 import { COMPATIBILITY_DATE } from "../../config/worker-config.ts";
@@ -63,7 +64,7 @@ export default defineConfig({
         compatibilityDate: COMPATIBILITY_DATE,
         compatibilityFlags: ["nodejs_compat"],
         modulesRules: [
-          { type: "Text", include: ["**/*.sql"], fallthrough: true },
+          { type: "Text", include: ["**/*.sql", "**/*.md"], fallthrough: true },
         ],
         durableObjects: {
           AccountDomain: { className: "AccountDomain", useSQLite: true },
@@ -78,6 +79,9 @@ export default defineConfig({
             useSQLite: true,
           },
           KeysDomain: { className: "FakeKeysDomain", useSQLite: true },
+        },
+        serviceBindings: {
+          RepoService: { name: kCurrentWorker, entrypoint: "FakeRepoService" },
         },
         d1Databases: ["signin", "directory"],
         r2Buckets: ["transcripts"],

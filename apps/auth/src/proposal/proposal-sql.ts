@@ -1,11 +1,14 @@
 // The proposal aspect's SQL, at a person's object.
 import type { SqlStorage } from "@cloudflare/workers-types";
+import type * as Audit from "@githost/lib/audit";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/proposal/0001-initial.sql";
+import migration0002 from "../../migrations/proposal/0002-steps.sql";
 import * as Proposal from "./proposal.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "proposal", version: 1, name: "initial", sql: migration0001 },
+  { aspect: "proposal", version: 2, name: "steps", sql: migration0002 },
 ];
 
 interface ProposalRow extends Record<string, string | number | null> {
@@ -22,18 +25,13 @@ interface ProposalRow extends Record<string, string | number | null> {
   readonly plan: string | null;
   readonly pressedAt: number | null;
   readonly made: string;
+  readonly stopped: string | null;
   readonly doneAt: number | null;
-}
-
-/** The hold on a start's steps: who has it, and until when. */
-interface ProposalHold {
-  readonly hold: string | null;
-  readonly heldUntil: number | null;
 }
 
 const COLUMNS =
   "id, words, understood, repository, lead, budget, client, version, createdAt, expiresAt, plan, " +
-  "pressedAt, made, doneAt";
+  "pressedAt, made, stopped, doneAt";
 
 /** A repository as a row keeps it: one kept before `exists` was is one the start makes. */
 type Kept = Omit<Proposal.Repository, "exists"> & { readonly exists?: boolean };
@@ -44,7 +42,7 @@ const repositoryOf = (kept: Kept): Proposal.Repository => ({
 });
 
 function fromRow(row: ProposalRow): Proposal.Val {
-  // Each was written here from the same type (insert, press, record).
+  // Each was written here from the same type (insert, press, record, stop).
   const repository =
     row.repository === null
       ? null
@@ -52,7 +50,9 @@ function fromRow(row: ProposalRow): Proposal.Val {
   const plan =
     row.plan === null ? null : (JSON.parse(row.plan) as Proposal.Plan);
   const made = JSON.parse(row.made) as Proposal.Made;
-  return { ...row, repository, plan, made };
+  const stopped =
+    row.stopped === null ? null : (JSON.parse(row.stopped) as Proposal.Stopped);
+  return { ...row, repository, plan, made, stopped };
 }
 
 /** One, expired or not, until it's swept. */
@@ -71,18 +71,28 @@ function select(
   return row === undefined ? undefined : fromRow(row);
 }
 
-function selectHold(
+/** What a start's steps follow from, and the one under way; undefined before a press. */
+function selectStart(
   sql: SqlStorage,
   accountId: number,
   id: string,
-): ProposalHold | undefined {
-  return sql
-    .exec<{ hold: string | null; heldUntil: number | null }>(
-      "SELECT hold, heldUntil FROM Proposal WHERE accountId = ? AND id = ?",
+): Proposal.Start | undefined {
+  const row = sql
+    .exec<{ cause: string | null; trying: string | null }>(
+      "SELECT cause, trying FROM Proposal WHERE accountId = ? AND id = ?",
       accountId,
       id,
     )
     .toArray()[0];
+  return row === undefined || row.cause === null
+    ? undefined
+    : {
+        cause: JSON.parse(row.cause) as Audit.Cause,
+        trying:
+          row.trying === null
+            ? null
+            : (JSON.parse(row.trying) as Proposal.Trying),
+      };
 }
 
 /** Pressed and not finished, newest press first. A person keeps few: every row goes when it expires. */
@@ -191,27 +201,24 @@ function update(
   );
 }
 
-/** The press: the plan, and the hold of the request that takes its steps. */
+/** The press: the plan its steps make, and the act they follow from. */
 function press(
   sql: SqlStorage,
   accountId: number,
   id: string,
   plan: Proposal.Plan,
-  hold: string,
-  /** Kept from the first press while the repository is the same: what was made since then is this start's. */
-  pressedAt: number,
+  cause: Audit.Cause,
   now: number,
 ): Proposal.Val {
   return fromRow(
     sql
       .exec<ProposalRow>(
-        "UPDATE Proposal SET plan = ?, pressedAt = ?, hold = ?, heldUntil = ?, version = version + 1, " +
-          "expiresAt = ? WHERE accountId = ? AND id = ? RETURNING " +
+        "UPDATE Proposal SET plan = ?, cause = ?, pressedAt = coalesce(pressedAt, ?), stopped = NULL, " +
+          "version = version + 1, expiresAt = ? WHERE accountId = ? AND id = ? RETURNING " +
           COLUMNS,
         JSON.stringify(plan),
-        pressedAt,
-        hold,
-        now + Proposal.HOLD_MS,
+        JSON.stringify(cause),
+        now,
         now + Proposal.KEPT_PRESSED,
         accountId,
         id,
@@ -220,38 +227,61 @@ function press(
   );
 }
 
-/** What's made so far, and the hold: kept on, let go, or let go with the start done. */
+/** A step about to be asked for the first time. */
+function setTrying(
+  sql: SqlStorage,
+  accountId: number,
+  id: string,
+  trying: Proposal.Trying,
+): void {
+  sql.exec(
+    "UPDATE Proposal SET trying = ? WHERE accountId = ? AND id = ?",
+    JSON.stringify(trying),
+    accountId,
+    id,
+  );
+}
+
+/** What a step made, written down; with its session, the start is done. */
 function record(
   sql: SqlStorage,
   accountId: number,
   id: string,
   made: Proposal.Made,
-  end: Proposal.MadeBody["end"],
   now: number,
-): Proposal.Val {
-  return fromRow(
-    sql
-      .exec<ProposalRow>(
-        "UPDATE Proposal SET made = ?, doneAt = ?, hold = iif(?, NULL, hold), heldUntil = iif(?, NULL, ?), " +
-          "expiresAt = ? WHERE accountId = ? AND id = ? RETURNING " +
-          COLUMNS,
-        JSON.stringify(made),
-        end === "done" ? now : null,
-        end === null ? 0 : 1,
-        end === null ? 0 : 1,
-        now + Proposal.HOLD_MS,
-        now + (end === "done" ? Proposal.KEPT_DONE : Proposal.KEPT_PRESSED),
-        accountId,
-        id,
-      )
-      .one(),
+): void {
+  const done = made.sessionId !== undefined;
+  sql.exec(
+    "UPDATE Proposal SET made = ?, trying = NULL, doneAt = ?, expiresAt = ? WHERE accountId = ? AND id = ?",
+    JSON.stringify(made),
+    done ? now : null,
+    now + (done ? Proposal.KEPT_DONE : Proposal.KEPT_PRESSED),
+    accountId,
+    id,
+  );
+}
+
+/** Stopped partway. `answered`: the step was refused, so it made nothing; else what it asked for may be there. */
+function stop(
+  sql: SqlStorage,
+  accountId: number,
+  id: string,
+  stopped: Proposal.Stopped,
+  answered: boolean,
+): void {
+  sql.exec(
+    "UPDATE Proposal SET stopped = ?, trying = iif(?, NULL, trying) WHERE accountId = ? AND id = ?",
+    JSON.stringify(stopped),
+    answered ? 1 : 0,
+    accountId,
+    id,
   );
 }
 
 export {
   migrations,
   select,
-  selectHold,
+  selectStart,
   selectUnfinished,
   sweep,
   countWaiting,
@@ -259,5 +289,7 @@ export {
   insert,
   update,
   press,
+  setTrying,
   record,
+  stop,
 };

@@ -322,6 +322,97 @@ describe("POST /repos", () => {
     expect(await row(OTHER, "shared")).toMatchObject({ state: "ready" });
   });
 
+  it("makes one for a program's start as its person may, and its entry joins their press", async () => {
+    await addAccount(env.directory, { id: PERSON, login: "maker" });
+    await addAccount(env.directory, { id: OTHER, login: "someone" });
+    const tenant = fakeTenant();
+    const claim = (iss: "auth" | "web", id: number) =>
+      testSeal({
+        iss,
+        key: iss === "auth" ? TEST_KEYS.authPrivate : TEST_KEYS.webPrivate,
+        sub: { kind: "service", purpose: "program", for: id },
+      });
+    const pressBy = (id: number) => ({
+      act: "press-1",
+      by: { kind: "user", id, owner: null, chain: [] },
+      // Never carried: a start does only what its person may.
+      admin: true,
+      through: null,
+    });
+    const ask = (ownerId: number, name: string, cause: unknown) => ({
+      owner: { id: ownerId },
+      name,
+      cause,
+    });
+    const auth = await claim("auth", PERSON);
+    const own = await create(
+      auth,
+      ask(PERSON, "started", pressBy(PERSON)),
+      tenant,
+    );
+    expect(own.status).toBe(201);
+    if (!isCreated(own.body)) throw new Error("not a create's answer");
+    const entries = await runInDurableObject(
+      domain(own.body.repoId),
+      (_: RepoDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ entry: string }>("SELECT entry FROM audit_log ORDER BY seq")
+          .toArray()
+          .map((r): unknown => JSON.parse(r.entry)),
+    );
+    expect(entries[0]).toMatchObject({
+      what: "repository",
+      by: { id: PERSON },
+      admin: false,
+      act: "press-1",
+    });
+    // Asked again on the same press, its answer lost: the same one, whatever became of it since.
+    expect(
+      await create(auth, ask(PERSON, "started", pressBy(PERSON)), tenant),
+    ).toEqual({ status: 201, body: own.body });
+    // Another press of theirs never takes it, nor one somebody made by hand, before or since.
+    expect(
+      (
+        await create(
+          auth,
+          ask(PERSON, "started", { ...pressBy(PERSON), act: "press-2" }),
+          tenant,
+        )
+      ).status,
+    ).toBe(422);
+    const byHand = await create(
+      await createClaim(user(PERSON, "maker")),
+      { owner: { id: PERSON }, name: "by-hand", visibility: "public" },
+      tenant,
+    );
+    expect(byHand.status).toBe(201);
+    expect(
+      (await create(auth, ask(PERSON, "by-hand", pressBy(PERSON)), tenant))
+        .status,
+    ).toBe(422);
+    // Elsewhere, only where the owner's Tenant lets them, as by hand.
+    const theirs = ask(OTHER, "started-there", pressBy(PERSON));
+    expect((await create(auth, theirs, tenant)).status).toBe(403);
+    expect(await row(OTHER, "started-there")).toBeNull();
+    tenant.openTo.add(OTHER);
+    expect((await create(auth, theirs, tenant)).status).toBe(201);
+    // A press that isn't theirs, or none, and a front's claim, make nothing.
+    for (const cause of [pressBy(OTHER), null])
+      expect(
+        (await create(auth, ask(PERSON, "unpressed", cause), tenant)).status,
+      ).toBe(400);
+    expect(
+      (
+        await create(
+          await claim("web", PERSON),
+          ask(PERSON, "unpressed", pressBy(PERSON)),
+          tenant,
+        )
+      ).status,
+    ).toBeGreaterThanOrEqual(401);
+    expect(await row(PERSON, "unpressed")).toBeNull();
+  });
+
   it("creates an owned agent's repository in its owner's account, and nowhere else it isn't let", async () => {
     await addAccount(env.directory, { id: PERSON, login: "maker" });
     await addAccount(env.directory, { id: OTHER, login: "someone" });
