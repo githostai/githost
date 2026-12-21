@@ -101,6 +101,12 @@ export const VERSION_BINDING = "VERSION";
  */
 export const COMMIT_VAR = "GITHOST_COMMIT";
 
+/**
+ * The release a deploy is of, as a plain var on auth, set the same way: only where what's deployed is that
+ * release's own commit. Absent, the instance runs something else, and its page says which commit.
+ */
+export const RELEASE_VAR = "GITHOST_RELEASE";
+
 /** repo's Domains, as the Workers that call them directly bind them. */
 const REPO_DOMAINS = [
   "RepoDomain",
@@ -197,6 +203,8 @@ export const WORKERS: readonly WorkerSpec[] = [
     apex: PUBLIC_PATTERNS,
     // KeysDomain: whether an agent's owner keeps a model credential for it, as its session starts.
     binds: [edge("repo", [...REPO_DOMAINS, "KeysDomain"])],
+    // A site administrator's page says which version the instance runs (apps/auth/src/release).
+    version: true,
   },
   {
     role: "repo",

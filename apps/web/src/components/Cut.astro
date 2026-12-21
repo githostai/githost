@@ -3,18 +3,21 @@
  * A picture of one part of a page, on a public page: a desktop's, or a phone's on a phone, in the reader's theme,
  * at the size the part has on githost. scripts/cuts.ts takes them, into assets/cuts/, and says how they're named.
  *
+ * `phone` shows the phone's picture at every width, for a column that's about as wide as a phone.
+ *
  * @example <Cut name="fork" alt="A fork's front page says it's 1 commit behind, with Sync fork." />
  */
 import type { ImageMetadata } from "astro";
 
 interface Props {
   name: string;
-  /** True of both the desktop's picture and the phone's. */
+  /** True of both the desktop's picture and the phone's, or of the phone's alone with `phone`. */
   alt: string;
   /** The first picture on its page: fetched at once. */
   first?: boolean | undefined;
+  phone?: boolean | undefined;
 }
-const { name, alt, first = false } = Astro.props;
+const { name, alt, first = false, phone = false } = Astro.props;
 
 const files = import.meta.glob<{ default: ImageMetadata }>("../assets/cuts/*.webp", { eager: true });
 const of = (cut: string) => {
@@ -23,8 +26,8 @@ const of = (cut: string) => {
   // Taken at two device pixels to a CSS pixel.
   return { src: file.src, width: Math.round(file.width / 2), height: Math.round(file.height / 2) };
 };
-const wide = of("light");
-const sources = [
+const wide = of(phone ? "light.390" : "light");
+const sources = phone ? [{ media: "(prefers-color-scheme: dark)", ...of("dark.390") }] : [
   { media: "(max-width: 47.5rem) and (prefers-color-scheme: dark)", ...of("dark.390") },
   { media: "(max-width: 47.5rem)", ...of("light.390") },
   { media: "(prefers-color-scheme: dark)", ...of("dark") },

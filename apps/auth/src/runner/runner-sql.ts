@@ -184,24 +184,6 @@ function replaceUnusedHash(
   );
 }
 
-/** Size a live runner; undefined when there's no such live runner. */
-function setRunnerCapacity(
-  sql: SqlStorage,
-  ref: Runner.Ref,
-  capacity: number,
-): Runner.Val | undefined {
-  const row = sql
-    .exec<Runner.Row>(
-      "UPDATE Runner SET capacity = ? WHERE accountId = ? AND id = ? AND revokedAt IS NULL RETURNING " +
-        RUNNER_COLUMNS,
-      capacity,
-      ref.accountId,
-      ref.id,
-    )
-    .toArray()[0];
-  return row === undefined ? undefined : Runner.fromRow(row);
-}
-
 /**
  * Remove a live runner, recording who did: its credential stops at once. Undefined when there's no
  * such live runner.
@@ -280,15 +262,16 @@ function linkRunner(
 function saidRunner(
   sql: SqlStorage,
   ref: Runner.Ref,
-  said: Pick<Runner.Val, "claudeSignedIn" | "conditions"> & {
+  said: Pick<Runner.Val, "claudeSignedIn" | "conditions" | "capacity"> & {
     readonly at: number;
   },
 ): void {
   sql.exec(
-    "UPDATE Runner SET claudeSignedIn = ?, conditions = ?, saidAt = ? WHERE accountId = ? AND id = ? " +
-      "AND (saidAt IS NULL OR saidAt < ?)",
+    "UPDATE Runner SET claudeSignedIn = ?, conditions = ?, capacity = ?, saidAt = ? WHERE accountId = ? " +
+      "AND id = ? AND kind = 'local' AND (saidAt IS NULL OR saidAt < ?)",
     said.claudeSignedIn === null ? null : said.claudeSignedIn ? 1 : 0,
     JSON.stringify(said.conditions),
+    said.capacity,
     said.at,
     ref.accountId,
     ref.id,
@@ -555,7 +538,6 @@ export {
   listRemovedRunners as listRemoved,
   countLiveRunners as countLive,
   insertRunner as insert,
-  setRunnerCapacity as setCapacity,
   setRunnerEnd as setEnd,
   listAddedBy,
   revokeRunner as revoke,

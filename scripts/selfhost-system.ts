@@ -68,7 +68,13 @@ import {
   type WorkerInstance,
   type WorkerResources,
 } from "../config/resources.ts";
-import { COMMIT_VAR, DEPLOYED, type Role } from "../config/workers.ts";
+import { OWN } from "../apps/auth/src/release/release.ts";
+import {
+  COMMIT_VAR,
+  RELEASE_VAR,
+  DEPLOYED,
+  type Role,
+} from "../config/workers.ts";
 import {
   afterFirst,
   against,
@@ -360,6 +366,22 @@ function headCommit(): string {
   const at = (args: string[]) =>
     execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
   return `${at(["rev-parse", "--short=12", "HEAD"])}${at(["status", "--porcelain"]) !== "" ? "-dirty" : ""}`;
+}
+/**
+ * The release this checkout is, or "" where it's anything else: the newest one releases.json lists, when the
+ * commit that listed it is the one checked out. A shallow clone can't say which commit that was.
+ */
+function releaseHere(): string {
+  const at = (args: string[]) =>
+    execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+  if (
+    at(["rev-parse", "--is-shallow-repository"]) !== "false" ||
+    at(["status", "--porcelain"]) !== "" ||
+    at(["log", "-1", "--format=%H", "--", "releases.json"]) !==
+      at(["rev-parse", "HEAD"])
+  )
+    return "";
+  return OWN[0]?.version ?? "";
 }
 const HOSTS: Partial<Record<Role, string>> = {
   web: host,
@@ -1363,6 +1385,8 @@ step("Build every Worker for the instance");
 // Each version carries the commit it's from (its tag, and COMMIT_VAR, which a secret's change keeps),
 // so what serves afterwards can be checked against it. Taken before the build, which bakes in the var.
 const commit = headCommit();
+// Every build and upload below inherits it.
+process.env[RELEASE_VAR] = releaseHere();
 // The wasm git and repo load is staged output that `cf build` bundles as it finds it: left from
 // another commit, its answers don't fit this one's TypeScript, and every push is refused.
 const unlock = await lock();
@@ -1559,4 +1583,8 @@ say(
     : own.ADMIN_CLAIM === undefined
       ? `  ${claimPage} isn't claimed yet; its link is in the secrets folder`
       : `\n  Claim the first administrator account (one use; anyone with this link can claim it). A new hostname\n  can take some minutes to answer, while Cloudflare makes its certificate:\n  ${claimPage}?code=${own.ADMIN_CLAIM}`,
+);
+// Said before it happens (apps/auth/src/release/release-ops.ts): the first read is a day after the claim.
+say(
+  `\n  About once a day, this githost reads the public list of githost's releases from GitHub, which can see\n  your domain. To turn that off: https://${host}/settings/instance/version`,
 );
