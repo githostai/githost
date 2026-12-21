@@ -55,7 +55,13 @@ function issueOf(i: NonNullable<Row["status"]>["issue"]): SpokeIssue | null {
 function troubleOf(a: Row): Trouble | null {
   const s = a.suspended;
   if (s !== null && s.cause === "suspended")
-    return { kind: "chosen", by: s.by, why: s.reason, since: ms(s.at) };
+    return {
+      kind: "chosen",
+      by: s.by,
+      why: s.reason,
+      since: ms(s.at),
+      top: s.top,
+    };
   if (a.stopped !== null)
     return { kind: "fault", cause: "creator-left", since: null, until: null };
   if (a.stopped_by !== null)
