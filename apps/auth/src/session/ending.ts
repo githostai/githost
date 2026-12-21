@@ -228,6 +228,15 @@ function sentence(
   }
 }
 
+/**
+ * A cause's sentence with nobody named and nothing more said, as a kept run (timeline_run) is read:
+ * "ran out of budget", "lost contact with its computer". Capitalized, for a line of its own.
+ */
+function causeWords(cause: Cause, place: Place | null): string {
+  const words = sentence(cause, null, "", false, place);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 /** The one act a failure told to a person asks: start it again, sign in, fund it, look at billing, or at its sessions. */
 type Act = "start" | "login" | "fund" | "billing" | "look";
 
@@ -588,6 +597,7 @@ export {
   MAX_DETAIL,
   cutTo,
   causeOfText,
+  causeWords,
   endedOf,
   endingOf,
   folds,

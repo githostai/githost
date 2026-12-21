@@ -672,7 +672,7 @@ const agents: Tool = {
   name: "agents",
   title: "Your reports",
   description:
-    "The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `now`, where its newest session stands (`moment`: `started`, `resumed`, `waiting` `until` a time, `failed` or `ended`; `why`, such as `start`, `turn`, `budget`, `stopped` or `runner-lost`; and `detail`, the runner's or Claude Code's own words), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). A page of 50; `next` continues.",
+    "The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `now`, where its newest session stands (`state`: `running`, `asleep`, or `none` once it ended; `cause`, why it isn't working, such as `limit`, `turn-refused`, `budget`, `stopped` or `machine-lost`), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). A page of 50; `next` continues.",
   inputSchema: object(
     {
       org: ORG,
@@ -809,17 +809,11 @@ function nowOf(
   return n === undefined || read.unread.has(agentId) ? {} : { now: nowOut(n) };
 }
 
-/** A session moment as `agents` answers it: why it isn't running, in the runner's words too. */
+/** Where its newest session stands, as `agents` answers it: its run's state, and why it isn't working. */
 function nowOut(n: TenantClient.Status.AgentNow | null) {
   return n === null
     ? null
-    : {
-        moment: n.moment,
-        why: n.why,
-        until: n.until === null ? null : new Date(n.until).toISOString(),
-        detail: n.detail,
-        at: new Date(n.at).toISOString(),
-      };
+    : { state: n.state, cause: n.cause, at: new Date(n.at).toISOString() };
 }
 
 /**

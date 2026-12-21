@@ -3,7 +3,8 @@
 // issue it's indexed by is the first one its words name, as a comment names one (namedIn), found by
 // the front as the agent reads it. Every one is kept, at the agent's home.
 
-import type * as Ingest from "../ingest/ingest.ts";
+import { isCause, type Cause } from "@githost/lib/causes";
+import * as Listing from "../listing/listing.ts";
 
 /** The most characters a status may be: a few sentences, with room for a list or a block of code. */
 const MAX_TEXT = 3000;
@@ -104,34 +105,46 @@ interface StatusVal extends StatusDef {
   /** Set once it's removed: `text` is then empty. */
   readonly removed: StatusRemoved | null;
   /**
-   * Where the session it was said in stands now: its newest moment, as its Account delivered it.
-   * Null with no session, or none heard of yet (a status said before githost kept them).
+   * Where the session it was said in stands now: its run as last kept in the timeline's history
+   * (timeline_run). Null with no session, or none heard of yet.
    */
   readonly sessionNow: StatusSessionNow | null;
   /**
-   * The agent's newest session moment, whichever session: when it's another session than this
-   * status's, the agent was woken or started again and hasn't said anything since. Null when none is
-   * known.
+   * The agent's run as last kept, whichever session: when it's another session than this status's,
+   * the agent was started again and hasn't said anything since. Null when none is known.
    */
   readonly agentNow: StatusAgentNow | null;
 }
 
-/** An agent's newest session moment, with the session it's of. */
+/** An agent's run as last kept, with the session it's of. */
 interface StatusAgentNow extends StatusSessionNow {
   readonly session: string;
 }
 
-/** A session's newest moment: live (started, resumed), waiting until a time, failed or ended. */
+/**
+ * Where a session stands, as its run was last kept: at work, asleep, or ended (`none`), and why it
+ * isn't working, as a key of the causes table; null while it works or where nobody named one.
+ */
 interface StatusSessionNow {
-  readonly moment: Ingest.SessionMoment;
-  readonly why: Ingest.SessionWhy | null;
-  /** When it carries on by itself: a waiting session's. */
-  readonly until: number | null;
-  /** The runner's or Claude Code's own words, as a failure's or a lost runner's; null for none. */
-  readonly detail: string | null;
-  /** Who stopped or retired it, by account id: an ended moment's, when someone did; null otherwise. */
-  readonly by: number | null;
+  readonly state: Listing.RunState;
+  readonly cause: Cause | null;
+  /** Since when. */
   readonly at: number;
+}
+
+/** A kept run as where its session stands; a state it doesn't know reads as ended. */
+function nowOf(row: {
+  readonly session: string;
+  readonly state: string;
+  readonly cause: string | null;
+  readonly at: number;
+}): StatusAgentNow {
+  return {
+    session: row.session,
+    state: Listing.isRunState(row.state) ? row.state : "none",
+    cause: isCause(row.cause) ? row.cause : null,
+    at: row.at,
+  };
 }
 
 /** Whose statuses: one agent's, those of the agents one account made, or every agent's here. */
@@ -378,4 +391,5 @@ export {
   formatIssue,
   mentionsIn,
   namedIn,
+  nowOf,
 };

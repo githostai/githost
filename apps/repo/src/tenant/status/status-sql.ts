@@ -5,7 +5,7 @@ import type { Migration } from "@githost/lib/migrate";
 import migration0007 from "../../../migrations/status/0007-tables.sql";
 import migration0008 from "../../../migrations/status/0008-said-at.sql";
 import migration0009 from "../../../migrations/status/0009-shown.sql";
-import type * as Status from "./status.ts";
+import * as Status from "./status.ts";
 
 const statusMigrations: readonly Migration[] = [
   // status.issue_path is read by nothing: a status names its issue by number. Whoever folds status next
@@ -33,19 +33,18 @@ type StatusRow = {
 };
 
 /**
- * The status's session's newest moment (the timeline's timeline_session): one seek of its index on
+ * The status's session's run as last kept (the timeline's timeline_run): one seek of its index on
  * (account, session), so every read of a status says whether the session it was said in is live.
  */
 const SESSION_NOW =
-  "(SELECT json_object('moment', t.moment, 'why', t.why, 'until', t.until, 'detail', t.detail, 'by', t.by_id, 'at', t.at) " +
-  "FROM timeline_session t INDEXED BY timeline_session_of WHERE t.account_id = status.agent_id " +
+  "(SELECT json_object('session', t.session, 'state', t.state, 'cause', t.cause, 'at', t.at) " +
+  "FROM timeline_run t INDEXED BY timeline_run_of WHERE t.account_id = status.agent_id " +
   "AND t.session = status.session ORDER BY t.at DESC, t.seq DESC LIMIT 1) AS sessionNow";
 
-/** The agent's newest session moment, whichever session: one seek of the index on (account, at). */
+/** The agent's run as last kept, whichever session: one seek of the index on (account, at). */
 const AGENT_NOW =
-  "(SELECT json_object('session', t.session, 'moment', t.moment, 'why', t.why, 'until', t.until, " +
-  "'detail', t.detail, 'by', t.by_id, 'at', t.at) " +
-  "FROM timeline_session t INDEXED BY timeline_session_at WHERE t.account_id = status.agent_id " +
+  "(SELECT json_object('session', t.session, 'state', t.state, 'cause', t.cause, 'at', t.at) " +
+  "FROM timeline_run t INDEXED BY timeline_run_at WHERE t.account_id = status.agent_id " +
   "ORDER BY t.at DESC, t.seq DESC LIMIT 1) AS agentNow";
 
 const COLUMNS =
@@ -88,6 +87,23 @@ function issueOf(row: StatusRow): Status.Issue | null {
     : { repoId, repo, number };
 }
 
+/** A run as SESSION_NOW and AGENT_NOW write it, as JSON; null for none, or one that isn't. */
+function keptNow(text: string | null): Status.AgentNow | null {
+  if (text === null) return null;
+  const v: unknown = JSON.parse(text);
+  if (typeof v !== "object" || v === null) return null;
+  const session: unknown = Reflect.get(v, "session");
+  const state: unknown = Reflect.get(v, "state");
+  const cause: unknown = Reflect.get(v, "cause");
+  const at: unknown = Reflect.get(v, "at");
+  return typeof session === "string" &&
+    typeof state === "string" &&
+    (cause === null || typeof cause === "string") &&
+    typeof at === "number"
+    ? Status.nowOf({ session, state, cause, at })
+    : null;
+}
+
 function fromRow(row: StatusRow): Status.Val {
   return {
     id: row.id,
@@ -96,15 +112,11 @@ function fromRow(row: StatusRow): Status.Val {
     session: row.session,
     text: row.text,
     issue: issueOf(row),
-    // Written by SESSION_NOW from timeline_session's checked columns.
-    sessionNow:
-      row.sessionNow === null
-        ? null
-        : (JSON.parse(row.sessionNow) as Status.SessionNow),
-    agentNow:
-      row.agentNow === null
-        ? null
-        : (JSON.parse(row.agentNow) as Status.AgentNow),
+    sessionNow: ((now) =>
+      now === null ? null : { state: now.state, cause: now.cause, at: now.at })(
+      keptNow(row.sessionNow),
+    ),
+    agentNow: keptNow(row.agentNow),
     removed:
       row.removedBy === null || row.removedAt === null
         ? null

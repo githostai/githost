@@ -2725,14 +2725,11 @@ async function fakeTenant(
             lastAt: Date.UTC(2026, 11, 3),
             lastPushAt: Date.UTC(2026, 11, 2),
             repos: 2,
-            // Asleep after a failed turn, with Claude Code's words.
+            // Asleep after a failed turn.
             now: {
               session: "s-1",
-              moment: "failed",
-              why: "turn",
-              until: null,
-              detail: "API Error: 529 overloaded",
-              by: null,
+              state: "asleep",
+              cause: "turn-refused",
               at: Date.UTC(2026, 11, 3),
             },
           })),
@@ -2797,18 +2794,16 @@ async function fakeTenant(
             before: null,
             after: { at: at - 1, by: 1, rank: 0 },
           },
-          // The session that stop ended, and who stopped it.
+          // The session that stop ended.
           {
             id: "n4",
             at: at - 2,
             agentId,
             kind: "session",
             session: "s-1",
-            moment: "ended",
-            why: "stopped",
-            until: null,
-            detail: null,
-            by: 1,
+            state: "none",
+            cause: "stopped",
+            first: false,
           },
         ],
         next: null,
@@ -2863,9 +2858,8 @@ async function fakeTenant(
       issue: { repoId: 501, repo: "acceptance/pin", number: 7 },
       removed: null,
       sessionNow: {
-        moment: "waiting",
-        why: "limit",
-        until: Date.UTC(2026, 11, 3, 1),
+        state: "asleep",
+        cause: "limit",
         at: Date.UTC(2026, 11, 3),
       },
       agentNow: null,

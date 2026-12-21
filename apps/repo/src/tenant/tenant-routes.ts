@@ -1738,7 +1738,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["mcp"], "status")],
     subrequests: 0,
     summary:
-      "Where each of ?ids= (at most 100) stands now, its newest session moment or null when none is known, for whoever reads its statuses: itself, its chain, the Tenant's owners (StatusOps.requireAgent). One it may not read is in `refused`, never shown as no session.",
+      "Where each of ?ids= (at most 100) stands now, its newest session's run as kept, or null when none is known, for whoever reads its statuses: itself, its chain, the Tenant's owners (StatusOps.requireAgent). One it may not read is in `refused`, never shown as no session.",
     rows: { read: 10, written: 0 },
   },
   // reviews

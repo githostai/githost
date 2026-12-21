@@ -601,9 +601,8 @@ owner's Claude usage limit says `waiting_until`: nothing wakes it before then, a
 then to carry on. Whoever made the agent hears each of these as it happens, and again when the agent
 is back at work.
 
-A session under Remote Control says `remote_control: true` once its runner has said its link, and its
-timeline has a `remote-control` moment each time the link is new (a resume that couldn't reattach
-makes one). `remote_control_url`, the `https://claude.ai/code/…` link itself, is there only for the
+A session under Remote Control says `remote_control: true` once its runner has said its link.
+`remote_control_url`, the `https://claude.ai/code/…` link itself, is there only for the
 person whose Claude login it runs on, the one person it opens for; it's null for everyone else.
 
 While it runs, `remote_control_link` says whether the Claude app can reach it over that link: `{live, since}`,

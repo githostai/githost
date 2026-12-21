@@ -137,10 +137,9 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   not what it read: reads aren't recorded. All three come from the index in one call per
   page, so they lag a write briefly.
   `session_now` is where its newest session stands, from the same call:
-  `{"session", "moment", "why", "until", "detail", "at"}`, as a status's (see
-  [Statuses](statuses.md#post-apiv3userstatuses)). `moment` is `started` or `resumed` (at work), `waiting` (asleep
-  until `until`, as after a usage limit), `failed` (asleep and can't go on by itself: `why` says what
-  failed, a turn, a wake or a start, and `detail` has the runner's or Claude Code's words), or `ended`.
+  `{"session", "state", "cause", "at"}`, as a status's (see
+  [Statuses](statuses.md#post-apiv3userstatuses)): `running`, `asleep` or `none` (ended), and why it
+  isn't working as a key of the [causes](runners.md#waking).
   It's `null` when githost hasn't heard of one. `GET /api/v3/orgs/{org}/agents` answers the same, so
   who is asleep, stuck or gone is one call for a whole organization.
   With `?sort=tree|changed|status`, each row also has `run`, its newest live session as a workflow run
