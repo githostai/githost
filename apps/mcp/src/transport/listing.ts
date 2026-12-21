@@ -19,7 +19,12 @@ const SESSION_ID = new RegExp(
 /** The hash of each caller kind's list, worked out once in this isolate. */
 const hashes = new Map<boolean, Promise<string>>();
 
-/** The hash of what a connector, or an agent, is offered: both of a connector's lists, with views and without. */
+/**
+ * The hash of what a connector, or an agent, is offered: both of a connector's lists, with views and
+ * without, since it's checked before the session that says which is read. The list doesn't depend on
+ * a grant (a tool the grant doesn't cover is refused when called); if it comes to, the grant belongs
+ * in this hash.
+ */
 function listHash(connector: boolean): Promise<string> {
   const known = hashes.get(connector);
   if (known !== undefined) return known;
