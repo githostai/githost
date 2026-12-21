@@ -100,7 +100,8 @@ const TOKEN_PERMISSIONS = [
 ] as const;
 /**
  * What an agent's grant may name: a token's permissions. Whether it makes and starts agents is its
- * own switch, `mayStart` (githost#530), never a permission.
+ * own switch, `mayStart` (githost#530), never a permission. Taking one out reaches every stored copy of
+ * a grant: docs/contributing/access.md, "Where a grant is kept", lists them.
  */
 const GRANT_PERMISSIONS = TOKEN_PERMISSIONS;
 /** What a job token may carry: write at most; never secrets, variables, repository_hooks, administration. */
@@ -143,6 +144,7 @@ const ISSUER_NAMES = [
   "web",
   "git",
   "engine",
+  "ports",
 ] as const;
 type IssuerName = (typeof ISSUER_NAMES)[number];
 
@@ -192,7 +194,13 @@ const KIND_KEYS: Readonly<Record<ClaimsKindRow, ClaimsKindKeys>> = {
   runner: { ring: "principal", iss: ["auth"], lifetime: CLAIMS_MS },
   job: { ring: "service", iss: ["repo"], lifetime: MAX_JOB_CLAIMS_MS },
   mod: { ring: "service", iss: ["repo"], lifetime: CLAIMS_MS },
-  report: { ring: "service", iss: ["engine"], lifetime: MAX_JOB_CLAIMS_MS },
+  // repo's for a job handed to a person's own computer, the engine's for one in a Container: the report
+  // routes check which against the job's own row (repo ci-http.ts runningJob; githost#463).
+  report: {
+    ring: "service",
+    iss: ["engine", "repo"],
+    lifetime: MAX_JOB_CLAIMS_MS,
+  },
   packs: { ring: "service", iss: ["repo"], lifetime: MAX_PACKS_CLAIMS_MS },
   service: { ring: "service", iss: ISSUER_NAMES, lifetime: CLAIMS_MS },
 };
@@ -279,7 +287,7 @@ const MAX_ISSUER_NAME = Math.max(...ISSUER_NAMES.map((name) => name.length));
 const SEAL_VERSION = 2;
 /**
  * What starts every seal of this version. Every seal starts `v<digits>.`, and no raw githost token
- * can: tokens are `gh<k>_…` (ghp_, gho_, ghu_, ghr_, ghc_, gha_, a job's ghs_, a runner's ghn_), all
+ * can: tokens are `gh<k>_…` (ghp_, gho_, ghu_, ghr_, ghc_, gha_, ghm_, a job's ghs_, a runner's ghn_), all
  * `gh`. So an edge tells a seal from a raw token by its first bytes.
  */
 const SEAL_PREFIX = "v2.";

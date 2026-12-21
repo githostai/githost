@@ -54,8 +54,8 @@ A read takes one of three ways, and which one decides whether it still works in 
 - **A board in the Project's own order,** with its columns from one single-select or iteration field, reads a page of
   each column down a stored index, `open_values`, at any size (`boardInOrder`). It has a row for each unarchived item and
   each such field, and a count for each column. Database triggers keep it, so every way of writing an item does. A new field's is filled a page at a time, and until then its board reads the copy.
-- **Everything else** (a filter, a sort by a field, groups, sums, charts, auto-archive) works from a copy of the open
-  items and their values, kept in the object's memory. It's read whole the first time it's needed after the object wakes, and
+- **Everything else** (a filter, a sort by a field, groups, sums, charts, auto-archive, and GraphQL's `items(query:)` and
+  REST's `q`, through `GET /items?query=`) works from a copy of the open items and their values, kept in the object's memory. It's read whole the first time it's needed after the object wakes, and
   each write keeps it current (`selectLiveItems`).
 - **A filter is compiled against the fields in hand** (projects-filter.ts), and makes no call. An iteration field keeps
   only a window (the active one, the next 50 and the last 3 completed) plus the iterations its items name. So before a
@@ -132,7 +132,13 @@ of an issue or pull request. A copy would go on saying what has since been edite
 reads the Project instead of whoever reads the repository. When text is needed, each repository is asked as the caller
 (`GET /items/texts`), and a page ends before it would need more than `MAX_TEXT_REPOS` of them. Text the caller can't
 read is null in REST and an error on the field in GraphQL, never an empty string. A draft's text lives nowhere but its
-Project.
+Project, and so do its assignees: the fronts name them (GraphQL by global id, MCP and the panel by login, one directory
+read each for people and agents), and the Project keeps each once, at most `MAX_DRAFT_ASSIGNEES`, telling nobody. The
+panel offers whom a writer may pick (`GET /assignable`, `draftOffered` in `item-pane.ts`): a person's Project's owner and
+its collaborators, and for an organization's Project its members' first page by login as a member reads them, all named
+by the directory's `assignable`, which leaves out whoever is gone and filters by login (`who_q`). Members past that
+first page are found by the filter only when they're on it, so an organization with more than 50 members would need
+the Tenant to rank them, as `/reach/assignable` does for a repository.
 
 What it does keep follows the issue. The Repo queues each change to the Projects holding it (`project-items/facts`).
 Renaming, recoloring, closing, deleting or restoring a label or milestone changes every issue that carries it, so the
@@ -249,7 +255,8 @@ since they start no earlier than the first item's oldest one. Past `MAX_COPIED_I
 ## Saves that are refused or lost
 
 - **A refused save** draws the page again with what was typed. A draft's form carries a digest of the text it was drawn
-  with, because the item's own time also moves when its Status changes.
+  with, because the item's own time also moves when its Status changes. Its assignees are a form of their own, the
+  whole set ticked, as an issue's sidebar sends them.
 - **A save whose answer was lost** may have gone through. **Try again** is offered for every write but adding an item,
   which would add it twice. A move or a value names the item's time (`expect`), and archiving or restoring twice does no
   more than once. If a second try is refused, the page says the item "had changed already", since the change may have

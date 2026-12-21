@@ -887,10 +887,13 @@ function deliver(
         : [];
   const only: Inbox.Reason | null =
     pass.kind === "team" ? "team_mention" : null;
-  // Its subscribers hear it while it's open, and hear it close (subscriptions stop there).
+  const assignees = IssuesSql.selectAssignees(sql, number);
+  // Its subscribers hear it while it's open, and hear it close (subscriptions stop there). What's
+  // its assignees' to act on reaches its subscribers only when it has none.
   const subscribersHear =
     NotifyRecipients.heardByParticipants(event.type) &&
-    (row.state === "open" || isClosing(event.type));
+    (row.state === "open" || isClosing(event.type)) &&
+    !(NotifyRecipients.assigneesFirst(event.type) && assignees.length > 0);
   const page =
     pass.kind !== "team" && pass.kind !== "watchers" && subscribersHear
       ? IssuesSql.selectSubscribers(
@@ -900,7 +903,6 @@ function deliver(
           Notify.PARTICIPANT_PAGE,
         )
       : [];
-  const assignees = IssuesSql.selectAssignees(sql, number);
   const input: NotifyRecipients.Input = {
     type: event.type,
     actorId: event.actor?.accountId ?? null,
@@ -1010,11 +1012,13 @@ function deliver(
   // The actor's own change is a look: their thread on the item is read up to it. Not a reference
   // from another repository: its writer acted there, and may not read here (issues-xref.ts). Nor a
   // retired agent's work handed on: done as its heir, who hasn't seen it, and whose look would read
-  // the agent's own unheard line, passed to them just before (heir/handoff-ops.ts), unsettled.
+  // the agent's own unheard line, passed to them just before (heir/handoff-ops.ts), unsettled. Nor
+  // an issue unblocked: its actor closed another issue, and hasn't seen this one for it.
   if (
     event.actor !== null &&
     pass.kind === "all" &&
     input.handedBack !== true &&
+    !NotifyRecipients.assigneesFirst(event.type) &&
     !(
       event.type === "issues.cross_referenced" &&
       event.payload["from"] !== "here"

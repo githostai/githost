@@ -161,7 +161,7 @@ function accept(context: Ctx.Context, server: WebSocket, now: number): void {
   for (const old of before) shut(old, 4001, "replaced");
   const jobs = context.storage.transactionSync(() => {
     if (before.length === 0 && RunnerSql.selectLinkTold(context.sql) !== true)
-      ToldActor.queueTold(context, now);
+      ToldActor.queueToldOnline(context, now);
     return JobsOps.push(context, now, true);
   });
   for (const job of jobs) send(server, { kind: "job", job });
@@ -194,6 +194,26 @@ function callBack(context: Ctx.Context, now: number): void {
   for (const ws of context.state.getWebSockets())
     if (!context.state.getTags(ws).includes(PUSH))
       send(ws, { kind: "ready", queued });
+}
+
+/**
+ * Hand `job` to the connected runner now, on its newest socket: a workflow job, taken as it's asked
+ * (jobs-ops.ts enqueueWorkflow). Whether it went; if not, a socket that connects within the grace is
+ * handed it again with what it holds, and one lost drops it.
+ */
+function give(
+  context: Ctx.Context,
+  job: RunnerQueue.Job,
+  now: number,
+): boolean {
+  const newest = liveSockets(context, now)[0];
+  return newest !== undefined && send(newest, { kind: "job", job });
+}
+
+/** Ask the connected runner for a report now, not at its next: something its answer says can't wait. */
+function askReport(context: Ctx.Context, now: number): void {
+  const newest = liveSockets(context, now)[0];
+  if (newest !== undefined) send(newest, { kind: "report" });
 }
 
 /**
@@ -293,8 +313,10 @@ export {
   STALE_MS,
   WATCH_MS,
   accept,
+  askReport,
   closed,
   connected,
+  give,
   nextWatch,
   offer,
   online,

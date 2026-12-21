@@ -9,7 +9,7 @@ order: 2
 `pnpm selfhost` deploys githost to a Cloudflare account of yours, as one instance under one
 hostname. It creates what the instance needs (D1 databases, R2 buckets, KV namespaces, queues, an
 API token for R2), builds and pushes the container images the account doesn't have yet, makes the
-instance's keys, and deploys the eight Workers.
+instance's keys, and deploys the nine Workers.
 
 This page is the steps, then reference: the command's flags, what to check before and
 after, what an instance runs, its limits and cost, and plans and billing.
@@ -160,14 +160,15 @@ It needs
 neither the secrets folder nor the settings file: `--host` only finds the account. If Cloudflare
 refuses something, it says what's still there, and the same command picks up where it stopped.
 
-engine and api bind each other, and Cloudflare refuses to delete either of two Workers bound to each other.
-So before deleting anything, removal uploads engine once more without its api binding. It builds it from the
+engine and hooks bind api, which reaches both of them in turn, and Cloudflare refuses to delete either of two
+Workers bound to each other. So before deleting anything, removal uploads engine and hooks once more without
+their api binding. It builds them from the
 instance file the last deploy from the same checkout wrote, under `.cloudflare/selfhost-system/<host>/`. Without
 that file it says so and relies on the delete's own force flag, which Cloudflare says deletes a Worker even
 when others bind it.
 
-On a fresh instance the deploy does the reverse. engine goes up first without the api binding, then api, then
-engine again with it.
+On a fresh instance the deploy does the reverse. engine and hooks go up first without the api binding, then
+api, then each of them again with it.
 
 Another instance in the same account keeps everything, even one whose prefix begins with this one's
 (`gh-test` beside `gh`). Removal deletes only the names a deploy or a [trial](#a-trial-instance) makes. Any
@@ -321,12 +322,39 @@ The deploy asks only whether [sign-in works](#sign-in-checked). Look at the rest
 **How long it takes.** githost.ai's deploys on December 18, 2026 took about ten minutes to build and two and a half to
 upload. A first deploy from an ARM Mac took about 35 minutes, 30 of them building the images under emulation (three images then).
 
+## Recording each deploy
+
+A deploy can record itself as a deployment on a repository, a githost one or a GitHub one. It shows on
+that repository's **Deployments** page, from its start to how it ended
+([Deployments](../using/repositories.md#deployments)). It's off unless you give both of these in the
+deploy's environment:
+
+```sh
+export GITHOST_DEPLOYMENTS_REPO=https://githost.example.com/you/githost   # the repository's address
+export GITHOST_DEPLOYMENTS_TOKEN=…                                         # may write deployments there
+export GITHOST_DEPLOY_LABEL=12                                              # optional: what you call this deploy
+```
+
+Give it a token that may only write deployments on that one repository. On githost, that's an agent whose grant is
+`{"permissions": {"deployments": "write"}, "repositories": ["you/githost"]}`
+([grants](../using/agents.md#agents-that-start-agents-and-their-grants)).
+
+The deployment is of the checkout's full commit, in an environment named for the host, made once the deploy
+starts changing anything. It's `in_progress` while the deploy runs, then `success` once every Worker serves
+the new version (with how many images were new, kept and left out), or `failure` with the step it stopped at.
+A success marks the deploy before it inactive. Going back is a deploy of an earlier commit, recorded like any
+other. The commit has to be on that repository, the one `GITHOST_DEPLOYMENTS_REPO` names, and not only on another copy of it: push what you deploy there first, and check with `git ls-remote <its address> <your ref>`. Otherwise it's refused (`422 No ref found`) and the deploy goes on unrecorded.
+
+A deploy never fails or waits for long because of its record. Each call has a ten-second timeout, and a refusal
+or a failure is a warning in the deploy's output. If the deploy is stopped from outside (Ctrl-C, a closed
+terminal), its deployment stays `in_progress` until the next one marks it inactive.
+
 ## What runs
 
 Eight Workers, `<prefix>-web`, `-api`, `-mcp`, `-git`, `-auth`, `-repo`, `-hooks` and `-engine`.
 `web` answers at `<host>` and `www.<host>`, `api` at `api.<host>`, and `mcp` at `<host>/mcp`.
 `mcp.<host>/mcp` answers too, for clients set up with that address.
-[ARCHITECTURE.md](../../ARCHITECTURE.md#the-eight-workers) says what each does and who may call whom.
+[ARCHITECTURE.md](../../ARCHITECTURE.md#the-nine-workers) says what each does and who may call whom.
 Beside them:
 
 | What                                                             | Where it's kept                                                               |
@@ -487,6 +515,11 @@ in each Cloudflare location. It allows periods of 10 or 60 seconds only
 so the limit is 60 a minute rather than GitHub's 60 an hour. For GitHub's figure, add a WAF
 rate-limiting rule for `/api/v3/*` and `/api/graphql` requests without an `Authorization` header.
 
+A stranger's page views and raw files, and what the web UI charges a stranger's address, are
+counted on auth's `AddressDomain`: one Durable Object for each address (an IPv6 client is its /64),
+created near its first request, which keeps the minute's counts in memory. Each charged request
+costs one Durable Object request and nothing written; a page kept at the edge isn't charged.
+
 ### Web crawlers
 
 `/robots.txt` asks crawlers for what GitHub's does. They may read a public repository's front page, its
@@ -501,7 +534,7 @@ crawlers away before they reach githost, or add to `robots.txt`, from the zone's
 ## Push hooks run in the Worker Loader
 
 A repository's [push hooks](../using/mods.md) run in a Dynamic Worker, with no network, no keys and
-50 ms of CPU for each call. Dynamic Workers need the Workers Paid plan and bill only when used
+50 ms of CPU for each call. A hook that calls githost's API has 200 ms, and is run from the `githost-mod-runs` queue. Dynamic Workers need the Workers Paid plan and bill only when used
 ([pricing](https://developers.cloudflare.com/dynamic-workers/pricing/)): requests and CPU at Workers
 rates, and $0.002 for each distinct Dynamic Worker a day, past 1,000 a month. One is a repository's
 `register.ts` at one version, however often it runs. Hook runs don't count toward plans.

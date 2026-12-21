@@ -1,0 +1,46 @@
+---
+// Settings → Security log: what changed in who can sign in as you, what acts for you and what it reaches,
+// newest first, by whoever did it (lib/account/audit.ts). Only you read it, not your agents. `?what=` and
+// `?why=` narrow it.
+import AuditList from "../../components/AuditList.astro";
+import PageHeader from "../../components/PageHeader.astro";
+import Pagination from "../../components/Pagination.astro";
+import SettingsLayout from "../../layouts/SettingsLayout.astro";
+import { auditOf, auditWord } from "../../lib/account/audit";
+import { viewerRef } from "../../lib/account/read";
+import { keyAt, keyLinks, seqKey } from "../../lib/paging";
+
+const { services, me } = Astro.locals;
+if (me?.kind !== "user") return Astro.rewrite("/404");
+const word = (name: string): string | null => {
+  const v = Astro.url.searchParams.get(name) ?? "";
+  return auditWord(v) ? v : null;
+};
+const what = word("what");
+const why = word("why");
+const at = keyAt(Astro.url, seqKey);
+const page = await auditOf(services, me.name, viewerRef(services).accountId, { before: at.after === null ? null : Number(at.after), what, why }, me.name);
+const links = keyLinks(Astro.url, at, page.next);
+---
+<SettingsLayout title="Security log" current="security-log">
+  <PageHeader title="Security log">
+    <Fragment slot="description">Changes to how you sign in, your tokens and connected apps, your agents and what they may do, and who can reach your repositories. Only you see it.</Fragment>
+  </PageHeader>
+  <div class="stack-lg">
+    {(what !== null || why !== null) && <p class="sl-d">Showing one kind of change. <a href={Astro.url.pathname}>Show everything</a></p>}
+    <Pagination label="Pages of your security log" previous={links.previous} following={links.next}>
+      <section class="set-sec" aria-label="Entries">
+        <div class="set-sheet">
+          {page.items.length === 0 ? (
+            <p class="set-empty">{at.after === null ? "Nothing recorded yet." : "No earlier entries."}</p>
+          ) : (
+            <AuditList rows={page.items} />
+          )}
+        </div>
+      </section>
+    </Pagination>
+  </div>
+</SettingsLayout>
+<style>
+  .sl-d { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
+</style>

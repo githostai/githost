@@ -5,6 +5,7 @@
 //
 //   GET  /api/runner                         → the runner, as githost has it
 //   POST /api/runner/join, /join/answer, /join/collect → how a computer gets its credential (runner-join.ts)
+//   GET  /api/runner/codespace               → {codespace}: what a person's codespace is opened on, for its githostd as it comes up
 //   DELETE /api/runner                       → 204: the computer removes itself (githostd's `leave`); then its credential is the one 401
 //   GET  /api/runner/channel (WebSocket)     → a computer's jobs pushed down it, {"kind":"job","job"}; "ping" → "pong"
 //   POST /api/runner/jobs/take {wait}        → {job} or {job: null} after waiting ≤ 50 s; leased (a container's)
@@ -12,9 +13,15 @@
 //   POST /api/runner/jobs/:id/ack {ok, …}    → {job}
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
-//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?} → {stop, unknown}
+//   POST /api/runner/ci/take {repoId, jobId} → a workflow job its queue handed this computer, whole (ci-take.ts)
+//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, platform?: {os, arch},
+//        workflows?: {refused: string | null}} → {stop, unknown}
 //        a codespace's: {sandbox_refused?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
+//        as githost reads one (lib's devcontainer.ts)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
+//   POST /api/runner/credential              → a codespace's: {token, expires_at (unix s), login}, its person's for its one
+//        repository; or {token: null, why: no-repository | no-access | not-allowed, by: login or null}; 503 when it can't be asked
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
@@ -54,22 +61,29 @@
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+import { ciTake } from "./ci-take.ts";
 import { isIdleMinutes } from "@githost/lib/machine-state";
 import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
 import type * as Claude from "@githost/auth/claude";
+import type * as Codespace from "@githost/auth/codespace";
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as ClaudeClient from "@githost/auth/claude-client";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
 import * as RunnerClient from "@githost/auth/runner-client";
 import * as SessionClient from "@githost/auth/session-client";
 import * as Credential from "@githost/auth/credential";
-import { namedByIds, type Reads } from "@githost/directory/read";
+import { namedByIds, reposByIds, type Reads } from "@githost/directory/read";
+import { machineSetupOf } from "@githost/lib/machine-setup";
 import { ranOnOf } from "@githost/lib/agent-model";
 import { BodyChanged } from "@githost/lib/body-changed";
 import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
 import { HttpError } from "@githost/lib/http-error";
 import { chargeVerify } from "@githost/lib/shed";
+import {
+  devcontainerStart,
+  isDevcontainerPath,
+} from "@githost/lib/devcontainer";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
 import { notForAgent } from "@githost/lib/secret-names";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
@@ -668,11 +682,15 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       : [],
     // What it runs: a field that isn't a version is dropped, never refused.
     versions: versionsOf(b["versions"]),
+    // What it is, and whether it takes workflow jobs (githost#463): what isn't one is not said, never refused.
+    platform: RunnerQueueClient.platformOf(b["platform"]),
+    workflows: RunnerQueueClient.reportWorkflowsOf(b["workflows"]),
     machine: machineOf(b["machine"]),
     claude_signed_in:
       typeof b["claude_signed_in"] === "boolean"
         ? b["claude_signed_in"]
         : undefined,
+    setup: machineSetupOf(b["setup"]),
     sandbox_refused:
       typeof b["sandbox_refused"] === "string"
         ? b["sandbox_refused"]
@@ -708,6 +726,37 @@ function lastHeard(
 ): number | null {
   const heard = Math.max(seenAt ?? 0, askedAt ?? 0);
   return heard > 0 ? heard : null;
+}
+
+/**
+ * GET /api/runner/codespace: what a person's own codespace is opened on, asked once as its githostd comes up. Apart
+ * from GET /api/runner, which the engine asks each minute and which reads no repository.
+ */
+async function codespace(call: ProtocolCall, who: Verified): Promise<Response> {
+  const { on, ...opened } = await CodespaceClient.opened(
+    { AccountDomain: call.env.AccountDomain, token: who.seal },
+    { accountId: who.ownerId },
+  );
+  const repo =
+    on === null
+      ? undefined
+      : (await reposByIds(call.directory, [on.repoId])).get(on.repoId);
+  return answer({
+    codespace: {
+      name: opened.name,
+      git: opened.git,
+      repository:
+        on === null || repo === undefined
+          ? null
+          : { name: repo.owner + "/" + repo.name, ref: on.ref },
+      // Deleted since: there's no name left to say.
+      refused:
+        on !== null && repo === undefined
+          ? "Its repository isn't there any more"
+          : opened.refused,
+      devcontainer: opened.devcontainer,
+    },
+  });
 }
 
 /** GET /api/runner: the runner and its live sessions, each agent by its login. */
@@ -755,6 +804,9 @@ async function view(call: ProtocolCall, who: Verified): Promise<Response> {
     // A computer's: whether its socket is open and heard now, and when and how it last left
     // ("shutdown" or "failed"; docs/contributing/runners.md). A container's online is false: it takes over HTTP.
     online: v.online,
+    // The repositories whose `self-hosted` workflow jobs it takes, as `owner/name` when they were
+    // offered: githost-runner lists them in its terminal as it starts (githost#463).
+    workflow_repos: v.workflowRepos.map((r) => r.fullName),
     left_at: v.runner.leftAt,
     left_how: v.runner.leftHow,
     // A container's one agent, or a codespace's time, for the engine, which ends the container (its container-life.ts).
@@ -998,8 +1050,26 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
   return answer({
     stop: out.stop,
     unknown: out.unknown,
+    // Workflow jobs of repositories the computer was taken back from (githost#463).
+    ...(out.stop_workflows === undefined
+      ? {}
+      : { stop_workflows: out.stop_workflows }),
     ...(out.standing_by === undefined ? {} : { standing_by: out.standing_by }),
   });
+}
+
+/**
+ * POST /api/runner/devcontainer: the file as it is in a codespace's folder, for a setup run again after somebody
+ * changed it there. Only read: nothing is kept, and what it says to run is the machine's to run.
+ */
+async function devcontainer(call: ProtocolCall): Promise<Response> {
+  const { path, text } = await bodyOf(call.request);
+  if (typeof path !== "string" || !isDevcontainerPath(path))
+    throw refuse(400, "path: where Codespaces looks for a devcontainer.json");
+  if (typeof text !== "string") throw refuse(400, "text: the file's text");
+  // No commit: it may never have been committed.
+  const read = await devcontainerStart(path, "", text);
+  return answer({ devcontainer: read.devcontainer });
 }
 
 /** POST /api/runner/ended: the engine's word that a container is gone, on its claim and nothing else. */
@@ -1105,6 +1175,46 @@ async function token(
       : refuse(404, "no such session on this runner");
   // Unix seconds, as githostd reads it.
   return answer({ token: t.token, expires_at: Math.floor(t.expiresAt / 1000) });
+}
+
+/**
+ * POST /api/runner/credential: what `git` and `gh` use in a codespace's terminal, or why there's none, with
+ * who decided by name. 404 for a runner that isn't a codespace. When its repository or that repository's
+ * owner can't be asked, a 503 that says so: githostd says to try again, and never that access has ended.
+ */
+async function credential(
+  call: ProtocolCall,
+  who: Verified,
+): Promise<Response> {
+  let given: Codespace.Credential;
+  try {
+    given = await CodespaceClient.credential(
+      { AccountDomain: call.env.AccountDomain, token: who.seal },
+      { accountId: who.ownerId },
+    );
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404)
+      throw refuse(404, "Not Found");
+    console.error("runner credential: can't be asked", error);
+    return answer(
+      { error: "githost couldn't check this codespace's access just now" },
+      503,
+    );
+  }
+  if (given.token !== null)
+    return answer({
+      token: given.token,
+      expires_at: Math.floor(given.expiresAt / 1000),
+      login: given.login,
+    });
+  if (given.why !== "not-allowed")
+    return answer({ token: null, why: given.why });
+  const by =
+    given.by === null
+      ? null
+      : ((await namedByIds(call.directory, [given.by])).accounts.get(given.by)
+          ?.login ?? null);
+  return answer({ token: null, why: given.why, by });
 }
 
 /** The request's bytes, at most MAX_PIECE: 413 past it, by Content-Length or as they arrive. */
@@ -1283,6 +1393,8 @@ async function dispatch(
     if (m === "GET") return await view(call, who);
     throw refuse(404, "Not Found");
   }
+  if (parts.length === 1 && p0 === "codespace" && m === "GET")
+    return await codespace(call, who);
   if (parts.length === 1 && p0 === "channel" && m === "GET")
     return await channel(call, who);
   if (parts.length === 3 && p0 === "sessions" && p1 !== undefined) {
@@ -1298,6 +1410,12 @@ async function dispatch(
   if (parts.length === 3 && p0 === "jobs" && p1 !== undefined && p2 === "ack")
     return await ack(call, who, p1);
   if (parts.length === 1 && p0 === "report") return await report(call, who);
+  if (parts.length === 1 && p0 === "credential")
+    return await credential(call, who);
+  if (parts.length === 1 && p0 === "devcontainer")
+    return await devcontainer(call);
+  if (parts.length === 2 && p0 === "ci" && p1 === "take")
+    return await ciTake(call, who);
   throw refuse(404, "Not Found");
 }
 

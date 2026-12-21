@@ -92,6 +92,8 @@ pub struct State {
     /// What each socket to `/api/runner/channel` is handed as it's accepted, a list a connection.
     /// With none left, the socket is refused (404), as by a githost that has none.
     pub sockets: VecDeque<Vec<serde_json::Value>>,
+    /// Whether a report made once a socket is open waits for its answer.
+    pub hold_reports: bool,
     /// Sockets accepted, and how many of those to close, oldest first.
     pub accepted: usize,
     pub close: usize,
@@ -102,6 +104,9 @@ pub struct State {
     pub disk: BTreeMap<String, (Vec<u8>, u64)>,
     /// While this folder is there, a pack's read waits: a clone half way back (`hold_disk`).
     pub disk_hold: Option<PathBuf>,
+    /// Whether a codespace stands by for its person's agents, as githost's record has it (choice.rs
+    /// `Stands`): said with each take and report, when set.
+    pub standing_by: Option<serde_json::Value>,
 }
 
 pub struct Fake {
@@ -427,8 +432,11 @@ fn json(rq: tiny_http::Request, status: u16, v: serde_json::Value) {
     );
 }
 
-/// A runner's socket: `jobs` pushed at once, its first ping answered, and closed when `until` returns.
-fn socket(rq: tiny_http::Request, jobs: Vec<serde_json::Value>, until: impl FnOnce()) {
+type Ws = tungstenite::WebSocket<Box<dyn tiny_http::ReadWrite + Send>>;
+
+/// A runner's socket: `jobs` pushed at once, its first ping answered, and closed when `until` returns. One
+/// with a `frame` is that frame, as it is, in place of a job's.
+fn socket(rq: tiny_http::Request, jobs: Vec<serde_json::Value>, until: impl FnOnce(&mut Ws)) {
     use tungstenite::{Message, WebSocket, protocol::Role};
     let key = rq
         .headers()
@@ -443,13 +451,16 @@ fn socket(rq: tiny_http::Request, jobs: Vec<serde_json::Value>, until: impl FnOn
     let stream = rq.upgrade("websocket", answer);
     let mut ws = WebSocket::from_raw_socket(stream, Role::Server, None);
     for job in jobs {
-        let frame = serde_json::json!({ "kind": "job", "job": job }).to_string();
-        ws.send(Message::text(frame)).unwrap();
+        let frame = match job.get("frame") {
+            Some(frame) => frame.clone(),
+            None => serde_json::json!({ "kind": "job", "job": job }),
+        };
+        ws.send(Message::text(frame.to_string())).unwrap();
     }
     if ws.read().is_ok() {
         let _ = ws.send(Message::text("pong"));
     }
-    until();
+    until(&mut ws);
     let _ = ws.close(None);
     let _ = ws.flush();
 }
@@ -481,10 +492,19 @@ fn handle(
         rq.as_reader().read_to_end(&mut body).unwrap();
     }
 
+    // A call without the runner's token is kept too, as githost's gateway would answer it as the machine:
+    // the walls test looks for one from an agent.
+    if (path == "/api/runner" || path.starts_with("/api/runner/"))
+        && bearer(&rq).as_deref() != Some(runner_token)
+    {
+        let mut g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
+        g.calls
+            .push(("UNAUTHORIZED".into(), path.clone(), serde_json::Value::Null));
+        st.1.notify_all();
+        drop(g);
+        return json(rq, 401, serde_json::json!({"error": "runner token"}));
+    }
     if path == "/api/runner" {
-        if bearer(&rq).as_deref() != Some(runner_token) {
-            return json(rq, 401, serde_json::json!({"error": "runner token"}));
-        }
         let g = st.0.lock().unwrap_or_else(PoisonError::into_inner);
         let sessions: Vec<serde_json::Value> = g.sessions.values().cloned().collect();
         let mcp_url = g.mcp_url.clone().unwrap_or_default();
@@ -519,9 +539,19 @@ fn handle(
             g.calls.push(("SOCKET".into(), path.clone(), v.clone()));
             g.accepted += 1;
             let n = g.accepted;
+            let watched = g.hold_reports;
             cv.notify_all();
             drop(g);
-            return socket(rq, jobs, || {
+            return socket(rq, jobs, |ws| {
+                // Watched for the runner's own close, which is recorded among its calls.
+                if watched {
+                    while ws.read().is_ok() {}
+                    let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
+                    g.calls
+                        .push(("CLOSED".into(), path.clone(), serde_json::Value::Null));
+                    cv.notify_all();
+                    return;
+                }
                 let mut g = m.lock().unwrap_or_else(PoisonError::into_inner);
                 while g.close < n {
                     g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
@@ -541,15 +571,25 @@ fn handle(
                         .insert(j["id"].as_str().unwrap_or("").to_string(), j.clone());
                     g.taking -= 1;
                     cv.notify_all();
+                    let stands = g.standing_by.clone();
                     drop(g);
-                    return json(rq, 200, serde_json::json!({"job": j}));
+                    return json(
+                        rq,
+                        200,
+                        serde_json::json!({"job": j, "standing_by": stands}),
+                    );
                 }
                 let left = deadline.saturating_duration_since(std::time::Instant::now());
                 if left.is_zero() {
                     g.taking -= 1;
                     cv.notify_all();
+                    let stands = g.standing_by.clone();
                     drop(g);
-                    return json(rq, 200, serde_json::json!({"job": null}));
+                    return json(
+                        rq,
+                        200,
+                        serde_json::json!({"job": null, "standing_by": stands}),
+                    );
                 }
                 g = cv
                     .wait_timeout(g, left)
@@ -667,7 +707,16 @@ fn handle(
             return json(rq, 200, serde_json::json!({}));
         }
         if rest == "report" {
-            return json(rq, 200, serde_json::json!({"stop": [], "unknown": []}));
+            while g.hold_reports && g.accepted > 0 {
+                g = cv.wait(g).unwrap_or_else(PoisonError::into_inner);
+            }
+            let stands = g.standing_by.clone();
+            drop(g);
+            return json(
+                rq,
+                200,
+                serde_json::json!({"stop": [], "unknown": [], "standing_by": stands}),
+            );
         }
         return json(rq, 200, serde_json::json!({}));
     }

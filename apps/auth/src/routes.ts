@@ -7,6 +7,7 @@
 // issuer for a purpose; runner claims; a raw credential (the exchange routes only); or anonymous.
 
 import type { IssuerName } from "@githost/lib/claims";
+import { CODESPACE_STOP } from "@githost/lib/codespace-stop";
 import {
   FRONTS,
   anonymous,
@@ -823,6 +824,18 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "agents",
+    method: "POST",
+    path: "/grant/named",
+    accepts: [principal],
+    // Its Tenant and their token's Account (whoever sets its grant), the directory, the owner's Tenant to check,
+    // the token recorded, its home Tenant, and the owner's Tenant to give.
+    subrequests: 7,
+    summary:
+      "{repos}: one owner's repositories named for an agent that's made, as a making names them (githost#648): each checked on its owner's side on the caller's seal (422 `repositories-not-given` naming each that can't be, nothing changed; 422 `too-many-owners` past one owner), added to its grant's list and its person's choice as POST /grant/repositories adds one, then given. A person's agent gets a role where its person administers or writes; an organization's takes part in others' public ones only. Whoever sets its grant, never an agent. Safe to repeat. 200 {grant, version, notGiven, takesPart}.",
+    rows: { read: 18, written: 10 },
+  },
+  {
+    aspect: "agents",
     method: "PUT",
     path: "/may-start",
     accepts: [principal],
@@ -1208,7 +1221,27 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // as the person may have (Caps' ceiling), twice.
     rows: { read: 2300, written: 900 },
     summary:
-      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), and the branch (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
+      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), and the branch (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `codespaces-closed` where the instance hasn't opened them to people (PEOPLES_CODESPACES), `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/:name/machine/:op",
+    accepts: [principal, service(FRONTS, "machine")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "Its person in one of their own codespaces' machine, from its page: the door's op carried through its queue (1), which is told them by their own seal and name, and the answer returned as it is. A shell is a WebSocket relayed here, which ends once the codespace is deleted or their account ends. `down` and `tunnel` aren't a page's. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
+  },
+  {
+    aspect: "codespace",
+    method: "PUT",
+    path: "/codespaces/:name/machine/:op",
+    accepts: [principal, service(FRONTS, "machine")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "What its person writes in one of their own codespaces (a file, a draft, a commit): as GET /codespaces/:name/machine/:op, its body passed through and the answer streamed back. 404 to anyone but the person.",
   },
   {
     aspect: "codespace",
@@ -1273,12 +1306,42 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "codespace",
     method: "POST",
+    path: "/codespaces/credential",
+    accepts: [runner],
+    subrequests: 2,
+    rows: { read: 40, written: 14 },
+    summary:
+      "What `git` and `gh` use in a codespace's terminal, for that codespace's own runner alone: its person's, limited to its one repository, an hour. Asked first, and kept: the repository, as them (1), then its owner's rule (1). {token, expiresAt, login}, or {token: null, why}: `no-repository`, `no-access`, or `not-allowed` with who decided. A failure when it can't be asked. 404 for any other runner.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
     path: "/codespaces/machine",
     accepts: [service(["engine"], "codespace-machine")],
     subrequests: 0,
     rows: { read: 10, written: 0 },
     summary:
       "{codespace}: the engine's claim for one of this person's own codespaces, signed for this call, to runner claims for its RunnerQueue. The one 401 unless it's theirs and they're live.",
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/held/:id",
+    accepts: [service(["auth"], "codespace-held")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{name, displayName, held, why}: which of this person's codespaces an agent's start waits in, and why (sandbox, sign-in, not-standing-by, or null when nothing holds it), for that agent's page. Asked only by the agent's own object, for its own live session's runner (carryMachine). 404 for any id that isn't one of theirs.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/opened",
+    accepts: [runner],
+    subrequests: 3,
+    rows: { read: 12, written: 4 },
+    summary:
+      "What the codespace whose runner asks was opened on: {name, git: {name, email}, on: {repoId, ref}, refused, devcontainer}. Whether its person may still use codespaces there (the repository as them, 1; its owner's GET /codespaces/use, 1), then the setup they said to run, at the commit they saw (the Repo's GET /starts/setup as them, 1). 404 for a runner that's no codespace of theirs.",
   },
   {
     aspect: "codespace",
@@ -1289,6 +1352,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 12, written: 4 },
     summary:
       "Whether this person may still use codespaces on one's repository, asked again and kept (`accessEndedAt`), since something it rests on changed (the githost-member-left consumer): the repository, as them (1), then its owner's rule, GET /codespaces/use (1). 204; 404 for one that's gone; a failure when it can't be asked, and nothing kept changes.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/owner-stop",
+    accepts: [service(["repo"], CODESPACE_STOP)],
+    subrequests: 0,
+    rows: { read: 40, written: 25 },
+    summary:
+      "An organization's owner stops the one codespace the claim names (its Tenant's POST /codespaces/list/:id/stop): it saves its disk and shuts, by its queue after, and is in the person's audit log. {state, stateAt}, as it then is. 404 unless it's this person's and on a repository of that organization.",
   },
   {
     aspect: "place",
@@ -1309,6 +1382,46 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 70, written: 1 },
     summary:
       "Choose where an owned agent runs: {place: computer | githost | computer-or-githost, runner: a computer of the owner's, or null for any}, or null to take the choice back. Who may change a runner (whichMembers, 1). One row, read at each start. Answers as GET (1).",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/code",
+    accepts: [principal],
+    subrequests: 0,
+    rows: { read: 120, written: 10 },
+    summary:
+      "{session, agentId, port, state, path}: a one-use code, for a minute, that lets the browser the person signed in with into one port of an agent's machine, at that port's own address (program#474, src/port/port.ts). `session` is that browser's session token, which the pass it becomes ends with; `state` the SHA-256 of what its cookie there holds. A person's own signed-in session only: never a token, a session a token opened, an agent or a connector.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/pass",
+    accepts: [service(["ports"], "port")],
+    subrequests: 0,
+    rows: { read: 230, written: 10 },
+    summary:
+      "{code, state, agentId, port}: the code used up, whether or not it's right, for {pass, path, expiresAt}: a pass to that port, for 12 hours at most and no longer than the session behind it. The one 404 for a code that's used, late, for another port, from another browser, or whose session ended.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/check",
+    accepts: [service(["auth"], "port")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{pass, agentId, port}: 204 while the pass, and the session it came from, still stand; else 404.",
+  },
+  {
+    aspect: "port",
+    method: "POST",
+    path: "/ports/grant",
+    accepts: [service(["ports"], "port")],
+    subrequests: 4,
+    rows: { read: 20, written: 0 },
+    summary:
+      "{pass, port}, at the agent: {grant, exp}, a minute's signed word that the pass's person may see that port (lib's port-grant.ts). The pass checked at their Account (1), then the machine rule asked now for them (their organization standing 1; whose login, only on a refusal, 1). 404 for a pass that doesn't stand or a person who may not open it; 409 `not-running` while the machine isn't up.",
   },
   {
     aspect: "proposal",
@@ -1378,8 +1491,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, else where the agent's next start goes (GET /places/:agentId `next`): its container, when the owner's keys object, 1, keeps a Claude credential for it, or a computer, only for whoever registered it or its list (`not-allowed` with whose it is). What a person chose binds an agent that names a runner, and where nobody chose an agent can't name githost for one that goes to a computer (`not-there`).",
-    // The agent's makers are walked up to its owner, a few rows each.
-    rows: { read: 40, written: 0 },
+    // The agent's makers are walked up to its owner, a few rows each. A person naming their own codespace
+    // asks it to come up and stand by: its state, its ask and the queue's message.
+    rows: { read: 40, written: 6 },
   },
   {
     aspect: "session",
@@ -2924,7 +3038,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["web", "api"], "sign-in")],
     subrequests: 1,
     summary:
-      "What the sign-in page shows: the instance's name, the join mode, the providers.",
+      "What the sign-in page shows: the instance's name, the join mode, the providers; and what pages offer: machines, and codespaces of people's own (PEOPLES_CODESPACES).",
   },
   {
     aspect: "signin",

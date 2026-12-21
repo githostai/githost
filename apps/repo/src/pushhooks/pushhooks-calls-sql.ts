@@ -27,10 +27,16 @@ const STALE_MS = 24 * 3600_000;
 /** The most dead runs' rows one run drops as it begins: more than the one it writes. */
 const STALE_DROPPED = 4;
 
-/** Begin a run, or its next try, which ends the one before: the attempt. Drops rows of runs that died. */
+/**
+ * Begin a run, or its next try, which ends the one before: the attempt. Drops rows of runs that ended
+ * without dropping theirs, never one still running, whose row says whether it may be tried again.
+ */
 function beginCalls(sql: SqlStorage, d: CallsDef, now: number): number {
   sql.exec(
-    "DELETE FROM push_hook_calls WHERE run IN (SELECT run FROM push_hook_calls WHERE at <= ? AND run <> ? LIMIT ?)",
+    `DELETE FROM push_hook_calls WHERE run IN (SELECT c.run FROM push_hook_calls c
+       WHERE c.at <= ? AND c.run <> ?
+         AND NOT EXISTS (SELECT 1 FROM push_hook_runs r WHERE r.seq = c.run AND r.outcome = 'running')
+       LIMIT ?)`,
     now - STALE_MS,
     d.run,
     STALE_DROPPED,
@@ -73,6 +79,30 @@ function selectCalls(
     )
     .toArray()[0];
   return row === undefined ? undefined : { ...row, wrote: row.wrote === 1 };
+}
+
+/** The run's last try, whichever it was; undefined: it hasn't begun, or has ended. */
+function selectTry(
+  sql: SqlStorage,
+  run: number,
+): { readonly at: number; readonly wrote: boolean } | undefined {
+  const row = sql
+    .exec<{ at: number; wrote: number }>(
+      "SELECT at, wrote FROM push_hook_calls WHERE run = ?",
+      run,
+    )
+    .toArray()[0];
+  return row === undefined ? undefined : { at: row.at, wrote: row.wrote === 1 };
+}
+
+/** How many runs began after `at` and haven't ended. */
+function countSince(sql: SqlStorage, at: number): number {
+  return sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM push_hook_calls WHERE at > ?",
+      at,
+    )
+    .one().n;
 }
 
 /** The run asked for something that isn't a read. */
@@ -123,9 +153,11 @@ function writeRate(sql: SqlStorage, hook: string, u: Use, nowS: number): void {
 export type { CallsDef as Def, CallsVal as Val };
 export {
   beginCalls as begin,
+  countSince,
   endCalls as end,
   markWrote,
   selectCalls as select,
   selectRate,
+  selectTry,
   writeRate,
 };

@@ -222,6 +222,7 @@ export function sessionFrom(
     workdir: d.workdir,
     endedAt: d.endedAt,
     endedWhy: d.endedWhy,
+    stopCause: d.stopCause,
     endedBy: d.endedBy === null ? null : who(d.endedBy),
     unheardSince: d.unheardAt,
     queued: d.queued === true,
@@ -236,6 +237,7 @@ export function sessionFrom(
             exhausted: false,
             by: null,
             place: d.place,
+            cause: d.stopCause,
           }),
     // Woken by itself (githost woke it, or its own watch was answered) says nothing to a reader.
     ...wokenOf(d, agent, who),

@@ -19,11 +19,35 @@ function account(as: Proposal.View = PROPOSAL): (s: Sent) => Answer {
   };
 }
 
+/** Which repositories the person can read, as repo's reads answer: `mona/kiosk`, private, unless `found` says. */
+function reads(
+  found: readonly { archived: boolean }[] = [{ archived: false }],
+) {
+  return (): Answer => ({
+    status: 200,
+    body: {
+      asOf: 0,
+      unread: { names: [], ids: [] },
+      found: found.map((f) => ({
+        asked: "mona/kiosk",
+        repo: {
+          repoId: 501,
+          name: "kiosk",
+          ownerLogin: "mona",
+          visibility: "private",
+          ...f,
+        },
+      })),
+    },
+  });
+}
+
 async function propose(
   args: Readonly<Record<string, unknown>>,
   as?: Proposal.View,
+  found?: readonly { archived: boolean }[],
 ) {
-  const w = fakeWorld({ account: account(as) });
+  const w = fakeWorld({ account: account(as), reads: reads(found) });
   const r = await callTool(
     w,
     w.accounts.connector.token,
@@ -143,6 +167,58 @@ describe("propose_program", () => {
     for (const r of [is, late, halfway, over]) expect(r.writes).toEqual([]);
   });
 
+  it("proposes it in a repository they have, which they can read, and says Start adds to it", async () => {
+    const r = await propose({ words: WORDS, repository: "mona/kiosk" });
+    expect(r.refused).toBe(false);
+    expect(at(r.writes[0]?.body, "repository")).toEqual({
+      owner: "mona",
+      name: "kiosk",
+      visibility: "private",
+      exists: true,
+    });
+    expect(r.data).toMatchObject({ repository: "mona/kiosk", exists: true });
+    expect(r.text).toContain("In mona/kiosk, which they have");
+    expect(r.text).not.toContain("a new private repository");
+    // Changed afterwards, it stays in that repository until a new one's name is given.
+    const had = {
+      ...PROPOSAL,
+      repository: {
+        owner: "mona",
+        name: "kiosk",
+        visibility: "private",
+        exists: true,
+      },
+    } satisfies Proposal.View;
+    const kept = await propose({ proposal: PROPOSAL.id, budget_usd: 5 }, had);
+    expect(at(kept.writes[0]?.body, "ask", "repository", "exists")).toBe(true);
+    const moved = await propose(
+      { proposal: PROPOSAL.id, name: "kiosk-two" },
+      had,
+    );
+    expect(at(moved.writes[0]?.body, "ask", "repository")).toMatchObject({
+      name: "kiosk-two",
+      exists: false,
+    });
+    for (const [found, why] of [
+      [[], /no repository mona\/kiosk they can read/],
+      [[{ archived: true }], /archived/],
+    ] as const) {
+      const no = await propose(
+        { words: WORDS, repository: "mona/kiosk" },
+        undefined,
+        found,
+      );
+      expect([no.refused, no.writes]).toEqual([true, []]);
+      expect(no.text).toMatch(why);
+    }
+    const both = await propose({
+      words: WORDS,
+      repository: "mona/kiosk",
+      name: "x",
+    });
+    expect(both.text).toMatch(/give one of them/);
+  });
+
   it("writes nothing it can't stand behind, and says what would do", async () => {
     for (const [args, why] of [
       [{}, /^words/],
@@ -152,7 +228,7 @@ describe("propose_program", () => {
       ],
       [
         { words: WORDS, name: "kiosk" },
-        /mona\/kiosk already[\s\S]*repo=mona%2Fkiosk/,
+        /mona\/kiosk already[\s\S]*`repository`: "mona\/kiosk"/,
       ],
       [
         { words: WORDS, lead: "scout" },

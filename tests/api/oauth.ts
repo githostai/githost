@@ -78,6 +78,10 @@ const CONNECTOR_TOOLS = [
   "send",
   "receipts",
   "start_agent",
+  "waiting_for_me",
+  "set_goal",
+  "answer_goal",
+  "suspend_agent",
   "propose_program",
 ];
 
@@ -884,9 +888,11 @@ export async function run(t: Helpers): Promise<void> {
         bearer(agent),
       );
       eq(
-        agentInit.headers.get("mcp-session-id"),
-        null,
-        "an agent's token gets no session id",
+        /^[0-9a-f]{16}\.[A-Za-z0-9_-]{43}$/.test(
+          agentInit.headers.get("mcp-session-id") ?? "",
+        ),
+        true,
+        "an agent's token gets a session id naming its tool list, kept nowhere (githost#710)",
       );
 
       // The page: one self-contained document, the MCP Apps type.

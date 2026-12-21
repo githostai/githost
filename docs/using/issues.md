@@ -24,6 +24,37 @@ With the triage role or above you can also choose its labels, assignees, milesto
 open it, and add it to up to five of the Projects linked to the repository. Types are the
 organization's own, and can be changed later from the issue's sidebar.
 
+### Issue templates
+
+A repository can say what a new issue should hold, in the same files GitHub reads on its default
+branch. Each Markdown file in `.github/ISSUE_TEMPLATE/` is a template. Its front matter gives a
+`name` and an `about`, which are required, and can give a `title`, `labels`, `assignees` and a
+`type`. The text after the front matter is the issue's starting description:
+
+```markdown
+---
+name: Bug report
+about: Something doesn't work as it should
+title: "[bug] "
+labels: bug, triage
+---
+## What happened
+
+## What you expected
+```
+
+When there are templates, **New issue** opens a chooser with each template, by its file's name,
+and what it's for. Choosing one starts the form with its title and description, and, for someone
+with triage, its labels, assignees and type, all of which can still be changed. A `config.yml` in
+the same folder can add links in place of an issue (`contact_links`, each with a `name`, `url` and
+`about`). Setting `blank_issues_enabled: false` there leaves out the chooser's **Open a blank
+issue**. Files the chooser leaves out are named, with why, to anyone who can write to the
+repository. A repository with no folder can keep one `ISSUE_TEMPLATE.md` in `.github/`, at its
+root or in `docs/`, which starts every new issue's description.
+
+A link can also fill the form, as on GitHub: `issues/new?template=bug.md`, or `title`, `body`,
+`labels` and `assignees` (comma-separated).
+
 From the API, GitHub's request works:
 
 ```sh
@@ -88,6 +119,11 @@ An issue that has to wait for another can say so. Under **Relationships** in the
 issues then link each other, with the other's title and whether it's open. The issues list shows
 **Blocked** beside an issue while any issue blocking it is open, and stops by itself when the last one
 closes. The × beside a link takes it off.
+
+When nothing in the same repository blocks it any more, because the last open issue blocking it
+closed or its link was taken off, its assignees are told once ("Nothing blocks this now: #12
+"Billing" closed"). With nobody assigned, whoever is [subscribed](notifications.md#subscriptions) to
+it is told instead. A blocker in another repository closing tells nobody yet.
 
 It takes triage access. The page links issues in the same repository. For a blocker in another one, use
 `gh issue edit 12 --add-blocked-by <its address>`. Whoever can open that issue sees a link to it;

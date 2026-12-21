@@ -1,8 +1,8 @@
-// githost's Workers, as data: the one hand-written list (ARCHITECTURE.md, "The eight
+// githost's Workers, as data: the one hand-written list (ARCHITECTURE.md, "The nine
 // Workers"). Each Worker's cloudflare.config.ts
 // builds its bindings from its entry here and its own resources.ts; `pnpm check:workers` builds
 // every config and checks what they produced against this list; `pnpm selfhost` provisions and
-// deploys from it, leaves first. A ninth Worker is one entry.
+// deploys from it, leaves first. Another Worker is one entry.
 //
 // Node loads this module directly (configs, selfhost, the check, serve), so it holds data and types
 // only, and imports only data (auth's route patterns).
@@ -17,7 +17,8 @@ export type Role =
   | "auth"
   | "repo"
   | "hooks"
-  | "engine";
+  | "engine"
+  | "ports";
 
 /** The modes a build takes: `cf build --mode local` (serve, tests) or `--mode production`. */
 export type Mode = "local" | "production";
@@ -38,7 +39,7 @@ export interface Edge {
    * ([10143]). So on a fresh instance this Worker goes up once without the edge, `to` after it, and
    * this one again with the edge after `to` (scripts/selfhost/order.ts). Removing the instance puts this
    * Worker up without the edge first, since Cloudflare refuses to delete either of two Workers bound to
-   * each other ([10142]). Only engine → api is one (config/check.ts holds it to that).
+   * each other ([10142]). Only engine → api and hooks → api are (config/check.ts holds it to those).
    */
   readonly against?: true | undefined;
 }
@@ -69,6 +70,11 @@ export interface WorkerSpec {
    * hostname. With `apex`, they make serve's routes (localRoutes); the rest is web's.
    */
   readonly local?: readonly string[] | undefined;
+  /**
+   * It serves the instance's apps domain (config/resources.ts APPS_DOMAIN), every name under it, and
+   * nothing on the instance's own host.
+   */
+  readonly apps?: boolean | undefined;
   /** It holds the instance's host and also answers `www.<host>`, redirecting in its own code. */
   readonly www?: boolean | undefined;
   /**
@@ -123,9 +129,10 @@ export function orderedEdges(spec: WorkerSpec, mode: Mode): readonly Edge[] {
 
 /**
  * The DAG: web → git; {web, api, mcp, git} → {auth, repo};
+ * ports → {auth, engine} (apps in agents' machines);
  * api → engine (the scheduled backup, for a site administrator);
- * auth → repo; repo → {hooks, engine}; hooks → nothing in the platform; and engine → api, the one edge
- * against the order (Edge.against). web receives the
+ * auth → repo; repo → {hooks, engine}; and engine → api and hooks → api, the two edges against the
+ * order (Edge.against). web receives the
  * instance's host and hands git's infix paths to git unchanged; no Worker binds anything only
  * locally.
  */
@@ -139,7 +146,8 @@ export const WORKERS: readonly WorkerSpec[] = [
     // Strangers' pages of public repositories (apps/web/src/lib/stranger-pages.ts).
     cached: ["Pages"],
     binds: [
-      edge("auth", ["AccountDomain"]),
+      // AddressDomain: what a stranger's address has spent of its limits this minute.
+      edge("auth", ["AccountDomain", "AddressDomain"]),
       // KeysDomain: a person's and an organization's secrets, on their Settings pages.
       edge("repo", [...REPO_DOMAINS, "KeysDomain"]),
       edge("git"),
@@ -191,7 +199,8 @@ export const WORKERS: readonly WorkerSpec[] = [
   {
     role: "auth",
     dir: "apps/auth",
-    defines: ["AccountDomain"],
+    // AddressDomain: strangers' addresses, each counted on its own object (src/address/address-domain.ts).
+    defines: ["AccountDomain", "AddressDomain"],
     // Its credential endpoints (sign-in, the OAuth server, Stripe's webhook): auth's own list.
     apex: PUBLIC_PATTERNS,
     // KeysDomain: whether an agent's owner keeps a model credential for it, as its session starts.
@@ -219,12 +228,14 @@ export const WORKERS: readonly WorkerSpec[] = [
     ],
   },
   {
-    // A repository's push hooks, in the Worker Loader's sandbox: a leaf holding nothing, so hook
-    // code runs beside no key and no data. repo calls it for every ref update.
+    // A repository's push hooks, in the Worker Loader's sandbox: it holds no key and no data for hook
+    // code to run beside. repo calls it for every ref update.
     role: "hooks",
     dir: "apps/hooks",
     defines: [],
-    binds: [],
+    // api: what a hook that may call githost calls, through its run's door (src/door.ts), never through
+    // the instance's public origin. api reaches repo, and repo this, so it's against the graph's order.
+    binds: [{ to: "api", classes: [], against: true }],
   },
   {
     role: "engine",
@@ -242,10 +253,30 @@ export const WORKERS: readonly WorkerSpec[] = [
     version: true,
     // api: the Containers that act for the instance (a scheduled backup, a restore) call it through
     // the engine (src/api-egress.ts), never through the instance's public origin. Every path back to
-    // engine (api's, repo's) makes it a cycle, and the one edge against the graph's order.
+    // engine (api's, repo's) makes it a cycle, so it's against the graph's order.
     binds: [{ to: "api", classes: [], against: true }],
   },
+  {
+    // Apps running in agents' machines, on a domain of their own (program#474): their pages are other people's
+    // code, so this Worker serves nothing of githost's, and holds no data.
+    role: "ports",
+    dir: "apps/ports",
+    defines: [],
+    apps: true,
+    binds: [
+      edge("auth", ["AccountDomain"]),
+      edge("engine", ["ContainerDomain"]),
+    ],
+  },
 ];
+
+/**
+ * The Workers a deploy makes: every one but `ports`, which has nothing to serve until an instance has a domain
+ * for people's apps. Left out, it needs no key, no route and no place in a deploy.
+ */
+export const DEPLOYED: readonly WorkerSpec[] = WORKERS.filter(
+  (w) => w.apps !== true,
+);
 
 /** The spec for `role`. */
 export function workerSpec(role: Role): WorkerSpec {
@@ -280,6 +311,7 @@ export const QUEUES: Readonly<
   >
 > = {
   "githost-hook-deliveries": { consumer: "repo", producers: ["repo"] },
+  "githost-mod-runs": { consumer: "repo", producers: ["repo"] },
   "githost-pack-jobs": { consumer: "repo", producers: ["engine"] },
   // A dead-letter queue: Cloudflare sends to it, no Worker does.
   "githost-dead": { consumer: "repo", producers: [] },
@@ -314,7 +346,11 @@ export function patternMatches(pattern: string, path: string): boolean {
  * entry: its apex and local patterns, on any host. web, first, takes what no route does.
  */
 export function localRoutes(spec: WorkerSpec): string[] {
-  return [...(spec.apex ?? []), ...(spec.local ?? [])].map((p) => `*${p}`);
+  return [
+    ...[...(spec.apex ?? []), ...(spec.local ?? [])].map((p) => `*${p}`),
+    // Names under localhost, which Miniflare takes ahead of any host's paths.
+    ...(spec.apps === true ? ["*.localhost/*"] : []),
+  ];
 }
 
 /** The Worker that takes `path` by an apex route, if any. */

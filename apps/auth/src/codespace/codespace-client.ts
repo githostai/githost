@@ -1,6 +1,7 @@
 // Typed calls to the codespace aspect, at a person's object as that person.
 import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
 import type * as Account from "../account/account.ts";
+import { objectName as accountObjectName } from "../account/account.ts";
 import * as Client from "../client.ts";
 import type * as Runner from "../runner/runner.ts";
 import * as Codespace from "./codespace.ts";
@@ -24,6 +25,55 @@ async function listCodespaces(
     null,
   );
   return response.json<Codespace.Page>();
+}
+
+/**
+ * `GET` or `PUT /codespaces/:name/machine/:op`: its person in their
+ * codespace's machine, the query carried and the answer returned as it is, a refusal included; a shell's
+ * WebSocket (101) and a PUT's body (a file, a draft, a commit) pass through untouched. One subrequest.
+ */
+async function machine(
+  access: {
+    readonly AccountDomain: {
+      getByName(name: string): {
+        fetch(input: string, init?: RequestInit): Promise<Response>;
+      };
+    };
+    readonly token: string;
+  },
+  person: Account.Ref,
+  name: string,
+  op: string,
+  request: Request,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const headers = new Headers({ authorization: "Bearer " + access.token });
+  for (const header of [
+    "upgrade",
+    "sec-websocket-protocol",
+    "content-type",
+    "content-length",
+    "content-digest",
+    "if-none-match",
+    "if-match",
+    "x-githost-find",
+  ]) {
+    const value = request.headers.get(header);
+    if (value !== null) headers.set(header, value);
+  }
+  const put = request.method === "PUT";
+  return await access.AccountDomain.getByName(accountObjectName(person)).fetch(
+    "https://account.local/codespaces/" +
+      encodeURIComponent(name) +
+      "/machine/" +
+      encodeURIComponent(op) +
+      url.search,
+    {
+      method: put ? "PUT" : "GET",
+      headers,
+      ...(put ? { body: request.body } : {}),
+    },
+  );
 }
 
 /** `GET /codespaces/:name`: one of the person's own; 404 for any other. */
@@ -120,6 +170,21 @@ async function toldOfCodespace(
   });
 }
 
+/** `POST /codespaces/credential`, on its runner's seal: what its terminal uses, or why there's none. */
+async function codespaceCredential(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+): Promise<Codespace.Credential> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/credential",
+    null,
+  );
+  return response.json<Codespace.Credential>();
+}
+
 /** `POST /codespaces/machine`: the engine's claim (`access.token`) for the person's codespace to runner claims. */
 async function verifyMachine(
   access: Client.AccountAccess,
@@ -134,6 +199,36 @@ async function verifyMachine(
     { json: { codespace } },
   );
   return response.json<Runner.Verified>();
+}
+
+/** `POST /codespaces/owner-stop` (S(repo, codespace-stop/…), `access.token`): the one its claim names. */
+async function ownerStop(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+): Promise<Codespace.Stopped> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/owner-stop",
+    null,
+  );
+  return response.json<Codespace.Stopped>();
+}
+
+/** `POST /codespaces/opened`: what the codespace whose runner's seal this is was opened on. */
+async function openedOn(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+): Promise<Codespace.Opened> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/opened",
+    null,
+  );
+  return response.json<Codespace.Opened>();
 }
 
 /** `POST /codespaces/:id/look` (S(auth, codespace-look), for the person): ask again whether they may use it. */
@@ -151,13 +246,37 @@ async function lookAgain(
   );
 }
 
+/**
+ * `GET /codespaces/held/:id` (S(auth, codespace-held), acting for the agent): which of the person's
+ * codespaces the agent's start waits in, and why; 404 when `id` isn't one of theirs.
+ */
+async function heldIn(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  id: string,
+): Promise<Codespace.Held> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "GET",
+    "/codespaces/held/" + encodeURIComponent(id),
+    null,
+  );
+  return response.json<Codespace.Held>();
+}
+
 export {
   actOnCodespaces as act,
   changeCodespace as change,
+  codespaceCredential as credential,
   getCodespace as get,
+  heldIn,
   listCodespaces as list,
+  machine,
   lookAgain as look,
   makeCodespaces as make,
+  ownerStop,
+  openedOn as opened,
   standCodespaces as stand,
   toldOfCodespace as told,
   verifyMachine,

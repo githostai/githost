@@ -156,7 +156,7 @@ export const FEATURES: readonly Section[] = [
         "using/agents#give-it-work",
       ],
       [
-        "Run them on your own computers, with a runner you build from source",
+        "Run them on your own computers, with a runner you install with Homebrew, or on Windows with one command",
         "using/agents#set-up-a-computer-to-run-agents",
       ],
       [
@@ -314,7 +314,7 @@ export const FEATURES: readonly Section[] = [
     "code",
     {
       name: "features-tools",
-      alt: "One of the agent lead's turns in its transcript. It ran 3 commands, read 4 files and sent 2 messages: among them gh pr checks on two pull requests, and messages to two other agents with githost's own send tool, over MCP.",
+      alt: "One of the agent lead's turns in its transcript. It ran 3 commands, opened 2 files 3 times, searched once and sent 2 messages. Among them are gh pr checks on two pull requests, and messages to two other agents with githost · send, githost's own tool over MCP.",
     },
     [
       [

@@ -18,6 +18,8 @@ import * as CredentialClient from "../../src/credential/credential-client.ts";
 import * as PageClient from "../../src/page/page-client.ts";
 import type * as Plan from "../../src/plan/plan.ts";
 import * as PlanClient from "../../src/plan/plan-client.ts";
+import type * as Port from "../../src/port/port.ts";
+import * as PortClient from "../../src/port/port-client.ts";
 import type { PitrTarget } from "@githost/lib/pitr";
 import type * as Rate from "@githost/lib/ratelimit";
 import * as RateClient from "../../src/ratelimit/ratelimit-client.ts";
@@ -112,6 +114,25 @@ const CALLS = {
     const ref = refOf(f);
     return AccountClient.setSiteAdmin(access, ref, f.body);
   },
+  "POST /ports/code": (
+    f: Fixture<Port.Ask & { readonly session: string }, unknown>,
+    sent: Sent[],
+  ) => PortClient.mintCode(account(f, sent), refOf(f), f.body),
+  "POST /ports/pass": (
+    f: Fixture<
+      Port.At & { readonly code: string; readonly state: string },
+      unknown
+    >,
+    sent: Sent[],
+  ) => PortClient.takePass(account(f, sent), refOf(f), f.body),
+  "POST /ports/check": (
+    f: Fixture<Port.At & { readonly pass: string }, unknown>,
+    sent: Sent[],
+  ) => PortClient.check(account(f, sent), refOf(f), f.body),
+  "POST /ports/grant": (
+    f: Fixture<{ readonly pass: string; readonly port: number }, unknown>,
+    sent: Sent[],
+  ) => PortClient.grant(account(f, sent), refOf(f), f.body),
   "POST /pitr": (f: Fixture<PitrTarget, unknown>, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -466,6 +487,10 @@ const CALLS = {
     sent: Sent[],
   ) =>
     AgentsClient.addGrantRepository(account(f, sent), refOf(f), f.body.repoId),
+  "POST /grant/named": (
+    f: Fixture<{ repos: readonly number[] }, unknown>,
+    sent: Sent[],
+  ) => AgentsClient.nameRepositories(account(f, sent), refOf(f), f.body.repos),
   "POST /agents": (f: Fixture<Agents.CreateBody, unknown>, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -735,11 +760,19 @@ const CALLS = {
     f: Fixture<Inbound.RunnerCodespaceMessage, unknown>,
     sent: Sent[],
   ) => CodespaceClient.told(account(f, sent), refOf(f), f.body),
+  "POST /codespaces/credential": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.credential(account(f, sent), refOf(f)),
   "POST /codespaces/machine": (
     f: Fixture<{ readonly codespace: string }, unknown>,
     sent: Sent[],
   ) =>
     CodespaceClient.verifyMachine(account(f, sent), refOf(f), f.body.codespace),
+  "GET /codespaces/held/:id": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.heldIn(account(f, sent), refOf(f), arg(f, 0)),
+  "POST /codespaces/owner-stop": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.ownerStop(account(f, sent), refOf(f)),
+  "POST /codespaces/opened": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.opened(account(f, sent), refOf(f)),
   "POST /codespaces/:id/look": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.look(account(f, sent), refOf(f), arg(f, 0)),
   "GET /places/:agentId": (f: AnyFixture, sent: Sent[]) =>
@@ -849,6 +882,22 @@ const CALLS = {
     return SessionClient.setSessionRole(access, ref, f.body);
   },
   // A machine call passes its Request on as it came, and its answer back as it is (a WebSocket's too).
+  "GET /codespaces/:name/machine/:op": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.machine(
+      machineAccount(f, sent),
+      refOf(f),
+      arg(f, 0),
+      arg(f, 1),
+      new Request("https://web" + f.path),
+    ),
+  "PUT /codespaces/:name/machine/:op": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.machine(
+      machineAccount(f, sent),
+      refOf(f),
+      arg(f, 0),
+      arg(f, 1),
+      new Request("https://web" + f.path, { method: "PUT", body: "x" }),
+    ),
   "GET /machine/:op": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.machine(
       machineAccount(f, sent),

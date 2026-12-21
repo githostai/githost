@@ -46,7 +46,10 @@ void test("one that doesn't exist and one that can't be seen are answered alike"
     null,
   );
   assert.equal(gone?.why?.replace("acme/billing", "acme/secret"), hidden?.why);
-  assert.match(gone?.why ?? "", /^There's no acme\/billing that you can see\./);
+  assert.match(
+    gone?.why ?? "",
+    /^No repository by that name that you can see\./,
+  );
 });
 
 void test("the reason is beside the repository it's about, and the others have none", () => {
@@ -66,13 +69,15 @@ void test("the reason is beside the repository it's about, and the others have n
     null,
   );
   assert.deepEqual(got, [
-    { typed: "ada/site", why: null },
+    { typed: "ada/site", why: null, key: null },
     {
       typed: "acme/host",
+      key: "refused",
       why: "You don't administer acme/host, so you can't give an agent access to it. Ask an owner of acme.",
     },
     {
       typed: "site",
+      key: "bad-name",
       why: "Name it by its owner and its name, such as maya/field-notes.",
     },
   ]);
@@ -84,4 +89,26 @@ void test("the owners named are each counted once, whatever their case, and a na
     ["harbor", "mara"],
   );
   assert.deepEqual(ownersOf([]), []);
+});
+
+void test("an organization's agent: its own missing repository, and another owner's that isn't public", () => {
+  const missing = (id: number) => ({
+    resource: "Repository",
+    field: String(id),
+    code: "missing" as const,
+  });
+  const [own, other] = whyNotGiven(
+    ["harbor/gone", "ada/private"],
+    [5, 6],
+    [missing(5), missing(6)],
+    "harbor",
+  );
+  assert.equal(
+    own?.why,
+    "harbor has no repository by that name that you can see.",
+  );
+  assert.match(
+    other?.why ?? "",
+    /^No public repository by that name that you can see\. In another owner's repositories, harbor's agents are named only where they're public\./,
+  );
 });

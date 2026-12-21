@@ -1,8 +1,11 @@
 // What a person does to codespaces they have (githost/program#474), and what each one's machine says of
 // itself, at the person's object. An act is written here and asked of the codespace's queue after
 // (hear), so it's never lost, and what a page reads is so whether or not that queue answers now.
+import type { SqlStorage } from "@cloudflare/workers-types";
 import { AGENT_SIZE_ROOM } from "@githost/lib/agent-size";
 import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
+import { codespaceStopOf } from "@githost/lib/codespace-stop";
 import { HttpError } from "@githost/lib/http-error";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
@@ -43,6 +46,21 @@ function each(
   });
 }
 
+/**
+ * Its queue asked to bring it up (and what else `of` asks with it), shown as queued if it was down. Every way
+ * a codespace is brought up goes through here: its person's Start, and their naming it for a start
+ * (runner-ops `offer`). In the caller's transaction.
+ */
+function askUp(
+  sql: SqlStorage,
+  c: Codespace.Val,
+  of: { readonly standing?: boolean },
+  now: number,
+): void {
+  if (isDown(c)) CodespaceSql.setState(sql, c.id, stateNow("Queued", now));
+  CodespaceActor.ask(sql, c.id, { ...of, up: true }, now);
+}
+
 /** POST /codespaces/start: up, each that isn't. 403 `machine-limit` for all of them (1 call). */
 async function start(
   access: Account.ContextAccess,
@@ -54,9 +72,7 @@ async function start(
   const now = Date.now();
   return context.storage.transactionSync(() =>
     each(access, names, (c) => {
-      if (isDown(c))
-        CodespaceSql.setState(context.sql, c.id, stateNow("Queued", now));
-      CodespaceActor.ask(context.sql, c.id, { up: true }, now);
+      askUp(context.sql, c, {}, now);
     }),
   );
 }
@@ -97,6 +113,49 @@ function stop(
       stopOne(context, c, null, now);
     }),
   );
+}
+
+/** One that isn't there, or that the claim's organization has no say over: the same to whoever asked. */
+const noSuch = (): HttpError =>
+  new HttpError({
+    status: 404,
+    type: "not-found",
+    message: "No such codespace",
+  });
+
+/**
+ * POST /codespaces/owner-stop: an organization's owner stops one. The claim is all it goes by: which
+ * organization, which codespace, and whoever pressed Stop, which the person's log keeps.
+ */
+function ownerStop(access: Account.ContextAccess): Codespace.Stopped {
+  const { caller, context } = access;
+  const claims = caller.kind === "claims" ? caller.opened.claims : undefined;
+  if (claims?.kind !== "service" || claims.acting.kind !== "for")
+    throw noSuch();
+  const { id: by } = claims.acting;
+  const stop = codespaceStopOf(claims.purpose);
+  if (stop === undefined) throw noSuch();
+  const { sql } = context;
+  const now = Date.now();
+  const c = CodespaceSql.selectById(sql, stop.codespaceId);
+  if (c?.on?.ownerId !== stop.orgId) throw noSuch();
+  // One that's down, or that its person is stopping, is left as it is, so there's nothing for the log;
+  // but not one they've asked for again since.
+  const stopping =
+    c.state === "ShuttingDown" &&
+    CodespaceSql.selectAsk(sql, c.id)?.up !== true;
+  if (isDown(c) || stopping) return { state: c.state, stateAt: c.stateAt };
+  return AuditActs.byCaller(access, now, () => {
+    AuditSql.entry(sql, {
+      what: "codespace",
+      who: { kind: "account", id: context.entity.accountId },
+      on: { kind: "computer", id: c.id },
+      before: null,
+      after: { op: "stop", org: stop.orgId },
+    });
+    stopOne(context, c, by, now);
+    return { state: "ShuttingDown", stateAt: now };
+  });
 }
 
 /** POST /codespaces/standing: whether their agents may work there, as they pressed. */
@@ -190,9 +249,12 @@ function change(
 function told(context: Account.Context, said: Codespace.Told): void {
   const { sql } = context;
   context.storage.transactionSync(() => {
+    // The newest by the queue's clock, never by what the machine counts: one back with an empty disk is newer.
     if (CodespaceSql.setState(sql, said.runner, { ...said, stoppedBy: null })) {
       if (said.signedIn !== null)
         CodespaceSql.setSignedIn(sql, said.runner, said.signedIn);
+      if (said.setup !== null)
+        CodespaceSql.setSetup(sql, said.runner, said.setup);
       CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
     }
     CodespaceSql.setStandingBy(sql, said.runner, {
@@ -379,4 +441,16 @@ function expire(context: Account.Context, now: number): void {
   });
 }
 
-export { change, expire, hear, remove, stand, start, stop, stopOne, told };
+export {
+  askUp,
+  change,
+  expire,
+  hear,
+  ownerStop,
+  remove,
+  stand,
+  start,
+  stop,
+  stopOne,
+  told,
+};

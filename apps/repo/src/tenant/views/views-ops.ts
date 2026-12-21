@@ -16,6 +16,7 @@ import * as MadeOps from "../reach/made-ops.ts";
 import * as MadeRepos from "../reach/made-repos.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
+import * as FeedOps from "../feed/feed-ops.ts";
 import type * as Feed from "../feed/feed.ts";
 import type * as Ingest from "../ingest/ingest.ts";
 import * as Reach from "../reach/reach.ts";
@@ -352,7 +353,7 @@ function feedItemOf(v: unknown): Feed.Item | null {
     !(title === null || typeof title === "string")
   )
     return null;
-  const about = subject === null ? null : subjectIn(subject);
+  const about = subjectIn(subject);
   if (about === undefined) return null;
   return {
     seq,
@@ -510,15 +511,19 @@ async function homeAccess(
 
 /**
  * One delivery of what `home` hasn't acked, up to MAX_RECEIVE_ITEMS: one call. `attempt` counts
- * the failures before it, which decides when a lasting 404 is taken as gone.
+ * the failures before it, which decides when a lasting 404 is taken as gone. `queued`: from
+ * `views/deliver`, which counts the items it sends.
  */
 async function deliver(
   context: Tenant.Context,
   home: number,
   attempt = 0,
+  queued = false,
 ): Promise<"done" | "more" | "failed"> {
   const { sql } = context;
   const rows = ViewsSql.selectPending(sql, home, MAX_RECEIVE_ITEMS);
+  // A queued delivery is held per item it sends (views-actor.ts); one within a request is its route's.
+  if (queued) countItems(rows.length);
   const first = rows[0];
   if (first === undefined) return "done";
   let answer: Views.ReceiveAnswer;
@@ -603,7 +608,7 @@ async function deliverQueued(
   home: number,
   attempt: number,
 ): Promise<void> {
-  const result = await deliver(context, home, attempt);
+  const result = await deliver(context, home, attempt, true);
   const now = Date.now();
   if (result === "more") scheduleDelivery(context, home, now, 0);
   if (result === "failed" && !ViewsSql.retryWaits(context.sql, home, attempt))
@@ -911,27 +916,28 @@ function activity(
   const page = rows.slice(0, q.limit);
   const last = page.at(-1);
   return {
-    events: page.map((r): Views.ActivityEvent => {
+    events: page.flatMap((r): Views.ActivityEvent[] => {
+      const subject = FeedOps.subjectOf(r);
+      if (subject === undefined) return [];
       const payload: unknown = JSON.parse(r.payload);
-      return {
-        tenantId: r.tenantId,
-        seq: r.seq,
-        at: r.at,
-        repoId: r.repoId,
-        actorId: q.accountId,
-        kind: r.kind,
-        payload:
-          typeof payload === "object" &&
-          payload !== null &&
-          !Array.isArray(payload)
-            ? Object.fromEntries(Object.entries(payload))
-            : {},
-        subject:
-          r.subjectKind !== null && r.subjectId !== null
-            ? { kind: r.subjectKind, id: r.subjectId }
-            : null,
-        title: r.title,
-      };
+      return [
+        {
+          tenantId: r.tenantId,
+          seq: r.seq,
+          at: r.at,
+          repoId: r.repoId,
+          actorId: q.accountId,
+          kind: r.kind,
+          payload:
+            typeof payload === "object" &&
+            payload !== null &&
+            !Array.isArray(payload)
+              ? Object.fromEntries(Object.entries(payload))
+              : {},
+          subject,
+          title: r.title,
+        },
+      ];
     }),
     cursor:
       rows.length > q.limit && last !== undefined

@@ -14,6 +14,7 @@ import * as CodespaceOps from "../../src/codespace/codespace-ops.ts";
 import * as CodespaceActor from "../../src/codespace/codespace-actor.ts";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
 import * as Codespace from "../../src/codespace/codespace.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import {
@@ -731,6 +732,7 @@ describe("what the owner of its repository is told of it", () => {
           usedAt: 1000,
           git: null,
           secrets: [],
+          accessEndedAt: null,
         },
       ],
     ]);
@@ -851,8 +853,9 @@ describe("what the owner of its repository is told of it", () => {
   });
 
   it("asks the rule again when told to, and never takes silence for a yes", async () => {
+    heardSoFar.clear();
     await world();
-    const { id } = await one();
+    const { id, path } = await one();
     const ended = async () => (await read(id))?.accessEndedAt ?? null;
     await repoIs({ visibility: "private", tenantId: ACCOUNTS.org });
     await tenantIs(ACCOUNTS.org, { mayUse: true });
@@ -862,6 +865,13 @@ describe("what the owner of its repository is told of it", () => {
     await look(id);
     const at = await ended();
     expect(at).toBeGreaterThan(0);
+    // Its owners hear since when, as for any change: the list says when it goes.
+    await lookAgain();
+    expect(await heard(ACCOUNTS.org)).toContainEqual([
+      "PUT",
+      path,
+      expect.objectContaining({ accessEndedAt: at }),
+    ]);
     // Neither being told again nor a Tenant that can't be asked moves it, or gives anything back.
     await look(id);
     expect(await ended()).toBe(at);
@@ -903,5 +913,64 @@ describe("what the owner of its repository is told of it", () => {
         await serviceSeal("auth", "codespace-look", { for: ACCOUNTS.person }),
       ),
     ).toBe(204);
+  });
+});
+
+describe("what a codespace says of itself", () => {
+  it("is kept as a computer's is: how many it runs at once, from its own config file, and its conditions", async () => {
+    await world();
+    const id = "rcs-said";
+    await inPerson((context) => {
+      RunnerSql.insert(context.sql, {
+        accountId: ACCOUNTS.person,
+        id,
+        name: "harbor",
+        kind: "codespace",
+        capacity: 2,
+        hash: null,
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+        createdAt: 1000,
+      });
+    });
+    const said = async (capacity: number, at: number): Promise<number> => {
+      const response = await stubOf("person").fetch(
+        "https://auth/runner/said",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization:
+              "Bearer " +
+              (await serviceSeal("auth", "runner-queue/moved", {
+                for: ACCOUNTS.person,
+              })),
+          },
+          body: JSON.stringify({
+            kind: "runner/said",
+            ownerId: ACCOUNTS.person,
+            runner: id,
+            claudeSignedIn: null,
+            conditions: ["Low on disk"],
+            capacity,
+            at,
+          }),
+        },
+      );
+      await response.text();
+      return response.status;
+    };
+    const kept = async () =>
+      await inPerson((context) =>
+        RunnerSql.select(context.sql, { accountId: ACCOUNTS.person, id }),
+      );
+    expect(await said(6, 20)).toBe(204);
+    expect(await kept()).toMatchObject({
+      capacity: 6,
+      conditions: ["Low on disk"],
+    });
+    // An older word, late: it changes nothing.
+    expect(await said(3, 10)).toBe(204);
+    expect((await kept())?.capacity).toBe(6);
   });
 });

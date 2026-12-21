@@ -1878,6 +1878,14 @@ class TenantDomain extends DurableObject<Env> {
           }),
         );
       }
+      case "GET /reach/writers-bring":
+        return json(ReachOps.writersBring(access));
+      case "PUT /reach/writers-bring": {
+        const { allowed } = await readObject(request);
+        if (typeof allowed !== "boolean")
+          return contract("allowed must be true or false");
+        return json(ReachOps.putWritersBring(access, allowed));
+      }
       case "PUT /reach/access/:repoId/:accountId": {
         const body = await readObject(request);
         const grant: GrantPut = await ReachOps.putAccess(

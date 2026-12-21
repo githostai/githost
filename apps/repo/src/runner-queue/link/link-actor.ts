@@ -152,6 +152,7 @@ function receiveLost(context: Ctx.Context, message: LostMessage): void {
           why: lost
             ? lostWhy(context.entity.name)
             : stoppedWhy(context.entity.name),
+          cause: lost ? "machine-lost" : "machine-stopped",
           incident,
         });
         // Its maker hears it went offline (auth's lostFold), and so, once it's back, that it is.

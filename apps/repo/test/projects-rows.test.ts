@@ -363,6 +363,7 @@ async function round({ items: size, wide }: Shape): Promise<void> {
   if (status === undefined) throw new Error("no Status");
 
   await at("GET /access", () => call(P, me, "GET", "/access"));
+  await at("GET /assignable", () => call(P, me, "GET", "/assignable"));
   await at("PUT /collaborators", () =>
     call(P, me, "PUT", "/collaborators", {
       collaborators: [
@@ -394,6 +395,16 @@ async function round({ items: size, wide }: Shape): Promise<void> {
     call(P, me, "PUT", "/items/" + String(items[1]) + "/position", {
       after: null,
     }),
+  );
+  // GitHub's items(query:) and REST's q: a page of what the filter keeps, from the kept copy (githost#616).
+  await at("GET /items", () =>
+    call(
+      P,
+      me,
+      "GET",
+      "/items?whole=1&first=100&query=" +
+        encodeURIComponent("is:open status:Todo"),
+    ),
   );
   // As many cards dragged together as one write takes: each its value set, and placed.
   const stack = (
@@ -640,5 +651,5 @@ it("keeps each Project route within the rows it declares, on every shape", async
         );
   }
   expect(over).toEqual([]);
-  expect(measured.size).toBe(46);
+  expect(measured.size).toBe(48);
 }, 900_000);

@@ -1988,11 +1988,125 @@ function morning(): void {
     crewLive.push(m);
     at(1060 - i * 4, `start ${name}`, () => start(m));
   });
+  // Two whose work is in git rather than in a pull request (githost/githost#666): tide-tables has two commits on a
+  // branch of its own and opened nothing, so its page says where they are; harbor-notes pushed straight to main
+  // and its session is over.
+  const inGit: readonly (readonly [
+    string,
+    string,
+    number,
+    "running" | "ended",
+    readonly (readonly [string, Record<string, string>])[],
+  ])[] = [
+    [
+      "tide-tables",
+      "agents/tide-tables",
+      48,
+      "running",
+      [
+        [
+          "Read the tide table's times in the harbor's own zone",
+          {
+            "docs/tides.md":
+              "# Tides\n\nEach time is the harbor's own, as the harbor master posts it.\n",
+          },
+        ],
+        [
+          "Say which day a tide past midnight falls on",
+          {
+            "docs/tides.md":
+              "# Tides\n\nEach time is the harbor's own, as the harbor master posts it.\nA tide after midnight belongs to the day it falls on, not the evening before.\n",
+          },
+        ],
+      ],
+    ],
+    [
+      "harbor-notes",
+      "main",
+      44,
+      "ended",
+      [
+        [
+          "Fix the broken link to the mooring list",
+          {
+            "docs/moorings.md":
+              "# Moorings\n\nThe list is on the harbor office's board, and in [moorings.csv](moorings.csv).\n",
+          },
+        ],
+      ],
+    ],
+  ];
+  for (const [name, branch, m, end, commits] of inGit) {
+    const member = mate(name, "lead", end);
+    if (end === "running") crewLive.push(member);
+    at(m, `make ${name}`, () => makeCrewmate(name, "lead", 6, false));
+    at(m - 1, `start ${name}`, () => start(member));
+    at(m - 6, `${name} pushes to ${branch}`, async () => {
+      const author = { login: login(name), token: tok(name) };
+      git("remote", "set-url", "origin", authed(author));
+      git("fetch", "-q", "origin");
+      git("checkout", "-q", "-B", `seed/${name}`, "origin/main");
+      commits.forEach(([title, files], i) =>
+        commit(author, title, files, ago(m - 4 - i * 2)),
+      );
+      push(author, branch);
+      await crewSpend(name, 1.4, m - 6);
+      await call("POST", "/api/v3/user/statuses", await asAgent(name), {
+        text:
+          branch === "main"
+            ? "Fixed the mooring list's link on main."
+            : "Two commits on agents/tide-tables: the tide table reads in the harbor's own zone. Reading what's left before I open a pull request.",
+      });
+    });
+    if (end === "ended") {
+      // Asked for, said done and called done: its goal reads finished.
+      at(m - 2, `goal ${name}`, async () => {
+        await call(
+          "PUT",
+          `/api/v3/users/${login(name)}/goal`,
+          await asAgent("lead"),
+          {
+            sentence: "The harbor docs link only to pages that are there",
+          },
+        );
+      });
+      at(m - 8, `goal claim ${name}`, async () => {
+        await call(
+          "POST",
+          `/api/v3/users/${login(name)}/goal/claim`,
+          await asAgent(name),
+          {},
+        );
+      });
+      at(m - 9, `goal call ${name}`, async () => {
+        await call(
+          "POST",
+          `/api/v3/users/${login(name)}/goal/calls`,
+          await asAgent("lead"),
+          {
+            verdict: "done",
+            reason: "Checked every link in docs/: they all open.",
+          },
+        );
+      });
+    }
+    if (end === "ended")
+      at(m - 10, `end ${name}`, async () => {
+        const s = String(sessions.get(name));
+        await call(
+          "POST",
+          `/api/v3/users/${login(name)}/sessions/${s}/cancel`,
+          tok("lead"),
+        );
+        await take(s, { ok: true, kept: [] });
+      });
+  }
   at(12, "status replay-diff", async () => {
     await call("POST", "/api/v3/user/statuses", await asAgent("replay-diff"), {
       text: `Comparing what a search returns before and after the index moves: 214 of 220 queries match, and I'm reading the six that don't (${HOST}#${String(issueNumbers.get("floor"))}).`,
     });
   });
+  coming();
   const wrote: readonly (readonly [number, string, string, string])[] = [
     [
       235,
@@ -2042,7 +2156,217 @@ function morning(): void {
   }
 }
 
+// ---- Coming back to the team after the morning (githost/githost#681): three agents that wrote to mara, each as an agent
+// does, through githost's MCP tools and then the end of its turn. One asks her in a comment with `asks`, one only tells
+// her it's done, and one asks what the page already shows (floor-schema's change is merged).
+async function mcp(token: string, name: string, args: unknown): Promise<void> {
+  const r = await call("POST", "/mcp", token, {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name, arguments: args },
+  });
+  const result = r.result as J | undefined;
+  if (r.error !== undefined || result?.isError === true)
+    throw new Error(`${name}: ${JSON.stringify(r).slice(0, 300)}`);
+}
+function coming(): void {
+  const issue = (key: string): number => issueNumbers.get(key) ?? 1;
+  const three: readonly {
+    readonly name: string;
+    readonly m: number;
+    readonly act: (t: string) => Promise<void>;
+  }[] = [
+    {
+      name: "ledger-check",
+      m: 70,
+      act: (t) =>
+        mcp(t, "comment", {
+          repo: HOST,
+          number: issue("hosted"),
+          markdown: `@${P} Which day does a month's spend close on: the 1st, or the month's last day? The billing doc and the ledger's own notes disagree, and the totals change with it, so I've stopped until you say.`,
+          asks: true,
+        }),
+    },
+    {
+      name: "notes-sweep",
+      m: 55,
+      act: (t) =>
+        mcp(t, "send", {
+          to: P,
+          text: "It's done: I read this week's release notes against what merged, and every change is in them. Nothing for you to do.",
+        }),
+    },
+    {
+      name: "schema-follow",
+      m: 40,
+      act: (t) =>
+        mcp(t, "comment", {
+          repo: HOST,
+          number: issue("floor"),
+          markdown: `@${P} Has floor-schema's change been merged yet? I'd like to build the ledger's columns on it.`,
+          asks: true,
+        }),
+    },
+  ];
+  // Read when the status is said, once the issues have their numbers.
+  const said = (): Readonly<Record<string, string>> => ({
+    "ledger-check": `Adding up the month's spend for the ledger (${HOST}#${String(issue("hosted"))}). The billing doc and the ledger's notes disagree on which day a month closes, so I've asked mara.`,
+    "notes-sweep":
+      "Read this week's release notes against what merged: every change is in them.",
+  });
+  three.forEach(({ name, m, act }, i) => {
+    at(1086 - i * 2, `make ${name}`, () =>
+      makeCrewmate(name, "lead", 6, false),
+    );
+    const member = mate(name, "lead", "running");
+    crewLive.push(member);
+    at(1040 - i * 2, `start ${name}`, () => start(member));
+    // Agents here usually say what they're on before they write. schema-follow asks without a word
+    // of status, so the list is seen to bring it to the top on its asking alone (githost/githost#681).
+    if (name !== "schema-follow")
+      at(m + 5, `${name} says what it's on`, async () => {
+        await call("POST", "/api/v3/user/statuses", await asAgent(name), {
+          text: said()[name] ?? "",
+        });
+      });
+    at(m, `${name} writes to mara`, async () => {
+      const t = await sessionToken(name);
+      if (t === undefined) throw new Error(`${name} has no session`);
+      await act(t);
+    });
+    // Its turn ends: idle, and the plugin asks what it waits on.
+    at(m - 1, `${name}'s turn ends`, async () => {
+      const t = await sessionToken(name);
+      const session = sessions.get(name);
+      if (t === undefined || session === undefined) return;
+      await mcp(t, "report_usage", {
+        session,
+        turns: [
+          {
+            turn: `${name}-end`,
+            state: "idle",
+            at: ago(m - 1),
+            usage: [],
+          },
+        ],
+      });
+      await mcp(t, "turn_end", {});
+    });
+  });
+}
+
 if (MORNING) morning();
+
+// runner-cloud asks mara whether to fund runner-pool and ends its turn on it, as githost's plugin ends one: so the
+// lists and its page say it waits for an answer from her (githost/githost#684). Asked through MCP, as an agent's
+// session asks: `send` with `asks`, then `turn_end` until what it waits on is kept (tests/system/walk-asks.ts).
+/** A tool's answer: its structured content. */
+async function mcpTool(token: string, name: string, args: J): Promise<J> {
+  const r = await fetch(BASE + "/mcp", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+  });
+  const t = await r.text();
+  if (!r.ok || t.includes('"isError":true') || t.includes('"error":'))
+    throw new Error(`${name} -> ${String(r.status)} ${t.slice(0, 300)}`);
+  const answer: unknown = JSON.parse(t);
+  const result =
+    typeof answer === "object" && answer !== null && "result" in answer
+      ? answer.result
+      : undefined;
+  return typeof result === "object" &&
+    result !== null &&
+    "structuredContent" in result &&
+    typeof result.structuredContent === "object" &&
+    result.structuredContent !== null
+    ? { ...result.structuredContent }
+    : {};
+}
+at(6, "runner-cloud asks mara", async () => {
+  const t = await asAgent("runner-cloud");
+  await mcpTool(t, "send", {
+    to: P,
+    text: "runner-pool can finish on another $20: what's left is one race, with a test that shows it. Shall I fund it?",
+    asks: true,
+  });
+  const session = String(sessions.get("runner-cloud"));
+  const until = Date.now() + 60_000;
+  for (let turn = 0; ; turn++) {
+    // A turn's end, as the plugin has it: idle now, then what it waits on.
+    await mcpTool(t, "report_usage", {
+      session,
+      turns: [
+        {
+          turn: `runner-cloud-asks-${String(turn)}`,
+          state: "idle",
+          at: new Date().toISOString(),
+          usage: [],
+        },
+      ],
+    });
+    // With a goal, turn_end says what it waits on and the plugin rests it there (turn_rest), as here.
+    const ended = await mcpTool(t, "turn_end", {});
+    const goal = ended.goal;
+    const waiting: unknown[] = Array.isArray(ended.waiting)
+      ? ended.waiting
+      : [];
+    const what = waiting.filter(
+      (w: unknown): w is J & { on: string } =>
+        typeof w === "object" &&
+        w !== null &&
+        "on" in w &&
+        typeof w.on === "string",
+    );
+    if (
+      typeof goal === "object" &&
+      goal !== null &&
+      "version" in goal &&
+      typeof goal.version === "number" &&
+      what.length > 0
+    )
+      await mcpTool(t, "turn_rest", {
+        version: goal.version,
+        as: "waiting",
+        on: [...new Set(what.map((w) => w.on))],
+        what: what.map(({ person: _person, until: _until, ...w }) => w),
+        person_only: what.every((w) => w.person === true),
+      });
+    // The listing answers an array, which call's J holds by its indices.
+    const rows: unknown[] = Object.values(
+      await call(
+        "GET",
+        `/api/v3/orgs/${ORG}/agents?sort=status&per_page=100`,
+        maraToken,
+      ),
+    );
+    const waits = rows.some(
+      (a) =>
+        typeof a === "object" &&
+        a !== null &&
+        "login" in a &&
+        a.login === login("runner-cloud") &&
+        "waiting_for" in a &&
+        a.waiting_for !== null,
+    );
+    if (waits) {
+      console.error("seed-team: runner-cloud waits for mara's answer");
+      return;
+    }
+    if (Date.now() > until) throw new Error("runner-cloud waits on nobody");
+    await new Promise((done) => setTimeout(done, 2_000));
+  }
+});
 
 // The other repositories the statuses name. harbor/books is outside every agent's grant, so a status that names its
 // issue names something most readers can't see.

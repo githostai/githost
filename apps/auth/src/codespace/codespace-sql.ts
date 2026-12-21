@@ -6,18 +6,28 @@ import type { MachineState } from "@githost/lib/machine-state";
 import migration0001 from "../../migrations/codespace/0001-initial.sql";
 import migration0002 from "../../migrations/codespace/0002-told.sql";
 import migration0003 from "../../migrations/codespace/0003-ask.sql";
+import migration0004 from "../../migrations/codespace/0004-setup.sql";
+import migration0005 from "../../migrations/codespace/0005-credential.sql";
+import type { MachineSetup } from "@githost/lib/machine-setup";
 import * as Codespace from "./codespace.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "codespace", version: 1, name: "initial", sql: migration0001 },
   { aspect: "codespace", version: 2, name: "told", sql: migration0002 },
   { aspect: "codespace", version: 3, name: "ask", sql: migration0003 },
+  { aspect: "codespace", version: 4, name: "setup", sql: migration0004 },
+  {
+    aspect: "codespace",
+    version: 5,
+    name: "credential",
+    sql: migration0005,
+  },
 ];
 
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, sandboxRefused";
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup, sandboxRefused";
 
 const one = (rows: readonly Codespace.Row[]): Codespace.Val | undefined =>
   rows[0] === undefined ? undefined : Codespace.fromRow(rows[0]);
@@ -284,6 +294,15 @@ function setSignedIn(
   );
 }
 
+/** How its setup stands, as its machine said. */
+function setSetup(sql: SqlStorage, id: string, setup: MachineSetup): void {
+  sql.exec(
+    "UPDATE Codespace SET setup = ?1 WHERE id = ?2 AND setup IS NOT ?1",
+    JSON.stringify(setup),
+    id,
+  );
+}
+
 /** Why Claude Code's sandbox can't start there, as its machine last said; null: it started, or nothing said. */
 function setSandboxRefused(
   sql: SqlStorage,
@@ -344,7 +363,7 @@ function setAccess(
   now: number,
 ): void {
   sql.exec(
-    "UPDATE Codespace SET seq = seq + (repoOwnerId <> ?1), repoOwnerId = ?1, " +
+    "UPDATE Codespace SET seq = seq + 1, repoOwnerId = ?1, " +
       "accessEndedAt = CASE WHEN ?2 THEN NULL ELSE coalesce(accessEndedAt, ?3) END " +
       "WHERE id = ?4 AND repoId IS NOT NULL AND (repoOwnerId <> ?1 OR (accessEndedAt IS NULL) <> ?2)",
     said.ownerId,
@@ -507,6 +526,58 @@ function listExpired(
     .map(Codespace.fromRow);
 }
 
+/** Keep a credential's hash. Its codespace keeps the newest few: a githostd that asks and forgets adds none. */
+function insertToken(
+  sql: SqlStorage,
+  token: {
+    readonly hash: string;
+    readonly codespaceId: string;
+    readonly expiresAt: number;
+  },
+): void {
+  sql.exec(
+    "DELETE FROM CodespaceToken WHERE hash IN (SELECT hash FROM CodespaceToken WHERE codespaceId = ? " +
+      "ORDER BY expiresAt DESC LIMIT -1 OFFSET ?)",
+    token.codespaceId,
+    Codespace.TOKENS_KEPT - 1,
+  );
+  sql.exec(
+    "INSERT INTO CodespaceToken (hash, codespaceId, expiresAt) VALUES (?, ?, ?)",
+    token.hash,
+    token.codespaceId,
+    token.expiresAt,
+  );
+}
+
+/** When a credential ends and the codespace it's for, live or not; undefined when none has this hash. */
+function selectToken(
+  sql: SqlStorage,
+  hash: string,
+):
+  | { readonly expiresAt: number; readonly codespace: Codespace.Val }
+  | undefined {
+  const row = sql
+    .exec<{ readonly codespaceId: string; readonly expiresAt: number }>(
+      "SELECT codespaceId, expiresAt FROM CodespaceToken WHERE hash = ?",
+      hash,
+    )
+    .toArray()[0];
+  const codespace =
+    row === undefined ? undefined : selectById(sql, row.codespaceId);
+  return row === undefined || codespace === undefined
+    ? undefined
+    : { expiresAt: row.expiresAt, codespace };
+}
+
+/** End one by its hash; whether there was one. */
+function removeToken(sql: SqlStorage, hash: string): boolean {
+  return (
+    sql
+      .exec("DELETE FROM CodespaceToken WHERE hash = ? RETURNING hash", hash)
+      .toArray().length > 0
+  );
+}
+
 export type { Untold };
 export {
   addOrgSecrets,
@@ -515,21 +586,25 @@ export {
   countTo,
   heard,
   insert,
+  insertToken,
   isWanted,
   list,
   listExpired,
   migrations,
   nextExpiry,
   remove,
+  removeToken,
   removeTold,
   select,
   selectAsk,
   selectById,
   selectMade,
+  selectToken,
   selectUntold,
   setAccess,
   setGit,
   setSettings,
+  setSetup,
   setSandboxRefused,
   setSignedIn,
   setStandingBy,

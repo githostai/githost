@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { WORKERS } from "../../config/workers.ts";
+import { DEPLOYED } from "../../config/workers.ts";
 import {
   object,
   RUNNING,
@@ -84,7 +84,7 @@ void test("quiets: what undoes it is kept first, queues, callers before called, 
     "old-dead-id paused",
   ]);
   const served = a.log.filter((l) => l.includes(" serves "));
-  assert.equal(served.length, WORKERS.length);
+  assert.equal(served.length, DEPLOYED.length);
   const at = (worker: string) =>
     served.findIndex((l) => l.startsWith(`${worker} `));
   assert.ok(
@@ -154,7 +154,7 @@ void test("stopped halfway, run again and undone, everything is as it was", asyn
   const q = await quiet("old", HOST, a.ports, a.kept[0]);
   assert.equal(a.kept.length, 1);
   assert.ok(
-    WORKERS.every((w) => /quiet/.test(a.state.serving[`old-${w.role}`] ?? "")),
+    DEPLOYED.every((w) => /quiet/.test(a.state.serving[`old-${w.role}`] ?? "")),
   );
   await unquiet(q, a.ports);
   assert.deepEqual(a.state, before);

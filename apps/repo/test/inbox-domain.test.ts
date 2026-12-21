@@ -34,7 +34,7 @@ import * as IssuesOps from "../src/issues/issues-ops.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { declared, ownRowsOf, rowsOf } from "./rows-of.ts";
-import { INBOX_ROUTES } from "../src/inbox/inbox-routes.ts";
+import { DELIVERY_LINES, INBOX_ROUTES } from "../src/inbox/inbox-routes.ts";
 import { isObject } from "../src/tenant/tenant-parse.ts";
 import { deliveryOf } from "../src/inbox/inbox-json.ts";
 import { armMark } from "../src/inbox/inbox-marks.ts";
@@ -1255,6 +1255,76 @@ describe("the Inbox's edge", () => {
     expect(
       ((await next("/deliveries/take")).body as Taken).delivery,
     ).toBeNull();
+  });
+
+  it("keeps a session's acknowledgment of a whole delivery, and an end that puts it all back, within their rows (githost#279)", async () => {
+    const name = await fresh("agent");
+    for (let n = 1; n <= DELIVERY_LINES; n++)
+      await deliver(name, delivery(n, { event: "e" + String(n) }));
+    await settle(name, 2 * 60_000);
+    const seal = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...principal("agent"), session: "s-5" },
+    });
+    const send = async (path: string): Promise<unknown> => {
+      const res = await stubOf(name).fetch("https://inbox.local" + path, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + seal },
+      });
+      expect(res.status, path).toBeLessThan(300);
+      const text = await res.text();
+      return text === "" ? null : JSON.parse(text);
+    };
+    const taken = (await send("/deliveries/take")) as {
+      delivery: { deliveryId: string; threads: unknown[] };
+    };
+    expect(taken.delivery.threads).toHaveLength(DELIVERY_LINES);
+    const acked = await rowsOf(stubOf(name), () =>
+      send("/deliveries/" + taken.delivery.deliveryId + "/ack"),
+    );
+    const ended = await rowsOf(stubOf(name), () =>
+      ok(name, "POST", "/asleep", auth("asleep"), {
+        sessionId: "s-5",
+        at: 0,
+        ended: true,
+      }),
+    );
+    // Each line here is an item of both: a mention heard, and a line put back.
+    const within = (path: string) => {
+      const rows = INBOX_ROUTES.find(
+        (r) => r.method === "POST" && r.path === path,
+      )?.rows;
+      if (rows?.each === undefined)
+        throw new Error(path + " declares nothing each");
+      return {
+        read: rows.read + rows.each.read * DELIVERY_LINES,
+        written: rows.written + rows.each.written * DELIVERY_LINES,
+      };
+    };
+    const ack = within("/deliveries/:deliveryId/ack");
+    const asleep = within("/asleep");
+    expect(acked.written).toBeLessThanOrEqual(ack.written);
+    expect(acked.read).toBeLessThanOrEqual(ack.read);
+    expect(ended.written).toBeLessThanOrEqual(asleep.written);
+    expect(ended.read).toBeLessThanOrEqual(asleep.read);
+    // And the next session is handed them all again.
+    const next = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { ...principal("agent"), session: "s-6" },
+    });
+    const res = await stubOf(name).fetch(
+      "https://inbox.local/deliveries/take",
+      {
+        method: "POST",
+        headers: { Authorization: "Bearer " + next },
+      },
+    );
+    const again = await res.json<{
+      delivery: { threads: unknown[] } | null;
+    }>();
+    expect(again.delivery?.threads).toHaveLength(DELIVERY_LINES);
   });
 
   it("says which of a person's messages a program sent through their token, at the line and the home (githost#112)", async () => {
@@ -2924,7 +2994,9 @@ describe("threads: settling, counts and reads", () => {
     const page = RetentionOps.PRUNE_PAGE;
     const once = await costOf(page + 500);
     expect(await costOf(2 * (page + 500))).toBe(once);
-    expect(once).toBeLessThanOrEqual(page + 150);
+    // Each slot that goes also forgets its last acknowledgment by a session (githost#279): a seek
+    // apiece, here 10.
+    expect(once).toBeLessThanOrEqual(page + 160);
   });
 
   it("marks read up to a time, in one repository only when it names one", async () => {
@@ -5188,6 +5260,65 @@ describe("the agents' channel and the wake", () => {
       expect((at[i] ?? 0) - (at[i - 1] ?? 0)).toBeGreaterThanOrEqual(60_000);
   });
 
+  it("asks again, slowly and a few times, for a wake the queue lost, until the agent listens (githost#668)", async () => {
+    const name = await fresh("agent");
+    const first = await openChannel(name);
+    await until(() => first.frames.length >= 1);
+    first.ws.close(1000, "bye");
+    await until(async () => (await openSockets(name)) === 0);
+    await ok(name, "POST", "/asleep", auth("asleep"), {
+      sessionId: "s-1",
+      at: 0,
+    });
+    await deliver(name, delivery(1, { event: "l1" }));
+    // Time passing, a judgment at a time: each step runs what's due by then.
+    const pass = async (ms: number, step = 60_000): Promise<void> => {
+      for (let t = 0; t < ms; t += step)
+        await settle(name, Math.min(step, ms - t));
+    };
+    // Its own tries, spent: six, over about half an hour.
+    await pass(2 * 60 * 60_000);
+    const woke = () => fake.wakes.filter((m) => m.kind === "wake").length;
+    expect(woke()).toBe(6);
+    await pass(4 * 60 * 60_000, 10 * 60_000);
+    expect(woke()).toBe(6);
+    // The queue lost the last: asked again an hour on, then each lost one twice as long after.
+    await ok(name, "POST", "/lost", repoSvc("wake-lost"));
+    await pass(59 * 60_000);
+    expect(woke()).toBe(6);
+    await pass(2 * 60_000);
+    expect(woke()).toBe(7);
+    await ok(name, "POST", "/lost", repoSvc("wake-lost"));
+    await pass(119 * 60_000);
+    expect(woke()).toBe(7);
+    await pass(2 * 60_000);
+    expect(woke()).toBe(8);
+    // One that wasn't lost (auth took it, and the agent couldn't start) isn't asked again.
+    await pass(24 * 60 * 60_000, 30 * 60_000);
+    expect(woke()).toBe(8);
+    // At most five for lost ones, until the agent listens.
+    for (let i = 0; i < 4; i++) {
+      await ok(name, "POST", "/lost", repoSvc("wake-lost"));
+      await pass(40 * 60 * 60_000, 30 * 60_000);
+    }
+    expect(woke()).toBe(11);
+    // Listening starts the count over.
+    const back = await openChannel(name);
+    await until(() => back.frames.length >= 1);
+    back.ws.close(1000, "bye");
+  });
+
+  it("hears of a lost wake as nothing when none was said since the agent last listened (githost#668)", async () => {
+    const name = await fresh("agent");
+    const { ws, frames } = await openChannel(name);
+    await until(() => frames.length >= 1);
+    await ok(name, "POST", "/lost", repoSvc("wake-lost"));
+    ws.close(1000, "bye");
+    await until(async () => (await openSockets(name)) === 0);
+    await settle(name, 3 * 60 * 60_000);
+    expect(fake.wakes.filter((m) => m.kind === "wake")).toHaveLength(0);
+  });
+
   it("wakes one its runner put to sleep before it ever listened, for what was already waiting", async () => {
     const name = await fresh("agent");
     // Never listened: there's no session to wake.
@@ -6628,6 +6759,47 @@ describe("who's asking", () => {
       }),
     );
     expect(fake.wakes.every(isWakeQueueMessage)).toBe(true);
+  });
+
+  it("wakes an agent for a role its person gives it, and not for one anyone else gives (githost#674)", async () => {
+    const person: Inbox.ActorRef = {
+      accountId: A.person,
+      kind: "User",
+      ownerId: null,
+    };
+    // The role line as the Tenant sends it (reach-agent-told-ops.ts): an account notice that names its
+    // repository, so it's a repository's thread, and "now" only from the agent's person or an agent above.
+    const roleLine = (
+      event: string,
+      actor: Inbox.ActorRef,
+      reach: "now" | "send",
+    ): Inbox.Delivery =>
+      delivery(1, {
+        event,
+        actor,
+        reach,
+        reason: "account",
+        subject: {
+          type: "AccountNotice",
+          title:
+            "ada gave you Write in ada/web, so you can now push and merge pull requests there.",
+          url: "https://githost.test/ada/web",
+        },
+      });
+    const asleep = (): number =>
+      fake.wakes.filter((m) => m.kind === "wake").length;
+    // Its person's grant wakes it.
+    fake.wakes = [];
+    const given = await gone();
+    await deliver(given, roleLine("r1", person, "now"));
+    await settle(given);
+    expect(asleep()).toBe(1);
+    // Anyone else's waits for its next turn: kept, and nothing wakes.
+    fake.wakes = [];
+    const other = await gone();
+    await deliver(other, roleLine("r2", member, "send"));
+    await settle(other);
+    expect(asleep()).toBe(0);
   });
 
   it("says in a wake what its owner or someone in its chain last addressed to it, and nothing else", async () => {

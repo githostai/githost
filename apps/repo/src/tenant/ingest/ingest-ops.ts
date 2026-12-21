@@ -9,6 +9,7 @@
 import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import * as ReviewsOps from "../reviews/reviews-ops.ts";
 import { failedCause, failedWhy } from "@githost/lib/failed-turn";
+import { causeOfWire } from "@githost/lib/causes";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -80,7 +81,7 @@ function detailOf(v: unknown, why: Ingest.SessionWhy | null): string | null {
   return why === "turn" ? failedCause(v) : failedWhy(v);
 }
 
-/** A feed event's subject, or null where it's absent or malformed: the event stands without it. */
+/** A feed event's subject, or null where it's absent or malformed. */
 function parseSubject(v: unknown): Subject | null {
   if (typeof v !== "object" || v === null) return null;
   const kind: unknown = Reflect.get(v, "kind");
@@ -421,6 +422,11 @@ function parseEvent(v: unknown): StreamEvent | null {
         (v.session === null || (isStr(v.session) && v.session !== "")) &&
         // Absent from a run its Account wrote before it said so.
         (v.resting === undefined || isIntOrNull(v.resting)) &&
+        // Absent from a run its Account wrote before it said why it isn't working.
+        (v.cause === undefined || v.cause === null || isStr(v.cause)) &&
+        (v.last === undefined ||
+          v.last === null ||
+          (isStr(v.last) && v.last !== "")) &&
         // Absent from a run its Account wrote before it said whom it asks.
         (v.asks === undefined || isIntOrNull(v.asks)) &&
         (v.asksAt === undefined || isIntOrNull(v.asksAt)) &&
@@ -440,6 +446,9 @@ function parseEvent(v: unknown): StreamEvent | null {
             since: v.since,
             session: v.session,
             resting: v.resting ?? null,
+            // A cause this table doesn't have yet is read as none.
+            cause: causeOfWire(v.cause),
+            last: v.last ?? null,
             asks: v.asks ?? null,
             asksAt:
               v.asks === undefined || v.asks === null
@@ -746,13 +755,15 @@ function parseEvent(v: unknown): StreamEvent | null {
       return isInt(v.repoId)
         ? { ...base, type: v.type, repoId: v.repoId }
         : null;
-    case "feed/event":
+    case "feed/event": {
+      const subject = parseSubject(v.subject);
       return isInt(v.repoId) &&
         isIntOrNull(v.actorId) &&
         isIntOrNull(v.actorHome) &&
         isStr(v.kind) &&
         isObject(v.payload) &&
-        isIds(v.involved)
+        isIds(v.involved) &&
+        subject !== null
         ? {
             ...base,
             type: v.type,
@@ -762,10 +773,11 @@ function parseEvent(v: unknown): StreamEvent | null {
             kind: v.kind,
             payload: v.payload,
             involved: v.involved,
-            subject: parseSubject(v.subject),
+            subject,
             title: isStr(v.title) ? v.title : null,
           }
         : null;
+    }
     case "feed/reworded": {
       const subject = parseSubject(v.subject);
       const excerpt = excerptIn(v.excerpt);
@@ -994,6 +1006,8 @@ function applyEvent(
           since: e.since,
           session: e.session,
           resting: e.state === "running" ? e.resting : null,
+          cause: e.cause,
+          last: e.state === "none" ? e.last : null,
         },
         e.goal,
         {
@@ -1214,6 +1228,8 @@ function applyEvent(
       TenantSql.bumpEpoch(sql);
       // Each direct grantee's home lists the grant by whether it's public: tell them again.
       ViewsOps.visibilityChanged(context, e.repoId, Date.now());
+      // Made private while its organization says no to writers' own agents: those brought go (githost#648).
+      ReachOps.broughtVisibility(context, e.visibility, Date.now());
       return true;
     case "repo/facts":
       // A repository not listed here (deleted, in its window) takes none: its restore sends them.
@@ -1685,6 +1701,13 @@ function applyBatch(
       });
     // A newer epoch (a transfer) starts the stream over at seq 1.
     const acked = epoch > here.epoch ? 0 : here.ackedSeq;
+    if (epoch === here.epoch && batch.stream.kind === "account")
+      RecoveredOps.checkBehind(
+        context,
+        batch.stream,
+        batch.ahead === null ? batch.events : [...batch.events, batch.ahead],
+        acked,
+      );
     if (epoch > here.epoch) {
       if (batch.stream.kind === "account")
         RecoveredOps.checkGrant(

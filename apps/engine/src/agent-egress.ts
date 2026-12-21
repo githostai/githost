@@ -24,18 +24,25 @@ import * as AgentGithost from "./agent-githost.ts";
 import { GATEWAY_HOST } from "./agent-start.ts";
 import * as ClaudeUsage from "./claude-usage.ts";
 import * as Door from "./door.ts";
+import * as MachineTools from "./machine-tools.ts";
 
 /**
  * The runner protocol, without CI's part, and without what's the engine's own: `claude`, whose answer
  * holds the key, and `ended`, which starts the container again.
  */
 const RUNNER_CALLS: Door.Place["calls"] = [
-  ["GET", /^\/api\/runner$/],
+  ["GET", /^\/api\/runner(?:\/codespace)?$/],
   ["POST", /^\/api\/runner\/jobs\/take$/],
   ["POST", /^\/api\/runner\/jobs\/[A-Za-z0-9_-]+\/ack$/],
   ["POST", /^\/api\/runner\/report$/],
+  ["POST", /^\/api\/runner\/devcontainer$/],
   ["POST", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:state|token)$/],
-  ["PUT", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/transcript$/],
+  ["PUT", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:transcript|changes)$/],
+];
+/** A codespace's as well: what its terminal's `git` and `gh` use, as its person. An agent's container has none. */
+const CODESPACE_CALLS: Door.Place["calls"] = [
+  ...RUNNER_CALLS,
+  ["POST", /^\/api\/runner\/credential$/],
 ];
 const RUNNER_HEADERS = [
   "accept",
@@ -43,6 +50,14 @@ const RUNNER_HEADERS = [
   "content-length",
   "content-type",
   "user-agent",
+];
+
+/**
+ * githostd's answer to githost's keep of a closed codespace's work (program#474). Once githost has it, the
+ * codespace goes to sleep at once: nobody may open it now, so nothing would wake it before its end.
+ */
+const KEEP_CALLS: Door.Place["calls"] = [
+  ["POST", /^\/api\/runner\/keep\/[A-Za-z0-9_-]+$/],
 ];
 
 /** What Claude Code calls, and nothing that makes or shows a key, a file or a batch. */
@@ -92,10 +107,62 @@ const notServed = (): HttpError =>
       "gateway.internal answers /api/runner, /claude and /disk; call githost by its public address",
   });
 
-/** What a codespace's container reaches here: the runner protocol, and nothing of an agent's. */
+/**
+ * What a codespace's container reaches here: the runner protocol, its own disk's save, and githost's own programs as
+ * the machine image has them (machine-tools.ts), which anyone's machine has. Nothing of an agent's.
+ */
 interface CodespaceEgress {
   readonly of: AgentGithost.CodespaceOf;
   readonly githost: AgentGithost.Githost;
+  readonly folders: Pick<R2Bucket, "get">;
+  /** Save its whole disk (ContainerDomain's saveDisk). */
+  readonly saveDisk: () => Promise<{
+    readonly size: number;
+    readonly at: number;
+  }>;
+  /** Put it to sleep, without waiting for its disk to be saved (ContainerDomain's kept). */
+  readonly sleep: () => Promise<void>;
+}
+
+/** Where githostd in a codespace asks for its disk to be saved: answered {size, at} once it is. */
+const SAVED_DISK = "/saved-disk";
+
+/** One image's set of githost's own programs. One R2 call. */
+async function machineTools(
+  request: Request,
+  digest: string,
+  egress: CodespaceEgress,
+): Promise<Response> {
+  if (request.method !== "GET")
+    throw new HttpError({ status: 405, type: "method", message: "GET" });
+  const found = await egress.folders.get(MachineTools.keyOf(digest));
+  if (found === null) throw notServed();
+  return new Response(found.body, {
+    headers: {
+      "content-length": String(found.size),
+      "content-type": "application/gzip",
+    },
+  });
+}
+
+async function saveDisk(
+  request: Request,
+  egress: CodespaceEgress,
+): Promise<Response> {
+  if (request.method !== "POST")
+    throw new HttpError({ status: 405, type: "method", message: "POST" });
+  await request.body?.cancel();
+  try {
+    const { size, at } = await egress.saveDisk();
+    return Response.json({ size, at });
+  } catch (error) {
+    console.error("codespace disk: not saved", egress.of.runnerId, error);
+    throw new HttpError({
+      status: 503,
+      type: "not-saved",
+      message: "The disk couldn't be saved. Try again shortly",
+    });
+  }
 }
 
 /** The runner protocol: githostd's calls, as this container's runner. */
@@ -103,10 +170,13 @@ async function runner(
   request: Request,
   url: URL,
   egress: AgentEgress | CodespaceEgress,
+  calls: Door.Place["calls"] = "agentId" in egress.of
+    ? RUNNER_CALLS
+    : CODESPACE_CALLS,
 ): Promise<Response> {
   const place: Door.Place = {
     origin: egress.githost.origin,
-    calls: RUNNER_CALLS,
+    calls,
     headers: RUNNER_HEADERS,
   };
   if (!Door.allows(place, request.method, url.pathname)) throw notServed();
@@ -126,6 +196,25 @@ async function runner(
     },
     egress.githost.send,
   );
+}
+
+/** A codespace's kept work, passed on to githost: a 2xx puts it to sleep. Two calls: githost's, then its object's. */
+async function keep(
+  request: Request,
+  url: URL,
+  egress: CodespaceEgress,
+): Promise<Response> {
+  const response = await runner(request, url, egress, KEEP_CALLS);
+  if (response.ok)
+    await egress.sleep().catch((error: unknown) => {
+      // Its checks still end it: githost answers them as for any codespace whose access has ended.
+      console.error(
+        "codespace keep: not put to sleep",
+        egress.of.runnerId,
+        error,
+      );
+    });
+  return response;
 }
 
 /**
@@ -555,8 +644,9 @@ async function agentEgress(
 }
 
 /**
- * A person's codespace's call to gateway.internal: the runner protocol alone. Claude there is signed in by its
- * person and called by Claude Code itself, its disk is saved whole, and no key of anyone's is given to it.
+ * A person's codespace's call to gateway.internal: the runner protocol, the answer to a keep of its work, and a save of
+ * its disk. Claude there is
+ * signed in by its person and called by Claude Code itself, and no key of anyone's is given to it.
  */
 async function codespaceEgress(
   request: Request,
@@ -565,6 +655,16 @@ async function codespaceEgress(
   const url = new URL(request.url);
   try {
     if (url.hostname !== GATEWAY_HOST) throw notServed();
+    if (url.pathname === SAVED_DISK) return await saveDisk(request, egress);
+    const tools = MachineTools.TOOLS_PATH.exec(url.pathname)?.[1];
+    if (tools !== undefined) return await machineTools(request, tools, egress);
+    if (
+      KEEP_CALLS.some(
+        ([method, path]) =>
+          method === request.method && path.test(url.pathname),
+      )
+    )
+      return await keep(request, url, egress);
     return await runner(request, url, egress);
   } catch (error) {
     if (!request.bodyUsed) await request.body?.cancel();

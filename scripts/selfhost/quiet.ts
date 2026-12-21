@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { STOP_HEADER } from "../../packages/lib/src/quiet-names.ts";
-import { WORKERS, type Role } from "../../config/workers.ts";
+import { DEPLOYED, type Role } from "../../config/workers.ts";
 import { jsonOf, said, type CfResult, type RunOptions } from "./cf.ts";
 import { holders } from "./dns.ts";
 import { root } from "./images.ts";
@@ -65,7 +65,7 @@ export async function quietWorkers(
 ): Promise<string[]> {
   const there = new Set((await holders(run)).map((w) => w.name));
   const serving = await Promise.all(
-    WORKERS.map((w) => `${prefix}-${w.role}`)
+    DEPLOYED.map((w) => `${prefix}-${w.role}`)
       .filter((name) => there.has(name))
       .map((name) => readServing(run, name)),
   );
@@ -315,7 +315,7 @@ const pause = (run: Run, id: string, paused: boolean): Promise<CfResult> =>
  */
 async function sameStill(run: Run, q: Quieted): Promise<void> {
   const moved: string[] = [];
-  for (const { role } of WORKERS) {
+  for (const { role } of DEPLOYED) {
     const worker = `${q.prefix}-${role}`;
     const id = await servedId(run, worker);
     if (id !== q.versions[role] && id !== q.quiet[role])
@@ -384,12 +384,12 @@ export async function examine(prefix: string, run: Run): Promise<Examined> {
       ...["durable-objects", "namespaces", "list"],
     ]),
     pages<Queue>(run, ["queues", "list"]),
-    Promise.all(WORKERS.map((w) => liveVersion(run, `${prefix}-${w.role}`))),
+    Promise.all(DEPLOYED.map((w) => liveVersion(run, `${prefix}-${w.role}`))),
   ]);
   const live = new Map<Role, LiveVersion>();
   const problems: string[] = [];
   for (const [i, v] of versions.entries()) {
-    const { role } = WORKERS[i]!;
+    const { role } = DEPLOYED[i]!;
     const worker = `${prefix}-${role}`;
     live.set(role, v);
     if (v.annotations?.["workers/tag"]?.startsWith(TAG) === true)

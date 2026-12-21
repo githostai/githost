@@ -4,6 +4,7 @@
 // (`?confirm=revoke&id=`). Ending one stops its tokens at once. Only people have connections.
 // auth's GET /service/connections lists them and DELETE /service/connections/:id ends one, both on
 // web's "connections" claim acting for the signed-in person.
+import type * as ConnectorOpen from "@githost/auth/connector-open";
 import * as ServiceClient from "@githost/auth/service-client";
 import type * as Service from "@githost/auth/service";
 import { HttpError } from "@githost/lib/http-error";
@@ -54,6 +55,7 @@ const confirming = confirmId === null ? undefined : list.find((c) => c.id === co
 const note = flash(Astro.url);
 /** githost's MCP server: the one address an app connects to, on this host (docs/using/connect.md). */
 const mcpUrl = `${Astro.url.origin}/mcp`;
+const ACT_WORDS: Readonly<Record<ConnectorOpen.Act, string>> = { goals: "set and answer their goals", stop: "stop them" };
 const hostOf = (u: string) => {
   try {
     return new URL(u).host;
@@ -104,6 +106,8 @@ const hostOf = (u: string) => {
                       <dl class="set-facts">
                         <div><dt>From</dt><dd>{hostOf(c.clientId)}</dd></div>
                         <div><dt>Returns to</dt><dd>{hostOf(c.redirectUri)}</dd></div>
+                        {/* What every connection may do is in the guide; these are what this one was approved for by name. */}
+                        <div><dt>Your agents</dt><dd>{c.acts.length === 0 ? "It can message and start them. Connect it again to let it set goals and stop them too" : `It can message and start them, ${c.acts.map((a) => ACT_WORDS[a]).join(", and ")}`}</dd></div>
                         <div><dt>Ends</dt><dd><Time at={c.endsAt} format="long" />, unless it's used before then</dd></div>
                         <div><dt>Last used</dt><dd>{c.lastUsedAt !== null ? <Time at={c.lastUsedAt} format="words" /> : "Never"}</dd></div>
                         <div><dt>Connected</dt><dd><Time at={c.createdAt} format="words" /></dd></div>
