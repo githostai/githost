@@ -669,22 +669,45 @@ const LAST_SAVE: Duration = Duration::from_secs(8 * 60);
 /// container has time left to save that folder.
 const ENDED_PUSHES: Duration = Duration::from_secs(5 * 60);
 
-/// A keep's answer for one clone: `kept` with the ref and commit, `nothing` to keep, `elsewhere`
-/// (another repository than the codespace's, or none on githost, which its credential can't push),
-/// or `failed`, why, where it's left on the disk.
-fn keep_answer(repo: &Path, k: &ended::Kept) -> serde_json::Value {
-    let path = repo.display().to_string();
+/// A keep's answer for one clone: `kept` with the ref and commit, `nothing` unpushed, `unkept` for work
+/// githost can't take (it refused the keep's token at the clone's refs, or the remote isn't on githost),
+/// which nothing will change, or `failed` for a save githost would have taken. `repository` is
+/// `owner/name` wherever the remote is on this githost; an `unkept` clone off it says its `url`.
+fn keep_answer(host: &str, repo: &Path, k: &ended::Kept) -> serde_json::Value {
+    let mut v = json!({ "path": repo.display().to_string() });
+    let repository = k.url.as_deref().and_then(|u| {
+        u.strip_prefix(host.trim_end_matches('/')).map(|p| {
+            p.trim_start_matches('/')
+                .trim_end_matches(".git")
+                .to_string()
+        })
+    });
+    if let Some(r) = &repository {
+        v["repository"] = json!(r);
+    }
+    let why = || {
+        if k.notes.is_empty() {
+            "it wasn't kept".to_string()
+        } else {
+            k.notes.join("; ")
+        }
+    };
     match (k.result, &k.ref_name, &k.sha) {
         ("kept", Some(r), Some(sha)) => {
-            json!({ "path": path, "kept": { "ref": format!("refs/heads/{r}"), "sha": sha } })
+            v["kept"] = json!({ "ref": format!("refs/heads/{r}"), "sha": sha });
         }
-        ("nothing", _, _) => json!({ "path": path, "nothing": true }),
-        _ if k.elsewhere => json!({ "path": path, "elsewhere": true }),
-        _ => json!({
-            "path": path,
-            "failed": if k.notes.is_empty() { "it wasn't kept".to_string() } else { k.notes.join("; ") },
-        }),
+        ("nothing", _, _) => v["nothing"] = json!(true),
+        _ if k.elsewhere => {
+            v["unkept"] = json!(why());
+            if repository.is_none()
+                && let Some(u) = &k.remote
+            {
+                v["url"] = json!(u);
+            }
+        }
+        _ => v["failed"] = json!(why()),
     }
+    v
 }
 
 /// Whether the part of a ref after `refs/heads/ended/` is a name git takes: path parts of letters,
@@ -6052,7 +6075,7 @@ impl Runner {
         for (folder, except) in &folders {
             for repo in ended::find_repos_except(folder, except) {
                 let k = ended::keep(folder, &repo, &ctx, &self.git_http);
-                clones.push(keep_answer(&repo, &k));
+                clones.push(keep_answer(self.cfg.host(), &repo, &k));
             }
         }
         Ok(clones)
@@ -6121,6 +6144,7 @@ impl Runner {
                 bundle: None,
                 bundle_bytes: None,
                 elsewhere: false,
+                remote: None,
             });
         }
         match &token {
@@ -6173,6 +6197,7 @@ impl Runner {
                     bundle: None,
                     bundle_bytes: None,
                     elsewhere: false,
+                    remote: None,
                 });
             }
         }
@@ -8158,6 +8183,18 @@ impl Drop for TakenJob {
 mod tests {
     use super::*;
 
+    /// A keep off a person's codespace (a laptop, an agent's machine) is refused before anything is read
+    /// or pushed: githostd is the last to know what kind of machine it's on.
+    #[test]
+    fn a_keep_off_a_codespace_pushes_nothing() {
+        let d = crate::util::TestDir::new("keep-off-codespace");
+        let r = Runner::new(d.join("githostd"), Config::default(), "t", None);
+        assert!(!r.cfg.codespace());
+        let job: Job = serde_json::from_value(json!({ "id": "k1", "kind": "keep", "ref": "refs/heads/ended/m/c/20261221T000000Z", "token": "t", "author": { "name": "m", "email": "m@x" } })).unwrap();
+        let refused = r.keep_all(&job).unwrap_err();
+        assert!(refused.contains("isn't one"), "{refused}");
+    }
+
     #[test]
     fn a_keep_takes_only_a_branch_under_ended_that_git_would_name() {
         for ok in ["mara/cs1/20261221T000000Z", "acme/mara/cs-1/a.b_c"] {
@@ -8385,9 +8422,14 @@ mod tests {
         }
     }
 
-    fn with_storage_away(name: &str, away: usize) -> (Arc<Runner>, Arc<Mutex<usize>>) {
-        let root = std::env::temp_dir().join(format!("githostd-{name}-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
+    /// A runner whose saved memory's store is away for its first `away` asks, in a folder of its own that
+    /// goes when the test is done with the guard it returns.
+    fn with_storage_away(
+        name: &str,
+        away: usize,
+    ) -> (Arc<Runner>, Arc<Mutex<usize>>, crate::util::TestDir) {
+        let dir = crate::util::TestDir::new(name);
+        let root = dir.to_path_buf();
         std::fs::write(root.join("work.txt"), "half").unwrap();
         let manifests = Arc::new(Mutex::new(0));
         let store = Away {
@@ -8396,12 +8438,12 @@ mod tests {
         };
         let memory = Memory::new(&root, vec![], Box::new(store));
         let r = Runner::new(root.join("home"), Config::default(), "t", Some(memory));
-        (r, manifests)
+        (r, manifests, dir)
     }
 
     #[test]
     fn a_save_under_way_holds_an_answer_only_so_long() {
-        let (r, _) = with_storage_away("busy-save", 0);
+        let (r, _, _dir) = with_storage_away("busy-save", 0);
         let held = Arc::new(std::sync::Barrier::new(2));
         let (r2, h2) = (r.clone(), held.clone());
         // Another thread's save that doesn't end soon (gigabytes, or a disk that's full).
@@ -9663,14 +9705,14 @@ mod tests {
 
     #[test]
     fn the_last_save_waits_for_githost_to_come_back() {
-        let (r, manifests) = with_storage_away("last-save", 3);
+        let (r, manifests, _dir) = with_storage_away("last-save", 3);
         assert!(r.save_last(Duration::from_secs(60), Duration::from_millis(1)));
         assert_eq!(*manifests.lock().unwrap(), 1);
     }
 
     #[test]
     fn a_save_that_fails_says_why() {
-        let (r, _) = with_storage_away("says-why", usize::MAX);
+        let (r, _, _dir) = with_storage_away("says-why", usize::MAX);
         let Some(Err(why)) = r.save_within(None) else {
             panic!("storage is away, so it fails");
         };
@@ -9682,7 +9724,7 @@ mod tests {
 
     #[test]
     fn a_last_save_that_never_lands_is_a_failure_not_an_ordinary_end() {
-        let (r, manifests) = with_storage_away("never-saved", usize::MAX);
+        let (r, manifests, _dir) = with_storage_away("never-saved", usize::MAX);
         assert!(!r.save_last(Duration::from_millis(20), Duration::from_millis(1)));
         assert_eq!(*manifests.lock().unwrap(), 0);
     }
@@ -9862,7 +9904,7 @@ mod tests {
 
     #[test]
     fn saves_that_keep_failing_are_one_warning() {
-        let (r, _) = with_storage_away("warnings", usize::MAX);
+        let (r, _, _dir) = with_storage_away("warnings", usize::MAX);
         for _ in 0..5 {
             assert!(!r.save());
         }
@@ -9908,7 +9950,7 @@ mod tests {
 
     #[test]
     fn a_signal_saves_at_once() {
-        let (r, manifests) = with_storage_away("signal", 0);
+        let (r, manifests, _dir) = with_storage_away("signal", 0);
         r.stop_by_signal();
         assert_eq!(*manifests.lock().unwrap(), 1);
         assert!(r.stopping.load(Ordering::Relaxed));

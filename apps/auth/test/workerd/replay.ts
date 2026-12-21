@@ -47,6 +47,7 @@ declare module "vitest" {
       git: string;
       repo: string;
       engine: string;
+      ports: string;
     };
     /** The directory's migrations (vitest.config.ts). */
     directoryMigrations: D1Migration[];
@@ -137,7 +138,7 @@ function stubOf(account: FixtureAccount) {
 
 /** A service claim from `iss`, signed with this run's key for it. */
 async function serviceSeal(
-  iss: "auth" | "api" | "web" | "mcp" | "git" | "repo" | "engine",
+  iss: "auth" | "api" | "web" | "mcp" | "git" | "repo" | "engine" | "ports",
   purpose: string,
   acting:
     | { readonly for: number }
