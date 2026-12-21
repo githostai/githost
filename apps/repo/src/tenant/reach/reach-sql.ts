@@ -452,14 +452,31 @@ function lowestRank(
 /** A signed-out reader's rank: read on a public repository, nothing else. */
 const PUBLIC_RANK: RankSql = { sql: TERMS.public.sql, args: [] };
 
+/**
+ * The one `repos` row `r` a rank is read over: `repoId`'s own, or, for one that's deleted (its row left
+ * with the listing, its grants kept for a restore), what a rank reads of that row, from its owner.
+ */
+function rankedRow(
+  repoId: number,
+  deletedOwner: number | undefined,
+): { readonly from: string; readonly args: readonly number[] } {
+  return deletedOwner === undefined
+    ? { from: "repos r WHERE r.repo_id = ?", args: [repoId] }
+    : {
+        from: "(SELECT ? AS repo_id, ? AS owner_id, 'private' AS visibility) r",
+        args: [repoId, deletedOwner],
+      };
+}
+
 /** An account's own rank on one repository (0 when the repository isn't here). */
 function rankOn(
   sql: SqlStorage,
   repoId: number,
   accountId: number,
   options: RankOptions,
+  deletedOwner?: number,
 ): number {
-  return chainRankOn(sql, repoId, [accountId], options);
+  return chainRankOn(sql, repoId, [accountId], options, deletedOwner);
 }
 
 /** A signed-out reader's rank on one repository: read when it's public, else 0 (0 when it isn't here). */
@@ -479,13 +496,15 @@ function chainRankOn(
   repoId: number,
   accounts: readonly number[],
   options: RankOptions,
+  deletedOwner?: number,
 ): number {
   const rank = lowestRank(accounts, options);
+  const on = rankedRow(repoId, deletedOwner);
   const row = sql
     .exec<{ readonly rank: number }>(
-      "SELECT " + rank.sql + " AS rank FROM repos r WHERE r.repo_id = ?",
+      "SELECT " + rank.sql + " AS rank FROM " + on.from,
       ...rank.args,
-      repoId,
+      ...on.args,
     )
     .toArray()[0];
   return row?.rank ?? 0;
@@ -506,26 +525,24 @@ function judgedOn(
   sql: SqlStorage,
   repoId: number,
   accounts: readonly number[],
+  deletedOwner?: number,
 ): Judged {
   const options = { public: false, direct: true } as const;
   const id = accounts[0] ?? 0;
   const person = accounts.find((x) => !isAgentId(x));
   if (!isAgentId(id) || person === undefined) {
-    const lowest = chainRankOn(sql, repoId, accounts, options);
+    const lowest = chainRankOn(sql, repoId, accounts, options, deletedOwner);
     return { lowest, own: lowest };
   }
   const own = agentRank(id, options);
   const cap = reachRank(options);
+  const on = rankedRow(repoId, deletedOwner);
   const row = sql
     .exec<{ readonly own: number; readonly cap: number }>(
-      "SELECT " +
-        own.sql +
-        " AS own, " +
-        cap.sql +
-        " AS cap FROM repos r WHERE r.repo_id = ?",
+      "SELECT " + own.sql + " AS own, " + cap.sql + " AS cap FROM " + on.from,
       ...own.args,
       ...cap.args(person),
-      repoId,
+      ...on.args,
     )
     .toArray()[0];
   return row === undefined

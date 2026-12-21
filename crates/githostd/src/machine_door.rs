@@ -38,6 +38,10 @@
 //!   `PUT ?path=&tab=&act=remove` lets it go, and so does a `PUT /file` with that `tab`. `GET ?path=&saved=1`: that
 //!   person's last save of the file, with what it was `over`. `x-githost-by` names them. Only of the machine's own
 //!   folder: with `as=` it's 404.
+//! - `PUT /commit?path=<clone>&author_name=&author_email=` with `{files?, message?, branch?, push?}`: commits those
+//!   files as that person, on a new `branch` when it's given, and pushes (commit.rs). Answers a JSON object a line:
+//!   `{said}` as git prints, then `{done: {commit, pushed, why}}`. In an agent's machine it commits and never pushes
+//!   (`agents-machine`), since git is signed in as the agent there.
 //! - `GET /tar?path=`: the folder as a .tar.gz, streamed, with no digest: gzip's CRC-32 is its only
 //!   check.
 //! - `GET /lately?within=`: files changed in the last `within` seconds, newest first, as
@@ -336,7 +340,7 @@ impl Door {
     }
 }
 
-/// A tunnel open on the door, which keeps the machine up.
+/// A tunnel open on the door, or git at work for a page, which keeps the machine up.
 #[cfg(unix)]
 pub(crate) struct Held(Arc<Door>);
 
@@ -638,6 +642,7 @@ fn one(door: &Arc<Door>, s: TcpStream) -> std::io::Result<()> {
                 Err((status, why)) => plain(status, &why),
             })
         }
+        ("PUT", "/commit") => commit(door, &folder, rel, &h, &mut r, &mut w),
         ("GET" | "PUT", "/draft") => {
             let Some(kept) = kept_of(door, &h) else {
                 return w.write_all(&plain(
@@ -1035,6 +1040,109 @@ fn remember_save(
     }
 }
 
+/// `PUT /commit`: what git prints is told as it's printed, a JSON object a line, and how it ended last.
+fn commit(
+    door: &Arc<Door>,
+    folder: &Path,
+    rel: &str,
+    h: &Head,
+    body: &mut impl Read,
+    w: &mut TcpStream,
+) -> std::io::Result<()> {
+    let clone = match inside(folder, rel) {
+        Ok(p) if crate::commit::is_clone(&p) => p,
+        Ok(_) => return w.write_all(&plain(400, "no clone is there")),
+        Err((status, why)) => return w.write_all(&plain(status, &why)),
+    };
+    let (Some(name), Some(email)) = (h.param("author_name"), h.param("author_email")) else {
+        return w.write_all(&plain(403, "a commit is by someone, and nobody is named"));
+    };
+    let bytes = match body_of(h, body, MAX_FRAME) {
+        Ok(b) => b,
+        Err((status, kind, why)) => return w.write_all(&typed(status, kind, &why)),
+    };
+    let Ok(mut ask) = serde_json::from_slice::<crate::commit::Ask>(&bytes) else {
+        return w.write_all(&plain(
+            400,
+            "the body is `{files?, message?, branch?, push?}`",
+        ));
+    };
+    if !ask.files.is_empty() && ask.message.trim().is_empty() {
+        return w.write_all(&plain(400, "a commit says what it does, in `message`"));
+    }
+    // In an agent's machine git is signed in as the agent, and a person's push there would go on the record as its.
+    let theirs = door.machine.asked(OfCodespace::State).is_some();
+    let held = ask.push && !theirs;
+    ask.push &= theirs;
+    if held && ask.files.is_empty() {
+        return w.write_all(&typed(
+            409,
+            "agents-machine",
+            "a push from here would be the agent's, not yours",
+        ));
+    }
+    // The same environment as a terminal in that folder: the agent's session's with `as=`, else the machine's own.
+    let env = match door.machine.env(whose(h)) {
+        Ok(mut env) => {
+            env.retain(|(k, _)| k != KEY_ENV);
+            env
+        }
+        Err(e) => return w.write_all(&plain(503, &e)),
+    };
+    let git = crate::commit::Git {
+        clone: &clone,
+        env,
+        by: (name.to_string(), email.to_string()),
+    };
+    w.write_all(
+        b"HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+    )?;
+    // A hook can run a whole test suite, and the machine stays up for it.
+    #[cfg(unix)]
+    let _held = door.hold();
+    // A page that goes doesn't stop a commit halfway: what it isn't there to hear is let go.
+    let mut say = |v: serde_json::Value| {
+        let _ = w.write_all(format!("{v}\n").as_bytes());
+    };
+    let done = git.go(&ask, &mut |line| say(serde_json::json!({ "said": line })));
+    let end = match done {
+        Ok(mut d) => {
+            if held && d.why.is_none() {
+                d.why = Some("agents-machine");
+            }
+            serde_json::json!({ "done": d })
+        }
+        Err(e) => {
+            say(serde_json::json!({ "said": format!("git couldn't be run: {e}\n") }));
+            serde_json::json!({ "done": crate::commit::Done { why: Some("git"), ..Default::default() } })
+        }
+    };
+    say(end);
+    Ok(())
+}
+
+/// A call's whole body, of a length said or chunked, at most `most` bytes.
+fn body_of(h: &Head, body: &mut impl Read, most: u64) -> Result<Vec<u8>, crate::unsaved::Refused> {
+    let mut bytes = Vec::new();
+    let chunked = h
+        .header("transfer-encoding")
+        .is_some_and(|v| v.to_ascii_lowercase().contains("chunked"));
+    let read = if chunked {
+        Chunked::new(body).take(most + 1).read_to_end(&mut bytes)
+    } else {
+        let len: u64 = h
+            .header("content-length")
+            .and_then(|v| v.parse().ok())
+            .ok_or((411, "length-required", "say its Content-Length".to_string()))?;
+        body.take(len.min(most + 1)).read_to_end(&mut bytes)
+    };
+    read.map_err(|e| (400, "invalid", format!("the body: {e}")))?;
+    if bytes.len() as u64 > most {
+        return Err((413, "too-large", format!("at most {most} bytes")));
+    }
+    Ok(bytes)
+}
+
 /// The most a `PUT /draft` may be: two texts, as JSON writes them.
 const MAX_DRAFT: u64 = 16 << 20;
 
@@ -1071,25 +1179,7 @@ fn draft(
         return Ok(json!({}));
     }
     let bad = |why: String| (400, "invalid", why);
-    let mut bytes = Vec::new();
-    let chunked = h
-        .header("transfer-encoding")
-        .is_some_and(|v| v.to_ascii_lowercase().contains("chunked"));
-    let read = if chunked {
-        Chunked::new(body)
-            .take(MAX_DRAFT + 1)
-            .read_to_end(&mut bytes)
-    } else {
-        let len: u64 = h
-            .header("content-length")
-            .and_then(|v| v.parse().ok())
-            .ok_or((411, "length-required", "say its Content-Length".to_string()))?;
-        body.take(len.min(MAX_DRAFT + 1)).read_to_end(&mut bytes)
-    };
-    read.map_err(|e| bad(format!("the body: {e}")))?;
-    if bytes.len() as u64 > MAX_DRAFT {
-        return Err((413, "too-large", format!("at most {MAX_DRAFT} bytes")));
-    }
+    let bytes = body_of(h, body, MAX_DRAFT)?;
     let sent = serde_json::from_slice(&bytes)
         .map_err(|_| bad("the body is `{etag, base?, text}`".into()))?;
     let u = kept.keep(rel, tab, sent)?;
@@ -2727,6 +2817,56 @@ mod tests {
         assert_eq!(act("path=moved&act=remove"), 200);
         assert!(away.join("keep").exists(), "what it led to stays");
         assert!(d.join("moved").symlink_metadata().is_err());
+    }
+
+    #[test]
+    fn a_commit_is_by_whoever_is_named_and_an_agents_machine_pushes_nothing() {
+        let d = tmp("commit");
+        let c = d.join("c");
+        std::fs::create_dir(&c).unwrap();
+        let git = |args: &[&str]| {
+            let o = std::process::Command::new("git")
+                .args(args)
+                .current_dir(&c)
+                .output();
+            let o = o.unwrap();
+            assert!(o.status.success(), "{args:?}");
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        };
+        git(&["init", "-q"]);
+        std::fs::write(c.join("a"), "a").unwrap();
+        let (_door, port) = door_on(&d);
+        let put = |query: &str, body: &str| {
+            let (s, _, b) = ask(
+                port,
+                &format!(
+                    "PUT /commit?{query} HTTP/1.1\r\nx-githost-door: k3y\r\nContent-Length: {}\r\n\r\n",
+                    body.len()
+                ),
+                body.as_bytes(),
+            );
+            (s, String::from_utf8(b).unwrap())
+        };
+        let by = "author_name=rhea&author_email=7%2Brhea%40noreply.localhost";
+        let body = r#"{"files":["a"],"message":"First","push":true}"#;
+        assert_eq!(put("path=c", body).0, 403);
+        assert_eq!(put(&format!("path=&{by}"), body).0, 400, "no clone there");
+        assert_eq!(put(&format!("path=c&{by}"), r#"{"files":["a"]}"#).0, 400);
+        let (s, said) = put(&format!("path=c&{by}"), body);
+        assert_eq!(s, 200);
+        let last: serde_json::Value = serde_json::from_str(said.lines().last().unwrap()).unwrap();
+        assert_eq!(
+            last["done"]["commit"],
+            git(&["rev-parse", "HEAD"]),
+            "{said}"
+        );
+        assert_eq!(last["done"]["pushed"], false);
+        assert_eq!(last["done"]["why"], "agents-machine");
+        assert_eq!(
+            git(&["log", "-1", "--format=%an %ae"]),
+            "rhea 7+rhea@noreply.localhost"
+        );
+        assert_eq!(put(&format!("path=c&{by}"), r#"{"push":true}"#).0, 409);
     }
 
     struct Keeping(PathBuf);
