@@ -291,6 +291,11 @@ interface Delivery {
   readonly admin: boolean;
   /** How the comment that mentions the recipient asked to be heard; absent or null: no choice. */
   readonly reach?: ReachChoice | null | undefined;
+  /**
+   * A message's: whose the recipient is, as the directory says (its root). Before its agent has
+   * ever called, and so before this Inbox knows its chain, its own person still asks (addressedBy).
+   */
+  readonly home?: number | undefined;
   readonly at: number;
 }
 

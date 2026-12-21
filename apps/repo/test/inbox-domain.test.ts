@@ -6629,6 +6629,28 @@ describe("who's asking", () => {
       });
     expect(await askedBy("now")).toMatchObject({ by: A.person });
     expect(await askedBy("send")).toBe(null);
+
+    // Before its agent ever called, so with no chain known: its own person's message still asks, by
+    // the home the directory gave it, and no one else's does (githost#653's 2277).
+    const unknown = (actor: Inbox.ActorRef, home?: number): Promise<unknown> =>
+      runInDurableObject(stubOf(sent), (d: InboxDomain) => {
+        const context = d.initContext(reads(env.directory));
+        if (context === undefined) throw new Error("no context");
+        context.sql.exec("DELETE FROM chain");
+        return SlotsOps.addressedBy(
+          context,
+          delivery(1, {
+            event: "n1",
+            actor,
+            ...(home === undefined ? {} : { home }),
+          }),
+          "mention",
+          null,
+        );
+      });
+    expect(await unknown(owner, A.person)).toMatchObject({ by: A.person });
+    expect(await unknown(stranger, A.person)).toBe(null);
+    expect(await unknown(owner)).toBe(null);
   });
 
   describe("with no budget covering the agent", () => {

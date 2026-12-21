@@ -374,13 +374,15 @@ function addressedBy(
   // and starts none, its owner's included.
   if (d.reach === "send") return before;
   const by = d.actor.accountId;
+  // Who it answers to; before its first call, only its home, when the line names it.
   const chain = ChainSql.select(context.sql);
-  if (
-    chain === undefined ||
-    by === self ||
-    !ChainSql.linksOf(chain).includes(by)
-  )
-    return before;
+  const above =
+    chain !== undefined
+      ? ChainSql.linksOf(chain)
+      : d.home === undefined
+        ? []
+        : [d.home];
+  if (by === self || !above.includes(by)) return before;
   return before !== null && before.at >= d.at ? before : { by, at: d.at };
 }
 
