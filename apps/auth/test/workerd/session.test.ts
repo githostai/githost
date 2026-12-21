@@ -5474,6 +5474,10 @@ describe("what a move writes (#373)", () => {
     // (CodespaceActor.queueTell); a move to asleep 1 more, queueing its Inbox's word. Telling its home
     // read the run, what stops it, the stream's cursor and the queue: 16, 15 and 16 before session/told,
     // and 28 before #373's trims.
+    // The budget, agreed with architect on #373: 6 of the move's own, plus the one row every writing
+    // route pays for the codespace check, so 7 running and 8 asleep. Neither that row nor the
+    // ensure's read is worth an in-memory mark: an object goes cold within seconds idle, and a mark
+    // is one more state that could disagree with the rows.
     expect([asleep.read, running.read, again.read]).toEqual([8, 7, 7]);
     // The pass, off the request: it reads the open session, the untold ends, the state row, what stops
     // it, the stream's cursor and the queue. It writes the moved session's flag, the state row's told
