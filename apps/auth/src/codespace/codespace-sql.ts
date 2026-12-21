@@ -10,6 +10,7 @@ import migration0004 from "../../migrations/codespace/0004-setup.sql";
 import migration0005 from "../../migrations/codespace/0005-credential.sql";
 import migration0006 from "../../migrations/codespace/0006-keep.sql";
 import migration0007 from "../../migrations/codespace/0007-image.sql";
+import migration0008 from "../../migrations/codespace/0008-no-sandbox.sql";
 import type { MachineSetup } from "@githost/lib/machine-setup";
 import * as Codespace from "./codespace.ts";
 
@@ -26,6 +27,7 @@ const migrations: readonly Migration[] = [
   },
   { aspect: "codespace", version: 6, name: "keep", sql: migration0006 },
   { aspect: "codespace", version: 7, name: "image", sql: migration0007 },
+  { aspect: "codespace", version: 8, name: "no-sandbox", sql: migration0008 },
 ];
 
 const COLUMNS =
