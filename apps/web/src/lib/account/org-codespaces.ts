@@ -123,6 +123,8 @@ export interface OrgCodespace {
   readonly secrets: readonly string[];
   /** Whether its person may still use codespaces on that repository. */
   readonly access: boolean;
+  /** Since when they may not, as their Account last said; null while they may, or before it has said. */
+  readonly accessEndedAt: number | null;
 }
 
 /** A page of them, last started first. */
@@ -163,6 +165,7 @@ export async function orgCodespaces(
         git: c.git,
         secrets: c.secrets,
         access: c.access,
+        accessEndedAt: c.accessEndedAt,
       };
     }),
     total: page.total,

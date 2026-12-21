@@ -4126,6 +4126,7 @@ const orgSpaces = () => {
     git: null,
     secrets: [],
     access: true,
+    accessEndedAt: null,
     ...of,
   });
   return [
@@ -4138,6 +4139,7 @@ const orgSpaces = () => {
       stateAt: now - 70 * HOUR,
       git: { ahead: 2, uncommitted: true, at: now - 70 * HOUR },
       access: false,
+      accessEndedAt: now - 72 * HOUR,
     }),
     one(33, 103, { repoId: 13, state: "Shutdown", stateAt: now - 500 * HOUR }),
   ];

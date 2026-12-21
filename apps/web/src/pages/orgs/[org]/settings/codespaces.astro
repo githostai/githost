@@ -10,6 +10,7 @@
 //
 // Calls: the org (3), then the setting and its people's names (2) beside the codespaces and their names (2); a
 // change is 1 or 2, then a redirect.
+import { ACCESS_GRACE_MS } from "../../../../lib/account/codespaces";
 import { HttpError } from "@githost/lib/http-error";
 import Button from "../../../../components/Button.astro";
 import Confirm from "../../../../components/Confirm.astro";
@@ -192,11 +193,11 @@ function unpushed({ git }: OrgCodespace): string | null {
                   <div class="set-row-main oc-space">
                     <p class="oc-line">{c.login !== null ? <Who name={c.login} kind="user" link /> : nameOf(c)}<span>in {c.repo === null ? "a repository that's gone" : <a href={repoPath(c.repo)}>{c.repo}</a>}</span></p>
                     <p class="oc-facts">
-                      {c.access ? <span><StateLabel kind="codespace" state={codespaceStanding({ state: c.state, signedIn: null, standingBy: false, agents: 0, accessEndedAt: null })} size="sm" pill={false} />{" "}<Time at={c.stateAt} format="lasting" /></span> : <span><StateLabel kind="codespace" state="access_ended" size="sm" pill={false} /></span>}
+                      {c.access ? <span><StateLabel kind="codespace" state={codespaceStanding({ state: c.state, signedIn: null, standingBy: false, agents: 0, accessEndedAt: null })} size="sm" pill={false} />{" "}<Time at={c.stateAt} format="lasting" /></span> : <span><StateLabel kind="codespace" state="access_ended" size="sm" pill={false} />{c.accessEndedAt !== null && <>{" "}<Time at={c.accessEndedAt} /></>}</span>}
                       {unpushed(c) !== null && <span>{unpushed(c)}</span>}
                       {c.secrets.length > 0 && <span>Given {c.secrets.map((s, i) => <>{i > 0 && ", "}<code>{s}</code></>)}</span>}
                     </p>
-                    {!c.access && <p class="oc-lost">It doesn't open for {c.login ?? "them"} and its agents stop. Given access again within 7 days of losing it, they'll find it as they left it.</p>}
+                    {!c.access && <p class="oc-lost">It doesn't open for {c.login ?? "them"} and its agents stop. {c.accessEndedAt === null ? "Given access again within 7 days of losing it, they'll find it as they left it." : <>Given access again before <Time at={c.accessEndedAt + ACCESS_GRACE_MS} format="date" />, they'll find it as they left it.</>}</p>}
                   </div>
                   {isUp(c) && <Button href={withParam(Astro.url, "stop", c.id, "stop-codespace")} size="sm" class="set-row-side" aria-label={`Stop ${nameOf(c)}'s codespace${c.repo === null ? "" : ` in ${c.repo}`}`}>Stop…</Button>}
                 </li>
