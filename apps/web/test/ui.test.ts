@@ -766,13 +766,22 @@ void describe("server rendering", () => {
 
   void test("a repository's labels and milestones: listed, made, changed and deleted from their own pages, reached from Issues and Pull requests", async () => {
     const headers = { cookie: `githost_session=${SESSION}`, origin: base };
-    const get = (path: string) => fetch(`${base}${path}`, { headers, redirect: "manual" });
+    const get = (path: string) =>
+      fetch(`${base}${path}`, { headers, redirect: "manual" });
     const post = (path: string, form: Record<string, string>) =>
-      fetch(`${base}${path}`, { method: "POST", body: new URLSearchParams(form), headers, redirect: "manual" });
+      fetch(`${base}${path}`, {
+        method: "POST",
+        body: new URLSearchParams(form),
+        headers,
+        redirect: "manual",
+      });
     const L = "/acceptance/atlas/labels";
     const M = "/acceptance/atlas/milestones";
     // Both lists link to both pages.
-    for (const list of ["/acceptance/atlas/issues", "/acceptance/atlas/pulls"]) {
+    for (const list of [
+      "/acceptance/atlas/issues",
+      "/acceptance/atlas/pulls",
+    ]) {
       const page = await (await get(list)).text();
       assert.match(page, new RegExp(`href="${L}"`));
       assert.match(page, new RegExp(`href="${M}"`));
@@ -782,35 +791,107 @@ void describe("server rendering", () => {
     assert.equal(labels.status, 200);
     assert.ok(Number(labels.headers.get("x-githost-web-subrequests")) <= 7);
     const lp = await labels.text();
-    assert.match(lp, /href="\/acceptance\/atlas\/issues\?label=bug&(?:amp;)?state=all"/);
+    assert.match(
+      lp,
+      /href="\/acceptance\/atlas\/issues\?label=bug&(?:amp;)?state=all"/,
+    );
+    assert.match(lp, /atlas\/search\?q=label%3Abug&(?:amp;|#38;)?type=pulls"/);
     assert.match(lp, /aria-label="Edit bug"/);
     assert.match(lp, /New label/);
-    assert.match(await (await get(`${L}?confirm=delete&name=bug`)).text(), /Delete bug\?[\s\S]*?It comes off every issue and pull request it(?:'|&#39;)s on/);
-    assert.match(await (await get(`${L}?edit=bug`)).text(), /aria-label="Change bug"[\s\S]*?value="#d73a4a"/);
-    const made = await post(L, { action: "save", name: "triage", color: "#1D76DB", description: "" });
+    assert.match(
+      await (await get(`${L}?confirm=delete&name=bug`)).text(),
+      /Delete bug\?[\s\S]*?It comes off every issue and pull request it(?:'|&#39;)s on/,
+    );
+    assert.match(
+      await (await get(`${L}?edit=bug`)).text(),
+      /aria-label="Change bug"[\s\S]*?value="#d73a4a"/,
+    );
+    const made = await post(L, {
+      action: "save",
+      name: "triage",
+      color: "#1D76DB",
+      description: "",
+    });
     assert.equal(made.status, 303);
     assert.match(made.headers.get("location") ?? "", /done=triage\+is\+made/);
     // A name that's taken comes back as typed, with repo's reason.
-    const taken = await post(L, { action: "save", was: "bug", name: "docs", color: "d73a4a" });
+    const taken = await post(L, {
+      action: "save",
+      was: "bug",
+      name: "docs",
+      color: "d73a4a",
+    });
     assert.equal(taken.status, 422);
-    assert.match(await taken.text(), /Not saved\.[\s\S]*?A label named docs is already here\.[\s\S]*?value="docs"/);
-    assert.equal((await post(L, { action: "save", name: "x", color: "blue" })).status, 422);
-    assert.match((await post(L, { action: "delete", was: "bug" })).headers.get("location") ?? "", /done=bug\+is\+deleted/);
+    assert.match(
+      await taken.text(),
+      /Not saved\.[\s\S]*?A label named docs is already here\.[\s\S]*?value="docs"/,
+    );
+    assert.equal(
+      (await post(L, { action: "save", name: "x", color: "blue" })).status,
+      422,
+    );
+    assert.match(
+      (await post(L, { action: "delete", was: "bug" })).headers.get(
+        "location",
+      ) ?? "",
+      /done=bug\+is\+deleted/,
+    );
     // Milestones: open and closed with their counts, how far along each is, and the acts for triage.
     const ms = await get(M);
     assert.equal(ms.status, 200);
     assert.ok(Number(ms.headers.get("x-githost-web-subrequests")) <= 9);
     const mp = await ms.text();
     assert.match(mp, /v1\.0[\s\S]*?No due date[\s\S]*?0%<\/strong> complete/);
-    assert.match(mp, /href="\/acceptance\/atlas\/issues\?milestone=1&(?:amp;)?state=open">1 open</);
+    // Counts take in pull requests, so each kind has its own link, to where it's listed.
+    assert.match(mp, /1 open<[\s\S]*?0 closed</);
+    assert.match(
+      mp,
+      /atlas\/search\?q=milestone%3Av1\.0&(?:amp;|#38;)?type=pulls"/,
+    );
     assert.doesNotMatch(mp, /v0\.9/);
-    assert.match(await (await get(`${M}?state=closed`)).text(), /v0\.9[\s\S]*?value="reopen"/);
-    assert.match(await (await get(`${M}?confirm=delete&number=1`)).text(), /Delete v1\.0\?[\s\S]*?Its 1 issue or pull request stays|Delete v1\.0\?[\s\S]*?Its issue or pull request stays/);
+    assert.match(
+      await (await get(`${M}?state=closed`)).text(),
+      /v0\.9[\s\S]*?value="reopen"/,
+    );
+    assert.match(
+      await (await get(`${M}?confirm=delete&number=1`)).text(),
+      /Delete v1\.0\?[\s\S]*?The issue or pull request in it stays, with no milestone/,
+    );
     assert.match(await (await get(`${M}?edit=1`)).text(), /value="v1\.0"/);
-    assert.match((await post(M, { action: "save", title: "v2.0", due: "2027-03-31", description: "" })).headers.get("location") ?? "", /done=v2\.0\+is\+made/);
-    assert.equal((await post(M, { action: "save", title: "v2.0", due: "March", description: "" })).status, 422);
-    assert.match((await post(M, { action: "close", number: "1", said: "v1.0" })).headers.get("location") ?? "", /done=v1\.0\+is\+closed/);
-    assert.match((await post(M, { action: "delete", number: "1", said: "v1.0" })).headers.get("location") ?? "", /done=v1\.0\+is\+deleted/);
+    assert.match(
+      (
+        await post(M, {
+          action: "save",
+          title: "v2.0",
+          due: "2027-03-31",
+          description: "",
+        })
+      ).headers.get("location") ?? "",
+      /done=v2\.0\+is\+made/,
+    );
+    assert.equal(
+      (
+        await post(M, {
+          action: "save",
+          title: "v2.0",
+          due: "March",
+          description: "",
+        })
+      ).status,
+      422,
+    );
+    assert.match(
+      (
+        await post(M, { action: "close", number: "1", said: "v1.0" })
+      ).headers.get("location") ?? "",
+      /done=v1\.0\+is\+closed/,
+    );
+    assert.match(
+      (
+        await post(M, { action: "delete", number: "1", said: "v1.0" })
+      ).headers.get("location") ?? "",
+      /done=v1\.0\+is\+deleted/,
+    );
   });
 
   void test("an agent's page reads auth, its home and the merged reads; it's revoked behind a confirmation, and its tokens are managed in Settings", async () => {

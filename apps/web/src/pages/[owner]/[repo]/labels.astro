@@ -17,10 +17,11 @@ import IssueLabel from "../../../components/collab/IssueLabel.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { cursorAt, cursorLinks, withCursor } from "../../../lib/cursor-trail";
-import { labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath } from "../../../lib/format";
+import { labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath, repoSearchPath } from "../../../lib/format";
 import { flash, loadFound } from "../../../lib/page";
 import { onRepo } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
+import { qualifier } from "../../../lib/search/issue-filter";
 
 const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
@@ -167,7 +168,7 @@ const preview = form === undefined ? undefined : { name: form.name === "" ? "Lab
                       <IssueLabel label={l} href={repoIssuesPath(name, { label: l.name, state: "all" })} />
                       {l.description !== null && l.description !== "" && <p class="lb-desc">{l.description}</p>}
                     </div>
-                    <p class="lb-on"><a href={repoIssuesPath(name, { label: l.name, state: "all" })}>Issues</a> · <a href={repoPullsPath(name, { label: l.name, state: "all" })}>Pull requests</a></p>
+                    <p class="lb-on"><a href={repoIssuesPath(name, { label: l.name, state: "all" })}>Issues</a> · <a href={repoSearchPath(name, qualifier("label", l.name), "pulls")}>Pull requests</a></p>
                     {may && confirming !== l.name && (
                       <div class="lb-actions">
                         <Button size="sm" href={`${here}?${new URLSearchParams({ edit: l.name })}#label-form`} aria-label={`Edit ${l.name}`}>Edit</Button>

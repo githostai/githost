@@ -19,10 +19,11 @@ import Time from "../../../components/Time.astro";
 import Layout from "../../../layouts/Layout.astro";
 import { viewerCan } from "../../../lib/can";
 import { cursorAt, cursorLinks, withCursor } from "../../../lib/cursor-trail";
-import { labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath } from "../../../lib/format";
+import { labelsPath, milestonesPath, repoIssuesPath, repoParam, repoPullsPath, repoSearchPath } from "../../../lib/format";
 import { flash, load, loadFound } from "../../../lib/page";
 import { onRepo } from "../../../lib/repo/collab";
 import { repoPage } from "../../../lib/repo/page";
+import { qualifier } from "../../../lib/search/issue-filter";
 
 const found = await repoPage(Astro, repoParam(Astro.params));
 if (found instanceof Response) return found;
@@ -99,7 +100,8 @@ if (form === undefined && may) {
 const asking = Number(sp.get("number") ?? "");
 const confirming = may && sp.get("confirm") === "delete" && Number.isSafeInteger(asking) ? asking : undefined;
 
-// A page of them, with how many are open and closed. A form's page reads nothing more.
+// A page of them (each one's counts take in its pull requests, which the Issues list leaves out: so they're
+// words, and a link for each kind goes where that kind is listed), with how many are open and closed. A form's page reads nothing more.
 const pageAt = cursorAt(Astro.url);
 const data =
   form !== undefined
@@ -173,7 +175,8 @@ const today = Date.now();
                     </div>
                     <div class="ms-side">
                       <div class="ms-bar" role="img" aria-label={`${done}% complete`}><span style={`--done:${done}%`}></span></div>
-                      <p class="ms-counts"><strong>{done}%</strong> complete <a href={repoIssuesPath(name, { ...inIt, state: "open" })}>{m.openIssues} open</a> <a href={repoIssuesPath(name, { ...inIt, state: "closed" })}>{m.closedIssues} closed</a></p>
+                      <p class="ms-counts"><strong>{done}%</strong> complete <span>{m.openIssues} open</span> <span>{m.closedIssues} closed</span></p>
+                      <p class="ms-counts"><a href={repoIssuesPath(name, inIt)}>Issues</a> <a href={repoSearchPath(name, qualifier("milestone", m.title), "pulls")}>Pull requests</a></p>
                       {may && confirming !== m.number && (
                         <form method="post" action={at()} class="ms-actions">
                           <input type="hidden" name="number" value={String(m.number)} />
@@ -186,7 +189,7 @@ const today = Date.now();
                     </div>
                     {confirming === m.number && (
                       <Confirm id="delete" title={`Delete ${m.title}?`} action={at()} value="delete" confirm={`Delete ${m.title}`} cancel={at()}>
-                        Its {total === 1 ? "issue or pull request stays" : `${total} issues and pull requests stay`}, with no milestone. Someone with triage can bring it back, with what was in it, for 90 days.
+                        {total === 0 ? "Nothing is in it." : total === 1 ? "The issue or pull request in it stays, with no milestone." : `The ${total} issues and pull requests in it stay, with no milestone.`} Someone with triage can bring it back, with what was in it, for 90 days.
                         <Fragment slot="fields"><input type="hidden" name="number" value={String(m.number)} /><input type="hidden" name="said" value={m.title} /></Fragment>
                       </Confirm>
                     )}
