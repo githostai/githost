@@ -817,15 +817,17 @@ async function main(): Promise<void> {
     "what it hasn't pushed: githost names the file, and not what it says",
     async () => {
       const said = await until("what it hasn't pushed", 30, async () => {
-        const r = await call<{ seen_at: string | null }>(
+        const r = await call(
           "GET",
           `${sessionsPath}/${session}/changes`,
           person.token,
         );
-        return r.status === 200 && r.json.seen_at !== null ? r.text : undefined;
+        // A slow machine's first look can come between two of the turn's commands.
+        return r.status === 200 && r.text.includes('"scratch.txt"')
+          ? r.text
+          : undefined;
       });
       console.log(`  ${said}`);
-      must(said.includes('"scratch.txt"'), "scratch.txt isn't in it");
       must(!said.includes("not committed"), "it says what the file holds");
     },
   );
