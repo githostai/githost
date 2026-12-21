@@ -11,7 +11,7 @@ import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
-import { agentsAction, listOwned, type ShownToken } from "../../lib/account/agents";
+import { agentsAction, listOwned, newAgentSecrets, type SentAgent, type ShownToken } from "../../lib/account/agents";
 import { viewerRef } from "../../lib/account/read";
 import { exactly, keyAt, keyLinks, keyQuery, nameKey } from "../../lib/paging";
 import { myOrgs } from "../../lib/account/orgs";
@@ -25,19 +25,20 @@ const owner = { id: viewerRef(services).accountId, login: me?.name ?? "" };
 const tokensFor = (login: string, q: Record<string, string> = {}) => `${settingsPath("tokens")}?${new URLSearchParams({ for: login, ...q })}`;
 
 let formError: string | null = null;
+let sent: SentAgent | null = null;
 let shown: ShownToken | null = null;
 if (Astro.request.method === "POST") {
   const r = await agentsAction(services, await Astro.request.formData(), { owner, here });
   if (r !== null && "redirect" in r) return Astro.redirect(r.redirect, 303);
-  if (r !== null && "formError" in r) formError = r.formError;
+  if (r !== null && "formError" in r) ({ formError, sent } = r);
   if (r !== null && "shown" in r) shown = r.shown;
 }
 
 const at = keyAt(Astro.url, nameKey);
-const [agents, orgs] = await Promise.all([listOwned(services, owner, at.after, { stats: true }), myOrgs(services)]);
-const links = keyLinks(Astro.url, at, agents.next);
 const q = Astro.url.searchParams;
 const showForm = q.get("new") === "1" || formError !== null;
+const [agents, orgs, secrets] = await Promise.all([listOwned(services, owner, at.after, { stats: true }), myOrgs(services), showForm ? newAgentSecrets(services, owner) : null]);
+const links = keyLinks(Astro.url, at, agents.next);
 const note = flash(Astro.url);
 // Where signing out everywhere leads once they're back in (lib/signin.ts CHECK_AGENTS). Anyone can link here, so it
 // says what to do and not that it happened.
@@ -65,6 +66,8 @@ const checking = q.get("check") === "1";
       heading="Your agents"
       showForm={showForm}
       formError={formError}
+      sent={sent}
+      secrets={secrets}
       confirm={q.get("confirm")}
       confirmLogin={q.get("login")}
       empty={orgs.length > 0 ? "You have no agents of your own. Your organizations' agents are below." : "No agents yet. Create one per job (reviewing, deploying, triage), so each has its own tokens and history."}
