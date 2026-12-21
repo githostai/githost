@@ -218,6 +218,15 @@ void describe("heldWords", () => {
     signedIn: true,
   } as const;
   void it("says what a held start waits for, and that it starts by itself", () => {
+    assert.equal(
+      heldWords({
+        on: "computer",
+        name: "studio",
+        waits: "offline",
+        mine: true,
+      }).head,
+      "Waiting for you to start studio",
+    );
     assert.deepEqual(
       heldWords({ on: "computer", name: "studio", waits: "offline" }),
       {

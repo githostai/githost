@@ -94,7 +94,7 @@ const heldAsked = Astro.url.searchParams.get("held");
 const on = read.runners.find((r) => r.id === s.runner);
 const held =
   (heldAsked === "offline" || heldAsked === "full") && s.state !== "ended"
-    ? heldWords({ on: "computer", name: runner ?? "its computer", waits: heldAsked, running: on?.sessions.length, capacity: on?.capacity })
+    ? heldWords({ on: "computer", name: runner ?? "its computer", waits: heldAsked, mine: on !== undefined && on.owner === me?.name, running: on?.sessions.length, capacity: on?.capacity })
     : null;
 const isLive = s.state !== "ended";
 // Its current session: live, and not renewed by another (a renewed one may still be stopping).

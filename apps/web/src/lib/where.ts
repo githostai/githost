@@ -69,6 +69,8 @@ export type Held =
       readonly on: "computer";
       readonly name: string;
       readonly waits: "offline" | "full";
+      /** The viewer's own computer: offline, it waits for them, said as "Waiting for you…". */
+      readonly mine?: boolean | undefined;
       readonly running?: number | undefined;
       readonly capacity?: number | undefined;
     }
@@ -90,6 +92,11 @@ export interface HeldWords {
 
 export function heldWords(h: Held): HeldWords {
   const n = h.name;
+  if (h.on === "computer" && h.waits === "offline" && h.mine === true)
+    return {
+      head: `Waiting for you to start ${n}`,
+      line: `Waiting for you to start ${n}: turn it on and run githost-runner there. It starts by itself if ${n} connects within 15 minutes.`,
+    };
   if (h.on === "computer")
     return h.waits === "offline"
       ? {
