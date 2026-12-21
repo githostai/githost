@@ -640,5 +640,5 @@ it("keeps each Project route within the rows it declares, on every shape", async
         );
   }
   expect(over).toEqual([]);
-  expect(measured.size).toBe(45);
+  expect(measured.size).toBe(46);
 }, 900_000);
