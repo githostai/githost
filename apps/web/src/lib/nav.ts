@@ -35,7 +35,7 @@ import {
   teamPath,
 } from "./format.ts";
 import type { IconName } from "../components/icons";
-import { startProgramPath } from "./start-program";
+import { startProgramPath } from "./start-program.ts";
 
 /** The global sections, shown in the navigation drawer (and, wide, beside the brand). Home has no
  *  item: the brand is its link ("githost, Home"), as GitHub's mark is, and a repository's first tab
