@@ -262,7 +262,7 @@ void describe("the message", () => {
     );
   });
 
-  void test("a person's message through a program names the person, then the program (githost#112)", () => {
+  void test("a person's message sent with a token names the person, then the token: nothing more is known (githost#112)", () => {
     const line = said("c9r", "user", "Keep the sandbox.");
     const d = parseDelivery({
       delivery: {
@@ -279,7 +279,7 @@ void describe("the message", () => {
     assert.ok(program?.message !== undefined && own?.message !== undefined);
     assert.equal(
       renderMessage(program.message).split("\n")[0],
-      "- Message from c9r via agent-programs (a program, for your person):",
+      '- Message from c9r (your person, with the token "agent-programs"):',
     );
     assert.equal(
       renderMessage(own.message).split("\n")[0],
