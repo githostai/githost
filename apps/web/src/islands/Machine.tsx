@@ -1,9 +1,9 @@
-// An agent's codespace, in the page (program#394;
+// An agent's machine, in the page (program#394;
 // docs/contributing/runners.md): its folder as a tree, what changed in it lately, a file read (Markdown rendered,
 // an image shown, a log that tails), files put in and taken out, and shells of the person's own. The page
 // (pages/agents/[...name]/codespace.astro) only places it; from arriving on, every call is the page's own
-// to `/-/machine/<op>` (lib/machine.ts says what each answers), same origin. Where the page says
-// "codespace", the platform says "machine": the agent's container, which is GitHub's codespace.
+// to `/-/machine/<op>` (lib/machine.ts says what each answers), same origin. `gh codespace`
+// reaches it too; on githost's own pages a codespace is one that a person made.
 // The shell is islands/MachineShell.tsx, loaded only once someone opens one.
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
 import DOMPurify from "dompurify";
@@ -40,6 +40,8 @@ import {
   readChecked,
   refusalOf,
 } from "../lib/machine-view";
+
+import MachineChanges from "./MachineChanges.tsx";
 
 const MachineShell = lazy(() => import("./MachineShell.tsx"));
 
@@ -107,7 +109,7 @@ async function reason(res: Response): Promise<string> {
     // Not JSON: say the status.
   }
   return res.status === 502 || res.status === 503
-    ? "Its codespace didn't answer. Try again in a minute."
+    ? "Its machine didn't answer. Try again in a minute."
     : `It answered ${String(res.status)}.`;
 }
 
@@ -237,7 +239,7 @@ export default function Machine(props: Props): ReactNode {
     return (
       <div className="mc-wait" role="status">
         {mark}
-        <p>Opening {short}'s codespace…</p>
+        <p>Opening {short}'s machine…</p>
       </div>
     );
   if (state.kind === "waking") {
@@ -245,7 +247,7 @@ export default function Machine(props: Props): ReactNode {
     return (
       <section className="mc-wait" aria-labelledby="mc-wake-h">
         {mark}
-        <h1 id="mc-wake-h">Waking {short}'s codespace</h1>
+        <h1 id="mc-wake-h">Waking {short}'s machine</h1>
         <p>
           This takes about a minute, and {short} itself stays asleep: you get
           its folder and a shell, and {short} doesn't start working.
@@ -253,7 +255,7 @@ export default function Machine(props: Props): ReactNode {
         <div
           className="mc-wbar"
           role="progressbar"
-          aria-label="Waking its codespace"
+          aria-label="Waking its machine"
           aria-valuemin={0}
           aria-valuemax={60}
           aria-valuenow={Math.min(secs, 60)}
@@ -276,11 +278,9 @@ export default function Machine(props: Props): ReactNode {
       {mark}
       {r.kind === "asleep" && (
         <>
-          <h1 id="mc-refused-h">
-            {short} is asleep, and its codespace with it
-          </h1>
+          <h1 id="mc-refused-h">{short} is asleep, and its machine with it</h1>
           <p>
-            Waking its codespace takes about a minute, and {short} itself stays
+            Waking its machine takes about a minute, and {short} itself stays
             asleep: you get its folder and a shell, and {short} doesn't start
             working.
           </p>
@@ -290,7 +290,7 @@ export default function Machine(props: Props): ReactNode {
               className="btn btn-primary"
               onClick={() => void wake()}
             >
-              Wake its codespace
+              Wake its machine
             </button>
             <a className="btn" href={back}>
               Back to {short}
@@ -315,8 +315,8 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "secrets" && (
         <>
           <h1 id="mc-refused-h">
-            {short}'s codespace holds someone's own secrets, so only they can
-            open it
+            {short}'s machine holds someone's own secrets, so only they can open
+            it
           </h1>
           <p>
             A shell there could read those secrets. You can still give {short}{" "}
@@ -331,11 +331,9 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "no-machine" && (
         <>
-          <h1 id="mc-refused-h">
-            {short} isn't running, so it has no codespace
-          </h1>
+          <h1 id="mc-refused-h">{short} isn't running, so it has no machine</h1>
           <p>
-            Its codespace comes with a session. Start {short} from its page, or
+            Its machine comes with a session. Start {short} from its page, or
             try again once a session that's starting or stopping has settled.
           </p>
           <div className="mc-acts">
@@ -354,7 +352,7 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "limit" && (
         <>
           <h1 id="mc-refused-h">
-            {short}'s codespace can't open until a limit is lifted
+            {short}'s machine can't open until a limit is lifted
           </h1>
           <p>{r.line} Its work is saved.</p>
           <div className="mc-acts">
@@ -366,12 +364,10 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "own-computer" && (
         <>
-          <h1 id="mc-refused-h">
-            {short} runs on a computer, not in a codespace
-          </h1>
+          <h1 id="mc-refused-h">{short} runs on somebody's own computer</h1>
           <p>
             Its files are on the computer it was started on. githost opens only
-            the codespaces it runs itself.
+            the machines it runs itself.
           </p>
           <div className="mc-acts">
             <a className="btn" href={back}>
@@ -382,7 +378,7 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "person-only" && (
         <>
-          <h1 id="mc-refused-h">Only a person opens an agent's codespace</h1>
+          <h1 id="mc-refused-h">Only a person opens an agent's machine</h1>
           <p>
             Opening it is done by hand, from {short}'s page, by someone who may
             steer it.
@@ -396,9 +392,9 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "not-yours" && (
         <>
-          <h1 id="mc-refused-h">This codespace isn't yours to open</h1>
+          <h1 id="mc-refused-h">{short}'s machine isn't yours to open</h1>
           <p>
-            Only the people who may steer {short} can open its codespace. Ask
+            Only the people who may steer {short} can open its machine. Ask
             whoever runs it.
           </p>
           <div className="mc-acts">
@@ -411,7 +407,7 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "signed-out" && (
         <>
           <h1 id="mc-refused-h">You're signed out</h1>
-          <p>Sign in again to open {short}'s codespace.</p>
+          <p>Sign in again to open {short}'s machine.</p>
           <div className="mc-acts">
             <a
               className="btn btn-primary"
@@ -424,9 +420,9 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "unreachable" && (
         <>
-          <h1 id="mc-refused-h">{short}'s codespace didn't answer</h1>
+          <h1 id="mc-refused-h">{short}'s machine didn't answer</h1>
           <p>
-            Nothing in its codespace answered just now. Try again in a minute.
+            Nothing in its machine answered just now. Try again in a minute.
           </p>
           <div className="mc-acts">
             <button
@@ -496,8 +492,8 @@ async function refusalBody(
 }
 
 /**
- * Whether the month's machine time has run out under an open codespace, and when it stops for that: asked of
- * the codespace itself, by its `lately`, which is no visit: it records none, and keeps no idle machine up.
+ * Whether the month's machine time has run out under an open machine, and when it stops for that: asked of
+ * the machine itself, by its `lately`, which is no visit: it records none, and keeps no idle machine up.
  */
 function useLimit(
   agent: string,
@@ -544,7 +540,7 @@ function Open({
   limitedAt: limitedAtFirst,
 }: Props & Opened): ReactNode {
   const limit = useLimit(agent, limitedAtFirst);
-  const [view, setView] = useState<"files" | "shell">("files");
+  const [view, setView] = useState<"files" | "changes" | "shell">("files");
   // The shell beside the files (at 1440), once opened; with view "shell" it fills the page.
   const [dock, setDock] = useState(false);
   const [shellOpened, setShellOpened] = useState(false);
@@ -597,7 +593,7 @@ function Open({
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key === "`") {
         e.preventDefault();
-        if (dock && view === "files") setDock(false);
+        if (dock && view !== "shell") setDock(false);
         else openShell(false);
       }
     };
@@ -781,7 +777,7 @@ function Open({
         <span className="mc-slash" aria-hidden="true">
           /
         </span>
-        <h1 className="mc-title">Its codespace</h1>
+        <h1 className="mc-title">Its machine</h1>
         <span className="mc-state">
           <span
             className={limit?.stopped === true ? "mc-dot off" : "mc-dot"}
@@ -789,7 +785,7 @@ function Open({
           />
           {limit?.stopped === true ? "stopped" : "running"}
         </span>
-        <div className="mc-seg" role="tablist" aria-label="Its codespace">
+        <div className="mc-seg" role="tablist" aria-label="Its machine">
           <button
             type="button"
             role="tab"
@@ -803,12 +799,22 @@ function Open({
           <button
             type="button"
             role="tab"
+            id="mc-tab-changes"
+            aria-selected={view === "changes"}
+            aria-controls="mc-changes"
+            onClick={() => setView("changes")}
+          >
+            Changes
+          </button>
+          <button
+            type="button"
+            role="tab"
             id="mc-tab-shell"
             aria-selected={view === "shell"}
             aria-controls="mc-shell"
             onClick={() => openShell(true)}
           >
-            Shell
+            Terminal
           </button>
         </div>
         <a className="btn btn-sm mc-leave" href={back}>
@@ -816,23 +822,35 @@ function Open({
         </a>
       </div>
       <p className="mc-note">
-        You're in {short}'s codespace. Its page keeps a line for this visit:
-        that you came, whether you used the shell, and what you put in or took
-        out.
+        You're in {short}'s machine. Its page keeps a line for this visit: that
+        you came, whether you used a terminal, and what you put in or took out.
       </p>
       <div role="status">
         {limit !== null && (
           <p className="mc-note mc-limit">
             <b>This month's machine time is used up.</b>{" "}
             {limit.stopped
-              ? "This codespace has stopped, with its work saved."
-              : `This codespace saves its work and stops at ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`}{" "}
+              ? "The machine has stopped, with its work saved."
+              : `The machine saves its work and stops at ${new Date(limit.stopsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`}{" "}
             It can open again when the month turns, or when whoever runs this
             githost raises the limit.
           </p>
         )}
       </div>
 
+      <div
+        className="mc-changed"
+        hidden={view !== "changes"}
+        id="mc-changes"
+        role="tabpanel"
+        aria-labelledby="mc-tab-changes"
+      >
+        <MachineChanges
+          agent={agent}
+          short={short}
+          shown={view === "changes"}
+        />
+      </div>
       <div
         className="mc-body"
         hidden={view !== "files"}
@@ -887,7 +905,8 @@ function Open({
             />
             {(listings.get("")?.truncated ?? false) && (
               <p className="mc-cut">
-                Its folder has more than this shows. The shell lists the rest.
+                Its folder has more than this shows. The terminal lists the
+                rest.
               </p>
             )}
           </nav>
@@ -947,12 +966,15 @@ function Open({
           id="mc-shell"
           role="tabpanel"
           aria-labelledby="mc-tab-shell"
-          hidden={view === "files" && !dock}
+          hidden={view !== "shell" && !dock}
         >
-          <Suspense fallback={<p className="mc-loading">Opening a shell…</p>}>
+          <Suspense
+            fallback={<p className="mc-loading">Opening a terminal…</p>}
+          >
             <MachineShell
               agent={agent}
               short={short}
+              shown={view === "shell" || dock}
               full={view === "shell"}
               onFill={() => setView("shell")}
               onBeside={() => {
@@ -963,7 +985,7 @@ function Open({
           </Suspense>
         </div>
       ) : null}
-      {view === "files" && !dock && (
+      {view !== "shell" && !dock && (
         <button
           type="button"
           className="mc-dockbar"
@@ -972,7 +994,7 @@ function Open({
         >
           <span className="mc-dock-t">
             <Ico name="terminal" />
-            Shell
+            Terminal
           </span>
           <span className="mc-dock-k">commands act as {short}</span>
           <kbd>Ctrl</kbd>
@@ -1198,7 +1220,7 @@ function Lately(p: {
           </ul>
         </>
       )}
-      <h2 className="mc-h2">About this codespace</h2>
+      <h2 className="mc-h2">About its machine</h2>
       <dl className="mc-facts">
         <div>
           <dt>Its folder</dt>

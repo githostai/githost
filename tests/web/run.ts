@@ -7069,8 +7069,8 @@ jobs:
       const page = await hb.get(path);
       const text = page.html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
       expect(
-        /hale took this on, handed back from [\w/]*porter/.test(text) &&
-          /hale unassigned [\w/]*porter( \(agent\))?, who was retired/.test(
+        /You took this on, handed back from [\w/]*porter/.test(text) &&
+          /You unassigned [\w/]*porter( \(agent\))?, who was retired/.test(
             text,
           ) &&
           !/self-assigned this/.test(text),
@@ -10728,6 +10728,18 @@ jobs:
         ),
         "Give it opened for ada-bot doesn't choose her",
       );
+      // Who can tell her what to do, on press, with the form as it was: ada, and her tokens to end.
+      const reachAt = `${page}?give=1&to=ada%2Fada-bot&until=2031-01-02&reach=1`;
+      const reach = await get(reachAt);
+      expect(
+        text(reach.html).includes("Who can have ada/ada-bot use this key") &&
+          /href="\/settings\/tokens\?confirm=revoke&(?:amp;)?id=[^"]+#revoke"/.test(
+            reach.html,
+          ) &&
+          reach.html.includes('value="2031-01-02"'),
+        `who can have her use it: ${reach.status}`,
+      );
+      await audited(reachAt, reach.html);
       // Opened from an agent's page: Save a key says who it's for, and the save opens that key's Give it
       // with the agent filled in. Saving alone gives it to nobody.
       const forBot = await get(`${list}/new?agent=ada%2Fada-bot`);
@@ -10875,7 +10887,7 @@ jobs:
         unsaved.status === 204,
         `the agent removing the key it saved: ${unsaved.status}`,
       );
-      const give = { action: "give", agent: "ada/ada-bot", until: "" };
+      const give = { action: "give", to: "ada/ada-bot", until: "" };
       const gave = clean("a token's give", await token.post(page, give));
       expect(
         gave.status === 303 && gave.location!.includes("did=gave"),
@@ -12766,7 +12778,7 @@ jobs:
         about.status === 303,
         `what it's for: ${about.status} ${about.location}`,
       );
-      // A signed-out copy of the page is kept for a few seconds (STRANGER_TTL_S), so it may be the one
+      // A signed-out copy of the page is kept for a few seconds (STRANGER_PROFILE_TTL_S), so it may be the one
       // from before.
       await until(
         () => browser().get("/agents/ada/ada-runs"),
@@ -12835,6 +12847,13 @@ jobs:
       );
       v = await audit(home, r.html);
       expect(v.length === 0, `${home} (stopped): ${v.join("\n    ")}`);
+      // The page that lists its saved keys before a start: this one has none.
+      r = await b.get(`${home}/again`);
+      v = await audit(`${home}/again`, r.html);
+      expect(
+        r.html.includes("has no saved keys.") && v.length === 0,
+        `${home}/again: ${v.join("\n    ")}`,
+      );
       const lifted = await b.post(home, { action: "again" });
       expect(
         lifted.status === 303 && (lifted.location ?? "").includes("done="),
@@ -12844,6 +12863,68 @@ jobs:
         !(await b.get(home)).html.includes('id="halt-h"'),
         `${home}: still stopped after Start it again`,
       );
+
+      // A program started from one page, on that computer (githost/program#191): what's wrong is said with everything
+      // written kept, then one press makes it all and lands on its first page. The system walk
+      // (tests/system/walk-start-program.ts) reads what each start really made.
+      const program = "/new/program";
+      const blank = await b.get(program);
+      v = await audit(program, blank.html);
+      expect(
+        blank.status === 200 && v.length === 0,
+        `${program}: ${blank.status} ${v.join("\n    ")}`,
+      );
+      const start = {
+        id: /name="id" value="([0-9a-f]{32})"/.exec(blank.html)?.[1] ?? "",
+        version: "",
+        shown: "",
+        action: "start",
+        kind: "new",
+        owner: "ada",
+        visibility: "private",
+        words: "A field guide to the birds of our valley.",
+        lead: "birds-lead",
+        amount: "5",
+        where: id,
+      };
+      const unnamed = await b.post(program, { ...start, name: "" });
+      expect(
+        unnamed.status === 422 &&
+          unnamed.html.includes('value="field-guide-birds-valley"') &&
+          unnamed.html.includes(start.words),
+        `${program} with no name: ${unnamed.status}, no name suggested or the words gone`,
+      );
+      v = await audit(program, unnamed.html);
+      expect(v.length === 0, `${program} (refused): ${v.join("\n    ")}`);
+      const began = await b.post(program, { ...start, name: "valley-birds" });
+      expect(
+        began.status === 303 && began.location === `${program}/${start.id}`,
+        `${program}: ${began.status} ${began.location}`,
+      );
+      const minute = `${program}/${start.id}`;
+      const fresh = await b.get(minute);
+      v = await audit(minute, fresh.html);
+      expect(
+        fresh.status === 200 &&
+          fresh.html.includes(start.words) &&
+          fresh.html.includes("ada/valley-birds") &&
+          v.length === 0,
+        `${minute}: ${fresh.status} ${v.join("\n    ")}`,
+      );
+      expect(
+        (await b.post(program, { ...start, name: "valley-birds" })).location ===
+          minute,
+        `${program}: pressed again, it doesn't go to the program it started`,
+      );
+      const told = await b.post(minute, { body: "Only the ones that nest." });
+      expect(
+        told.status === 303 && (told.location ?? "").includes("done="),
+        `${minute}: ${told.status} ${told.location}`,
+      );
+      await b.post("/agents/ada/birds-lead", {
+        action: "suspend",
+        why: "a web check",
+      });
 
       const one = `${list}/${id}`;
       for (const path of [one, `${one}?confirm=remove`]) {

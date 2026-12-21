@@ -28,7 +28,7 @@
 // has none, and the tries' ≤ TRY_CALLS (10): each the engine's dirs 1, putPack 1, and the hooks' ≤ 3
 // (judgeWrite: the engine's push-hooks 1, the leaf's /register 1 and /push 1), none when nothing could
 // match. So commitFiles makes ≤ 12 (COMMIT_CALLS), and with can() a route ≤ 13; a commit id in `from` is
-// looked for first, the engine's reach 1: ≤ 14.
+// looked for first, the engine's reach ≤ 2: ≤ 15.
 //
 // Not here yet, plainly: a tree mirror (each try reads its directories from the engine).
 import * as ActsSql from "../acts/acts-sql.ts";
@@ -755,6 +755,7 @@ async function commitFiles(
               pull: null,
             },
             at,
+            req.starts === true,
           );
         // As a push records it (git-receive): the one recorder, which feeds the payer's Tenant (the
         // push feed) and notify, not only the repository's own log. RefsOps.apply set pushed_at.
@@ -802,6 +803,7 @@ async function commitFiles(
         fail(409, "conflict", "this commit took too long; try it again");
       if (done.end === "staged") throw stagedGone();
       if (done.end === "refused") fail(409, "conflict", done.reason);
+      if (req.starts !== true) return done.committed;
       // Where it put a register.ts in place, a line for each named start it would refuse now.
       const starts = await PushHooksStartable.landingLines(
         access,

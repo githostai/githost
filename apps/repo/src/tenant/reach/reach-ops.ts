@@ -29,10 +29,12 @@ import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit-acts.ts";
 import * as ViewsOps from "../views/views-ops.ts";
 import {
+  beforeOf,
   isCutOff,
   isNoGrant,
   lastInTurn,
   narrowerOf,
+  served,
   storedGrant,
 } from "./reach-grant.ts";
 import * as Queue from "@githost/lib/queue";
@@ -59,6 +61,7 @@ import {
   MAX_TEAM_MENTION_PAGE,
   ROLES,
   type AgentGrant,
+  type ServedGrant,
   type AgentStop,
   type BulkAccessBody,
   type EndAnswer,
@@ -84,6 +87,7 @@ import {
   type ApproversAnswer,
   type AssignableAnswer,
   type Person,
+  type ShutOut,
   type Role,
   type CappedBy,
   type CountsAs,
@@ -256,9 +260,11 @@ async function role(
   const { lowest } = ranks;
   const refs: GrantScope[] = [];
   const paths: GrantScope[] = [];
+  let named = false;
   for (const id of accounts) {
     const grant = ReachSql.selectAccess(sql, q.repoId, id);
     if (grant === undefined) continue;
+    if (id === q.accountId) named = true;
     const { refs: r, paths: p } = narrowing(sql, q.repoId, id, grant);
     if (r !== null)
       refs.push({ accountId: id, login: loginOf(context, id), patterns: r });
@@ -281,6 +287,7 @@ async function role(
     epoch,
     refs,
     paths,
+    named,
     countsAs: countsAs(context, q.repoId, accounts),
     cappedBy: cappedBy(context, accounts, ranks),
     grantVersion: home?.version ?? null,
@@ -316,7 +323,7 @@ function grantOf(context: Tenant.Context, accountId: number): GrantAnswer {
   return {
     accountId,
     version: row.version,
-    grant,
+    grant: served(context.entity.kind, grant, row.early),
     stopped: row.stopped,
     stoppedBy: row.stoppedBy,
     resumedAt: row.resumedAt,
@@ -476,8 +483,9 @@ function putGrant(
     // Revoked or retired: what it was given until now isn't its again if it's restored.
     endedAt: restored !== undefined ? restored : ended ? now : null,
     inTurn: next.inTurn ?? null,
+    before: beforeOf(old, inTurn, next.grant, next.inTurn !== undefined),
   });
-  // An organization's agent's rows follow its grants in turn, until grants go (githost#609). One
+  // An organization's agent's rows follow its grants in turn, and its rows are what it reaches (githost#609). One
   // heard early is only a cap, so what it adds is given in its turn, at the same version.
   if (
     next.inTurn === undefined &&
@@ -491,13 +499,15 @@ function putGrant(
       inTurn === undefined ? storedGrant(old.limits) : lastInTurn(inTurn),
       next.grant,
       now,
+      old.before,
     );
   return !stale;
 }
 
 /**
  * In its turn, what an organization's agent is given here follows its grant `is` from `was`, the one
- * before it, each with what the agent made (withMade), which its rows have already.
+ * before it, each with what the agent made (withMade), which its rows have already. `before`: the last
+ * that allowed something, where `was` allows nothing (beforeOf).
  */
 function followed(
   context: Tenant.Context,
@@ -505,6 +515,7 @@ function followed(
   was: AgentGrant | null | undefined,
   is: AgentGrant | null | "unreadable",
   now: number,
+  before: string | null,
 ): void {
   if (is === "unreadable") return;
   const made = (grant: AgentGrant): AgentGrant =>
@@ -515,6 +526,7 @@ function followed(
     was === undefined || was === null ? was : made(was),
     is === null ? null : made(is),
     now,
+    before === null ? undefined : lastInTurn(before),
   );
 }
 
@@ -544,8 +556,21 @@ function overtaken(
   const { sql } = context;
   const inTurn = ReachSql.selectInTurn(sql, accountId);
   if (inTurn === undefined) return;
-  followed(context, accountId, lastInTurn(inTurn), grant, now);
-  ReachSql.setInTurn(sql, accountId, JSON.stringify(grant));
+  const held = ReachSql.selectGrant(sql, accountId);
+  followed(
+    context,
+    accountId,
+    lastInTurn(inTurn),
+    grant,
+    now,
+    held?.before ?? null,
+  );
+  ReachSql.setInTurn(
+    sql,
+    accountId,
+    JSON.stringify(grant),
+    beforeOf(held, inTurn, grant, false),
+  );
   if (!isCutOff({ grant: grant === "unreadable" ? undefined : grant, stopped }))
     return;
   const ended = grant !== null && grant !== "unreadable" && isNoGrant(grant);
@@ -1929,7 +1954,7 @@ async function grantAtHome(
   context: Tenant.Context,
   accountId: number,
   homeId: number,
-): Promise<AgentGrant | null> {
+): Promise<ServedGrant | null> {
   try {
     return (await TenantAuth.homeGrant(context, accountId, homeId)).grant;
   } catch (error) {
@@ -1939,36 +1964,31 @@ async function grantAtHome(
 }
 
 /**
- * A role an agent's grant would leave without effect is refused, with what to change: its grant names
- * the repositories it reaches, and an organization's own agent has at most the role its grant gives
- * (AccessSetOps.grantCap). One that's revoked or retired has a grant of nothing, and keeps its rows for
- * when it's back, so it's given one as before. This goes when an agent's access is its rows alone
+ * A role an agent's grant would leave without effect is refused, with what to change: a person's agent's
+ * grant names the repositories it reaches, and an organization's own agent has at most the role its
+ * grant's permissions give (AccessSetOps.grantCap). One that's revoked or retired has a grant of nothing, and keeps its rows for
+ * when it's back, so it's given one as before
  * (docs/contributing/access.md).
  */
 function requireGrantTakes(
   context: Tenant.Context,
-  grant: AgentGrant | null,
+  grant: ServedGrant | null,
   homeId: number,
   repoId: number,
   role: Role,
 ): void {
   if (grant === null || isNoGrant(grant)) return;
-  const own =
-    context.entity.kind === "Organization" &&
-    homeId === context.entity.tenantId;
-  if (grant.repos !== "all" && !grant.repos.includes(repoId))
+  if (Array.isArray(grant.repos) && !grant.repos.includes(repoId))
     refuse(
       422,
       "outside-grant",
-      "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again" +
-        // Only an organization's own agent is given rows by its grant (AccessSetOps.regranted).
-        (own
-          ? ": until you do, the grant gives it " +
-            String(ReachSql.roleAt(AccessSetOps.grantRank(grant))) +
-            " here"
-          : ""),
+      "This agent's grant lists the repositories it can use, and this isn't one, so a role here would do nothing. Add this repository to its grant, then set the role again",
     );
-  if (!own) return;
+  if (
+    context.entity.kind !== "Organization" ||
+    homeId !== context.entity.tenantId
+  )
+    return;
   const most = AccessSetOps.grantCap(context, grant);
   if (ReachSql.rankOf(role) > most)
     refuse(
@@ -2695,10 +2715,7 @@ function personHere(
   r: PeopleReader,
   accountId: number,
   isOwner: boolean,
-):
-  | Person
-  | { readonly shutOut: { accountId: number; maker: number } | null }
-  | null {
+): Person | { readonly shutOut: ShutOut | null } | null {
   if (isAgentId(accountId)) return agentHere(context, r, accountId, isOwner);
   const { sql, repoId, orgOwned, trimmed, base } = r;
   const sources: Source[] = [];
@@ -2727,6 +2744,12 @@ function personHere(
   };
 }
 
+/** The person at the top of an agent's chain, where this Tenant knows its chain. */
+const topOf = (sql: SqlStorage, accountId: number): number | undefined =>
+  AccessSetSql.selectLineage(sql, accountId)?.chain.find(
+    (id) => !isAgentId(id),
+  );
+
 /**
  * An agent's row (personHere): it holds what its own rows give, as withdrawal marks leave them
  * (docs/contributing/access.md), never a team's role, the base role or the agents' above it. An administrator is
@@ -2742,7 +2765,8 @@ function agentHere(
   const role = ReachSql.roleAt(
     ReachSql.rankOn(sql, repoId, accountId, { public: false, direct: true }),
   );
-  if (role === null)
+  if (role === null) {
+    const person = r.administers ? topOf(sql, accountId) : undefined;
     return ReachSql.isShutOut(sql, repoId, accountId) &&
       AccessSetSql.selectAgentAll(sql, accountId) !== undefined
       ? {
@@ -2752,10 +2776,12 @@ function agentHere(
                 maker:
                   AccessSetOps.makerOf(sql, repoId, accountId) ??
                   context.entity.tenantId,
+                ...(person === undefined ? {} : { person }),
               }
             : null,
         }
       : null;
+  }
   const sources: Source[] = [];
   if (isOwner) sources.push({ kind: "owner", role: "admin" });
   const row = ReachSql.selectAccess(sql, repoId, accountId);
@@ -2772,7 +2798,9 @@ function agentHere(
   )
     .filter((x) => ReachSql.rankOf(x.role) > ReachSql.rankOf(role))
     .sort((a, b) => ReachSql.rankOf(b.role) - ReachSql.rankOf(a.role))[0];
-  const maker = AccessSetOps.makerOf(sql, repoId, accountId);
+  const maker = trimmed
+    ? undefined
+    : AccessSetOps.makerOf(sql, repoId, accountId);
   return {
     ...(maker === undefined ? {} : { maker }),
     ...(above === undefined
@@ -2792,10 +2820,10 @@ function peopleHere(
   context: Tenant.Context,
   r: PeopleReader,
   keys: readonly ReachSql.LoginKey[],
-): { people: Person[]; shutOut: { accountId: number; maker: number }[] } {
+): { people: Person[]; shutOut: ShutOut[] } {
   const isOwner = new Set(r.owners.map((o) => o.accountId));
   const people: Person[] = [];
-  const shutOut: { accountId: number; maker: number }[] = [];
+  const shutOut: ShutOut[] = [];
   for (const k of keys) {
     const p = personHere(context, r, k.accountId, isOwner.has(k.accountId));
     if (p === null) continue;
@@ -2811,7 +2839,7 @@ function peopleHere(
 /**
  * Each agent as it acts here: at most what the person it acts for holds, as GET /reach/role has it: the
  * one at its chain's root where this Tenant knows its chain, else its owner. Trimmed, the org's roles
- * are hidden, and with them an owner's: no limits show. Calls: at most one, the directory's owners of the
+ * are hidden, and with them an owner's: no limits show, and no `person`. Calls: at most one, the directory's owners of the
  * agents this Tenant holds no row for.
  */
 async function actingAsHere(
@@ -2823,9 +2851,7 @@ async function actingAsHere(
   const { sql, repoId } = r;
   const roots = new Map<number, number>();
   for (const { accountId } of people) {
-    const root = AccessSetSql.selectLineage(sql, accountId)?.chain.find(
-      (id) => !isAgentId(id),
-    );
+    const root = topOf(sql, accountId);
     if (root !== undefined) roots.set(accountId, root);
   }
   const agentOwners = await ownersOf(
@@ -2836,14 +2862,15 @@ async function actingAsHere(
   );
   return people.map((p): Person => {
     const person = roots.get(p.accountId) ?? agentOwners.get(p.accountId);
-    if (person === undefined || person === context.entity.tenantId) return p;
+    if (person === undefined) return p;
+    if (person === context.entity.tenantId) return { ...p, person };
     const rank = ReachSql.rankOn(sql, repoId, person, {
       public: true,
       direct: true,
     });
-    if (rank >= ReachSql.rankOf(p.role)) return p;
+    if (rank >= ReachSql.rankOf(p.role)) return { ...p, person };
     const role = ReachSql.roleAt(rank);
-    return { ...p, role, limitedBy: { accountId: person, role } };
+    return { ...p, person, role, limitedBy: { accountId: person, role } };
   });
 }
 

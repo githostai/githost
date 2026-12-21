@@ -841,9 +841,14 @@ async function log(call: CodeCall, p: Params): Answer<"log"> {
   const ref = optString(p, "ref");
   if ((ref === undefined || ref === "") && headRef(call.context) === undefined)
     return [];
-  const { oid } = await resolve(call, ref);
+  const not = optString(p, "not");
+  const [{ oid }, hidden] =
+    not === undefined
+      ? [await resolve(call, ref), undefined]
+      : await resolveAll(call, [ref, not]);
   const commits = await engine<CodeEngineCommit[]>(call, "log", {
     start: [oid],
+    ...(hidden === undefined ? {} : { hide: [hidden.oid] }),
     limit: intParam(p, "limit", 50, 500),
     after: optString(p, "after") ?? null,
     ...(p["noMerges"] === true ? { noMerges: true } : {}),
