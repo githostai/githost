@@ -3267,6 +3267,195 @@ describe("agents' grants", () => {
       });
     });
 
+    it("keeps the end a restore carries on an agent's first grant, and infers none from its empty grant (#188)", async () => {
+      const makes: Reach.AgentGrant = {
+        ...AGENT_GRANT,
+        repos: [REPOS.personRepo],
+        makesRepos: true,
+      };
+      const none: Reach.AgentGrant = {
+        ...makes,
+        scopes: {},
+        repos: [],
+        makesRepos: false,
+      };
+      const repoId = REPOS.personRepo + 901;
+      const grantAt = (
+        seq: number,
+        version: number,
+        grant: Reach.AgentGrant,
+        at: number,
+        restoredEnd: { restoredEnd?: number | null },
+      ): Ingest.StreamEvent => ({
+        type: "account/grant",
+        seq,
+        at,
+        accountId: A.agent,
+        version,
+        grant,
+        stopped: null,
+        ...restoredEnd,
+      });
+      const state = (t: string) =>
+        runInDurableObject(
+          env.TenantDomain.getByName(t),
+          (_d: TenantDomain, s: DurableObjectState) => ({
+            held: ReachSql.selectGrant(s.storage.sql, A.agent),
+            made: ReachSql.selectMadeRepos(s.storage.sql, A.agent),
+            ended: s.storage.sql
+              .exec<{ n: number }>(
+                "SELECT count(*) AS n FROM audit_log WHERE entry LIKE '%agent-ended%'",
+              )
+              .one().n,
+          }),
+        );
+      const t = tenantName("person");
+      await deliver(t, { kind: "repo", id: repoId }, [
+        {
+          type: "repo/created",
+          seq: 1,
+          at: 0,
+          repoId,
+          name: "made",
+          ownerId: A.person,
+          visibility: "private",
+        },
+        {
+          type: "repo/made",
+          seq: 2,
+          at: 0,
+          repoId,
+          makers: [A.agent, A.person],
+          cause: null,
+        },
+      ]);
+      /** The home hears the agent's first grant, the restore's empty one, as on a new instance: it held none. */
+      const restored = async (
+        seq: number,
+        restoredEnd: { restoredEnd?: number | null },
+      ): Promise<void> => {
+        await runInDurableObject(
+          env.TenantDomain.getByName(t),
+          (_d: TenantDomain, s: DurableObjectState) => {
+            s.storage.sql.exec(
+              "DELETE FROM agent_grants WHERE account_id = ?",
+              A.agent,
+            );
+          },
+        );
+        await deliver(t, stream, [grantAt(seq, 0, none, 9_000, restoredEnd)]);
+      };
+      const endRead = () =>
+        ok(t, "GET", `/reach/grants/${String(A.agent)}/backup`, ADMIN);
+
+      // Ended where it was backed up: that end, as it is, and nothing taken or audited for this one.
+      await restored(3, { restoredEnd: 1_500 });
+      expect(await state(t)).toMatchObject({
+        held: { version: 0, endedAt: 1_500 },
+        made: [repoId],
+        ended: 0,
+      });
+      expect(await endRead()).toEqual({ endedAt: 1_500 });
+      // Its grant given back keeps the end: what was given before 1,500 stays over.
+      await deliver(t, stream, [grantAt(4, 1, makes, 10_000, {})]);
+      expect(await state(t)).toMatchObject({
+        held: { version: 1, endedAt: 1_500 },
+        made: [repoId],
+      });
+
+      // Never ended there: none here either.
+      await restored(5, { restoredEnd: null });
+      expect(await state(t)).toMatchObject({
+        held: { version: 0, endedAt: null },
+        made: [repoId],
+        ended: 0,
+      });
+      expect(await endRead()).toEqual({ endedAt: null });
+
+      // Only a first grant: an empty one heard after another is the live rule's, whatever it carries.
+      await deliver(t, stream, [
+        grantAt(6, 1, none, 11_000, { restoredEnd: null }),
+      ]);
+      expect((await state(t)).held?.endedAt).toBeGreaterThan(1_500);
+
+      // A backup that can't say: the restore's empty grant is the end, as any first empty grant (fail closed).
+      await restored(7, {});
+      expect((await state(t)).held?.endedAt).toBeGreaterThan(1_500);
+
+      // The restore's last step puts the backup's end back in place of any its own steps made, and the
+      // repositories whose keys it was given, which a session asks.
+      const backupPath = `/reach/grants/${String(A.agent)}/backup`;
+      const keyRepos = () =>
+        runInDurableObject(
+          env.TenantDomain.getByName(t),
+          (_d: TenantDomain, s: DurableObjectState) =>
+            ReachSql.selectAgentKeys(s.storage.sql, A.agent, 0, 10),
+        );
+      expect(
+        await ok(t, "PUT", backupPath, RESTORE, {
+          endedAt: 1_500,
+          keyRepos: [REPOS.personRepo],
+        }),
+      ).toEqual({ endedAt: 1_500 });
+      expect((await state(t)).held?.endedAt).toBe(1_500);
+      expect(await keyRepos()).toEqual([REPOS.personRepo]);
+      // What auth's rule on replacing tokens reads (agents-ops.ts requireNoKeys): the agent holds a key
+      // here, so a limited token can't replace its tokens, as where it was backed up.
+      expect(
+        await ok(
+          t,
+          "GET",
+          `/reach/agent-keys/${String(A.agent)}`,
+          auth("reach"),
+        ),
+      ).toMatchObject({ repoIds: [REPOS.personRepo] });
+      // Absent: the end stays as it is.
+      expect(
+        await ok(t, "PUT", backupPath, RESTORE, { keyRepos: [repoId] }),
+      ).toEqual({ endedAt: 1_500 });
+      expect(await keyRepos()).toEqual(
+        [REPOS.personRepo, repoId].sort((x, y) => x - y),
+      );
+      expect(
+        await ok(t, "PUT", backupPath, RESTORE, {
+          endedAt: null,
+          keyRepos: [],
+        }),
+      ).toEqual({ endedAt: null });
+      expect((await state(t)).held?.endedAt).toBeNull();
+      // The instance's restore alone moves it, and only to a time or none.
+      for (const [caller, body, status] of [
+        // A claim this route doesn't take: refused as unauthenticated.
+        [ADMIN, { endedAt: 1_500, keyRepos: [] }, 401],
+        [RESTORE, { endedAt: "yesterday", keyRepos: [] }, 422],
+        [RESTORE, {}, 422],
+        [RESTORE, { keyRepos: ["shop"] }, 422],
+      ] as const) {
+        const res = await call(t, "PUT", backupPath, caller, body);
+        expect(res.status, JSON.stringify(body)).toBe(status);
+        await res.text();
+      }
+      const nobody = await call(
+        t,
+        "PUT",
+        `/reach/grants/${String(A.person)}/backup`,
+        RESTORE,
+        { endedAt: null, keyRepos: [] },
+      );
+      expect(nobody.status).toBe(404);
+      await nobody.text();
+
+      // Nobody but api's administrator reads it.
+      const refused = await call(
+        t,
+        "GET",
+        `/reach/grants/${String(A.agent)}/backup`,
+        auth("replication"),
+      );
+      expect(refused.status).toBe(401);
+      await refused.text();
+    });
+
     it("denies one whose later grant can't be read or shares no repository with the one held", async () => {
       const t = tenantName("person");
       const only = (id: number): Reach.AgentGrant => ({

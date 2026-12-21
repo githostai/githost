@@ -1862,6 +1862,39 @@ describe("an account as a backup carries it", () => {
     ]);
   });
 
+  it("reads when an agent's access last ended from its home, and leaves it out where the home can't say (#188)", async () => {
+    const endedIn = async (answer: { status: number; body: unknown }) => {
+      const w = fakeWorld({
+        tenant: (s) =>
+          s.method === "GET" && /^\/reach\/grants\/\d+\/backup$/.test(s.path)
+            ? answer
+            : undefined,
+      });
+      const r = await call(w, "GET", "/api/admin/accounts/mona%2Fscout", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      expect(r.status).toBe(200);
+      const asked = w.sent.filter((s) => s.path.endsWith("/backup"));
+      expect(asked.map((s) => [s.to, s.name])).toEqual([["tenant", "t101"]]);
+      return r.body as Record<string, unknown>;
+    };
+    expect(
+      (await endedIn({ status: 200, body: { endedAt: 1_765_000_000_000 } }))[
+        "endedAt"
+      ],
+    ).toBe(new Date(1_765_000_000_000).toISOString());
+    expect(
+      (await endedIn({ status: 200, body: { endedAt: null } }))["endedAt"],
+    ).toBeNull();
+    // No grant at its home: the backup can't say, and its restore takes the restore as the end.
+    expect(
+      await endedIn({
+        status: 404,
+        body: { type: "not-found", message: "No such agent here" },
+      }),
+    ).not.toHaveProperty("endedAt");
+  });
+
   it("reads the stop on an agent whose creator left its organization, as any other stop", async () => {
     const tree = {
       accountId: 2 ** 40 + 1,

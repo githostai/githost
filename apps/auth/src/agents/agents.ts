@@ -174,6 +174,12 @@ interface AgentsRebuildBody {
   readonly createdAt: number | null;
   /** Its ids on the instances the backup came from, oldest first (githost#197); absent or [] for none. */
   readonly formerIds?: readonly number[] | undefined;
+  /**
+   * When its access last ended where it was backed up (null: never), which its home keeps as it is, so
+   * what it was given before stays over there. Absent: the backup can't say, and its home takes the
+   * restore's empty grant as the end, as any first empty grant (fail closed).
+   */
+  readonly endedAt?: number | null | undefined;
 }
 
 /** A stop as a backup carries it (GET /api/admin/accounts/:name's `stopped`), the time in ms. */

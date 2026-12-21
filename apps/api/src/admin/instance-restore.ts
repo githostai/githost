@@ -88,6 +88,8 @@ const RESTORE_CALLS: readonly (readonly [string, RegExp])[] = [
   ["PATCH", new RegExp("^/api/admin/users/" + NAME + "/rate_limit$")],
   ["POST", new RegExp("^/api/admin/accounts/" + NAME + "/identities$")],
   ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "/grant$")],
+  // What a restored agent's home keeps of it, once its grants and repositories are back (restoreHomes).
+  ["PUT", new RegExp("^/api/admin/accounts/" + NAME + "/home$")],
   // An agent's "all of" its owner's repositories, once they're back (restoreAgentsAll).
   [
     "PUT",

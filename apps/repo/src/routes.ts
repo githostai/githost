@@ -237,6 +237,10 @@ const OBJECT_ROWS: Readonly<Record<string, ObjectRows>> = {
     other: { read: 40, written: 10 },
   },
   ProjectDomain: {
+    // Its first request since it woke reads the fields, their options and kept iterations, and the
+    // views whole, once (projects-sql.ts keptFields, Kept): 26 to 40 measured in the rows' worlds, and
+    // bounded by MAX_FIELDS, MAX_OPTIONS, MAX_ITERATIONS_SAVED and MAX_VIEWS (rows.json, GET /).
+    wake: { read: 40, written: 0 },
     request: { read: 10, written: 1 },
     // Auto-archive's pass, besides, for each item it archives (MAX_ARCHIVE_PASS at most): the item's
     // row and indexes, and its changes in the burn-up's tree (#483). 500 items of three changes each

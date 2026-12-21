@@ -61,6 +61,7 @@ import {
   type AgentGrant,
   type AgentStop,
   type BulkAccessBody,
+  type EndAnswer,
   type GrantAnswer,
   type GrantChange,
   type GrantPut,
@@ -324,6 +325,87 @@ function grantOf(context: Tenant.Context, accountId: number): GrantAnswer {
 }
 
 /**
+ * `GET /reach/grants/:accountId/backup`: when an agent homed here last had its access end, for its backup
+ * (null: never). 404 as grantOf.
+ */
+function endOf(context: Tenant.Context, accountId: number): EndAnswer {
+  const a = DirectorySql.selectAccount(context.sql, accountId);
+  const row =
+    a === undefined || a.kind !== "Bot"
+      ? undefined
+      : ReachSql.selectGrant(context.sql, accountId);
+  if (row === undefined)
+    return refuse(
+      404,
+      "not-found",
+      "No such agent here, or no grant for it yet",
+    );
+  return { endedAt: row.endedAt };
+}
+
+/** The most repositories a restore names as having given an agent keys: reach-keys-ops.ts's MAX_AGENT_KEYS. */
+const MAX_HOME_KEY_REPOS = 100;
+
+/**
+ * `PUT /reach/grants/:accountId/backup`, by the instance's restore alone, once the agent's grants and
+ * repositories are back: what its home keeps of it that the backup has elsewhere. `endedAt`, when its
+ * access last ended where it was backed up, in place of any end the restore's own steps made here (an
+ * empty grant, a revocation, a grant given before its creator's); absent, the end stays as it is.
+ * `keyRepos`, the repositories here whose restored keys were given to it, which a session asks for them.
+ */
+function restoreHome(
+  context: Tenant.Context,
+  accountId: number,
+  body: unknown,
+): EndAnswer {
+  const field = (name: string): unknown =>
+    typeof body === "object" && body !== null
+      ? Reflect.get(body, name)
+      : undefined;
+  const endedAt = field("endedAt");
+  const keyRepos = field("keyRepos");
+  if (
+    endedAt !== undefined &&
+    endedAt !== null &&
+    !(
+      typeof endedAt === "number" &&
+      Number.isSafeInteger(endedAt) &&
+      endedAt > 0
+    )
+  )
+    return refuse(422, "invalid", "endedAt: absent, null or a time in ms");
+  if (
+    !Array.isArray(keyRepos) ||
+    keyRepos.length > MAX_HOME_KEY_REPOS ||
+    !keyRepos.every(
+      (r): r is number =>
+        typeof r === "number" && Number.isSafeInteger(r) && r > 0,
+    )
+  )
+    return refuse(
+      422,
+      "invalid",
+      `keyRepos: at most ${String(MAX_HOME_KEY_REPOS)} repository ids`,
+    );
+  const { sql } = context;
+  const a = DirectorySql.selectAccount(sql, accountId);
+  const row =
+    a === undefined || a.kind !== "Bot"
+      ? undefined
+      : ReachSql.selectGrant(sql, accountId);
+  if (row === undefined)
+    return refuse(
+      404,
+      "not-found",
+      "No such agent here, or no grant for it yet",
+    );
+  if (endedAt !== undefined) ReachSql.setEndedAt(sql, accountId, endedAt);
+  for (const repoId of keyRepos)
+    ReachSql.insertAgentKeys(sql, accountId, repoId);
+  return { endedAt: endedAt === undefined ? row.endedAt : endedAt };
+}
+
+/**
  * An agent's grant, as its Account's stream delivered it: kept, with when the agent began again if
  * this ends a stop or a revocation. An older version than the one held changes nothing: false.
  */
@@ -336,6 +418,8 @@ function putGrant(
     readonly stopped: AgentStop | null;
     /** Heard before its turn: the last one that came in turn, as ReachSql.selectInTurn has it. */
     readonly inTurn?: string | undefined;
+    /** A restore's first grant: when the agent's access last ended where it was backed up (null: never). */
+    readonly restoredEnd?: number | null | undefined;
   },
   now: number,
 ): boolean {
@@ -359,7 +443,13 @@ function putGrant(
   const began = wasCutOff && !isNow;
   // An older version than the one held, replayed or late, changes nothing here either.
   const stale = old !== undefined && version < old.version;
+  // The empty grant a restore makes an agent with, at a home that never held it, isn't an ending: its end
+  // is the one its backup carried, kept as it is, so what was given before it stays over and what was
+  // given since is the agent's again. Nothing is audited or taken for it: that ending, if any, happened
+  // where it was backed up. Only the first grant a home hears; every other is the live rule's.
+  const restored = old === undefined ? next.restoredEnd : undefined;
   const ended =
+    restored === undefined &&
     !stale &&
     next.grant !== null &&
     next.grant !== "unreadable" &&
@@ -384,7 +474,7 @@ function putGrant(
     stoppedBy: isNow ? (stopped?.by ?? null) : (old?.stoppedBy ?? null),
     resumedAt: began ? now : (old?.resumedAt ?? null),
     // Revoked or retired: what it was given until now isn't its again if it's restored.
-    endedAt: ended ? now : null,
+    endedAt: restored !== undefined ? restored : ended ? now : null,
     inTurn: next.inTurn ?? null,
   });
   // An organization's agent's rows follow its grants in turn, until grants go (githost#609). One
@@ -3747,6 +3837,8 @@ async function accept(
 export { agentAll, agentsAll, putAgentAll, removeAgentAll, restoreAgentAll };
 export type { MembersPage };
 export {
+  endOf,
+  restoreHome,
   judgedRank,
   narrowTo,
   overtaken,
