@@ -90,11 +90,14 @@ if (form === undefined && may && sp.get("new") === "1") {
 
 // One page of them: by name from the cursor, or those whose name has what was typed.
 const pageAt = cursorAt(Astro.url);
-const data = await loadFound(Astro, "This repository's labels", () =>
-  q !== ""
-    ? onRepo(s, "repo labels", (a) => IssuesClient.pickLabels(a, found.repoId, q, 100)).then((p) => ({ items: p.items, next: null, total: p.total }))
-    : onRepo(s, "repo labels", (a) => IssuesClient.listLabels(a, found.repoId, { cursor: pageAt.cursor, limit: PER })).then((p) => ({ items: p.items, next: p.next, total: undefined })),
-);
+const data = await loadFound(Astro, "This repository's labels", async () => {
+  if (q === "") {
+    const page = await onRepo(s, "repo labels", (a) => IssuesClient.listLabels(a, found.repoId, { cursor: pageAt.cursor, limit: PER }));
+    return { items: page.items, next: page.next, total: undefined };
+  }
+  const picked = await onRepo(s, "repo labels", (a) => IssuesClient.pickLabels(a, found.repoId, q, 100));
+  return { items: picked.items, next: null, total: picked.total };
+});
 if (data instanceof Response) return data;
 // Those deleted lately, under the whole list's first page, for whoever may restore one.
 const deleted =
