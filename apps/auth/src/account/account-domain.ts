@@ -67,6 +67,7 @@ import * as SessionOps from "../session/session-ops.ts";
 import * as JoinDomain from "../join/join-domain.ts";
 import * as JoinSql from "../join/join-sql.ts";
 import * as CodespaceActor from "../codespace/codespace-actor.ts";
+import * as CodespaceCredentialOps from "../codespace/codespace-credential-ops.ts";
 import * as CodespaceDomain from "../codespace/codespace-domain.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as PlaceDomain from "../place/place-domain.ts";
@@ -627,6 +628,8 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "GET /codespaces":
         return CodespaceDomain.list(access, new URL(request.url));
+      case "GET /codespaces/use":
+        return await CodespaceDomain.use(access, new URL(request.url));
       case "GET /codespaces/:name":
         return CodespaceDomain.get(access, params["name"] ?? "");
       case "POST /codespaces":
@@ -644,6 +647,8 @@ class AccountDomain extends DurableObject<Env> {
         return await CodespaceDomain.act(access, key, request);
       case "POST /codespaces/told":
         return await CodespaceDomain.postTold(access, request);
+      case "POST /codespaces/credential":
+        return AccountOps.json(await CodespaceCredentialOps.give(access));
       case "GET /codespaces/:name/machine/:op":
         return await CodespaceDomain.machine(
           access,
@@ -864,6 +869,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postCovered(access);
       case "POST /session/heard":
         return await SessionDomain.postHeard(access, request);
+      case "PUT /session/machine-ask":
+        return await SessionDomain.putMachineAsk(access, request);
       case "PUT /session/listed":
         return await SessionDomain.putListed(access, request);
       case "GET /transcripts/:session":
