@@ -14,6 +14,7 @@
 // The validators
 // below are what auth's consumers accept, and repo's producer tests use them too.
 
+import { isCause, type Cause } from "./causes.ts";
 import { machineSetupOf, type MachineSetup } from "./machine-setup.ts";
 import { ranOnOf, type RanOn } from "./agent-model.ts";
 import {
@@ -229,6 +230,11 @@ interface InboundSessionMovedMessage {
    * hear one line for them all (program#393 journey 6). Absent for a move of its own.
    */
   readonly incident?: string | undefined;
+  /**
+   * Why it ended or sleeps, as a key of lib's causes table: as its runner said it, or as githost set it
+   * for a move of its own. Absent where none was said, and then its words (`why`) are all there is.
+   */
+  readonly cause?: Cause | undefined;
   /**
    * Asleep because its machine stopped in the middle of its turn, and how: the agent's Account wakes
    * it to carry on, unless something holds it (a stop, a spent budget, a goal done or cleared).
@@ -871,6 +877,7 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
       (typeof v["incident"] === "string" &&
         v["incident"] !== "" &&
         v["incident"].length <= INCIDENT_MAX)) &&
+    (v["cause"] === undefined || isCause(v["cause"])) &&
     (v["cut"] === undefined ||
       (typeof v["cut"] === "string" &&
         v["cut"] !== "" &&

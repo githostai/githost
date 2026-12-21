@@ -12,6 +12,7 @@ import {
   type JobDevcontainer,
 } from "@githost/lib/devcontainer";
 import { HttpError } from "@githost/lib/http-error";
+import { causeOfWire } from "@githost/lib/causes";
 import { isIdleMinutes } from "@githost/lib/machine-state";
 import {
   contract,
@@ -500,6 +501,7 @@ function parseResult(body: Json): JobResult {
     error: cutStr(body, "error", MAX_ERROR),
     resumed: body.resumed === undefined ? undefined : body.resumed === true,
     why: cutStr(body, "why", MAX_WHY),
+    cause: causeOfWire(body.cause) ?? undefined,
     kept: keptOf(body.kept),
     swept:
       swept === undefined
@@ -538,6 +540,7 @@ function parseState(body: Json): StateBody {
     ? {
         state: body.state,
         why: cutStr(body, "why", MAX_WHY),
+        cause: causeOfWire(body.cause) ?? undefined,
         // Lenient: a runner's until that isn't a time is no wait, never a refused report.
         until:
           typeof body.until === "number" &&
@@ -602,6 +605,7 @@ function parseReport(body: Json): Report {
         ran: ranOnOf(s.ran),
         state: s.state,
         why: cutStr(s, "why", MAX_WHY),
+        cause: causeOfWire(s.cause) ?? undefined,
       };
     }),
     folders: folders.map((f: unknown) => {
