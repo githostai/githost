@@ -20,6 +20,7 @@ import type { Action } from "../repo/actions.ts";
 import { allows, can, canNow } from "../repo/can.ts";
 import { MAX_PAGE } from "../repo/repo.ts";
 import type * as Repo from "../repo/repo.ts";
+import * as IssuesClosing from "./issues-closing.ts";
 import * as IssuesFinished from "./issues-finished.ts";
 import * as IssuesSimilar from "./issues-similar.ts";
 import * as IssuesTemplates from "./issues-templates.ts";
@@ -722,6 +723,12 @@ async function routeIssues(
       await can(access, issueAction("issues:read", "pulls:read"));
       IssuesOps.mustIssue(access, number());
       return json(IssuesSql.selectFamily(sql, repoId, number()));
+    }
+    case "GET /issues/:number(\\d+)/closing": {
+      await can(access, issueAction("issues:read", "pulls:read"));
+      return json(
+        IssuesClosing.closing(access, number(), url.searchParams.get("as")),
+      );
     }
     case "GET /issues/:number(\\d+)/parent": {
       await can(access, issueAction("issues:read", "pulls:read"));

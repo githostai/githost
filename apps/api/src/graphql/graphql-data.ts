@@ -259,6 +259,7 @@ class GraphqlData {
   private readonly commentPages = new Memo<
     Named<Repo.Page<Issues.CommentVal>>
   >();
+  private readonly closings = new Memo<Issues.Closing>();
   private readonly families = new Memo<Issues.Family>();
   private readonly editReads = new Memo<Named<
     readonly VersionListed[]
@@ -706,6 +707,20 @@ class GraphqlData {
           list.items.flatMap(listedIds),
         );
       },
+    );
+  }
+
+  /** `issueClosing` source: what a pull request closes, or the pull requests that close an issue (1). */
+  closing(r: GraphqlRepo, number: number): Promise<Issues.Closing> {
+    return this.closings.once(
+      "closing " + r.dir.id + " " + number,
+      async () =>
+        await IssuesClient.getClosing(
+          this.deps.collab,
+          r.dir.id,
+          number,
+          r.dir.owner + "/" + r.dir.name,
+        ),
     );
   }
 

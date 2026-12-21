@@ -2003,6 +2003,20 @@ class IssueNode extends Conversation {
     const f = await this.family();
     return await this.linked(a, f.blockedBy, f.away?.blockedBy ?? []);
   }
+  /** The pull requests here that close it (issueClosing), the latest to name it first. */
+  async closedByPullRequestsReferences(
+    a: PageArgs & { readonly includeClosedPrs: boolean | null },
+  ): Promise<Connection<PullRequestNode>> {
+    const { pulls } = await this.ctx.data.closing(this.scope, this.number);
+    return sliceConnection(
+      pulls
+        .filter(
+          (p) => p.merged || p.state === "open" || a.includeClosedPrs === true,
+        )
+        .map((p) => new ClosingPullNode(this.ctx, this.scope, p)),
+      a,
+    );
+  }
   /** What it blocks, the same way. */
   async blocking(
     a: PageArgs & DependencyOrder,
@@ -2113,6 +2127,14 @@ class PullRequestNode extends Conversation {
       rollupCursorOf(this.ctx.plan.contextsAfter),
     );
     return this.loadedView;
+  }
+  /** The issues here its description closes when it merges (issueClosing), as it names them. */
+  async closingIssuesReferences(a: PageArgs): Promise<Connection<IssueNode>> {
+    const { issues } = await this.ctx.data.closing(this.scope, this.number);
+    return sliceConnection(
+      issues.map((h) => headNode(this.ctx, this.scope, h)),
+      a,
+    );
   }
   private async pull(): Promise<Named<Pulls.Stored>> {
     if (this.base !== undefined) return this.base;
@@ -2523,6 +2545,37 @@ class PullRequestNode extends Conversation {
   async headChecks(): Promise<Ci.Rollup | undefined> {
     if (this.status !== undefined) return this.status.value.rollup ?? undefined;
     return (await this.view()).value.rollup ?? undefined;
+  }
+}
+
+/** A pull request as the issue it closes shows it: its title and state are in hand (linkedPull). */
+class ClosingPullNode extends PullRequestNode {
+  private readonly link: Issues.ClosingPull;
+  constructor(
+    ctx: GraphqlContext,
+    scope: GraphqlRepo,
+    link: Issues.ClosingPull,
+  ) {
+    super(ctx, scope, link.number, {});
+    this.link = link;
+  }
+  override title(): Promise<string> {
+    return Promise.resolve(this.link.title);
+  }
+  override closed(): Promise<boolean> {
+    return Promise.resolve(this.link.state === "closed");
+  }
+  override state(): Promise<string> {
+    const { merged, state } = this.link;
+    return Promise.resolve(
+      merged ? "MERGED" : state === "closed" ? "CLOSED" : "OPEN",
+    );
+  }
+  override merged(): Promise<boolean> {
+    return Promise.resolve(this.link.merged);
+  }
+  override isDraft(): Promise<boolean> {
+    return Promise.resolve(this.link.draft);
   }
 }
 

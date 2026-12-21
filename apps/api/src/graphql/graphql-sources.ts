@@ -156,6 +156,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     2,
     "Repo GET /milestones (a page), and its picker GET /milestones?q= for the total when the page alone doesn't give it",
   ),
+  S(
+    "issueClosing",
+    1,
+    "Repo GET /issues/:n/closing: what a pull request's description closes, or the pull requests that close an issue",
+  ),
   S("rulesetList", 1, "Repo GET /rules, every protected pattern's rule"),
   S(
     "releaseList",
@@ -482,6 +487,9 @@ const PROVIDES: ReadonlyMap<string, readonly string[]> = new Map([
   // So do the issues at the other end of its dependencies (issueFamily).
   ["Issue.blockedBy", ["issueHead"]],
   ["Issue.blocking", ["issueHead"]],
+  // And those a pull request closes, and the pull requests that close one (issueClosing).
+  ["PullRequest.closingIssuesReferences", ["issueHead"]],
+  ["Issue.closedByPullRequestsReferences", ["linkedPull"]],
   ["PullRequest.commits", ["prHead"]],
   ["CreateIssuePayload.issue", ["issue"]],
   ["CloseIssuePayload.issue", ["issue"]],
@@ -568,6 +576,8 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   // Whether a release is the latest: a list says which; one release alone asks.
   ["Release.isLatest", "release"],
   ["Issue.comments", "comments"],
+  ["Issue.closedByPullRequestsReferences", "issueClosing"],
+  ["PullRequest.closingIssuesReferences", "issueClosing"],
   ["PullRequest.comments", "comments"],
   // A body's edits: its history, one read per body, so never under a list.
   ["Issue.userContentEdits", "contentEdits"],
@@ -684,7 +694,8 @@ const NEEDED_UNLESS: ReadonlyMap<string, string> = new Map([
   ...fields("Issue", "title state closed stateReason", "issueHead"),
   // A Project item's repository is read whole with every other item's (projectItemRepos).
   ...fields("Repository", [...FORK_VIEW_FIELDS].join(" "), "itemRepo"),
-  // A Project item's linked pull requests are what its Repo last told of them (linkedPull).
+  // An issue's linked pull requests (a Project item's, and those that close it) are what the link
+  // says of them (linkedPull).
   ...fields("PullRequest", "title state closed merged isDraft", "linkedPull"),
 ]);
 

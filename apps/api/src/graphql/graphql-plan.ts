@@ -658,7 +658,7 @@ function planOf(
         errors.push(
           err(
             "UNPROCESSABLE",
-            "A Project item's linked pull request answers its id, number, title, url and state here; ask for `" +
+            "A pull request linked to an issue answers its id, number, title, url and state here; ask for `" +
               name +
               "` with `node(id:)`.",
             f,

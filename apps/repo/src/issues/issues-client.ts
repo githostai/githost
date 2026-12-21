@@ -343,6 +343,23 @@ async function getFamily(
   ).json<Issues.Family>();
 }
 
+/** `GET /issues/:n/closing`: what a pull request closes, or what closes an issue; `as` is this repository's `owner/name`. */
+async function getClosing(
+  access: CollabAccess,
+  repoId: number,
+  number: number,
+  as: string,
+): Promise<Issues.Closing> {
+  return (
+    await callRepo(
+      access,
+      repoId,
+      "GET",
+      issuePath(number) + "/closing?as=" + encodeURIComponent(as),
+    )
+  ).json<Issues.Closing>();
+}
+
 /** `POST /issues/:n/sub_issues`: the parent after. */
 async function addSubIssue(
   access: CollabAccess,
@@ -1171,6 +1188,7 @@ export {
   listSubIssues,
   getParent,
   getFamily,
+  getClosing,
   addSubIssue,
   removeSubIssue,
   moveSubIssue,

@@ -229,6 +229,24 @@ interface IssueFamily extends IssueDependencies {
   readonly subIssueOrder: readonly SubIssueKey[];
 }
 
+/** A pull request as the issue it closes shows it. */
+interface IssueClosingPull {
+  readonly number: number;
+  readonly title: string;
+  readonly state: IssueState;
+  readonly merged: boolean;
+  readonly draft: boolean;
+}
+
+/**
+ * GET /issues/:n/closing: for a pull request into the default branch, the issues here its description
+ * closes when it merges ("Fixes #3"); for an issue, the pull requests here that close it so.
+ */
+interface IssueClosing {
+  readonly issues: readonly IssueHead[];
+  readonly pulls: readonly IssueClosingPull[];
+}
+
 /** One end of a dependency, as the other shows it: the issue, its repository, and when it was linked. */
 interface IssueDependency extends IssueHead {
   readonly repoId: number;
@@ -1157,6 +1175,8 @@ export type {
   IssueTypeRef as TypeRef,
   IssueHead as Head,
   IssueFamily as Family,
+  IssueClosing as Closing,
+  IssueClosingPull as ClosingPull,
   SubIssueAdd,
   SubIssueMove,
   SubIssueKey,

@@ -232,6 +232,20 @@ function graphqlRepo(s: Sent): Answer | undefined {
         after: null,
       },
     };
+  if (s.method === "GET" && /^\/issues\/\d+\/closing$/.test(path)) {
+    const pull = { title: "Fix it", draft: false };
+    const closing: Issues.Closing = {
+      issues: [
+        { number: 8, title: "Broken", state: "open", stateReason: null },
+      ],
+      pulls: [
+        { ...pull, number: 12, state: "open", merged: false },
+        { ...pull, number: 11, state: "closed", merged: false },
+        { ...pull, number: 10, state: "closed", merged: true },
+      ],
+    };
+    return { status: 200, body: closing };
+  }
   if (s.method === "GET" && /^\/issues\/\d+\/family$/.test(path)) {
     const link = (number: number, state: "open" | "closed", at: number) => ({
       repoId: 1,
@@ -4279,6 +4293,82 @@ describe("an organization's rulesets (#614: gh ruleset list --org)", () => {
         },
       },
     });
+  });
+});
+
+describe("closing references (#204: gh's --json closingIssuesReferences and closedByPullRequestsReferences)", () => {
+  // What gh asks of each, as it asks it.
+  const NODES =
+    "(first: 100) { nodes { id, number, url, repository { id, name, owner { id, login } } } pageInfo{hasNextPage,endCursor} }";
+  const closingReads = (w: FakeWorld) =>
+    w.sent.filter((s) => s.to === "repo" && s.path.includes("/closing"));
+
+  it("lists the issues a pull request closes, in one read named with its repository", async () => {
+    const w = world();
+    const r = await gql(
+      w,
+      `{ repository(owner:"acceptance",name:"pin"){ pullRequest(number: ${String(PULL.issue.number)}){ closingIssuesReferences${NODES} } } }`,
+    );
+    bounded(r);
+    const { data, errors } = answerOf(r);
+    expect(errors).toEqual([]);
+    expect(data).toMatchObject({
+      repository: {
+        pullRequest: {
+          closingIssuesReferences: {
+            nodes: [
+              {
+                number: 8,
+                url: expect.stringMatching(/\/acceptance\/pin\/issues\/8$/),
+                repository: { name: "pin", owner: { login: "acceptance" } },
+              },
+            ],
+            pageInfo: { hasNextPage: false },
+          },
+        },
+      },
+    });
+    expect(closingReads(w).map((s) => s.path)).toEqual([
+      `/issues/${String(PULL.issue.number)}/closing?as=acceptance%2Fpin`,
+    ]);
+  });
+
+  it("lists the pull requests that close an issue, those closed unmerged only when asked", async () => {
+    const w = world();
+    const ask = async (args: string) => {
+      const r = await gql(
+        w,
+        `{ repository(owner:"acceptance",name:"pin"){ issue(number: 1){ closedByPullRequestsReferences(first: 10${args}){ nodes { number title state url } } } } }`,
+      );
+      bounded(r);
+      expect(answerOf(r).errors).toEqual([]);
+      return (
+        answerOf(r).data as {
+          repository: {
+            issue: {
+              closedByPullRequestsReferences: {
+                nodes: { number: number; state: string; url: string }[];
+              };
+            };
+          };
+        }
+      ).repository.issue.closedByPullRequestsReferences.nodes;
+    };
+    const nodes = await ask("");
+    expect(nodes.map((p) => [p.number, p.state])).toEqual([
+      [12, "OPEN"],
+      [10, "MERGED"],
+    ]);
+    expect(nodes[0]?.url).toMatch(/\/acceptance\/pin\/pull\/12$/);
+    expect((await ask(", includeClosedPrs: true")).map((p) => p.state)).toEqual(
+      ["OPEN", "CLOSED", "MERGED"],
+    );
+    const whole = await gql(
+      w,
+      `{ repository(owner:"acceptance",name:"pin"){ issue(number: 1){ closedByPullRequestsReferences${NODES} } } }`,
+    );
+    bounded(whole);
+    expect(answerOf(whole).errors).toEqual([]);
   });
 });
 
