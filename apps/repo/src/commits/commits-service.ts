@@ -16,6 +16,7 @@ import type { TransformStream as Transform } from "@cloudflare/workers-types";
 import { engineService } from "@githost/engine/client";
 import { credentialHash } from "@githost/lib/claims-cache";
 import { findLeaks, LEAK_TAIL, MAX_LEAKS } from "@githost/lib/leaked";
+import { findOutside, LONGEST } from "@githost/lib/outside-tokens";
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
@@ -41,6 +42,25 @@ interface Leaked {
   readonly hash: string;
 }
 
+/** Another service's key in an upload, by type, hash and line: never its text. */
+interface Outside {
+  readonly type: string;
+  readonly hash: string;
+  readonly line: number;
+}
+
+/** What's kept of the bytes so far for the next piece's scan: a byte short of the longest match of either kind. */
+const TAIL = Math.max(LEAK_TAIL, LONGEST - 1);
+
+const latin1 = new TextDecoder("latin1");
+
+/** The newlines in `bytes` before `end`. */
+function newlines(bytes: Uint8Array, end: number): number {
+  let n = 0;
+  for (let i = 0; i < end; i++) if (bytes[i] === 0x0a) n += 1;
+  return n;
+}
+
 /**
  * A pass-through that scans the bytes for githost's tokens as they go (secret scanning, as a commit's
  * own bytes are: repo/leaked.ts). Each piece is scanned with the last LEAK_TAIL bytes before it, so a
@@ -48,11 +68,21 @@ interface Leaked {
  */
 function scanned(): {
   stream: Transform<Uint8Array, Uint8Array>;
-  found: () => Promise<{ leaked: Leaked[]; more: boolean }>;
+  found: () => Promise<{
+    leaked: Leaked[];
+    more: boolean;
+    outside: Outside[];
+    outsideMore: boolean;
+  }>;
 } {
   let tail = new Uint8Array(0);
   const tokens = new Map<string, number>();
   let more = false;
+  // Other services' keys too (lib's outside-tokens.ts), each by its text until the end, and its line.
+  const keys = new Map<string, { type: string; line: number }>();
+  let outsideMore = false;
+  /** The newlines before `tail`'s first byte. */
+  let lines = 0;
   const stream = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, c) {
       const both = new Uint8Array(tail.length + chunk.length);
@@ -63,7 +93,20 @@ function scanned(): {
       for (const l of f.leaks)
         if (tokens.size < MAX_LEAKS) tokens.set(l.token, l.accountId);
         else if (!tokens.has(l.token)) more = true;
-      tail = both.slice(Math.max(0, both.length - LEAK_TAIL));
+      for (const k of findOutside(both)) {
+        if (k.end <= tail.length) continue;
+        const key = latin1.decode(both.subarray(k.start, k.end));
+        if (keys.has(key)) continue;
+        if (keys.size === MAX_LEAKS) outsideMore = true;
+        else
+          keys.set(key, {
+            type: k.type,
+            line: lines + 1 + newlines(both, k.start),
+          });
+      }
+      const kept = Math.max(0, both.length - TAIL);
+      lines += newlines(both, kept);
+      tail = both.slice(kept);
       c.enqueue(chunk);
     },
   });
@@ -75,6 +118,14 @@ function scanned(): {
       })),
     ),
     more,
+    outside: await Promise.all(
+      [...keys].map(async ([key, { type, line }]) => ({
+        type,
+        hash: await credentialHash(key),
+        line,
+      })),
+    ),
+    outsideMore,
   });
   return { stream, found };
 }
@@ -166,11 +217,13 @@ async function upload(
   if (put.status === "rejected") throw put.reason;
   const { oid } = made.value;
   // A token in it refuses it at the object, which ends the receive and tells each holder's account.
-  const { leaked, more } = await scan.found();
+  // So does another service's key its writer took no bypass for.
+  const { leaked, more, outside, outsideMore } = await scan.found();
   await callRepo(access, repoId, "POST", "/commits/staged/" + staged.id, {
     branch,
     blob: oid,
     ...(leaked.length === 0 ? {} : { leaked, more }),
+    ...(outside.length === 0 && !outsideMore ? {} : { outside, outsideMore }),
   });
   const answer: Uploaded = { id: staged.id, blob: oid, size };
   return new Response(JSON.stringify(answer), {

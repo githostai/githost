@@ -516,6 +516,13 @@ export function userSettingsNav(
       enabled: viewer.human !== false,
     },
     {
+      key: "security-log",
+      label: "Security log",
+      icon: "history",
+      href: settingsPath("security-log"),
+      enabled: viewer.human !== false,
+    },
+    {
       key: "agents",
       label: "Agents",
       icon: "cpu",
@@ -771,7 +778,7 @@ export function orgSettingsNav(
     {
       key: "audit-log",
       label: "Audit log",
-      icon: "law",
+      icon: "history",
       href: at("/audit-log"),
       enabled: true,
       group: "Archives",

@@ -317,6 +317,7 @@ export const CEILINGS: Record<string, number> = {
   "codespaces/new.astro": 9, // the month's machine time (1), the repositories offered (2), the one filled in (2) and whether they may there (2), the shell's 2; a refused press is the repository, auth and the form again
   // The shell's 2, the codespace, its repository's name and whether the viewer still reads it (3).
   "codespaces/[name]/settings.astro": 6,
+  "settings/security-log.astro": 4, // the shell's 2, then their Tenant's log (which reads the directory once for names)
   "settings/codespaces/[...path].astro": 12, // a secret's form (8): auth's claim, the secret, the key, the repositories and the agents it's selected for and their names, and those to choose from (2), plus the shell's; a refused save: both claims, the secret, the store, then the form again
   "orgs/[org]/settings/secrets/[kind]/[...path].astro": 14, // the org (3) and the sign-in switches (whether Billing is listed); a secret's form (6): auth's claim, the secret, the key, the repositories it's selected for and their names, and those to choose from, plus the shell's; a refused save as a person's
   "[owner]/[repo]/settings/secrets/[kind]/[...path].astro": 9, // the repository's page reads; a secret's form: it and the key (2), plus the shell's; a save and its reply, 2
