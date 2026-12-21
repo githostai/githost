@@ -277,6 +277,11 @@ async function restorePart(
         keys,
         { kind: "repository", repoId: home.repoId },
         {
+          actor: Audit.actorOf(openedOf(access)),
+          home: {
+            tenantId: context.entity.tenantId,
+            generation: context.entity.generation,
+          },
           source: source.id,
           secrets: read.map((r) => ({
             ...r.row,

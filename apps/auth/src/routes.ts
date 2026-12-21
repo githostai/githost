@@ -1199,6 +1199,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "One of this person's own codespaces: its settings, repository, state, sign-in and what git last said of its clone. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
   },
   {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/:id/look",
+    accepts: [service(["auth"], "codespace-look")],
+    subrequests: 2,
+    rows: { read: 12, written: 4 },
+    summary:
+      "Whether this person may still use codespaces on one's repository, asked again and kept (`accessEndedAt`), since something it rests on changed (the githost-member-left consumer): the repository, as them (1), then its owner's rule, GET /codespaces/use (1). 204; 404 for one that's gone; a failure when it can't be asked, and nothing kept changes.",
+  },
+  {
     aspect: "place",
     method: "GET",
     path: "/places/:agentId",
@@ -2457,6 +2467,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "At the person an agent answers to: the last of its tokens ends at `endsAt`. They hear a week before and the day before, once for all the agents whose tokens end together (credential/ending-notice on its queue). A repeat changes nothing. 204.",
   },
   {
+    aspect: "audit",
+    method: "POST",
+    path: "/audit/sign-ins",
+    // Each change's entry with its email's name, its copy, and the look for one that's here already.
+    rows: { read: 15, written: 5, each: { read: 25, written: 20, most: 100 } },
+    accepts: [service(["auth"], "sign-in-changes")],
+    subrequests: 0,
+    summary:
+      "{changes: [≤100 {act, what, made, ...}]}: ways to sign in this person added or removed, and an administrator's sign-in links made, revoked or used, from auth's sweep, each recorded in their audit log once, as it was made. 204.",
+  },
+  {
     aspect: "credential",
     method: "POST",
     path: "/tokens/made-with",
@@ -2561,7 +2582,7 @@ const CONSUMERS: readonly Consumer[] = [
     maxBatchSize: 10,
     subrequestsPerMessage: 1,
     summary:
-      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents.",
+      "A member left an organization, or an owner became a member: its Account starts the walk that ends the tokens they made for its agents. Or somebody's access to a repository may have changed: their Account asks the rule again for one codespace.",
   },
   {
     queue: "githost-mod-start",

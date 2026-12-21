@@ -104,6 +104,12 @@ type AuditWhy =
   | "app-gave-back"
   /** An app's one-use code or refresh token came a second time, so someone else may have it. */
   | "credential-reused"
+  /** What somebody did with an administrator's sign-in link; `act` is the link's. */
+  | "sign-in-link"
+  /** A person's first way to sign in, as they joined. */
+  | "joined"
+  /** Made while githost was being upgraded, by the version before, which didn't say who. */
+  | "during-upgrade"
   /** A credential was found somewhere public. */
   | "credential-leaked"
   /** A Project's creator, its admin as the Project was made (GitHub's rule, githost#133). */
@@ -223,9 +229,25 @@ type AuditWhat =
   | "key"
   /** Who may use a key. */
   | "key-use"
+  /**
+   * A secret that machines or workflows get (`for`: `codespaces` or `actions`), `on` the repository or the account
+   * it's kept at: its name, its version (or `updatedAt`), and which repositories and agents get it, by rule. Its
+   * name is in the entry, not in audit_names, since it has no other id: whoever names one after something
+   * private puts that here. Never its value.
+   */
+  | "secret"
+  /** A repository, or a person's agent, a secret is selected for (`name`, `for`), given or taken away. */
+  | "secret-use"
+  /**
+   * The repository's mods, `on` it: the register.ts that landed (`file`, its blob), what they may do (and whether it
+   * `declared` that, or gets the default), the agents they start, and the commit and pull request it came by. By whoever landed it, since they answer for what its hooks do.
+   */
+  | "mods"
   | "computer-use"
   /** Who may use codespaces on an organization's private repositories: its setting (everyone), or one person chosen. */
   | "codespaces"
+  /** A person's codespace on an organization's repository, `on` the repository: `{op: "stop"}`, by one of its owners, and which, by the number they know it by. */
+  | "codespace"
   /**
    * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own
    * full-access token it was added with, null when they were signed in), and removed (`before`, with
@@ -289,6 +311,12 @@ type AuditWhat =
    * token by its id, never the link or its code.
    */
   | "sign-in"
+  /**
+   * A way a person signs in, `on` their account: its provider and issuer, and the identity there by a
+   * digest (`identity`), since what a provider sends for it can be an email address. The email is that id's
+   * name, in audit_names. An administrator's sign-in link is a `sign-in`: made, then revoked or used.
+   */
+  | "sign-in-method"
   /** Whether a person administers the instance, `on` their account: `{siteAdmin: true}`, or null. */
   | "site-admin"
   /**
@@ -302,9 +330,16 @@ type AuditWhat =
 interface AuditWho {
   /**
    * `workflows`: a repository's CI workflows, by the repository's keys scope (`r12`), given a key. `mirror`:
-   * its mirror (githost's own push of it to GitHub), by the same scope, given a key.
+   * its mirror (githost's own push of it to GitHub), by the same scope, given a key. `repository`: one a
+   * secret is selected for.
    */
-  readonly kind: "account" | "team" | "everyone" | "workflows" | "mirror";
+  readonly kind:
+    | "account"
+    | "team"
+    | "everyone"
+    | "workflows"
+    | "mirror"
+    | "repository";
   readonly id: number | string;
 }
 
@@ -339,8 +374,14 @@ interface AuditDef {
 /** An entry as stored. */
 type AuditEntry = AuditAct & AuditDef;
 
-/** What a name in audit_names names. */
-type AuditNamed = "account" | "repository" | "team" | "token" | "key";
+/** What a name in audit_names names. `sign-in`: an identity's email, by the identity's digest. */
+type AuditNamed =
+  | "account"
+  | "repository"
+  | "team"
+  | "token"
+  | "key"
+  | "sign-in";
 
 /** A copy on its way to a Tenant: the entry's text as it was written, and its seq here. */
 interface AuditCopy {
@@ -349,12 +390,20 @@ interface AuditCopy {
   readonly entry: string;
   /** What the accounts in it were called then, as far as this object knows. */
   readonly names: readonly AuditNamedAccount[];
+  /** An Account's: the email of the identity in it, by its digest. Absent when it names none. */
+  readonly signIn?: AuditNamedSignIn | undefined;
 }
 
 /** What an object sends a Tenant (`POST /audit/copies`): `origin`, its own name, as `r7`. */
 interface AuditCopiesBody {
   readonly origin: string;
   readonly copies: readonly Omit<AuditCopy, "home">[];
+}
+
+/** An identity's email, by the identity's digest. */
+interface AuditNamedSignIn {
+  readonly id: string;
+  readonly name: string;
 }
 
 interface AuditNamedAccount {
@@ -376,7 +425,10 @@ interface AuditListed {
   readonly teams: readonly AuditNamedAccount[];
   /** The Project it's `on`, by its title as now: the Tenant reads it from the directory (none when it's gone). */
   readonly projects: readonly AuditNamedAccount[];
+  /** The repository it's on, or the one a secret is selected for (`who`), by name; null when it names none, or its name isn't known. */
   readonly repository: string | null;
+  /** The email of the way to sign in it's about; null when it's about none, or that's not known. */
+  readonly signIn: string | null;
 }
 
 /** A page of entries, newest first: `next` is the seq to read on before, null at the start. */
@@ -454,6 +506,7 @@ export type {
   AuditCopy as Copy,
   AuditCopiesBody as CopiesBody,
   AuditNamedAccount as NamedAccount,
+  AuditNamedSignIn as NamedSignIn,
   AuditListed as Listed,
   AuditPage as Page,
 };

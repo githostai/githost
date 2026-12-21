@@ -1,6 +1,7 @@
-// An organization's audit log as its owners read it (Settings › Audit log): the Tenant's GET /audit
-// on the viewer's seal, newest first, each entry put in words. The Tenant refuses anyone but an
-// owner, so a page never shows it to a member.
+// An organization's audit log as its owners read it (Settings › Audit log), and a person's own as they do
+// (Settings › Security log): the Tenant's GET /audit on the viewer's seal, newest first, each entry put in
+// words. The Tenant refuses anyone but an owner, so a page never shows it to a member, nor a person's to
+// anyone else.
 //
 // The Tenant names everyone and every team an entry names: as they were called then, or as now where
 // the log kept no name, and a Project by its title as now. Where neither is there (a team or a Project
@@ -12,7 +13,7 @@ import { modelLabel } from "@githost/lib/agent-model";
 import { RESTORED_ORIGIN } from "@githost/lib/audit";
 import type * as Audit from "@githost/lib/audit";
 import * as Tenant from "@githost/repo/tenant";
-import { whoDid } from "../format.ts";
+import { agentPath, repoPath, settingsPath, whoDid } from "../format.ts";
 import { branch, ruleWords } from "./rule-words.ts";
 import type { Services } from "../services/request";
 
@@ -29,6 +30,10 @@ export interface AuditRow {
   /** Who, by the name they had then; null for nobody (a date passing). */
   readonly by: string | null;
   readonly admin: boolean;
+  /** What a person did it through, where it wasn't a page they signed in to; null for that, and for an agent. */
+  readonly through: string | null;
+  /** The page where what stands can be changed or ended; null where nothing stands, or no page has it. */
+  readonly place: { readonly href: string; readonly label: string } | null;
   /** The kind of change (Audit.What), the filter's word, and it in words. */
   readonly what: string;
   readonly whatWords: string;
@@ -73,6 +78,9 @@ const WHAT: Readonly<Record<string, string>> = {
   token: "token",
   key: "key",
   "key-use": "who may use a key",
+  secret: "secret",
+  "secret-use": "who gets a secret",
+  mods: "mods",
   "computer-use": "who may use a computer",
   codespaces: "who may use codespaces",
   computer: "computer",
@@ -88,12 +96,21 @@ const WHAT: Readonly<Record<string, string>> = {
   funds: "budget",
   creator: "creator",
   goal: "goal",
+  "sign-in": "sign-in link",
+  "sign-in-method": "way to sign in",
+  "site-admin": "site administrator",
+  app: "connected app",
+  model: "model",
+  machine: "agent's machine",
+  export: "backup",
+  run: "workflow run",
 };
 
 /** What a change followed from, in words; one not listed reads as its word. */
 const WHY: Readonly<Record<string, string>> = {
   "already-there": "already there when recording began",
   restored: "restored from a backup",
+  "during-upgrade": "while githost was being upgraded",
   "no-owner": "as no owner could act",
   "organization-made": "as the organization was made",
   "repository-made": "as the repository was made",
@@ -121,7 +138,41 @@ const WHY: Readonly<Record<string, string>> = {
   "project-made": "as its creator made the Project",
   "project-creator": "as the Project's creator",
   "withdrawn-above": "as access above it was taken back",
+  "revoked-above": "as access above it was taken back",
+  "access-set": "as its access was written down",
+  "made-by-agent": "as an agent made it",
+  granted: "as its grant names them",
+  "key-deleted": "as the key was deleted",
+  reassigned: "as it was moved",
+  "instance-claimed": "as this instance was set up",
+  "app-gave-back": "as the app ended it",
+  "credential-reused": "as a code or token of the app's was used twice",
+  "sign-in-link": "with an administrator's sign-in link",
+  joined: "on joining",
+  "credential-leaked": "as it was found somewhere public",
 };
+
+/** A provider's name (auth's providers); one not listed reads as its id. */
+const PROVIDER: Readonly<Record<string, string>> = {
+  github: "GitHub",
+  google: "Google",
+  oidc: "single sign-on",
+};
+
+/** What someone did in an agent's machine (Audit's `machine`), before whose it is. */
+const MACHINE: Readonly<Record<string, string>> = {
+  open: "opened the files in",
+  shell: "opened a shell in",
+  closed: "closed a shell in",
+  take: "took a file out of",
+  put: "put a file in",
+};
+
+/** A site's name from an app's metadata URL: what an entry holds of an app, since its own name for itself is anyone's. */
+function siteOf(client: unknown): string {
+  const text = String(client);
+  return URL.canParse(text) ? new URL(text).host : text;
+}
 
 /** A role as people say it: "write" is Write. */
 const roleWord = (v: unknown): string | undefined =>
@@ -165,6 +216,31 @@ const FIELD: Readonly<Record<string, string>> = {
   givenAt: "Given",
   savedBy: "Saved by",
   savedAt: "Saved",
+  where: "Sent to",
+  agents: "Agents that get it",
+};
+/** What a mod's own fields are called: a permission it holds is a mod's, not a token's. */
+const MODS_FIELD: Readonly<Record<string, string>> = {
+  file: "register.ts",
+  permissions: "Mods may",
+  starts: "Can start",
+  commit: "Commit",
+  pull: "Pull request",
+};
+/** Where a secret goes, as a sentence says it (`for`). */
+const secretFor = (st: Audit.State | null): string =>
+  st?.["for"] === "actions" ? "Actions secret" : "Codespaces secret";
+/** Which repositories or agents get a secret, in words. */
+const SECRET_REACH: Readonly<Record<string, string>> = {
+  all: "all repositories",
+  private: "private repositories",
+  selected: "selected repositories",
+  none: "none",
+};
+const SECRET_AGENTS: Readonly<Record<string, string>> = {
+  all: "all of them",
+  selected: "selected agents",
+  none: "none",
 };
 /** A goal's states in words (auth's goal.ts); one not listed reads as its own word. */
 const GOAL_STATE: Readonly<Record<string, string>> = {
@@ -180,7 +256,11 @@ const GRANT_FIELD: Readonly<Record<string, string>> = {
   effort: "Starts agents at most at",
 };
 const fieldName = (k: string, what = ""): string => {
-  const known = (what === "grant" ? GRANT_FIELD[k] : undefined) ?? FIELD[k];
+  const own =
+    what === "grant" ? GRANT_FIELD : what === "mods" ? MODS_FIELD : {};
+  const known =
+    own[k] ??
+    (what === "secret" && k === "visibility" ? "Repositories" : FIELD[k]);
   if (known !== undefined) return known;
   const spaced = k.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
@@ -197,6 +277,18 @@ function scopeWords(v: object): string {
   return levels.length === 0
     ? "none"
     : levels.map((l) => `${l} ${at(l)}`).join("; ");
+}
+
+/** An agent a mod's hook starts: by its login, or whichever its event picks (hooks' StartPick). */
+function startWords(start: unknown): string {
+  if (typeof start !== "object" || start === null) return String(start);
+  const globs = (v: unknown): string =>
+    Array.isArray(v) ? v.join(" or ") : "";
+  return "assignee" in start
+    ? `an assigned agent that matches ${globs(start.assignee)}`
+    : "reviewer" in start
+      ? `a reviewing agent that matches ${globs(start.reviewer)}`
+      : "";
 }
 
 /** The repositories a grant reaches: every one, or how many, since the entry keeps only their ids. */
@@ -240,6 +332,23 @@ function valueWords(
         : v.map((m) => modelLabel(String(m))).join(", ");
   }
   if (v === undefined) return "—";
+  if (what === "secret" && typeof v === "string") {
+    if (k === "visibility") return SECRET_REACH[v] ?? v;
+    if (k === "agents") return SECRET_AGENTS[v] ?? v;
+  }
+  // Where a held-back secret goes: the hosts. None: the machine or the job gets the value itself.
+  if (what === "secret" && k === "where")
+    return v !== null && typeof v === "object" && "hosts" in v
+      ? valueWords("hosts", v.hosts, named)
+      : "wherever its machines send it";
+  if (what === "mods") {
+    if (k === "permissions" && typeof v === "object" && v !== null)
+      return scopeWords(v);
+    if (k === "starts" && Array.isArray(v))
+      return v.length === 0 ? "no agents" : v.map(startWords).join(", ");
+    if (k === "commit" && typeof v === "string") return v.slice(0, 7);
+    if (k === "pull") return typeof v === "number" ? `#${String(v)}` : "none";
+  }
   if (k === "rule") return ruleWords(v);
   if ((k === "pattern" || k === "refs") && typeof v === "string")
     return branch(v);
@@ -277,9 +386,28 @@ const UNSHOWN = new Set([
   "creator",
   "chain",
   "ownerId",
+  "app",
+  "client",
+  "resource",
+  "session",
+  "identity",
+  "provider",
+  "issuer",
 ]);
 /** Words that say a field sets no limit: worth showing when they changed, not when something was given or taken whole. */
 const NO_LIMIT = new Set(["all", "none", "no", "{}", "[]", "—"]);
+
+/** Kinds whose sentence says all of them. */
+const SAID = new Set([
+  "secret-use",
+  "sign-in",
+  "sign-in-method",
+  "site-admin",
+  "machine",
+  "export",
+  "shut-out",
+  "owner",
+]);
 
 /** The dates an agent's own entry gets as it ends, and loses as it's restored. */
 const ENDINGS = [
@@ -300,6 +428,8 @@ function changesOf(
 ): AuditChange[] {
   // A stop's sentence says it all: its mark is who and when, which the entry has.
   if (what === "stop") return [];
+  // All of it is in the sentence.
+  if (SAID.has(what)) return [];
   const before = grantOpened(was);
   const after = grantOpened(is);
   // Taken away whole, or a repository made (its sentence says it and how visible): nothing below.
@@ -320,6 +450,16 @@ function changesOf(
       .filter((k) => what !== "agent" || !ENDINGS.some((e) => e.field === k))
       // A team membership's sentence says it was given or taken: "member" adds nothing.
       .filter((k) => what !== "team-member" || k !== "member")
+      // A secret's name and use are in its sentence, and so is a new value.
+      .filter(
+        (k) =>
+          what !== "secret" ||
+          k === "visibility" ||
+          k === "agents" ||
+          k === "where",
+      )
+      // The commit says which register.ts it is.
+      .filter((k) => what !== "mods" || (k !== "file" && k !== "declared"))
       // A rule's branches are in its sentence.
       .filter((k) => what !== "rule" || (k !== "pattern" && k !== "refs"))
       .map((k) => ({
@@ -351,6 +491,8 @@ function sentenceOf(
   byId: number | null,
   /** Who reads it: they're "you" in it. */
   viewer: string | null,
+  /** The email of the way to sign in it's about. */
+  email: string | null,
 ): string {
   const me = (name: string | null): boolean =>
     name !== null && whoDid(name, viewer) === "you";
@@ -371,8 +513,12 @@ function sentenceOf(
     if (w !== "member" && w !== "owner") return w;
     return (w === "owner" ? "an " : "a ") + w;
   };
+  /** Where a secret is kept: a repository, an organization, or the reader's own account. */
+  const at = me(r.on) ? "your account" : r.on;
   const made = before === null;
   const gone = after === null;
+  /** Written as recording began: it says what stood, since nobody did anything. */
+  const stood = r.by === null && r.why === "already-there";
   switch (r.what) {
     case "role":
       if (made && accepted)
@@ -424,14 +570,99 @@ function sentenceOf(
       const on = typeof p === "string" ? ` for ${branch(p)}` : "";
       return `${by} ${made ? "added" : gone ? "removed" : "changed"} a branch rule on ${r.on}${on}`;
     }
+    case "secret": {
+      const st = after ?? before;
+      const secret = `the ${secretFor(st)} ${String(st?.["name"])}`;
+      if (stood) return `${they} had ${secret}`;
+      if (made)
+        return after?.["restoredFrom"] === undefined
+          ? `${by} added ${secret} to ${at}`
+          : `${by} put ${secret} back in ${at}`;
+      if (gone) return `${by} removed ${secret} from ${at}`;
+      return before["version"] !== after["version"] ||
+        before["updatedAt"] !== after["updatedAt"]
+        ? `${by} gave ${secret} in ${at} a new value`
+        : `${by} changed who gets ${secret} in ${at}`;
+    }
+    case "secret-use": {
+      const st = after ?? before;
+      const secret = `the ${secretFor(st)} ${String(st?.["name"])} in ${at}`;
+      if (stood) return `${they} could have ${secret}`;
+      return made
+        ? `${by} let ${whom} have ${secret}`
+        : `${by} stopped ${whom} having ${secret}`;
+    }
+    case "mods":
+      if (stood) return `${r.on} had mods`;
+      return made
+        ? `${by} added mods to ${r.on}`
+        : gone
+          ? `${by} removed the mods from ${r.on}`
+          : `${by} changed the mods in ${r.on}`;
     case "bypass":
       return `${by} went past a branch rule on ${r.on}`;
     case "run": {
       const n = before?.["number"];
       return `${by} deleted workflow run${typeof n === "number" ? ` #${String(n)}` : ""} from ${r.on}`;
     }
-    case "token":
-      return `${by} ${made ? "made" : gone ? "revoked" : "changed"} a token for ${who}`;
+    case "token": {
+      const did = made ? "made" : gone ? "revoked" : "changed";
+      return r.by !== null && r.by === r.who
+        ? `${by} ${did} a personal token`
+        : `${by} ${did} a token for ${who}`;
+    }
+    case "sign-in-method": {
+      const st = after ?? before;
+      const provider = String(st?.["provider"]);
+      const with_ = `with ${PROVIDER[provider] ?? provider}${email === null ? "" : ` (${email})`}`;
+      if (stood) return `${they} could sign in ${with_}`;
+      return made
+        ? `${by} added a way to sign in to ${whose} account, ${with_}`
+        : `${by} removed a way to sign in to ${whose} account, ${with_}`;
+    }
+    case "sign-in":
+      if (after?.["link"] === "used")
+        return `${by} signed in on the web with a link a token made`;
+      if (made) return `${by} made a link to sign in to ${whose} account`;
+      return r.by !== null && r.by === r.who
+        ? `${by} used a link to sign in to ${whose} account`
+        : `${by} ended a link to sign in to ${whose} account`;
+    case "site-admin":
+      return made
+        ? `${by} made ${who} a site administrator`
+        : `${by} ended ${whose} time as a site administrator`;
+    case "app": {
+      const app = `the app at ${siteOf((after ?? before)?.["client"])}`;
+      return made
+        ? `${by} connected ${app} to ${whose} account`
+        : `${by} disconnected ${app} from ${whose} account`;
+    }
+    case "model":
+      return `${by} chose what ${r.on} runs on next`;
+    case "machine":
+      return `${by} ${MACHINE[String(after?.["op"])] ?? "was in"} ${r.on}'s machine`;
+    case "export":
+      return `${by} took a backup with a backup token`;
+    case "funds":
+      return `${by} ${made ? "set" : "changed"} ${r.on}'s budget`;
+    case "may-start":
+      return `${by} changed whether ${r.on} may start agents`;
+    case "shut-out":
+      return made
+        ? `${by} shut ${who} out of ${r.on}`
+        : `${by} let ${who} back into ${r.on}`;
+    case "webhook":
+      return made
+        ? `${by} added a webhook to ${r.on}`
+        : gone
+          ? `${by} removed a webhook from ${r.on}`
+          : `${by} changed a webhook on ${r.on}`;
+    case "visibility":
+      return `${by} changed who can see ${r.on}`;
+    case "owner":
+      return `${by} moved ${r.on} to another owner`;
+    case "push-protection-bypass":
+      return `${by} pushed a token past push protection to ${r.on}`;
     case "grant":
       return made
         ? `${by} set what ${r.on} may do`
@@ -484,6 +715,44 @@ function sentenceOf(
   }
 }
 
+/** The settings page for each kind an account's own entry can be. */
+const ACCOUNT_PLACE: Readonly<
+  Record<
+    string,
+    {
+      readonly tab: "sign-in" | "tokens" | "connections";
+      readonly label: string;
+    }
+  >
+> = {
+  "sign-in-method": { tab: "sign-in", label: "Sign-in methods" },
+  "sign-in": { tab: "sign-in", label: "Sign-in methods" },
+  token: { tab: "tokens", label: "Tokens" },
+  app: { tab: "connections", label: "Connections" },
+};
+
+/** Where what an entry left standing can be changed: a person's own settings, an agent's page, a repository's settings. */
+function placeOf(
+  org: string,
+  l: Audit.Listed,
+  named: (id: number | string) => string,
+): AuditRow["place"] {
+  const { on, what, after } = l.entry;
+  if (after === null || what === "goal" || what === "machine") return null;
+  if (on.kind === "agent" && l.names.some((n) => n.id === Number(on.id)))
+    return { href: agentPath(named(on.id)), label: "Agent" };
+  if (on.kind === "repository" && l.repository !== null && what !== "run")
+    return {
+      href: `${repoPath(`${org}/${l.repository}`)}/settings`,
+      label: "Settings",
+    };
+  const place = ACCOUNT_PLACE[what];
+  // An account's own: its settings are the reader's only when it's theirs, and an agent's are on its page.
+  return on.kind === "account" && place !== undefined && named(on.id) === org
+    ? { href: settingsPath(place.tab), label: place.label }
+    : null;
+}
+
 /** A sentence that starts with "you" or "your" starts with a capital. */
 const capitalized = (t: string): string =>
   /^you\b|^your\b/.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : t;
@@ -522,6 +791,15 @@ export function rowOf(
     whatWords: WHAT[e.what] ?? e.what,
     why,
     whyWords: why === null ? null : (WHY[why] ?? why),
+    through:
+      e.by?.kind !== "user" || e.through === null
+        ? null
+        : e.through.kind === "token"
+          ? "with a token"
+          : e.through.kind === "connector"
+            ? "through a connected app"
+            : null,
+    place: placeOf(org, l, named),
     on:
       e.on.kind === "repository"
         ? l.repository === null
@@ -545,7 +823,9 @@ export function rowOf(
             ? team(e.who.id)
             : e.who.kind === "everyone"
               ? `everyone in ${org}`
-              : `${e.who.kind} ${String(e.who.id)}`,
+              : e.who.kind === "repository" && l.repository !== null
+                ? `${org}/${l.repository}`
+                : `${e.who.kind} ${String(e.who.id)}`,
   };
   return {
     ...row,
@@ -558,6 +838,7 @@ export function rowOf(
         named,
         e.by === null ? null : Number(e.by.id),
         viewer,
+        l.signIn,
       ),
     ),
     changes: changesOf(e.what, e.before, e.after, named),

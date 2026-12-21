@@ -1435,6 +1435,7 @@ const started = (
   revokedAt: null,
   retiredAt: null,
   run: { state: "none", since: null, session: null, resting: null },
+  asks: null,
   goal: null,
   held: null,
   stop: null,
@@ -1631,6 +1632,7 @@ function builderMade(): Listing.Listed[] {
   return [
     started(BUILDER + 4, "ledger-bot", at, {
       run: { state: "running", since: at, session: "s9", resting: null },
+      asks: null,
       spend: {
         spent: 4_500_000,
         budget: 20_000_000,
@@ -3709,8 +3711,10 @@ export class RepoDomain {
         return json({
           id: 8,
           state: "failed",
-          error:
-            "The engine refused the job: the repository's storage couldn't be read",
+          error: "githost couldn't read the repository's storage",
+          commit: oid(0xa1),
+          confirmed: true,
+          letGo: 2,
         });
       if (request.method === "GET" && rest === "/6")
         return json({
@@ -3901,6 +3905,7 @@ const teamRow = (
   goalWithheld: false,
   mayCall: false,
   run: { state: "none", since: null, session: null, resting: null },
+  asks: null,
   goal: null,
   held: null,
   stop: null,
@@ -3927,6 +3932,7 @@ const TEAM: readonly Listing.Listed[] = [
   teamRow(BUILDER, "builder-1", 0, {
     created: 2,
     run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    asks: null,
     status: {
       id: 41,
       text: "Large files stream now.",
@@ -3982,6 +3988,7 @@ const SPOKEN: readonly Listing.Listed[] = [
         text: "Understood: I'll start on acceptance/atlas#3 instead.",
         cut: false,
       },
+      asked: null,
     },
     saidAt: now - H,
     // It says its goal, ada's, is met: she answers on its row.
@@ -3997,6 +4004,7 @@ const SPOKEN: readonly Listing.Listed[] = [
       version: 3,
     },
     run: { state: "running", since: now - 3 * H, session: "s1", resting: null },
+    asks: null,
     status: {
       id: 41,
       text: "Large files stream now. I asked for more budget for ledger-bot. Next is acceptance/atlas#3.",
@@ -4048,6 +4056,7 @@ const SPOKEN: readonly Listing.Listed[] = [
         heardAt: null,
       },
       next: null,
+      asked: null,
     },
 
     stop: { at: now - 20 * H, by: "ada", why: "the ledger moved to books" },
@@ -4058,9 +4067,42 @@ const SPOKEN: readonly Listing.Listed[] = [
       at: now - 30 * H,
     },
   }),
+  // Asleep since it asked ada for a role, which it can't go on without (githost#653).
   teamRow(2 ** 40 + 7, "new-hand", 0, {
     saidAt: now - 90 * H,
     creatorId: BUILDER,
+    run: { state: "asleep", since: now - H, session: "s2", resting: null },
+    asks: {
+      account: 101,
+      at: now - H,
+      on: "message",
+      repoId: null,
+      thing: null,
+    },
+    // What it asked her: what it needs to go on.
+    withMe: {
+      chain: [BUILDER, 101],
+      last: null,
+      next: null,
+      asked: {
+        at: now - H,
+        text: "I can't push to acceptance/atlas: I have no role there. Could you give me one that can write?",
+        cut: false,
+      },
+    },
+  }),
+  // Asleep since it asked ada in a comment on atlas#3, as agents mostly ask (githost#653).
+  teamRow(2 ** 40 + 9, "scribe", 0, {
+    saidAt: now - 95 * H,
+    creatorId: BUILDER,
+    run: { state: "asleep", since: now - 3 * H, session: "s5", resting: null },
+    asks: {
+      account: 101,
+      at: now - 3 * H,
+      on: "mention",
+      repoId: 7,
+      thing: "issue/3",
+    },
   }),
 ];
 
@@ -6055,6 +6097,7 @@ function auditPage(now: number): Audit.Page {
   ): Audit.Listed => ({
     seq,
     origin: null,
+    signIn: null,
     names: [
       { id: 101, name: "ada" },
       { id: 103, name: "hopper" },

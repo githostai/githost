@@ -47,9 +47,12 @@ export const resources: ResourcesOf = (mode) => ({
   crons: [
     {
       schedule: "* * * * *",
-      subrequests: 3 + RELEASES_COST,
+      // A minute each in turn, releases or the sign-in changes (src/index.ts): the larger of the two.
+      subrequests:
+        3 +
+        Math.max(RELEASES_COST, 12 /* signin-changes.ts CHANGES_BATCH */ + 2),
       summary:
-        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page each of expired device grants and codes for a computer (src/device/device-d1.ts, src/join/join-d1.ts, 1); then a newer githost: about once a day the list of releases from GitHub, and a page of site administrators told of a security fix (src/release/release-ops.ts).",
+        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page each of expired device grants and codes for a computer (src/device/device-d1.ts, src/join/join-d1.ts, 1). Then, a minute each in turn: a newer githost, about once a day the list of releases from GitHub, and a page of site administrators told of a security fix (src/release/release-ops.ts); or the sign-in changes waiting for their Accounts' audit logs (src/signin/signin-changes.ts), at most 12 a run: the page read (1), each Account once (≤ 12), and what went taken out (1).",
     },
   ],
   d1: [

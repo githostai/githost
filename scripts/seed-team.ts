@@ -1202,6 +1202,39 @@ for (const m of TEAM) {
   at(startAt(m.name), `start ${m.name}`, () => start(m));
 }
 
+// harbor/host's mods, for its Mods page (githost#574): two on a schedule, two on what happens, one that judges a
+// push. None acts on anything the day does, so the day goes as written with them there.
+const MODS = `export function register(on) {
+  // Each morning, the lead looks for work nobody has touched in two days, and asks who has it.
+  on("schedule", { every: "day", at: "14:00", start: "harbor/lead" }, function staleWork($, e) {
+    $.start({ message: "Find open issues with no word in two days, and ask whoever has each one." });
+  });
+
+  // A short summary of the week's merges, sent to mara.
+  on("schedule", { every: "week", at: "00:30" }, function weekInBrief($, e) {
+    $.notify("mara", "The week's merges are ready to read.");
+  });
+
+  // An issue labeled page-broken goes straight to the agent who looks after the pages.
+  on("issues.labeled", { start: "harbor/team-pages" }, function fixPage($, e) {
+    if (e.label.name === "page-broken")
+      $.start({ goal: e.issue.number, message: "Find the cause, and open a pull request." });
+  });
+
+  on("push", { ref: "refs/heads/main", paths: ["apps/web/**"] }, function pagesMoved($, e) {
+    $.log(e.changes.length + " files of the web app changed");
+  });
+
+  // A migration that drops data has to say where the data went.
+  on("pre-receive", { paths: ["migrations/**"], content: true }, function dropsSayWhere($, e, next) {
+    for (const c of e.changes)
+      if (c.new !== undefined && /\\bdrop (table|column)\\b/i.test(c.new) && !/^-- moved:/m.test(c.new))
+        return { refuse: c.path + ": this drops data, so say where it went (a -- moved: line)" };
+    return next(e);
+  });
+}
+`;
+
 // The code: main, then each pull request on its own branch.
 at(1020, "harbor/host's main", async () => {
   execFileSync(GIT, ["clone", "-q", authed(mara), DIR], {
@@ -1223,6 +1256,7 @@ at(1020, "harbor/host's main", async () => {
         ) + "\n",
       "apps/web/src/pages/agents/index.astro":
         "---\n// The agents page: a roster.\n---\n<ul></ul>\n",
+      ".githost/register.ts": MODS,
     },
     ago(1020),
   );

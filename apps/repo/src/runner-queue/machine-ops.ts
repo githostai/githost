@@ -16,13 +16,15 @@ import type * as Inbound from "@githost/lib/inbound";
 import type { MachineState } from "@githost/lib/machine-state";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
+import * as CodespaceSql from "./codespace/codespace-sql.ts";
+import * as StandingBy from "./codespace/standing-by.ts";
 import type * as Ctx from "./runner-queue-context.ts";
 import type * as RunnerQueue from "./runner-queue.ts";
 import * as RunnerSql from "./runner-queue-sql.ts";
 
 interface MachineMessage {
   readonly type: "machine/tell";
-  readonly told: Inbound.RunnerMachineMessage;
+  readonly told: Inbound.RunnerMachineMessage | Inbound.RunnerCodespaceMessage;
   readonly attempt: number;
 }
 
@@ -38,19 +40,56 @@ async function noteMachine(
   state: MachineState,
   idleMinutes: number | null,
   now: number,
+  /** Why it failed, in words its person reads. */
+  why: string | null = null,
 ): Promise<void> {
-  const { kind, agentId, runnerId, machineState, machineIdleMinutes } =
-    context.entity;
-  if (kind !== "container" || agentId === null) return;
+  const { machineState, machineIdleMinutes } = context.entity;
   if (state === machineState && idleMinutes === machineIdleMinutes) return;
-  const told: Inbound.RunnerMachineMessage = {
+  await tell(context, state, idleMinutes, now, why);
+}
+
+/** What's told of it: to its agent's Account, or its codespace's person's; undefined for a computer. */
+function messageOf(
+  context: Ctx.Context,
+  state: MachineState,
+  idleMinutes: number | null,
+  at: number,
+  why: string | null,
+): MachineMessage["told"] | undefined {
+  const { kind, agentId, ownerId, runnerId } = context.entity;
+  if (kind === "codespace")
+    return {
+      kind: "runner/codespace",
+      ownerId,
+      runner: runnerId,
+      state,
+      why: state === "Failed" ? why : null,
+      signedIn: CodespaceSql.select(context.sql)?.signedIn ?? null,
+      standing: StandingBy.standing(context) ?? { on: false, choice: 0 },
+      at,
+    };
+  if (kind !== "container" || agentId === null) return undefined;
+  return {
     kind: "runner/machine",
     agentId,
     runner: runnerId,
     state,
     idleMinutes,
-    at: now,
+    at,
   };
+}
+
+/** Told and kept, whether or not it's a transition. Never throws. */
+async function tell(
+  context: Ctx.Context,
+  state: MachineState,
+  idleMinutes: number | null,
+  now: number,
+  why: string | null,
+): Promise<void> {
+  const { runnerId } = context.entity;
+  const told = messageOf(context, state, idleMinutes, now, why);
+  if (told === undefined) return;
   let sent = true;
   try {
     await context.ports.sendMachine(told);
@@ -108,19 +147,47 @@ const isDown = (state: MachineState | null): boolean =>
  * (Shutdown or Failed), or while the next waits for a place (Queued), no report counts until it's asked up again (noteAsked, the only way a
  * container starts): a gone githostd's last report can reach here after the engine's word that it's
  * gone, and a retried one later still, and neither may bring it back (githostd-edge on #471).
+ * Answers whether a codespace's standing by or its sign-in changed, so what it held may go.
  */
 async function noteReport(
   context: Ctx.Context,
   report: RunnerQueue.Report,
   now: number,
-): Promise<void> {
-  if (isDown(context.entity.machineState)) return;
-  await noteMachine(
-    context,
-    report.machine?.state ?? "Available",
-    report.machine?.idle_timeout_minutes ?? null,
-    now,
-  );
+  /** Its report changed whether it's standing by, which goes with this. */
+  chose = false,
+): Promise<boolean> {
+  const { machineState } = context.entity;
+  if (machineState !== null && isDown(machineState)) {
+    // Its choice was taken all the same: the number says whether it's old, not when it came.
+    if (chose)
+      await tell(
+        context,
+        machineState,
+        context.entity.machineIdleMinutes,
+        now,
+        null,
+      );
+    return chose;
+  }
+  const state = report.machine?.state ?? "Available";
+  const idleMinutes = report.machine?.idle_timeout_minutes ?? null;
+  // One message says all of it: the Account takes the newest by `at`, so a second at the same moment is dropped.
+  const moved = signedInMoved(context, report.claude_signed_in) || chose;
+  if (moved) await tell(context, state, idleMinutes, now, null);
+  else await noteMachine(context, state, idleMinutes, now);
+  return moved;
+}
+
+/** Whether a codespace's report changed whether Claude Code is signed in there; kept if so (1 R, 1 W). */
+function signedInMoved(
+  context: Ctx.Context,
+  signedIn: boolean | undefined,
+): boolean {
+  if (context.entity.kind !== "codespace" || signedIn === undefined)
+    return false;
+  if (CodespaceSql.select(context.sql)?.signedIn === signedIn) return false;
+  CodespaceSql.setSignedIn(context.sql, signedIn);
+  return true;
 }
 
 /** Its container is gone, or never came. */
@@ -128,12 +195,14 @@ async function noteGone(
   context: Ctx.Context,
   failed: boolean,
   now: number,
+  why: string | null = null,
 ): Promise<void> {
   await noteMachine(
     context,
     failed ? "Failed" : "Shutdown",
     context.entity.machineIdleMinutes,
     now,
+    why,
   );
 }
 

@@ -189,14 +189,15 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [service(["repo", "auth"], "audit")],
     subrequests: 0,
     summary:
-      "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names}]}. One that's here already changes nothing. auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
+      "Keep copies of an object's audit entries, as they were written (at most 100): {origin, copies: [{seq, entry, names, signIn?}]}, `signIn` the email of the way to sign in an entry is about. One that's here already changes nothing. auth sends an Account's own, and its origin must be that account's (`a<id>`, the id it acts for).",
     // Its items are the entries (2 read, 6 written: the row, its four indexes and the sequence) and the
-    // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it).
+    // accounts they name, each counted once (2 read; 2 written the first time this Tenant hears of it), and
+    // the emails of how a person signs in, the same.
     rows: {
       read: 2,
       // The day's check of the names, queued with the first (audit-names.ts).
       written: 4,
-      each: { read: 3, written: 6, most: 2 * AUDIT_COPIES },
+      each: { read: 3, written: 6, most: 3 * AUDIT_COPIES },
     },
   },
   {
@@ -1434,6 +1435,47 @@ const TENANT_ROUTES: readonly Route[] = [
       "{ids} (an owner; ≤ 100): chosen no more, while the setting is `selected_members` (422 otherwise). 204.",
     rows: { read: 60, written: 10, each: { read: 10, written: 6, most: 100 } },
   },
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/list",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "The codespaces on the organization's private and internal repositories, and those given its secrets, last used first (an owner): {codespaces, total, next}, everyone's or ?accountId='s (?cursor=&limit=). Each: id, accountId, repoId, size, state, stateAt (since when), madeAt, usedAt (when it last came up), git (null: nobody has looked), secrets (names), and `access`, whether its person may use codespaces there now.",
+    // Each on the page is judged by the rule; one person's are counted, a row each.
+    rows: { read: 60, written: 0, each: { read: 20, written: 0, most: 100 } },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "PUT",
+    path: "/codespaces/list/:accountId/:codespaceId",
+    accepts: [service(["auth"], "codespace-told")],
+    subrequests: 0,
+    summary:
+      "What a person's codespace is now, told by their Account: {seq, repoId, size, state, stateAt, madeAt, usedAt, git, secrets}. 204; an older seq changes nothing, and one on a public repository with none of the organization's secrets is kept off the owners' list.",
+    rows: { read: 15, written: 10 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "DELETE",
+    path: "/codespaces/list/:accountId/:codespaceId",
+    accepts: [service(["auth"], "codespace-told")],
+    subrequests: 0,
+    summary:
+      "It's deleted, or on the organization's repository no more, told by its person's Account. 204, again too.",
+    rows: { read: 15, written: 10 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "POST",
+    path: "/codespaces/list/:id/stop",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{accountId} (an owner): {accountId, codespaceId, claim, codespace}, the claim being S(repo, codespace-stop/<organization>/<codespace>) at auth, for the owner: it stops that one and does nothing else. In the audit log. 404 for one that isn't that person's, or isn't on a repository here.",
+    rows: { read: 40, written: 12 },
+  },
   // settings: what someone set here, for the instance's backup
   {
     aspect: "settings",
@@ -1640,9 +1682,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "listing")],
     subrequests: 2, // As /agents/listing.
     summary:
-      "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service.",
-    // A row each, then what /agents/listing costs for it (listing-words.test.ts).
-    rows: { read: 10, written: 0, each: { read: 11, written: 0, most: 100 } },
+      "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service. &with_me=1: each with the caller's own conversation with it, as there.",
+    // A row each, then what /agents/listing costs for it (listing-words.test.ts); with the caller's
+    // conversation, its chain and two index seeks more.
+    rows: { read: 10, written: 0, each: { read: 18, written: 0, most: 100 } },
   },
   {
     aspect: "feed",
@@ -1826,10 +1869,23 @@ const TENANT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/statuses",
     accepts: [principal, service(FRONTS, "status")],
-    subrequests: 1,
+    subrequests: 2,
     summary:
-      "An agent says what it's on, at its home: {text, issue, copies}, its own words with the issue they're for (or null) and the other repositories they name that are to have a copy (ids, at most 4), with who, when and (on a session's own token) the session added. 201 the status. 403 for anyone but an agent, 404 for one homed elsewhere.",
+      "An agent says what it's on, at its home: {text, issue, copies}, its own words with the issue they're for (or null) and the other repositories they name that are to have a copy (ids, at most 4), with who, when and (on a session's own token) the session added. In an organization, one about a public repository also keeps whether all it names was public then (the directory, 1), for GET /statuses/shown. 201 the status. 403 for anyone but an agent, 404 for one homed elsewhere.",
     rows: { read: 20, written: 12 },
+  },
+  {
+    aspect: "status",
+    method: "GET",
+    path: "/statuses/shown",
+    // Nobody's in particular: it's the same list for a member, a stranger and a copy kept for both.
+    accepts: [service(["api"], "shown")],
+    subrequests: 0,
+    summary:
+      "What an organization's agents are doing, for anyone: {statuses: [{id, at, agentId, text, issue}]}, the newest each said in the last day, newest first, at most 100 agents. Only those whose words name this organization's repositories alone, each public when it was said and public and showing its statuses now, by an agent with a role in its issue's. Nothing says what's left out. It looks at the newest 300 that could be shown.",
+    // 1,215 read at its most, 300 statuses and 100 agents' roles after a day of 1,100 (tenant-domain.test.ts),
+    // and a fifth. api keeps one copy for everyone, so it's asked at most every 5 seconds in each place.
+    rows: { read: 1500, written: 0 },
   },
   {
     aspect: "status",
