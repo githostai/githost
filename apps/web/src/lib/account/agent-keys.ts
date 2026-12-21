@@ -18,6 +18,7 @@ import type { Services } from "../services/request";
 
 /** One key an agent was given, for a row on its page. */
 export interface AgentKey {
+  readonly repoId: number;
   /** The key's own page, where it's changed or taken away: `/rhea/ledger/settings/keys/7`. Null for a repository
    * the directory doesn't have now, such as one being deleted. */
   readonly href: string | null;
@@ -69,6 +70,7 @@ const keysOf = (uses: Tenant.Reach.AgentKeyUses): AgentKey[] =>
     [...repo.keys]
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((k) => ({
+        repoId: repo.repoId,
         href:
           repo.fullName === null
             ? null
@@ -84,6 +86,41 @@ const keysOf = (uses: Tenant.Reach.AgentKeyUses): AgentKey[] =>
       })),
   );
 
+/** The agent's keys as its home says, a page of repositories from `after`; null when the viewer may not see them. */
+async function readUses(
+  s: Services,
+  agent: AgentRef,
+  after: number | null,
+): Promise<Tenant.Reach.AgentKeyUses | null> {
+  const env = await s.env();
+  return s
+    .withSeal(async (on) => {
+      s.budget.spend("tenant agent keys");
+      return Tenant.agentKeyUses(
+        { TenantDomain: env.TenantDomain, token: on ?? undefined },
+        { tenantId: agent.ownerId },
+        agent.id,
+        after,
+      );
+    })
+    .catch((error: unknown) => {
+      if (refused(error)) return null;
+      throw error;
+    });
+}
+
+/** The agent's keys alone, a page of them: what a start brings back (pages/agents/[...name]/again.astro). 1 call. */
+export async function readKeysHeld(
+  s: Services,
+  agent: AgentRef,
+  after: number | null,
+): Promise<Pick<AgentKeys, "keys" | "next">> {
+  const uses = await readUses(s, agent, after);
+  return uses === null
+    ? { keys: null, next: null }
+    : { keys: keysOf(uses), next: uses.next };
+}
+
 /**
  * The agent's keys (a page of repositories from `after`) and whether it holds the viewer's login, read at once.
  * `after` is a previous answer's `next`.
@@ -96,20 +133,7 @@ export async function readAgentKeys(
   const env = await s.env();
   const { viewerId } = s;
   const [uses, login] = await Promise.all([
-    s
-      .withSeal(async (on) => {
-        s.budget.spend("tenant agent keys");
-        return Tenant.agentKeyUses(
-          { TenantDomain: env.TenantDomain, token: on ?? undefined },
-          { tenantId: agent.ownerId },
-          agent.id,
-          after,
-        );
-      })
-      .catch((error: unknown) => {
-        if (refused(error)) return null;
-        throw error;
-      }),
+    readUses(s, agent, after),
     viewerId === null
       ? null
       : s

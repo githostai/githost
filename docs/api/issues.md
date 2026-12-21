@@ -127,8 +127,9 @@ the API, in a copy of the conversation and on GitHub's clients.
   or the same token, at the moment they look. Anyone else gets exactly what a missing image gets
   (`404`), and no shared cache ever keeps one, so losing access to the repository loses its images
   on the next request.
-- **Taking one back:** `DELETE /OWNER/REPO/images/ID`, as its uploader or someone with triage
-  access, deletes it for good, and every page that showed it then shows it missing. A page asks
+- **Taking one back:** `DELETE /api/v3/repos/OWNER/REPO/images/ID`, as its uploader or someone with
+  triage access, deletes it for good (`204`), and every page that showed it then shows it missing.
+  The token needs what an upload needs. A page asks
   which of the images it shows the viewer may delete, so it offers Delete on those alone.
 - **Lifetime:** an image belongs to its repository, not the comment that shows it. Editing or
   deleting the comment leaves it, so a quote of the comment still shows it. It goes when the

@@ -11,7 +11,9 @@ import * as GoalActor from "../goal/goal-actor.ts";
 import * as NoticeActor from "../notice/notice-actor.ts";
 import * as RunnerActor from "../runner/runner-actor.ts";
 import * as CredentialActor from "../credential/credential-actor.ts";
+import * as RemovalActor from "../removal/removal-actor.ts";
 import * as SessionActor from "../session/session-actor.ts";
+import * as StopActor from "../stop/stop-actor.ts";
 import * as StreamActor from "../stream/stream-actor.ts";
 import * as TranscriptActor from "../transcript/transcript-actor.ts";
 import * as TreeActor from "../tree/tree-actor.ts";
@@ -29,7 +31,9 @@ type AccountMessage =
   | NoticeActor.Message
   | RunnerActor.Message
   | CredentialActor.Message
+  | RemovalActor.Message
   | SessionActor.Message
+  | StopActor.Message
   | StreamActor.Message
   | TranscriptActor.Message
   | TreeActor.Message
@@ -46,7 +50,9 @@ const accountPolicies: Queue.Policies<AccountMessage> = {
   ...NoticeActor.policies,
   ...RunnerActor.policies,
   ...CredentialActor.policies,
+  ...RemovalActor.policies,
   ...SessionActor.policies,
+  ...StopActor.policies,
   ...StreamActor.policies,
   ...TranscriptActor.policies,
   ...TreeActor.policies,
@@ -92,6 +98,8 @@ async function receiveAccountMessage(
     case "credential/ending":
     case "credential/ending-notice":
       return await CredentialActor.receive(access, message);
+    case "removal/step":
+      return await RemovalActor.receive(access, message);
     case "session/resting":
     case "session/prepare":
     case "session/unheard":
@@ -103,6 +111,10 @@ async function receiveAccountMessage(
     case "session/rested":
     case "session/retire":
       return await SessionActor.receive(access, message);
+    case "stop/step":
+    case "stop/told":
+    case "stop/resume":
+      return await StopActor.receive(access, message);
     case "stream/deliver":
     case "stream/start-over":
       return await StreamActor.receive(access, message);

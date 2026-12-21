@@ -78,6 +78,9 @@ type AuditWhy =
   | "maker-demoted"
   /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
   | "adopted-above"
+  /** An agent above it was stopped with everyone under it, or started again with them; `act` is that press's. */
+  | "stopped-above"
+  | "started-above"
   /** A deleted team's memberships and grants, gone after it from the queue; `act` is the deletion's. */
   | "team-deleted"
   /** A retired agent, leaving an organization's members, or a Project's collaborators. */
@@ -199,7 +202,7 @@ function parseCause(v: unknown): AuditCause | null {
 type AuditWhat =
   /** The repository itself: made (whose, and who could see it then), deleted, restored, purged. */
   | "repository"
-  /** An account itself: revoked, retired or restored, at its own object. */
+  /** An account itself: made, revoked, retired or restored, at its own object; or removed, never used, in the log of the site administrator who removed it. */
   | "account"
   | "role"
   | "shut-out"
@@ -272,7 +275,8 @@ type AuditWhat =
    */
   | "run"
   /**
-   * A web sign-in link a person's full personal token made for them, `on` their account (`link:
+   * A sign-in, `on` the account: the web session it opened, and the token that opened it if one did.
+   * And a web sign-in link a person's full personal token made for them, `on` their account (`link:
    * "made"`, when it expires), and its use (`link: "used"`, the web session it opened). Names the
    * token by its id, never the link or its code.
    */
