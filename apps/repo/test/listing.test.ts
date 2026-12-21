@@ -1389,6 +1389,87 @@ describe("the owner's listing row", () => {
     });
   });
 
+  it("refuses an end older than the grant held, from an account gone back before it, until it starts over", async () => {
+    const grant = (
+      seq: number,
+      version: number,
+      g: Ingest.AccountGrantEvent["grant"],
+    ): Ingest.StreamEvent => ({
+      type: "account/grant",
+      seq,
+      at: 10 + seq,
+      accountId: AGENT,
+      version,
+      grant: g,
+      stopped: null,
+    });
+    const given: Ingest.AccountGrantEvent["grant"] = {
+      scopes: {},
+      repos: [],
+      refs: null,
+      paths: null,
+      expiresAt: null,
+      makesRepos: false,
+    };
+    const base: readonly Ingest.StreamEvent[] = [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 1,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "Mona's bot",
+      },
+      {
+        type: "account/chain",
+        seq: 2,
+        at: 1,
+        accountId: AGENT,
+        chain: [A.person],
+      },
+    ];
+    const held = (): Promise<unknown> =>
+      within((sql) => {
+        const g = ReachSql.selectGrant(sql, AGENT);
+        return { version: g?.version, limits: g?.limits };
+      });
+    await deliver(AGENT, [...base, grant(3, 1, given), grant(4, 3, given)]);
+    const before = await held();
+    expect(before).toMatchObject({ version: 3 });
+
+    // Its account went back to seq 3 (version 1), then ended it: the revoke's seq is one the home has,
+    // and its grant is older than the one held.
+    const behind = await call(
+      "POST",
+      "/replication/deliver",
+      await serviceSeal("replication", null),
+      {
+        stream: { kind: "account", id: AGENT },
+        events: [
+          { type: "account/revoked", seq: 4, at: 20, accountId: AGENT },
+          grant(5, 2, null),
+        ],
+      },
+    );
+    expect(behind.status).toBe(409);
+    expect(await behind.json()).toMatchObject({ type: "grant-held" });
+    expect(await held()).toEqual(before);
+
+    // It starts over past the held version, saying it's revoked: no grant stands.
+    await deliver(
+      AGENT,
+      [
+        ...base,
+        { type: "account/revoked", seq: 3, at: 20, accountId: AGENT },
+        grant(4, 4, null),
+      ],
+      1_000,
+    );
+    expect(await held()).toEqual({ version: 4, limits: null });
+  });
+
   it("lets an agent denied here have the grant its account says as it starts over, whatever its version", async () => {
     const grant = (
       seq: number,
@@ -2395,6 +2476,24 @@ describe("the owner's listing row", () => {
     await set({});
     expect(await mayCall(personSeal())).toEqual({ worker: true, lead: false });
     expect(await mayCall(lead)).toEqual({ worker: true, lead: false });
+    // Asked by a chat (mcp's waiting_for_me), it's the person asking: the goal's words, and whether they call it.
+    const throughMcp = testSeal({
+      iss: "mcp",
+      key: TEST_KEYS.mcpPrivate,
+      sub: { kind: "service", purpose: "status", on: await personSeal() },
+    });
+    expect(await mayCall(throughMcp)).toEqual({ worker: true, lead: false });
+    const heard = await call(
+      "GET",
+      "/agents/listing?sort=changed",
+      await throughMcp,
+    );
+    const { agents: told } = await heard.json<Listing.Page>();
+    expect(told.find((a) => a.login === "worker")).toMatchObject({
+      statusWithheld: false,
+      held: { sentence: "Keep main green" },
+      status: { text: "worker spoke" },
+    });
     // Set by the person: an agent never stands over a person.
     await set({ setBy: A.person });
     expect(await mayCall(lead)).toMatchObject({ worker: false });

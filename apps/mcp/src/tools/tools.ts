@@ -71,6 +71,7 @@ import { promote } from "./promote-tools.ts";
 import { overlaps } from "./overlap-tool.ts";
 import { proposeProgram } from "./program-tools.ts";
 import { showOpen } from "./view-tools.ts";
+import { waitingForMe } from "./waiting-tools.ts";
 import { unwatch, watch } from "./watch-tools.ts";
 import {
   projectAddField,
@@ -84,7 +85,7 @@ import {
   projectView,
   projects,
 } from "./projects-tools.ts";
-import { personSend, restartAgent } from "./connector-tools.ts";
+import { personSend, personStop, restartAgent } from "./connector-tools.ts";
 
 /** The agents' tools that are ported, in the gateway's AGENT_TOOLS order. */
 const AGENT_TOOLS: readonly Tool[] = [
@@ -196,6 +197,10 @@ const CONNECTOR_TOOLS: readonly Tool[] = [
   personSend,
   receipts,
   restartAgent,
+  waitingForMe,
+  setGoal,
+  answerGoal,
+  personStop,
   proposeProgram,
 ];
 
@@ -204,7 +209,7 @@ const VIEW_TOOLS: readonly Tool[] = [showOpen];
 
 /**
  * Every registered tool, once each: what the table's own test walks. `send` and
- * `start_agent` are each two tools of one name, an agent's and a connection's: no caller is listed
+ * `start_agent` are each two tools of one name (and `suspend_agent`), an agent's and a connection's: no caller is listed
  * both.
  */
 const ALL_TOOLS: readonly Tool[] = [
