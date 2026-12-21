@@ -751,6 +751,8 @@ interface SessionJobAgent {
   readonly effort?: string | undefined;
   /** The model its harness's own small calls go to, where its session's limit leaves out the usual one. */
   readonly small_model?: string | undefined;
+  /** The model its harness goes on with where its own is refused; absent: none, as where somebody chose its model. */
+  readonly fallback_model?: string | undefined;
 }
 
 /** POST /session/wake-check's answer. */
@@ -1680,6 +1682,13 @@ function mayBrowse(
 const UNHEARD_TOLD_MS = 10 * 60_000;
 
 /**
+ * How long a session has from coming up until nothing taking its messages counts against it: its plugin
+ * is still starting, and a mark in that time offers a restart to someone who only has to wait. As long as
+ * a page gives an agent to answer (apps/web agent-state.ts REACH.worstMs).
+ */
+const COMING_UP_MS = 60_000;
+
+/**
  * How long a running session is between turns before its home is told (session/resting), so lists say
  * it's done for now: the short gaps of a conversation tell nobody, and the turn after one told is told
  * at once. Its own page says it as the turn ends, from the session itself.
@@ -1835,6 +1844,7 @@ export {
   isSessionState as isState,
   toldOf,
   listedRetryMs,
+  COMING_UP_MS,
   UNHEARD_TOLD_MS,
   RESTING_TOLD_MS,
   readGoal,

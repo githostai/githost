@@ -139,13 +139,26 @@
   place-items: center;
   min-inline-size: 1.75rem;
   min-block-size: 1.75rem;
-  margin-block: -0.25rem;
+  margin-block: -0.25rem; /* spacing: takes back what the button adds to a line of text */
 }
 .mc-image p {
   margin: 0;
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* It went to sleep under the open page: said in a line, with the way to have it back. */
+.mc-note.mc-down {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-inline) var(--space-parts);
+  padding-block: var(--space-inline);
+  color: var(--fg-default);
+}
+.mc-down p {
+  margin: 0;
 }
 
 /* Files: the tree beside the view. */
@@ -1381,4 +1394,12 @@ tr.ch-del {
     inset-block-start: var(--space-inline);
     inset-inline-end: var(--space-inline);
   }
+}
+/* A codespace on the page of terminals that's waiting for its person to sign in. */
+.tt-tile:has([data-standing="sign_in"]) {
+  border-color: color-mix(
+    in oklab,
+    var(--fg-attention) 45%,
+    var(--border-default)
+  );
 }
