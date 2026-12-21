@@ -8091,6 +8091,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       effective: true,
     };
     const whole = {
+      every: null,
       repos: [
         kiosk,
         {
@@ -8131,10 +8132,18 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
         },
       },
     );
-    expect(await narrowed.json()).toEqual({ repos: [kiosk], next: null });
+    expect(await narrowed.json()).toEqual({
+      every: null,
+      repos: [kiosk],
+      next: null,
+    });
     // Anyone else: the home's they can see (the public one), and nothing elsewhere while the
     // org's is private.
-    expect(await repos("stranger")).toEqual({ repos: [kiosk], next: null });
+    expect(await repos("stranger")).toEqual({
+      every: null,
+      repos: [kiosk],
+      next: null,
+    });
     // The org's goes public: its grantees' homes are told again, and the grant shows to anyone;
     // private again, it's gone from their view (and still the person's).
     const visibility = async (
@@ -8154,6 +8163,7 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     };
     await visibility(2, "public");
     expect(await repos("stranger")).toEqual({
+      every: null,
       repos: [
         kiosk,
         {
@@ -8166,7 +8176,11 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       next: null,
     });
     await visibility(3, "private");
-    expect(await repos("stranger")).toEqual({ repos: [kiosk], next: null });
+    expect(await repos("stranger")).toEqual({
+      every: null,
+      repos: [kiosk],
+      next: null,
+    });
     expect(await repos("person")).toEqual(whole);
     // Signed out, there's no viewer to filter for.
     const anonymous = await call(
@@ -8214,15 +8228,20 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
     };
     // Its person's repository, with the role it acts with; org's, as granted.
     expect(await repos("person", "")).toEqual({
+      every: null,
       repos: [mine, granted],
       next: null,
     });
     // The agent itself reads it too, a page at a time.
     const first = await repos("agent", "&limit=1");
-    expect(first).toEqual({ repos: [mine], next: String(REPOS.personRepo) });
+    expect(first).toEqual({
+      every: null,
+      repos: [mine],
+      next: String(REPOS.personRepo),
+    });
     expect(
       await repos("agent", "&limit=1&after=" + String(REPOS.personRepo)),
-    ).toEqual({ repos: [granted], next: null });
+    ).toEqual({ every: null, repos: [granted], next: null });
     // The agent's merged reads now reach org's Tenant: a source at its home.
     expect(await ok(at, "GET", "/views/sources", as("agent"))).toMatchObject({
       sources: [{ sourceId: A.org, role: null }],
@@ -8264,14 +8283,33 @@ describe("sources: what a home reads, told by each Tenant in order", () => {
       },
     ]);
     expect(await repos("member", "")).toEqual({
+      every: null,
       repos: [{ ...mine, role: "read" }, granted],
       next: null,
     });
+    // A role on all of its person's repositories is said once, for those made later too (githost#734).
+    await ok(
+      at,
+      "PUT",
+      "/reach/agents/" + String(A.agent) + "/all",
+      as("person"),
+      {
+        role: "triage",
+      },
+    );
+    expect(await repos("person", "")).toMatchObject({ every: "triage" });
+    await ok(
+      at,
+      "DELETE",
+      "/reach/agents/" + String(A.agent) + "/all",
+      as("person"),
+    );
     // Withdrawn, the grant and the source go from its home.
     await ok(org(), "DELETE", access, as("person"));
     await drainOrg();
     // (The member in its chain still caps its person's repository at read.)
     expect(await repos("person", "")).toEqual({
+      every: null,
       repos: [{ ...mine, role: "read" }],
       next: null,
     });

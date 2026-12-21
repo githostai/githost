@@ -98,12 +98,6 @@ const TOKEN_PERMISSIONS = [
   // GitHub's deployments and their statuses (repo's deployments aspect).
   "deployments",
 ] as const;
-/**
- * What an agent's grant may name: a token's permissions. Whether it makes and starts agents is its
- * own switch, `mayStart` (githost#530), never a permission. Taking one out reaches every stored copy of
- * a grant: docs/contributing/access.md, "Where a grant is kept", lists them.
- */
-const GRANT_PERMISSIONS = TOKEN_PERMISSIONS;
 /** What a job token may carry: write at most; never secrets, variables, repository_hooks, administration. */
 const JOB_PERMISSIONS = [
   "contents",
@@ -2289,7 +2283,6 @@ export {
   SEALED_KINDS,
   SEAL_PREFIX,
   SEAL_VERSION,
-  GRANT_PERMISSIONS,
   TOKEN_PERMISSIONS,
   permissionsOfToken,
   viaOf,
