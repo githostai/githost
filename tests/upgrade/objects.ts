@@ -108,7 +108,22 @@ export function differing(
   compared: Map<string, number>;
   asleep: Map<string, number>;
 } {
-  const model = new Map(fresh.map((s) => [s.name, s]));
+  // One class can hold objects that build different aspects (a keys object that only ever held codespaces'
+  // secrets has none of the keys' tables), so the model is a new object of the class with the same aspects,
+  // or failing that the one with fewest besides.
+  const aspects = (s: Shape): Set<string> =>
+    new Set([...s.records].map((r) => r.slice(0, r.lastIndexOf("/"))));
+  // An aspect no new object of the class has is one the code no longer lists, and its record is left behind.
+  const modelOf = (s: Shape): Shape | undefined => {
+    const like = fresh
+      .filter((f) => f.name === s.name)
+      .map((f) => ({ f, has: aspects(f) }));
+    const listed = new Set(like.flatMap(({ has }) => [...has]));
+    const its = [...aspects(s)].filter((a) => listed.has(a));
+    return like
+      .filter(({ has }) => its.every((a) => has.has(a)))
+      .sort((a, b) => a.has.size - b.has.size)[0]?.f;
+  };
   const was = new Map(before.map((s) => [s.file, s]));
   const found = new Map<string, number>();
   const compared = new Map<string, number>();
@@ -118,9 +133,9 @@ export function differing(
       const line = `${s.name}: ${what}`;
       found.set(line, (found.get(line) ?? 0) + 1);
     };
-    const like = model.get(s.name);
+    const like = modelOf(s);
     if (like === undefined) {
-      say("no new object of its class to compare with");
+      say("no new object of its class with the same aspects to compare with");
       continue;
     }
     const due = [...like.records].filter((r) => !s.records.has(r));

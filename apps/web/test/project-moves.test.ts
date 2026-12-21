@@ -705,11 +705,24 @@ void test("a paste pairs each cell with its value and what it held, and its Undo
       op: "paste",
       fieldId: 7,
       sets: [
-        { item: 11, raw: "opt-a", was: "opt-b", reopen: null },
+        {
+          item: 11,
+          raw: "opt-a",
+          was: "opt-b",
+          reopen: null,
+          after: undefined,
+        },
         // What it takes is trimmed, as op=set's is; what it held is compared, so it stays whole.
-        { item: 12, raw: null, was: " as it was ", reopen: null },
+        {
+          item: 12,
+          raw: null,
+          was: " as it was ",
+          reopen: null,
+          after: undefined,
+        },
       ],
       undo: false,
+      moved: false,
     },
   );
   const bad = (pairs: [string, string][]) => {
@@ -734,7 +747,7 @@ void test("a paste pairs each cell with its value and what it held, and its Undo
     bad([["field", "7"], ...cell(1), ...cell(1)]),
     "the form names a cell twice",
   );
-  // One value for every cell (a group's "Move items to…"), each with what it held.
+  // One value for every cell (a group's "Move items to…", a chosen card's menu), each with what it held: a move.
   assert.deepEqual(
     paste([
       ["field", "7"],
@@ -752,8 +765,10 @@ void test("a paste pairs each cell with its value and what it held, and its Undo
         raw: "it-2",
         was: "it-1",
         reopen: null,
+        after: undefined,
       })),
       undo: false,
+      moved: true, // said as a move
     },
   );
   assert.equal(
@@ -785,8 +800,14 @@ void test("a paste pairs each cell with its value and what it held, and its Undo
       op: "paste",
       fieldId: 7,
       sets: [
-        { item: 11, raw: "opt-b", was: "opt-a", reopen: 1_797_000_000_000 },
-        { item: 12, raw: null, was: "opt-a", reopen: null },
+        {
+          item: 11,
+          raw: "opt-b",
+          was: "opt-a",
+          reopen: 1_797_000_000_000,
+          after: undefined,
+        },
+        { item: 12, raw: null, was: "opt-a", reopen: null, after: undefined },
       ],
     },
   };
@@ -803,6 +824,41 @@ void test("a paste pairs each cell with its value and what it held, and its Undo
   assert.deepEqual(
     outcomeOf(new URLSearchParams({ done: outcomeParam(plain) })),
     plain,
+  );
+});
+
+void test("several cards dragged together are a paste that places each, and its Undo carries where they were", () => {
+  const card = (n: number, after: string): [string, string][] => [
+    ["cell", String(n)],
+    ["was", "todo"],
+    ["after", after],
+  ];
+  const read = (...cards: [string, string][][]) =>
+    writeFormOf(
+      form([["op", "paste"], ["field", "7"], ["raw", "done"], ...cards.flat()]),
+    );
+  const got = read(card(11, ""), card(12, "11"), card(13, "-"));
+  assert.ok("op" in got && got.op === "paste");
+  assert.deepEqual(
+    got.sets.map((x) => x.after),
+    [null, 11, undefined],
+  );
+  assert.deepEqual(read(card(11, "x")), {
+    bad: "the form's places aren't items",
+  });
+  assert.deepEqual(read(card(11, ""), card(12, "11").slice(0, 2)), {
+    bad: "the form's cells and values don't pair",
+  });
+  const o: Outcome = {
+    kind: "set",
+    item: undefined,
+    said: "Moved 3 items to Done.",
+    undo: undefined,
+    pasted: { op: "paste", fieldId: 7, sets: got.sets },
+  };
+  assert.deepEqual(
+    outcomeOf(new URLSearchParams({ done: outcomeParam(o) })),
+    o,
   );
 });
 
