@@ -9,7 +9,14 @@ const row = (over: Partial<Row>): Row => ({
   saidAt: 90,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "asleep", since: 80, session: "s1", resting: null },
+  run: {
+    state: "asleep",
+    since: 80,
+    session: "s1",
+    resting: null,
+    cause: null,
+    last: null,
+  },
   stop: null,
   incident: null,
   held: null,
@@ -32,8 +39,26 @@ void test("a turn's spend alone isn't a change; the page reads that in its own t
 
 void test("starting, going to rest, speaking and hearing the reader each are one", () => {
   const moved: Partial<Row>[] = [
-    { run: { state: "running", since: 110, session: "s2", resting: null } },
-    { run: { state: "asleep", since: 80, session: "s1", resting: 120 } },
+    {
+      run: {
+        state: "running",
+        since: 110,
+        session: "s2",
+        resting: null,
+        cause: null,
+        last: null,
+      },
+    },
+    {
+      run: {
+        state: "asleep",
+        since: 80,
+        session: "s1",
+        resting: 120,
+        cause: null,
+        last: null,
+      },
+    },
     { saidAt: 130 },
     { withMe: { last: { at: 95, heardAt: 140 }, next: null } },
     { withMe: { last: { at: 95, heardAt: null }, next: { at: 150 } } },
