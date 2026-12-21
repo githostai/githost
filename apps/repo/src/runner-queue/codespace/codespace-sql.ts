@@ -4,14 +4,16 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/runner-queue/codespace/0001-tables.sql";
 import migration0002 from "../../../migrations/runner-queue/codespace/0002-standing-by.sql";
-import migration0003 from "../../../migrations/runner-queue/codespace/0003-setup.sql";
+import migration0003 from "../../../migrations/runner-queue/codespace/0003-sandbox.sql";
+import migration0004 from "../../../migrations/runner-queue/codespace/0004-setup.sql";
 import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import type * as RunnerQueue from "../runner-queue.ts";
 
 const codespaceMigrations: readonly Migration[] = [
   { aspect: "codespace", version: 1, name: "tables", sql: migration0001 },
   { aspect: "codespace", version: 2, name: "standing-by", sql: migration0002 },
-  { aspect: "codespace", version: 3, name: "setup", sql: migration0003 },
+  { aspect: "codespace", version: 3, name: "sandbox", sql: migration0003 },
+  { aspect: "codespace", version: 4, name: "setup", sql: migration0004 },
 ];
 
 interface CodespaceVal {
@@ -20,6 +22,8 @@ interface CodespaceVal {
   readonly wantedAt: number | null;
   /** Whether Claude Code is signed in there; null: githostd hasn't said. */
   readonly signedIn: boolean | null;
+  /** Why Claude Code's sandbox can't start there, in its own words; null: it runs, or githostd hasn't said. */
+  readonly sandboxRefused: string | null;
   /** Whether it's standing by for its person's agents, as they last chose, and how many times they have. */
   readonly standingBy: boolean;
   readonly choice: number;
@@ -33,11 +37,12 @@ function selectCodespace(sql: SqlStorage): CodespaceVal | undefined {
       readonly idleMinutes: number;
       readonly wantedAt: number | null;
       readonly signedIn: number | null;
+      readonly sandboxRefused: string | null;
       readonly standingBy: number;
       readonly choice: number;
       readonly setup: string | null;
     }>(
-      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, signed_in AS signedIn, standing_by AS standingBy, choice, setup FROM codespace WHERE k = 1",
+      "SELECT idle_minutes AS idleMinutes, wanted_at AS wantedAt, signed_in AS signedIn, sandbox_refused AS sandboxRefused, standing_by AS standingBy, choice, setup FROM codespace WHERE k = 1",
     )
     .toArray()[0];
   return row === undefined
@@ -97,12 +102,17 @@ function setSetup(sql: SqlStorage, setup: MachineSetup): void {
   sql.exec("UPDATE codespace SET setup = ? WHERE k = 1", JSON.stringify(setup));
 }
 
+function setSandboxRefused(sql: SqlStorage, why: string | null): void {
+  sql.exec("UPDATE codespace SET sandbox_refused = ? WHERE k = 1", why);
+}
+
 export type { CodespaceVal as Val };
 export {
   codespaceMigrations as migrations,
   putSettings,
   selectCodespace as select,
   setSetup,
+  setSandboxRefused,
   setSignedIn,
   setStanding,
   setWanted,

@@ -14,7 +14,7 @@
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?} → {stop, unknown}
-//        a codespace's: {claude_signed_in?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//        a codespace's: {claude_signed_in?, sandbox_refused?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   POST /api/runner/credential              → a codespace's: {token, expires_at (unix s), login}, its person's for its one
 //        repository; or {token: null, why: no-repository | no-access | standing-by | not-allowed, by: login or null}; 503 when it can't be asked
@@ -661,6 +661,10 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
         ? b["claude_signed_in"]
         : undefined,
     setup: machineSetupOf(b["setup"]),
+    sandbox_refused:
+      typeof b["sandbox_refused"] === "string"
+        ? b["sandbox_refused"]
+        : undefined,
     standing_by: chosenOf(b["standing_by"]),
   };
 }

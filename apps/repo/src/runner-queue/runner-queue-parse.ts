@@ -551,6 +551,7 @@ function parseReport(body: Json): Report {
         : undefined,
     // Never refused, as with versions: a setup nobody can read is no word of one.
     setup: machineSetupOf(body.setup),
+    sandbox_refused: cutStr(body, "sandbox_refused", MAX_WHY),
     standing_by: choiceSaid(body.standing_by),
   };
 }

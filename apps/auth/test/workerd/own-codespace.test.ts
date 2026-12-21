@@ -625,6 +625,28 @@ describe("a codespace's machine, on the engine's claim", () => {
     }
   });
 
+  it("opens nothing of an agent's: not Claude, its secrets, its person's sign-in, nor its container", async () => {
+    await world();
+    await made();
+    for (const forId of [ACCOUNTS.person, ACCOUNTS.agent]) {
+      const claim = await serviceSeal("engine", PURPOSE, { for: forId });
+      for (const [method, path] of [
+        ["POST", "/claude/spend"],
+        ["POST", "/runner/start-secrets"],
+        ["POST", "/claude-login/standing"],
+        ["GET", "/claude-login"],
+        ["POST", "/runner/container"],
+      ] as const) {
+        const refused = await stubOf("person").fetch("https://auth" + path, {
+          method,
+          headers: { Authorization: "Bearer " + claim },
+        });
+        await refused.text();
+        expect([401, 403], method + " " + path).toContain(refused.status);
+      }
+    }
+  });
+
   it("is nothing once the codespace is deleted, or its person's account closed", async () => {
     await world();
     const [gone, kept] = [await idOf(await made()), await idOf(await made())];

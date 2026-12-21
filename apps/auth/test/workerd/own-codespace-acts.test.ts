@@ -177,6 +177,7 @@ const machineSays = (
     limited: false,
     signedIn: null,
     setup: null,
+    sandbox: null,
     standing: { on: false, choice: 0 },
     at: Date.now(),
     ...said,
@@ -466,6 +467,15 @@ describe("what its machine says of it", () => {
       signedIn: true,
       everSignedIn: true,
     });
+    expect((await read(c.id))?.sandboxRefused).toBeNull();
+    // Why its sandbox can't start, in its own words, until a newer word says it runs.
+    const at = Date.now();
+    await machineSays(c.id, { sandbox: "no namespaces", at });
+    expect((await read(c.id))?.sandboxRefused).toBe("no namespaces");
+    await machineSays(c.id, { at: at - 1 });
+    expect((await read(c.id))?.sandboxRefused).toBe("no namespaces");
+    await machineSays(c.id, { at: at + 1 });
+    expect((await read(c.id))?.sandboxRefused).toBeNull();
     await machineSays(c.id, { state: "Shutdown", at: 5 });
     expect((await read(c.id))?.state).toBe("Available");
     // One deleted since is nobody's to keep, and isn't an error.
