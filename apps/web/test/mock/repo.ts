@@ -4145,6 +4145,8 @@ const SPOKEN: readonly Listing.Listed[] = [
       on: "message",
       repoId: null,
       thing: null,
+      machine: null,
+      machineName: null,
     },
     // What it asked her: what it needs to go on.
     withMe: {
@@ -4176,9 +4178,98 @@ const SPOKEN: readonly Listing.Listed[] = [
       on: "mention",
       repoId: 7,
       thing: "issue/3",
+      machine: null,
+      machineName: null,
     },
   }),
 ];
+
+/**
+ * Who may use codespaces on the acceptance org's private repositories: people chosen, grace among them and
+ * ada not. A change is kept, as the Tenant keeps it; somebody with nothing to do with the org is refused.
+ */
+/** Codespaces on the acceptance org's private repositories: ada's up, grace's asleep past her access, and one never looked in. */
+const orgSpaces = () => {
+  const now = Date.now();
+  const HOUR = 3_600_000;
+  const one = (id: number, accountId: number, of: Record<string, unknown>) => ({
+    id,
+    accountId,
+    repoId: 7,
+    size: "standard-1",
+    state: "Available",
+    stateAt: now - 2 * HOUR,
+    madeAt: now - 200 * HOUR,
+    usedAt: now - 2 * HOUR,
+    git: null,
+    secrets: [],
+    access: true,
+    accessEndedAt: null,
+    ...of,
+  });
+  return [
+    one(31, 101, {
+      git: { ahead: 0, uncommitted: false, at: now - HOUR },
+      secrets: ["NPM_TOKEN"],
+    }),
+    one(32, 102, {
+      state: "Shutdown",
+      stateAt: now - 70 * HOUR,
+      git: { ahead: 2, uncommitted: true, at: now - 70 * HOUR },
+      access: false,
+      accessEndedAt: now - 72 * HOUR,
+    }),
+    one(33, 103, { repoId: 13, state: "Shutdown", stateAt: now - 500 * HOUR }),
+  ];
+};
+const codespacesSetting = { visibility: "selected_members", chosen: [102] };
+function codespacesAccess(
+  method: string,
+  url: URL,
+  body: unknown,
+): Response | undefined {
+  const at = codespacesSetting;
+  if (url.pathname === "/codespaces/access" && method === "GET")
+    return json({
+      visibility: at.visibility,
+      chosen: at.chosen,
+      total: at.chosen.length,
+      next: null,
+    });
+  if (url.pathname === "/codespaces/access" && method === "PUT") {
+    at.visibility = (body as { visibility: string }).visibility;
+    return new Response(null, { status: 204 });
+  }
+  if (url.pathname === "/codespaces/list")
+    return json({ codespaces: orgSpaces(), total: 3, next: null });
+  const stop = /^\/codespaces\/list\/(\d+)\/stop$/.exec(url.pathname);
+  if (stop !== null) {
+    const { accountId } = body as { accountId: number };
+    const one = orgSpaces().find((c) => c.id === Number(stop[1]));
+    return one?.accountId === accountId
+      ? json({
+          accountId,
+          codespaceId: `r${String(one.id)}`,
+          claim: "stop-claim",
+          codespace: one,
+        })
+      : json({ type: "not-found", message: "Not Found" }, 404);
+  }
+  if (url.pathname !== "/codespaces/access/users") return undefined;
+  const { ids } = body as { ids: number[] };
+  if (ids.includes(103))
+    return json(
+      {
+        type: "not-here",
+        message:
+          "Everyone chosen has to be a person who is a member of the organization or a collaborator on one of its repositories",
+      },
+      400,
+    );
+  at.chosen = at.chosen.filter((id) => !ids.includes(id));
+  if (method === "POST") at.chosen.push(...ids);
+  return new Response(null, { status: 204 });
+}
 
 /** A Tenant's answers by its object's name: t1, the acceptance org; t101, ada's home. */
 const TENANTS: Record<
@@ -4215,8 +4306,10 @@ const TENANTS: Record<
     return json({ accountId, role: "owner", state: "active" });
   },
   t1: (method, url, body, agent) => {
-    // Its yes to people bringing their own agents to its private repositories (githost#648): grace brought two,
-    // hopper one. A PUT answers what it was set to, with the same three still counted.
+    const codespaces = codespacesAccess(method, url, body);
+    if (codespaces !== undefined) return codespaces;
+    // Its yes to people bringing their own agents to its private repositories (githost#648): ada brought three,
+    // builder-1, x-sync and ledger-bot. A PUT answers what it was set to, with the same three still counted.
     if (
       url.pathname === "/reach/writers-bring" &&
       (method === "GET" || method === "PUT")
@@ -4230,8 +4323,11 @@ const TENANTS: Record<
           count: 3,
           more: false,
           people: [
-            { accountId: 102, agents: 2 },
-            { accountId: 103, agents: 1 },
+            {
+              accountId: 101,
+              agents: 3,
+              agentIds: [1099511627777, 1099511627781, 1099511627785],
+            },
           ],
         },
       });
@@ -4941,6 +5037,29 @@ const TENANTS: Record<
     return undefined;
   },
   t101: (method, url, _body, agent) => {
+    // Her month's machine time, at Cloudflare's own prices (repo machine-time-ops.ts).
+    if (
+      method === "GET" &&
+      (url.pathname === "/usage/machines" ||
+        url.pathname === "/usage/machines/most")
+    )
+      return json({
+        period: "2026-12",
+        endsAt: Date.UTC(2027, 0, 1),
+        limitMicros: 20_000_000,
+        siteLimitMicros: null,
+        ownLimitMicros: 20_000_000,
+        usedMicros: 4_310_000,
+        running: 2,
+        most: [],
+        more: false,
+        rates: {
+          "standard-1": 74_016,
+          "standard-2": 129_024,
+          "standard-3": 220_032,
+          "standard-4": 401_040,
+        },
+      });
     // Her agents as they started one another (/agents/tree), or those below one.
     if (
       method === "GET" &&
@@ -5636,9 +5755,7 @@ export class TenantDomain {
       return json({ type: "not-found", message: "Not Found" }, 404);
     }
     const body: unknown =
-      request.method === "POST" || request.method === "PUT"
-        ? await request.json().catch(() => null)
-        : null;
+      request.method === "GET" ? null : await request.json().catch(() => null);
     const agent =
       request.headers.get("authorization") === "Bearer v2.seal.builder-1";
     const answer = TENANTS[this.name]?.(request.method, url, body, agent);

@@ -187,6 +187,7 @@ const PAGES: readonly (readonly [
     "Update Actions repository secret",
   ],
   ["/orgs/acceptance/settings/member-privileges", "Member privileges"],
+  ["/orgs/acceptance/settings/codespaces", "Codespaces"],
   ["/orgs/acceptance/teams/core", "Acceptance"],
   ["/orgs/acceptance/invitation", "Invitation to acceptance"],
   ["/settings/tokens", "Tokens"],
@@ -318,7 +319,7 @@ const SIGN_IN: Service.SignInInfo = {
   providers: [],
   claimOpen: false,
   machines: false,
-  codespaces: false,
+  codespaces: true,
   // A host with plans and billing, as githost's own is: Settings lists Billing.
   plans: [
     {
@@ -5559,6 +5560,62 @@ void describe("server rendering", () => {
       /An agent has only what it's given itself, and never more than the person it acts for\.\s*<a href="\/docs\/using\/access#change-what-an-agent-can-reach"/;
     assert.match(privileges, /Agents get nothing from it, even as members/);
     assert.match(privileges, agentsNote);
+    // Codespaces: who may use them on its private repositories, and who's chosen. ada, its owner, isn't, so
+    // the page says she can't either and offers to add her; the list stays, not counted, under another choice.
+    const C = "/orgs/acceptance/settings/codespaces";
+    const chosen = await get(C);
+    assert.match(chosen, /value="selected_members" checked/);
+    assert.match(chosen, /href="\/grace"/);
+    assert.match(chosen, /You aren(?:'|&#39;)t on the list/);
+    await done(await post(C, { action: "add", login: "@ada" }), /ada may use/);
+    assert.doesNotMatch(await get(C), /You aren(?:'|&#39;)t on the list/);
+    await done(
+      await post(C, { action: "add", login: "hopper" }),
+      /That didn't work: Everyone chosen has to be/,
+    );
+    await done(
+      await post(C, { action: "remove", id: "101" }),
+      /They're off the list/,
+    );
+    await done(
+      await post(C, { action: "who", who: "all_members" }),
+      /Members may use codespaces/,
+    );
+    const kept = await get(C);
+    assert.match(kept, /value="all_members" checked/);
+    assert.match(kept, /1 person would be on it again/);
+    assert.match(kept, /This list doesn(?:'|&#39;)t count now/);
+    assert.doesNotMatch(kept, /value="remove"/);
+    await done(
+      await post(C, { action: "who", who: "everybody" }),
+      /Choose who may use codespaces/,
+    );
+    await done(
+      await post(C, { action: "who", who: "selected_members" }),
+      /Only the people chosen/,
+    );
+    // The codespaces on them: whose, where, and what an owner would look for. Stop asks first, and only what's up has it.
+    assert.match(
+      kept,
+      /Access ended[\s\S]*?3(?:\s|&nbsp;|\u00a0)days ago[\s\S]*?It doesn(?:'|&#39;)t open for grace and its agents stop\. Given access again before [\s\S]*?, they(?:'|&#39;)ll find it as they left it/,
+    );
+    assert.match(
+      kept,
+      /Never pushed: 2 commits, and changes that aren(?:'|&#39;)t committed/,
+    );
+    assert.match(kept, /Nobody has looked for work that was never pushed/);
+    assert.match(kept, /Given <code[^>]*>NPM_TOKEN<\/code>/);
+    assert.match(kept, /stop=31/);
+    assert.doesNotMatch(kept, /stop=3[23]/);
+    assert.match(await get(`${C}?stop=31`), /Stop ada(?:'|&#39;)s codespace\?/);
+    await done(
+      await post(C, { action: "stop", id: "31", of: "101", who: "ada" }),
+      /ada's codespace is stopping/,
+    );
+    await done(
+      await post(C, { action: "stop", id: "31", of: "102", who: "ada" }),
+      /That didn't work/,
+    );
     // The audit log: everyone and every team by name, and only what moved, in words. ada reads it,
     // so what she did is what "You" did.
     const log = await get("/orgs/acceptance/settings/audit-log");
@@ -5598,9 +5655,13 @@ void describe("server rendering", () => {
     );
     assert.match(
       turningOff,
-      /2 people have brought 3 agents to its private repositories\. Turning this off removes their roles there now/,
+      /1 person has brought 3 agents to its private repositories\. Turning this off removes their roles there now/,
     );
-    assert.match(turningOff, /brought by grace \(2\) and hopper \(1\)/);
+    // Few enough to name: each agent, and who brought it.
+    assert.match(
+      turningOff,
+      /Removed:<\/strong> the roles of ada\/builder-1, ada\/ledger-bot and ada\/x-sync \(brought by ada\)/,
+    );
     assert.match(turningOff, /roles an administrator gave agents/);
     assert.match(turningOff, /Turn off, and remove 3 agents' roles/);
     await done(
@@ -7277,7 +7338,7 @@ void describe("server rendering", () => {
     ).text();
     assert.match(
       elsewhere,
-      /acceptance\/scout can(?:'|&#39;)t be given access here yet\.[\s\S]*acceptance\/atlas isn(?:'|&#39;)t one of them\./,
+      /acceptance\/scout can(?:'|&#39;)t be given access here\.[\s\S]*acceptance\/atlas isn(?:'|&#39;)t one of them\./,
     );
     assert.doesNotMatch(elsewhere, /Couldn't save\./);
     assert.match(elsewhere, /value="maintain" checked/);
@@ -7349,7 +7410,7 @@ void describe("server rendering", () => {
     // administrator's, and removing it holds.
     assert.match(
       page,
-      /ada\/ledger-bot<\/a>[\s\S]*?Brought here by <a[^>]*>ada<\/a>, who can write here\. It(?:'|&#39;)s held to what they may do here, and counts as them in reviews\./,
+      /ada\/ledger-bot<\/a>[\s\S]*?Brought here by <a[^>]*>ada<\/a>, who can write here\. It(?:'|&#39;)s held to what they may do here, and its reviews count as ada(?:'|&#39;)s, so ada(?:'|&#39;)s approval of its work doesn(?:'|&#39;)t count\./,
     );
     assert.match(
       await get("/acceptance/atlas/settings/access?edit=ada%2Fledger-bot"),
@@ -7406,6 +7467,11 @@ void describe("server rendering", () => {
     assert.doesNotMatch(page, /grace<\/a>/);
     assert.match(page, /2 waiting to accept/);
     assert.match(page, /hopper/);
+    // builder-1 is ada's: whatever it's offered, ada's own access holds it once it's in.
+    assert.match(
+      page,
+      /Once ada accepts for it, it can do no more here than ada can, whatever its role\./,
+    );
     // The stand-in's invitations are dated past their expiry: said as attention, not "Expires".
     assert.match(page, /label-attention[^>]*>Expired</);
     assert.match(page, /Expired<\/dt><dd[^>]*><time/);
@@ -7506,6 +7572,10 @@ void describe("server rendering", () => {
       /invited <strong[^>]*>builder-1<\/strong> to write to <strong[^>]*>atlas/,
     );
     assert.match(page, /You can accept for <strong[^>]*>builder-1/);
+    assert.match(
+      page,
+      /Once it is, builder-1 can do no more here than you can\./,
+    );
     assert.match(page, /value="accept"/);
     assert.doesNotMatch(page, /hopper/);
     assert.doesNotMatch(page, /scout/);
@@ -8202,6 +8272,239 @@ void describe("server rendering", () => {
       transcripts: "maybe",
     });
     assert.match(said(odd), /failed=Choose where its transcripts go\./);
+  });
+
+  void test("the Code menu clones, downloads and opens a codespace; the viewer's own here come as it opens", async () => {
+    const get = (path: string, session?: string) =>
+      fetch(base + path, {
+        headers:
+          session === undefined ? {} : { cookie: `githost_session=${session}` },
+        redirect: "manual",
+      });
+    const page = await (await get("/acceptance/atlas/tree", SESSION)).text();
+    assert.match(page, /aria-label="Code"/);
+    assert.match(page, /Download ZIP/);
+    // It says which branch, the default one too.
+    assert.match(
+      page,
+      /href="\/codespaces\/new\?repo=acceptance%2Fatlas&(?:amp;|#38;)?ref=main"/,
+    );
+    assert.match(page, /New codespace on <code[^>]*>main<\/code>/);
+    assert.match(
+      page,
+      /data-codespaces-here="\/acceptance\/atlas\/codespaces\/menu"/,
+    );
+    const topic = await (
+      await get("/acceptance/atlas/tree?ref=refs/heads/topic/000", SESSION)
+    ).text();
+    assert.match(
+      topic,
+      /href="\/codespaces\/new\?repo=acceptance%2Fatlas&(?:amp;|#38;)?ref=topic%2F000"/,
+    );
+    const menu = "/acceptance/atlas/codespaces/menu";
+    const mine = await get(menu, SESSION);
+    assert.equal(mine.headers.get("cache-control"), "private, no-store");
+    const rows = await mine.text();
+    assert.match(rows, /harbor-2[\s\S]*Waiting for you to sign in/);
+    assert.match(rows, /href="\/codespaces\/week-numbers-3333333333333333"/);
+    assert.match(rows, /All your codespaces/);
+    assert.doesNotMatch(rows, /scratch|ledger|<html/);
+    assert.doesNotMatch(rows, /data-codespaces-no/);
+    // Where its owner has said no, who decided; its own owner is led to where it's changed.
+    const no = await (
+      await get("/acceptance/empty-repo/codespaces/menu", SESSION)
+    ).text();
+    assert.match(no, /data-codespaces-no[^>]*>acceptance chooses who may use/);
+    assert.match(no, /href="\/orgs\/acceptance\/settings\/codespaces"/);
+    // An agent has no codespaces of its own, and nobody signed out is answered.
+    assert.equal((await get(menu, AGENT_SESSION)).status, 404);
+    assert.equal((await get(menu)).status, 401);
+    const agents = await (
+      await get("/acceptance/atlas/tree", AGENT_SESSION)
+    ).text();
+    assert.doesNotMatch(agents, /New codespace/);
+  });
+
+  void test("a person makes codespaces, acts on one or several, and hears what a delete takes first", async () => {
+    const send = (
+      path: string,
+      form?: readonly (readonly [string, string])[],
+    ) =>
+      fetch(base + path, {
+        ...(form === undefined
+          ? {}
+          : {
+              method: "POST",
+              body: new URLSearchParams(form.map(([k, v]) => [k, v])),
+            }),
+        headers: { cookie: `githost_session=${SESSION}`, origin: base },
+        redirect: "manual",
+      });
+    const text = async (r: Promise<Response>) =>
+      (await (await r).text()).replaceAll("&#39;", "'");
+    const to = async (r: Promise<Response>) => {
+      const res = await r;
+      assert.equal(res.status, 303, await res.text());
+      return decodeURIComponent(
+        (res.headers.get("location") ?? "").replaceAll("+", " "),
+      );
+    };
+    const NEW = "/codespaces/new";
+    const filled = await text(
+      send(`${NEW}?repo=acceptance/atlas&ref=main&next=/ada`),
+    );
+    assert.match(filled, /name="repo"[^>]*value="acceptance\/atlas"/);
+    assert.match(filled, /name="ref"[^>]*value="main"/);
+    const make = (over: Record<string, string>) =>
+      send(
+        NEW,
+        Object.entries({
+          repo: "acceptance/atlas",
+          ref: "main",
+          setupFor: "acceptance/atlas",
+          size: "standard-2",
+          count: "1",
+          key: "one-press",
+          ...over,
+        }),
+      );
+    // One opens; several made for agents open on their terminals; others, on the list.
+    assert.equal(
+      await to(make({ next: "/ada" })),
+      "/codespaces/atlas-9999999999999999?next=/ada",
+    );
+    assert.equal(
+      await to(make({ key: "k2", count: "3", standingBy: "on" })),
+      "/codespaces/terminals",
+    );
+    assert.match(
+      await to(make({ key: "k3", count: "2", repo: "", ref: "" })),
+      /^\/codespaces\?done=2 codespaces made\./,
+    );
+    // Refused, the form comes back as it was, saying why.
+    const wrong = await make({ key: "k4", ref: "gone", name: "kept" });
+    assert.equal(wrong.status, 422);
+    const again = await wrong.text();
+    assert.match(again, /The repository has no branch gone\./);
+    assert.match(again, /name="name"[^>]*value="kept"/);
+    assert.match(again, /name="key" value="k4"/);
+    assert.match(again, /value="standard-2" checked/);
+    for (const [repo, said] of [
+      ["atlas", /Name the repository as owner\/name/],
+      ["acceptance/none", /There's no repository acceptance\/none/],
+      [
+        "acceptance/old-atlas",
+        /acceptance\/old-atlas is now acceptance\/atlas/,
+      ],
+    ] as const)
+      assert.match(await text(make({ key: "k5", repo })), said);
+    // Whoever may not hears so before they fill it in.
+    assert.match(
+      await text(send(`${NEW}?repo=acceptance/empty-repo`)),
+      /acceptance chooses who may use codespaces/,
+    );
+
+    const C = "/codespaces";
+    const HARBOR = "harbor-2222222222222222";
+    const WEEKS = "week-numbers-3333333333333333";
+    const list = await text(send(C));
+    // Its person's access to ledger's repository ended: it doesn't open, and says until when it's kept.
+    const ledger = list.slice(
+      list.indexOf(">ledger<"),
+      list.indexOf(">scratch<"),
+    );
+    assert.match(
+      ledger,
+      /It won(?:'|&#39;)t open, because your access to its repository ended\. Given access again before [\s\S]*, you(?:'|&#39;)ll find it as you left it\./,
+    );
+    assert.doesNotMatch(
+      ledger,
+      /href="\/codespaces\/ledger-5{16}"|Let agents work|value="start"/,
+    );
+    assert.doesNotMatch(list, /still opens as yours/);
+    // Agents are at work in harbor, so stopping it asks; nobody is in docs, so it doesn't.
+    assert.match(list, new RegExp(`ask=stop&(?:amp;|#38;)?name=${HARBOR}`));
+    assert.doesNotMatch(list, /ask=stop&(?:amp;|#38;)?name=docs/);
+    assert.match(
+      await text(send(`${C}?ask=stop&name=${HARBOR}`)),
+      /The 2 agents working there stop now, and their conversations are kept/,
+    );
+    const press = (...form: (readonly [string, string])[]) => to(send(C, form));
+    assert.match(
+      await press(
+        ["action", "start"],
+        ["name", WEEKS],
+        ["said", "week-numbers"],
+      ),
+      /done=week-numbers is starting\./,
+    );
+    assert.match(
+      await press(["action", "stop"], ["name", HARBOR], ["name", "gone-1"]),
+      /done=1 codespace is going to sleep\./,
+    );
+    assert.match(
+      await press(["action", "delete"], ["name", "gone-1"]),
+      /failed=That codespace is gone already\./,
+    );
+    assert.match(
+      await press(["action", "start"]),
+      /failed=Choose at least one/,
+    );
+    // Several at once: a box beside each, and what a delete takes from each before it's done.
+    const many = await text(send(`${C}?select=1`));
+    assert.match(
+      many,
+      new RegExp(`type="checkbox" name="name" value="${WEEKS}"`),
+    );
+    const both = await text(
+      send(`${C}?ask=delete&name=${WEEKS}&name=${HARBOR}`),
+    );
+    assert.match(both, /Delete harbor and week-numbers\?/);
+    assert.match(both, />Delete 2 codespaces</);
+    assert.match(
+      both,
+      /3 commits on week-numbers, and changes that aren't committed/,
+    );
+    assert.match(both, /2 agents at work stop now/);
+    assert.match(
+      both,
+      /Their repositories, and everything pushed there, stay as they are\./,
+    );
+    // One that couldn't start doesn't open, so deleting it offers no opening first.
+    const failed = await text(
+      send(`${C}?ask=delete&name=notes-${"4".repeat(16)}`),
+    );
+    assert.match(failed, /Delete notes\?/);
+    assert.doesNotMatch(failed, /Open it to push first/);
+
+    const S = `${C}/${WEEKS}/settings`;
+    const save = (over: Record<string, string>) =>
+      send(
+        S,
+        Object.entries({
+          action: "save",
+          displayName: "weeks",
+          size: "standard-3",
+          idleMinutes: "60",
+          retentionDays: "30",
+          ...over,
+        }),
+      );
+    assert.match(await to(save({})), /settings\?done=Saved\./);
+    // Kept for less time than it has slept, it would go now, so that's asked, with the rest kept.
+    const due = await save({ retentionDays: "1" });
+    assert.equal(due.status, 409);
+    const asked = await due.text();
+    assert.match(asked, /Delete week-numbers now\?/);
+    assert.match(asked, /type="hidden" name="displayName" value="weeks"/);
+    assert.match(
+      await to(save({ retentionDays: "1", evenIfDue: "1" })),
+      /^\/codespaces\?done=week-numbers is deleted\./,
+    );
+    assert.match(
+      await to(send(S, [["action", "delete"]])),
+      /^\/codespaces\?done=week-numbers is deleted\./,
+    );
   });
 
   void test("an administrator reads which version runs, the security fix first, and stops the daily look; Home says a fix waits", async () => {

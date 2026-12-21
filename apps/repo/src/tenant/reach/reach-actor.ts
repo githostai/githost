@@ -145,12 +145,12 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     kind: "must-not-be-lost",
     why: "Queued in the act that changes a team's place or grant, one page of one change a message: lost, someone added to a team, or a team granted a repository, wouldn't hold what it gives until another change there queues it again (a removal is exact from its act whatever this does, read from the person's places until then). The page and the next message are one transaction, so a step that throws runs again.",
     cost: 0,
-    // STEP_WORK (50): that many rows raised, or as many written again as read about 500 rows. Measured 225
-    // read and 53 written for people on 5 teams, 498 and 80 on 120 (reach-rows.test.ts). Of the 498, 456 is
-    // the one row that ends the step, written again whole: TeamRanksSql.refresh reads about 4 rows for
-    // each team its person is on, so a step passes STEP_WORK by that one row, which grows with that
-    // person's teams (#685). 700 holds to about 170 teams for one person.
-    rows: { read: 700, written: 200 },
+    // STEP_WORK (50): that many rows raised, or as many written again as read about 500 rows (READS_A_WORK
+    // 10 a work). A step may pass that by its last call, and each call reads at most one page of a person's
+    // places (TeamRanksSql.refresh, PLACES_PAGE 25: the page, its grants' seeks and the write, about 110),
+    // however many teams they're on (#685). So 500 + 110 and the message's own: 650. Measured 275 read and
+    // 48 written for people on 5 teams, 522 and 56 on 120 (reach-rows.test.ts).
+    rows: { read: 650, written: 200 },
   },
   "reach/limited": {
     kind: "must-not-be-lost",

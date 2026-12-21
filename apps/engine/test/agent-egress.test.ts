@@ -792,7 +792,26 @@ void describe("ContainerEgress", () => {
     });
     assert.equal(last?.headers["x-githost-owner"], String(OWN.ownerId));
     assert.equal(last.headers["x-githost-codespace"], OWN.runnerId);
-    asked.length = 0;
+    // What it's opened on, its devcontainer.json as it is now, and its terminal's credential are asked for by it
+    // alone: an agent's container has no such calls.
+    for (const [method, path] of [
+      ["GET", "/api/runner/codespace"],
+      ["POST", "/api/runner/devcontainer"],
+      ["POST", "/api/runner/credential"],
+    ] as const) {
+      assert.equal(
+        (await call(method, path, {}, "Own")).status,
+        200,
+        `${method} ${path}`,
+      );
+      asked.length = 0;
+      assert.equal(
+        (await call(method, path, {}, "Mine")).status,
+        404,
+        `${method} ${path}`,
+      );
+      assert.equal(asked.length, 0, `${method} ${path}`);
+    }
     for (const [method, path] of [
       ["POST", "/claude/v1/messages"],
       ["GET", "/disk/manifest"],

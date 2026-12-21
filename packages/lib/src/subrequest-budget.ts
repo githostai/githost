@@ -98,19 +98,24 @@ function counted<T extends object>(
       const value: unknown = Reflect.get(t, prop, t);
       if (typeof value !== "function" || typeof prop === "symbol") return value;
       const fn = value as (...args: unknown[]) => unknown;
+      // Every call goes through Reflect.apply, never fn.apply or fn.bind: on an RPC stub (a Durable
+      // Object's or an entrypoint's own methods) any property of a method is another remote name,
+      // so `fn.apply` would ask the object for a method called "apply".
+      const call = (args: unknown[]): unknown => Reflect.apply(fn, t, args);
       // A thenable check (`await` of the binding itself) is no call.
-      if (LOCAL.has(prop) || prop === "then") return fn.bind(t);
+      if (LOCAL.has(prop) || prop === "then")
+        return (...args: unknown[]): unknown => call(args);
       const opens = OPENS[kind][prop];
       if (opens !== undefined)
         return (...args: unknown[]): unknown => {
-          const opened = fn.apply(t, unwrapped(args));
+          const opened = call(unwrapped(args));
           return typeof opened === "object" && opened !== null
             ? counted(opened, budget, name + "." + prop, opens)
             : opened;
         };
       return (...args: unknown[]): unknown => {
         budget.spend(name + "." + prop);
-        return fn.apply(t, unwrapped(args));
+        return call(unwrapped(args));
       };
     },
   });

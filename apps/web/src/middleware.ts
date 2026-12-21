@@ -349,7 +349,7 @@ const handle = async (
           },
           {
             AccountDomain: env.AccountDomain,
-            AnonLimiter: addressLimiter(env.AddressDomain, "AnonLimiter"),
+            AnonLimiter: addressLimiter(env.LimitDomain, "AnonLimiter"),
             spend: () => undefined,
             now: Date.now(),
             over,
@@ -394,7 +394,7 @@ const handle = async (
           },
           {
             AccountDomain: env.AccountDomain,
-            AnonLimiter: addressLimiter(env.AddressDomain, "AnonLimiter"),
+            AnonLimiter: addressLimiter(env.LimitDomain, "AnonLimiter"),
             spend: (what) => budget.spend(what),
             now: Date.now(),
             over,
@@ -546,7 +546,7 @@ const handle = async (
         : "PageLimiter";
     const ok = await chargeAddress(
       raw ? `raw:${addressKey(ip)}` : addressKey(ip),
-      { name: limiter, binding: addressLimiter(env.AddressDomain, limiter) },
+      { name: limiter, binding: addressLimiter(env.LimitDomain, limiter) },
       {
         spend: (what) => budget.spend(what),
         now: Date.now(),

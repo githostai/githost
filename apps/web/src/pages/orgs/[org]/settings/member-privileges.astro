@@ -59,8 +59,13 @@ const peopleN = (n: number) => (n === 1 ? "1 person has" : `${String(n)} people 
 const brought = w.more
   ? `More than ${w.count.toLocaleString("en-US")} agents have been brought`
   : `${peopleN(w.people.length > 0 ? w.people.length : 1)} brought ${agentsN(w.count)}`;
+const and = (xs: readonly string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1) ?? ""}`);
 const whose = w.people.map((p) => `${p.login} (${String(p.agents)})`);
-const list = whose.length <= 1 ? whose.join("") : `${whose.slice(0, -1).join(", ")} and ${whose.at(-1) ?? ""}`;
+const list = and(whose);
+// Where they're few, each agent by name: "ines/scribe's role (brought by ines)"; past that, counts by person.
+const named = w.people.length > 0 && w.people.every((p) => p.agentLogins.length === p.agents);
+const agentsNamed = and(w.people.map((p) => `${and(p.agentLogins)} (brought by ${p.login})`));
+const removed = !named ? `the roles of the agents brought by ${list}` : w.count === 1 ? `${agentsNamed.replace(" (", "'s role (")}` : `the roles of ${agentsNamed}`;
 ---
 <SettingsLayout org={{ login: o.login, name: o.name }} title="Member privileges" current="member-privileges">
   <PageHeader title="Member privileges" />
@@ -87,7 +92,7 @@ const list = whose.length <= 1 ? whose.join("") : `${whose.slice(0, -1).join(", 
         <Confirm id="writers-no" title={`Stop people bringing their own agents to ${o.login}'s private repositories?`} action={here} value="writers-no" confirm={w.count > 0 ? `Turn off, and remove ${w.count === 1 ? "1 agent's" : `${String(w.count)} agents'`} roles` : "Turn off"} cancel={`${here}#writers-h`}>
           {w.count > 0 ? <>{brought} to its private repositories. Turning this off removes their roles there now, and nobody can bring new ones.</> : <>Nobody has brought an agent to its private repositories, so no role is removed now. Turning this off means nobody can.</>}
           <Fragment slot="facts">
-            {w.count > 0 && whose.length > 0 && <li><strong>Removed:</strong> the roles of the agents brought by {list}{w.more ? ", and more" : ""}</li>}
+            {w.count > 0 && whose.length > 0 && <li><strong>Removed:</strong> {removed}{w.more ? ", and more" : ""}</li>}
             <li><strong>Kept:</strong> roles an administrator gave agents, and agents in public repositories</li>
             <li><strong>Later:</strong> turning it back on doesn't give back the roles this removes. Each person can bring their agent again.</li>
           </Fragment>

@@ -964,6 +964,21 @@ const agent: Tool = {
   },
 };
 
+/**
+ * An asleep session wakes when someone writes to it, unless its last wake was refused or it waits on
+ * its Claude limit: then saying so would promise what won't happen (githost#583).
+ */
+function asleepWords(live: Session.List["sessions"][number]): string {
+  if (live.waitsUntil !== null)
+    return "is asleep until its Claude limit resets, and nothing wakes it before then";
+  if (live.wakeRefused !== null)
+    return (
+      "is asleep, and writing to it won't wake it: " +
+      live.wakeRefused.replace(/\.$/, "")
+    );
+  return "is asleep, and wakes when someone writes to it";
+}
+
 /** How a report stands, in a few sentences for someone who hears them rather than reads the data. */
 function standsWords(
   ctx: ToolContext,
@@ -998,7 +1013,7 @@ function standsWords(
             ? "is working"
             : "is running, between steps"
           : live.state === "asleep"
-            ? "is asleep, and wakes when someone writes to it"
+            ? asleepWords(live)
             : live.state === "starting"
               ? "is starting"
               : "is stopping";

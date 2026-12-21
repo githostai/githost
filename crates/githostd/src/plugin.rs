@@ -63,7 +63,9 @@ mod tests {
                     .display()
                     .to_string()
                     .replace('\\', "/");
-                if name == "test" || name.ends_with(".DS_Store") {
+                // Claude Code writes types for a plugin it loads, ignored by their own .gitignore: the
+                // walls walk's real one loads this folder before these tests run.
+                if name == "test" || name.ends_with(".DS_Store") || name == ".claude-plugin/types" {
                     continue;
                 } else if p.is_dir() {
                     dirs.push(p);
