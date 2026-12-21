@@ -548,9 +548,12 @@ const isPlaceKind = (v: unknown): v is Places.Kind =>
 
 /** A cloud machine, as its place's ask and its charge say it. */
 function machineOf(v: unknown): MachineTime.Machine {
-  if (!isObject(v) || !isInt(v.agentId) || !isAgentSize(v.size))
-    return contract("machine takes {agentId, size}");
-  return { agentId: v.agentId, size: v.size };
+  if (isObject(v) && isAgentSize(v.size)) {
+    if (isInt(v.agentId)) return { agentId: v.agentId, size: v.size };
+    if (isStr(v.codespace) && v.codespace.length <= 100)
+      return { codespace: v.codespace, size: v.size };
+  }
+  return contract("machine takes {agentId, size} or {codespace, size}");
 }
 
 /** The stretch a container's charge is for. */
@@ -563,7 +566,9 @@ function machineStretchOf(v: unknown): MachineTime.Stretch {
     v.to < v.from ||
     typeof v.end !== "boolean"
   )
-    return contract("machine takes {runnerId, agentId, size, from, to, end}");
+    return contract(
+      "machine takes {runnerId, agentId or codespace, size, from, to, end}",
+    );
   return {
     ...machineOf(v),
     runnerId: v.runnerId,
@@ -2422,7 +2427,11 @@ class TenantDomain extends DurableObject<Env> {
       case "GET /feed/agents":
         // Read-only, so whoever reads the Tenant's people reads it: an org's members too.
         TenantAuth.requireInside(access);
-        return json(FeedOps.agents(context, agentIdsOf(url)));
+        return json(
+          FeedOps.agents(context, agentIdsOf(url), (id) =>
+            ListingOps.readsStatus(access, id),
+          ),
+        );
       default:
         return notYet();
     }
@@ -2533,7 +2542,9 @@ class TenantDomain extends DurableObject<Env> {
           storage.transactionSync(() => {
             const r = PlacesOps.ask(sql, body, now);
             tell(body.kind, r.tell);
-            // A cloud machine counts while it holds its place.
+            // A cloud machine counts while it holds its place: those whose places went count no more.
+            if (body.kind === "session")
+              MachineTimeActor.released(access.context, r.gone, r.more, now);
             if (body.machine !== undefined) {
               const starts = r.answer.granted.includes(body.holder);
               if (starts || body.holds.includes(body.holder))
@@ -2544,11 +2555,9 @@ class TenantDomain extends DurableObject<Env> {
                   starts,
                   now,
                 );
-              else MachineTimeOps.release(sql, body.holder);
-              const runners = PlacesSql.selectHolders(sql, "session", now);
               const rates = MachineTimeOps.ratesOf(this.env.MACHINE_RATES);
               // Every running machine asks here every few minutes, so 80% and the limit are seen here.
-              const due = MachineTimeOps.noticeDue(sql, runners, rates, now);
+              const due = MachineTimeOps.noticeDue(sql, rates, now);
               if (due !== null)
                 QueueSql.enqueue(
                   sql,
@@ -2563,7 +2572,7 @@ class TenantDomain extends DurableObject<Env> {
                 );
               return {
                 ...r.answer,
-                limitedAt: MachineTimeOps.limitedAt(sql, runners, rates, now),
+                limitedAt: MachineTimeOps.limitedAt(sql, rates, now),
               };
             }
             return r.answer;
@@ -2596,8 +2605,8 @@ class TenantDomain extends DurableObject<Env> {
     const storage = access.context.storage;
     const now = Date.now();
     const rates = () => MachineTimeOps.ratesOf(this.env.MACHINE_RATES);
-    /** The runners of the cloud machines that hold a place now. */
-    const machines = () => PlacesSql.selectHolders(sql, "session", now);
+    /** What runs now, once the machines whose places ran out are taken out. In a transaction. */
+    const lapsed = () => MachineTimeActor.lapse(access.context, now);
     switch (key) {
       case "POST /usage/reserve": {
         const body = reserveOf(await readObject(request));
@@ -2654,13 +2663,14 @@ class TenantDomain extends DurableObject<Env> {
         const { runnerId } = await readObject(request);
         if (!isStr(runnerId)) return contract("admit takes {runnerId}");
         const refused = storage.transactionSync(() => {
-          const error = MachineTimeOps.refusal(sql, machines(), rates(), now);
+          lapsed();
+          const error = MachineTimeOps.refusal(sql, rates(), now);
           // It waits, and is told when the limit is raised or the month turns.
           if (error !== null) {
             MachineTimeSql.putWait(sql, runnerId);
             MachineTimeActor.queueLifted(
               access.context,
-              MachineTimeOps.state(sql, [], rates(), now).endsAt,
+              MachineTimeOps.state(sql, rates(), now).endsAt,
             );
           }
           return error;
@@ -2670,15 +2680,34 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "GET /usage/machines":
         if (!isService(access.opened)) TenantAuth.requireOwner(access, "read");
-        return json(MachineTimeOps.state(sql, machines(), rates(), now));
-      case "PUT /usage/machines": {
+        return json(
+          storage.transactionSync(() => {
+            lapsed();
+            return MachineTimeOps.state(sql, rates(), now);
+          }),
+        );
+      case "GET /usage/machines/most":
+        TenantAuth.requireOwner(access, "read");
+        return json(
+          storage.transactionSync(() => {
+            lapsed();
+            return MachineTimeOps.most(sql, rates(), now);
+          }),
+        );
+      case "PUT /usage/machines":
+      case "PUT /usage/machines/own": {
+        const whose = key === "PUT /usage/machines" ? "site" : "own";
+        if (whose === "own") TenantAuth.requireOwnerInPerson(access);
         const body = machineLimitOf(await readObject(request));
         return json(
           storage.transactionSync(() => {
-            MachineTimeOps.setLimit(sql, body, now);
+            MachineTimeOps.setLimit(sql, whose, body, now);
             // Those it may let go on hear it now.
             MachineTimeActor.queueLifted(access.context, now);
-            return MachineTimeOps.state(sql, machines(), rates(), now);
+            lapsed();
+            return whose === "site"
+              ? MachineTimeOps.state(sql, rates(), now)
+              : MachineTimeOps.most(sql, rates(), now);
           }),
         );
       }
@@ -2689,7 +2718,7 @@ class TenantDomain extends DurableObject<Env> {
         storage.transactionSync(() => {
           const { fresh, notice } = UsageOps.ciCharge(sql, body, now);
           if (fresh && body.machine !== undefined)
-            MachineTimeOps.charge(sql, body.machine, rates());
+            MachineTimeOps.charge(sql, body.machine, rates(), now);
           if (notice === null) return;
           const { limits, usage } = UsageOps.usage(sql, now);
           if (limits.unlimited) return;

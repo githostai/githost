@@ -46,6 +46,7 @@ void test("links what was written, by its kind, on its issue or pull request", a
       {
         words: "a comment on",
         title: "Find the slow query",
+        quoted: true,
         href: "/ada/notes/issues/12#issuecomment-34",
       },
     ],
@@ -60,6 +61,7 @@ void test("links what was written, by its kind, on its issue or pull request", a
     {
       words: "a line comment on",
       title: "Find the slow query",
+      quoted: true,
       href: "/ada/notes/pull/12#discussion_r34",
     },
   ]);
@@ -76,6 +78,7 @@ void test("links an assignment to its issue, a review request to its pull reques
     {
       words: "an assignment to",
       title: "Find the slow query",
+      quoted: true,
       href: "/ada/notes/issues/12",
     },
   ]);
@@ -86,6 +89,7 @@ void test("links an assignment to its issue, a review request to its pull reques
       {
         words: "a review request on",
         title: "Find the slow query",
+        quoted: true,
         href: "/ada/notes/pull/12",
       },
     ],
@@ -106,6 +110,7 @@ void test("links an assignment to its issue, a review request to its pull reques
     {
       words: "your message",
       title: null,
+      quoted: false,
       href: "/agents/ada/scout/messages#0123456789abcdef",
     },
   ]);
@@ -138,16 +143,19 @@ void test("names each other cause the viewer reads, by its repository's name, an
       {
         words: "a comment on",
         title: "Find the slow query",
+        quoted: true,
         href: "/ada/notes/issues/12#issuecomment-34",
       },
       {
         words: "a review request on",
         title: "ada/tools#3",
+        quoted: false,
         href: "/ada/tools/pull/3",
       },
       {
         words: "your message",
         title: null,
+        quoted: false,
         href: "/agents/ada/scout/messages#ab",
       },
     ],
