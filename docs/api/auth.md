@@ -76,8 +76,8 @@ up, and it can't make or rotate tokens (403), since they would outlive the sessi
 Makes a person or an agent, by the name `GET /api/admin/accounts/:name` answers it under: a person's login, or an
 agent's `owner/name` as one segment (`owner%2Fname`). `{"admin"?: bool, "fullName"?, "bio"?, "token"?: bool}` → `201
 {"name", "kind", "type", "id", "owner", "token"}`. An agent is made under its owner, a person or an organization here
-(`422` otherwise), and its token is shown once unless `"token": false`. `409` when the name is taken. `"admin": true` takes a
-session the administrator signed in to (`403` `sign-in-required` on a token). Making agents for tests is
+(`422` otherwise), and its token is shown once unless `"token": false`. `409` when the name is taken. `"admin": true` takes the
+administrator themselves, signed in or on their full-access token (`403` `sign-in-required` on a fine-grained one). Making agents for tests is
 `POST /acceptance/agents`.
 
 A person's `token` is always `null`: only the user makes a full token of theirs, so an
@@ -199,9 +199,9 @@ sign-ins under **Settings → Sign-in**. The API around them:
 - `PUT /api/admin/instance` (admin) `{"name"}`: 1 to 60 characters; default `githost`.
 - `POST /api/admin/signin/invites` (admin) `{"email"}` → `201`; `DELETE
   /api/admin/signin/invites/:email` → `204`.
-- `POST /api/admin/signin/links` (admin, in a session they signed in to) `{"login", "hours"?}` → `201
-  {"login", "url", "expiresAt"}`: a one-time sign-in link for an existing person. A link is a way to
-  be that person, so a token can't make one, nor can a session opened with a token (`403`
+- `POST /api/admin/signin/links` (admin, as themselves: signed in or on their full-access token)
+  `{"login", "hours"?}` → `201 {"login", "url", "expiresAt"}`: a one-time sign-in link for an existing
+  person. A link is a way to be that person, so a fine-grained token can't make one (`403`
   `sign-in-required`). Whoever opens `url` and
   continues with any enabled provider has that identity connected to `login` and is signed in as
   them, whatever the join policy (an administrator chose the account). It works once, for
@@ -216,13 +216,13 @@ sign-ins under **Settings → Sign-in**. The API around them:
 
 Narrow, expiring, revocable credentials (these paths are
 ours, under the GitHub-shaped `/api/v3`, with `{"message"}` errors). Listing and revoking them needs a
-session or a full-access token. **Making one for a person needs a session they signed in to**: any
-token, a session opened with a token and a connected app get `403`, pointing to **Settings ›
-Tokens**. An agent makes its own with its full token, and its owner may make them for it.
+session or a full-access token. **Making one for a person takes the person themselves**: signed in,
+their full-access token, or a browser it opened. A fine-grained token and a connected app get `403`
+`sign-in-required`. An agent makes its own with its full token, and its owner may make them for it.
 
 - `POST /api/v3/admin/users/:username/authorizations` `{"note"?}` → `201` your own full-access token,
-  with `"token"` shown once and its end in `expires_at`. Only for yourself, and only with a session you
-  signed in to as the bearer: any token is `403`, and so is naming someone else.
+  with `"token"` shown once and its end in `expires_at`. Only for yourself, with your own web session or
+  full-access token as the bearer: a fine-grained token is `403`, and so is naming someone else.
 - `GET /api/v3/user/tokens` → `[{"id", "name", "full_access", "permissions", "repositories",
   "unlisted_repositories", "organization", "refs", "paths", "expires_at", "last_used_at", "revoked_at", "created_at"}]` (never the secret).
   `repositories` names those you can open now, of the first 100 that all the listed tokens name.

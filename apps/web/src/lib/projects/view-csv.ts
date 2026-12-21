@@ -60,6 +60,8 @@ export function cellOf(r: GridRow, f: FieldVal): string {
       return r.reviewers.map((v) => v.person.login).join(", ");
     case "ISSUE_TYPE":
       return r.issueType ?? "";
+    case "MILESTONE":
+      return r.milestone?.title ?? "";
     default:
       break;
   }

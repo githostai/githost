@@ -1483,11 +1483,8 @@ const SCOUT_FAILED: Tenant.Feed.AgentStats = {
   repos: 0,
   now: {
     session: "0123456789abcdef0123",
-    moment: "failed",
-    why: "start",
-    until: null,
-    detail: "git clone: could not read from remote repository",
-    by: null,
+    state: "none",
+    cause: "fetch-failed",
     at: Date.UTC(2026, 11, 16, 9),
   },
 };
@@ -4721,11 +4718,10 @@ describe("the supervisor tools", () => {
           state: "running",
           on: "mona/kiosk#7",
           may_start: true,
-          // Why it isn't running, in the runner's own words, from its owner's Tenant.
+          // Why it isn't running, as a cause, from its owner's Tenant.
           now: {
-            moment: "failed",
-            why: "start",
-            detail: "git clone: could not read from remote repository",
+            state: "none",
+            cause: "fetch-failed",
             at: "2026-12-16T09:00:00.000Z",
           },
         },
@@ -6338,7 +6334,7 @@ describe("whoami", () => {
     });
   });
 
-  it("reads a Tenant still on the previous release, which sends no session moments, as having none", async () => {
+  it("reads a Tenant still on the previous release, which sends no word of its sessions, as having none", async () => {
     // What a Durable Object not yet moved to new code answers, for a few minutes after a deploy.
     const previous = (body: object): unknown =>
       JSON.parse(

@@ -69,7 +69,6 @@ const allHref = org !== null ? `/agents?org=${encodeURIComponent(org.org)}` : "/
 const stoppedHref = (o: string | null) => (o !== null ? `/agents/stopped?org=${encodeURIComponent(o)}` : "/agents/stopped?mine=1");
 const whose = org !== null ? `${org.org}'s agents` : "your agents";
 /** The first line of the runner's words, and whether there's more. */
-const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { line: t, more: false } : { line: t.slice(0, i), more: true }; };
 ---
 <Layout title="Agents not running" section="agents">
   <PageHeader title="Agents" />
@@ -102,26 +101,17 @@ const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { l
         <ul class="sheet">
           {page.rows.map((r) => {
             const why = whyWords(r.now, r);
-            const said = r.now?.detail ?? null;
-            const words = said === null ? null : firstLine(said);
             const short = agentShown(r.login, owner.login);
+            const when = r.now?.at ?? r.endedAt;
             return (
               <li class="item-row roomy st-row">
                 <IdentityMark name={r.login} kind="agent" size={32} />
                 <div class="st-main">
                   <p class="st-who">
                     <a class="st-name" href={accountPath(r.login, "agent")} title={r.login}>{short}</a><span class="sr-only"> (agent)</span>
-                    <span class:list={["st-why", { "st-failed": r.now?.moment === "failed" }]}>{why}</span>
-                    {r.now !== null && <Time at={r.now.at} />}
+                    <span class:list={["st-why", { "st-failed": r.now?.state === "asleep" && r.now.cause !== null && r.now.cause !== "limit" }]}>{why}</span>
+                    {when !== null && <Time at={when} />}
                   </p>
-                  {words !== null && (
-                    words.more ? (
-                      <details class="st-words">
-                        <summary><span class="st-line">{words.line}</span></summary>
-                        <pre>{said}</pre>
-                      </details>
-                    ) : <p class="st-words"><span class="st-line">{words.line}</span></p>
-                  )}
                   {r.on !== null && <p class="st-on">Its goal: {goalHref(r.on) !== null ? <a href={goalHref(r.on)!}>{goalWords(r.on)}</a> : <q>{goalWords(r.on)}</q>}</p>}
                 </div>
                 <div class="st-act">
@@ -174,20 +164,6 @@ const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { l
   .st-name { font-weight: var(--fw-semibold); color: var(--fg-default); overflow-wrap: anywhere; }
   .st-why { color: var(--fg-default); }
   .st-failed { color: var(--fg-danger); }
-  .st-words { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); min-width: 0; }
-  .st-line { font-family: var(--font-mono); font-size: var(--text-xs); overflow-wrap: anywhere; }
-  .st-words summary { cursor: pointer; }
-  .st-words pre {
-    margin: var(--space-inline) 0 0;
-    padding: var(--space-inline) var(--space-parts);
-    max-height: 16rem;
-    overflow: auto;
-    background: var(--bg-inset);
-    border-radius: var(--radius-control);
-    font-size: var(--text-xs);
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
   .st-on { margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
   .st-act { align-self: center; }
   @media (max-width: 40rem) {

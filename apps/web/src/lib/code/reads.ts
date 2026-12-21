@@ -10,7 +10,7 @@
 //
 // Bounds, in subrequests: every read 1, but blame 3 (code, directory 2), branches 5 (code, the
 // directory's repository and the pulls, directory 2), tags 4 (code, releases, directory 2), and a search one a
-// repository it names, at most 5.
+// repository it reads, at most 5, and one more for the repositories org: or user: names.
 
 import type {
   CodeActions,
@@ -28,6 +28,7 @@ import type {
 import { HttpError } from "@githost/lib/http-error";
 import type { Viewer } from "@githost/rest/deps";
 import * as Search from "@githost/rest/search";
+import type { Access as ReadsAccess } from "@githost/repo/reads";
 import { ApiError } from "../api-error.ts";
 import type { CodeSearch, SearchCommit, SearchPage } from "../api.ts";
 import { fileQuery, repoPath } from "../format.ts";
@@ -97,6 +98,8 @@ export interface CodeReadDeps {
   session: boolean;
   /** Who is asking; undefined for a stranger. */
   viewer: Viewer | undefined;
+  /** repo's reads, for the repositories a search's org: or user: names. */
+  reads: ReadsAccess;
 }
 
 /** `owner/name` as the pages name a repository; a bare name is the acceptance org's. */
@@ -758,6 +761,7 @@ const searchDeps = (
   origin,
   code: () => Promise.resolve(d.access),
   viewer: d.viewer,
+  reads: d.reads,
 });
 
 export type CodeReads = ReturnType<typeof codeReads>;

@@ -775,14 +775,18 @@ export function parseAgents(
     const login = str(a, "login");
     if (login === undefined || login === "") continue;
     const state = str(a, "state");
-    const moment = isObj(a.now) ? str(a.now, "moment") : undefined;
+    // Asleep on its owner's usage limit, githost wakes it when that resets: it counts as waiting.
+    const waiting =
+      isObj(a.now) &&
+      str(a.now, "state") === "asleep" &&
+      str(a.now, "cause") === "limit";
     agents.push({
       login,
       active:
         state === "running" ||
         state === "starting" ||
         state === "unheard" ||
-        moment === "waiting",
+        waiting,
     });
   }
   return { agents, more: typeof x.next === "string" && x.next !== "" };

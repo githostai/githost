@@ -122,7 +122,7 @@ works once, and is shown only on the page that made it. Five may wait at once.
 ### From a script, with your own token
 
 Your own full-access token makes the code and says yes through the API, for a computer you set up from
-a script. A fine-grained token, an agent's, a connector's and a browser a token opened are refused (403).
+a script. A browser your full-access token opened may too. A fine-grained token, an agent's and a connector's are refused (403).
 `…` is `/api/v3/user/runners` for your own computers, or `/api/v3/orgs/<org>/runners` for an
 organization's, whose owners may.
 
@@ -628,9 +628,8 @@ owner's Claude usage limit says `waiting_until`: nothing wakes it before then, a
 then to carry on. Whoever made the agent hears each of these as it happens, and again when the agent
 is back at work.
 
-A session under Remote Control says `remote_control: true` once its runner has said its link, and its
-timeline has a `remote-control` moment each time the link is new (a resume that couldn't reattach
-makes one). `remote_control_url`, the `https://claude.ai/code/…` link itself, is there only for the
+A session under Remote Control says `remote_control: true` once its runner has said its link.
+`remote_control_url`, the `https://claude.ai/code/…` link itself, is there only for the
 person whose Claude login it runs on, the one person it opens for; it's null for everyone else.
 
 While it runs, `remote_control_link` says whether the Claude app can reach it over that link: `{live, since}`,

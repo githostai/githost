@@ -31,10 +31,8 @@ describe("GET /api/v3/user/agents", () => {
         last_active_at: "2026-12-03T00:00:00Z",
         session_now: {
           session: "s-1",
-          moment: "failed",
-          why: "turn",
-          until: null,
-          detail: "API Error: 529 overloaded",
+          state: "asleep",
+          cause: "turn-refused",
           at: "2026-12-03T00:00:00Z",
         },
       },

@@ -577,6 +577,8 @@ export function mockAuth(
   signIn: Service.SignInInfo,
   /** Whether ada has made any codespaces. */
   codespaces = true,
+  /** Whether saving ledger's unpushed work failed, rather than saved (its access ended). */
+  saveFailed = false,
 ): WorkerOptions {
   return {
     config: {
@@ -606,7 +608,10 @@ export function mockAuth(
           value: JSON.stringify({ ...verifiedAgent(), seal: "v2.seal.run" }),
         },
         SIGN_IN: { type: "text", value: JSON.stringify(signIn) },
-        CODESPACES: { type: "text", value: codespaces ? "some" : "none" },
+        CODESPACES: {
+          type: "text",
+          value: codespaces ? (saveFailed ? "save-failed" : "some") : "none",
+        },
         TOKEN: { type: "text", value: TOKEN },
         ACCOUNT: { type: "text", value: JSON.stringify(account()) },
         RUNNER: { type: "text", value: JSON.stringify(runner()) },
