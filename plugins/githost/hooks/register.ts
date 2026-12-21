@@ -2642,6 +2642,11 @@ export class Courier {
     if (this.out || this.inbox.size === 0 || this.goalRefused) return undefined;
     // Lines no delivery here names can't be acknowledged or found again: never sent under no id.
     if (this.ids.size === 0) {
+      // No path is known to leave one (githost#721): said, so one found isn't lost in silence.
+      this.warn(
+        "unnamed",
+        `githost: ${this.inbox.size} waiting with no delivery to acknowledge them, dropped (githost#721)`,
+      );
       this.inbox.clear();
       this.more = 0;
       return undefined;
