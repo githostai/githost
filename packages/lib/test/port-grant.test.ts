@@ -44,6 +44,39 @@ void it("opens within its minute, and not after", async () => {
   assert.equal(await openPortGrant(keys, grant, NOW + 66_000), undefined);
 });
 
+void it("names a person's own codespace as its address does, and never as an agent's", async () => {
+  const { signing, open } = await keyPair("k1");
+  const keys = new Map([["k1", open]]);
+  const own = {
+    codespace: "my-app-0123456789abcdef",
+    runnerId: "r2",
+    by: 7,
+    port: 3000,
+  };
+  const { grant, exp } = await signPortGrant(signing, own, NOW);
+  assert.deepEqual(await openPortGrant(keys, grant, NOW), { ...own, exp });
+  // Signed naming both, or a name no codespace has: no grant. Named alone, as signPortGrant does: one.
+  for (const [said, opens] of [
+    [{ v: 1, a: 1, c: own.codespace, r: "r2", b: 7, p: 3000 }, false],
+    [{ v: 1, c: "m1", r: "r2", b: 7, p: 3000 }, false],
+    [{ v: 1, c: own.codespace, r: "r2", b: 7, p: 3000 }, true],
+  ] as const) {
+    const payload = Buffer.from(
+      JSON.stringify({ ...said, e: NOW + 60_000, k: "k1" }),
+    ).toString("base64url");
+    const sig = new Uint8Array(
+      await crypto.subtle.sign(
+        { name: "Ed25519" },
+        signing.key,
+        new TextEncoder().encode("githost port grant v1\n" + payload),
+      ),
+    );
+    const text =
+      "ghp1." + payload + "." + Buffer.from(sig).toString("base64url");
+    assert.equal((await openPortGrant(keys, text, NOW)) !== undefined, opens);
+  }
+});
+
 void it("doesn't open altered, or signed by anyone else", async () => {
   const { signing, open } = await keyPair("k1");
   const other = await keyPair("k1");

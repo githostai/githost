@@ -556,6 +556,38 @@ void describe("access taken away holds on the next request", () => {
     deepStrictEqual(await reads(cal, VAULT), NOTHING);
   });
 
+  // An owner's tokens for the organization's agents end with their place in it, however they came by it:
+  // an administrator may put anyone in one (PUT /api/admin/orgs/:org/members/:login), themselves too.
+  void it("an owner an administrator put there, with the agent's token they made", async () => {
+    const agent = `${ORG}/porter`;
+    const tokens = `/api/v3/users/${encodeURIComponent(agent)}/tokens`;
+    const asked = { name: "lasting", permissions: { metadata: "read" } };
+    const answers = async (token: string): Promise<number> => {
+      const res = await call(token, "GET", "/api/v3/user");
+      await res.arrayBuffer();
+      return res.status;
+    };
+    await did(bob, "POST", `/api/v3/orgs/${ORG}/agents`, { name: "porter" });
+    await did(ada, "PUT", `/api/admin/orgs/${ORG}/members/${OWNER}`, {
+      role: "owner",
+    });
+    const made = String(field(await did(ada, "POST", tokens, asked), "token"));
+    const kept = String(field(await did(bob, "POST", tokens, asked), "token"));
+    strictEqual(await answers(made), 200);
+
+    await did(bob, "DELETE", `/api/v3/orgs/${ORG}/members/${OWNER}`);
+    const again = await call(ada, "POST", tokens, asked);
+    const refusal = await again.text();
+    ok(!again.ok, refusal);
+    // The organization's Account ends what they made on its queue, a moment after they leave.
+    const until = Date.now() + 60_000;
+    while ((await answers(made)) !== 401 && Date.now() < until)
+      await new Promise((r) => setTimeout(r, 250));
+    strictEqual(await answers(made), 401);
+    // Only theirs: one an owner still there made goes on.
+    strictEqual(await answers(kept), 200);
+  });
+
   void it("someone taken off a team, its grant their only way in", async () => {
     await did(bob, "PATCH", `/api/v3/orgs/${ORG}`, {
       default_repository_permission: "none",
