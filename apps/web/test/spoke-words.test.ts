@@ -238,7 +238,7 @@ void test("rows without a day come last, together, under none, and never split t
   assert.deepEqual(byDay([], String), []);
 });
 
-test("asksYou: waiting for the viewer, only with something to answer (githost#653)", () => {
+void test("asksYou: waiting for the viewer, only with something to answer (githost#653)", () => {
   const a = spoke(1, "harbor/maps", 1, "On it.");
   const asks = (on: string | null, asked: boolean): Spoke => ({
     ...a,
