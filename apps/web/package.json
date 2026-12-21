@@ -10,6 +10,8 @@
   "dependencies": {
     "@astrojs/cloudflare": "catalog:",
     "@astrojs/react": "catalog:",
+    "@codemirror/merge": "catalog:",
+    "@codemirror/state": "catalog:",
     "@fontsource/host-grotesk": "catalog:",
     "@fontsource/jetbrains-mono": "catalog:",
     "@fontsource/red-hat-text": "catalog:",
