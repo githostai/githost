@@ -765,6 +765,16 @@ async function stepsAfter(
   types: readonly string[],
   most: number,
 ): Promise<boolean> {
+  // A new Tenant's daily names walk (#435) is due at once, and an alarm it sets would run inside a step's
+  // count: it's measured on its own (audit-names), so it's taken out first.
+  await runInDurableObject(
+    stub(),
+    (_: TenantDomain, state: DurableObjectState) => {
+      state.storage.sql.exec(
+        "DELETE FROM actor_queue WHERE type = 'reach/audit-names'",
+      );
+    },
+  );
   for (let i = 0; i < most; i++) {
     let type: string | undefined;
     const rows = await ownRowsOf(stub(), () =>
