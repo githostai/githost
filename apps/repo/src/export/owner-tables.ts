@@ -86,6 +86,8 @@ const TENANT_TABLES: OwnerTables = {
       "every message between agents, and between people and agents, whole: nothing else keeps them",
     timeline_session:
       "when each agent's sessions started, waited, failed and ended, and why",
+    timeline_run:
+      "each agent's runs as they changed: when each session ran, slept and ended, and why, in the causes table's words",
     // What an administrator or an owner decided about an account.
     agent_all:
       "which agents work on all of the owner's repositories, and at what role: each has to be given again",

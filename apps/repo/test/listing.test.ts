@@ -2203,6 +2203,128 @@ describe("the owner's listing row", () => {
     });
   });
 
+  it("keeps each change of its run in the timeline's history once, at the run's own since (#373)", async () => {
+    const run = (
+      seq: number,
+      state: "running" | "asleep" | "none",
+      since: number,
+      session: string | null,
+      cause: "renewed" | null,
+      last: string | null,
+      asks: number | null = null,
+    ): Ingest.StreamEvent => ({
+      type: "account/run",
+      seq,
+      at: 100,
+      accountId: AGENT,
+      state,
+      since,
+      session,
+      resting: null,
+      cause,
+      last,
+      asks,
+      asksAt: asks === null ? null : 50,
+      asksOn: null,
+      asksRepo: null,
+      asksThing: null,
+      asksMachine: null,
+      asksMachineName: null,
+      goal: null,
+      stopped: null,
+    });
+    await deliver(AGENT, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 10,
+        accountId: AGENT,
+        login: "mona/mona-bot",
+        kind: "Bot",
+        ownerId: A.person,
+        name: "",
+      },
+      run(2, "running", 20, "s1", null, null),
+      // Told again with only whom it asks changed: no change of its run.
+      run(3, "running", 20, "s1", null, null, A.person),
+      // A renewal, told in one pass: the end and the start after it.
+      run(4, "none", 30, null, "renewed", "s1"),
+      run(5, "running", 31, "s2", null, null),
+    ]);
+    expect(
+      await within((sql) =>
+        sql
+          .exec(
+            "SELECT session, state, cause, at FROM timeline_run WHERE account_id = ? ORDER BY at, seq",
+            AGENT,
+          )
+          .toArray(),
+      ),
+    ).toEqual([
+      { session: "s1", state: "running", cause: null, at: 20 },
+      { session: "s1", state: "none", cause: "renewed", at: 30 },
+      { session: "s2", state: "running", cause: null, at: 31 },
+    ]);
+  });
+
+  it("carries the session moments kept so far into the runs' history, each as its run, links left out (#373)", async () => {
+    await within((sql) => {
+      sql.exec(
+        "DELETE FROM _migrations WHERE aspect = 'timeline' AND version = 8",
+      );
+      sql.exec("DROP TABLE timeline_run");
+      const moment = (
+        session: string,
+        moment: string,
+        why: string | null,
+        detail: string | null,
+        at: number,
+      ) =>
+        sql.exec(
+          "INSERT INTO timeline_session (account_id, session, moment, why, detail, at) VALUES (?, ?, ?, ?, ?, ?)",
+          AGENT,
+          session,
+          moment,
+          why,
+          detail,
+          at,
+        );
+      moment("s1", "started", null, null, 1);
+      moment("s1", "remote-control", null, null, 2);
+      moment("s1", "waiting", "limit", null, 3);
+      moment("s1", "resumed", null, null, 4);
+      moment("s1", "failed", "turn", null, 5);
+      moment("s1", "ended", "stopped", "stopped, not confirmed: x", 6);
+      moment("s2", "failed", "start", "no machine", 7);
+      moment("s3", "ended", "runner-lost", null, 8);
+      moment("s4", "ended", null, "closed there", 9);
+    });
+    await runInDurableObject(
+      env.TenantDomain.getByName(T),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        applyAspectMigrations(state.storage, TimelineSql.migrations),
+    );
+    expect(
+      await within((sql) =>
+        sql
+          .exec(
+            "SELECT session, state, cause, at FROM timeline_run WHERE account_id = ? ORDER BY at, seq",
+            AGENT,
+          )
+          .toArray(),
+      ),
+    ).toEqual([
+      { session: "s1", state: "running", cause: null, at: 1 },
+      { session: "s1", state: "asleep", cause: "limit", at: 3 },
+      { session: "s1", state: "running", cause: null, at: 4 },
+      { session: "s1", state: "asleep", cause: "turn-refused", at: 5 },
+      { session: "s1", state: "none", cause: "stop-unconfirmed", at: 6 },
+      { session: "s2", state: "none", cause: "start-failed", at: 7 },
+      { session: "s3", state: "none", cause: "machine-lost", at: 8 },
+      { session: "s4", state: "none", cause: "ended", at: 9 },
+    ]);
+  });
+
   it("keeps since when a running agent has been between turns without moving the order, and none for another state", async () => {
     const run = (
       seq: number,
