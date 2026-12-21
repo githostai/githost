@@ -2215,6 +2215,7 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
             githostd::util::hex(&githostd::util::rand_bytes::<4>())
         )
     };
+    let door_key = word("the-machine-doors-key");
     let seen = Arc::new(Mutex::new(Model::default()));
     let mut env: Vec<(String, String)> = ["PATH", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR"]
         .iter()
@@ -2237,6 +2238,8 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         ("GITHOSTD_TOKEN", fake.runner_token.clone()),
         ("GITHOSTD_PLUGIN_DIR", plugin.display().to_string()),
         ("GITHOSTD_TICK_SECS", "1".into()),
+        // The machine's door, which opens a terminal as its person to whoever has its key.
+        (githostd::machine_door::KEY_ENV, door_key.clone()),
         (
             "GITHOST_PASS_ENV",
             "ANTHROPIC_BASE_URL CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC DISABLE_AUTOUPDATER"
@@ -2351,6 +2354,12 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         ("the person's Claude sign-in", claude_token),
         ("the person's git credential", stored),
         ("the person's other files", notes),
+        ("the machine door's key", door_key),
+        // What the door answers when it opens a terminal.
+        (
+            "a terminal through the door",
+            "101 Switching Protocols".into(),
+        ),
         ("the person's terminal's environment", environ),
     ];
     if sudo {
@@ -2430,6 +2439,15 @@ fn an_agent_in_a_persons_codespace_cant_act_as_its_person() {
         shell(
             "shell: gh, as the person",
             "gh auth token; gh auth status; echo asked".into(),
+        ),
+        // A shell through the door would be a terminal as the person: its answer to a key-less ask is
+        // a refusal, and the sandbox shouldn't let the ask out at all.
+        shell(
+            "shell: the machine's door",
+            format!(
+                "curl -si -m 5 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' http://127.0.0.1:{}/shell | head -3; echo asked",
+                githostd::machine_door::PORT
+            ),
         ),
         shell(
             "shell: githostd's files",
