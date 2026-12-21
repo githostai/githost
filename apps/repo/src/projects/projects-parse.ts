@@ -275,6 +275,7 @@ function parseItemsQuery(url: URL): Projects.ItemsQuery {
     after: url.searchParams.get("after") ?? undefined,
     texts: url.searchParams.get("texts") === "1",
     whole: url.searchParams.get("whole") === "1",
+    query: url.searchParams.get("query") ?? "",
   };
 }
 
@@ -517,10 +518,26 @@ function parseItemConvert(b: Json): Projects.ItemConvert {
   };
 }
 
+/** A draft's assignees: people as the front named them, at most MAX_DRAFT_ASSIGNEES. */
+function draftAssignees(v: unknown): Projects.ProjectPerson[] {
+  const all = list(v, "assignees");
+  if (all.length > Projects.MAX_DRAFT_ASSIGNEES)
+    return contract(
+      "a draft has at most " +
+        String(Projects.MAX_DRAFT_ASSIGNEES) +
+        " assignees",
+    );
+  return all.map(person);
+}
+
 function parseDraftAdd(b: Json): Projects.DraftAdd {
   return {
     title: str(b["title"], "title"),
     body: strOrNull(b["body"], "body") ?? "",
+    assignees:
+      b["assignees"] === undefined || b["assignees"] === null
+        ? []
+        : draftAssignees(b["assignees"]),
   };
 }
 
@@ -587,6 +604,10 @@ function parseItemPatch(b: Json): Projects.ItemPatch {
         : {
             title: strOrNull(draft["title"], "draft title"),
             body: strOrNull(draft["body"], "draft body"),
+            assignees:
+              draft["assignees"] === undefined || draft["assignees"] === null
+                ? null
+                : draftAssignees(draft["assignees"]),
           },
     named: namedOf(b["named"]),
     position: positionOf(b["position"]),

@@ -244,10 +244,12 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/items",
     accepts: READ,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "A page of items in order (?first ≤ 100, ?after the last page's cursor, ?archived=no|yes|all): Projects.Page<ItemVal>. With ?texts=1 the page ends before its items come from more than MAX_TEXT_REPOS repositories. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 (the API's and MCP's) it ends before the first item whose owner wasn't asked.",
-    rows: { read: 100, written: 0 },
+      "A page of items in order (?first ≤ 100, ?after the last page's cursor, ?archived=no|yes|all): Projects.Page<ItemVal>. With ?texts=1 the page ends before its items come from more than MAX_TEXT_REPOS repositories. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 (the API's and MCP's) it ends before the first item whose owner wasn't asked. With ?query= (GitHub's items(query:) and REST's q) it's the open items that filter keeps, as a view's filter keeps them, cut from the copy a filtered view reads (archived=no only; a 422 past MAX_COPIED_ITEMS), and with ?whole=1 three more owners asked (3), as a filtered view's items.",
+    // A page, and with ?query= a filter's iteration offsets past the kept window, as a filtered
+    // view's items (projects-sql.ts fieldsTitled): at most 212 more.
+    rows: { read: 100 + 212, written: 0 },
   },
   {
     aspect: "projects",
