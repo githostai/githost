@@ -3577,10 +3577,18 @@ impl Runner {
         let mut env = self.door_env(session)?;
         env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
         let url = format!("{}/{}.git", self.cfg.host().trim_end_matches('/'), r.name);
-        let mut args = vec!["clone".to_string(), "-q".into()];
-        // A repository with nothing in it has no branch to name, and opens as an empty clone.
-        if !is_empty_repository(&url, &env) {
-            args.push(format!("--branch={}", r.branch));
+        let mut args = vec![];
+        // A repository with nothing in it has no branch to name, and opens as an empty clone on the
+        // branch the person chose, so their first push makes it.
+        if is_empty_repository(&url, &env) {
+            args.extend(["-c".into(), format!("init.defaultBranch={}", r.branch)]);
+            args.extend(["clone".into(), "-q".into()]);
+        } else {
+            args.extend([
+                "clone".into(),
+                "-q".into(),
+                format!("--branch={}", r.branch),
+            ]);
         }
         args.extend(["--".into(), url, to.display().to_string()]);
         let mut tried = 0;
