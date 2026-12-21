@@ -5096,8 +5096,7 @@ function agentRow(
     created_at: 1,
     placeholder: 0,
     former_ids: null,
-    deleted_at: null,
-    restorable_until: null,
+    owner_deleted_at: null,
   };
 }
 
