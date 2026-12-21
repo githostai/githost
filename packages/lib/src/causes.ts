@@ -160,10 +160,12 @@ function causeOfWire(v: unknown): Cause | null {
  * "is out of budget: it reads this once it's funded". A cause where a message wakes it says nothing.
  */
 function waitWords(cause: string): string | undefined {
-  if (!isCause(cause)) return "isn't running: it reads this when it's started again";
+  if (!isCause(cause))
+    return "isn't running: it reads this when it's started again";
   const row = causeRow(cause);
   if (row.messageWakes === true) return undefined;
-  if (row.next === "fund") return "is out of budget: it reads this once it's funded";
+  if (row.next === "fund")
+    return "is out of budget: it reads this once it's funded";
   switch (cause) {
     case "limit":
     case "machine-limit":
