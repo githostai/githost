@@ -104,6 +104,12 @@ interface HeldPort {
   take(agent: number): Promise<void>;
 }
 
+/** The Inbox of a person this agent answers to: one subrequest. */
+interface AskerPort {
+  /** `POST /answered` at the person's own Inbox: they wrote to the agent, having seen what it said. */
+  answered(personId: number, body: Inbox.AnsweredBody): Promise<void>;
+}
+
 /** The repositories whose comments mentioned the agent: one subrequest each. */
 interface InboxRepoPort {
   /** `POST /mentions/heard` at one repository: the agent heard these comments that mentioned it. */
@@ -125,6 +131,7 @@ interface InboxPorts {
   readonly tenant: InboxTenantPort;
   readonly heir: HeirPort;
   readonly held: HeldPort;
+  readonly asker: AskerPort;
   readonly repo: InboxRepoPort;
 }
 

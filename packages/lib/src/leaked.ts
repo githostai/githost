@@ -1,5 +1,5 @@
-// githost's own raw tokens where they shouldn't be: in a transcript, or in pushed history (githost's wiki,
-// How-a-leaked-githost-token-is-stopped). A token's text is `gh<kind>_` + 43 base64url
+// githost's own raw tokens where they shouldn't be: in a transcript, or in pushed history
+// (docs/contributing/secrets.md). A token's text is `gh<kind>_` + 43 base64url
 // characters + `.` + version + `.` + account id (apps/auth/src/credential/credential.ts, mintToken),
 // so a match names the one account that can tell whether it's live, and revoke it.
 //

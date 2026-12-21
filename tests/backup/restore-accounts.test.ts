@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import {
   restoreAccounts,
+  keyReposOf,
+  restoreHomes,
   restoreSignin,
   type Client,
 } from "../../scripts/backup.ts";
@@ -156,6 +158,99 @@ void test("the administrator who starts a restore keeps their id and site role",
       l.startsWith("PUT /api/admin/signin "),
     );
     assert.match(policy ?? "", /"join":"invite"/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("an agent's end comes back as the backup has it, and a line that can't say sends none (#188)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "restore-accounts-"));
+  try {
+    const file = join(dir, "accounts.jsonl");
+    const ended = "2026-12-01T10:00:00.000Z";
+    const lines = [
+      {
+        format: 4,
+        signin: {
+          name: "old",
+          join: "invite",
+          domains: [],
+          verifiedEmail: false,
+          invites: [],
+        },
+      },
+      { login: "bob", type: "User", siteAdmin: false, revoked: false },
+      {
+        login: "bob/ended",
+        type: "Bot",
+        owner: "bob",
+        may_start: false,
+        endedAt: ended,
+      },
+      {
+        login: "bob/never",
+        type: "Bot",
+        owner: "bob",
+        may_start: false,
+        endedAt: null,
+      },
+      {
+        login: "bob/unsaid",
+        type: "Bot",
+        owner: "bob",
+        may_start: false,
+      },
+    ];
+    writeFileSync(file, lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+    const { c, calls } = recording();
+    const out = await restoreAccounts(c, file);
+    // Set at each agent's home last, once grants and repositories are back: the restore's own steps each
+    // read as an end there, and nothing else tells it which repositories gave the agent keys.
+    assert.deepEqual(out.homes, [
+      { login: "bob/ended", endedAt: ended },
+      { login: "bob/never", endedAt: null },
+      { login: "bob/unsaid" },
+    ]);
+    const keyRepos = await keyReposOf(
+      {
+        file: (repo: string, path: string) =>
+          Promise.resolve(
+            path !== "keys.json" || repo === "bob/none"
+              ? null
+              : JSON.stringify({
+                  keys: [],
+                  users: [{ agent: "Bob/Ended" }, { agent: "bob/ended" }],
+                  used: [],
+                  secrets: [],
+                }),
+          ),
+      },
+      ["bob/shop", "bob/none", "bob/tools"],
+    );
+    assert.deepEqual([...keyRepos], [["bob/ended", ["bob/shop", "bob/tools"]]]);
+    const last = recording();
+    assert.deepEqual(await restoreHomes(last.c, out.homes, keyRepos), []);
+    assert.deepEqual(last.calls, [
+      `PUT /api/admin/accounts/bob%2Fended/home ${JSON.stringify({ endedAt: ended, keyRepos: ["bob/shop", "bob/tools"] })}`,
+      `PUT /api/admin/accounts/bob%2Fnever/home ${JSON.stringify({ endedAt: null, keyRepos: [] })}`,
+      // Absent, not null: null would say it never ended, and bring back what it was given before an end.
+      `PUT /api/admin/accounts/bob%2Funsaid/home ${JSON.stringify({ keyRepos: [] })}`,
+    ]);
+    const restoreOf = (name: string): Record<string, unknown> => {
+      const line = calls.find((l) =>
+        l.startsWith(`PUT /api/admin/accounts/bob%2F${name} `),
+      );
+      assert.ok(line !== undefined, calls.join("\n"));
+      const body: unknown = JSON.parse(line.slice(line.indexOf(" {") + 1));
+      assert.ok(typeof body === "object" && body !== null && "restore" in body);
+      const restore: unknown = body.restore;
+      assert.ok(typeof restore === "object" && restore !== null);
+      return { ...restore };
+    };
+    assert.equal(restoreOf("ended")["endedAt"], ended);
+    assert.equal(restoreOf("never")["endedAt"], null);
+    // Absent, not null: null would say it never ended, and bring back what it was given before an end.
+    assert.ok(!("endedAt" in restoreOf("unsaid")));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
