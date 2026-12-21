@@ -191,9 +191,9 @@ const retire = {
   caller: { kind: "seal", as: "person", token: "session" },
   body: { reason: null },
   status: 202,
-  answer: null,
+  answer: { already: false },
   match: [],
-} satisfies Fixture<Agents.RetireBody, null>;
+} satisfies Fixture<Agents.RetireBody, Agents.RetireAnswer>;
 
 const replaceTokens = {
   name: "an agent's person owner replaces its every token with one",
@@ -333,7 +333,6 @@ const code = {
     redirectUri: "http://127.0.0.1:33418/callback",
     scopes: ["mcp"],
     resource: "http://127.0.0.1:8787/mcp",
-    acts: ["goals"],
     codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
   },
   status: 201,

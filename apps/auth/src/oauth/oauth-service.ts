@@ -6,7 +6,6 @@ import { HttpError } from "@githost/lib/http-error";
 import * as AccountOps from "../account/account-ops.ts";
 import type * as Client from "../client.ts";
 import * as ConnectorClient from "../connector/connector-client.ts";
-import * as ConnectorOpen from "../connector/connector-open.ts";
 import { personActedFor, requirePersonFor } from "../route-guard.ts";
 import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
@@ -110,9 +109,7 @@ async function getRequest(
   return AccountOps.json(view);
 }
 
-function parseConsent(body: unknown): Service.OAuthConsent & {
-  readonly acts: readonly ConnectorOpen.Act[];
-} {
+function parseConsent(body: unknown): Service.OAuthConsent {
   if (!AccountOps.isRecord(body))
     throw new HttpError({
       status: 422,
@@ -120,22 +117,13 @@ function parseConsent(body: unknown): Service.OAuthConsent & {
       message: "Expected {request, approve}",
     });
   const { request, approve } = body;
-  // None named by a page that named none.
-  const acts = strings(body["acts"] ?? []);
-  if (
-    typeof request !== "string" ||
-    typeof approve !== "boolean" ||
-    acts === undefined ||
-    !acts.every(ConnectorOpen.isAct)
-  )
+  if (typeof request !== "string" || typeof approve !== "boolean")
     throw new HttpError({
       status: 422,
       type: "invalid",
-      message:
-        "request: the sealed request; approve: true or false; acts: of " +
-        ConnectorOpen.ACTS.join(", "),
+      message: "request: the sealed request; approve: true or false",
     });
-  return { request, approve, acts: acts.filter(ConnectorOpen.isAct) };
+  return { request, approve };
 }
 
 /** auth's claim for the person, for their Account's connector routes. */
@@ -192,7 +180,6 @@ async function postConsent(
       redirectUri: sealed.redirectUri,
       scopes: sealed.scopes,
       resource: sealed.resource,
-      acts: consent.acts,
       codeChallenge: sealed.challenge,
     },
   );

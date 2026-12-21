@@ -447,7 +447,7 @@ const projectView: Tool = {
   name: "project_view",
   title: "A Project's view",
   description:
-    "Read a Project: its fields (with each single select's options and each iteration), its views, and a page of one view's items in that view's order with its filter applied, each with its values by field name. Archived items are in no view: project_archived lists them. `view` is a view's number (the first view when absent); `after` pages (the `next` of the page before): a page may hold fewer than `limit`, so go on until `next` is null. With `still_checking` there are no items yet, not none: call again with `next`. An item's `item` is what project_set_item takes.",
+    "Read a Project: its fields (with each single select's options and each iteration), its views, and a page of one view's items in that view's order with its filter applied, each with its values by field name. Archived items are in no view: project_archived lists them. `view` is a view's number (the first view when absent); `after` pages (the `next` of the page before): a page may hold fewer than `limit`, even none, so go on until `next` is null. `total` counts the view's items, or is null for a filtered view, whose pages count only what they hold. With `still_checking` there are no items yet, not none: call again with `next`. An item's `item` is what project_set_item takes.",
   inputSchema: object(
     {
       owner: S.owner,
@@ -528,7 +528,9 @@ const projectView: Tool = {
           url: projectPage(ctx, p) + "/views/" + String(view.number),
         },
         items: got.page.rows.map((i) => itemBrief(got.fields, i)),
-        total: got.unasked ? null : got.page.total,
+        // A filtered view's page holds what matched among the items it looked at: what matches past
+        // it isn't counted (githost#715).
+        total: got.unasked || !got.counted ? null : got.page.total,
         next: got.page.after,
         ...(got.unasked ? { still_checking: STILL_CHECKING } : {}),
       },
@@ -538,11 +540,16 @@ const projectView: Tool = {
         ": " +
         (got.unasked
           ? STILL_CHECKING
-          : String(got.page.rows.length) +
-            " of " +
-            String(got.page.total) +
-            " items" +
-            (got.page.after === null ? "." : "; more with after.")),
+          : got.counted
+            ? String(got.page.rows.length) +
+              " of " +
+              String(got.page.total) +
+              " items" +
+              (got.page.after === null ? "." : "; more with after.")
+            : String(got.page.rows.length) +
+              (got.page.rows.length === 1 ? " item" : " items") +
+              " matched on this page" +
+              (got.page.after === null ? "." : "; more may match with after.")),
     );
   },
 };

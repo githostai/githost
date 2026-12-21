@@ -807,6 +807,22 @@ function aboutOf(
 const CLOCKS_APART_MS = 5_000;
 
 /**
+ * A start held on its person stands for its ask while its live session is starting: it can't run to ask.
+ * One kept from an earlier start, held before this one began, isn't about it (1 R).
+ */
+function heldAskOf(
+  context: Account.Context,
+  live: Session.Val | undefined,
+): Session.MachineAsk | null {
+  if (live?.state !== "starting") return null;
+  const kept = SessionSql.selectMachineAsk(
+    context.sql,
+    context.entity.accountId,
+  );
+  return kept !== null && kept.at >= live.since - CLOCKS_APART_MS ? kept : null;
+}
+
+/**
  * Tell the agent's home Tenant its run (account/run): its compact state and what its live session
  * is on, where either changes. The listing row's run until step 5's run transitions replace it.
  */
@@ -827,18 +843,7 @@ function recordRun(
   const now = Date.now();
   const rest =
     live === undefined ? null : GoalSql.selectRest(context.sql, live);
-  // A start held on its person stands for its ask while its live session is starting: it can't run to ask.
-  // One kept from an earlier start, held before this one began, isn't about it.
-  const kept =
-    live?.state === "starting"
-      ? SessionSql.selectMachineAsk(context.sql, agent.accountId)
-      : null;
-  const held =
-    kept !== null &&
-    live !== undefined &&
-    kept.at >= live.since - CLOCKS_APART_MS
-      ? kept
-      : null;
+  const held = heldAskOf(context, live);
   const asks = held === null ? asksOf(rest) : null;
   StreamOps.record(
     context,
@@ -4998,9 +5003,21 @@ function relayShell(
   const [client, server] = [pair[0], pair[1]];
   server.accept();
   let open = true;
-  const end = (code: number, reason: string): void => {
+  const opened = Date.now();
+  // gh's tunnel says who ended it, and how, since nothing else records a WebSocket's end (#683).
+  const end = (code: number, reason: string, by: string): void => {
     if (!open) return;
     open = false;
+    if (protocol === "tunnel-relay-client")
+      console.log(
+        "machine/tunnel: closed by",
+        by,
+        code,
+        reason.slice(0, 120),
+        "after",
+        Date.now() - opened,
+        "ms",
+      );
     try {
       ended();
     } catch (error) {
@@ -5023,7 +5040,7 @@ function relayShell(
     checked = now;
     void stillMay()
       .then((may) => {
-        if (!may) end(4403, "no longer yours to open");
+        if (!may) end(4403, "no longer yours to open", "githost");
       })
       .finally(() => {
         asking = false;
@@ -5034,7 +5051,7 @@ function relayShell(
     try {
       door.send(event.data as string | ArrayBuffer);
     } catch {
-      end(1011, "the machine went away");
+      end(1011, "the machine went away", "machine");
     }
   });
   door.addEventListener("message", (event) => {
@@ -5042,13 +5059,15 @@ function relayShell(
     try {
       server.send(event.data as string | ArrayBuffer);
     } catch {
-      end(1000, "closed");
+      end(1000, "closed", "client");
     }
   });
-  server.addEventListener("close", (e) => end(e.code, e.reason));
-  door.addEventListener("close", (e) => end(e.code, e.reason));
-  server.addEventListener("error", () => end(1011, "error"));
-  door.addEventListener("error", () => end(1011, "the machine went away"));
+  server.addEventListener("close", (e) => end(e.code, e.reason, "client"));
+  door.addEventListener("close", (e) => end(e.code, e.reason, "machine"));
+  server.addEventListener("error", () => end(1011, "error", "client"));
+  door.addEventListener("error", () =>
+    end(1011, "the machine went away", "machine"),
+  );
   return new Response(null, {
     status: 101,
     webSocket: client,
@@ -5304,10 +5323,35 @@ async function listSessions(
     }),
     chosen: SessionSql.selectModelChoice(context.sql, context.entity.accountId),
     yourLogin: nextOnTheirLogin(access),
+    held: heldOf(access, open),
     next,
     prunedBefore:
       SessionSql.selectState(context.sql, context.entity.accountId)
         ?.prunedBefore ?? null,
+  };
+}
+
+/**
+ * What its starting session waits on its person for (program#474), as a reader of its sessions may see
+ * it: which codespace or computer only to that person, whose machine it is to anyone else (1 R).
+ */
+function heldOf(
+  access: Account.ContextAccess,
+  open: Session.Val | undefined,
+): Session.ListHeld | null {
+  if (access.context.entity.type !== "Bot") return null;
+  const ask = heldAskOf(access.context, open);
+  if (ask === null) return null;
+  const principal = AccountOps.principalOf(access);
+  const theirs = principal?.kind === "user" && principal.id === ask.account;
+  return {
+    person: ask.account,
+    on: ask.on,
+    reason: ask.reason,
+    machine: theirs
+      ? { name: ask.runner.name, displayName: ask.runner.displayName }
+      : null,
+    since: ask.at,
   };
 }
 
@@ -7740,6 +7784,10 @@ async function tellAsleep(
   const agent = context.entity;
   if (agent.type !== "Bot") return;
   const attempt = message.attempt ?? 0;
+  const runner = SessionSql.select(context.sql, {
+    accountId: agent.accountId,
+    id: message.session,
+  })?.runner;
   let done: boolean;
   try {
     const token = await signService({
@@ -7755,6 +7803,9 @@ async function tellAsleep(
       {
         sessionId: message.session,
         at: message.at,
+        // Where it ran: the Inbox asks that runner's queue whether a session it holds asleep is running
+        // again before it refuses its takes (githost#229).
+        ...(runner === undefined ? {} : { runner }),
         ...(message.again === true ? { again: true } : {}),
         ...(message.ended === true ? { ended: true } : {}),
       },

@@ -146,6 +146,8 @@ under `/api/v3`, with `{"message"}` errors. Changing them needs a session or a f
   With `?sort=tree|changed|status`, each row also has `run`, its newest live session as a workflow run
   (`{"id", "status", "since"}`, `null` when none is live). `status` is `in_progress` while it works,
   `queued` while it starts or waits for a place to run in, and `waiting` while it's asleep or has been between turns for 45 seconds.
+  Its `cause` is `no-place` while it waits for a place (as many of its owner's agents are running as may at once),
+  an asleep one's refused wake's cause, or `null`.
   Each such row also has `held_goal`, the goal it was set, or `null`:
   `{"state", "sentence", "set_by", "set_at", "claim", "last_call", "may_call", "version"}`.
   - `set_by` and `last_call.by` are logins.

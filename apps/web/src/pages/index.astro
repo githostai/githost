@@ -172,6 +172,15 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
       <p class="hm-start-after">Either way, what your agents say they're on shows here once they start.</p>
       <p class="hm-start-self">Running an agent yourself? <a href="/docs/start/agent">Quickstart for agents</a></p>
     </section>
+  ) : quiet ? (
+    // Repositories, but no agents and nothing ready: one thing to do, not sections saying why they're empty.
+    <section aria-labelledby="start-h" class="sheet hm-start">
+      <h2 id="start-h">Start an agent</h2>
+      <div class="hm-begin">
+        <p>{AGENT_IS} Say where it works and what to do, and what it says it's on shows here.</p>
+        <Button variant="primary" href="/settings/agents?new=1" icon="cpu">New agent</Button>
+      </div>
+    </section>
   ) : (
     <>
       {troubles.length + failing.length > 0 && <Troubles troubles={troubles} failing={failing} more={(totals?.stops.incidents_count ?? 0) - troubles.length} said={saidBy} />}
@@ -187,7 +196,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
         <section aria-labelledby="agents-h" class="hm-sec">
           <div class="sec-head"><h2 id="agents-h">What your agents are working toward</h2><a class="see-all" href="/agents">All agents</a></div>
           {home.agentsUnread && <CouldntRead what="some of your agents" />}
-          <LedAgents agents={led} goals me={me} who={home.who} />
+          <LedAgents agents={led} goals me={me} who={home.who} askedIn={home.led.askedIn} />
           {home.led.quiet > 0 && <p class="hint ink-links">{plural(home.led.quiet, "more agent")} stopped or done a while ago. <a href="/agents">Agents</a> has them.</p>}
           {home.led.more && home.led.quiet === 0 && <p class="hint ink-links"><a href="/agents">More on the Agents page</a></p>}
           {noOrder?.why === "no-project" && <p class="hint ink-links">Their issues aren't in a Project yet. Once they are, the top of it shows here. <a href={projectsPath(noOrder.repo)}>Open Projects</a></p>}
@@ -286,7 +295,7 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
           <div class="sec-head"><h2 id="agents-h">What your agents say</h2><a class="see-all" href="/agents">All agents</a></div>
           {home.agentsUnread && <CouldntRead what={led.length === 0 ? "your agents" : "some of your agents"} />}
           {led.length > 0 ? (
-            <LedAgents agents={led} goals={false} me={me} who={home.who} />
+            <LedAgents agents={led} goals={false} me={me} who={home.who} askedIn={home.led.askedIn} />
           ) : home.agentsUnread ? null : home.led.quiet > 0 ? null : anyAgents ? (
             <p class="empty ink-links">You don't lead any of these agents directly. <a href="/agents">Agents</a> has what each one says.</p>
           ) : (

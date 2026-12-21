@@ -221,6 +221,139 @@ describe("REST v3 runners", () => {
     expect((await call(w, "POST", base + "/mona", { auth })).status).toBe(405);
   });
 
+  it("offers a computer for a repository's workflows and takes it off, on the page's checks and in its order", async () => {
+    /** mona/diary: the repository decides who administers it (its fake here says yes). */
+    const DIARY = { id: 700, owner_id: 101, name: "diary" };
+    const offered: { repoId: number; fullName: string }[] = [];
+    let addedBy = 102;
+    let refused: string | null = null;
+    const w = fakeWorld({
+      repos: [DIARY],
+      account: (s) =>
+        s.path === "/runners/" + ID + "/allowed"
+          ? { status: 200, body: { createdBy: addedBy, allowed: [] } }
+          : account(s),
+      runnerQueue: (s) => {
+        if (s.path === "/workflows" && s.method === "GET")
+          return {
+            status: 200,
+            body: {
+              name: "studio",
+              os: "macos",
+              arch: "arm64",
+              refused,
+              repos: offered.map((r) => ({
+                ...r,
+                // Named from the directory, which has mona and not the caller.
+                offeredBy: 101,
+                offeredAt: 2000,
+              })),
+            },
+          };
+        if (s.path === "/workflows/repos/700" && s.method === "PUT") {
+          offered.push({ repoId: 700, fullName: "mona/diary" });
+          return {
+            status: 200,
+            body: {
+              repoId: 700,
+              fullName: "mona/diary",
+              offeredBy: 102,
+              offeredAt: 2000,
+            },
+          };
+        }
+        if (s.path === "/workflows/repos/700" && s.method === "DELETE") {
+          offered.length = 0;
+          return { status: 204, body: null };
+        }
+        return queue(s);
+      },
+      repo: (s) =>
+        s.path === "/ci/computers/" + ID
+          ? s.method === "PUT"
+            ? { status: 200, body: {} }
+            : { status: 204, body: null }
+          : undefined,
+    });
+    const auth = "Bearer " + w.accounts.person.token;
+    const base = "/api/v3/user/runners/" + ID + "/workflows";
+    const writes = (from: number) =>
+      w.sent
+        .slice(from)
+        .filter(
+          (s) =>
+            (s.to === "repo" || s.to === "runner-queue") && s.method !== "GET",
+        )
+        .map((s) => [s.to, s.method, s.path]);
+
+    let n = w.sent.length;
+    const put = await call(w, "PUT", base + "/mona/diary", { auth });
+    expect(put.status).toBe(200);
+    expect(put.body).toEqual({
+      id: 700,
+      full_name: "mona/diary",
+      offered_by: "hubot",
+      offered_at: "1970-01-01T00:00:02Z",
+    });
+    // The repository's list first, so a change half done leaves the computer refusing.
+    expect(writes(n)).toEqual([
+      ["repo", "PUT", "/ci/computers/" + ID],
+      ["runner-queue", "PUT", "/workflows/repos/700"],
+    ]);
+    const list = await call(w, "GET", base, { auth });
+    expect(list.body).toEqual({
+      name: "studio",
+      os: "macos",
+      arch: "arm64",
+      refused: null,
+      repositories: [
+        {
+          id: 700,
+          full_name: "mona/diary",
+          offered_by: "mona",
+          offered_at: "1970-01-01T00:00:02Z",
+        },
+      ],
+    });
+
+    n = w.sent.length;
+    expect(
+      (await call(w, "DELETE", base + "/mona/diary", { auth })).status,
+    ).toBe(204);
+    // The computer's side first: it takes no more at once.
+    expect(writes(n)).toEqual([
+      ["runner-queue", "DELETE", "/workflows/repos/700"],
+      ["repo", "DELETE", "/ci/computers/" + ID],
+    ]);
+
+    // A repository nobody can see, and one that isn't there, answer alike, before anything is written.
+    n = w.sent.length;
+    expect(
+      (await call(w, "PUT", base + "/mona/nowhere", { auth })).status,
+    ).toBe(404);
+    expect(writes(n)).toEqual([]);
+    // A computer that takes no workflow jobs says why.
+    refused = "Windows takes none yet";
+    const no = await call(w, "PUT", base + "/mona/diary", { auth });
+    expect(no.status).toBe(422);
+    expect(JSON.stringify(no.body)).toContain("Windows takes none yet");
+    refused = null;
+    // Only whoever added the computer offers it: jobs run there as them.
+    addedBy = 101;
+    n = w.sent.length;
+    expect((await call(w, "PUT", base + "/mona/diary", { auth })).status).toBe(
+      403,
+    );
+    expect(writes(n)).toEqual([]);
+    expect((await call(w, "POST", base + "/mona/diary", { auth })).status).toBe(
+      405,
+    ); // A fine-grained token learns no repository's name from it.
+    const narrowed = await call(w, "GET", base, {
+      auth: "Bearer " + w.accounts.narrow.token,
+    });
+    expect(narrowed.status).toBe(403);
+  });
+
   it("makes a code, shows a join without its words, and says yes with the words from the computer", async () => {
     const w = world();
     const auth = "Bearer " + w.accounts.person.token;

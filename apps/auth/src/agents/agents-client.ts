@@ -365,10 +365,17 @@ async function rechainAgent(
   access: Client.AccountAccess,
   ref: Account.Ref,
   body: Agents.RechainBody,
-): Promise<void> {
-  await Client.callAccount(access, ref, "POST", "/tree/rechain", {
-    json: body,
-  });
+): Promise<Agents.RechainAnswer> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/tree/rechain",
+    {
+      json: body,
+    },
+  );
+  return response.json<Agents.RechainAnswer>();
 }
 
 /** `POST /tree/children/:id/reassign`: a creator hands a child to another of its own (202). */

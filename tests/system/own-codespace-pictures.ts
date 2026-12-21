@@ -19,8 +19,8 @@ import {
 
 /**
  * When the walk calls: `signed-out` before its person signs in to Claude there, `standing-by` once githost-runner
- * stands by, `waking` with the codespace stopped (each look presses Wake where it's offered, and is taken once
- * it's waking), `app` with a program listening on a port (the terminal dock's Running strip).
+ * stands by, `waking` with the codespace stopped (opening it starts it, each look presses Start where it's offered,
+ * and is taken while it's starting), `app` with a program listening on a port (the terminal dock's Running strip).
  */
 export type Moment = "signed-out" | "standing-by" | "waking" | "app";
 
@@ -132,8 +132,8 @@ export async function pictures(r: PictureRequest): Promise<readonly string[]> {
         page.setDefaultTimeout(30_000);
         await page.goto(`${r.base}/codespaces/${encodeURIComponent(r.name)}`);
         if (r.moment === "waking") {
-          const wake = page.getByRole("button", { name: /^Wake / });
-          const waking = page.getByRole("heading", { name: /^Waking / });
+          const wake = page.getByRole("button", { name: /^Start / });
+          const waking = page.getByRole("heading", { name: /^Starting / });
           await wake.or(waking).first().waitFor({ timeout: 60_000 });
           if (await wake.isVisible()) await wake.tap();
           await waking.waitFor({ timeout: 30_000 });
