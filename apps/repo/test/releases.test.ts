@@ -574,11 +574,12 @@ describe("releases", () => {
     expect((await post({ tag: "v0", target: OLD })).status).toBe(201);
     expect(await tagOid(stub, "v0")).toBe(OLD);
     expect(asked).toEqual([{ action: "reach", params: SOME_OLD }]);
-    // A commit that isn't here; and one nobody asks the engine about without the right to write.
+    // A commit nothing here reaches is looked for from the default branch, then from every tip; and
+    // nobody asks the engine about one without the right to write.
     expect(await post({ tag: "v9", target: "d".repeat(40) })).toMatchObject({
       status: 422,
     });
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(3);
     expect(
       (
         await as(stub, STRANGER, "POST", "/releases", {
@@ -587,7 +588,7 @@ describe("releases", () => {
         })
       ).status,
     ).toBe(403);
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(3);
   });
 
   it("a release's target is a commit here", async () => {
