@@ -18,7 +18,6 @@
 // at most what one lost answer left (the repository 2, the issue 1, or the lead 5).
 
 import * as AgentsClient from "@githost/auth/agents-client";
-import type * as Agents from "@githost/auth/agents";
 import * as BudgetClient from "@githost/auth/budget-client";
 import * as PlaceClient from "@githost/auth/place-client";
 import type * as Proposal from "@githost/auth/proposal";
@@ -52,6 +51,11 @@ import { myOrgs } from "./orgs";
 import { listRunners } from "./runners";
 import { agentNamed, onAccount } from "./sessions";
 import { amountWords, claudeHere } from "./start";
+import {
+  leadGrant,
+  leadIsThisStart,
+  repositoryIsThisStart,
+} from "./this-start";
 
 /** Whom a program may belong to: the person, or an organization they own. */
 export interface ProgramOwner {
@@ -152,33 +156,6 @@ export async function readTarget(
     missing: files.filter((f) => !has.has(f)),
     there: files.filter((f) => has.has(f)),
   };
-}
-
-/** What a lead may do: read and write that one repository's code, issues and pull requests, and nothing else. */
-export const leadGrant = (repoId: number): Agents.Grant => ({
-  scopes: { contents: "write", issues: "write", pull_requests: "write" },
-  repos: [repoId],
-  refs: null,
-  paths: null,
-  expiresAt: null,
-  makesRepos: false,
-});
-
-/** Whether an agent's grant is the one this start gives. */
-export function isLeadGrant(g: Agents.Grant | null, repoId: number): boolean {
-  if (g === null || g.repos === "all") return false;
-  const want = leadGrant(repoId);
-  const scopes = Object.entries(g.scopes);
-  return (
-    g.repos.length === 1 &&
-    g.repos[0] === repoId &&
-    scopes.length === Object.keys(want.scopes).length &&
-    scopes.every(([k, v]) => want.scopes[k] === v) &&
-    g.refs === null &&
-    g.paths === null &&
-    g.expiresAt === null &&
-    !g.makesRepos
-  );
 }
 
 /** Which part of the form a refusal is about. */
@@ -410,12 +387,7 @@ async function makeRepository(
         const v = await onRepo(s, "repo view", (a) =>
           RepoClient.get(a, held.id),
         );
-        if (
-          v.empty &&
-          v.repo.createdAt >= since &&
-          v.repo.visibility === repo.visibility
-        )
-          return held.id;
+        if (repositoryIsThisStart(v, repo.visibility, since)) return held.id;
       }
     }
     throw new Stop("name", `${full} can't be made: ${whyOf(e)}`);
@@ -563,10 +535,16 @@ async function leadMade(
       SessionClient.listSessions(a, ref, { before: null, limit: 1 }),
     ),
   ]);
-  return tree.creatorId === makerId &&
-    isLeadGrant(grant.grant, repoId) &&
-    budget.state.budget === plan.budget &&
-    sessions.sessions.length === 0
+  return leadIsThisStart(
+    {
+      createdAt: agent.createdAt ?? 0,
+      creatorId: tree.creatorId,
+      grant: grant.grant,
+      budget: budget.state.budget,
+      sessions: sessions.sessions.length,
+    },
+    { since, makerId, repoId, budget: plan.budget },
+  )
     ? agent.id
     : null;
 }

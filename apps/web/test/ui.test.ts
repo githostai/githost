@@ -206,6 +206,7 @@ const PAGES: readonly (readonly [
   ["/orgs", "Your organizations"],
   ["/organizations/new", "Create a new organization"],
   ["/new", "Create a new repository"],
+  ["/new/program", "Start a program"],
   ["/pulls", "Pull requests"],
   ["/agents", "Agents"],
   ["/agents/ada/builder-1", "Builder"],
