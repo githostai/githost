@@ -1154,6 +1154,18 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
       status: 200,
       body: { caps: rateCaps(field(s.body, "caps")), state: rateState(null) },
     };
+  // An organization deleted, or restored: who may is auth's, tested there.
+  if ((s.method === "PUT" || s.method === "DELETE") && s.path === "/deletion")
+    return {
+      status: 200,
+      body: {
+        deletion:
+          s.method === "PUT"
+            ? { at: 1, byId: 102, byLogin: "hubot", until: 2 }
+            : null,
+        mayRestore: s.method === "PUT",
+      },
+    };
   if (s.method === "GET" && s.path === "/caps")
     return { status: 200, body: capsView({}) };
   if (s.method === "PUT" && s.path === "/caps") {
@@ -5271,6 +5283,19 @@ function directoryRows(
         deleted_at: r.deleted_at ?? null,
       }));
   }
+  // A deleted organization by its login: one, `gone`, which the other lookups don't name.
+  if (sql.includes("type = 'Organization' AND deleted_at IS NOT NULL"))
+    return params[0] === "gone"
+      ? [
+          {
+            id: 501,
+            login: "acceptance",
+            deleted_at: 1,
+            deleted_by: 102,
+            restorable_until: 2,
+          },
+        ]
+      : [];
   // Organizations with no owner who can act (org-owners.ts): one, while another hasn't told its owners.
   if (sql.includes("EXISTS (SELECT 1 FROM org_owners x"))
     return [{ id: 501, login: "acceptance" }];

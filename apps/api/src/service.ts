@@ -1125,7 +1125,11 @@ async function routeV3(routing: ApiRouting): Promise<Response> {
     if (s.length === 2)
       return method === "PATCH"
         ? await OrgV3Ops.patchOrg(call, b)
-        : await get(() => RestOps.getOrg(call, b));
+        : method === "DELETE"
+          ? await OrgV3Ops.deleteOrg(call, b)
+          : await get(() => RestOps.getOrg(call, b));
+    if (s.length === 3 && c === "restore")
+      return await post(() => OrgV3Ops.restoreOrg(call, b));
     if (s.length === 3 && c === "invitations")
       return await get(() => OrgV3Ops.getOrgInvitations(call, b));
     if (s.length === 4 && c === "invitations" && s[3] !== undefined) {
