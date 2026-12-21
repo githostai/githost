@@ -47,24 +47,6 @@ const sessionMigrations: readonly Migration[] = [
   { aspect: "session-open", version: 2, name: "by-ends", sql: open0002 },
   // Likewise a column of Session.
   { aspect: "session-link", version: 1, name: "link", sql: link0001 },
-  // What else woke it, as JSON {count, also}: how many waiting lines others caused, and what the session
-  // names of the rest (at most Inbound.WAKE_ALSO); null when one woke it. A column of Session, added only
-  // where it's missing: its first release had it at session-woken/1, a number that accounts older than
-  // session/0013 had already recorded for `wokenFrom`, so they skipped it, and newer ones have it.
-  {
-    aspect: "session-woken-also",
-    version: 1,
-    name: "column",
-    run: ({ sql }) => {
-      const has = sql
-        .exec(
-          "SELECT 1 FROM pragma_table_info('Session') WHERE name = 'wokenAlso'",
-        )
-        .toArray();
-      if (has.length === 0)
-        sql.exec("ALTER TABLE Session ADD COLUMN wokenAlso TEXT");
-    },
-  },
 ];
 
 /**

@@ -7,7 +7,6 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import { describe, expect, it } from "vitest";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Account from "../../src/account/account.ts";
-import * as SessionSql from "../../src/session/session-sql.ts";
 import { ACCOUNT_FIXTURES } from "../fixtures/account.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { makeWorld, matched, resetWorld, send, sentTo } from "./replay.ts";
@@ -174,66 +173,5 @@ describe("the schema, once per wake (lib/migrate.ts Schema)", () => {
       expect(request.read).toBeLessThanOrEqual(2);
       expect(request.written).toBe(0);
     });
-  });
-});
-
-describe("what else woke a session, on an account made before that was kept", () => {
-  /** The account as an earlier githost left it, then woken by this one; whether it has the column once. */
-  async function woken(
-    before: (sql: SqlStorage) => void,
-  ): Promise<{ readonly columns: number; readonly recorded: string[] }> {
-    const f = ACCOUNT_FIXTURES.constructAPerson;
-    await makeWorld(f);
-    expect((await send(f)).status).toBe(201);
-    const stub = env.AccountDomain.getByName(
-      Account.objectName({ accountId: ACCOUNTS.person }),
-    );
-    return runInDurableObject(stub, (instance, state) => {
-      if (!(instance instanceof AccountDomain))
-        throw new Error("not an Account");
-      const sql = state.storage.sql;
-      sql.exec("DELETE FROM _migrations WHERE aspect = 'session-woken-also'");
-      sql.exec("UPDATE _schema SET version = 0");
-      before(sql);
-      instance.schema.forget();
-      expect(instance.schema.built()).toBe(true);
-      // Every read of a session names the column, so this throws where it's missing.
-      expect(SessionSql.selectOpen(sql, ACCOUNTS.person)).toBeUndefined();
-      return {
-        columns: sql
-          .exec(
-            "SELECT 1 FROM pragma_table_info('Session') WHERE name = 'wokenAlso'",
-          )
-          .toArray().length,
-        recorded: sql
-          .exec<{ name: string }>(
-            "SELECT name FROM _migrations WHERE aspect LIKE 'session-woken%' ORDER BY aspect",
-          )
-          .toArray()
-          .map((r) => r.name),
-      };
-    });
-  }
-
-  const record = (sql: SqlStorage, name: string) =>
-    sql.exec(
-      "INSERT INTO _migrations (aspect, version, name, at) VALUES ('session-woken', 1, ?, 1)",
-      name,
-    );
-
-  it("adds the column where session-woken/1 was recorded for another change", async () => {
-    const after = await woken((sql) => {
-      sql.exec("ALTER TABLE Session DROP COLUMN wokenAlso");
-      record(sql, "woken-from");
-      expect(() => SessionSql.selectOpen(sql, ACCOUNTS.person)).toThrow(
-        /no such column: s\.wokenAlso/,
-      );
-    });
-    expect(after).toEqual({ columns: 1, recorded: ["woken-from", "column"] });
-  });
-
-  it("leaves the column where session-woken/1 made it", async () => {
-    const after = await woken((sql) => record(sql, "also"));
-    expect(after).toEqual({ columns: 1, recorded: ["also", "column"] });
   });
 });
