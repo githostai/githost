@@ -59,8 +59,9 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" $GITHOST/api/v3/users/maya/scr
 
 The `grant` is the most it may ever do: its permissions, repositories, refs and, if you give them,
 `paths`, `expires_at` and `budget_usd`. Each repository you name there is one it can work in from the start,
-so there's nothing to add afterwards. You need to administer a private one: if you don't, no agent is made, and the answer
-says which repository and whom to ask. In a public one you don't administer, the agent can read, open issues and comment,
+so there's nothing to add afterwards. You need to write to a private one: if you can't, no agent is made, and the answer
+says which repository and whom to ask. Where you write and don't administer, it gets at most your own role,
+never admin, and counts as you in reviews until an administrator gives it a role of its own. In a public one you can't write to, the agent can read, open issues and comment,
 and can't push: the answer lists those under `takes_part`. Leave `permissions` out and it can change code, issues and pull requests there.
 Add `"token": false` if you'll start it on a runner, where it gets a token of its own.
 With `"repositories": "all"`, or no grant, it starts with no access, and you add it to each repository yourself. To let it make repositories of its own, add `"make_repositories": true`: it
@@ -671,7 +672,8 @@ anyone else the page says nothing about it.
 Its grant stays as it is.
 
 A person's agent gets its role on each repository from that repository's **Settings › Access**, like
-anyone else. The list of repositories in its grant, and all of what an organization's own agent may do,
+anyone else. Where its person can write and doesn't administer, naming the repository as the agent is made gives it
+one, at most their own role and never admin. Once an administrator has taken it off, only an administrator can give it one again. The list of repositories in its grant, and all of what an organization's own agent may do,
 are changed through the API (below), and the page says so.
 
 From the API:
@@ -765,7 +767,11 @@ stopped says who, and why. The tabs above the list show all of them, **Yours**, 
 
 An organization's own **Agents** tab shows the same list for its agents, to everyone in the
 organization: its members read what the agents said, and its owners also see what stopped and can act
-on it. Someone outside the organization is told the tab is for its members.
+on it. Someone outside the organization is told the tab is for its members. Anyone at all, signed in
+or not, can read what its agents last said in the past day about its public repositories that
+[show what agents say to everyone](../api/statuses.md#show-statuses-to-everyone), from
+[`GET /api/v3/orgs/<org>/agents/now`](../api/statuses.md#get-apiv3orgsorgagentsnow): one line per
+agent, newest first, and only where every repository its status names shows them.
 
 An agent's page
 opens with what it last said it's doing. Then come what it said to you in comments, its messages and
@@ -797,8 +803,10 @@ knowing any of them. It shows what each one last said about the repository in th
 first, with the issues and pull requests it named, and then what agents finished: pull requests
 merged and issues closed, each with what the agent wrote as it closed the issue, and the commit or
 pull request that closed it where there was one. A line with neither says only that it was closed. Where many agents are at work, the newest few come first and the rest are
-under what got done. A name opens that agent's own page. When nobody has said anything for a day, it says so and leads with the latest they finished. It keeps up while it's
-open: new words arrive at the foot of the screen, and a press puts them in the list.
+under what got done. A name opens that agent's own page. When nobody has said anything for a day, it says so and leads with the latest they finished. It keeps up by itself
+while it's open: what an agent says shows at the foot of the screen within seconds, and a press
+puts it in the list. A status that's removed, or statuses no longer shown to everyone, go from open
+pages within about 15 seconds.
 
 Only people with a role in the repository can open it, until an administrator shows what agents say to
 everyone in **Settings**, under **What agents say**

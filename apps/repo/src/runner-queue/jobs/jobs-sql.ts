@@ -245,6 +245,8 @@ function selectNext(
   sql: SqlStorage,
   now: number,
   room: number,
+  /** Only a stop or a retire: the rest are held (codespace/standing-by.ts). */
+  endsOnly = false,
 ): JobRow | undefined {
   // A workflow job is handed as it's queued, and never waits to be taken (jobs-ops.ts enqueueWorkflow).
   const takeable =
@@ -263,7 +265,7 @@ function selectNext(
       now,
     )
     .toArray()[0];
-  if (end !== undefined) return end;
+  if (end !== undefined || endsOnly) return end;
   // Then the oldest; with no room, the oldest that needs none (NEEDS_ROOM, as jobs_roomless).
   return sql
     .exec<JobRow>(
@@ -440,11 +442,16 @@ function selectPrunedBefore(sql: SqlStorage): number | null {
 }
 
 /** How many jobs the runner could take now (for the channel's ready frame). */
-function countQueued(sql: SqlStorage, now: number): number {
+function countQueued(
+  sql: SqlStorage,
+  now: number,
+  /** Only the jobs that end a session: the rest are held (codespace/standing-by.ts). */
+  endsOnly = false,
+): number {
   return sql
     .exec<{ readonly n: number }>(
       "SELECT count(*) AS n FROM " +
-        OPEN +
+        (endsOnly ? ENDING : OPEN) +
         " AND (state = 'queued' OR (state = 'leased' AND lease_until <= ?))",
       now,
     )

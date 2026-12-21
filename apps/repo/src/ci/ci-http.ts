@@ -767,7 +767,7 @@ async function routeCi(
       await can(access, "secrets:write");
       const put = CiSecretsOps.parseSecretPut(await readBody(request));
       const { created } = await CiSecretsOps.putSecret(
-        access.context,
+        access,
         nameParam(params),
         put,
         now,
@@ -776,7 +776,7 @@ async function routeCi(
     }
     case "DELETE /ci/secrets/:name": {
       await can(access, "secrets:write");
-      CiSecretsOps.deleteSecret(access.context, nameParam(params));
+      CiSecretsOps.deleteSecret(access, nameParam(params), now);
       return new Response(null, { status: 204 });
     }
     case "GET /ci/variables": {

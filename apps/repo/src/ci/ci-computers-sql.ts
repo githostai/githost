@@ -1,4 +1,4 @@
-// The computers offered to this repository for workflow jobs (migrations/ci 0036; githost#463). The
+// The computers offered to this repository for workflow jobs (migrations/ci 0038; githost#463). The
 // list is the CI pump's routing read, with no call out; the computer's own queue keeps its own list of
 // repositories and decides.
 import type { SqlStorage } from "@cloudflare/workers-types";

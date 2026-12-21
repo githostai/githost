@@ -82,6 +82,19 @@ async function revokeRunnerQueue(
   await callRunnerQueue(access, ref, "POST", "/revoke");
 }
 
+/**
+ * `PUT /codespace` (auth `codespace`, acting for its person): their codespace as they have it now, and
+ * with `start`, up. Answers whether it stands by, as it then is. 403 `over-limit`; 409 `revoked` once deleted.
+ */
+async function putRunnerCodespace(
+  access: RunnerQueue.DomainAccess,
+  body: RunnerQueue.CodespaceBody,
+): Promise<RunnerQueue.StandingBy> {
+  return (
+    await callRunnerQueue(access, body, "PUT", "/codespace", body)
+  ).json<RunnerQueue.StandingBy>();
+}
+
 /** `POST /limit/lifted` (repo `places`): the month's limit on cloud machines holds it back no more. */
 async function tellLimitLifted(
   access: RunnerQueue.DomainAccess,
@@ -359,6 +372,7 @@ export {
   withdrawWorkflows,
   workflowsOf,
   machineCall as machine,
+  putRunnerCodespace as putCodespace,
   runnerRan as ran,
   tellLimitLifted as limitLifted,
   ackRunnerJob as ack,

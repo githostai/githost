@@ -4,6 +4,7 @@
 
 use crate::api::{Agent, Client, Job, Token};
 use crate::cause::{Cause, Report};
+use crate::choice::{Choice, Chose, Stands};
 use crate::config::Config;
 use crate::harness::{Begun, Claude, Launch, Native, RemoteSeen};
 use crate::memory::Memory;
@@ -829,11 +830,18 @@ pub struct Runner {
     workflows: crate::workflows::Workflows,
     /// Whether somebody is signed in to Claude here, unless this is an agent's own container.
     sign_in: Mutex<SignIn>,
-    /// In a codespace, whether its person has it standing by for their agents (standing_by.rs), and
-    /// whether githost has said which it is since this container started: no agent is taken before.
-    /// Always so anywhere else, where running at all is the choice.
-    standing_by: AtomicBool,
-    chosen: AtomicBool,
+    /// In a codespace, whether it stands by for its person's agents (choice.rs), kept on its disk; and
+    /// whether githost has said so since this started, before which nothing is taken.
+    choice: Mutex<Choice>,
+    known: AtomicBool,
+    /// When its person last chose here, since this started.
+    chose_at: Mutex<Option<Instant>>,
+    /// One report at a time in a codespace: each may say a choice, whose answer the next goes by.
+    saying: Mutex<()>,
+    /// It was stopped from its page: the agents at work here are to be put to sleep.
+    stopped_elsewhere: AtomicBool,
+    /// The terminals a githost-runner is in front in, as the door names them (`GITHOST_TERMINAL`).
+    in_front: Mutex<Vec<String>>,
     /// Who is told what agents do here, besides this process's own output: each githost-runner in front.
     told: Mutex<Vec<std::sync::mpsc::Sender<String>>>,
     /// Set while githost saves this codespace's disk before stopping it (`rest`).
@@ -1129,7 +1137,25 @@ impl crate::machine_door::Machine for OnDoor {
         self.0.door_env(session)
     }
     fn greeting(&self) -> Option<String> {
-        self.0.cfg.codespace().then(|| GREETING.into())
+        self.0.cfg.codespace().then(|| {
+            if self.0.stands_by() {
+                format!(
+                    "{}\n{}\n\n",
+                    crate::sign_in::STANDS_BY,
+                    crate::standing_by::GOES_ON
+                )
+            } else {
+                GREETING.into()
+            }
+        })
+    }
+    fn ended(&self, id: &str) {
+        // The last one a githost-runner is in front in: with nowhere left to show itself, going on would be
+        // hard to notice and hard to stop.
+        if self.0.front_gone(id) {
+            let r = self.0.clone();
+            std::thread::spawn(move || r.stand_by(false));
+        }
     }
     fn asked(&self, ask: crate::machine_door::OfCodespace) -> Option<Res<serde_json::Value>> {
         use crate::machine_door::OfCodespace;
@@ -1173,8 +1199,10 @@ struct SignIn {
 /// How often Claude Code is asked again whether it's signed in when nothing it keeps has changed.
 const SIGN_IN_AGAIN_SECS: i64 = 300;
 
-/// In a codespace's runner's home: `yes` while its person has it standing by, `no` once they stopped it.
-const STANDING_BY: &str = "standing-by";
+/// In a codespace's runner's home: whether it stands by, and what githost hasn't answered (choice.rs).
+const STANDING_BY: &str = "standing-by.json";
+/// How long a choice counts as made just now by somebody in front of it, for saying it once more.
+const JUST_NOW: Duration = Duration::from_secs(10);
 
 /// How long a codespace going to sleep waits for the jobs under way.
 const REST_WAIT: Duration = Duration::from_secs(60);
@@ -1835,6 +1863,10 @@ impl Runner {
             .unwrap_or_default();
         let login = adopt_login(&home, &person_home());
         let codespace = cfg.codespace();
+        let choice = std::fs::read(home.join(STANDING_BY))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
         let mut cfg_secrets = crate::secrets::usable(&cfg.pass_env);
         if cfg.codespace() {
             // Claude Code would use one of these in place of the person's sign-in, unasked.
@@ -1928,8 +1960,12 @@ impl Runner {
             behind: Mutex::default(),
             workflows,
             sign_in: Mutex::default(),
-            standing_by: AtomicBool::new(!codespace),
-            chosen: AtomicBool::new(!codespace),
+            choice: Mutex::new(choice),
+            known: AtomicBool::new(!codespace),
+            chose_at: Mutex::default(),
+            saying: Mutex::default(),
+            stopped_elsewhere: AtomicBool::new(false),
+            in_front: Mutex::default(),
             told: Mutex::default(),
             resting: AtomicBool::new(false),
             at_work: AtomicUsize::new(0),
@@ -2134,6 +2170,10 @@ impl Runner {
                 (None, None) => None,
             }
         });
+        // Before githost hears it's asleep: a codespace's queue then holds its wake until somebody signs in.
+        if self.cfg.codespace() && report.cause == Some(Cause::Credential) {
+            let _ = self.report();
+        }
         match self
             .api
             .report_state(session, "asleep", why.as_deref(), &report)
@@ -3370,56 +3410,108 @@ impl Runner {
         Ok(())
     }
 
-    /// Whether a job may be taken now.
-    fn takes_work(&self) -> bool {
-        !self.resting.load(Ordering::SeqCst) && self.standing_by.load(Ordering::SeqCst)
+    /// Whether an agent may start or wake here now.
+    pub fn stands_by(&self) -> bool {
+        !self.cfg.codespace()
+            || (self.known.load(Ordering::SeqCst) && self.choice.lock().unwrap().on)
+    }
+
+    /// Whether `job` may be run now: in a codespace that isn't standing by, only what ends or stops an agent.
+    fn takes(&self, job: &Job) -> bool {
+        !matches!(job.kind.as_str(), "start" | "wake" | "resume" | "fresh") || self.stands_by()
     }
 
     /// The person's choice, made in this codespace: stand by for their agents, or stop, which puts those
-    /// at work here to sleep. githost is told at once, since its record is the one a wake goes by. An error
-    /// is that it couldn't be; the next report that reaches it says so.
+    /// at work here to sleep. githost is told at once, since its record decides. An error is that it
+    /// couldn't be: the choice holds here meanwhile, and is said with the next report that reaches it.
     pub fn stand_by(&self, yes: bool) -> Res<()> {
-        self.standing_by.store(yes, Ordering::SeqCst);
-        self.chosen.store(true, Ordering::SeqCst);
+        *self.chose_at.lock().unwrap() = Some(Instant::now());
+        self.choosing(|c| c.choose(yes));
         record(&self.home, json!({ "standing_by": yes }));
-        if let Err(e) = crate::util::write_private(
-            &self.home.join(STANDING_BY),
-            if yes { b"yes" } else { b"no" },
-        ) {
-            record(
-                &self.home,
-                json!({ "warning": format!("keeping the choice to stand by: {e}") }),
-            );
-        }
         // Before the agents are asleep too: they can take a while, and nothing should be sent meanwhile.
-        let mut told = self.report();
-        if !yes {
+        let told = self.report();
+        if !yes && !self.choice.lock().unwrap().on {
             if let Err(e) = self.all_asleep() {
                 record(&self.home, json!({ "warning": format!("stopping: {e}") }));
             }
-            told = self.report();
+            let _ = self.report();
         }
         told
     }
 
-    /// In a codespace that has just come up: whether its person has it standing by, as githost has it. Its
-    /// disk may be from before they last chose. Where githost doesn't say, the disk's own word. False
-    /// until githost has answered.
-    fn choice(&self) -> bool {
-        if self.chosen.load(Ordering::SeqCst) {
-            return true;
+    /// Whether githost has answered for whatever was last chosen here.
+    pub fn choice_heard(&self) -> bool {
+        self.known.load(Ordering::SeqCst) && !self.choice.lock().unwrap().owes()
+    }
+
+    /// Change the choice, keeping it on the disk before anything goes by it.
+    fn choosing<T>(&self, change: impl FnOnce(&mut Choice) -> T) -> T {
+        let mut c = self.choice.lock().unwrap();
+        let was = c.clone();
+        let out = change(&mut c);
+        if *c != was {
+            let kept = serde_json::to_vec(&*c)
+                .map_err(|e| e.to_string())
+                .and_then(|b| {
+                    crate::util::write_private(&self.home.join(STANDING_BY), &b)
+                        .map_err(|e| e.to_string())
+                });
+            if let Err(e) = kept {
+                record(
+                    &self.home,
+                    json!({ "warning": format!("keeping the choice to stand by: {e}") }),
+                );
+            }
         }
-        let Ok(known) = self.api.standing_by() else {
+        out
+    }
+
+    /// githost's word on whether this codespace stands by, `said` it or not. Whether there's more to say.
+    fn hear_choice(&self, stands: Option<Stands>, said: Option<bool>) -> bool {
+        let was = self.choice.lock().unwrap().on;
+        let more = self.choosing(|c| match (stands, said) {
+            // An agent's own container started as a codespace by hand (tests/system/walk-own-codespace.ts).
+            (None, _) => {
+                c.alone();
+                false
+            }
+            (Some(s), Some(again)) => c.answered(s, again),
+            (Some(s), None) => {
+                c.heard(s);
+                c.owes()
+            }
+        });
+        let first = !self.known.swap(true, Ordering::SeqCst);
+        if was && !more && !first && !self.choice.lock().unwrap().on {
+            record(
+                &self.home,
+                json!({ "standing_by": false, "from": "githost" }),
+            );
+            self.stopped_elsewhere.store(true, Ordering::SeqCst);
+            self.say_here(crate::standing_by::STOPPED_ELSEWHERE);
+        }
+        more
+    }
+
+    /// In a codespace that has just come up: ask githost whether it stands by. Its disk may be from before
+    /// its person last chose. False until githost has answered.
+    fn choice_known(&self) -> bool {
+        self.known.load(Ordering::SeqCst) || self.report().is_ok()
+    }
+
+    /// A githost-runner is in front in `terminal`: ending that one on its page stops it, as Ctrl-C does.
+    pub fn front_in(&self, terminal: &str) {
+        self.in_front.lock().unwrap().push(terminal.to_string());
+    }
+
+    /// It's no longer in front there. True when it was, and it's in front nowhere now.
+    pub fn front_gone(&self, terminal: &str) -> bool {
+        let mut front = self.in_front.lock().unwrap();
+        let Some(i) = front.iter().position(|t| t == terminal) else {
             return false;
         };
-        // One made while githost was being asked is newer.
-        if !self.chosen.swap(true, Ordering::SeqCst) {
-            let kept =
-                || std::fs::read(self.home.join(STANDING_BY)).is_ok_and(|b| b.as_slice() == b"yes");
-            self.standing_by
-                .store(known.unwrap_or_else(kept), Ordering::SeqCst);
-        }
-        true
+        front.remove(i);
+        front.is_empty()
     }
 
     /// What agents do here from now on, a line each, for a githost-runner in front.
@@ -3430,6 +3522,13 @@ impl Runner {
             .unwrap_or_else(PoisonError::into_inner)
             .push(tx);
         rx
+    }
+
+    fn say_here(&self, line: &str) {
+        self.told
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|t| t.send(line.to_string()).is_ok());
     }
 
     /// The agents at work here now, by login.
@@ -6454,16 +6553,30 @@ impl Runner {
         if self.tells_sign_in() {
             said["claude_signed_in"] = json!(signed_in);
         }
-        if self.cfg.codespace() {
-            // Not until it's known: a report must never undo what githost has.
-            if self.chosen.load(Ordering::SeqCst) {
-                said["standing_by"] = json!(self.standing_by.load(Ordering::SeqCst));
-            }
-        }
         said
     }
 
     pub fn report(&self) -> Res<()> {
+        if !self.cfg.codespace() {
+            return self.report_once(None).map(|_| ());
+        }
+        let _one = self.saying.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut again = true;
+        loop {
+            let chose = self.choosing(Choice::say);
+            let stands = self.report_once(chose)?;
+            let just_now =
+                (self.chose_at.lock().unwrap()).is_some_and(|at| at.elapsed() < JUST_NOW);
+            if !self.hear_choice(stands, chose.map(|_| again && just_now)) {
+                return Ok(());
+            }
+            // Once refused, once more: refused again, the page was pressed in between.
+            again &= chose.is_none();
+        }
+    }
+
+    /// One report, with what its person chose here where that's owed. githost's word on it.
+    fn report_once(&self, chose: Option<Chose>) -> Res<Option<Stands>> {
         *self.last_report.lock().unwrap() = now();
         let said = self.said();
         let mut sessions: Vec<serde_json::Value> =
@@ -6504,14 +6617,17 @@ impl Runner {
         let mut body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"], "workflows": said["workflows"], "platform": said["platform"] });
         // Not in `said`: a job starting or ending is no reason of its own to report.
         body["workflows"]["running"] = json!(self.workflows.here());
-        for k in ["claude_signed_in", "standing_by"] {
-            if let Some(v) = said.get(k) {
-                body[k] = v.clone();
-            }
+        if let Some(v) = said.get("claude_signed_in") {
+            body["claude_signed_in"] = v.clone();
         }
+        if let Some(c) = chose {
+            body["standing_by"] = json!(c);
+        }
+        let stands;
         match self.api.report(&body) {
             Ok(a) => {
                 *self.last_sent.lock().unwrap() = Some(said);
+                stands = a.standing_by;
                 self.heard_watched(a.watched.clone());
                 self.workflows.take_back(&a.stop_workflows);
                 for sid in a.stop {
@@ -6562,7 +6678,7 @@ impl Runner {
                 return Err(e);
             }
         }
-        Ok(())
+        Ok(stands)
     }
 
     // ---- transcripts ----
@@ -7409,16 +7525,34 @@ impl Runner {
                     Given::Unheard => unheard = true,
                 }
             }
-            // Going to sleep, or not standing by: nothing more is taken. What was already on its way is kept
-            // for when it is, or, with this container gone, offered again by githost to the next.
-            if !self.choice() {
+            // Going to sleep: nothing more is taken. What was already on its way is kept for when it rises, or,
+            // with this container gone, offered again by githost to the next.
+            if !self.choice_known() {
                 std::thread::sleep(Duration::from_secs(1));
                 continue;
             }
-            if !self.takes_work() {
+            if self.stopped_elsewhere.swap(false, Ordering::SeqCst) {
+                let me = self.clone();
+                std::thread::spawn(move || {
+                    if let Err(e) = me.all_asleep() {
+                        record(&me.home, json!({ "warning": format!("stopping: {e}") }));
+                    }
+                    let _ = me.report();
+                });
+            }
+            if self.resting.load(Ordering::SeqCst) {
                 std::thread::sleep(Duration::from_millis(100));
                 continue;
             }
+            // Taken while it isn't standing by too: what ends an agent here still comes, and so does a press.
+            let take = |wait| {
+                self.api.take(wait).map(|t| {
+                    if t.standing_by.is_some() {
+                        self.hear_choice(t.standing_by, None);
+                    }
+                    t.job
+                })
+            };
             let next = if let Some(job) = put_by.take() {
                 Ok(Some(job))
             } else if std::mem::take(&mut unheard) {
@@ -7430,9 +7564,9 @@ impl Runner {
                     // a socket that comes up soon is used.
                     Some(ch) => match ch.next(Duration::ZERO) {
                         Some(job) => Ok(Some(job)),
-                        None => self.api.take(5),
+                        None => take(5),
                     },
-                    None => self.api.take(25),
+                    None => take(25),
                 }
             };
             match next {
@@ -7441,8 +7575,12 @@ impl Runner {
                     // Counted before it's asked, so whoever stops work being taken sees this job, or this
                     // sees them.
                     let at_work = AtWork::new(self);
-                    if !self.takes_work() {
+                    if self.resting.load(Ordering::SeqCst) {
                         put_by = Some(job);
+                        continue;
+                    }
+                    // Sent before githost heard it was stopped: it's held there, and offered again after.
+                    if !self.takes(&job) {
                         continue;
                     }
                     let Some(held) = TakenJob::take(&taken, &job.id) else {
@@ -8968,19 +9106,33 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let answers = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let at = format!("http://{}", answers.server_addr().to_ip().unwrap());
-        // githost, whose word on waking is that its person stopped it.
+        // githost, as its queue keeps the choice (apps/repo's codespace/standing-by.ts).
+        let has = Arc::new(Mutex::new((false, 0u64)));
+        let theirs = has.clone();
         std::thread::spawn(move || {
-            for rq in answers.incoming_requests() {
-                let _ = rq.respond(tiny_http::Response::from_string(
-                    r#"{"sessions":[],"standing_by":false}"#,
-                ));
+            for mut rq in answers.incoming_requests() {
+                let mut body = String::new();
+                let _ = rq.as_reader().read_to_string(&mut body);
+                let said: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+                let mut now = theirs.lock().unwrap();
+                if let (Some(on), Some(saw)) = (
+                    said["standing_by"]["on"].as_bool(),
+                    said["standing_by"]["saw"].as_u64(),
+                ) && saw == now.1
+                    && on != now.0
+                {
+                    *now = (on, saw + 1);
+                }
+                let answer = json!({ "stop": [], "unknown": [], "standing_by": { "on": now.0, "choice": now.1 } });
+                let _ = rq.respond(tiny_http::Response::from_string(answer.to_string()));
             }
         });
-        let up = |gateway: &str| {
+        let up = |at: &str| {
             let cfg = Config {
+                host: at.into(),
                 container: Some(crate::config::Container {
                     codespace: true,
-                    gateway: gateway.into(),
+                    gateway: at.into(),
                     save_secs: 60,
                     claude_token: false,
                     login_door: String::new(),
@@ -8990,19 +9142,57 @@ mod tests {
             Runner::new(d.clone(), cfg, "t", None)
         };
         let first = up(&at);
-        assert!(!first.takes_work());
-        assert!(first.said().get("standing_by").is_none());
-        let _ = first.stand_by(true);
-        assert!(first.choice() && first.takes_work());
-        assert_eq!(first.said()["standing_by"], true);
-        // Its disk still says it stood by. githost has the later word.
-        let woken = up(&at);
-        assert!(woken.choice() && !woken.takes_work());
-        // Not a guess, while githost can't be asked.
+        assert!(!first.stands_by());
+        assert_eq!(first.stand_by(true), Ok(()));
+        assert!(first.stands_by() && first.choice_heard());
+        assert_eq!(*has.lock().unwrap(), (true, 1));
+        // Up again, githost is asked before anything is taken, and nothing is chosen by it.
+        let again = up(&at);
+        assert!(!again.stands_by());
+        assert!(again.choice_known() && again.stands_by());
+        assert_eq!(*has.lock().unwrap(), (true, 1));
+        // Stopped with githost out of reach: it holds here, and is owed.
         let alone = up("http://127.0.0.1:9");
-        assert!(!alone.choice() && !alone.takes_work());
+        assert!(!alone.choice_known() && !alone.stands_by());
+        assert!(alone.stand_by(false).is_err() && !alone.stands_by() && !alone.choice_heard());
+        // It's pressed on its page before githost hears: the disk's stop is the older one.
+        *has.lock().unwrap() = (true, 2);
+        let woken = up(&at);
+        assert!(woken.choice_known() && woken.stands_by() && woken.choice_heard());
+        assert_eq!(*has.lock().unwrap(), (true, 2));
+        // Stopped on its page while it's up: whoever is in front hears, and its agents are to stop.
+        let heard = woken.tell_me();
+        *has.lock().unwrap() = (false, 3);
+        assert_eq!(woken.report(), Ok(()));
+        assert!(!woken.stands_by() && woken.stopped_elsewhere.load(Ordering::SeqCst));
+        assert_eq!(
+            heard.recv_timeout(Duration::from_secs(1)).as_deref(),
+            Ok(crate::standing_by::STOPPED_ELSEWHERE)
+        );
+        // Typed there with nothing heard of a press since: it's the newest, whatever number it names.
+        *has.lock().unwrap() = (false, 5);
+        assert_eq!(woken.stand_by(true), Ok(()));
+        assert_eq!(*has.lock().unwrap(), (true, 6));
+        // Its terminal ended on its page stops it, once it's in front in no other.
+        let door = OnDoor(woken.clone());
+        use crate::machine_door::Machine;
+        woken.front_in("a");
+        woken.front_in("b");
+        door.ended("shell");
+        door.ended("a");
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(woken.stands_by());
+        door.ended("b");
+        assert!(wait_until(Duration::from_secs(5), || !woken.stands_by()));
+        // One whose githost-runner has gone is only a terminal.
+        assert_eq!(woken.stand_by(true), Ok(()));
+        woken.front_in("c");
+        woken.front_gone("c");
+        door.ended("c");
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(woken.stands_by());
         // A person's computer stands by for as long as it runs.
-        assert!(Runner::new(d.join("laptop"), Config::default(), "t", None).takes_work());
+        assert!(Runner::new(d.join("laptop"), Config::default(), "t", None).stands_by());
         let _ = std::fs::remove_dir_all(&d);
     }
 

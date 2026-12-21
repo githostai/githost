@@ -57,6 +57,10 @@ import * as UntakenActor from "./jobs/untaken-actor.ts";
 import * as AnswerActor from "./jobs/answer-actor.ts";
 import * as MachineOps from "./machine-ops.ts";
 import * as DiskOps from "./disk/disk-ops.ts";
+import * as CodespaceOps from "./codespace/codespace-ops.ts";
+import * as StandingBy from "./codespace/standing-by.ts";
+import { unwant } from "./codespace/wanted.ts";
+import * as CodespaceSql from "./codespace/codespace-sql.ts";
 import * as LinkActor from "./link/link-actor.ts";
 import * as ToldActor from "./link/told-actor.ts";
 import * as SaidActor from "./said/said-actor.ts";
@@ -86,6 +90,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...OutboxSql.cutMigrations,
   ...OutboxSql.stopMigrations,
   ...BootSql.migrations,
+  ...CodespaceSql.migrations,
 ];
 
 /** The Domain's messages: the outbox's send, and a `container` runner's boot. */
@@ -293,13 +298,24 @@ class RunnerQueueDomain extends DurableObject<Env> {
     if (body !== undefined && dispatch !== (workflow !== undefined))
       return notFound();
     if (enqueued !== undefined) this.constructContainer(opened, enqueued);
+    if (key === "PUT /codespace")
+      return await this.codespace(opened, await readObject(request));
     const first = this.initContext();
     if (first === undefined) return notFound();
     const kind = opened?.claims.kind;
     // An owner's check waits on another Domain, and the row may have moved meanwhile: read again
     // after it. A runner's and a service's are checked here and now, on the row just read.
     let context = first;
-    if (kind === "runner") this.requireRunner(opened, key !== "GET /");
+    if (kind === "runner")
+      this.requireRunner(
+        opened,
+        // A deleted codespace's container still tells how it ended, and its last minutes: the engine's calls.
+        key !== "GET /" &&
+          !(
+            first.entity.kind === "codespace" &&
+            (key === "POST /ended" || key === "POST /ran")
+          ),
+      );
     else if (!isService(opened)) {
       await this.requireOwner(
         opened,
@@ -325,7 +341,14 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (entity !== undefined)
           context.entity = SessionsOps.withHeard(entity, context.heard);
         LinkOps.removed(context, now);
-        storage.transactionSync(() => RemovedOps.endAll(context, now));
+        storage.transactionSync(() => {
+          RemovedOps.endAll(context, now);
+          // Its person deleted it: its container ends and its disk goes, now.
+          if (context.entity.kind === "codespace") {
+            unwant(context);
+            ForgetActor.queueForget(context, true, now);
+          }
+        });
         return noContent();
       }
       case "POST /jobs": {
@@ -358,7 +381,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
             UntakenActor.queueDeadline(context, queued.jobId, now);
           if (["stop", "retire"].includes(enqueued.spec.kind))
             UnansweredActor.queueBound(context, queued.jobId, now);
-          return queued;
+          if (context.entity.kind !== "codespace") return queued;
+          return {
+            ...queued,
+            waits: StandingBy.heldBy(context),
+            standing: StandingBy.standing(context),
+          };
         });
         LinkOps.offer(context, Date.now());
         return json(answer, 201);
@@ -412,7 +440,9 @@ class RunnerQueueDomain extends DurableObject<Env> {
         return this.channel(request, context);
       case "GET /placement": {
         const placement: RunnerQueue.Placement = {
-          online: LinkOps.online(context),
+          // A codespace is always within reach: asleep, a start wakes it.
+          online:
+            context.entity.kind === "codespace" || LinkOps.online(context),
           room: Math.max(
             0,
             context.entity.capacity -
@@ -444,7 +474,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
           storage.transactionSync(() => {
             // It asked for work, so its container is up: the boot is settled.
             BootSql.settle(context.sql);
-            return JobsOps.take(context, now, connected, size);
+            unwant(context);
+            const taken = JobsOps.take(context, now, connected, size);
+            const standing = StandingBy.standing(context);
+            return standing === undefined
+              ? taken
+              : { ...taken, standing_by: standing };
           }),
         );
       }
@@ -461,7 +496,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
         const body = Parse.parseState(await readObject(request));
         const sessionId = params.sessionId ?? "";
         const out = storage.transactionSync(() =>
-          body.cut !== undefined
+          body.cut !== undefined &&
+          (body.cut !== "credential" || context.entity.kind === "codespace")
             ? CutOps.stopped(context, sessionId, body.cut, now)
             : SessionsOps.sessionState(context, sessionId, body, now),
         );
@@ -482,11 +518,17 @@ class RunnerQueueDomain extends DurableObject<Env> {
         const out = storage.transactionSync(() =>
           SessionsOps.reconcile(context, report, now),
         );
+        const chose =
+          report.standing_by !== undefined &&
+          StandingBy.choose(context, report.standing_by);
         // A session that moved, or more room (the computer's own number went up), may let a job go.
         if (out.moved.length > 0 || context.entity.capacity > room)
           LinkOps.offer(context, Date.now());
-        if (context.entity.kind === "container") {
-          await MachineOps.noteReport(context, report, now);
+        if (RunnerQueue.isCloud(context.entity.kind)) {
+          if (await MachineOps.noteReport(context, report, now, chose)) {
+            storage.transactionSync(() => CodespaceOps.letGo(context, now));
+            LinkOps.offer(context, Date.now());
+          }
           await BootActor.renewPlace(context, now);
         }
         if (report.disk_free !== undefined)
@@ -497,11 +539,12 @@ class RunnerQueueDomain extends DurableObject<Env> {
             now,
           );
         const stopping = WorkflowsOps.toStop(context, report);
-        return json(
-          stopping.length === 0
-            ? out.answer
-            : { ...out.answer, stop_workflows: stopping },
-        );
+        const standing = StandingBy.standing(context);
+        return json({
+          ...out.answer,
+          ...(stopping.length === 0 ? {} : { stop_workflows: stopping }),
+          ...(standing === undefined ? {} : { standing_by: standing }),
+        });
       }
       case "POST /limit/lifted":
         storage.transactionSync(() => LimitOps.lifted(context, now));
@@ -510,15 +553,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
         const ran = Parse.parseRan(
           Reflect.get(await readObject(request), "ran"),
         );
-        if (context.entity.agentId !== null)
+        const machine = Minutes.machineOf(context.entity);
+        if (machine !== undefined)
           await context.ports.chargeMinutes(
             context.entity.ownerId,
-            Minutes.minutesCharge(
-              context.entity.runnerId,
-              Minutes.machineOf(context.entity.agentId, context.entity.size),
-              ran,
-              false,
-            ),
+            Minutes.minutesCharge(context.entity.runnerId, machine, ran, false),
           );
         return noContent();
       }
@@ -528,15 +567,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
         );
         // Its minutes first: a charge that fails answers an error, and the engine tells it again,
         // charged once by its key, before anything here moves.
-        if (ran !== undefined && context.entity.agentId !== null)
+        const machine = Minutes.machineOf(context.entity);
+        if (ran !== undefined && machine !== undefined)
           await context.ports.chargeMinutes(
             context.entity.ownerId,
-            Minutes.minutesCharge(
-              context.entity.runnerId,
-              Minutes.machineOf(context.entity.agentId, context.entity.size),
-              ran,
-              true,
-            ),
+            Minutes.minutesCharge(context.entity.runnerId, machine, ran, true),
           );
         const moved = storage.transactionSync(() => {
           // A container's githostd is gone with it, and so is any job it had taken and not answered:
@@ -546,7 +581,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           // The next container's wait to be asked for its work starts now, not when the lease lapsed:
           // the end is heard up to SILENT_BUSY_MS after, and it gets its own GIVE_UP_MS to boot.
           if (
-            context.entity.kind === "container" &&
+            RunnerQueue.isCloud(context.entity.kind) &&
             ran !== undefined &&
             RunnerSql.endedFirst(context.sql, ran.start) &&
             // A job it was held back from (another size, jobs-ops.ts `resizing`) was never taken, so
@@ -578,7 +613,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           ];
         });
         if (moved.length > 0) LinkOps.offer(context, Date.now());
-        if (context.entity.kind === "container") {
+        if (RunnerQueue.isCloud(context.entity.kind)) {
           await MachineOps.noteGone(context, failed === true, now);
           await BootActor.givePlaceBack(context);
         }
@@ -624,6 +659,61 @@ class RunnerQueueDomain extends DurableObject<Env> {
   }
 
   /**
+   * `PUT /codespace`: a person's own, as their Account has it, made here the first time. The body must
+   * name this object, and the seal act for the person it names.
+   */
+  async codespace(
+    opened: OpenedClaims | undefined,
+    body: Record<string, unknown>,
+  ): Promise<Response> {
+    const def = Parse.parseCodespace(body);
+    if (
+      !isNamed(
+        this.env.RunnerQueueDomain,
+        this.ctx.id,
+        RunnerQueue.objectName(def),
+      )
+    )
+      throw new HttpError({
+        status: 400,
+        type: "wrong-runner",
+        message: "The body names another runner.",
+      });
+    if (!this.actsForOwner(opened, def)) return notFound();
+    this.schema.build();
+    const { sql } = this.ctx.storage;
+    this.ctx.storage.transactionSync(() => {
+      RunnerSql.insert(
+        sql,
+        { ...def, ownerType: "User", kind: "codespace" },
+        Date.now(),
+      );
+      const row = RunnerSql.select(sql);
+      if (row?.kind !== "codespace" || row.ownerId !== def.ownerId)
+        return notFound();
+      if (row.revokedAt !== null)
+        throw new HttpError({
+          status: 409,
+          type: "revoked",
+          message: "This codespace was deleted",
+        });
+      if (row.size !== def.size) RunnerSql.setSize(sql, def.size);
+      CodespaceSql.putSettings(sql, def.idleMinutes, def.standing);
+    });
+    const context = this.initContext();
+    if (context === undefined) return notFound();
+    // Before the start, which their month's limit can refuse: what they chose stands all the same.
+    const standing = CodespaceOps.press(
+      context,
+      def.standing,
+      def.press,
+      Date.now(),
+    );
+    if (def.start) await CodespaceOps.start(context);
+    return json(standing);
+  }
+
+  /**
    * A person in this container runner's agent's machine (program#394): auth decided they may, and acts
    * for the agent. Only a `container` runner, and only for its own agent; carried to its container. A
    * computer of someone's is theirs to reach: 409 `own-computer`, so the page can say so to whoever auth
@@ -637,6 +727,14 @@ class RunnerQueueDomain extends DurableObject<Env> {
   ): Promise<Response> {
     const row = context.entity;
     const claims = opened?.claims;
+    if (row.kind === "codespace") {
+      const by = request.headers.get("x-githost-by");
+      if (row.revokedAt !== null || !CodespaceOps.isItsPerson(row, opened, by))
+        return notFound();
+      if (op === "down" && !(await CodespaceOps.stopping(context, Date.now())))
+        return json({ stopping: false });
+      return await this.carried(context, row.ownerId, op, request);
+    }
     if (
       opened?.iss !== "auth" ||
       claims?.kind !== "service" ||
@@ -652,8 +750,18 @@ class RunnerQueueDomain extends DurableObject<Env> {
       });
     if (row.agentId === null || claims.acting.id !== row.agentId)
       return notFound();
+    return await this.carried(context, row.agentId, op, request);
+  }
+
+  /** A call into its machine, under the seal for `user`: its agent, or its codespace's person (1 call). */
+  async carried(
+    context: Ctx.Context,
+    user: number,
+    op: string,
+    request: Request,
+  ): Promise<Response> {
     const answer = await context.ports.machine(
-      { runnerId: row.runnerId, agentId: row.agentId },
+      { runnerId: context.entity.runnerId, user },
       op,
       request,
     );
@@ -819,7 +927,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
     const client = pair[0];
     const server = pair[1];
     this.ctx.acceptWebSocket(server);
-    const queued = JobsSql.countQueued(context.sql, Date.now());
+    const queued = JobsSql.countQueued(
+      context.sql,
+      Date.now(),
+      StandingBy.isHeld(context),
+    );
     if (queued > 0) {
       const frame: RunnerQueue.ChannelFrame = { kind: "ready", queued };
       server.send(JSON.stringify(frame));
@@ -846,7 +958,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         type: "upgrade",
         message: "The socket is a WebSocket",
       });
-    if (context.entity.kind === "container")
+    if (RunnerQueue.isCloud(context.entity.kind))
       throw new HttpError({
         status: 409,
         type: "container",

@@ -171,10 +171,10 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
 ---
 <ProfileLayout solo login={name} kind="Bot" title={`${title} · ${name}'s session`} tabs={tabs}>
   <AgentHeader slot="header" {...head} tokens={null} reaches={false} level={2} />
-  <BackLink href={sessionsPath(name)} to="Sessions" />
   <div class="ss">
     {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
     <header class="ss-head">
+      <BackLink href={sessionsPath(name)} to="Sessions" />
       <h1 class="ss-title">{inWords !== null || was.said ? <q>{inWords ?? title}</q> : goalLink !== null ? <a href={goalLink}>{title}</a> : title}{goalRef !== null && <span class="ss-ref"> {goalRef}</span>}</h1>
       {goalText !== null && goalText !== "" && <p class="ss-goal">{goalText}</p>}
       <p class="facts-line ss-facts ink-links">

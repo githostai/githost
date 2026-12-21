@@ -52,11 +52,25 @@ stopped, and no state.
 
 **Not started** is for an agent that has never done anything. **Not getting messages** is for one that runs while nothing
 takes what's sent to it: that's githost's fault, so it's said as one. On its own page, an agent being woken reads
-**Waking** for a short while, because a wake can still fail (`agent-header.ts`). Asleep, starting and unreachable are
-never shown.
+**Waking** for a short while, because a wake can still fail (`agent-header.ts`). One whose session a
+person ended reads "Session ended", with Start it again, whether or not someone has written to it since. Asleep,
+starting and unreachable are never shown.
 
 Ending a session isn't stopping the agent, so it reads "Session ended". How long an agent may take to answer before the
 page says something is wrong is `REACH`, in the same file and nowhere else.
+
+## An open page keeps up
+
+For whoever reads its sessions, an agent's page stays true while it's open (`KeepsUp.astro`). Every five seconds it asks
+one small question, `/-/read/agent`: its home's one row for the agent, with the reader's own conversation with it. Only
+when that has changed does the page read itself again, and write what differs into its parts marked `data-live-part`
+(`lib/live-page.ts`, as an Actions run's page does). What the question can't see, such as an agent below this one, a
+comment it took in or its steady spend, comes with a read every two minutes. A tab nobody is looking at asks nothing.
+
+What the reader holds stays theirs. The box they write in is never touched (`data-live-keep`), and neither is a menu they
+have open; a part with a form they're filling in waits. A list's rows and a control that may give way to another carry a
+`data-live-key`, so a row that moves is still the same row and a press can't land on a button that has just changed. A script that adds
+to what the page drew listens for `githost:page-written` and adds to it again.
 
 ## An agent's page has three readers
 
@@ -100,6 +114,11 @@ all.
   when and why, kept until it's answered again or the goal is changed; and, once it's done, the goal that was met, with
   who called it done. "Done" never stands without who called it. Colleagues see none of this but that it says it's done,
   and nothing once it is; a stranger sees no goal at all.
+- **Where its work is** comes right under its goal, as "Its work" (`WorkWhere.astro`, from `lib/account/work-where.ts`). The
+  section further down that lists each push, pull request, issue and review is "What it did".
+  It reads the agent's newest pull request or push, whichever is later: merged and when, in an open pull request, or
+  pushed to a branch. For a branch, how many commits aren't on the default branch, and the pull request they're in,
+  arrive right after the page (`/-/read/where`, three calls at most), so the page itself asks nothing more.
 - **What an agent hasn't pushed** is one sentence wherever a page says it (`NotPushed.astro`, from
   `lib/account/not-pushed.ts`). It counts files and never lines, says as of when, and says where they are now: on its
   computer, kept on a branch of their own once it ended, only on that computer when keeping them was refused, or on a
@@ -208,7 +227,9 @@ The page shows no counts, states, spend or messages, and no sign of anything lef
 first, because people new to githost said they'd have closed it otherwise. Then come a few agents' newest words, what got
 done, and the rest at a press, so that what got done isn't several screens down on a phone (`lib/repo/at-work-words.ts`).
 
-While it's open and in view it asks for new words. They never move what's being read: a notice at the foot of the screen
+While it's open and in view it asks for new words. Where anyone may read the page, it asks REST's `agents/now` every 10
+seconds, one small answer everybody watching shares, and for the page itself only when that changed, or once a minute for
+what got done. So words taken back are gone in about 15 seconds. Elsewhere it asks for itself every 20. They never move what's being read: a notice at the foot of the screen
 says who spoke, and a press brings them in. Words taken back leave at once.
 
 ## Writing to an agent
