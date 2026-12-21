@@ -2921,6 +2921,12 @@ export class RepoDomain {
               ]
             : [],
       });
+    // Discarding the viewer's pending review: kept in its history, as pending/<id> (githost#416).
+    if (
+      request.method === "DELETE" &&
+      /^\/pulls\/\d+\/reviews\/pending$/.test(url.pathname)
+    )
+      return new Response(null, { status: 204 });
     if (
       request.method === "POST" &&
       (url.pathname === "/issues/versions/delete" ||
@@ -3244,6 +3250,26 @@ export class RepoDomain {
             source: null,
           },
         },
+        // builder deleted its own comment on #5: who may restore it gets a link to its history (githost#416).
+        ...(it.number === 5
+          ? [
+              {
+                kind: "event",
+                event: {
+                  eventId: 95,
+                  issue: it.number,
+                  actor: { accountId: BUILDER, ownerId: null },
+                  at: now - 2.4 * H,
+                  data: {
+                    event: "comment_deleted",
+                    comment: 77,
+                    commentAuthor: BUILDER,
+                  },
+                  source: null,
+                },
+              },
+            ]
+          : []),
         // Mentions from other repositories: ada/notes, which the reader reads, and one they can't
         // (no such id in the readable read), which the page leaves out (cross-repo-titles).
         ...[
@@ -3939,6 +3965,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               commitOid: null,
               pull: null,
               for: null,
+              fixed: false,
             },
             {
               isPull: false,
@@ -3950,6 +3977,7 @@ const scoutToStrangers = (url: URL): Response | undefined =>
               commitOid: null,
               pull: 8,
               for: null,
+              fixed: true,
             },
           ],
         })

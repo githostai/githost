@@ -76,6 +76,25 @@ interface Said {
   readonly names: Names | undefined;
 }
 
+/**
+ * Words that mention the reader, without the @-mention of them they open with, if they do: what was asked
+ * reads as a question, not an address (githost#681). Words that are only the mention are kept whole.
+ */
+function withoutLeadingMention<W extends { readonly quote: string }>(
+  w: W | null,
+  reader: string | undefined,
+): W | null {
+  if (w === null || reader === undefined) return w;
+  const at = "@" + reader.toLowerCase();
+  const head = w.quote.trimStart();
+  const after = head.slice(at.length);
+  if (!head.toLowerCase().startsWith(at) || /^[\w-]/.test(after)) return w;
+  const rest = after.replace(/^[\s,:;\u2014-]+/, "");
+  return rest === ""
+    ? w
+    : { ...w, quote: rest.charAt(0).toUpperCase() + rest.slice(1) };
+}
+
 function askShape(
   origin: string,
   a: ReadyAsk,
@@ -125,7 +144,10 @@ function askShape(
     },
     ready_since: iso(a.at),
     mention: mentions[0] ?? null,
-    said: mentions[0] ?? a.heard.flatMap(quoted)[0] ?? null,
+    said: withoutLeadingMention(
+      mentions[0] ?? a.heard.flatMap(quoted)[0] ?? null,
+      reader,
+    ),
   };
 }
 

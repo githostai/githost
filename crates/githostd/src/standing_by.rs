@@ -44,18 +44,12 @@ pub fn here(home: &Path) -> bool {
 /// each step. Whose terminal this is says whose access it runs with. None where this isn't a codespace.
 pub fn retry_setup(home: &Path) -> Option<Result<(), String>> {
     let mut s = UnixStream::connect(socket(home)).ok()?;
-    let own = std::env::var(crate::runner::OWN_TERMINAL).is_ok_and(|v| v == "1");
-    let session = std::env::var("GITHOST_SESSION").unwrap_or_default();
-    let ask = match (own, session.as_str()) {
-        (true, _) => "setup".to_string(),
-        (false, "") => {
-            return Some(Err(
-                "this terminal doesn't say whose it is. Run it in a terminal you opened in the \
-                 codespace, or have an agent run it"
-                    .into(),
-            ));
-        }
-        (false, session) => format!("setup {session}"),
+    let ask = match std::env::var("GITHOST_SESSION")
+        .unwrap_or_default()
+        .as_str()
+    {
+        "" => "setup".to_string(),
+        session => format!("setup {session}"),
     };
     let gone =
         |e: std::io::Error| format!("this codespace's githost-runner stopped answering: {e}");

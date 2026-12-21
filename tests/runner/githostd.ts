@@ -706,6 +706,105 @@ async function main(): Promise<void> {
     },
   );
 
+  // The machine door on a person's own computer (program#474): nothing reaches into it, so githost asks down the
+  // runner's socket and githost-runner dials back (docs/contributing/runners.md, "The door on a person's own
+  // computer"). Its person opens the agent's folder and a terminal there, as the machine page does; anyone
+  // else is turned away before learning whether it's connected.
+  await check(
+    "the machine door: its person lists the agent's folder and types in a terminal there, through the runner's own connection",
+    async () => {
+      const query = new URLSearchParams({ agent: agent.login, path: "" });
+      const listed = await until("the folder's list", 60, async () => {
+        const r = await fetch(
+          new URL(`/-/machine/ls?${query.toString()}`, BASE),
+          {
+            headers: { cookie: `githost_session=${webSession}` },
+            redirect: "manual",
+          },
+        );
+        const text = await r.text();
+        must(r.status < 500, `ls → ${r.status}: ${text.slice(0, 300)}`);
+        return r.status === 200 ? text : undefined;
+      });
+      must(
+        Array.isArray(Reflect.get(Object(JSON.parse(listed)), "entries")),
+        `ls answered ${listed.slice(0, 300)}`,
+      );
+      const stranger = await fetch(
+        new URL(`/-/machine/ls?${query.toString()}`, BASE),
+        {
+          redirect: "manual",
+        },
+      );
+      await stranger.body?.cancel();
+      must(
+        stranger.status !== 200,
+        "somebody signed out listed the computer's folder",
+      );
+      // Signed in, an administrator even, but not the computer's person: turned away, by auth or by the queue.
+      const other = await fetch(
+        new URL(`/-/machine/ls?${query.toString()}`, BASE),
+        {
+          headers: { cookie: `githost_session=${adminSession}` },
+          redirect: "manual",
+        },
+      );
+      const otherSaid = await other.text();
+      must(
+        other.status === 403 || other.status === 404,
+        `another person signed in → ${other.status}: ${otherSaid.slice(0, 200)}`,
+      );
+      console.log(
+        `  another person signed in: ${other.status} ${otherSaid.slice(0, 120)}`,
+      );
+      // A terminal: a live connection, piped through the dial-back.
+      const url = `${BASE.replace("http", "ws")}/-/machine/shell?${new URLSearchParams({ agent: agent.login, cols: "80", rows: "24" }).toString()}`;
+      const withHeaders: Record<string, unknown> = {
+        headers: { Origin: BASE, Cookie: `githost_session=${webSession}` },
+      };
+      const made: unknown = Reflect.construct(WebSocket, [url, withHeaders]);
+      if (!(made instanceof WebSocket)) throw new Error("no socket");
+      const ws = made;
+      ws.binaryType = "arraybuffer";
+      const decode = new TextDecoder();
+      let seen = "";
+      let bytes = 0;
+      let closed: number | undefined;
+      ws.addEventListener("message", (e) => {
+        if (!(e.data instanceof ArrayBuffer)) return;
+        bytes += e.data.byteLength;
+        seen += decode.decode(e.data, { stream: true });
+        if (ws.readyState === WebSocket.OPEN)
+          ws.send(JSON.stringify({ ack: bytes }));
+      });
+      ws.addEventListener("close", (e) => {
+        closed = e.code;
+      });
+      try {
+        await until("the terminal open", 30, async () =>
+          ws.readyState === WebSocket.OPEN
+            ? true
+            : closed !== undefined
+              ? Promise.reject(
+                  new Error(`the terminal closed: ${String(closed)}`),
+                )
+              : undefined,
+        );
+        const mark = `door-${R}`;
+        ws.send(
+          new TextEncoder().encode(
+            `echo ${mark.slice(0, 4)}""${mark.slice(4)}\r`,
+          ),
+        );
+        await until("what the terminal echoed", 30, async () =>
+          seen.includes(mark) ? true : undefined,
+        );
+      } finally {
+        ws.close();
+      }
+    },
+  );
+
   await check(
     "the session pushed with its session token through githostd's credential helper",
     async () => {

@@ -485,6 +485,16 @@ function sortOf(t: string, v: string): IssueSort | undefined {
 const PARENT = /^([\w.-]+\/[\w.-]+)#([1-9]\d{0,15})$/;
 
 /** blocked-by:'s and blocking:'s value: `owner/name#n`, or `#n` or `n` in the repository searched. */
+/**
+ * The site's search across repositories as it reads issues: those that involve the viewer
+ * (involves:@me, unless the query names someone), but under a repo:, user: or org: every one
+ * there the viewer reads, as GitHub's (#669).
+ */
+export function involvingYou(q: IssueQuery): IssueQuery {
+  const scoped = q.repo !== null || q.owner !== null;
+  return { ...q, involves: q.involves ?? (scoped ? null : "@me") };
+}
+
 const LINKED = /^(?:([\w.-]+\/[\w.-]+)#|#)?([1-9]\d{0,15})$/;
 
 /** Where an issue search matches its words: an entry's title, its body, or its comments. */
@@ -585,7 +595,7 @@ export interface RepoQuery {
   readonly words: string;
   /** in:name or in:description; undefined for either. */
   readonly in: "name" | "description" | undefined;
-  /** org: or user:, the owner's login; null for any. */
+  /** org: or user:, the owner's login, or "@me" for the caller; null for any. */
   readonly owner: string | null;
   /** topic:, a topic the repository has (lowercased); null for any. */
   readonly topic: string | null;
@@ -632,7 +642,12 @@ export function repoQuery(q: string): RepoQuery {
           : places.has("name")
             ? "name"
             : "description";
-    else if ((k === "org" || k === "user") && OWNER.test(raw)) owner = raw;
+    // @me: the caller's own (gh search repos --owner @me).
+    else if (
+      (k === "org" || k === "user") &&
+      (raw.toLowerCase() === "@me" || OWNER.test(raw))
+    )
+      owner = raw.toLowerCase() === "@me" ? "@me" : raw;
     else if (k === "topic" && TOPIC.test(raw.toLowerCase()))
       topic = raw.toLowerCase();
     else if (k === "pushed" && rangeOf(raw, dayOf) !== undefined)

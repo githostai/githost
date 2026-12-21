@@ -1192,6 +1192,33 @@ describe("pick", () => {
         CodespaceSql.selectAsk(context.sql, id),
       ),
     ).toMatchObject({ up: true, standing: true });
+    // Once their access to its repository has ended it doesn't open, so it's no place for a start: not
+    // listed, not picked by name or as the place they chose, and nothing asks it up.
+    await inAccount("person", (context) => {
+      context.sql.exec("DELETE FROM CodespaceAsk");
+      context.sql.exec(
+        "UPDATE Codespace SET accessEndedAt = 5 WHERE id = ?",
+        id,
+      );
+    });
+    const ended = await call(
+      "person",
+      await seal("person"),
+      "GET",
+      "/runners",
+      null,
+    );
+    expect(ended.body).toMatchObject({ codespaces: [] });
+    expect((await pick(name)).body).toMatchObject({
+      picked: false,
+      why: "unknown",
+    });
+    expect(JSON.stringify((await pick(null)).body)).not.toContain(id);
+    expect(
+      await inAccount("person", (context) =>
+        CodespaceSql.selectAsk(context.sql, id),
+      ),
+    ).toBeUndefined();
   });
 
   it("takes a computer by its name, in any case, and refuses a name two share, with both ids", async () => {

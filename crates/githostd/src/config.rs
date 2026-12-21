@@ -307,8 +307,6 @@ impl Config {
             pass_env: env("GITHOST_PASS_ENV")
                 .unwrap_or_default()
                 .split_whitespace()
-                // Claude Code would use one of these in place of the person's sign-in, unasked.
-                .filter(|k| !codespace || !crate::runner::CLAUDE_SIGN_IN.contains(k))
                 .map(String::from)
                 .collect(),
             ..everyone
@@ -577,8 +575,11 @@ mod tests {
         assert!(c.codespace() && c.agents_machine().is_none());
         assert_eq!(c.capacity, Config::default().capacity);
         assert_eq!((c.model, c.effort), (None, None));
-        // Nothing that Claude Code would use in place of the person's sign-in.
-        assert_eq!(c.pass_env, vec!["NPM_TOKEN".to_string()]);
+        // Their Codespaces secrets, every one, as their own computer would have them.
+        assert_eq!(
+            c.pass_env,
+            ["NPM_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]
+        );
         assert!(container(&[]).agents_machine().is_some() && !container(&[]).codespace());
         // A name this one doesn't know is no reason to treat the machine as an agent's.
         let unknown = Config::in_container(|k| {

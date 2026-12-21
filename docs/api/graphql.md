@@ -50,6 +50,8 @@ A pull request's `commits(last: 1)` is its head commit, from the view, as `gh pr
 
 `PullRequest.mergedBy` is GitHub's, answered from the pull request (no extra call).
 
+`userContentEdits` on an issue, a pull request and a comment is its body's history, as GitHub lists it: newest first, each edit with its `editor`, `editedAt` and the text it left (`diff`), and last the text the body was created with, by its author. It's one read of the history and one of the names it holds (2), so it's refused under a list. githost keeps what each edit replaced for 90 days, and a version deleted from a history is gone, not listed as deleted, so the created text is there only while the first edit is. It's null for a reader who may not see the history: who may make the change does (docs/contributing/issues.md).
+
 **Also served:** `Repository.rulesets`, the repository's own, as REST lists them (a ruleset's `databaseId` is REST's
 `id`, a number that can pass 32 bits); `Repository.labels` (by name) and `milestones`, a page
 each in one call, with `totalCount` from one more call only when the page isn't the whole list;

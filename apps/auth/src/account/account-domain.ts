@@ -901,6 +901,8 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "POST /session/machine":
         return await MachineDomain.postBegin(access, request);
+      case "POST /session/machine/back":
+        return await MachineDomain.postBack(access, request);
       case "POST /session/machine/end":
         return await MachineDomain.postEnd(access, request);
       case "POST /machines/ask":
