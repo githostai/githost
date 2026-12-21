@@ -1,8 +1,8 @@
 // The Workers' check (`pnpm check:workers`): builds every Worker's cloudflare.config.ts as cf does,
 // locally and as an instance deploys it, and holds what they produced to config/workers.ts:
 // - each Worker binds exactly the Workers and classes its entry says, and nothing that isn't one;
-// - the call graph has no cycle but through engine → api and hooks → api, the edges against its order, so
-//   a deploy from the leaves never names a missing Worker but by those (config/workers.ts Edge.against);
+// - the call graph has no cycle but through hooks → api, the edge against its order, so
+//   a deploy from the leaves never names a missing Worker but by that one (config/workers.ts Edge.against);
 // - every Durable Object class has exactly one defining Worker;
 // - every queue has exactly one consumer, and only the Workers QUEUES names send to it;
 // - every Worker's fetch goes out as the internet's does (global_fetch_strictly_public);
@@ -368,7 +368,7 @@ for (const c of CASES) {
         );
       });
 
-    void it("the call graph has no cycle but through engine → api and hooks → api, and each class has one definer", () => {
+    void it("the call graph has no cycle but through hooks → api, and each class has one definer", () => {
       const graph = new Map<Role, Set<Role>>();
       const definer = new Map<string, Role>();
       for (const spec of specs) {
@@ -390,14 +390,13 @@ for (const c of CASES) {
       for (const w of WORKERS.filter((x) => PENDING.has(x.role)))
         graph.set(w.role, new Set(edgesIn(w, c.mode).map((e) => e.to)));
       // The edges against the order (workers.ts Edge.against), and no other. The rest
-      // is a DAG, so a deploy from the leaves never names a missing Worker but that one.
+      // is a DAG, so a deploy from the leaves never names a missing Worker but by that one.
       const against = WORKERS.flatMap((w) =>
         edgesIn(w, c.mode)
           .filter((e) => e.against === true)
           .map((e) => `${w.role} → ${e.to}`),
       );
-      deepStrictEqual(against, ["hooks → api", "engine → api"]);
-      graph.get("engine")?.delete("api");
+      deepStrictEqual(against, ["hooks → api"]);
       graph.get("hooks")?.delete("api");
       strictEqual(cycleIn(graph)?.join(" → "), undefined);
     });

@@ -4688,6 +4688,25 @@ void describe("server rendering", () => {
       });
     const runnersPage = await get("/settings/runners");
     assert.match(runnersPage, /laptop/);
+    assert.match(runnersPage, /value="join"/);
+    // In a browser a token opened, the page says before any press that adding a computer takes her own sign-in
+    // (githost#677), with the way to it, and offers no button that would only be refused.
+    const byTokenRunners = (
+      await (
+        await fetch(`${base}/settings/runners`, {
+          headers: { cookie: `githost_session=${TOKEN_SESSION}` },
+        })
+      ).text()
+    ).replaceAll("&#39;", "'");
+    assert.match(
+      byTokenRunners,
+      /Adding a computer needs you signed in with one of your <a href="\/settings\/sign-in"[^>]*>sign-in methods<\/a>, not a token, so a token that leaks can(?:'|&#39;)t do it\./,
+    );
+    assert.match(
+      byTokenRunners,
+      /name="next" value="\/signin\?next=%2Fsettings%2Frunners&amp;methods=1"/,
+    );
+    assert.doesNotMatch(byTokenRunners, /value="join"/);
     // What githost-runner there says (Claude Code not signed in) leads to the computer's page, which has its words.
     assert.match(
       runnersPage,
@@ -6401,7 +6420,12 @@ void describe("server rendering", () => {
     );
     assert.ok(mine.indexOf('id="a-scribe"') < mine.indexOf('id="a-new-hand"'));
     assert.equal(mine.split('id="a-new-hand"').length, 2);
-    const order = ["new-hand", "builder-1", "ledger-bot", "quiet"].map((n) =>
+    // builder-1 says its goal is met and she may answer it: it waits on her too, so it's under Waiting
+    // for you with those asking, the longest waiting first (githost#681).
+    assert.ok(
+      mine.indexOf('id="day-asking"') < mine.indexOf('id="a-builder-1"'),
+    );
+    const order = ["builder-1", "new-hand", "ledger-bot", "quiet"].map((n) =>
       mine.indexOf(`id="a-${n}"`),
     );
     assert.ok(
@@ -8011,6 +8035,50 @@ void describe("server rendering", () => {
     const refused = await save("x".repeat(161));
     assert.equal(refused.status, 303);
     assert.match(refused.headers.get("location") ?? "", /failed=Not\+saved/);
+  });
+
+  void test("in a browser a token opened, what takes her own sign-in says so in place of its button (githost#677)", async () => {
+    const page = async (path: string) =>
+      (
+        await (
+          await fetch(`${base}${path}`, {
+            headers: { cookie: `githost_session=${TOKEN_SESSION}` },
+          })
+        ).text()
+      ).replaceAll("&#39;", "'");
+    const says = (what: string) =>
+      new RegExp(
+        `${what} needs you signed in with one of your <a href="/settings/sign-in"[^>]*>sign-in methods</a>`,
+      );
+    const agents = await page("/settings/agents");
+    assert.match(agents, says("Making an agent"));
+    // Asked for the form by its address, she still gets the reason, not a form that would be refused.
+    const asked = await page("/settings/agents?new=1");
+    assert.match(asked, says("Making an agent"));
+    assert.doesNotMatch(asked, /name="action" value="create"/);
+    const runner = await page("/settings/runners/r1");
+    assert.match(
+      runner,
+      says("Letting someone else start agents on a computer"),
+    );
+    assert.doesNotMatch(runner, /value="allow"/);
+    const overview = await page("/agents/ada/builder-1");
+    assert.match(overview, says("Changing what an agent may reach"));
+    assert.match(overview, says("Setting an agent's goal"));
+    const sessions = await page("/agents/ada/builder-1?tab=sessions");
+    // Said once already on the tab, for where it runs: Budget has the short line.
+    assert.match(sessions, /Funding needs your own sign-in too\./);
+    assert.doesNotMatch(sessions, />Fund…</);
+    assert.match(sessions, says("Choosing where an agent runs"));
+    assert.doesNotMatch(sessions, /where=1/);
+    // Where its button lands, signed out: the line says a sign-in method, and the token form stays for agents.
+    const signIn = await (
+      await fetch(`${base}/signin?next=%2Fsettings%2Frunners&methods=1`)
+    ).text();
+    assert.match(
+      signIn,
+      /Sign in with one of your sign-in methods to continue to <strong[^>]*>/,
+    );
   });
 
   void test("the sign-in settings read auth: linked identities, and the instance's settings for an administrator", async () => {

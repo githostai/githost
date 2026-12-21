@@ -9,7 +9,7 @@
 // Subrequests (beyond the caller's): the org in the directory (1); the caller's standing (Tenant
 // membersWhich, 1); auth's site-admin (1, only for someone not an owner); the Tenant's page (1).
 //
-// An organization as a backup carries it is admin/admin-orgs.ts, which shares orgAnd and adminTenant.
+// An organization as a site administrator sets it is admin/admin-orgs.ts, which shares orgAnd and adminTenant.
 import { checkSiteAdmin } from "@githost/auth/service-client";
 import {
   accountsByLoginsQuery,
@@ -195,7 +195,7 @@ function afterOf(url: URL): number | null {
   const raw = url.searchParams.get("after");
   if (raw === null || raw === "") return null;
   const n = Number(raw);
-  // Below zero for an entry a restore put back (repo's audit-backup-ops.ts).
+  // Below zero for an entry put back as it was earlier.
   return Number.isSafeInteger(n)
     ? n
     : fail(400, "after is a _document_id from the page before");
@@ -223,7 +223,7 @@ async function getAuditLog(call: RestCall, org: string): Promise<Response> {
   // As GitHub: the organization is there for anyone to see, so a caller who may not read its log
   // is told why (403), and one signed out to sign in (401), never that it doesn't exist.
   if (tenant === undefined) {
-    if (caller.principal === undefined && caller.instanceExport === undefined)
+    if (caller.principal === undefined)
       throw new HttpError({
         status: 401,
         type: "unauthenticated",
@@ -276,8 +276,7 @@ async function getAuditLog(call: RestCall, org: string): Promise<Response> {
         // GitHub's key: the team as `org/slug`.
         team: teamSlug === undefined ? null : o.org.login + "/" + teamSlug,
         created_at: entry.at,
-        // Where it was written: null for the org's own, else the object that sent it (`r7`, `a12`), or
-        // `restored` for one a restore of the instance put back from its backup.
+        // Where it was written: null for the org's own, else the object that sent it (`r7`, `a12`).
         origin,
         entry,
       };

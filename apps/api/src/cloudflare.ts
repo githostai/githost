@@ -30,7 +30,7 @@ interface ApiEnv {
   readonly KeysDomain: DurableObjectNamespace;
   /** A Project, GitHub's (repo's src/projects): REST and GraphQL call it on the caller's seal. */
   readonly ProjectDomain: DurableObjectNamespace;
-  /** engine (api → engine): the scheduled backup's state and start, for a site administrator. */
+  /** engine (api → engine): its GET /instance, for a site administrator. */
   readonly EngineService: Fetcher;
   /** D1, read only: names and listings (repo writes them). */
   readonly directory: D1Database;
@@ -82,7 +82,7 @@ interface ApiBindings {
   readonly KeysDomain: { getByName(name: string): DomainStub };
   /** A Project (projects-ops.ts). */
   readonly ProjectDomain: { getByName(name: string): DomainStub };
-  /** The engine's service: the scheduled backup (admin/admin-backup.ts). */
+  /** The engine's service: its GET /instance (admin/admin-instance.ts). */
   readonly EngineService: DomainStub;
   /** The directory's D1, read only (a D1Database satisfies D1Like). */
   readonly directory: D1Like;

@@ -118,7 +118,7 @@ async function getObject(
   url: URL,
 ): Promise<Response> {
   const path = url.searchParams.get("path") ?? "";
-  const key = objectKey(m, path, repoId, "export");
+  const key = objectKey(m, path, repoId);
   if (key === undefined)
     return invalid(
       "path must be a pack or an object under a prefix the export lists",

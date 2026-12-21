@@ -9,7 +9,10 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
 import * as EndingOps from "../credential/ending-ops.ts";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
 import * as Machine from "./machine.ts";
+import type * as MachineActor from "./machine-actor.ts";
 import * as MachineClient from "./machine-client.ts";
 import * as MachineSql from "./machine-sql.ts";
 
@@ -80,7 +83,9 @@ function requirePerson(access: Account.ContextAccess): number {
 
 /**
  * POST /machines/ask, at the person's object, from one of their agents' objects (auth `machine`,
- * acting for the agent): the machine's answer, the machine kept as unasked the first time (1 W).
+ * acting for the agent): the machine's answer, the machine kept as unasked the first time (1 W), and
+ * the question put to the person in their Inbox (machine/ask queued, 1 W; one taken back for a
+ * machine dropped to make room).
  */
 function askMachine(
   access: Account.ContextAccess,
@@ -91,10 +96,48 @@ function askMachine(
   if (context.entity.type !== "User")
     return { answer: "unasked", earlier: false };
   const accountId = context.entity.accountId;
-  const kept = context.storage.transactionSync(() =>
-    MachineSql.ensureMachine(context.sql, accountId, body.machine, now),
-  );
+  const { kept } = context.storage.transactionSync(() => {
+    const ensured = MachineSql.ensureMachine(
+      context.sql,
+      accountId,
+      body.machine,
+      now,
+    );
+    // Asked as of when it was first kept, each time an agent connects from it while it's unasked: the
+    // Inbox keeps one question by its event, so asking again changes nothing, and a computer kept before
+    // the Inbox had its question is asked the first time it's used since.
+    if (ensured.kept.answer === "unasked")
+      queueAsk(context, ensured.kept, true, ensured.kept.askedAt);
+    if (ensured.evicted?.answer === "unasked")
+      queueAsk(context, ensured.evicted, false, now);
+    return ensured;
+  });
   return { answer: kept.answer, earlier: kept.earlier };
+}
+
+/** In the caller's transaction: the person is asked about `machine` in their Inbox, or no longer. */
+function queueAsk(
+  context: Account.Context,
+  machine: Machine.Val,
+  asked: boolean,
+  at: number,
+): void {
+  const message: MachineActor.AskMessage = {
+    type: "machine/ask",
+    machineId: machine.machineId,
+    name: machine.name,
+    asked,
+    at,
+  };
+  // The same question already waiting to be asked is asked once.
+  if (asked)
+    QueueSql.ensure<MachineActor.AskMessage>(context.sql, message, {
+      priority: Queue.PRIORITY_BACKGROUND,
+    });
+  else
+    QueueSql.enqueue<MachineActor.AskMessage>(context.sql, message, {
+      priority: Queue.PRIORITY_BACKGROUND,
+    });
 }
 
 /**
@@ -191,10 +234,8 @@ function answerMachine(
   const accountId = requirePerson(access);
   const { context } = access;
   return context.storage.transactionSync(() => {
-    if (
-      MachineSql.selectMachine(context.sql, accountId, machineId) === undefined
-    )
-      throw notFound();
+    const before = MachineSql.selectMachine(context.sql, accountId, machineId);
+    if (before === undefined) throw notFound();
     MachineSql.setAnswer(
       context.sql,
       accountId,
@@ -203,6 +244,7 @@ function answerMachine(
       body.earlier,
       now,
     );
+    if (before.answer === "unasked") queueAsk(context, before, false, now);
     const kept = MachineSql.selectMachine(context.sql, accountId, machineId);
     if (kept === undefined) throw notFound();
     return kept;

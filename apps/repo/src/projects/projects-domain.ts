@@ -1,11 +1,9 @@
 // The Project Domain's Durable Object (backend-domain): one Project, `p<id>` (projects.ts).
 //
-// Constructed explicitly, by its owner's Tenant (POST / under repo's `projects` seal) or a backup's
-// restore (projects-restore.ts), once the directory has numbered it: a guessed name reaches an object
-// that answers 404 and keeps nothing. No queue: its alarm sends the audit log's copies, runs
-// auto-archive, and ends an export or a restore left open. Each call is one transaction over its own
-// rows, and what it reaches beyond
-// them (the owner's Tenant, an item's Repo, the directory) it reaches in the request, a fixed number
+// Constructed explicitly, by its owner's Tenant (POST / under repo's `projects` seal), once the directory
+// has numbered it: a guessed name reaches an object that answers 404 and keeps nothing. No queue: its
+// alarm sends the audit log's copies and runs auto-archive. Each call is one transaction over its own
+// rows, and what it reaches beyond them (the owner's Tenant, an item's Repo, the directory) it reaches in the request, a fixed number
 // of times (projects-routes.ts).
 import { DurableObject } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
@@ -18,7 +16,7 @@ import {
 import { principal } from "@githost/lib/route-table";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as DirectoryProjects from "@githost/directory/projects";
-import { batch, primaryReads, reads, type Reads } from "@githost/directory/d1";
+import { batch, reads, type Reads } from "@githost/directory/d1";
 import {
   MAX_LOOKUP,
   namedByIds,
@@ -31,9 +29,6 @@ import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { Schema, type Migration } from "@githost/lib/migrate";
 import type { Env } from "../cloudflare.ts";
-import { afterOf } from "../export/export-http.ts";
-import { migrateUnderExport } from "../export/export-migrate.ts";
-import * as ExportSql from "../export/export-sql.ts";
 import * as IssuesClient from "../issues/issues-client.ts";
 import * as ProjectItemsClient from "../project-items/project-items-client.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -43,10 +38,6 @@ import * as TenantClient from "../tenant/tenant-client.ts";
 import { readObject } from "../tenant/tenant-parse.ts";
 import * as Projects from "./projects.ts";
 import * as ProjectsAudit from "./projects-audit.ts";
-import * as ProjectsExport from "./projects-export.ts";
-import { requireRestoreClaims } from "../export/export.ts";
-import { requireAdministrator } from "./projects-export.ts";
-import * as ProjectsRestore from "./projects-restore.ts";
 import * as ProjectsOps from "./projects-ops.ts";
 import * as ProjectsParse from "./projects-parse.ts";
 import { PROJECTS_ROUTES, underMcp } from "./projects-routes.ts";
@@ -490,13 +481,12 @@ const MIGRATIONS: readonly Migration[] = [
   ...AuditSql.migrations,
   ...ProjectsSql.migrations,
   ...ProjectsAudit.migrations,
-  ...ExportSql.migrations,
 ];
 
 class ProjectDomain extends DurableObject<Env> {
   /**
-   * MIGRATIONS, checked once per wake (lib/migrate.ts Schema). Built by `POST /`, or by a restore's
-   * commit: a Project nobody made has none.
+   * MIGRATIONS, checked once per wake (lib/migrate.ts Schema). Built by `POST /`: a Project nobody
+   * made has none.
    */
   readonly schema: Schema;
 
@@ -513,11 +503,7 @@ class ProjectDomain extends DurableObject<Env> {
     super(ctx, env);
     noteUnnamed("Project", ctx.id);
     this.sql = ctx.storage.sql;
-    this.schema = new Schema(ctx.storage, MIGRATIONS, {
-      apply: migrateUnderExport,
-      // A restore's commit puts its rows in a step a call, at the export's migrations: no Project yet.
-      held: () => ProjectsRestore.committing(ctx.storage.sql),
-    });
+    this.schema = new Schema(ctx.storage, MIGRATIONS);
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -534,10 +520,9 @@ class ProjectDomain extends DurableObject<Env> {
   }
 
   /**
-   * Copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, a page of
-   * open_values' filling (projects-sql.ts fillOpenValues), then the end of an export or a restore left
-   * open, each of which sets the alarm again for its own time.
-   * At most 4 subrequests (routes.ts ALARM_BUDGETS).
+   * Copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, and a page
+   * of open_values' filling (projects-sql.ts fillOpenValues).
+   * At most 2 subrequests (routes.ts ALARM_BUDGETS).
    */
   override async alarm(): Promise<void> {
     const { env } = this;
@@ -563,10 +548,8 @@ class ProjectDomain extends DurableObject<Env> {
         console.error("project auto-archive:", error);
       }
       ProjectsSql.fillOpenValues(storage.sql);
-      await ProjectsExport.expire(storage);
     }
-    await ProjectsRestore.expire(directory, storage, built);
-    if (this.schema.built()) await this.schedule();
+    if (built) await this.schedule();
   }
 
   /**
@@ -594,20 +577,6 @@ class ProjectDomain extends DurableObject<Env> {
     });
     const matched = matchRoute(PROJECTS_ROUTES, request.method, url.pathname);
     requireAccepted(matched.route, opened);
-    if (matched.route.path.startsWith("/restore")) {
-      requireRestoreClaims(opened);
-      // A restore resolves what its earlier requests made, which a replica may not have yet: the
-      // primary (#475).
-      const answer = await this.restore(
-        request,
-        opened,
-        matched,
-        primaryReads(this.env.directory),
-      );
-      // A restore's commit builds the Project: its auto-archive, if on, is due again from here.
-      if (this.schema.built()) await this.schedule();
-      return answer;
-    }
     const constructing =
       matched.route.method === "POST" && matched.route.path === "/";
     if (constructing) this.schema.build();
@@ -622,82 +591,6 @@ class ProjectDomain extends DurableObject<Env> {
           ProjectsOps.archiveSoon(this.sql, Date.now());
         await this.schedule();
       }
-    }
-  }
-
-  /**
-   * A Project brought back from a backup (projects-restore.ts), in an object no Project is made in
-   * yet: until its commit builds one, every other route here answers 404.
-   */
-  private async restore(
-    request: Request,
-    opened: OpenedClaims | undefined,
-    { route, params }: Matched,
-    directory: Reads,
-  ): Promise<Response> {
-    const { env } = this;
-    const { storage } = this.ctx;
-    const id = params["restore"] ?? "";
-    switch (route.method + " " + route.path) {
-      case "POST /restore": {
-        const s = ProjectsRestore.parseStart(await readObject(request));
-        if (this.ctx.id.name !== Projects.projectName(s.id))
-          throw new HttpError({
-            status: 400,
-            type: "wrong-project",
-            message: "The body names another Project",
-          });
-        if (this.schema.built())
-          throw new HttpError({
-            status: 409,
-            type: "constructed",
-            message: "This Project is made already",
-          });
-        return json(await ProjectsRestore.start(storage, s, MIGRATIONS), 201);
-      }
-      case "POST /restore/:restore/tables/:table": {
-        const page = ProjectsRestore.parseRows(await readObject(request));
-        return json(
-          await ProjectsRestore.rows(
-            env,
-            directory,
-            storage,
-            id,
-            params["table"] ?? "",
-            page.columns,
-            page.rows,
-          ),
-        );
-      }
-      case "POST /restore/:restore/commit": {
-        const made = await ProjectsRestore.commit(directory, storage, id, {
-          actor: Audit.actorOf(opened),
-          list: MIGRATIONS,
-          auditList: AuditSql.migrations,
-          build: () => {
-            this.schema.build();
-          },
-        });
-        // Its fields and views were written under it: nothing kept from before stands.
-        ProjectsSql.forget(this.sql);
-        await ProjectsAudit.ensureSending(storage);
-        return json(made);
-      }
-      case "POST /restore/:restore/repositories/:repoId(\\d+)":
-        await ProjectsRestore.repository(
-          env,
-          directory,
-          storage,
-          id,
-          Number(params["repoId"]),
-        );
-        return noContent();
-      case "DELETE /restore/:restore":
-        await ProjectsRestore.drop(directory, storage, id, this.schema.built());
-        ProjectsSql.forget(this.sql);
-        return noContent();
-      default:
-        return notFound();
     }
   }
 
@@ -787,13 +680,7 @@ class ProjectDomain extends DurableObject<Env> {
       zone: zoneOf(request),
     };
     try {
-      return await this.served(
-        ctx,
-        request,
-        opened,
-        { route, params },
-        directory,
-      );
+      return await this.served(ctx, request, opened, { route, params });
     } catch (e) {
       // A service's own routes have no reader to judge.
       throw route.accepts.includes(principal)
@@ -808,9 +695,7 @@ class ProjectDomain extends DurableObject<Env> {
     request: Request,
     opened: OpenedClaims | undefined,
     { route, params }: Matched,
-    directory: Reads,
   ): Promise<Response> {
-    const { sql } = this;
     const url = new URL(request.url);
     const key = route.method + " " + route.path;
     const itemId = Number(params["itemId"]);
@@ -842,36 +727,6 @@ class ProjectDomain extends DurableObject<Env> {
         this.schema.forget();
         return json(gone);
       }
-      case "POST /export":
-        requireAdministrator(opened);
-        return json(
-          await ProjectsExport.start(
-            this.env,
-            directory,
-            this.ctx.storage,
-            MIGRATIONS,
-          ),
-          201,
-        );
-      case "GET /export/:export":
-        requireAdministrator(opened);
-        return json(ProjectsExport.manifest(sql, params["export"] ?? ""));
-      case "GET /export/:export/tables/:table":
-        requireAdministrator(opened);
-        return json(
-          await ProjectsExport.page(
-            this.env,
-            directory,
-            sql,
-            params["export"] ?? "",
-            params["table"] ?? "",
-            afterOf(url),
-          ),
-        );
-      case "DELETE /export/:export":
-        requireAdministrator(opened);
-        ProjectsExport.drop(this.ctx.storage, params["export"] ?? "");
-        return noContent();
       case "PUT /links/:repoId(\\d+)":
         await ProjectsOps.link(ctx, Number(params["repoId"]), true);
         return noContent();

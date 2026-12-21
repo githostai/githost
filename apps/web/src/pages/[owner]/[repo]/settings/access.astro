@@ -6,7 +6,7 @@
 // (lib/repo/access.ts). `?add=1&login=<login>` opens the form with them in it, or theirs to change if they're here:
 // an agent's start form sends its person here when it can't work in the repository. The repository's teams are its admins' to read:
 // a maintainer sees the rest.
-import { accountPath, orgSettingsPath, peoplePath, repoParam, repoSettingsPath, teamPath } from "../../../../lib/format";
+import { accountPath, orgSettingsPath, peoplePath, repoParam, repoSettingsPath, settingsPath, teamPath } from "../../../../lib/format";
 import AgentAccessNote from "../../../../components/AgentAccessNote.astro";
 import AgentMaker from "../../../../components/AgentMaker.astro";
 import Button from "../../../../components/Button.astro";
@@ -197,7 +197,10 @@ const writes = (p: Permission) => order[p] <= order.push;
         <h2 id="grant-h">{readmit ? `Let ${readmit.login} back in` : editing ? `Change ${editing.login}'s access` : "Add users or agents"}</h2>
         <form method="post" action={back} class="set-sheet">
           <div class="set-body">
-            {outside !== "" && <Flash variant={ownAgent ? "attention" : "danger"} title={`${outside} can't be given access here.`} focus>{ownAgent ? <>It works only in the repositories named for it, and {name} isn't one of them. Add {name} to them, and it gets what you chose here. Its other repositories and limits stay as they are.</> : theirs ? <>It works only in the repositories named for it, and {name} isn't one of them. {outside.split("/")[0]} can add {name} to them; then save this.</> : `It works only where ${decides} has said. Ask ${decides} to add ${name}, then save this.`}{!ownAgent && " What you chose is still in the form."}{ownAgent && <div class="grant-widen"><Button type="submit" variant="primary" name="action" value={`${editing ? "change" : "add"}-widen`}>Add {name} and save</Button></div>}</Flash>}
+            {outside !== "" && <Flash variant={ownAgent ? "attention" : "danger"} title={`${outside} can't be given access here.`} focus>{ownAgent ? <>It works only in the repositories named for it, and {name} isn't one of them. Add {name} to them, and it gets what you chose here. Its other repositories and limits stay as they are.</> : theirs ? <>It works only in the repositories named for it, and {name} isn't one of them. {outside.split("/")[0]} can add {name} to them; then save this.</> : `It works only where ${decides} has said. Ask ${decides} to add ${name}, then save this.`}{!ownAgent && " What you chose is still in the form."}{ownAgent && (Astro.locals.me?.signedIn === true
+              ? <div class="grant-widen"><Button type="submit" variant="primary" name="action" value={`${editing ? "change" : "add"}-widen`}>Add {name} and save</Button></div>
+              /* Inside this form, so a sentence rather than SignInFirst's own form (githost#677). */
+              : <p class="grant-widen">Adding {name} to its repositories needs you signed in with one of your <a href={settingsPath("sign-in")}>sign-in methods</a>, not a token, so a token that leaks can't do it.</p>)}</Flash>}
             {formError && outside === "" && <Flash variant="danger" title="Couldn't save." focus>{formError}{byGrant && <> <a href="/docs/using/agents#agents-that-start-agents-and-their-grants">How to change its grant</a></>}</Flash>}
             {readmit && <p class="set-row-d">It gets the role you choose here, and never does more than the person it acts for could.</p>}
             {editingBrought !== null && <p class="set-row-d">{editingBrought} brought it here. Once you save a role, it's an administrator's to change: its reviews count as its own, and {editingBrought} can't change it.</p>}

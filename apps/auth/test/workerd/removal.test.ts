@@ -18,7 +18,6 @@ import {
 } from "../fixtures/fixture.ts";
 import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 import {
-  WORLD,
   construct,
   makeWorld,
   principalSeal,
@@ -244,33 +243,6 @@ describe("removing a person nobody ever used", () => {
     expect(await inDirectory()).toBe(1);
   });
 
-  it("refuses one a restore made, which may have been used before, though it has no former id", async () => {
-    // The world's account again, as a restore makes it: with the time the backup says.
-    await runInDurableObject(stubOf("stranger"), async (instance, state) => {
-      await state.storage.deleteAll();
-      if (instance instanceof AccountDomain) {
-        instance.context = undefined;
-        instance.schema.forget();
-      }
-    });
-    const made = await stubOf("stranger").fetch("https://auth/", {
-      method: "POST",
-      headers: {
-        Authorization:
-          "Bearer " + (await serviceSeal("auth", "create", { for: ID })),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ ...WORLD.stranger, createdAt: 1_600_000_000_000 }),
-    });
-    expect(made.status).toBe(201);
-    const refused = await removeAs("admin");
-    expect(refused.status).toBe(422);
-    expect(refused.body).toMatchObject({
-      message: expect.stringContaining("can't tell") as unknown,
-    });
-    expect(await inDirectory()).toBe(1);
-  });
-
   it("clears a sign-in linked while it was being removed", async () => {
     expect((await removeAs("admin")).status).toBe(200);
     await seedSignIn([
@@ -323,15 +295,8 @@ describe("removing a person nobody ever used", () => {
     expect(await logged("admin")).toHaveLength(1);
   });
 
-  it("gives back one with a role elsewhere, or that the directory says holds something, and it works as before", async () => {
+  it("gives back one with a role elsewhere, and it works as before", async () => {
     await store(home(), "held", { tenants: 1, invitations: [] });
-    expect((await removeAs("admin")).status).toBe(422);
-    await store(home(), "held", { tenants: 0, invitations: [] });
-    await env.directory
-      .prepare(
-        `UPDATE accounts SET former_ids = '[3]' WHERE id = ${String(ID)}`,
-      )
-      .run();
     expect((await removeAs("admin")).status).toBe(422);
     await drain();
     expect(await inDirectory()).toBe(1);
