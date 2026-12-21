@@ -21,6 +21,6 @@ const line = `The conversation is locked${as}: only people with write access can
 {locked && (gutter ? (
   <div class="gutter-item">
     <span class="gutter-mark" aria-hidden="true"></span>
-    <Flash variant="attention" live={false}>{line}</Flash>
+    <Flash variant="quiet" icon="lock" live={false}>{line}</Flash>
   </div>
-) : <Flash variant="attention" live={false}>{line}</Flash>)}
+) : <Flash variant="quiet" icon="lock" live={false}>{line}</Flash>)}
