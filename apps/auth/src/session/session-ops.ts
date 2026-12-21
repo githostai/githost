@@ -836,15 +836,17 @@ function setRest(
   // The same ask still standing keeps the time it was first said: its page counts "Waiting for you"
   // from it, as its home's row does (githost#684), whatever else the rest now says beside it. Not from
   // before its goal last moved (a "not yet", a new version), whose rest goes with it (goal-ops restFor):
-  // said again since, it's said anew.
-  const goal = GoalSql.select(context.sql, context.entity.accountId);
+  // said again since, it's said anew. The goal is read only then, so a rest that changes costs no more rows.
   const keeps =
-    same &&
-    asks !== null &&
-    prior !== null &&
-    (goal === undefined || prior.at >= goal.stateAt);
+    same && asks !== null && prior !== null && goalStill(context, prior.at);
   GoalSql.setRest(context.sql, live, keeps ? { ...rest, at: prior.at } : rest);
   if (!same) recordNow(context);
+}
+
+// Whether the agent's goal hasn't moved since `at`: no goal, or one last moved at or before it.
+function goalStill(context: Account.Context, at: number): boolean {
+  const goal = GoalSql.select(context.sql, context.entity.accountId);
+  return goal === undefined || at >= goal.stateAt;
 }
 
 /**
