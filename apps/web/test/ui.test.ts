@@ -6726,18 +6726,13 @@ void describe("server rendering", () => {
       await get("/acceptance/atlas/settings/access?edit=acceptance/scout"),
       /name="paths"[^>]*>docs\/\nAGENTS\.md<\/textarea>/,
     );
-    // An agent's grant capped to nothing by its owner's own role here leads with that, as
-    // attention, naming the owner.
+    // An agent says who made it and for whom it acts. That person has no access here, so neither does
+    // it: that leads, in place of the role it was given.
     assert.match(
       page,
-      /label-attention[^>]*>no access<\/span> <a href="\/hopper"[^>]*>hopper<\/a> has none here/,
+      /label-attention[^>]*>no access<\/span><\/p>\s*<p[^>]*>Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a> for <a href="\/hopper"[^>]*>hopper<\/a>, who has no access here, so it can't use the Write it was given\./,
     );
-    assert.doesNotMatch(page, /Limited to what/);
-    // An agent scout made says so; another is shut out, to let back in.
-    assert.match(
-      page,
-      /Made by <a href="[^"]*scout"[^>]*>acceptance\/scout<\/a>/,
-    );
+    // Another is shut out, to let back in.
     assert.match(page, /aria-label="Remove acceptance\/lookout's access"/);
     // The visible words lead the name (WCAG 2.5.3); whose is said to screen readers after them.
     assert.match(
