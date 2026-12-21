@@ -318,15 +318,13 @@ export function canOf(
       ? "It can comment on pull requests here, and notify people."
       : "It can notify people, and can't comment here.";
   if (!calls || (!issues && !pulls)) return base;
-  const more = [
-    ...(issues
-      ? [
-          "open, close, reopen, label and assign issues and set their milestones",
-        ]
-      : []),
-    ...(pulls ? ["close and reopen pull requests and ask for reviews"] : []),
-  ];
-  return `${base} A mod that calls its API can also ${more.join(", ")}, but can't merge or change what anyone wrote.`;
+  const what =
+    issues && pulls
+      ? "issues and pull requests here (open, close, label, assign, ask for reviews)"
+      : issues
+        ? "issues here (open, close, label, assign, set milestones)"
+        : "pull requests here (close, reopen, ask for reviews)";
+  return `${base} A mod that calls its API can also manage ${what}, but can't merge or change what anyone wrote.`;
 }
 
 /** The mods a repository's register.ts registered, in its order; `words` as lastOf has it. */
