@@ -118,16 +118,17 @@ const lists = [t.most.slice(0, SHOWN), t.most.slice(SHOWN)] as const;
   <dl class="set-sheet mt-facts" aria-labelledby="machines-rates-h">
     {AGENT_SIZES.map((size) => (
       <div class="set-row">
-        <dt class="set-row-main"><span class="set-row-h">An hour of {size}</span><span class="set-row-d">{AGENT_SIZE_WORDS[size]}</span></dt>
+        <dt class="set-row-main"><span class="set-row-h">{size}</span><span class="set-row-d">{AGENT_SIZE_WORDS[size]}</span></dt>
         <dd class="mt-val"><span>{rate(t.rates[size])}</span></dd>
       </div>
     ))}
   </dl>
   <p class="mt-note">
-    Nobody is charged by this. It's what the machines cost to run, at the rates above. What an agent spends on Claude is its own budget, on its page.
+    Nobody is charged by this. It's what the machines cost to run, at the rates above.
   </p>
 </section>
 <style>
+  #machines > h3 { margin-top: var(--space-parts); }
   .mt-facts { margin: 0; }
   .mt-facts dd { margin: 0; }
   .mt-facts dt.set-row-main { display: flex; flex-direction: column; }

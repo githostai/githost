@@ -9695,7 +9695,8 @@ jobs:
       expect(
         shows(usage.html, "Cloud machines") &&
           shows(usage.html, "Nothing yet, no limit") &&
-          shows(usage.html, "An hour of standard-1") &&
+          shows(usage.html, "What an hour costs") &&
+          shows(usage.html, "standard-1") &&
           shows(usage.html, "Nobody is charged by this.") &&
           !shows(usage.html, "CI minutes"),
         "/settings/billing without plans: the month's cloud machines, and no plan",
