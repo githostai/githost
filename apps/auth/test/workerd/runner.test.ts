@@ -985,7 +985,8 @@ describe("pick", () => {
       expect(told.status).toBe(204);
     };
     const listed = async (): Promise<unknown> =>
-      (await call("person", await seal("person"), "GET", "/runners")).body;
+      (await call("person", await seal("person"), "GET", "/runners", null))
+        .body;
     expect(await listed()).toMatchObject({
       runners: [{ id, claudeSignedIn: null, conditions: [] }],
     });
