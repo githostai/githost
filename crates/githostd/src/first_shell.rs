@@ -4,7 +4,7 @@
 //! So `githost-runner first-shell` runs in the shell's place: it says what it's waiting for, and becomes the
 //! shell once the repository is there. A line typed, or Ctrl-C, gives the shell straight away; the line is
 //! left for it. One that starts ahead of the repository goes there by itself, at the first prompt after it's
-//! cloned, unless its person has moved (`COMING`, read by prompt.sh).
+//! cloned, unless its person has moved (`COMING`, read by arrive.sh).
 //!
 //! How far the clone is comes from what githostd keeps (own_codespace.rs), so nothing here holds it up.
 

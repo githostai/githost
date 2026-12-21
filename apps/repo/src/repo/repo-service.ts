@@ -6,7 +6,8 @@
 // row is lost if this request dies: the reservation expires, and the sweep finishes the row.
 //
 // Bound: 4 subrequests (D1 claim, Tenant reserve, RepoDomain construct, D1 settle). A refusal makes
-// fewer: a taken name reads what holds it (2); a refused reservation releases the claim (3).
+// fewer: a taken name reads what holds it (2), and a program's start asks that whether its press made it (3); a
+// refused reservation releases the claim (3).
 import {
   getAuthClaims,
   importIssuerKeys,
@@ -34,6 +35,7 @@ import {
 import { routeUploadsService } from "../commits/commits-service.ts";
 import { storageKey } from "../git/git-fetch.ts";
 import { mintRepoSeal } from "./mint.ts";
+import { programCause, programPerson } from "./program.ts";
 import { parseCreate } from "./repo-messages.ts";
 import { validName } from "./repo-ops.ts";
 import type * as Repo from "./repo.ts";
@@ -88,7 +90,24 @@ async function routeReposService(
  * site administrator may under anyone, who then owns it as if they'd made it; whom or what the owner's Tenant checks, it checks as it reserves the slot, in the
  * same call.
  */
-function makingOf(opened: OpenedClaims | undefined, ownerId: number): Making {
+function makingOf(
+  opened: OpenedClaims | undefined,
+  ownerId: number,
+  body: unknown,
+): Making {
+  // A program's start, for the person who pressed it: under their own account, or where the owner's Tenant
+  // says they may, as by hand.
+  const person = programPerson(opened);
+  if (person !== undefined) {
+    const said =
+      typeof body === "object" && body !== null && "cause" in body
+        ? body.cause
+        : undefined;
+    const cause = programCause(said, person);
+    return person === ownerId
+      ? { ...OWN_MAKING, cause }
+      : { ...OWN_MAKING, creator: person, cause };
+  }
   if (
     opened?.claims.kind === "service" &&
     opened.claims.purpose === ACCEPTANCE.purpose
@@ -138,7 +157,7 @@ async function postRepos(
   const opened = await getAuthClaims(request, { keys, self: "repo" });
   const body: unknown = await readJson(request);
   const create = parseCreate(body);
-  const making = makingOf(opened, create.ownerId);
+  const making = makingOf(opened, create.ownerId, body);
   if (!validName(create.name))
     throw new HttpError({
       status: 422,
@@ -151,6 +170,10 @@ async function postRepos(
     ownerId: create.ownerId,
     name: create.name,
     making,
+    act:
+      programPerson(opened) === undefined
+        ? undefined
+        : { id: making.cause.act, env },
   });
   if (claim instanceof Response) return claim;
   const { repoId, tenantId, reservationId, writer: w } = claim;
@@ -193,6 +216,8 @@ interface ClaimRequest {
   readonly ownerId: number;
   readonly name: string;
   readonly making: Making;
+  /** A program's start: the press it follows from, which may have made the repository that has the name. */
+  readonly act?: { readonly id: string; readonly env: Env } | undefined;
 }
 
 /**
@@ -214,7 +239,7 @@ async function claimAndReserve(
     });
   } catch (error) {
     if (!(error instanceof Conflict)) throw error;
-    return await nameTaken(r, create.ownerId, create.name);
+    return await nameTaken(r, create);
   }
   if ("error" in claimed)
     throw claimed.error === "no owner"
@@ -282,16 +307,54 @@ async function constructRepo(
   if (!made.ok) throw await fromHttpErrorResponse(made);
 }
 
+/** Whether act `act` made repository `repoId`, as its own audit log says. 1 subrequest. */
+async function madeByAct(
+  env: Env,
+  repoId: number,
+  act: string,
+): Promise<boolean> {
+  const token = await mintRepoSeal(env.SERVICE_KEYS, {
+    sub: { kind: "service", purpose: "construct", anonymous: true },
+    rid: crypto.randomUUID(),
+  });
+  const answer = await env.RepoDomain.getByName(storageKey(repoId)).fetch(
+    "https://repo/made?" + String(new URLSearchParams({ act })),
+    { headers: { Authorization: "Bearer " + token } },
+  );
+  if (answer.status === 404) return false;
+  if (!answer.ok) throw await fromHttpErrorResponse(answer);
+  return (await answer.json<{ readonly made: boolean }>()).made;
+}
+
 /**
  * The claim found the name taken: 409 with when it can be restored if a deleted repository holds
- * it, else 422 as GitHub answers. One subrequest.
+ * it, else 422 as GitHub answers. One subrequest; another for a program's start, which is answered the one it
+ * made.
  */
 async function nameTaken(
   r: Reads,
-  ownerId: number,
-  name: string,
+  { ownerId, name, act }: ClaimRequest,
 ): Promise<Response> {
   const taken = await takenRepo(r, ownerId, name);
+  if (act !== undefined && taken?.state === "pending")
+    throw new HttpError({
+      status: 503,
+      type: "unavailable",
+      message: "A repository by that name is still being made",
+    });
+  // Asked again, its answer lost: the one that same press made, and never another, whoever made it and when.
+  if (
+    act !== undefined &&
+    taken?.state === "ready" &&
+    (await madeByAct(act.env, taken.id, act.id))
+  ) {
+    const created: Repo.Created = {
+      repoId: taken.id,
+      name,
+      owner: { id: ownerId },
+    };
+    return json(created, 201);
+  }
   if (taken?.state === "deleted")
     return json(
       {

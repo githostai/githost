@@ -7,6 +7,7 @@
 //   through auth's client with service claims naming the issuer, the purpose and the principal.
 //
 // This file holds the typed routes' wire types and the error codes the public ones redirect with.
+import type * as PlanConfig from "@githost/lib/plan-config";
 
 /** The sign-in providers auth may be configured with. */
 type ServiceProvider = "github" | "google" | "oidc";
@@ -110,20 +111,7 @@ const CLAIM_ERRORS = [
 type ServiceClaimError = (typeof CLAIM_ERRORS)[number];
 
 /** A plan as anyone may see it: never its Stripe ids. No subrequest: plans are configuration. */
-interface ServicePublicPlan {
-  readonly id: string;
-  readonly label: string;
-  /** What the operator wrote, e.g. "$10 a month"; "Free" for a plan with nothing to buy. */
-  readonly price: string | null;
-  readonly description: string | null;
-  /** The limits the plan sets; a missing one is unlimited. */
-  readonly limits: {
-    readonly ciMinutes: number | null;
-    readonly storage: number | null;
-    readonly repositories: number | null;
-    readonly agents: number | null;
-  };
-}
+type ServicePublicPlan = PlanConfig.PublicPlan;
 
 /** GET /signin/info: what the sign-in page shows, to anyone. */
 interface ServiceSignInInfo {

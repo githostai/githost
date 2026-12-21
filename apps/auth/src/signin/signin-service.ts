@@ -5,7 +5,7 @@
 // asks that person's own Account whether they're one (the seal never says), then reads or writes D1.
 import * as BillingStripe from "../billing/billing-stripe.ts";
 import * as Claude from "../claude/claude.ts";
-import * as PlanConfig from "../plan/plan-config.ts";
+import * as PlanConfig from "@githost/lib/plan-config";
 import { Conflict, Refused, type Reads } from "@githost/directory/d1";
 import { isUpgrading } from "../error-response.ts";
 import { accountByLogin, type DirectoryAccount } from "@githost/directory/read";

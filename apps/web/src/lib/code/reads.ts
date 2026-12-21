@@ -28,7 +28,6 @@ import type {
 import { HttpError } from "@githost/lib/http-error";
 import type { Viewer } from "@githost/rest/deps";
 import * as Search from "@githost/rest/search";
-import type { Access as ReadsAccess } from "@githost/repo/reads";
 import { ApiError } from "../api-error.ts";
 import type { CodeSearch, SearchCommit, SearchPage } from "../api.ts";
 import { fileQuery, repoPath } from "../format.ts";
@@ -88,6 +87,8 @@ export interface CodeJoins {
   ): Promise<
     { tag: string; id: number; name: string | null; prerelease: boolean }[]
   >;
+  /** An owner's repositories a search takes in, for org: or user:; undefined for nobody. */
+  readonly ownerRepos: Search.OwnerRepos;
 }
 
 export interface CodeReadDeps {
@@ -98,8 +99,6 @@ export interface CodeReadDeps {
   session: boolean;
   /** Who is asking; undefined for a stranger. */
   viewer: Viewer | undefined;
-  /** repo's reads, for the repositories a search's org: or user: names. */
-  reads: ReadsAccess;
 }
 
 /** `owner/name` as the pages name a repository; a bare name is the acceptance org's. */
@@ -761,7 +760,7 @@ const searchDeps = (
   origin,
   code: () => Promise.resolve(d.access),
   viewer: d.viewer,
-  reads: d.reads,
+  ownerRepos: d.joins.ownerRepos,
 });
 
 export type CodeReads = ReturnType<typeof codeReads>;

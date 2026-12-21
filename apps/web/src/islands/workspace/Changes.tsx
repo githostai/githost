@@ -2,7 +2,7 @@
 // about to commit wants first, then its commits that aren't pushed, then what else its branch holds. Pressing a file
 // opens it on what changed in it.
 import { useState, type ReactNode } from "react";
-import { joinPath, splitPath, type Whose } from "../../lib/machine-view";
+import { isOwn, joinPath, splitPath, type Whose } from "../../lib/machine-view";
 import type { ChangedFile, Clone } from "../MachineChanges.tsx";
 import { Commit } from "./Commit.tsx";
 
@@ -82,6 +82,7 @@ function Files({
 
 export function Changes({
   whose,
+  short,
   mine,
   pushes,
   before,
@@ -93,6 +94,8 @@ export function Changes({
   onOpen,
 }: {
   whose: Whose;
+  /** The agent's name, or the codespace's. */
+  short: string;
   /** The files this person typed in here. */
   mine: ReadonlySet<string>;
   /** Whether a commit can go out from here as this person. */
@@ -123,15 +126,23 @@ export function Changes({
         </p>
       ) : some.length === 0 ? (
         <p>Nothing has changed here since the default branch.</p>
+      ) : !isOwn(whose) ? (
+        // An agent's place doesn't push from the page; a person's own codespace does (pages/codespaces).
+        <p>
+          These are {short}'s files. A commit you make here is under your name,
+          and goes out when {short} pushes.
+        </p>
       ) : null}
       {some.map((c) => {
         const loose = c.files.filter((f) => !f.committed);
         const held = c.files.filter((f) => f.committed);
         // Somebody else may be halfway through theirs: what you typed in is ticked, and everything only when you've
         // typed in nothing here, as after a change made in the terminal. Once yours are committed, theirs stay out.
+        // In an agent's place what you didn't type is the agent's, and goes in only by a tick.
         const at = (f: ChangedFile): string => joinPath(c.path, f.path);
         const ticked = (path: string): boolean =>
-          picked.get(path) ?? (mine.size === 0 || mine.has(path));
+          picked.get(path) ??
+          (mine.has(path) || (mine.size === 0 && isOwn(whose)));
         const going = loose.filter((f) => ticked(at(f)));
         const waiting = c.commits.filter((x) => !x.pushed);
         return (
@@ -170,12 +181,6 @@ export function Changes({
             {waiting.length > 0 && (
               <>
                 <h2>{many(waiting.length, "commit")} not pushed</h2>
-                {!pushes && whose.agent !== undefined && (
-                  // An agent's machine doesn't push from the page; a person's own codespace does (pages/codespaces).
-                  <p className="ws-ch-note">
-                    It pushes its own commits; this page doesn't push them.
-                  </p>
-                )}
                 <ul className="ws-ch-commits">
                   {waiting.map((x) => (
                     <li key={x.id}>{x.subject}</li>
