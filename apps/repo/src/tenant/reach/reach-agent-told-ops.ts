@@ -13,9 +13,11 @@
 //   on the line sets the agent going, so spending is still their choice.
 //
 // Queued in the change's transaction (`told/agent-role`, a lane of its own after the Tenant's other work) and
-// sent from the drain: two calls at most. Neither line names a repository for the Inbox to hold until its
-// reader reads it (`repo: null`), as an invitation isn't held: whoever gave the role chose to tell the agent,
-// and its person answers for it. The Inbox keeps one per event, so a send tried again is one line.
+// sent from the drain: two calls at most. A line about one repository names it (`repo`), so the Inbox shows it
+// only to a reader who may read that repository, as any line about a repository is: a role taken away from a
+// private one isn't shown to the agent that lost it, and a credential narrowed to other repositories never
+// sees its name (githost#674). A line about all of an owner's repositories names none. The Inbox keeps one
+// per event, so a send tried again is one line.
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -145,6 +147,7 @@ function deliveriesOf(
   if (owner === undefined) return [];
   let where: string;
   let url: string;
+  let at: Inbox.RepoRef | null = null;
   if (m.repoId === null) {
     where = "all of " + owner + "'s repositories";
     url = context.env.PUBLIC_ORIGIN + "/" + encodeURIComponent(owner);
@@ -152,6 +155,7 @@ function deliveriesOf(
     const repo = DirectorySql.selectRepo(sql, m.repoId);
     if (repo === undefined) return [];
     where = owner + "/" + repo.name;
+    at = { repoId: m.repoId, tenantId, visibility: repo.visibility };
     url =
       context.env.PUBLIC_ORIGIN +
       "/" +
@@ -186,7 +190,7 @@ function deliveriesOf(
       String(m.accountId) +
       "-" +
       String(m.at),
-    repo: null,
+    repo: at,
     subject: { type: "AccountNotice", title, url },
     reason: "account",
     involved: null,

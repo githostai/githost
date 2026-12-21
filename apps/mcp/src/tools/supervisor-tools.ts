@@ -28,6 +28,7 @@ import * as Budget from "@githost/auth/budget";
 import * as AgentsClient from "@githost/auth/agents-client";
 import * as BudgetClient from "@githost/auth/budget-client";
 import * as Ending from "@githost/auth/ending";
+import * as GoalClient from "@githost/auth/goal-client";
 import * as Session from "@githost/auth/session";
 import * as SessionClient from "@githost/auth/session-client";
 import type * as StopWalk from "@githost/auth/stop-walk";
@@ -865,7 +866,7 @@ const agent: Tool = {
   name: "agent",
   title: "One report",
   description:
-    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), and its grant as set_grant takes it, with the version to give set_grant (`repositories_not_found`: how many of its repositories are gone or you can't open, which giving the grant back leaves out; `grant: null` when it has none and reaches what its roles do; left out when you may not read it, or when its repositories couldn't be read just now: ask again). With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
+    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), the `goal` it has (its `state` is `says_done` when it says it's met and nobody has answered: `answer_goal`, with what it says shows it as `evidence`; null when it has none), since when it's been waiting for your answer (`waiting_for_you_since`: null when it hasn't said it is, which isn't a promise it isn't; what it asked is in its messages and `statuses`), and its grant as set_grant takes it, with the version to give set_grant (`repositories_not_found`: how many of its repositories are gone or you can't open, which giving the grant back leaves out; `grant: null` when it has none and reaches what its roles do; left out when you may not read it, or when its repositories couldn't be read just now: ask again). With `everyone_below`, only how suspending it with everyone below it, or unsuspending them, is going: `counts`, `done`, and those left to look at (`agents`, 50 a page; `after` continues from `next`).",
   inputSchema: object(
     {
       agent: AGENT,
@@ -883,8 +884,8 @@ const agent: Tool = {
   // Its grant is auth's `agents` route, as set_grant reads it.
   otherPurposes: ["agents", "tree", "reads"],
   // The directory read, its sessions, their people's names, its grant, its suspension (its tree),
-  // its repositories' names.
-  bound: 6,
+  // its repositories' names, its goal.
+  bound: 7,
   write: false,
   async handler(a, ctx) {
     const below = belowOf(a);
@@ -892,7 +893,7 @@ const agent: Tool = {
     if (below) return await readBelow(ctx, a);
     const report = await reportOf(ctx, a);
     if (!isReport(report)) return report;
-    const [list, held, suspended] = await Promise.all([
+    const [list, held, suspended, on] = await Promise.all([
       ctx.call("auth", (token) =>
         SessionClient.listSessions(
           at(ctx, token),
@@ -902,6 +903,9 @@ const agent: Tool = {
       ),
       grantOf(ctx, report.id),
       suspensionOf(ctx, report.id),
+      ctx.call("auth", (token) =>
+        GoalClient.getGoal(at(ctx, token), { accountId: report.id }),
+      ),
     ]);
     const named = await namedByIds(
       ctx.directory,
@@ -920,6 +924,19 @@ const agent: Tool = {
       since: live === undefined ? null : iso(live.since),
       session: live?.id ?? null,
       suspended,
+      goal:
+        on.goal === null
+          ? null
+          : {
+              sentence: on.goal.sentence,
+              issue: on.goal.issue,
+              state: on.goal.state,
+              version: on.goal.version,
+              evidence: on.goal.claim?.evidence ?? [],
+              // Whether the answer is the caller's to give now.
+              may_answer: on.mayCall,
+            },
+      waiting_for_you_since: askedSince(ctx, live, on.rest),
       // What its next session starts on; null where nobody chose.
       chosen: list.chosen,
       sessions: list.sessions.map((s) => sessionView(s, named)),
@@ -929,6 +946,23 @@ const agent: Tool = {
     });
   },
 };
+
+/**
+ * Since when it has rested on the caller's answer, by its own word (`send`'s `asks`, githost#653); null
+ * when it hasn't said so. A rest is kept while a later turn runs, so one at work says nothing here.
+ */
+function askedSince(
+  ctx: ToolContext,
+  live: Session.List["sessions"][number] | undefined,
+  rest: Session.Rest | null,
+): string | null {
+  if (rest === null || live?.usage?.activity === "working") return null;
+  return rest.what.some(
+    (w) => w.asks === true && w.account === ctx.principal.id,
+  )
+    ? iso(rest.at)
+    : null;
+}
 
 /** Who suspended a report, when and the reason; null when it isn't (or the caller may not read its tree). */
 async function suspensionOf(
