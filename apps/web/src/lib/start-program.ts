@@ -164,18 +164,28 @@ ${quoted(of.understood)}`;
 Before anything else, write one comment on ${of.issue}, about 150 words, under two headings:
 
 ### What I understood
-A few lines about what they'll get, which they can check at a glance. Where a line is something they said, just say it. Where it's a guess of yours, begin it with "My guess:" and say in a few words what the guess rests on.
+A few lines about what they'll get, which they can check at a glance. Where a line is something they said, just say it. Where they left something open and you had to choose, begin it with "My guess:" and say in a few words what it rests on. What they did say is never a guess.
 
 ### What I'm doing first
 What you're starting on, ending in something they'll be able to look at.
 
 They can put any of it right in one sentence, and they don't have to answer anything. You have ${of.amount} for all of this, and so do the agents you start. If what they asked for is much bigger than that buys, say so there, and say what it does buy.
 
-Then carry on without waiting. What they say arrives on the issue.${
+Then carry on without waiting. What they say arrives on the issue. When it changes what you understood, answer with a new comment under the same two headings: the page they're looking at shows the newest.${
     of.older
       ? `
 
 ${AGENTS_FILE} has an earlier version of their words. The issue has them as they are now, so put ${AGENTS_FILE} right first.`
       : ""
   }${understood}`;
+}
+
+/** Which of what's been said is the lead's understanding: its newest under that heading, else its first words; -1 for none. */
+export function understoodAt(
+  said: readonly { readonly byLead: boolean; readonly text: string }[],
+): number {
+  const newest = said.findLastIndex(
+    (r) => r.byLead && /^#{1,6}\s+What I understood\b/im.test(r.text),
+  );
+  return newest !== -1 ? newest : said.findIndex((r) => r.byLead);
 }

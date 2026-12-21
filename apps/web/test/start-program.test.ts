@@ -13,6 +13,7 @@ import {
   nameFrom,
   repoNameWrong,
   titleFrom,
+  understoodAt,
 } from "../src/lib/start-program.ts";
 
 void test("a name comes from what they want, and there's none where nothing makes one", () => {
@@ -88,6 +89,20 @@ void test("the lead is told its issue, its budget, and what a chat understood as
     ),
   );
   ok(firstMessage({ ...of, understood: "Birds" }).includes("> Birds"));
+});
+
+void test("what the lead understood is its newest under that heading, else its first words", () => {
+  const lead = (text: string) => ({ byLead: true, text });
+  const you = (text: string) => ({ byLead: false, text });
+  const first = lead("### What I understood\n\nBirds.");
+  strictEqual(understoodAt([]), -1);
+  strictEqual(understoodAt([you("### What I understood")]), -1);
+  strictEqual(understoodAt([you("Hello"), lead("On it."), lead("More")]), 1);
+  strictEqual(understoodAt([first, you("Nesting ones"), lead("Yes.")]), 0);
+  strictEqual(
+    understoodAt([first, you("Nesting ones"), first, lead("Yes.")]),
+    2,
+  );
 });
 
 const SINCE = 1_000;

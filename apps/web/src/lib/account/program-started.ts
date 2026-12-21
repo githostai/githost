@@ -14,6 +14,7 @@ import type * as Issues from "@githost/repo/issues";
 import { bodies, onRepo } from "../repo/collab";
 import { repoIssueWrites } from "../repo/collab-writes";
 import type { Services } from "../services/request";
+import { understoodAt } from "../start-program";
 import { endedWords, shownState } from "../sessions";
 import { budgetFrom, onAccount, sessionFrom } from "./sessions";
 import { readProposal } from "./start-program";
@@ -25,6 +26,9 @@ export interface Remark {
   readonly at: number;
   readonly text: string;
   readonly html: string | undefined;
+  /** Whether it mentions the lead, and when the lead's session took it in; null until it has. */
+  readonly toLead: boolean;
+  readonly heardAt: number | null;
 }
 
 /** How the lead is, as the page says it. */
@@ -63,6 +67,15 @@ const unreadable = (e: unknown): null => {
     return null;
   throw e;
 };
+
+/** Whether `comment` mentions the lead, and when it was heard: the comment's own word, so no call. */
+function heardBy(
+  comment: Issues.CommentVal,
+  agentId: number,
+): Pick<Remark, "toLead" | "heardAt"> {
+  const m = (comment.mentioned ?? []).find((x) => x.accountId === agentId);
+  return { toLead: m !== undefined, heardAt: m?.heard?.at ?? null };
+}
 
 /** Started program `id` of the viewer's; null when there's none. */
 export async function startedPage(
@@ -106,8 +119,13 @@ export async function startedPage(
     .filter(
       (c) => c.author.accountId === agentId || c.author.accountId === me.id,
     );
-  // The lead's first is what it understood; after it, the newest.
-  const first = said.findIndex((c) => c.author.accountId === agentId);
+  // What it understood leads, as it last put it: its newest under that heading, or its first words where it used none.
+  const first = understoodAt(
+    said.map((c) => ({
+      byLead: c.author.accountId === agentId,
+      text: c.body,
+    })),
+  );
   const from = Math.max(0, first);
   const kept =
     said.length - from <= SHOWN
@@ -161,6 +179,7 @@ export async function startedPage(
         at: c.createdAt,
         text: c.body,
         html: html[i],
+        ...heardBy(c, agentId),
       })),
       more: (page?.issue.comments ?? 0) > kept.length,
     },

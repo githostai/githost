@@ -383,6 +383,12 @@ try {
     });
     strictEqual(told.status, 303, said(told.html));
     say(`told: ${String(told.spent)} subrequests`);
+    ok(
+      /Your lead (read this|hasn.{1,5}t read this yet)/.test(
+        (await page(started)).html,
+      ),
+      "it says whether the lead heard",
+    );
     await shoot("5-told", started);
   }
 
