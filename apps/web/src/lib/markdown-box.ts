@@ -96,10 +96,18 @@ const IMAGE_TYPES_SAID = "PNG, JPEG, GIF or WebP";
 
 /** Where the caret is in `text`, brought into view: in the box, and the box on the page (a phone's box is short). */
 function showCaret(text: HTMLTextAreaElement): void {
-  const lines = text.value.split("\n").length;
-  const before = text.value.slice(0, text.selectionEnd).split("\n").length;
-  const line = text.scrollHeight / Math.max(1, lines);
-  text.scrollTop = Math.max(0, before * line - text.clientHeight / 2);
+  // Lines wrap, so the caret's height is measured: a copy of the box, holding only what's before it.
+  const copy = text.cloneNode() as HTMLTextAreaElement;
+  copy.removeAttribute("id");
+  copy.removeAttribute("name");
+  copy.setAttribute("aria-hidden", "true");
+  copy.tabIndex = -1;
+  copy.value = text.value.slice(0, text.selectionEnd);
+  copy.style.cssText = `position:absolute;visibility:hidden;height:0;min-height:0;width:${String(text.offsetWidth)}px`;
+  text.after(copy);
+  const caret = copy.scrollHeight;
+  copy.remove();
+  text.scrollTop = Math.max(0, caret - text.clientHeight / 2);
   text.scrollIntoView({ block: "nearest" });
 }
 
@@ -188,7 +196,7 @@ function imageBox(box: HTMLElement): void {
     named.textContent = f.name === "" ? "this image" : f.name;
     say("");
     // Back to Write first, so the writer sees where it will go while saying what it shows.
-    if (text.hidden) q("[data-md-view=write]")?.click();
+    if (text.hidden !== false) q("[data-md-view=write]")?.click();
     ask.hidden = false;
     alt.focus();
   };
@@ -219,7 +227,7 @@ function imageBox(box: HTMLElement): void {
       "end",
     );
     // The box that asked is gone, so writing goes on just after the picture, in view.
-    if (text.hidden) q("[data-md-view=write]")?.click();
+    if (text.hidden !== false) q("[data-md-view=write]")?.click();
     else text.focus();
     showCaret(text);
     text.dispatchEvent(new Event("input", { bubbles: true }));

@@ -101,7 +101,7 @@ const SAFE_HEADERS = {
  */
 const UNAVAILABLE_STYLE =
   // Quiet, as nothing here can be pressed: a dashed rule holding the image's place, and muted words
-  // (about 5:1 on the page in light, 7:1 in dark).
+  // (at least 5.1:1 in light and 6.3:1 in dark, on the page or a comment).
   "rect{stroke:#b5aea4;stroke-dasharray:3 3}text{fill:#6b655d}@media (prefers-color-scheme:dark){rect{stroke:#55514b}text{fill:#a39e97}}";
 
 /**
