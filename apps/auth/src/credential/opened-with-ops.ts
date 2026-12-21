@@ -5,8 +5,8 @@
 import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
+import * as AccountSql from "../account/account-sql.ts";
 import * as Credential from "./credential.ts";
-import * as CredentialOps from "./credential-ops.ts";
 import * as CredentialSql from "./credential-sql.ts";
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -31,7 +31,11 @@ function tokenOf(access: Account.ContextAccess): string | undefined {
     : undefined;
 }
 
-/** The token a tunnel token is asked for with: 403 for a caller on anything else, which has nothing to name in it. */
+/**
+ * The token a tunnel token is asked for with: 403 for a caller on anything else, whose seal has no id to name in
+ * it. That's all it is: an app they connected is its person, and its seal says only the app's name. Once a seal
+ * carries its connection's id, that names it here as a token's does.
+ */
 function requireToken(access: Account.ContextAccess): string {
   const token = tokenOf(access);
   if (token === undefined)
@@ -66,7 +70,8 @@ function stands(
   tokenId: string,
   now: number,
 ): boolean {
-  const entity = CredentialOps.refreshEntity(context);
+  const entity = AccountSql.select(context.sql);
+  if (entity === undefined) return false;
   const token = CredentialSql.select(context.sql, {
     accountId: entity.accountId,
     tokenId,

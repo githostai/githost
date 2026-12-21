@@ -414,6 +414,41 @@ describe("in an agent's machine", () => {
   });
 });
 
+describe("with its person's Account gone", () => {
+  it("nothing stands, and an agent's machine closes at the next asking", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    await keeps(ACCOUNTS.person);
+    await construct("stranger");
+    const started = await call(
+      "agent",
+      "POST",
+      "/session",
+      await principalSeal("person", "session"),
+      { goal: null, message: null, runner: null, fresh: false, resume: false },
+    );
+    expect(started.status, JSON.stringify(started.body)).toBe(202);
+    await runInDurableObject(stubOf("agent"), (_i, { storage }) => {
+      storage.sql.exec("UPDATE Session SET state = 'running'");
+    });
+    await setChain("agent", ["stranger"]);
+    await setMembers("person", [], ["stranger"]);
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const terminal = hold(
+      await page(
+        "agent",
+        "/machine/shell",
+        "stranger",
+        await rawToken("stranger", "session", "stranger"),
+      ),
+    );
+    await runInDurableObject(stubOf("stranger"), (_i, { storage }) => {
+      storage.sql.exec("DELETE FROM Account");
+    });
+    await later("agent", 5 * MINUTE);
+    await isShut(terminal, ShellRelay.CREDENTIAL_ENDED);
+  });
+});
+
 describe("the relay itself", () => {
   /** One over a pair of this test's own, asked by `ask` every minute, in the person's object. */
   async function relayed(

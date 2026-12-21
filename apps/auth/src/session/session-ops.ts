@@ -4665,6 +4665,10 @@ async function startingIn(
   );
 }
 
+/** Whether `error` is an object's own no, rather than one that couldn't be asked. */
+const refusedIt = (error: unknown): boolean =>
+  error instanceof HttpError && (error.status === 403 || error.status === 404);
+
 /**
  * The id of what person `by` opens the machine with, while it stands: their Account's to say (1). Undefined
  * once it has ended; throws when it can't be asked.
@@ -4682,12 +4686,18 @@ async function standingId(
     acting: { for: by },
     rid: access.rid,
   });
-  const standing = await CredentialClient.stands(
-    { AccountDomain: env.AccountDomain, token },
-    { accountId: by },
-    openedWith,
-  );
-  return standing.token ?? undefined;
+  try {
+    const standing = await CredentialClient.stands(
+      { AccountDomain: env.AccountDomain, token },
+      { accountId: by },
+      openedWith,
+    );
+    return standing.token ?? undefined;
+  } catch (error) {
+    // Their Account isn't there any more, and nothing of theirs stands without it.
+    if (refusedIt(error)) return undefined;
+    throw error;
+  }
 }
 
 /** standingId, for a call that goes no further without it: 403 `credential-ended`. */
@@ -4792,11 +4802,7 @@ async function carryMachine(
         await gate();
         return null;
       } catch (error) {
-        if (
-          error instanceof HttpError &&
-          (error.status === 403 || error.status === 404)
-        )
-          return ShellRelay.NOT_YOURS;
+        if (refusedIt(error)) return ShellRelay.NOT_YOURS;
         throw error;
       }
     },
