@@ -680,7 +680,7 @@ interface MachineAccess {
 }
 
 /**
- * `GET /machine/:op` or `PUT /machine/file` (program#394): a person's call into the agent's machine, its
+ * `GET /machine/:op` or `PUT /machine/:op` (program#394): a person's call into the agent's machine, its
  * query carried, and the answer returned as it is, a refusal included: a shell's WebSocket (101) and a file's
  * body pass through untouched, and the caller reads a refusal's status. One subrequest.
  */
@@ -698,6 +698,7 @@ async function machine(
     "content-length",
     "content-digest",
     "if-none-match",
+    "if-match",
     "x-githost-find",
   ]) {
     const value = request.headers.get(name);

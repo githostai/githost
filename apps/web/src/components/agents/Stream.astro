@@ -54,6 +54,7 @@ const visitDid = (e: Visit): string =>
     ...(e.shell > 0 ? ["used its shell"] : []),
     ...(e.took > 0 ? [`took out ${files(e.took)}`] : []),
     ...(e.put > 0 ? [`put in ${files(e.put)}`] : []),
+    ...(e.changed ? ["changed files"] : []),
   ].join(", ");
 
 const placeOf = (e: Session) => places[e.session] ?? null;

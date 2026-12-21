@@ -5911,19 +5911,7 @@ export class RunnerQueueDomain {
         201,
       );
     }
-    // The owner sizes its queue and revokes it (a removed runner takes nothing more).
-    if (own !== null && key === "PUT /capacity") {
-      const b = (await request.json()) as { capacity: number };
-      return json({
-        ...own,
-        kind: "local",
-        capacity: b.capacity,
-        createdAt: now - 900 * H,
-        revokedAt: null,
-        seenAt: now - H,
-        diskFree: 120e9,
-      });
-    }
+    // The owner revokes it (a removed runner takes nothing more).
     if (own !== null && key === "POST /revoke")
       return new Response(null, { status: 204 });
     // Its person stops every session on it (githost#245): the rack's two.
@@ -6037,6 +6025,7 @@ function auditPage(now: number): Audit.Page {
   ): Audit.Listed => ({
     seq,
     origin: null,
+    signIn: null,
     names: [
       { id: 101, name: "ada" },
       { id: 103, name: "hopper" },

@@ -284,11 +284,6 @@ interface RunnerList {
   readonly removed: readonly RunnerView[];
 }
 
-/** PUT /runners/:id/capacity. */
-interface RunnerCapacity {
-  readonly capacity: number;
-}
-
 /** POST /runner/verify's answer: runner claims for its RunnerQueue, and whose it is. */
 /**
  * POST /runner/start-secrets's answer, to api for the engine: the agent the container's claim names, its
@@ -523,7 +518,6 @@ export type {
   RunnerKeyFound as KeyFound,
   RunnerDetail as Detail,
   RunnerList as List,
-  RunnerCapacity as Capacity,
   RunnerStartSecrets as StartSecrets,
   RunnerVerified as Verified,
   RunnerContainer as Container,

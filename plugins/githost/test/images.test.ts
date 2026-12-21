@@ -77,6 +77,19 @@ void test("a path becomes the file's bytes, with its alt; an image given as byte
   ]);
 });
 
+void test("a list sent as text, by a session that began before the tool took one, is read as the list", async () => {
+  const d = disk({ "/w/shot.png": PNG });
+  const images = JSON.stringify([{ path: "/w/shot.png", alt: "The page" }]);
+  assert.deepEqual(await withImageFiles(d, { markdown: "x", images }), {
+    input: {
+      markdown: "x",
+      images: [{ alt: "The page", content_base64: b64(PNG) }],
+    },
+  });
+  const words = { markdown: "x", images: "not a list" };
+  assert.deepEqual(await withImageFiles(d, words), { input: words });
+});
+
 void test("a call with no image files is answered as it came, reading nothing", async () => {
   const d = disk({});
   const input = { markdown: "hi", images: [{ content_base64: "AAAA" }] };
