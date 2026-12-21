@@ -113,6 +113,11 @@ function goalOf(a: Row): HeldGoal | null {
 
 export function spokeOf(a: Row): Spoke {
   const trouble = troubleOf(a);
+  // A start is queued too: waiting for a place is its machine's word.
+  const waiting =
+    trouble === null &&
+    a.run?.status === "queued" &&
+    a.machine?.state === "Queued";
   return {
     id: a.id,
     login: a.login,
@@ -129,7 +134,9 @@ export function spokeOf(a: Row): Spoke {
     creator: a.creator?.login ?? null,
     working:
       trouble === null &&
+      !waiting &&
       (a.run?.status === "in_progress" || a.run?.status === "queued"),
+    waiting,
     asleep: trouble === null && a.run?.status === "waiting",
     retired: a.retired_at !== null,
     trouble,
