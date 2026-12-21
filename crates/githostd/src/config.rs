@@ -641,13 +641,13 @@ mod tests {
         assert_eq!(found(&own, &inside), home);
         assert_eq!(found(&own, &person.join("code/other")), own);
         // Whichever leaves last takes what they share.
-        assert_eq!(beside(&home), [own.clone()]);
+        assert_eq!(beside(&home), std::slice::from_ref(&own));
         assert!(
             beside(&own).is_empty(),
             "the project hasn't its credential yet"
         );
         std::fs::write(home.join("runner-token"), "").unwrap();
-        assert_eq!(beside(&own), [home.clone()]);
+        assert_eq!(beside(&own), std::slice::from_ref(&home));
 
         let c = Config::load(&home).unwrap();
         assert_eq!(
