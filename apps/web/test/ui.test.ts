@@ -3554,6 +3554,18 @@ void describe("server rendering", () => {
     );
     assert.equal(await at("tree/main"), ours("tree", "refs/heads/main", ""));
     assert.equal(
+      await at("commits/agents/builder-1/csv/src"),
+      ours("commits", "refs/heads/agents/builder-1/csv", "src"),
+    );
+    assert.equal(
+      await at("commits/main"),
+      ours("commits", "refs/heads/main", ""),
+    );
+    assert.equal(
+      await at("blame/main/README.md"),
+      ours("blame", "refs/heads/main", "README.md"),
+    );
+    assert.equal(
       await at("blob/HEAD/a%20b%23.md"),
       ours("blob", "", "a b#.md"),
     );
