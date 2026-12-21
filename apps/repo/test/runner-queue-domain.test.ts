@@ -3891,7 +3891,7 @@ describe("a person's own codespace", () => {
     await report();
     await report({ claude_signed_in: true });
     expect(
-      f.machines.map((m) => [m.state, Reflect.get(m, "signedIn")]),
+      f.machines.map((m): unknown[] => [m.state, Reflect.get(m, "signedIn")]),
     ).toEqual([
       ["Starting", null],
       ["Available", false],
@@ -4004,7 +4004,7 @@ describe("a person's own codespace", () => {
       standing_by: { on: true, choice: 3 },
     });
     expect(
-      f.machines.slice(before).map((m) => Reflect.get(m, "standing")),
+      f.machines.slice(before).map((m): unknown => Reflect.get(m, "standing")),
     ).not.toContainEqual({ on: false, choice: 4 });
   });
 
@@ -4115,13 +4115,10 @@ describe("a person's own codespace", () => {
     await ok(CS, "POST", "/ended", seal, {
       ran: { start: t, from: t, to: t + 90_000 },
     });
-    expect(f.charges).toEqual([
+    expect(f.charges).toMatchObject([
       {
         tenantId: A.person,
-        body: expect.objectContaining({
-          seconds: 120,
-          machine: expect.objectContaining({ ...MACHINE, runnerId: "cs-1" }),
-        }),
+        body: { seconds: 120, machine: { ...MACHINE, runnerId: "cs-1" } },
       },
     ]);
   });

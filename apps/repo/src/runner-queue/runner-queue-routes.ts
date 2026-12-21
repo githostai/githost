@@ -57,9 +57,9 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "A person's own codespace as their Account has it (githost/program#474), auth acting for them: made here the first time, its size and idle time taken at its next start. With `start` they want it up: may their account start a machine now (the Tenant's usage/minutes/admit, 1; 403 over-limit), then its container is asked for though no job waits. 409 `revoked` once deleted. Their record's choice of whether it stands by is taken when it's the newer, and a `press` always, as the next (codespace/standing-by.ts); answers it as it then stands.",
-    // Measured with a start (runner-queue-domain.test.ts, "costs what its route says"): 13 R, 6 W, for its row,
-    // its settings, and the boot's mark and message, and a fifth more. The tables come with the object.
-    rows: { read: 16, written: 8 },
+    // Measured with a start (runner-queue-domain.test.ts, "costs what its route says"): 17 R, 6 W, for its row,
+    // its settings and choice, and the boot's mark and message, and a fifth more. The tables come with the object.
+    rows: { read: 21, written: 8 },
   },
   {
     aspect: "runner-queue",
