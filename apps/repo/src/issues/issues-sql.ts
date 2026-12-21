@@ -2470,6 +2470,23 @@ function selectCommentRow(
 ): CommentRow | undefined {
   return sql
     .exec<CommentRow>(
+      "SELECT " + COMMENT_COLUMNS + " FROM issue_comments WHERE comment_id = ?",
+      commentId,
+    )
+    .toArray()[0];
+}
+
+/**
+ * A comment reached by its id from outside the issue (its route, a reaction, its history, the feed's
+ * words): none while its issue is deleted (githost#551). An issue's own reads come through the issue,
+ * which already answers 410, so they read selectCommentRow.
+ */
+function selectShownCommentRow(
+  sql: SqlStorage,
+  commentId: number,
+): CommentRow | undefined {
+  return sql
+    .exec<CommentRow>(
       "SELECT " +
         COMMENT_COLUMNS +
         " FROM issue_comments WHERE comment_id = ? AND number NOT IN (SELECT number FROM issues_hidden)",
@@ -4521,6 +4538,7 @@ export {
   insertMentions,
   insertComment,
   selectCommentRow,
+  selectShownCommentRow,
   selectComment,
   selectKeptComment,
   selectComments,

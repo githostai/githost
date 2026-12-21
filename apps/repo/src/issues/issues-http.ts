@@ -994,7 +994,9 @@ async function routeIssues(
       await allows(access, "issues:read");
       return json(
         IssuesSql.withMentioned(sql, [
-          IssuesSql.selectComment(sql, repoId, commentId()) ??
+          (IssuesSql.selectShownCommentRow(sql, commentId()) === undefined
+            ? undefined
+            : IssuesSql.selectComment(sql, repoId, commentId())) ??
             IssuesOps.notFound("comment not found"),
         ])[0],
       );
@@ -1024,7 +1026,10 @@ async function routeIssues(
       const onIssue = route.path.startsWith("/issues/:number");
       const subjectId = onIssue ? number() : commentId();
       if (onIssue) IssuesOps.mustIssue(access, subjectId);
-      else if (IssuesSql.selectComment(sql, repoId, subjectId) === undefined)
+      else if (
+        IssuesSql.selectShownCommentRow(sql, subjectId) === undefined ||
+        IssuesSql.selectComment(sql, repoId, subjectId) === undefined
+      )
         IssuesOps.notFound("comment not found");
       return json(
         IssuesSql.selectReactions(

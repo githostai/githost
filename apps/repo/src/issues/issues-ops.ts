@@ -1307,7 +1307,7 @@ function mustCommentRow(
   access: Repo.ContextAccess,
   commentId: number,
 ): IssuesSql.CommentRow {
-  const row = IssuesSql.selectCommentRow(access.context.sql, commentId);
+  const row = IssuesSql.selectShownCommentRow(access.context.sql, commentId);
   if (row === undefined || row.deletedAt !== null)
     notFound("comment " + String(commentId) + " not found");
   return row;
@@ -1896,7 +1896,7 @@ function mayReadHistory(
     return triage || (authored && isAuthor(acting, row.authorId));
   }
   if (kind === "comment") {
-    const row = IssuesSql.selectCommentRow(sql, id);
+    const row = IssuesSql.selectShownCommentRow(sql, id);
     return row !== undefined && (triage || isAuthor(acting, row.authorId));
   }
   return (kind === "label" || kind === "milestone") && triage;
@@ -2033,7 +2033,7 @@ function restoreVersion(
     }
     if (kind === "comment") {
       const row =
-        IssuesSql.selectCommentRow(sql, id) ??
+        IssuesSql.selectShownCommentRow(sql, id) ??
         notFound("comment " + String(id) + " not found");
       if (!isAuthor(acting, row.authorId) && !atLeast(acting, "triage"))
         forbidden("only the comment's author or someone with triage access");
