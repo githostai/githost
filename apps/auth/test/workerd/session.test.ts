@@ -8101,10 +8101,10 @@ describe("an agent's machine (program#394)", () => {
   it("opens only for a person who may steer it, only while it runs, and records each arrival", async () => {
     await world();
     const id = await started();
-    // Not running yet: no machine to open.
+    // Starting: no machine to open yet, and it isn't asleep, so nothing offers to wake it.
     expect(await open("person")).toMatchObject({
       status: 409,
-      type: "not-running",
+      type: "starting",
     });
     await move(moveOf(id, 1, "running"));
     // Nobody else's, and never the agent's own.

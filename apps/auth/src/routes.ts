@@ -994,16 +994,6 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner",
-    method: "PUT",
-    path: "/runners/:id/capacity",
-    accepts: [principal],
-    subrequests: 1,
-    summary: "Size a runner (1 to 64 sessions).",
-    // The runner and its new capacity: 5 R, 1 W beside one or 100 (runner-rows.test.ts).
-    rows: { read: 10, written: 3 },
-  },
-  {
-    aspect: "runner",
     method: "DELETE",
     path: "/runners/:id",
     accepts: [principal],
@@ -1590,11 +1580,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "PUT",
-    path: "/machine/file",
+    path: "/machine/:op",
     accepts: [principal, service(FRONTS, "machine")],
     subrequests: 4,
     summary:
-      "A file put into the agent's machine, by the same rule: its body streamed through its runner's queue (1).",
+      "A file put into the agent's machine, or words a person hasn't put in one yet, by the same rule: its body streamed through its runner's queue (1).",
     // mayRun's check and the session it reaches, fixed; measured over auth's tests (rows-from-units).
     rows: { read: 20, written: 16 },
   },

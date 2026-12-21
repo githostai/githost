@@ -258,9 +258,10 @@ fn with_grants(cfg: &Cfg, grants: HashMap<String, String>) -> Cfg {
 #[cfg(not(test))]
 const EGRESS_STALL: std::time::Duration = std::time::Duration::from_secs(120);
 /// In tests, long enough that a small, busy machine running the whole workspace never stalls a
-/// healthy call this long, and short enough that the tests of a stalled one stay quick.
+/// healthy call this long, and short enough that the tests of a stalled one stay quick. 5 s wasn't:
+/// on GitHub's machines a cold fill's gets, each held 1 s by its stand-in gateway, failed on it.
 #[cfg(test)]
-const EGRESS_STALL: std::time::Duration = std::time::Duration::from_secs(5);
+const EGRESS_STALL: std::time::Duration = std::time::Duration::from_secs(10);
 const EGRESS_CONNECT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The agent every call to the gateway goes through (EGRESS_STALL, EGRESS_CONNECT).

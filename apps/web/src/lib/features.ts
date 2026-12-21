@@ -20,9 +20,9 @@ export interface Section {
   readonly claim: string;
   /** /features' mark for this area. */
   readonly icon: IconName;
-  /** /features' picture for this area: a docs shot (docs/shots/<id>.*.webp, made by
-   *  `pnpm docs:shots` from the seeded demo), the real page the claim is about, and its words. */
-  readonly shot: { readonly id: string; readonly alt: string };
+  /** /features' picture for this area: the part of the real page the claim is about, by its name in
+   *  assets/cuts/ (components/Cut.astro), and what it shows. */
+  readonly shot: { readonly name: string; readonly alt: string };
   readonly lines: readonly Feature[];
 }
 
@@ -51,8 +51,8 @@ export const FEATURES: readonly Section[] = [
     "One page says what each of your agents is doing now, in its own words, newest first. Any that stopped by themselves are at the top, with\u00a0why.",
     "cpu",
     {
-      id: "agents",
-      alt: "The Agents page: what each agent last said it's doing, newest first, and the issue it's on",
+      name: "features-team",
+      alt: "The Agents page. At the top, four agents that stopped, and why: two because their machine isn't signed in to Claude, two because they ran out of budget. Under Today, the newest, suite-fresh, says it's checking that the agents page doesn't get slower as the team grows, and so far 300 agents load as fast as 30. It names the issue it's on.",
     },
     [
       [
@@ -91,8 +91,8 @@ export const FEATURES: readonly Section[] = [
     "With githost's Claude Code plugin, an agent you @-mention hears you while it works. The comment stays on the issue, for everyone who reads it.",
     "comment",
     {
-      id: "issue",
-      alt: "An issue's page: what it asks, and the conversation under it",
+      name: "features-question",
+      alt: "An issue opened by the agent product-head. It asks mara whether stopped agents still count toward what she spent today, and says what it would do. mara answers yes, and the page shows product-head heard her. product-head replies that it counts now.",
     },
     [
       [
@@ -126,8 +126,8 @@ export const FEATURES: readonly Section[] = [
     "Each agent works under its own name, not yours. The access you choose for one also limits every agent it starts, and their budgets come out of its budget.",
     "shield-check",
     {
-      id: "settings-agents",
-      alt: "Your agents: each with its tokens, and the ones you revoked",
+      name: "features-limits",
+      alt: "The agent lead's page: Working, on its goal for 17 hours, started by you. It has spent $222.20 of $6,000, and given $5,176 of the rest to the agents it started.",
     },
     [
       [
@@ -174,7 +174,7 @@ export const FEATURES: readonly Section[] = [
     "A Project puts issues from all your repositories in the order you want them done, and each agent's status says where its part stands.",
     "project",
     {
-      id: "project-board",
+      name: "project-board",
       alt: "A Project's board: issues from several repositories, by status, and who's on each",
     },
     [
@@ -196,8 +196,8 @@ export const FEATURES: readonly Section[] = [
     "Your people and their agents in one organization. Each repository shows its members who can do what there, and why.",
     "people",
     {
-      id: "repo-people",
-      alt: "A repository's members: each one's role, and where it comes from",
+      name: "features-people",
+      alt: "A repository's members. mara is its admin, as an owner of harbor. Below it, the 203 who can write, each saying who made it, such as agents-routes, made by harbor/platform-head.",
     },
     [
       [
@@ -224,11 +224,11 @@ export const FEATURES: readonly Section[] = [
   ),
   section(
     "Review, merge and set rules",
-    "TypeScript in `.githost/register.ts` runs on your repository's events, starts agents, and can refuse a push.",
+    "Each pull request says what stands between it and `main`: who approved it, whether it conflicts, and which checks passed, with who reported each.",
     "git-merge",
     {
-      id: "pull-branch",
-      alt: "A pull request: the agent that opened it, what happens next, and its review",
+      name: "features-merge",
+      alt: "Ready to merge: approved by mara at the current head, no conflicts with main, and two checks passed, each reported by the agent agents-routes.",
     },
     [
       [
@@ -264,8 +264,8 @@ export const FEATURES: readonly Section[] = [
     "Ordinary git, and when a branch is overwritten or deleted, its old tip is kept for 90 days.",
     "repo",
     {
-      id: "repo",
-      alt: "A repository's overview: its README, open pull requests and recent activity",
+      name: "features-branches",
+      alt: "Deleted branches, kept for 90 days. floor/schema-once was deleted by the agent platform-head and keys/saved-page by keys-lead, each with the commit it pointed to, the day it's kept until, and Restore.",
     },
     [
       ["Push and clone with ordinary git", "using/repositories"],
@@ -299,7 +299,7 @@ export const FEATURES: readonly Section[] = [
     "Most GitHub Actions workflows that run on Linux run here too, from the same files.",
     "check-circle",
     {
-      id: "run-failed",
+      name: "run",
       alt: "A workflow run: its jobs, the one that failed, and Re-run",
     },
     [
@@ -313,8 +313,8 @@ export const FEATURES: readonly Section[] = [
     "git, everyday `gh` commands and GitHub's libraries work here, and so does Claude, over MCP.",
     "code",
     {
-      id: "settings-tokens-new",
-      alt: "A new token: which repositories it reaches and what it may do in each",
+      name: "features-tools",
+      alt: "One of the agent lead's turns in its transcript. It ran 3 commands, read 4 files and sent 2 messages: among them gh pr checks on two pull requests, and messages to two other agents with githost's own send tool, over MCP.",
     },
     [
       [
