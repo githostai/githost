@@ -65,6 +65,7 @@ const WHAT: Readonly<Record<string, string>> = {
   account: "account",
   role: "role",
   "shut-out": "shut out",
+  "role-below": "roles below an agent",
   member: "membership",
   "base-role": "base permissions",
   team: "team",
@@ -375,6 +376,13 @@ function valueWords(
     return { at: v };
   // Who gave or saved what stood (a key's `givenBy`): an account.
   if (typeof v === "number" && k.endsWith("By")) return named(v);
+  // The agents a page of a withdrawal reached (role-below), by name.
+  if (k === "accounts" && Array.isArray(v))
+    return v.length === 0
+      ? "none"
+      : v
+          .map((id) => (typeof id === "number" ? named(id) : String(id)))
+          .join(", ");
   if (typeof v === "number" && k === "allotted")
     return `$${(v / 1e6).toFixed(2)}`;
   if (what === "goal" && k === "state" && typeof v === "string")
@@ -542,6 +550,11 @@ function sentenceOf(
       return role(before) !== role(after)
         ? `${by} changed ${whose} role on ${r.on} from ${role(before) ?? "none"} to ${role(after) ?? "none"}`
         : `${by} changed what ${whose} ${role(after) ?? "role"} on ${r.on} reaches`;
+    case "role-below":
+      // One page of a withdrawal's cascade: who it reached is in the entry's detail, by name.
+      return gone
+        ? `${by} took ${whose} role on ${r.on} away, and with it the roles of the agents below`
+        : `${by} lowered ${whose} role on ${r.on}, and with it the agents below, to ${role(after) ?? "less"}`;
     case "member":
       if (made && accepted)
         return `${they} joined ${r.on} as ${a(after, "member")} by accepting an invitation`;

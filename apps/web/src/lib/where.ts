@@ -19,17 +19,6 @@ export interface WhereRunner {
 }
 
 /**
- * How githost-runner's condition begins while a computer's agents run without Claude Code's sandbox, which can't
- * start there (crates/githostd/src/runner.rs UNSANDBOXED). Said wherever the computer is picked, so whoever starts
- * an agent there knows before they do.
- */
-const UNSANDBOXED = "Agents here run without Claude Code's sandbox";
-
-/** Whether a computer's agents run without Claude Code's sandbox. */
-export const unsandboxed = (r: WhereRunner): boolean =>
-  r.conditions.some((c) => c.startsWith(UNSANDBOXED));
-
-/**
  * Whether this githost runs agents in its containers and, for one, whether its owner keeps a Claude credential for it.
  * `unsure`: the keys couldn't be read just now, so a start finds out.
  */
@@ -179,8 +168,6 @@ export interface WhereCodespace {
   readonly state: MachineState;
   /** Whether Claude is signed in there, as it last said; null: it hasn't said. */
   readonly signedIn: boolean | null;
-  /** Why Claude Code's sandbox can't start there; null: it can. */
-  readonly sandboxRefused: string | null;
 }
 
 /** What holds of agents in a person's own codespace, which is otherwise as their own computer is: they act as themselves. */
@@ -188,7 +175,7 @@ export const CODESPACE_NAMES = "Agents there work under their own names.";
 
 /**
  * A codespace's line on a form: what a start there does now, in the order a held start's words are (heldWords), then
- * that agents there act as themselves, and, as for a computer, when Claude Code's sandbox can't start there. A start that names one brings it up and runs githost-runner there (auth's askUp), so not standing by
+ * that agents there act as themselves. A start that names one brings it up and runs githost-runner there (auth's askUp), so not standing by
  * isn't a wait.
  */
 export function codespaceChoice(c: WhereCodespace): WhereChoice {
@@ -200,7 +187,7 @@ export function codespaceChoice(c: WhereCodespace): WhereChoice {
   return {
     value: c.id,
     label: `On ${c.displayName}, your codespace`,
-    detail: `${now} ${CODESPACE_NAMES}${c.sandboxRefused === null ? "" : " Without Claude Code's sandbox, which can't start there."}`,
+    detail: `${now} ${CODESPACE_NAMES}`,
     spend: STOPS,
   };
 }
@@ -278,16 +265,13 @@ export function whereChoices(of: {
       value: r.id,
       label: `On ${r.name}`,
       detail:
-        (r.online && r.claudeSignedIn === false
+        r.online && r.claudeSignedIn === false
           ? `Standing by, up to ${r.capacity} at once. githost-runner couldn't find a Claude Code sign-in there: if agents don't work there, run \`claude auth login\` on it.`
           : r.online
             ? `With the Claude Code signed in there. Standing by, up to ${r.capacity} at once.`
             : starting
               ? `Offline. It starts if ${r.name} connects within 15 minutes.`
-              : "Offline now.") +
-        (unsandboxed(r)
-          ? " Without Claude Code's sandbox, which can't start there."
-          : ""),
+              : "Offline now.",
       spend: STOPS,
     })),
     ...of.codespaces.map(codespaceChoice),

@@ -209,6 +209,30 @@ function keepsOut(
   return all !== undefined && all.givenAt > mark.at;
 }
 
+/**
+ * A page of a mark's cascade, audited as one entry (githost#686): the agents it took a role from, or
+ * lowered, below the agent the mark names, on its repository or, for all of them, the owner. Its rows'
+ * own triggers stood aside for it (AccessSetSql.auditQuiet). Nothing when the page took nothing.
+ */
+function auditPage(
+  context: Tenant.Context,
+  mark: AccessSetSql.WithdrawalRow,
+  accounts: readonly number[],
+): void {
+  const above = idsOf(mark.path).at(-1);
+  if (accounts.length === 0 || above === undefined) return;
+  AuditSql.entry(context.sql, {
+    what: "role-below",
+    who: { kind: "account", id: above },
+    on:
+      mark.repoId === 0
+        ? { kind: "account", id: context.entity.tenantId }
+        : { kind: "repository", id: mark.repoId },
+    before: { accounts },
+    after: mark.role === null ? null : { role: mark.role, accounts },
+  });
+}
+
 /** What one step did: rows taken or lowered, and whether marks are left. */
 interface StepDone {
   readonly changed: number;
@@ -379,6 +403,7 @@ function step(context: Tenant.Context, now: number): StepDone {
         if (own.length < CASCADE_PAGE && invites.length < CASCADE_PAGE)
           AccessSetSql.setCursor(sql, mark, mark.path, 0);
       } else if (mark.cursorRepo !== -1) {
+        AccessSetSql.auditQuiet(sql);
         const rows = AccessSetSql.accessBelow(
           sql,
           mark.path,
@@ -389,6 +414,8 @@ function step(context: Tenant.Context, now: number): StepDone {
         );
         for (const row of rows)
           if (takeRow(context, mark, row, now)) took(row.accountId);
+        AccessSetSql.auditAloud(sql);
+        auditPage(context, mark, [...told]);
         const last = rows.at(-1);
         if (rows.length === CASCADE_PAGE && last !== undefined)
           AccessSetSql.setCursor(sql, mark, last.creatorPath, last.repoId);
@@ -396,6 +423,7 @@ function step(context: Tenant.Context, now: number): StepDone {
           AccessSetSql.setCursor(sql, mark, mark.path, -1);
         else AccessSetSql.deleteWithdrawal(sql, mark);
       } else {
+        AccessSetSql.auditQuiet(sql);
         const rows = AccessSetSql.allBelow(
           sql,
           mark.path,
@@ -404,6 +432,8 @@ function step(context: Tenant.Context, now: number): StepDone {
         );
         for (const row of rows)
           if (takeAll(context, mark, row, now)) took(row.accountId);
+        AccessSetSql.auditAloud(sql);
+        auditPage(context, mark, [...told]);
         const last = rows.at(-1);
         if (rows.length === CASCADE_PAGE && last?.creatorPath != null)
           AccessSetSql.setCursor(sql, mark, last.creatorPath, -1);

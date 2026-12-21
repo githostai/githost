@@ -694,6 +694,7 @@ function accountAnswer(s: Sent): Answer {
           version: 1,
           state: "working",
         },
+        remoteControlLive: false,
       },
     };
   if (s.path === "/goal/rest") return { status: 204, body: null };
@@ -1521,7 +1522,13 @@ function tenantAnswer(s: Sent): Answer {
     return {
       status: 200,
       body: {
-        agents: [{ agentId: SCOUT_FAILED.agentId, now: SCOUT_FAILED.now }],
+        agents: [
+          {
+            agentId: SCOUT_FAILED.agentId,
+            now: SCOUT_FAILED.now,
+            waitsForPlace: false,
+          },
+        ],
         refused: [],
       } satisfies Tenant.Feed.AgentsNowAnswer,
     };
@@ -4772,6 +4779,47 @@ describe("the supervisor tools", () => {
     expect(at(r.body, "result", "structuredContent", "now_unread")).toBe(
       undefined,
     );
+    expect(
+      at(
+        r.body,
+        "result",
+        "structuredContent",
+        "agents",
+        0,
+        "waiting_for_place",
+      ),
+    ).toBeUndefined();
+    // One waiting for a place among its owner's agents at once says so (#452).
+    const q = fakeWorld({
+      account: accountAnswer,
+      reads: answerFor,
+      tenant: (s) =>
+        s.path.startsWith("/feed/agents/now?")
+          ? {
+              status: 200,
+              body: {
+                agents: [
+                  {
+                    agentId: SCOUT_FAILED.agentId,
+                    now: null,
+                    waitsForPlace: true,
+                  },
+                ],
+                refused: [],
+              } satisfies Tenant.Feed.AgentsNowAnswer,
+            }
+          : tenantAnswer(s),
+    });
+    expect(
+      at(
+        (await callTool(q, q.accounts.person.token, "agents", {})).body,
+        "result",
+        "structuredContent",
+        "agents",
+        0,
+        "waiting_for_place",
+      ),
+    ).toBe(true);
     // Where `now` couldn't be read, it's left out and said so: null would read as no session.
     for (const answer of [
       {
@@ -6788,10 +6836,11 @@ describe("turn_end and turn_rest", () => {
     waiting: { status: number; body: unknown },
     watch: object | null = { repoId: 8, thing: "run/41", until },
     ready: object = { groups: [], more: false },
+    remoteControlLive = false,
   ) => ({
     account: (s: { path: string }) =>
       s.path === "/goal/turn"
-        ? { status: 200, body: { goal: turn } }
+        ? { status: 200, body: { goal: turn, remoteControlLive } }
         : { status: 204, body: null },
     tenant: (s: { path: string }) =>
       s.path === "/waiting" ? waiting : NO_CONTENT,
@@ -6901,6 +6950,22 @@ describe("turn_end and turn_rest", () => {
       ["inbox", "GET", "/ready?limit=5&times=1&kinds=review%2Capproval%2Ckey"],
     ]);
     expect(sent[0]?.body).toEqual({ nudged: { usedTool: true } });
+  });
+
+  it("counts a live Remote Control link as waiting on its person (#412)", async () => {
+    const w = fakeWorld(
+      answers(
+        goal,
+        { status: 200, body: { waiting: [], lapsed: null, elsewhere: [] } },
+        null,
+        { groups: [], more: false },
+        true,
+      ),
+    );
+    const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+    expect(at(r.body, "result", "structuredContent", "waiting")).toEqual([
+      { on: "remote_control", person: true },
+    ]);
   });
 
   it("with nothing pending at home, asks the other owners it last acted in; one that's gone holds nothing, one that fails fails it", async () => {
