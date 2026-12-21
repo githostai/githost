@@ -261,12 +261,16 @@ describe("the runner protocol's calls", () => {
         sessions: [],
         folders: [],
         versions: { running: "0.1.0", installed: "0.2.0", claude: "<b>" },
+        machine: { state: "ShuttingDown", since: 5, idle_timeout_minutes: 30 },
+        claude_signed_in: false,
       },
     });
     expect(r.status).toBe(200);
     expect(w.sent.find((s) => s.path === "/report")?.body).toEqual(
       expect.objectContaining({
         versions: { running: "0.1.0", installed: "0.2.0" },
+        machine: { state: "ShuttingDown", idle_timeout_minutes: 30 },
+        claude_signed_in: false,
       }),
     );
   });

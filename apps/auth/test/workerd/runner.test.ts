@@ -958,6 +958,52 @@ describe("pick", () => {
     expect((await pick(null)).body).toMatchObject({ id: called.id });
   });
 
+  it("lists a computer with what it last said of itself, an older word changing nothing", async () => {
+    await world();
+    const { id } = await register("person", "person", "laptop");
+    const tell = async (
+      claudeSignedIn: boolean | null,
+      conditions: readonly string[],
+      at: number,
+    ): Promise<void> => {
+      const told = await call(
+        "person",
+        await serviceSeal("auth", "runner-queue/moved", {
+          for: ACCOUNTS.person,
+        }),
+        "POST",
+        "/runner/said",
+        {
+          kind: "runner/said",
+          ownerId: ACCOUNTS.person,
+          runner: id,
+          claudeSignedIn,
+          conditions,
+          at,
+        },
+      );
+      expect(told.status).toBe(204);
+    };
+    const listed = async (): Promise<unknown> =>
+      (await call("person", await seal("person"), "GET", "/runners")).body;
+    expect(await listed()).toMatchObject({
+      runners: [{ id, claudeSignedIn: null, conditions: [] }],
+    });
+    await tell(false, ["Nobody is signed in"], 20);
+    const out = {
+      runners: [
+        { id, claudeSignedIn: false, conditions: ["Nobody is signed in"] },
+      ],
+    };
+    expect(await listed()).toMatchObject(out);
+    await tell(true, [], 10);
+    expect(await listed()).toMatchObject(out);
+    await tell(true, [], 30);
+    expect(await listed()).toMatchObject({
+      runners: [{ id, claudeSignedIn: true, conditions: [] }],
+    });
+  });
+
   it("answers a named runner as it stands, and none for one removed, listing those it may start on", async () => {
     await world();
     const a = await register("person", "person", "a");

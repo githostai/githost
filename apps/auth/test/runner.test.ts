@@ -30,6 +30,8 @@ function load(
       revokedAt: null,
       revokedBy: null,
       link: null,
+      claudeSignedIn: null,
+      conditions: [],
     },
     live,
   };
@@ -125,13 +127,20 @@ const row: Runner.Row = {
   revokedBy: null,
   linked: null,
   linkedAt: null,
+  claudeSignedIn: null,
+  conditions: null,
 };
 
 void describe("fromRow and viewOf", () => {
   void it("decodes a row, and shows it without its hash", () => {
     const runner = Runner.fromRow(row);
     const { linked: _linked, linkedAt: _linkedAt, ...rest } = row;
-    assert.deepEqual(runner, { ...rest, kind: "local", link: null });
+    assert.deepEqual(runner, {
+      ...rest,
+      kind: "local",
+      link: null,
+      conditions: [],
+    });
     assert.deepEqual(Runner.viewOf(runner, NOW), {
       id: "0123456789abcdef",
       name: "laptop",
@@ -143,6 +152,8 @@ void describe("fromRow and viewOf", () => {
       online: false,
       revokedAt: null,
       revokedBy: null,
+      claudeSignedIn: null,
+      conditions: [],
     });
   });
 

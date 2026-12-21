@@ -309,7 +309,7 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    in `~/.claude.json` it marks the agents' folders as trusted, since Claude Code won't start in a folder that isn't
    (making that file, if Claude Code hasn't run there yet).
    `githost-runner leave` takes both back, and leaves the agents' folders for you to delete. If Claude Code isn't there, or
-   nobody is signed in to it, it says so at the end: install it, run `claude` and sign in, or no agent can work there.
+   nobody is signed in to it, it says so at the end: install it, run `claude auth login`, or no agent can work there.
 
 3. **Add it on the page.** It shows the computer as it describes itself, where it asked from, and the same three words.
    Choose **Add this computer**, or **Not this computer** if anything there is wrong.

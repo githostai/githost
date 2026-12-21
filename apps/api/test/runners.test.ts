@@ -19,6 +19,8 @@ const VIEW = {
   online: false,
   revokedAt: null,
   revokedBy: null,
+  claudeSignedIn: null,
+  conditions: [],
 };
 
 /** auth's runner routes at an owner, answering VIEW. */

@@ -13,6 +13,8 @@ export interface WhereRunner {
   readonly online: boolean;
   /** What stands on it, as githost-runner last said it, a sentence each (lib/sessions.ts Runner). */
   readonly conditions: readonly string[];
+  /** Whether Claude Code is signed in there, as githost-runner last said; null: it hasn't. */
+  readonly claudeSignedIn: boolean | null;
 }
 
 /**
@@ -143,11 +145,13 @@ export function whereChoices(of: {
       value: r.id,
       label: `On ${r.name}`,
       detail:
-        (r.online
-          ? `With the Claude Code signed in there. Connected now, up to ${r.capacity} at once.`
-          : starting
-            ? `Offline. It starts if ${r.name} connects within 15 minutes.`
-            : "Offline now.") +
+        (r.online && r.claudeSignedIn === false
+          ? `Connected now, up to ${r.capacity} at once. githost-runner couldn't find a Claude Code sign-in there: if agents don't work there, run \`claude auth login\` on it.`
+          : r.online
+            ? `With the Claude Code signed in there. Connected now, up to ${r.capacity} at once.`
+            : starting
+              ? `Offline. It starts if ${r.name} connects within 15 minutes.`
+              : "Offline now.") +
         (unsandboxed(r)
           ? " Without Claude Code's sandbox, which can't start there: an agent can change any file the person who joined it can, and reach any host, githost-runner's own credential and the other agents' tokens among them, so any agent there could act as any other."
           : ""),

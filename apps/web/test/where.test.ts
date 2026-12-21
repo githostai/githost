@@ -21,6 +21,7 @@ const runner = (id: string, name: string, online: boolean): WhereRunner => ({
   capacity: 2,
   online,
   conditions: [],
+  claudeSignedIn: null,
 });
 const studio = runner("r1", "studio", false);
 const laptop = runner("r2", "laptop", true);
@@ -58,6 +59,17 @@ void describe("what a form offers", () => {
     assert.doesNotMatch(
       offered([laptop], kept).find((c) => c.value === "r2")?.detail ?? "",
       /sandbox/,
+    );
+  });
+  void it("never says Claude Code is signed in on a connected computer where no sign-in was found", () => {
+    const out: WhereRunner = { ...laptop, claudeSignedIn: false };
+    const line =
+      offered([out], kept).find((c) => c.value === "r2")?.detail ?? "";
+    assert.match(line, /couldn't find a Claude Code sign-in there/);
+    assert.doesNotMatch(line, /With the Claude Code signed in there/);
+    assert.match(
+      offered([laptop], kept).find((c) => c.value === "r2")?.detail ?? "",
+      /With the Claude Code signed in there/,
     );
   });
   void it("is any of several, githost, the one and then the other, then each computer, one that's on first", () => {

@@ -726,6 +726,10 @@ const RUNNER_CASES: Readonly<Record<keyof typeof RunnerF, Case>> = {
     f: RunnerF.link,
     call: (sent) => CALLS["POST /runner/link"](RunnerF.link, sent),
   },
+  said: {
+    f: RunnerF.said,
+    call: (sent) => CALLS["POST /runner/said"](RunnerF.said, sent),
+  },
   join: {
     f: RunnerF.join,
     call: (sent) => CALLS["POST /joins"](RunnerF.join, sent),

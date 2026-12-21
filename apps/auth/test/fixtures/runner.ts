@@ -20,6 +20,8 @@ const runnerView: Runner.View = {
   online: false,
   revokedAt: null,
   revokedBy: null,
+  claudeSignedIn: null,
+  conditions: [],
 };
 
 const made: Join.Made = {
@@ -400,6 +402,31 @@ const link = {
   match: [],
 } satisfies Fixture<Inbound.RunnerLinkMessage, null>;
 
+const said = {
+  name: "the session-moved consumer says nobody is signed in on a computer",
+  method: "POST",
+  route: "/runner/said",
+  path: "/runner/said",
+  account: "person",
+  caller: {
+    kind: "service",
+    iss: "auth",
+    purpose: "runner-queue/moved",
+    for: "person",
+  },
+  body: {
+    kind: "runner/said",
+    ownerId: ACCOUNTS.person,
+    runner: "r1",
+    claudeSignedIn: false,
+    conditions: ["Couldn't find a Claude Code sign-in on this computer"],
+    at: 1,
+  },
+  status: 204,
+  answer: null,
+  match: [],
+} satisfies Fixture<Inbound.RunnerSaidMessage, null>;
+
 const placeSet = {
   name: "a person chooses the computer their agent runs on",
   method: "PUT",
@@ -446,6 +473,7 @@ const RUNNER_FIXTURES = {
   disallow,
   remove,
   link,
+  said,
   verifyRunner,
   verifyOrgRunner,
   verifyRemoved,

@@ -11,7 +11,7 @@
 //   POST /api/runner/jobs/:id/ack {ok, …}    → {job}
 //   POST /api/runner/sessions/:id/state {state: running|asleep, why?, until?}   why: its last turn failed
 //                                                                  until: asleep on a Claude limit till then (ms)
-//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?} → {stop, unknown}
+//   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?} → {stop, unknown}
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
@@ -49,6 +49,7 @@
 // take is 1, and when it finds nothing and the runner waits, the queue's channel 1 and at most
 // TAKE_RETRIES takes more, each after the channel says something is ready: 6 at most, however long
 // the wait.
+import { isIdleMinutes } from "@githost/lib/machine-state";
 import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
 import type * as Claude from "@githost/auth/claude";
@@ -584,6 +585,19 @@ function resultOf(b: Record<string, unknown>): RunnerQueue.JobResult {
 const linkOf = (value: unknown): string | undefined =>
   RunnerQueueClient.isRemoteControlUrl(value) ? value : undefined;
 
+/** A report's `machine`; one that isn't a state it may say is dropped, never refused. */
+function machineOf(value: unknown): RunnerQueue.Report["machine"] {
+  const o = fieldsOf(value);
+  const state = o["state"];
+  const idle = o["idle_timeout_minutes"];
+  if (state !== "Starting" && state !== "Available" && state !== "ShuttingDown")
+    return undefined;
+  return {
+    state,
+    idle_timeout_minutes: isIdleMinutes(idle) ? idle : null,
+  };
+}
+
 /** A report, checked as main checked it: 413 past the caps, 422 for a session or folder misshapen. */
 function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
   const sessions = Array.isArray(b["sessions"]) ? b["sessions"] : [];
@@ -639,6 +653,11 @@ function reportOf(b: Record<string, unknown>): RunnerQueue.Report {
       : [],
     // What it runs: a field that isn't a version is dropped, never refused.
     versions: versionsOf(b["versions"]),
+    machine: machineOf(b["machine"]),
+    claude_signed_in:
+      typeof b["claude_signed_in"] === "boolean"
+        ? b["claude_signed_in"]
+        : undefined,
   };
 }
 

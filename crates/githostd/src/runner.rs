@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 pub type Res<T> = Result<T, String>;
 
@@ -813,6 +813,7 @@ pub struct Runner {
     login: Mutex<Login>,
     /// The home of the person the sessions run as, where Claude Code keeps its sign-in.
     person: PathBuf,
+    sign_in: Mutex<SignIn>,
     /// In a container: the agent's memory, kept outside it. One save at a time.
     memory: Option<Mutex<Memory>>,
     /// What a start, resume or wake left to do once its session runs, by session: clones to make
@@ -1653,6 +1654,25 @@ const LAUNCH_SECS: i64 = 5;
 
 /// How a condition that Claude Code doesn't trust the agents' folder begins.
 const NOT_TRUSTED: &str = "Claude Code doesn't trust";
+/// A person's sign-in to Claude on their computer, as Claude Code last said (`look_at_sign_in`).
+#[derive(Default)]
+struct SignIn {
+    /// None: not known, since it hasn't answered.
+    signed_in: Option<bool>,
+    /// When Claude Code's files last changed, as they were when it was asked.
+    files: [Option<SystemTime>; 2],
+    asked: i64,
+}
+
+/// How often Claude Code is asked again whether it's signed in when nothing it keeps has changed.
+const SIGN_IN_AGAIN_SECS: i64 = 300;
+
+/// What a computer's page says while Claude Code says nobody is signed in to it there. It may be wrong (a Mac's
+/// keychain is locked to whoever came in over ssh), and nothing here waits for it, so it says no more than that.
+const NO_SIGN_IN: &str = "Couldn't find a Claude Code sign-in on this computer: if agents don't work here, run \
+                          `claude auth login` there. A key set only in a shell doesn't count, since agents \
+                          don't get it";
+
 /// How often, at most, a standing trust condition is looked at again.
 const TRUST_RECHECK_SECS: i64 = 5;
 
@@ -1773,6 +1793,7 @@ impl Runner {
             transcript_refused: Mutex::default(),
             login: Mutex::new(login),
             person: person_home(),
+            sign_in: Mutex::default(),
             coming: memory.as_ref().map(Memory::coming),
             restoring: AtomicBool::new(false),
             not_back: Mutex::default(),
@@ -5554,7 +5575,40 @@ impl Runner {
         }
     }
 
+    /// Each tick: whether somebody is signed in to Claude Code here, for githost to say where agents are
+    /// started. Claude Code is asked, when its files changed or now and then. The sign-in is never read: only
+    /// when its file changed. Not in an agent's container, whose sign-in is githost's to give.
+    fn look_at_sign_in(&self) {
+        if self.cfg.container.is_some() {
+            return;
+        }
+        let changed = |p: PathBuf| p.metadata().and_then(|m| m.modified()).ok();
+        let files = [
+            changed(crate::claude_login::file(&self.person)),
+            changed(crate::trust::state_file()),
+        ];
+        {
+            let was = self.sign_in.lock().unwrap();
+            // Signed in, its state file changes with every turn and says nothing new; signed out, it's where
+            // a sign-in kept elsewhere shows (a Mac's is in its keychain).
+            let same = match was.signed_in {
+                Some(true) => files[0] == was.files[0],
+                _ => files == was.files,
+            };
+            if same && now() - was.asked < SIGN_IN_AGAIN_SECS {
+                return;
+            }
+        }
+        let signed_in = crate::walls::signed_in(&self.cfg.claude, &self.base_env());
+        *self.sign_in.lock().unwrap() = SignIn {
+            signed_in,
+            files,
+            asked: now(),
+        };
+    }
+
     pub fn tick(&self) {
+        self.look_at_sign_in();
         self.keep_login();
         self.read_versions();
         self.look_at_links();
@@ -5951,12 +6005,18 @@ impl Runner {
             })
             .collect();
         let (mstate, since) = *self.machine.lock().unwrap();
+        let signed_in = self.sign_in.lock().unwrap().signed_in;
+        let mut conditions = self.conditions.lock().unwrap().clone();
+        if signed_in == Some(false) {
+            conditions.push(NO_SIGN_IN.into());
+        }
         json!({
             "sessions": sessions,
             "machine": { "state": mstate, "since": since * 1000, "idle_timeout_minutes": self.idle_timeout_minutes() },
             "capacity": self.cfg.capacity,
             "budgets": self.budget_plugin().is_ok(),
-            "conditions": self.conditions.lock().unwrap().clone(),
+            "conditions": conditions,
+            "claude_signed_in": signed_in,
             "versions": self.versions.lock().unwrap().0,
         })
     }
@@ -5999,7 +6059,7 @@ impl Runner {
                 ));
             }
         }
-        let body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "versions": said["versions"] });
+        let body = json!({ "sessions": sessions, "machine": said["machine"], "folders": folders, "disk_free": disk::free(&self.root()), "disk_total": disk::total(&self.root()), "capacity": said["capacity"], "warnings": warnings, "budgets": said["budgets"], "conditions": said["conditions"], "claude_signed_in": said["claude_signed_in"], "versions": said["versions"] });
         match self.api.report(&body) {
             Ok(a) => {
                 *self.last_sent.lock().unwrap() = Some(said);
