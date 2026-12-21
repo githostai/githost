@@ -308,6 +308,7 @@ mod tests {
             ("anthropic_api_key", long("sk-ant-api03-", 93) + "AA"),
             ("anthropic_admin_api_key", long("sk-ant-admin01-", 93) + "AA"),
             ("anthropic_oauth_token", long("sk-ant-oat01-", 93) + "AA"),
+            ("anthropic_oauth_token", long("sk-ant-ort01-", 95)),
             ("openai_api_key", format!("{}T3Blbk{}{}", long("sk-proj-", 74), "FJ", body(74, WORD))),
             ("openai_api_key", format!("{}T3Blbk{}{}", long("sk-svcacct-", 74), "FJ", body(74, WORD))),
             ("openai_admin_api_key", format!("{}T3Blbk{}{}", long("sk-admin-", 58), "FJ", body(58, WORD))),
@@ -339,7 +340,9 @@ mod tests {
     fn leaves_what_is_no_key() {
         // Those of one length: the rest are still themselves a little longer or shorter.
         let vary = ["pypi_api_token", "openai_api_key", "openai_admin_api_key", "stripe_api_key", "stripe_live_restricted_key"];
-        for (kind, key) in every().into_iter().filter(|(k, _)| !vary.contains(k)) {
+        // A login's refresh token shares its access token's type, and its length isn't written down anywhere.
+        let varies = |kind: &str, key: &str| vary.contains(&kind) || key.starts_with("sk-ant-ort01-");
+        for (kind, key) in every().into_iter().filter(|(k, key)| !varies(k, key)) {
             assert_eq!(found(&format!("{key}Zz")), Vec::<&str>::new(), "{kind}: a longer word");
             assert_eq!(found(&key[..key.len() - 12]), Vec::<&str>::new(), "{kind}: cut short");
         }
@@ -348,6 +351,7 @@ mod tests {
             wrong,                                                       // its checksum is another's
             format!("ghp_{}", "x".repeat(36)),                           // a placeholder
             format!("sk-ant-api03-{}AA", "x".repeat(93)),
+            format!("sk-ant-ort01-{}", "x".repeat(95)),
             format!("sk_live_{}", "x".repeat(24)),
             format!("https://hooks.slack.com/services/T{0}/B{0}/{1}", "00000000", "X".repeat(24)),
             format!("AKIA{}\nwJalrXUtnFEMI/K7MDENG/bPxRfiCY{}", "IOSFODNN7EXAMPLE", "EXAMPLEKEY"),

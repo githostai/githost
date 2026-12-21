@@ -422,6 +422,13 @@ type RunnerPick =
       readonly picked: true;
       readonly id: string;
       readonly name: string;
+      readonly kind: RunnerKind;
+      /**
+       * When it's offline or full: where else `by` could start this one now, by name, for a person to
+       * choose. Computers online with room, and `by`'s own codespaces, which a start of theirs brings
+       * up. Absent when it can take the start.
+       */
+      readonly others?: readonly RunnerOther[];
       readonly capacity: number;
       /** The owner's agents with a live session on it. */
       readonly live: number;
@@ -495,6 +502,13 @@ type RunnerPick =
       readonly owner: string | null;
     };
 
+/** Another place a start could go: a computer, or a person's own codespace (told to them alone). */
+interface RunnerOther {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: RunnerKind;
+}
+
 /** How a runner stands, as pick answers it. */
 function pickedOf(
   load: RunnerLoad,
@@ -506,6 +520,7 @@ function pickedOf(
     picked: true,
     id: load.runner.id,
     name: load.runner.name,
+    kind: load.runner.kind,
     capacity: load.runner.capacity,
     live: load.live,
     seenAt,
@@ -558,6 +573,7 @@ export type {
   RunnerPickBody as PickBody,
   RunnerAdderGoneBody as AdderGoneBody,
   LastRan,
+  RunnerOther as Other,
   RunnerPick as Pick,
   RunnerAllowed as Allowed,
   RunnerAllowedList as AllowedList,
