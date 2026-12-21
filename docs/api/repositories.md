@@ -47,7 +47,7 @@ Settings › Repositories, yours or an organization's, restores them and deletes
 
 They go by `id`, from the list, because a deleted repository answers to no name. Restoring one takes the
 name it was deleted under too, for whoever deleted a repository that isn't theirs, which no list shows them. After it's deleted for
-good, its storage stops counting and its name is free within moments.
+good, nobody can read or restore it, its storage stops counting and its name is free within moments. Backups keep it for up to 30 more days.
 
 ### A team's role (the organization's owners)
 
