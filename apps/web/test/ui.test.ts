@@ -733,7 +733,7 @@ void describe("server rendering", () => {
     );
     // Its Fund form names the funding, afresh each time it's drawn, so one form adds its money once (#650).
     const fundForm = async () =>
-      /name="once" value="([^"]+)"/.exec(
+      /name="once"[^>]* value="([^"]+)"/.exec(
         await (await get("/agents/ada/builder-1?tab=sessions&fund=1")).text(),
       )?.[1];
     const drawn = await fundForm();
@@ -759,7 +759,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       (await fund("sent-before", "5")).get("done") ?? "",
-      /^\$5\.00 was already added from that form, so nothing more was\./,
+      /^\$5\.00 was added once\. That form was sent again, and that added nothing more\. It has \$10\.00 left now\.$/,
     );
     const other = await fund("sent-before", "7");
     assert.match(

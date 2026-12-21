@@ -141,10 +141,17 @@ export class AccountDomain {
         key?: string;
         amount: number;
       };
+      const state = {
+        budget: 10_000_000,
+        spent: 0,
+        allotted: 0,
+        exhaustedAt: null,
+        unpriced: [],
+      };
       // A key this page's test has sent before: the same funding again, or another under its name.
       if (key === "sent-before")
         return amount === 5_000_000
-          ? json(JSON.stringify({ resumed: false, replayed: true }))
+          ? json(JSON.stringify({ state, resumed: false, replayed: true }))
           : new Response(
               JSON.stringify({ type: "key-reused", message: "Reused" }),
               {
@@ -161,7 +168,7 @@ export class AccountDomain {
           }),
           { status: 409, headers: { "content-type": "application/json" } },
         );
-      return json(JSON.stringify({ resumed: false }));
+      return json(JSON.stringify({ state, resumed: false }));
     }
     if (request.method === "PUT" && path === "/goal")
       return new Response(JSON.stringify({ message: "Not yours to set" }), {

@@ -82,8 +82,8 @@ const next = roles === null ? runsOn : withRole(runsOnNoRole, roles.roles.find((
 const at = (k: StartRefusal["at"]) => (refused !== null && refused.at === k ? refused.why : undefined);
 ---
 <form method="post" action={action} class="set-sheet sf" aria-labelledby="start-h" data-start-form data-awaits>
-  {left !== null && <input type="hidden" name="left" value={String(left)} />}
-  <input type="hidden" name="was" value={budget === null ? "" : String(budget)} />
+  {left !== null && <input type="hidden" name="left" autocomplete="off" value={String(left)} />}
+  <input type="hidden" name="was" autocomplete="off" value={budget === null ? "" : String(budget)} />
   <div class="set-body stack">
     <h3 id="start-h" class="sess-form-h">Start {short}</h3>
     {refused !== null && refused.at === "form" && <p class="sf-said" role="status" data-focus-on-load tabindex="-1">{refused.why}</p>}

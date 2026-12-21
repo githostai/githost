@@ -202,10 +202,11 @@ if (Astro.request.method === "POST") {
       // The form's own key, made as it was drawn: sent twice, by a double click or from Back, it adds once.
       const once = field("once");
       const r = await agentAct(s, name, { kind: "fund", dollars: amount, key: once === "" ? undefined : once });
-      if (r.already) return backTo({ done: `${usd(amount)} was already added from that form, so nothing more was. To add more, choose Fund again.` });
+      const now = r.left === null ? "" : r.left < 0 ? " It's still over its budget." : ` It has ${usdDown(r.left)} left now.`;
+      if (r.already) return backTo({ done: `${usd(amount)} was added once. That form was sent again, and that added nothing more.${now}` });
       // A resumed fund reads Starting until its session reports in (agent-state.ts, `fundedAt`).
       return backTo({
-        done: `Funded ${usd(amount)}.${r.resumed ? ` ${name} had run out: it's starting again in the same session, with its memory.` : ""}`,
+        done: `Funded ${usd(amount)}.${now}${r.resumed ? ` ${name} had run out: it's starting again in the same session, with its memory.` : ""}`,
         ...(r.resumed ? { funded: String(Date.now()) } : {}),
       });
     } catch (e) {
@@ -1074,13 +1075,14 @@ const haltRunner = live === undefined ? null : (() => {
       </div>
       {unbudget && (
         <Confirm id="unbudget" title={`Remove ${short}'s budget?`} action={sessionsPath(name)} value="unbudget" confirm="Remove its budget" cancel={`${sessionsPath(name)}#ledger-h`}>
-          <input slot="fields" type="hidden" name="was" value={budget.budget} />
+          <input slot="fields" type="hidden" name="was" autocomplete="off" value={budget.budget} />
           {takingItAway({ short, maker: makerShown, next: nextShown, out: budget.exhausted, over, left: budget.headroom ?? 0, funded: funded.map((f) => ({ by: f.by === null ? null : nearBy(f.by), part: f.part })) })}
         </Confirm>
       )}
       {fundForm && (
         <form id="fund" method="post" action={sessionsPath(name)} class="set-sheet" aria-labelledby="fund-h" data-awaits>
-          <input type="hidden" name="once" value={crypto.randomUUID()} />
+          {/* No browser puts an old one back on a reload: a funding meant afresh would read as sent before. */}
+          <input type="hidden" name="once" autocomplete="off" value={crypto.randomUUID()} />
           <div class="set-body stack">
             <h3 id="fund-h" class="sess-form-h">Fund {name}</h3>
             <div class="field">

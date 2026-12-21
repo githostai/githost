@@ -1733,6 +1733,8 @@ export interface Acted {
   readonly resumed: boolean;
   /** A funding's, sent before under the same key: that one stands and this one added nothing. */
   readonly already: boolean;
+  /** A funding's: what the agent has left now, in dollars. */
+  readonly left: number | null;
   readonly session: string | null;
   /** A start's: where it is, why it's on githost rather than on its computer, and what it waits for. */
   readonly place: "computer" | "codespace" | null;
@@ -1883,6 +1885,7 @@ export async function agentAct(
   const none: Acted = {
     resumed: false,
     already: false,
+    left: null,
     session: null,
     place: null,
     overflowed: null,
@@ -1912,7 +1915,12 @@ export async function agentAct(
           act.key,
         ),
       );
-      return { ...none, resumed: r.resumed, already: r.replayed === true };
+      return {
+        ...none,
+        resumed: r.resumed,
+        already: r.replayed === true,
+        left: budgetFrom(r.state).headroom,
+      };
     }
     case "start":
     case "renew": {
