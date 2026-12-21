@@ -3580,6 +3580,29 @@ describe("the issue tools", () => {
     expect(JSON.stringify(sent)).not.toContain("reach");
   });
 
+  it("comment says it asks whom it mentions, and only where it mentions someone", async () => {
+    const w = fakeWorld({ repo: repoAnswer });
+    const comment = (more: object) =>
+      callTool(w, w.accounts.agent.token, "comment", {
+        repo: "mona/kiosk",
+        number: 7,
+        asks: true,
+        ...more,
+      });
+    const r = await comment({ markdown: "@mona, may I have write here?" });
+    expect(at(r.body, "result", "isError")).toBeUndefined();
+    expect(repoWork(w).map((s) => s.body)).toMatchObject([{ asks: true }]);
+    // Asking nobody, or in a line's thread, is refused before anything is written.
+    for (const more of [
+      { markdown: "May I have write here?" },
+      { markdown: "@mona, may I?", in_reply_to: 3 },
+    ]) {
+      const refused = await comment(more);
+      expect(at(refused.body, "result", "isError")).toBe(true);
+    }
+    expect(repoWork(w)).toHaveLength(1);
+  });
+
   it("comment uploads its images first, one call each, and shows them in the text as plain Markdown", async () => {
     const ids = [
       "0b5e5c8e-7f3a-4c1e-9d2b-3a4b5c6d7e81",

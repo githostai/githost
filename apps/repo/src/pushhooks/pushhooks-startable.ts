@@ -51,7 +51,7 @@ function clauseOf(
     case "retired":
       return `${agent} is retired`;
     case "stopped":
-      return `${agent} is stopped, and a mod doesn't lift a stop: whoever may can start it by hand`;
+      return `${agent} is stopped, and a mod doesn't lift a stop: whoever could start it by hand can`;
     case "unbudgeted":
       return `${agent} has no budget, and a mod starts only an agent with one`;
     case "spent":
@@ -128,6 +128,47 @@ async function startsOf(
   });
 }
 
+/**
+ * Of `agents` (logins), those `reader` could start by hand themselves, lowercased: who may be told why
+ * a run's start of one was refused (githost#680). Asked as a mod `reader` put in place would be, so
+ * an agent they couldn't start reads as `unseen` or `lander`, the same whether it exists or not.
+ * Calls: none for no reader or no agents; else the directory 1 and each owner's home once, for the
+ * first MAX_HOMES owners. An agent of any other isn't in the answer.
+ */
+async function startableBy(
+  context: Repo.Context,
+  reader: Reader,
+  agents: readonly string[],
+): Promise<Set<string>> {
+  const could = new Set<string>();
+  const wanted = [...new Set(agents.map((a) => a.toLowerCase()))];
+  if (reader === null || wanted.length === 0) return could;
+  const ownerOf = (a: string): string => a.slice(0, a.indexOf("/"));
+  const owners = [...new Set(wanted.map(ownerOf))].slice(0, MAX_HOMES);
+  const asked = wanted.filter((a) => owners.includes(ownerOf(a)));
+  const ids = await context.ports.directory.ids([...owners, ...asked]);
+  const homes = new Map<number, { id: number; login: string }[]>();
+  for (const login of asked) {
+    const home = ids.get(ownerOf(login));
+    const id = ids.get(login);
+    if (home === undefined || id === undefined) continue;
+    homes.set(home, [...(homes.get(home) ?? []), { id, login }]);
+  }
+  for (const [home, list] of homes) {
+    const got = await context.ports.tenant.startable(home, {
+      lander: reader,
+      reader,
+      agents: list.map((a) => a.id),
+    });
+    list.forEach((a, i) => {
+      const state = got.states[i];
+      if (state !== undefined && state !== "unseen" && state !== "lander")
+        could.add(a.login);
+    });
+  }
+  return could;
+}
+
 /** The lines a push or a commit that put register.ts in place says of its starts: one for each that would be refused. */
 function linesOf(starts: readonly HookStart[]): string[] {
   const lines = starts.flatMap((s) =>
@@ -201,4 +242,4 @@ function readerOf(access: Pick<Repo.ContextAccess, "claims">): Reader {
     : null;
 }
 
-export { landingLines, linesOf, MAX_HOMES, readerOf, startsOf };
+export { landingLines, linesOf, MAX_HOMES, readerOf, startableBy, startsOf };

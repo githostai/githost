@@ -43,3 +43,28 @@ When several checkouts share a machine and set a shared binary cache (`GITHOST_B
 ## What a serve logs
 
 A request that succeeds logs nothing, in the Workers or the engine, except an MCP client's handshake and tool list, which log what the client advertised. Failures, refusals and maintenance jobs (a repack, a reclaim) log a line. For measuring, `GITHOST_ENGINE_TIMINGS=1` makes the engine time each step of a push (receive, check, store), each upload part and each search index run. `GITHOST_COUNT_SUBREQUESTS=1` makes `pnpm serve:system` count each request's subrequests, which `tests/system/subrequests.ts` compares with what its route declares.
+
+## List a release
+
+[`releases.json`](../../releases.json) is how a githost already running hears of a newer one: each reads the copy on
+GitHub about once a day ([why GitHub](../selfhost/upgrading.md#hear-of-a-newer-version)). Add the release at the top, in
+the same commit as its part of the [changelog](../../CHANGELOG.md), and publish that commit. A deploy of exactly that
+commit calls itself by the release's name.
+
+```json
+{
+  "version": "1.3.0",
+  "date": "2027-01-31",
+  "changes": "Anybody signed in could read a private repository's branch names.",
+  "before": "Make a new R2 token first.",
+  "security": { "since": "1.1.0" }
+}
+```
+
+- **`changes`** is a sentence for whoever runs a githost: what it changes for them or, for a security fault, what
+  somebody could have done with it. It's shown as text.
+- **`before`**, only when there is something: what they have to do before updating.
+- **`security`**, only when it fixes a security fault: the first release that has the fault. Whoever runs one from there on is
+  notified, and Home says so until they update. Nobody else is.
+
+Every githost already running reads this file, however old it is, so never rename or remove a field.

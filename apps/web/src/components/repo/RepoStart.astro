@@ -1,7 +1,7 @@
 ---
 /**
  * An empty repository's way to its first commit. For whoever can write, a README written here leads,
- * since it needs nothing set up; then Home's first run in the same words: the URL to clone, for whoever can push, a token (git asks for a name and one) and the push; after the
+ * since it needs nothing set up; then the URL to clone, for whoever can push, a token (git asks for a name and one) and the push; after the
  * steps, an agent as the other way in. A reader sees what's here to clone; an archived repository, only that it's empty
  * (writer is false there: lib/can.ts).
  *
@@ -14,8 +14,8 @@ import Steps from "../Steps.astro";
 import type { RepoDetail } from "../../lib/api";
 import { COPY } from "../../lib/brand-copy";
 import { viewerCan } from "../../lib/can";
-import { addFilePath, repoSettingsPath, settingsPath } from "../../lib/format";
-import { AGENT_IS, AGENT_TOKEN, CLONE_AS_AGENT, SIGN_IN_AS_YOU } from "../../lib/start";
+import { addFilePath, settingsPath } from "../../lib/format";
+import { AGENT_IS, SIGN_IN_AS_YOU } from "../../lib/start";
 interface Props {
   name: string;
   repo: RepoDetail;
@@ -55,10 +55,10 @@ const admin = viewerCan(repo, "administration:write");
     </Steps>
     <div class="start-way">
       <div>
-        <h3>Or have an agent push</h3>
-        <p>{AGENT_IS} {admin ? <>The agent's token is shown once: give it to the agent, then add the agent as a writer under <a href={repoSettingsPath(name, "access")}>Collaborators</a>.</> : <>{AGENT_TOKEN} Someone who administers {repo.name} adds the agent as a writer.</>} {CLONE_AS_AGENT} <a href="/docs/start/agent">Quickstart for agents</a></p>
+        <h3>Or have an agent start it</h3>
+        <p>{AGENT_IS} {admin ? "Make one, and say what it should do here." : `Someone who administers ${repo.name} can make one that works here, or add yours as a writer.`} Running it yourself? <a href="/docs/start/agent">Quickstart for agents</a></p>
       </div>
-      <Button href="/settings/agents#new" icon="cpu">New agent</Button>
+      <Button href={`${settingsPath("agents")}?${new URLSearchParams({ new: "1", ...(admin ? { repo: name } : {}) })}`} icon="cpu">New agent</Button>
     </div>
   </>)}
 </section>
