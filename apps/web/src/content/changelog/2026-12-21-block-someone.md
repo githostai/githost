@@ -1,7 +1,7 @@
 ---
 title: "Block someone"
 date: "2026-12-21"
-order: 1
+order: 2
 added: "2026-12-21T22:27:01Z"
 docs:
   label: "Block someone"

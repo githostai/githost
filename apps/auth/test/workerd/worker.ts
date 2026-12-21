@@ -632,6 +632,22 @@ class FakeRepoDomainBase extends DurableObject<Env> {
         usedMicros: (await this.ctx.storage.get<number>("used")) ?? 1_000_000,
         endsAt: Date.UTC(2027, 0, 1),
       });
+    // A way into its machine, asked for as a WebSocket: one whose other end this keeps, saying each thing back.
+    if (
+      request.method === "GET" &&
+      url.pathname.startsWith("/machine/") &&
+      request.headers.get("upgrade") === "websocket"
+    ) {
+      const { 0: client, 1: server } = new WebSocketPair();
+      server.accept();
+      server.addEventListener("message", (e) => {
+        server.send(e.data as string | ArrayBuffer);
+      });
+      server.addEventListener("close", (e) => {
+        void this.ctx.storage.put("closed", [e.code, e.reason]);
+      });
+      return new Response(null, { status: 101, webSocket: client });
+    }
     // What listens in its machine, as the door says it, or the refusal a test set (`portsRefuse`, any status).
     if (request.method === "GET" && url.pathname === "/machine/ports") {
       const status = await this.ctx.storage.get<number>("portsRefuse");

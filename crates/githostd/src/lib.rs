@@ -9,6 +9,7 @@ mod app_port;
 pub mod cause;
 pub mod changes;
 pub mod choice;
+pub mod claude_code;
 pub mod claude_login;
 pub mod cli;
 pub mod clones;
@@ -25,6 +26,7 @@ pub mod harness;
 pub mod helper;
 pub mod join;
 pub mod kit;
+mod left_here;
 pub mod machine_door;
 pub mod memory;
 pub mod own_codespace;
@@ -39,6 +41,8 @@ pub mod secrets;
 pub mod session_env;
 pub mod sign_in;
 pub mod socket;
+#[cfg(unix)]
+pub mod first_shell;
 #[cfg(unix)]
 pub mod standing_by;
 pub mod sweep;
@@ -56,7 +60,6 @@ pub mod tunnel_sshd;
 pub mod unpushed;
 pub mod unsaved;
 pub mod util;
-pub mod walls;
 pub mod watch;
 pub mod web_door;
 #[cfg_attr(windows, path = "workflows_windows.rs")]

@@ -322,6 +322,8 @@ const picked = {
     picked: true,
     id: "r1",
     name: "laptop",
+    kind: "local",
+    others: [],
     capacity: 4,
     live: 0,
     seenAt: null,
