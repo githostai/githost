@@ -1256,8 +1256,9 @@ function applyReceive(
             old: u.old,
             new: u.new,
             forced: u.forced ?? null,
-            // Why it moved, as the ref log says it (the feed reads it).
-            reason: write.reason,
+            // Why it moved, as the ref log says it (the feed reads it): this ref's own, so a push
+            // that went past a rule says so ("bypass"), not the whole write's "push".
+            reason: u.reason ?? write.reason,
             session,
             // Provenance (the push webhook's): the pusher's kind and chain, and the pack's
             // trailer sessions (≤20, the engine's; `sessionsTruncated`: it had more).

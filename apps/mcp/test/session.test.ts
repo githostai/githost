@@ -130,9 +130,7 @@ describe("a session through mcp", () => {
       method: "ping",
       sessionId: String(id),
     });
-    // An agent's session is kept nowhere, so nothing of the connector's is read: one of a list not
-    // its own is answered, and told its list is older (githost#710).
-    expect(theirs.status).toBe(200);
+    expect(theirs.status).toBe(404);
     const none = await rpc(w, {
       token: w.accounts.connector.token,
       method: "ping",
@@ -147,7 +145,7 @@ describe("a session through mcp", () => {
     expect(malformed.status).toBe(404);
   });
 
-  it("answers 404 for a connector's session given another tool list, so its client initializes again and reads this one (githost#710)", async () => {
+  it("answers 404 for a session given another tool list, so its client initializes again and reads this one (githost#710)", async () => {
     const w = fakeWorld();
     const ping = async (token: string, sessionId: string) =>
       (await rpc(w, { token, method: "ping", sessionId })).status;
@@ -162,8 +160,7 @@ describe("a session through mcp", () => {
     expect(await ping(w.accounts.connector.token, person)).toBe(200);
     const older = (id: string) =>
       "0000000000000000." + String(id.split(".")[1]);
-    // An agent's is answered, and told (the next test).
-    expect(await ping(w.accounts.agent.token, older(agent))).toBe(200);
+    expect(await ping(w.accounts.agent.token, older(agent))).toBe(404);
     expect(await ping(w.accounts.connector.token, older(person))).toBe(404);
     // One handed out before ids named their list.
     expect(await ping(w.accounts.connector.token, String(rest))).toBe(404);
@@ -172,47 +169,6 @@ describe("a session through mcp", () => {
       name: "claude-code",
     });
     expect(String(again).split(".")[0]).toBe(agent.split(".")[0]);
-  });
-});
-
-describe("an agent's session given an older tool list (githost#710)", () => {
-  /** The texts of a tool's answer to the agent, in a session `sessionId` names. */
-  async function texts(
-    w: ReturnType<typeof fakeWorld>,
-    sessionId: string,
-    name: string,
-    args: Readonly<Record<string, unknown>>,
-  ): Promise<string[]> {
-    const r = await rpc(w, {
-      token: w.accounts.agent.token,
-      method: "tools/call",
-      params: { name, arguments: args },
-      sessionId,
-    });
-    expect(r.status).toBe(200);
-    const content = at(r.body, "result", "content");
-    return (Array.isArray(content) ? content : []).map((c: unknown) =>
-      String(at(c, "text")),
-    );
-  }
-
-  it("answers its calls, and says the list changed and what the tool takes now", async () => {
-    const w = fakeWorld();
-    const given = String(
-      await initialize(w, w.accounts.agent.token, { name: "claude-code" }),
-    );
-    const older = "0000000000000000." + String(given.split(".")[1]);
-    const changed = (t: readonly string[]) =>
-      t.some((x) => x.startsWith("githost's tools have changed"));
-    const args = { repo: "nobody/nothing", number: 1 };
-    // Of the list it's served now: no word of it.
-    expect(changed(await texts(w, given, "issue", args))).toBe(false);
-    // Of an older one, a refusal is told too, with the tool's parameters as they are now, required
-    // ones marked: a parameter the client's list doesn't show still works once it's named.
-    const refused = await texts(w, older, "issue", args);
-    expect(
-      refused.find((t) => t.startsWith("githost's tools have changed")),
-    ).toContain("issue takes now: repo (required), number (required), from.");
   });
 });
 
