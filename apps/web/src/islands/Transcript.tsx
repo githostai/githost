@@ -920,7 +920,8 @@ export default function Transcript(p: Props) {
   const status =
     complete || !live
       ? !live
-        ? next.current === null && hydrated
+        ? // With nothing kept, the box above says so, and "all of it" would be all of nothing.
+          next.current === null && hydrated && rows.length > 0
           ? `The session has ended. ${p.part ? "That's the end of it." : "This is all of it."}`
           : "The session has ended."
         : p.part
