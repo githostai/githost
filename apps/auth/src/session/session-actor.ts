@@ -167,8 +167,10 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     cost: 0,
     // The open session, the untold ends, the state row, what stops it, and the home's stream record:
     // measured at 18 and 3 (5 with the delivery queued), and 24 and 7 telling an end and a start
-    // (session.test, "what a move writes").
-    rows: { read: 24, written: 7 },
+    // (session.test, "what a move writes"). An end also tells the budget above it (budget/told, and
+    // the ledger's due) and, after a stop, the stop's roots: 9 written, measured by the system suite
+    // (deploy 46's run). That work was the move request's before the pass took it.
+    rows: { read: 24, written: 9 },
   },
   "session/line": {
     kind: "must-not-be-lost",
