@@ -112,6 +112,50 @@ void describe("the Dev Tunnels management API", () => {
     await assert.rejects(call(["ports", "8080"]), (e) => status(e) === 404);
   });
 
+  void it("answers gh's own port without asking the machine", async () => {
+    const { deps, counts } = world(stranger);
+    // What each call to the agent's Account asked: its `ports` flag.
+    const asked: unknown[] = [];
+    const domain = deps.auth.AccountDomain;
+    const watched = {
+      ...deps,
+      auth: {
+        ...deps.auth,
+        AccountDomain: {
+          getByName: (name: string) => {
+            const inner = domain.getByName(name);
+            return {
+              fetch: (input: string, init?: RequestInit) => {
+                const sent = init?.body;
+                if (typeof sent === "string")
+                  asked.push(Reflect.get(Object(JSON.parse(sent)), "ports"));
+                return inner.fetch(input, init);
+              },
+            };
+          },
+        },
+      },
+    };
+    const answer = await tunnelCall(
+      watched,
+      "GET",
+      [NAME, "ports", "16634"],
+      AUTH,
+      undefined,
+    );
+    assert.deepEqual(answer.body, {
+      tunnelId: NAME,
+      clusterId: "githost",
+      portNumber: 16634,
+      protocol: "auto",
+      labels: ["InternalPort"],
+      description: "",
+      accessControl: { entries: [] },
+    });
+    assert.deepEqual(asked, [false]);
+    assert.equal(total(counts), 1);
+  });
+
   void it("keeps no ports: a create echoes, a delete is done", async () => {
     const { deps } = world(stranger);
     const call = (method: string, path: string[], body?: unknown) =>
