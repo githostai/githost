@@ -89,6 +89,13 @@ const note = flash(Astro.url);
 const spaceLinks = keyLinks(Astro.url, spaceAt, spaces.next, "space");
 const isUp = (c: OrgCodespace): boolean => c.state === "Available" || c.state === "Starting" || c.state === "Queued";
 const stopping = spaces.rows.find((c) => isUp(c) && String(c.id) === Astro.url.searchParams.get("stop"));
+// Where an up codespace's Stop… goes: this page, asking first. Not withParam, which drops a value of 1 as
+// a page's default, and an Account's first codespace has id 1.
+function stopHref(id: number): string {
+  const u = new URL(Astro.url);
+  u.searchParams.set("stop", String(id));
+  return `${u.pathname}${u.search}#stop-codespace`;
+}
 const nameOf = (c: OrgCodespace): string => c.login ?? "Somebody whose account is gone";
 /** Nothing to lose is said only when somebody looked. */
 function unpushed({ git }: OrgCodespace): string | null {
@@ -199,7 +206,7 @@ function unpushed({ git }: OrgCodespace): string | null {
                     </p>
                     {!c.access && <p class="oc-lost">It doesn't open for {c.login ?? "them"} and its agents stop. {c.accessEndedAt === null ? "Given access again within 7 days of losing it, they'll find it as they left it." : <>Given access again before <Time at={c.accessEndedAt + ACCESS_GRACE_MS} format="date" />, they'll find it as they left it.</>}</p>}
                   </div>
-                  {isUp(c) && <Button href={withParam(Astro.url, "stop", c.id, "stop-codespace")} size="sm" class="set-row-side" aria-label={`Stop ${nameOf(c)}'s codespace${c.repo === null ? "" : ` in ${c.repo}`}`}>Stop…</Button>}
+                  {isUp(c) && <Button href={stopHref(c.id)} size="sm" class="set-row-side" aria-label={`Stop ${nameOf(c)}'s codespace${c.repo === null ? "" : ` in ${c.repo}`}`}>Stop…</Button>}
                 </li>
               ))}
             </ul>
