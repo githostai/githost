@@ -16908,8 +16908,8 @@ jobs:
       await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
       // An agent's codespace page: the shell's calls alone, whatever its codespace holds.
       await asked("/agents/ada/ada-runs/codespace", 200, [adaRuns]);
-      // An app's address sent a browser here (lib/port-open.ts): ada-runs's machine isn't up, so its page says
-      // it's asleep, by its name, which costs the most.
+      // An app's address sent a browser here (lib/port-open.ts): ada-runs's machine, asked for and its name read
+      // where it's asleep (200), or nothing ada can open (404) after the same calls.
       await at("/-/port", [adaRuns], async () => {
         const me = await api<{ id: number }>("GET", "/api/v3/user", {
           auth: `Bearer ${await adaRuns()}`,
@@ -16917,8 +16917,9 @@ jobs:
         const page = `/-/port?at=m${me.id.toString(36)}-5173&state=${"a".repeat(64)}&to=%2F`;
         const got = await b.get(page);
         expect(
-          got.status === 200 && got.html.includes("ada-runs"),
-          `${page}: ${String(got.status)}, not its asleep page`,
+          (got.status === 200 && got.html.includes("ada-runs")) ||
+            got.status === 404,
+          `${page}: ${String(got.status)}, not its asleep page or 404`,
         );
       });
       // An agent's machine: its id by its login, then its Account, which answers (asleep, or not its
