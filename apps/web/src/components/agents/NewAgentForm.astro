@@ -1,0 +1,160 @@
+---
+/**
+ * New agent (githost#648): its login, where it should work, what it runs on and the secrets it can use.
+ * Naming a repository is all it takes for the agent to work there. Where one can't be given nothing is
+ * made: the form comes back with everything typed, and why beside that repository. Create leads to the
+ * agent's own start form, which asks what it should do. The POST is lib/account/agents.ts agentsAction.
+ *
+ * Works without its script: the one box takes several repositories with spaces between them.
+ *
+ * @example <NewAgentForm here="/settings/agents" org={null} refused={null} secrets={secrets} repo="ada/site" />
+ */
+import type { RefusedAgent } from "../../lib/account/agents";
+import { MOST_NAMED } from "../../lib/new-agent";
+import { NEW_RUNS_ON } from "../../lib/runs-on";
+import type { SecretChoices } from "../../lib/secrets/secrets";
+import Button from "../Button.astro";
+import Flash from "../Flash.astro";
+import Icon from "../Icon.astro";
+import RunsOnFields from "./RunsOnFields.astro";
+
+interface Props {
+  /** The page's own URL, without a query: the form posts here, and Cancel goes there. */
+  here: string;
+  /** The organization it's made for; null for a person's own. */
+  org: string | null;
+  /** Why it was refused, and everything it was sent with. */
+  refused: RefusedAgent | null;
+  /** A person's secrets to choose from, null where they couldn't be read; undefined for an organization's. */
+  secrets: SecretChoices | null | undefined;
+  /** The repository the form was opened from, already in its box; null for none. */
+  repo: string | null;
+}
+const { here, org, refused, secrets, repo } = Astro.props;
+const sent = refused?.sent ?? null;
+const named = sent !== null ? sent.repos : repo !== null ? [{ typed: repo, why: null }] : [];
+const boxes = named.length > 0 ? named : [{ typed: "", why: null }];
+---
+<section class="set-sec" aria-labelledby="new-h" id="new">
+  <h2 id="new-h">New agent</h2>
+  <form method="post" action={here} class="set-sheet" data-awaits>
+    <div class="set-body">
+      {refused !== null && <Flash variant="danger" title={refused.title} focus>{refused.formError}</Flash>}
+      <div class="field">
+        <label for="agent-login">Login</label>
+        <input id="agent-login" name="login" type="text" required maxlength="39" autocomplete="off" spellcheck="false" autocapitalize="off" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*" class="mono" placeholder="review-bot" value={sent?.login} aria-describedby="agent-login-hint" />
+        <span class="hint" id="agent-login-hint">Its name everywhere: in logs, commits, reviews. Letters, digits and single hyphens; it can't be changed.</span>
+        <details class="na-name" open={sent !== null && sent.name !== ""}>
+          <summary>Give it a display name too</summary>
+          <div class="field">
+            <label for="agent-name">Display name</label>
+            <input id="agent-name" name="name" type="text" maxlength="255" autocomplete="off" placeholder="Review bot" value={sent?.name} />
+          </div>
+        </details>
+      </div>
+
+      <fieldset class="na-where" data-na-where data-most={String(MOST_NAMED)} aria-describedby="agent-where-can agent-where-none">
+        <legend>Where should it work?</legend>
+        <ul data-na-list>
+          {boxes.map((b, i) => (
+            <li>
+              <input id={`agent-repo-${String(i + 1)}`} name="repo" type="text" class="mono" value={b.typed} placeholder={org === null ? "owner/repository" : `${org}/repository`} aria-label={i === 0 ? "Repository" : `Repository ${String(i + 1)}`} list="agent-repos" autocomplete="off" spellcheck="false" autocapitalize="off" aria-invalid={b.why !== null ? "true" : undefined} aria-describedby={b.why !== null ? `agent-repo-${String(i + 1)}-why` : undefined} />
+              {b.why !== null && <p class="na-why" id={`agent-repo-${String(i + 1)}-why`}><Icon name="alert" /> <span>{b.why}</span></p>}
+            </li>
+          ))}
+        </ul>
+        <datalist id="agent-repos"></datalist>
+        <button type="button" class="btn btn-sm" data-na-add hidden>Add another repository</button>
+        <p class="hint" id="agent-where-can">It can change code, issues and pull requests there, and works only in the repositories you name here.{org === null && " You can add more later."}</p>
+        <p class="hint" id="agent-where-none">{org === null
+          ? "Leave this empty if it isn't working in a repository yet. It can read what's public, and you can add it to one from that repository's settings."
+          : `Leave this empty and it can only read, and only what ${org}'s members can.`}</p>
+      </fieldset>
+
+      <RunsOnFields id="agent" next={NEW_RUNS_ON} unpicked="This is what your agents get unless you choose." sent={sent?.runsOn ?? null} />
+
+      {secrets === undefined ? (
+        <div class="field">
+          <span class="na-legend">Secrets</span>
+          <span class="hint">It uses the secrets of {org} and of the repositories it works in, so there are none to choose here.</span>
+        </div>
+      ) : secrets === null ? (
+        <div class="field">
+          <span class="na-legend">Secrets</span>
+          <span class="hint">Your secrets couldn't be read just now. You can create the agent without them, and give it one later on the secret's own page.</span>
+        </div>
+      ) : secrets.offered.length === 0 ? (
+        <div class="field">
+          <span class="na-legend">Secrets</span>
+          <span class="hint">{secrets.everyAgents.length > 0 ? <>It uses the ones for all your agents: <span class="mono">{secrets.everyAgents.join(", ")}</span>.</> : <>You have none to give it yet. <a href="/settings/codespaces/secrets/new" target="_blank" rel="noopener">Add a secret</a> (it opens beside this page).</>}</span>
+        </div>
+      ) : (
+        <fieldset class="na-secrets" aria-describedby="agent-secrets-hint">
+          <legend>Secrets it can use</legend>
+          <ul>
+            {secrets.offered.map((name) => (
+              <li><label><input type="checkbox" name="secret" value={name} checked={sent?.secrets.includes(name) === true} /> <span class="mono">{name}</span></label></li>
+            ))}
+          </ul>
+          <span class="hint" id="agent-secrets-hint">{secrets.everyAgents.length > 0 && <>It also uses the ones for all your agents: <span class="mono">{secrets.everyAgents.join(", ")}</span>. </>}You can take one back later, and it won't have it at its next start. Until you change the secret's value, a copy it already has still works.</span>
+        </fieldset>
+      )}
+    </div>
+    <div class="set-foot">
+      <p class="set-foot-note">Next, you say what it should do.</p>
+      <Button href={here}>Cancel</Button>
+      <Button type="submit" variant="primary" name="action" value="create">Create agent</Button>
+    </div>
+  </form>
+</section>
+
+<script>
+  import { suggestRepos } from "../../lib/projects/repo-suggest";
+
+  const where = document.querySelector<HTMLElement>("[data-na-where]");
+  const list = where?.querySelector<HTMLElement>("[data-na-list]");
+  const add = where?.querySelector<HTMLButtonElement>("[data-na-add]");
+  if (where && list && add) {
+    const names = document.getElementById("agent-repos");
+    const boxes = () => [...list.querySelectorAll<HTMLInputElement>('input[name="repo"]')];
+    const most = Number(where.dataset.most);
+    const settle = () => {
+      add.hidden = boxes().length >= most;
+    };
+    for (const box of boxes()) suggestRepos(box, names);
+    add.addEventListener("click", () => {
+      const first = boxes()[0];
+      if (first === undefined) return;
+      const n = String(boxes().length + 1);
+      const row = document.createElement("li");
+      const box = first.cloneNode() as HTMLInputElement;
+      box.id = `agent-repo-${n}`;
+      box.value = "";
+      box.removeAttribute("value");
+      box.removeAttribute("aria-invalid");
+      box.removeAttribute("aria-describedby");
+      box.setAttribute("aria-label", `Repository ${n}`);
+      row.append(box);
+      list.append(row);
+      suggestRepos(box, names);
+      settle();
+      box.focus();
+    });
+    settle();
+  }
+</script>
+
+<style>
+  .na-legend, legend { padding: 0; font-weight: var(--fw-semibold); font-size: var(--text-sm); }
+  fieldset { display: grid; gap: var(--space-inline); min-width: 0; margin: 0; padding: 0; border: 0; }
+  fieldset ul { display: grid; gap: var(--space-inline); margin: 0; padding: 0; list-style: none; }
+  .na-where > .btn { justify-self: start; }
+  .na-where > .btn[hidden] { display: none; }
+  .na-where > p { margin: 0; }
+  .na-why { display: flex; gap: var(--space-inline); align-items: flex-start; margin: var(--space-pair) 0 0; color: var(--fg-danger); font-size: var(--text-sm); overflow-wrap: anywhere; }
+  .na-why > :global(svg) { flex: none; }
+  .na-secrets ul { gap: var(--space-pair); max-height: 14rem; overflow-y: auto; }
+  .na-secrets label { display: flex; gap: var(--space-inline); align-items: center; overflow-wrap: anywhere; }
+  .na-name > summary { width: fit-content; color: var(--fg-muted); font-size: var(--text-sm); cursor: pointer; }
+  .na-name[open] > summary { margin-bottom: var(--space-inline); }
+</style>

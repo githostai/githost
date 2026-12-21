@@ -110,9 +110,17 @@ export async function migrateSystem(
     const dir = WORKERS.find((w) => w.role === role)?.dir ?? "";
     for (const d of RESOURCES[role]("local").d1) {
       const db = await mf.getD1Database(d.binding, `githost-${role}`);
-      const applied = await applyD1Migrations(
-        db,
-        join(ROOT, dir, d.migrationsDir),
+      const from = join(ROOT, dir, d.migrationsDir);
+      // Under load miniflare has failed an assertion partway (1 serve in 3 on a busy Mac, githost#646),
+      // where the same SQL applies cleanly to plain SQLite. Each migration lands whole with its record,
+      // so asking again goes on from the first one missing; SQL that's truly wrong fails again.
+      const applied = await applyD1Migrations(db, from).catch(
+        async (error: unknown) => {
+          onApplied(
+            `${role}'s ${d.binding}: trying again after ${String(error).slice(0, 200)}`,
+          );
+          return await applyD1Migrations(db, from);
+        },
       );
       if (applied.length > 0)
         onApplied(`${role}'s ${d.binding}: applied ${applied.join(", ")}`);
