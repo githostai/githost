@@ -13,6 +13,7 @@ import * as TokenRate from "../repo/token-rate.ts";
 import * as PushHooksCalls from "./pushhooks-calls-ops.ts";
 import { PUSH_HOOKS_ROUTES } from "./pushhooks-routes.ts";
 import * as PushHooksLanding from "./pushhooks-landing.ts";
+import * as PushHooksRuns from "./pushhooks-runs.ts";
 import * as PushHooksSchedule from "./pushhooks-schedule.ts";
 import * as PushHooksSql from "./pushhooks-sql.ts";
 import * as PushHooksStart from "./pushhooks-start.ts";
@@ -56,7 +57,8 @@ function hearsRuns(
 }
 
 /**
- * A run for a reader who isn't told what it said: which hook, on what event, when and how it came out.
+ * A run for a reader who isn't told what it said: which hook, on what event, when and how it came out,
+ * and whether it asked githost for a change.
  * Not where, on what or by whom, for any run: a refused push's branch is named nowhere else here, and
  * another hook that passed the same push has a run that names it too.
  */
@@ -73,6 +75,7 @@ const unsaid = (run: RunRow): RunRow => ({
   old: "",
   new: "",
   message: null,
+  wrote: run.wrote,
   startRefused: run.startRefused,
   refusal: null,
 });
@@ -145,18 +148,37 @@ async function routePushHooks(
       ),
       200,
     );
+  if (route.path === "/push-hooks/calls/begin")
+    return json(
+      await PushHooksRuns.begin(
+        // As the run's own work, which no caller's claims judge.
+        { context: access.context, claims: undefined, iss: undefined },
+        PushHooksRuns.parseMessage(await request.json()),
+      ),
+      200,
+    );
+  if (route.path === "/push-hooks/calls/end") {
+    PushHooksRuns.end(
+      access.context,
+      PushHooksRuns.parseEnded(await request.json()),
+    );
+    return new Response(null, { status: 204 });
+  }
   const writes = await readerMayWrite(access);
   const hears = hearsRuns(access, writes);
   const { limit, before } = pageOf(url);
   const { sql } = access.context;
   const registration = PushHooksSql.selectRegistration(sql);
   const runs = PushHooksSql.selectRuns(sql, limit, before, writes);
+  const stopped = PushHooksSql.selectStopped(sql, writes);
   // The directory 1 and each owner's home ≤ MAX_HOMES, as landedOf asks too: at most 8 calls here.
   const could = hears
     ? await PushHooksStartable.startableBy(
         access.context,
         PushHooksStartable.readerOf(access),
-        runs.flatMap((r) => (r.refusal === null ? [] : [r.refusal.agent])),
+        [...runs, ...stopped].flatMap((r) =>
+          r.refusal === null ? [] : [r.refusal.agent],
+        ),
       )
     : new Set<string>();
   const listing: Listing = {
@@ -174,6 +196,7 @@ async function routePushHooks(
     registering: PushHooksSql.selectRegistering(sql, Date.now()),
     schedules: PushHooksSchedule.scheduled(sql),
     runs: runs.map(hears ? said(could) : unsaid),
+    stopped: stopped.map(hears ? said(could) : unsaid),
     limit,
   };
   return json(listing, 200);
