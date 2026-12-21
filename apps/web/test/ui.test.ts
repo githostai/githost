@@ -8568,6 +8568,16 @@ void describe("server rendering", () => {
       /href="\/codespaces\/ledger-5{16}"|Let agents work|value="start"/,
     );
     assert.doesNotMatch(list, /still opens as yours/);
+    // What isn't saved anywhere else is on its disk alone: Delete, and the question it asks, say so plainly.
+    const ledgerSettings = `${C}/ledger-5555555555555555/settings`;
+    assert.match(
+      await text(send(ledgerSettings)),
+      /<strong[^>]*>Only this disk has what(?:'|&#39;)s in grace\/scratch-notes\.<\/strong> Deleting it loses that for good/,
+    );
+    assert.match(
+      await text(send(`${ledgerSettings}?confirm=delete`)),
+      /<strong[^>]*>Only on this disk:<\/strong> what(?:'|&#39;)s in grace\/scratch-notes\. Deleting loses it for good\./,
+    );
     // Agents are at work in harbor, so stopping it asks; nobody is in docs, so it doesn't.
     assert.match(list, new RegExp(`ask=stop&(?:amp;|#38;)?name=${HARBOR}`));
     assert.doesNotMatch(list, /ask=stop&(?:amp;|#38;)?name=docs/);

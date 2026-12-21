@@ -74,6 +74,8 @@ disk. Before it's done, the question names each codespace and what goes with it:
 - **Work that was never pushed:** commits on each branch, and changes that aren't committed, as of when githost
   last looked. When githost hasn't been able to look, it says there may be work there that's nowhere else.
   For one codespace, it offers to open it first so you can push.
+- **What's only on that disk,** once your access to its repository ended: work githost couldn't save there, and
+  clones it can't push for you. Deleting loses it for good, and the codespace's own page says so beside Delete.
 - **Everything else on its disk:** files outside the repository, and the tools installed there.
 - **Agents there:** they stop. Their conversations are kept.
 - **Its Claude sign-in:** only that codespace's. Your other codespaces stay signed in.
