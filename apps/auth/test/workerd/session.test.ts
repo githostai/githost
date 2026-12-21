@@ -1667,6 +1667,38 @@ describe("starting", () => {
     expect((await verified(held)).status).toBe(401);
   });
 
+  it("stopping the agent leaves the session it left on a gone computer its day: a stop isn't a revoke", async () => {
+    await world();
+    const lost = await lostOnLaptop();
+    await laptopGone(true);
+    expect((await start({})).status).toBe(202);
+    const kept = (): Promise<number | null | undefined> =>
+      inAccount(
+        AGENT,
+        (c) =>
+          SessionSql.select(c.sql, { accountId: AGENT, id: lost })?.stopsBy,
+      );
+    const before = await kept();
+    expect(before).toBeGreaterThan(Date.now() + 23 * 3600_000);
+    const person = await seal("person");
+    expect(
+      (await call(AGENT, person, "PUT", "/stop", { why: "enough" })).status,
+    ).toBeLessThan(300);
+    expect(await kept()).toBe(before);
+    await stoppedEarlier(lost, 2 * 3600_000);
+    expect(
+      (
+        await call(
+          AGENT,
+          await runnerSeal("r1", "person"),
+          "GET",
+          "/session/token?session=" + lost,
+          null,
+        )
+      ).body,
+    ).toHaveProperty("token");
+  });
+
   it("a session that came back from a computer going offline has only the hour once it's stopped", async () => {
     await world();
     const id = await lostOnLaptop();
