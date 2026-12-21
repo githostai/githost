@@ -216,6 +216,7 @@ function entryOf(
     state: r.state,
     title: r.title,
     authorId: r.authorId,
+    authorRelation: Reviews.relationOf(r.authorRelation),
     involved: Array.isArray(involved)
       ? involved.filter((x): x is number => typeof x === "number")
       : [],
