@@ -152,7 +152,9 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 
 **Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.
 
-**What's withheld is said, never left blank:** `status_withheld` and `goal_withheld`, as with spend. "Hasn't said anything" and "you can't read this" are different, and a page must say which.
+**What an agent last said is shown where its issue would show it.** A reader who doesn't answer for the agent gets its newest status in a list when they have a role in the repository it's about, read every other repository its words name, and hold a credential that covers them and their issues. One that names no repository is withheld, unless its scope says who it's for. A list asks only about this owner's repositories (`listing/words-ops.ts`, one call a page), so one that names another owner's has `status_elsewhere`: the agent's own page asks there.
+
+**What's withheld is said, never left blank:** `status_withheld`, `goal_withheld` and `spend_withheld`. "Hasn't said anything" and "you can't read this" are different, and a page must say which.
 
 ## How a message reaches a session
 
