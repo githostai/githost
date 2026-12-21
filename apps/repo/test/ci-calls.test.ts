@@ -49,7 +49,7 @@ const shared = (w: FakeWorkflow = CALLED) =>
 const withSecrets = (w: World) =>
   withAccess(w, async (access) => {
     for (const name of ["TOKEN", "OTHER"])
-      CiSecretsOps.putSecret(
+      await CiSecretsOps.putSecret(
         access,
         name,
         await CiSecretsOps.sealedFor(access.context, "the " + name),
