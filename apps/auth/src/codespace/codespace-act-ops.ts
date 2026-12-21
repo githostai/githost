@@ -3,6 +3,8 @@
 // (hear), so it's never lost, and what a page reads is so whether or not that queue answers now.
 import { AGENT_SIZE_ROOM } from "@githost/lib/agent-size";
 import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
+import { codespaceStopOf } from "@githost/lib/codespace-stop";
 import { HttpError } from "@githost/lib/http-error";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import type * as Account from "../account/account.ts";
@@ -99,6 +101,49 @@ function stop(
   );
 }
 
+/** One that isn't there, or that the claim's organization has no say over: the same to whoever asked. */
+const noSuch = (): HttpError =>
+  new HttpError({
+    status: 404,
+    type: "not-found",
+    message: "No such codespace",
+  });
+
+/**
+ * POST /codespaces/owner-stop: an organization's owner stops one. The claim is all it goes by: which
+ * organization, which codespace, and whoever pressed Stop, which the person's log keeps.
+ */
+function ownerStop(access: Account.ContextAccess): Codespace.Stopped {
+  const { caller, context } = access;
+  const claims = caller.kind === "claims" ? caller.opened.claims : undefined;
+  if (claims?.kind !== "service" || claims.acting.kind !== "for")
+    throw noSuch();
+  const { id: by } = claims.acting;
+  const stop = codespaceStopOf(claims.purpose);
+  if (stop === undefined) throw noSuch();
+  const { sql } = context;
+  const now = Date.now();
+  const c = CodespaceSql.selectById(sql, stop.codespaceId);
+  if (c?.on?.ownerId !== stop.orgId) throw noSuch();
+  // One that's down, or that its person is stopping, is left as it is, so there's nothing for the log;
+  // but not one they've asked for again since.
+  const stopping =
+    c.state === "ShuttingDown" &&
+    CodespaceSql.selectAsk(sql, c.id)?.up !== true;
+  if (isDown(c) || stopping) return { state: c.state, stateAt: c.stateAt };
+  return AuditActs.byCaller(access, now, () => {
+    AuditSql.entry(sql, {
+      what: "codespace",
+      who: { kind: "account", id: context.entity.accountId },
+      on: { kind: "computer", id: c.id },
+      before: null,
+      after: { op: "stop", org: stop.orgId },
+    });
+    stopOne(context, c, by, now);
+    return { state: "ShuttingDown", stateAt: now };
+  });
+}
+
 /** POST /codespaces/standing: whether their agents may work there, as they pressed. */
 function stand(
   access: Account.ContextAccess,
@@ -190,9 +235,12 @@ function change(
 function told(context: Account.Context, said: Codespace.Told): void {
   const { sql } = context;
   context.storage.transactionSync(() => {
+    // The newest by the queue's clock, never by what the machine counts: one back with an empty disk is newer.
     if (CodespaceSql.setState(sql, said.runner, { ...said, stoppedBy: null })) {
       if (said.signedIn !== null)
         CodespaceSql.setSignedIn(sql, said.runner, said.signedIn);
+      if (said.setup !== null)
+        CodespaceSql.setSetup(sql, said.runner, said.setup);
       CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
     }
     CodespaceSql.setStandingBy(sql, said.runner, {
@@ -379,4 +427,15 @@ function expire(context: Account.Context, now: number): void {
   });
 }
 
-export { change, expire, hear, remove, stand, start, stop, stopOne, told };
+export {
+  change,
+  expire,
+  hear,
+  ownerStop,
+  remove,
+  stand,
+  start,
+  stop,
+  stopOne,
+  told,
+};

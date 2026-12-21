@@ -596,8 +596,12 @@ function reactionParam(
 function parseLabelSave(name: string, body: unknown): Issues.LabelSave {
   const b = record(body);
   return {
-    name: within(name, "name", MAX_NAME),
-    newName: within(optStr(b["newName"], "newName"), "newName", MAX_NAME),
+    name: within(name, "name", Issues.MAX_LABEL_NAME),
+    newName: within(
+      optStr(b["newName"], "newName"),
+      "newName",
+      Issues.MAX_LABEL_NAME,
+    ),
     color: optStr(b["color"], "color"),
     description: within(
       nullableStr(b["description"], "description"),

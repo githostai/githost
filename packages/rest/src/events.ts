@@ -106,10 +106,7 @@ function aboutOf(
   readonly object: Record<string, unknown>;
 } | null {
   const p = e.payload;
-  const number =
-    num(p["issue"]) ??
-    num(p["pull"]) ??
-    (e.subject === null ? null : num(Number(e.subject.id)));
+  const number = num(p["issue"]) ?? num(p["pull"]) ?? num(Number(e.subject.id));
   if (number === null) return null;
   const api = repoApiUrl(s.origin, {
     id: s.repo.id,
@@ -326,7 +323,7 @@ function ours(
     const pull = !type.startsWith("issues.") || p["isPull"] === true;
     // A comment's subject is the comment: only its payload names the item.
     const named = num(p["issue"]) ?? num(p["pull"]);
-    if (named === null && e.subject?.kind !== (pull ? "pull" : "issue"))
+    if (named === null && e.subject.kind !== (pull ? "pull" : "issue"))
       return null;
     const about = aboutOf(s, e, pull);
     if (about === null) return null;
@@ -346,7 +343,7 @@ function ours(
       type,
       payload: {
         workflow_run: {
-          id: num(Number(e.subject?.id)),
+          id: num(Number(e.subject.id)),
           workflow_id: num(p["workflowId"]),
           run_number: num(p["runNumber"]),
           run_attempt: num(p["attempt"]),

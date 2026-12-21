@@ -1693,6 +1693,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "POST",
+    path: "/api/v3/orgs/:org/members/:username/codespaces/:codespace_name/stop",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "An owner stops one on the organization's list, by its name there: 200 with the codespace as it then is: org-codespaces-list postStop (≤4: the org and the person in one directory batch, the Tenant's POST /codespaces/list/:id/stop, the person's Account's POST /codespaces/owner-stop with its claim, the repository from the directory).",
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/orgs/:org/codespaces/access",
     accepts: [raw],
@@ -6280,6 +6289,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
+    method: "POST",
+    path: "/api/v3/agents/:owner/:name/grant/repositories",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{repositories: [\"owner/name\"]}: one owner's repositories named for an agent that's made (githost#648), each checked on its owner's side on the caller's seal, added to its grant and given, as naming them at making does: the owner (1), the agent (1), the repositories as the caller reads them (1), its Account's POST /grant/named (1). 200 {login, version, not_given, takes_part}; 422 `repositories-not-given` naming each, or `too-many-owners` past one owner.",
+  },
+  {
+    aspect: "principals",
     method: "PUT",
     path: "/api/v3/agents/:owner/:name/may_start",
     accepts: [raw],
@@ -6501,6 +6519,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 4,
     summary:
       "The runner as githost has it: verify (1), its RunnerQueue's view (1), its owner's and agents' names from the directory (1), and for a container since when its agent shouldn't run, from the agent's Account (1).",
+  },
+  {
+    aspect: "runner",
+    method: "GET",
+    path: "/api/runner/codespace",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "What a person's own codespace is opened on, for its githostd as it comes up: verify (1), the person's Account's POST /codespaces/opened (1), the repository's name from the directory (1). {codespace: {name, git: {name, email}, repository: {name, ref} | null, refused, devcontainer}}. 404 for any other runner.",
   },
   {
     aspect: "runner",

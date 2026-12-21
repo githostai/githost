@@ -906,6 +906,10 @@ pub struct Runner {
     in_front: Mutex<Vec<String>>,
     /// Who is told what agents do here, besides this process's own output: each githost-runner in front.
     told: Mutex<Vec<std::sync::mpsc::Sender<String>>>,
+    /// Whether githost has taken a report from this githostd since it started.
+    heard: AtomicBool,
+    /// What to do once githost has heard this computer (`when_heard`).
+    on_heard: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// Set while githost saves this codespace's disk before stopping it (`rest`).
     resting: AtomicBool,
     /// Set by a keep (`keep_codespace`): the codespace was woken only to keep its work, so it takes
@@ -1273,6 +1277,9 @@ impl crate::machine_door::Machine for OnDoor {
     }
     fn agent(&self, session: Option<&str>) -> Res<crate::machine_door::Agent> {
         self.0.door_agent(session)
+    }
+    fn following(&self, session: Option<&str>) -> Res<crate::machine_door::Following> {
+        self.0.door_following(session)
     }
 }
 
@@ -2075,6 +2082,8 @@ impl Runner {
             disk,
             in_front: Mutex::default(),
             told: Mutex::default(),
+            heard: AtomicBool::new(false),
+            on_heard: Mutex::default(),
             resting: AtomicBool::new(false),
             keeping: AtomicBool::new(false),
             at_work: AtomicUsize::new(0),
@@ -2486,6 +2495,14 @@ impl Runner {
         else {
             return;
         };
+        // Nobody follows a session yet: what an earlier githostd said would keep its plugin writing for nobody.
+        for d in std::fs::read_dir(self.home.join("sessions"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            crate::follow::nobody_follows(&d.path().join(crate::follow::NOW));
+        }
         // What an earlier githostd's tunnels left (tunnel_sshd.rs): their sshds died with it.
         #[cfg(unix)]
         crate::tunnel_sshd::sweep();
@@ -2530,6 +2547,23 @@ impl Runner {
             ],
             id: s.native.id,
             session: s.session,
+        })
+    }
+
+    /// Where a page that follows the agent looks (follow.rs). Asleep, it does nothing there's to see.
+    fn door_following(&self, session: Option<&str>) -> Res<crate::machine_door::Following> {
+        let s = match session {
+            None => self.door_session(),
+            Some(id) => self.sessions().into_iter().find(|s| s.session == id),
+        }
+        .ok_or("no agent has a session here")?;
+        if s.state != "running" {
+            return Err("the agent is asleep".into());
+        }
+        Ok(crate::machine_door::Following {
+            record: self.transcript_path(&s),
+            now: self.files_dir(&s).join(crate::follow::NOW),
+            folder: s.workdir,
         })
     }
 
@@ -2790,6 +2824,11 @@ impl Runner {
             (
                 "GITHOST_UNCOUNTED",
                 dir.join(UNCOUNTED).display().to_string(),
+            ),
+            // Where it keeps what's going on now, for a page that follows the agent (follow.rs).
+            (
+                "GITHOST_NOW",
+                dir.join(crate::follow::NOW).display().to_string(),
             ),
             // Git asks the runner for the agent's credential on githost, and only there. The
             // empty helper first clears every helper configured before it (system, global, the
@@ -3672,6 +3711,26 @@ impl Runner {
             && self.choice.lock().unwrap().on
     }
 
+    /// Do `f` once githost has taken a report from this githostd, and its jobs' socket is open or has had
+    /// its few seconds: what the computer's page says then is what it says here, not seconds ahead of it.
+    pub fn when_heard(&self, f: impl FnOnce() + Send + 'static) {
+        *self.on_heard.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(f));
+    }
+
+    fn say_if_heard(&self) {
+        if !self.heard.load(Ordering::SeqCst) {
+            return;
+        }
+        let f = self
+            .on_heard
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(f) = f {
+            f();
+        }
+    }
+
     /// What agents do here from now on, a line each, for a githost-runner in front.
     pub fn tell_me(&self) -> std::sync::mpsc::Receiver<String> {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -4371,6 +4430,7 @@ impl Runner {
         if let Ok(t) = self.token_for(&s.session) {
             self.settle_uncounted(s, &t.token);
         }
+        self.nothing_now(s);
         self.upload_transcript(s, false);
         self.note_ran(s);
         // Before its state changes: the container ends when nothing runs and githost has been told so.
@@ -6130,6 +6190,7 @@ impl Runner {
             Ok(t) => self.settle_uncounted(&s, &t.token),
             Err(e) => json!({ "error": format!("no token to report with: {e}") }),
         };
+        self.nothing_now(&s);
         // What it started while it was being ended: the first sweep had already looked.
         swept.extend(sweep::sweep(
             &s.nonce,
@@ -6246,6 +6307,11 @@ impl Runner {
         let mut v = json!({ "ok": true, "kept": kept, "swept": swept, "uncounted": uncounted });
         Report::ended(cause, why.to_string()).put(&mut v);
         Ok(v)
+    }
+
+    /// Nothing goes on in a session that's over, whatever its plugin's file said last.
+    fn nothing_now(&self, s: &Session) {
+        let _ = std::fs::remove_file(self.files_dir(s).join(crate::follow::NOW));
     }
 
     /// Report what the session's plugin noted and githost never counted, once the session is gone.
@@ -6911,6 +6977,7 @@ impl Runner {
         let stands;
         match self.api.report(&body) {
             Ok(a) => {
+                self.heard.store(true, Ordering::SeqCst);
                 *self.last_sent.lock().unwrap() = Some(said);
                 stands = a.standing_by;
                 self.heard_watched(a.watched.clone());
@@ -7754,6 +7821,9 @@ impl Runner {
         }
         let mut connects = channel.as_ref().map_or(0, |ch| ch.connects());
         while !self.stopping.load(Ordering::Relaxed) {
+            // After the few seconds the socket is given above: a githost that took the report but
+            // whose socket doesn't open still has this computer, and polls for its jobs.
+            self.say_if_heard();
             if let Some(ch) = &channel {
                 for p in
                     std::mem::take(&mut *ch.problems.lock().unwrap_or_else(PoisonError::into_inner))

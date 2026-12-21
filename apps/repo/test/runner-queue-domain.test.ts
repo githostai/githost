@@ -2281,8 +2281,9 @@ describe("who may call", () => {
     await ok(RN1, "POST", "/revoke", runnerSeal);
     const taken = await call(RN1, "POST", "/jobs/take", runnerSeal);
     expect(taken.status).toBe(403);
+    // auth's removal may reach the queue before githostd's own leave does: the same 204.
     const again = await call(RN1, "POST", "/revoke", runnerSeal);
-    expect(again.status).toBe(403);
+    expect(again.status).toBe(204);
   });
 
   it("is constructed by auth for the owner it names, and lets the owner and an owner of the owning org in, never an agent", async () => {
@@ -4070,6 +4071,35 @@ describe("a person's own codespace", () => {
       state: "Shutdown",
       signedIn: true,
     });
+  });
+
+  it("tells how its setup stands when that changes, whatever it was before", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    const failed = { state: "failed", why: "no such branch", log: "/log" };
+    const running = { state: "running", step: "postCreateCommand" };
+    for (const setup of [
+      { state: "cloning" },
+      { state: "cloning" },
+      failed,
+      running,
+      { state: "done" },
+      // Its disk was never saved, so it's set up again.
+      { state: "cloning" },
+      "nonsense",
+    ])
+      await report({ setup });
+    await report();
+    expect(f.machines.map((m): unknown => Reflect.get(m, "setup"))).toEqual([
+      null,
+      { state: "cloning" },
+      failed,
+      running,
+      { state: "done" },
+      { state: "cloning" },
+    ]);
   });
 
   const enqueue = (id: string, agentId: number) =>

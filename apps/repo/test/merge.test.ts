@@ -863,6 +863,7 @@ describe("merge: mergeability", () => {
           // Always: the pull shows its code owners and asks them (docs/api/pulls.md "Code owners").
           owners: true,
           size: true,
+          landing: true,
           paths: Overlaps.CAP_PATHS + 1,
         },
       },

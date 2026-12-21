@@ -70,7 +70,24 @@ function withoutTakenBack(
   };
 }
 
-function itemOf(sql: SqlStorage, r: FeedSql.EventRow): Feed.Item {
+/**
+ * A feed row's subject. Every event is written with one, so a row without it is damaged: a list
+ * leaves it out, with a line in the log, rather than failing the whole page for one row.
+ */
+function subjectOf(r: {
+  readonly seq: number;
+  readonly subjectKind: string | null;
+  readonly subjectId: string | null;
+}): Feed.Item["subject"] | undefined {
+  if (r.subjectKind !== null && r.subjectId !== null)
+    return { kind: r.subjectKind, id: r.subjectId };
+  console.warn("feed: row " + String(r.seq) + " has no subject, left out");
+  return undefined;
+}
+
+function itemOf(sql: SqlStorage, r: FeedSql.EventRow): Feed.Item | null {
+  const subject = subjectOf(r);
+  if (subject === undefined) return null;
   const payload: unknown = JSON.parse(r.payload);
   return {
     seq: r.seq,
@@ -82,10 +99,7 @@ function itemOf(sql: SqlStorage, r: FeedSql.EventRow): Feed.Item {
       typeof payload === "object" && payload !== null && !Array.isArray(payload)
         ? withoutTakenBack(sql, r, Object.fromEntries(Object.entries(payload)))
         : {},
-    subject:
-      r.subjectKind !== null && r.subjectId !== null
-        ? { kind: r.subjectKind, id: r.subjectId }
-        : null,
+    subject,
     title: r.title,
   };
 }
@@ -132,7 +146,7 @@ function shown(
 ): Feed.Item | null {
   if (!DirectoryOps.readerSees(r, granted)) return null;
   const item = itemOf(sql, r);
-  if (lacks.size === 0 || r.open === 1) return item;
+  if (item === null || lacks.size === 0 || r.open === 1) return item;
   return EventPermissions.needed(item.kind, item.payload).some((p) =>
     lacks.has(p),
   )
@@ -508,4 +522,4 @@ async function pull(
   }
 }
 
-export { MAX_AGENTS, agents, events, head, pull, signature, tail };
+export { MAX_AGENTS, agents, events, head, pull, signature, subjectOf, tail };
