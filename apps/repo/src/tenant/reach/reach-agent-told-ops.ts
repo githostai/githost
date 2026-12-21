@@ -90,7 +90,7 @@ const CAN: Readonly<Record<Reach.Role, string>> = {
   triage: "read, comment, and label, assign and close issues and pull requests",
   write: "push and merge pull requests",
   maintain:
-    "push, merge, and manage everything but its access and its riskiest settings",
+    "push, merge, and manage everything but access and the riskiest settings",
   admin: "do anything, access included",
 };
 
