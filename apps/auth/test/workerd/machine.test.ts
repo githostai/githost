@@ -98,13 +98,18 @@ async function append(
   session: string,
   start: number,
   text: string,
+  final = false,
 ): Promise<unknown> {
   return (
     await call(
       AGENT,
       await agent(),
       "POST",
-      "/transcripts/" + session + "?start=" + String(start),
+      "/transcripts/" +
+        session +
+        "?start=" +
+        String(start) +
+        (final ? "&final=true" : ""),
       text,
     )
   ).body;
@@ -315,13 +320,48 @@ describe("an agent's session on a person's own machine", () => {
     ).toBe(422);
     await answer("githost");
 
+    // Closed by its last piece, it takes what was kept on the machine only while the person's
+    // yes sends earlier conversations too, and stays closed (githost/githost#479).
+    expect(await append(first.session, 16, "", true)).toEqual({
+      bytes: 16,
+      final: true,
+    });
+    expect(await append(first.session, 16, '{"c":3}\n')).toEqual({
+      refused: "closed",
+    });
+    await call(PERSON, await person(), "PUT", "/machines/" + MACHINE.id, {
+      answer: "githost",
+      earlier: true,
+    });
+    expect(await append(first.session, 16, '{"c":3}\n')).toEqual({
+      bytes: 24,
+      final: true,
+    });
+    const after = await call(
+      AGENT,
+      await person(),
+      "GET",
+      "/transcripts/" + first.session + "?from=16",
+      null,
+    );
+    expect(after.body).toMatchObject({
+      from: 16,
+      text: '{"c":3}\n',
+      next: null,
+      final: true,
+    });
+    await answer("githost");
+    expect(await append(first.session, 24, '{"d":4}\n')).toEqual({
+      refused: "closed",
+    });
+
     // No runner's seal appends to it.
     await storeRunner("person", false);
     const byRunner = await call(
       AGENT,
       await runnerSeal("r1", "person"),
       "POST",
-      "/transcripts/" + first.session + "?start=16",
+      "/transcripts/" + first.session + "?start=24",
       "x\n",
     );
     expect(byRunner.body).toEqual({ refused: "no-session" });
