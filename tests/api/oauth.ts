@@ -62,27 +62,29 @@ type ToolOut = {
   error?: { code: number; message: string } | undefined;
 };
 
-/** The note's tool names, in tools/list's order (mcp/tools.ts CONNECTOR_TOOLS). */
-const CONNECTOR_TOOLS = [
+/** Some of what a person does, which their connection has too (githost#583). */
+const CONNECTOR_HAS = [
   "repos",
   "record",
-  "projects",
-  "project_view",
-  "search",
   "issue",
   "comment",
+  "commit_files",
+  "open_pull_request",
   "agents",
-  "agent",
-  "statuses",
-  "timeline",
-  "send",
-  "receipts",
   "start_agent",
+  "unsuspend_agent",
+  "fund",
   "waiting_for_me",
-  "set_goal",
-  "answer_goal",
-  "suspend_agent",
   "propose_program",
+];
+
+/** What only an agent's own session uses, which a connection doesn't list. */
+const AGENT_ONLY = [
+  "turn_end",
+  "goal_done",
+  "report_usage",
+  "status",
+  "read_file",
 ];
 
 /**
@@ -640,7 +642,7 @@ export async function run(t: Helpers): Promise<void> {
 
   let live: Tokens | undefined;
   await check(
-    "oauth: a connector token is the owner at /mcp, with the connector's tools, and nothing anywhere else",
+    "oauth: a connector token is the owner at /mcp, with the owner's tools, and nothing anywhere else",
     async () => {
       const c = await connect();
       const t1 = await exchange(c.code, c.verifier);
@@ -648,7 +650,10 @@ export async function run(t: Helpers): Promise<void> {
       live = t1.json;
       const list = await tools(live.access_token);
       const names = (list.json.result?.tools ?? []).map((x) => x.name);
-      eq(names, CONNECTOR_TOOLS, "the connector's own tools, and no agent's");
+      for (const name of CONNECTOR_HAS)
+        expect(names.includes(name), `its person's ${name}`);
+      for (const name of AGENT_ONLY)
+        expect(!names.includes(name), `no agent's own ${name}`);
       const me = await call<{
         result?: { structuredContent?: { repositories?: unknown } };
       }>("POST", "/mcp", {
@@ -730,16 +735,11 @@ export async function run(t: Helpers): Promise<void> {
       expect(history.result?.isError !== true, "record history");
       const bad = await toolCall(as, "record", { repo, read: "constructor" });
       eq(bad.result?.isError, true, "record with an unknown read");
-      const write = await toolCall(as, "commit_files", {
-        repo,
-        branch: "main",
-        message: "x",
-        edits: [],
-      });
+      const own = await toolCall(as, "turn_end", {});
       eq(
-        write.error?.code,
+        own.error?.code,
         -32602,
-        "an agent's tool is unknown to the connector",
+        "an agent's own session's tool is unknown to the connector",
       );
 
       // The connector answers with `comment`, as the owner.

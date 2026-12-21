@@ -21,7 +21,7 @@ import { actionsSettings, computers, deleteVariable, pullTarget, saveVariable, s
 import Time from "../../../../components/Time.astro";
 import { repoParam, repoPath, repoSettingsPath, runnersPath } from "../../../../lib/format";
 import { flash, load, loadFound } from "../../../../lib/page";
-import { pageParam, withParam } from "../../../../lib/paging";
+import { pageParam, withPage } from "../../../../lib/paging";
 import { repoPage } from "../../../../lib/repo/page";
 
 const found = await repoPage(Astro, repoParam(Astro.params));
@@ -177,7 +177,7 @@ const count = (n: number, one: string) => (n === 0 ? "None" : `${n} ${n === 1 ? 
         <p class="set-count">{count(variables.totalCount, "variable")}</p>
         <Button size="sm" class="av-new" href={`${withQ({ set: "variable" })}#set`}>New variable</Button>
       </div>
-      <Pagination label="Variable pages" page={page} last={last} href={(n) => withParam(new URL(here, Astro.url), "page", n, "variables-h")}>
+      <Pagination label="Variable pages" page={page} last={last} href={(n) => withPage(new URL(here, Astro.url), "page", n, "variables-h")}>
         <div class="set-sheet">
           {variables.variables.length === 0 ? (
             <p class="set-empty"><Icon name="gear" /> {variables.totalCount > 0 ? "No variables on this page." : "No variables. Add settings that aren't secret, such as a region or a URL."}</p>

@@ -5702,6 +5702,12 @@ void describe("server rendering", () => {
     );
     assert.match(kept, /Nobody has looked for work that was never pushed/);
     assert.match(kept, /Given <code[^>]*>NPM_TOKEN<\/code>/);
+    // Its size and last use, which tell an owner which to stop.
+    assert.match(kept, /½-core<\/span>\s*<span[^>]*>Last used/);
+    assert.match(
+      kept,
+      /1-core<\/span>\s*<span[^>]*>Last used[\s\S]*?2[01](?:\s|&nbsp;|\u00a0)days ago/,
+    );
     assert.match(kept, /\?stop=1#stop-codespace/);
     assert.doesNotMatch(kept, /stop=3[23]/);
     assert.match(await get(`${C}?stop=1`), /Stop ada(?:'|&#39;)s codespace\?/);
@@ -6461,9 +6467,9 @@ void describe("server rendering", () => {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(res.status, 200);
-    // However many agents (lib/account/spoke.ts), and one more where a row asked her in a comment
-    // (lib/account/asked-in.ts).
-    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 19);
+    // However many agents (lib/account/spoke.ts), and what's ready for her where a row asked her in a
+    // comment, 3 (lib/account/asked-in.ts).
+    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 21);
     const mine = await res.text();
     // One waiting for her answer first, under its own heading, and not again under its day (githost#653);
     // then what each agent last said, newest first.
