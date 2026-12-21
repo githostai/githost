@@ -13,13 +13,13 @@ import { reads } from "@githost/directory/d1";
 import type { DurableObjectStub, SqlStorage } from "@cloudflare/workers-types";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { JobRequest, PackJobReport } from "@githost/engine/contract";
-import * as JobsOps from "../src/packs/jobs-ops.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as ReclaimOps from "../src/packs/reclaim-ops.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { listPack } from "./fixtures/packs.ts";
 import { moveRef } from "./fixtures/ref-moves.ts";
+import { swapWhole } from "./fixtures/swaps.ts";
 import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -364,10 +364,7 @@ async function hour(repoId: number, shape: typeof SHAPE): Promise<Hour> {
         });
         await inRepo(repoId, async (c) => {
           const meter = counting(c.sql);
-          await JobsOps.swap(
-            { ...c, sql: meter.sql },
-            { type: "packs/swap", jobId: req.job_id },
-          );
+          await swapWhole({ ...c, sql: meter.sql }, req.job_id);
           const swap = meter.take();
           measured.push({
             at: running0,

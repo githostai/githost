@@ -38,6 +38,7 @@ import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { listPack, writePacksByHand } from "./fixtures/packs.ts";
 import { moveRef } from "./fixtures/ref-moves.ts";
+import { takeNextSwap } from "./fixtures/swaps.ts";
 import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -629,38 +630,21 @@ describe("reclaim", () => {
       };
       expect((await post(repoId, req.job_id, report)).status).toBe(200);
       await inRepo(repoId, async (c) => {
-        // What the swap sent itself, to go on from where its page ended.
-        const goesOn = (): SwapMessage[] =>
-          c.sql
-            .exec<{ payload: string }>(
-              "SELECT payload FROM actor_queue WHERE type = 'packs/swap'",
-            )
-            .toArray()
-            .flatMap((r): SwapMessage[] => {
-              const m: unknown = JSON.parse(r.payload);
-              return typeof m === "object" &&
-                m !== null &&
-                "after" in m &&
-                typeof m.after === "string"
-                ? [{ type: "packs/swap", jobId: req.job_id, after: m.after }]
-                : [];
-            });
-        const state = (): string | undefined =>
-          PacksSql.selectJob(c.sql, req.job_id)?.state;
         await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
         let pages = 1;
-        for (let next = goesOn(); next.length > 0; next = goesOn()) {
-          expect(next.length).toBe(1);
-          expect(state(), "nothing swaps before the last page").toBe(
-            "reported",
-          );
-          c.sql.exec("DELETE FROM actor_queue WHERE type = 'packs/swap'");
+        for (
+          let next = takeNextSwap(c.sql, req.job_id);
+          next !== undefined;
+          next = takeNextSwap(c.sql, req.job_id)
+        ) {
+          expect(
+            PacksSql.selectJob(c.sql, req.job_id)?.state,
+            "nothing swaps before the last page",
+          ).toBe("reported");
           // A push between the first page and the next: a root the first page never saw.
           if (between && pages === 1)
             moveRef(c.sql, "refs/heads/between", oid(9_999));
-          const [message] = next;
-          if (message === undefined) throw new Error("no message");
-          await JobsOps.swap(c, message);
+          await JobsOps.swap(c, next);
           pages += 1;
         }
         expect(pages).toBe(3);
