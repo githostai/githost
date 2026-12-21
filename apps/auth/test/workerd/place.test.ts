@@ -359,6 +359,17 @@ describe("with nobody having chosen, the page and the start agree", () => {
     expect((await start()).body).toMatchObject({ place: "codespace" });
   });
 
+  it("that one whose computer was removed says so on the session it starts on githost (githost#237)", async () => {
+    await world();
+    await keep(true);
+    await ranOn("r1", "computer");
+    await takeOff();
+    expect((await start()).body).toMatchObject({
+      place: "codespace",
+      overflowed: "removed",
+    });
+  });
+
   it("that a session in somebody's own Claude Code doesn't count as having run", async () => {
     await world();
     await keep(true);

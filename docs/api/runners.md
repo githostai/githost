@@ -330,7 +330,9 @@ owner has neither a computer nor a Claude credential, with both ways to fix it.
 The answer says where it went: `place` is `computer`, or `codespace` in githost's own container, and `waits` is `offline` or `full`
 when its computer can't run it yet, else null. A session on githost because its computer couldn't take
 it has `overflowed`, `offline` or `full`. So does one on another computer than its conversation's, which was
-offline: `overflowed` is `offline`, and it begins a new conversation.
+offline: `overflowed` is `offline`, and it begins a new conversation. One back on githost because the computer it
+ran on was removed, with none left and nobody having chosen where it runs, has `overflowed` `removed`, and whoever
+answers for it is told.
 
 `repos` (up to 10, each `"owner/name"`) names the repositories the runner clones into the agent's
 folder, on a start or a renew; left out, it's the goal's repository. Each goes in a folder of the

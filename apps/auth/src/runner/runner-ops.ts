@@ -1300,7 +1300,13 @@ async function pickRunner(
     contained ||
     (runner === null && to !== Place.NO_COMPUTER && to.place === "githost")
   ) {
-    if (container) return pickContainer(context, body, now);
+    if (container) {
+      const picked = pickContainer(context, body, now);
+      // Its computer removed, with none left, and nobody chose: back on githost, and it says why.
+      return picked.picked && !contained && holds === null && ran === "computer"
+        ? { ...picked, moved: "removed" }
+        : picked;
+    }
     // Its first start, with neither a computer nor a credential: nowhere yet, whichever they set up.
     return !contained &&
       holds === null &&
