@@ -6626,33 +6626,49 @@ async function wakeCanceled(
   body: Session.WakeCheckBody,
   now: number,
 ): Promise<Session.WakeCheck> {
-  const none: Session.WakeCheck = { wake: false, why: "no-session" };
+  // Each answer that starts nothing is logged with why, so a message that didn't start the agent
+  // can be read from the logs.
+  const not = (
+    why: string,
+    answer: Session.WakeCheck = { wake: false, why: "no-session" },
+  ): Session.WakeCheck => {
+    console.info(
+      "session/wake-check: a canceled session isn't gone on with",
+      context.entity.accountId,
+      why,
+    );
+    return answer;
+  };
   const { context } = access;
   const { asked } = body;
-  if (asked === undefined) return none;
+  if (asked === undefined) return not("nobody it answers to asked");
   const canceled = goesOnAfter(context, asked);
-  if (canceled === undefined) return none;
+  if (typeof canceled === "string") return not(canceled);
   if (canceled.waitsUntil !== null && now < canceled.waitsUntil)
-    return { wake: false, why: "waiting" };
+    return not("waiting", { wake: false, why: "waiting" });
   const budget = await BudgetSpendOps.standing(context, access.rid);
-  if (budget.spentAt !== null) return { wake: false, why: "budget" };
+  if (budget.spentAt !== null)
+    return not("budget", { wake: false, why: "budget" });
   const starter = canceled.startedBy;
   const login = (await accountsByIds(context.directory, [starter])).get(
     starter,
   )?.login;
-  if (login === undefined) return none;
+  if (login === undefined) return not("its starter is gone");
   const agent = isAgentId(starter);
   const [by] = await StopOps.standingsOf(access, [
     { id: starter, kind: agent ? "agent" : "user", login },
   ]);
-  if (by === null || by === undefined) return none;
+  if (by === null || by === undefined)
+    return not("its starter can't start it now");
   try {
     const limit =
       by.rank === "agent"
         ? limitOf(await AgentsOps.requireStartsAgents(access, by, now))
         : undefined;
     // After the awaits: started, suspended or retired meanwhile, it's left as it is.
-    if (goesOnAfter(context, asked)?.id !== canceled.id) return none;
+    const still = goesOnAfter(context, asked);
+    if (typeof still === "string" || still.id !== canceled.id)
+      return not("started, stopped or retired meanwhile");
     const started = await startAs(
       access,
       by,
@@ -6681,12 +6697,16 @@ async function wakeCanceled(
     });
     return { wake: false, why: "started" };
   } catch (error) {
-    if (!isFinalRefusal(error)) throw error;
-    console.info(
-      "session/wake-check: a canceled session isn't gone on with",
-      error instanceof HttpError ? error.type : "",
+    if (!isFinalRefusal(error)) {
+      console.error(
+        "session/wake-check: going on with a canceled session failed",
+        error,
+      );
+      throw error;
+    }
+    return not(
+      (error instanceof HttpError ? error.type : undefined) ?? "refused",
     );
-    return none;
   }
 }
 
@@ -6876,35 +6896,46 @@ async function startElsewhere(
   }
 }
 
-/** The canceled session that `asked` starts the agent again from; undefined when it doesn't. */
+/** The canceled session that `asked` starts the agent again from; or why it doesn't, for the logs. */
 function goesOnAfter(
   context: Account.Context,
   asked: Inbound.WakeAsked,
-): Session.Val | undefined {
+): Session.Val | string {
   const { sql, entity } = context;
-  if (entity.type !== "Bot" || entity.retiredAt !== null) return undefined;
+  if (entity.type !== "Bot" || entity.retiredAt !== null) return "retired";
   // Suspended: nothing starts it until that's lifted. One still stopping is asked about again.
-  if (StopOps.markOf(context) !== undefined) return undefined;
+  if (StopOps.markOf(context) !== undefined) return "stopped";
   if (SessionSql.selectOpen(sql, entity.accountId) !== undefined)
-    return undefined;
+    return "a session is open";
   // Only who it answers to, as its chain is now: anyone else may write to it, and mustn't undo a cancel.
   const chain = AgentsSql.selectTree(sql, entity.accountId)?.chain ?? [];
   if (asked.by !== entity.ownerId && !chain.includes(asked.by))
-    return undefined;
+    return "asked by someone it doesn't answer to";
+  const ran = SessionSql.selectLastRan(sql, entity.accountId);
   const last = resumable(sql, entity.accountId, { resume: true });
-  if (last === undefined || last.endedBy === null) return undefined;
+  if (last === undefined)
+    return (
+      "its last session can't be gone on with: " +
+      (ran === undefined
+        ? "none ran"
+        : String(ran.state) +
+          ", " +
+          String(ran.endedWhy) +
+          (ran.nativeId === null ? ", no conversation" : ""))
+    );
+  if (last.endedBy === null) return "its last session ended by itself";
   const newest = SessionSql.selectNewest(sql, entity.accountId);
   // One that ran since, as on a person's own machine, is what it would go on from, and can't be.
   if (
     newest === undefined ||
     (newest.id !== last.id && newest.nativeId !== null)
   )
-    return undefined;
+    return "a newer session ran";
   const since = Math.max(
     SessionSql.selectStoppedAt(sql, last) ?? Infinity,
     newest.startedAt,
   );
-  return asked.at > since ? last : undefined;
+  return asked.at > since ? last : "asked before it was stopped";
 }
 
 /**
