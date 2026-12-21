@@ -55,7 +55,7 @@ for (const r of rows) {
 <style>
   /* A day: a quiet band across the sheet, its rows below it. */
   .al-day { margin: 0; padding: var(--space-pair) var(--pad-inline); font-size: var(--text-sm); font-weight: var(--fw-semibold); color: var(--fg-muted); background: var(--bg-subtle); border-block: 1px solid var(--border-muted); }
-  .al-day:first-child { border-block-start: 0; border-start-start-radius: inherit; border-start-end-radius: inherit; }
+  .al-day:first-child { border-block-start: 0; } /* the sheet clips its corners */
   /* An entry: its sentence in ink, then its kind (a filter) and when, then what moved, quiet below it. */
   .al-entry { padding: var(--pad-row); }
   .al-entry + .al-entry { border-top: 1px solid var(--border-muted); }
