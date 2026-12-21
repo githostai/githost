@@ -2655,22 +2655,7 @@ async function failPrepare(
         },
     now,
   );
-  // Its supervisors' timeline has the failed start, as when its runner refuses it.
   const moment = endedMoment(session, "failed: " + why);
-  context.storage.transactionSync(() => {
-    SessionSql.markMomentTold(sql, ref, now);
-    StreamOps.record(
-      context,
-      {
-        type: "account/session",
-        accountId: ref.accountId,
-        session: ref.id,
-        ...moment,
-        by: null,
-      },
-      now,
-    );
-  });
   if (agent.type === "Bot")
     await tellMaker(
       access,
@@ -6291,28 +6276,33 @@ function turnRan(
   )
     return;
   SessionSql.setWakeRefused(context.sql, ref, null, null);
-  StreamOps.record(
-    context,
-    {
-      type: "account/session",
-      accountId: ref.accountId,
-      session: ref.id,
-      moment: "resumed",
-      why: null,
-      until: null,
-      detail: null,
-      by: null,
-    },
-    now,
-  );
-  StreamOps.schedulePending(context, now);
 }
 
-/** A session moment as its home keeps it, without its agent and session. */
-type Moment = Pick<
-  Ingest.AccountSessionEvent,
-  "moment" | "why" | "until" | "detail"
->;
+/**
+ * What a runner's move did that whoever answers for the agent may hear of (tellMaker): its words for
+ * the causes table (Ending.momentEnding), until those notices read the cause itself (githost#373).
+ */
+interface Moment {
+  readonly moment: "started" | "resumed" | "waiting" | "failed" | "ended";
+  /** Null for started and resumed, and where no word fits. */
+  readonly why: MomentWhy | null;
+  /** When it carries on by itself (ms): `waiting` only. */
+  readonly until: number | null;
+  /** The runner's own words, when it said any. */
+  readonly detail: string | null;
+}
+
+type MomentWhy =
+  | "limit"
+  | "turn"
+  | "wake-refused"
+  | "start"
+  | "stopped"
+  | "retired"
+  | "revoked"
+  | "renewed"
+  | "runner-lost"
+  | "budget";
 
 /**
  * What a runner's move is to the agent's supervisors (the home's timeline, kind session): its first
@@ -6351,26 +6341,9 @@ function momentOf(
   }
 }
 
-/**
- * Who stopped or retired the agent, for its supervisors to read beside the end: the stop that stands
- * on it now, which is what ended the session. Null for any other moment, or when none stands.
- */
-function stoppedBy(
-  context: Account.Context,
-  agentId: number,
-  m: Moment,
-): number | null {
-  if (m.moment !== "ended" || (m.why !== "stopped" && m.why !== "retired"))
-    return null;
-  return StopSql.selectMark(context.sql, agentId)?.by.id ?? null;
-}
-
 /** An end as its supervisors read it: asked for (stopped, retired, revoked, renewed), or not. */
 function endedMoment(before: Session.Val, why: string): Moment {
-  const ended = (
-    w: Ingest.SessionWhy,
-    detail: string | null = null,
-  ): Moment => ({
+  const ended = (w: MomentWhy, detail: string | null = null): Moment => ({
     moment: "ended",
     why: w,
     until: null,
@@ -6715,7 +6688,7 @@ async function sessionMoved(
   const until = waitOf(body, now);
   let moment: Moment | undefined;
   // Set inside the write below: a property, since a closure's assignment to a `let` isn't seen here.
-  const caught = { up: false, notRenewed: false, resaid: false };
+  const caught = { notRenewed: false, resaid: false };
   const moved = context.storage.transactionSync(() => {
     if (body.seq <= session.lastMoveSeq) return undefined;
     // A renewal that didn't start: its runner never said it ended the old session, so that one goes
@@ -6757,7 +6730,6 @@ async function sessionMoved(
     const says = momentOf(session, body, until);
     // A cause auth's table doesn't have yet is read as none: the move goes on, said by its words.
     const cause = causeOfWire(body.cause);
-    const toldBefore = session.momentTold;
     const after = SessionSql.move(context.sql, ref, body.state, now, {
       why: body.state === "ended" ? body.why : null,
       cause: body.state === "ended" ? cause : null,
@@ -6773,7 +6745,6 @@ async function sessionMoved(
         until,
         refused: body.why,
         refusedCause: cause,
-        moment: says !== undefined,
       },
     });
     // Nothing moved: only that this one was heard, so a retry of it changes nothing.
@@ -6804,70 +6775,21 @@ async function sessionMoved(
       : after === undefined && !caught.resaid
         ? undefined
         : says;
-    // A session whose home hasn't been told a moment of it yet, at a move that carries none, is said
-    // to be at work, so its home doesn't read it as no session at all.
-    if (
-      after !== undefined &&
-      (moment !== undefined ||
-        after.state === "running" ||
-        after.state === "asleep") &&
-      !toldBefore &&
-      moment === undefined
-    ) {
-      moment = { moment: "resumed", why: null, until: null, detail: null };
-      // Its maker isn't told: nothing happened to it, its home just hadn't heard.
-      caught.up = true;
-    }
-    if (moment !== undefined)
-      StreamOps.record(
-        context,
-        {
-          type: "account/session",
-          accountId: ref.accountId,
-          session: ref.id,
-          ...moment,
-          by: stoppedBy(context, ref.accountId, moment),
-        },
-        now,
-      );
     // What it ran on, even on a move that changed nothing else: told each time it changes.
     if (body.ran !== undefined && body.ran !== null)
       SessionSql.setRan(context.sql, ref, body.ran);
     // Whether its link is live, likewise.
     if (body.remoteControlLink !== undefined && body.remoteControlLink !== null)
       SessionSql.setRemoteControlLink(context.sql, ref, body.remoteControlLink);
-    // A new link, even on a move that changed nothing else: a moment for its timeline, without the
-    // link, which only the login's person reads (withLink). A respawn's same link changes nothing.
-    const linked =
-      typeof body.remoteControlUrl === "string" &&
+    // Its link, which only the login's person reads (withLink), likewise.
+    if (typeof body.remoteControlUrl === "string")
       SessionSql.setRemoteControlUrl(context.sql, ref, body.remoteControlUrl);
-    if (linked)
-      StreamOps.record(
-        context,
-        {
-          type: "account/session",
-          accountId: ref.accountId,
-          session: ref.id,
-          moment: "remote-control",
-          why: null,
-          until: null,
-          detail: null,
-          by: null,
-        },
-        now,
-      );
     // Its home is told off this request (session/told): the move wrote its row as untold, and the
     // pass tells its run from the rows, with every end since told once (recompact). Only the telling
     // moves there. What the move decides (whether it applies, a refused wake, what a stop holds) is
     // decided here and reads the rows here: don't move a check into the pass for the read it saves.
-    // Ensured, so a burst of moves leaves one pass; it also delivers a moment recorded here.
-    if (
-      after !== undefined ||
-      caught.resaid ||
-      caught.notRenewed ||
-      moment !== undefined ||
-      linked
-    )
+    // Ensured, so a burst of moves leaves one pass.
+    if (after !== undefined || caught.resaid || caught.notRenewed)
       QueueSql.ensure(
         context.sql,
         { type: "session/told" },
@@ -6926,7 +6848,7 @@ async function sessionMoved(
     return after;
   });
   // Back at work after a wait or a refused wake, or ended unasked: whoever made it hears (1).
-  if (moment?.moment === "resumed" && !caught.up)
+  if (moment?.moment === "resumed")
     await tellMaker(
       access,
       context.entity,
@@ -8043,28 +7965,6 @@ const ENDED_THERE = "ended on its machine";
  */
 const MOVED_THERE = "moved to another window";
 
-/** Record a machine session's moment for its home's timeline, as sessionMoved does a runner's. */
-function recordMachineMoment(
-  context: Account.Context,
-  ref: Session.Ref,
-  moment: Moment,
-  now: number,
-): void {
-  SessionSql.markMomentTold(context.sql, ref, now);
-  StreamOps.record(
-    context,
-    {
-      type: "account/session",
-      accountId: ref.accountId,
-      session: ref.id,
-      ...moment,
-      by: stoppedBy(context, ref.accountId, moment),
-    },
-    now,
-  );
-  StreamOps.schedulePending(context, now);
-}
-
 /** A session left asleep on a machine is there again. Call it in a transaction. */
 function wokenOnMachine(
   context: Account.Context,
@@ -8072,12 +7972,6 @@ function wokenOnMachine(
   now: number,
 ): void {
   SessionSql.move(context.sql, ref, "running", now, {});
-  recordMachineMoment(
-    context,
-    ref,
-    { moment: "resumed", why: null, until: null, detail: null },
-    now,
-  );
 }
 
 /**
@@ -8096,7 +7990,6 @@ function endMachineSession(
     undefined
   )
     return;
-  recordMachineMoment(context, session, endedMoment(session, why), now);
   recompact(context);
   TranscriptOps.scheduleAfterChange(context);
   endGrant(context, now);
@@ -8251,12 +8144,6 @@ async function beginOrLeave(
     if (back !== undefined && TranscriptOps.goesOn(context, back, now)) {
       SessionSql.reopen(sql, back, MOVED_THERE, now);
       keep(back.id);
-      recordMachineMoment(
-        context,
-        back,
-        { moment: "resumed", why: null, until: null, detail: null },
-        now,
-      );
       TranscriptOps.scheduleAfterChange(context);
       recompact(context);
       return {
@@ -8291,12 +8178,6 @@ async function beginOrLeave(
     // A conversation of an earlier session's, resumed here, sends its transcript from its start.
     const earlier = SessionSql.selectNativeFrom(sql, ref, body.nativeId);
     if (earlier !== undefined) SessionSql.beganBy(sql, ref, earlier);
-    recordMachineMoment(
-      context,
-      ref,
-      { moment: "started", why: null, until: null, detail: null },
-      now,
-    );
     keep(ref.id);
     const gen = MachineSql.makeLive(sql, accountId, ref.id, now);
     TranscriptOps.begin(context, ref.id, null);

@@ -16,6 +16,7 @@ import { isCause, type Cause } from "@githost/lib/causes";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import migration0001 from "../../migrations/model-choice/0001-tables.sql";
 import session0013 from "../../migrations/session/0013-tables.sql";
+import session0014 from "../../migrations/session/0014-moment-told.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
 import overflowed0002 from "../../migrations/session-overflowed/0002-removed.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
@@ -40,6 +41,7 @@ import * as Session from "./session.ts";
 /** The session aspect's migrations, spread into the Domain's list. Append only. */
 const sessionMigrations: readonly Migration[] = [
   { aspect: "session", version: 13, name: "tables", sql: session0013 },
+  { aspect: "session", version: 14, name: "moment-told", sql: session0014 },
   { aspect: "model-choice", version: 1, name: "tables", sql: migration0001 },
   // Why a session is on githost when its computer comes first: a column of Session, an aspect of its own.
   {
@@ -123,7 +125,7 @@ const SELECT =
   COLUMNS.split(", ")
     .map((c) => "s." + c)
     .join(", ") +
-  ", s.momentToldAt, s.stopCause, g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
+  ", s.stopCause, g.role AS gRole, g.program AS gProgram, g.commitId AS gCommit, g.files AS gFiles, " +
   "g.cut AS gCut, g.text AS gText, g.setAt AS gSetAt, g.setBy AS gSetBy " +
   "FROM Session s LEFT JOIN SessionGuide g ON g.accountId = s.accountId AND g.session = s.id ";
 
@@ -628,8 +630,6 @@ interface SessionMoveSaid {
   readonly refused: string | null;
   /** With `refused`: the cause its runner named for it; null where it named none. */
   readonly refusedCause: Cause | null;
-  /** Its home is told a moment of it, whatever state it comes to. */
-  readonly moment: boolean;
 }
 
 /**
@@ -662,8 +662,6 @@ function moveSession(
       : null;
   const { said } = move;
   const asleep = to === "asleep";
-  const told =
-    said !== undefined && (said.moment || asleep || to === "running");
   const written = sql
     .exec<Omit<Session.Row, keyof typeof NO_GUIDE>>(
       // Untold: its home hears of it from the session/told pass, or the next recompact (session-ops.ts).
@@ -681,11 +679,10 @@ function moveSession(
         "lastMoveSeq = coalesce(?, lastMoveSeq), " +
         "waitsUntil = CASE WHEN ? THEN ? ELSE waitsUntil END, " +
         "wakeRefused = CASE WHEN ? THEN ? ELSE wakeRefused END, " +
-        "stopCause = CASE WHEN ? THEN ? ELSE stopCause END, " +
-        "momentToldAt = CASE WHEN ? THEN coalesce(momentToldAt, ?) ELSE momentToldAt END " +
+        "stopCause = CASE WHEN ? THEN ? ELSE stopCause END " +
         "WHERE accountId = ? AND id = ? RETURNING " +
         COLUMNS +
-        ", momentToldAt, stopCause",
+        ", stopCause",
       to,
       to,
       to,
@@ -707,8 +704,6 @@ function moveSession(
         : said?.refused === null
           ? null
           : (said?.refusedCause ?? null),
-      told ? 1 : 0,
-      now,
       ref.accountId,
       ref.id,
     )
@@ -1020,27 +1015,6 @@ function setWakeRefused(
       ref.id,
     )
     .toArray();
-}
-
-/**
- * Mark that the home has been told a moment of this session; true when it hadn't been before. One
- * write, which a second call finds already done.
- */
-function markMomentTold(
-  sql: SqlStorage,
-  ref: Session.Ref,
-  at: number,
-): boolean {
-  return (
-    sql
-      .exec(
-        "UPDATE Session SET momentToldAt = ? WHERE accountId = ? AND id = ? AND momentToldAt IS NULL RETURNING id",
-        at,
-        ref.accountId,
-        ref.id,
-      )
-      .toArray().length > 0
-  );
 }
 
 /** Asleep until `until` on its owner's Claude limit; null once that's over, or it ran. */
@@ -2029,7 +2003,6 @@ export {
   takeUntold,
   setWakeRefused,
   compactOf,
-  markMomentTold,
   setWaitsUntil,
   upsertGuide,
   writeState,

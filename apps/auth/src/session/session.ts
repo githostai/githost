@@ -1134,7 +1134,6 @@ type SessionRow = {
   readonly overflowed: string | null;
   readonly kept: string | null;
   readonly lastMoveSeq: number;
-  readonly momentToldAt: number | null;
   readonly stopCause: string | null;
   readonly wakeRefused: string | null;
   readonly cause: string | null;
@@ -1170,8 +1169,6 @@ interface SessionVal extends SessionView {
   /** Its Remote Control link as kept, whoever reads: the view's is only for the login's person. */
   readonly link: string | null;
   readonly lastMoveSeq: number;
-  /** Its home has been told a moment of it (SessionSql.markMomentTold). */
-  readonly momentTold: boolean;
   /** Stopping: when it ends if its runner has not stopped it; null, an hour after it began. */
   readonly stopsBy: number | null;
   /** What it's doing, as last heard; null: nothing heard yet. */
@@ -1398,7 +1395,6 @@ function fromSessionRow(row: SessionRow): SessionVal {
     kept: row.kept === null ? null : decodeKept(row.kept),
     guide: guideOfRow(row),
     lastMoveSeq: row.lastMoveSeq,
-    momentTold: row.momentToldAt !== null,
     stopsBy: row.stopsBy,
     doing:
       (row.activity === "working" || row.activity === "idle") &&
