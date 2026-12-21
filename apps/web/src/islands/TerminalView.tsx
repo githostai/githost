@@ -15,7 +15,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal, type ITheme } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { copyOf, linkOf } from "../lib/terminal-copy";
 
 /** One of the person's terminals on the machine, or the agent's session they've stepped into. */
@@ -172,6 +172,8 @@ export default function TerminalView({
   const sock = useRef<WebSocket | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const box = useRef<HTMLDivElement>(null);
+  /** The foot, which says how to give the keyboard back: read out as typing begins. */
+  const foot = useId();
   const on = useRef({ onHere, onList, onEnded });
   on.current = { onHere, onList, onEnded };
   const [state, setState] = useState<"opening" | "open" | "lost" | "ended">(
@@ -220,7 +222,11 @@ export default function TerminalView({
     fit.current = f;
     // Tab goes past it: its button hands over the keyboard, and so does pressing it.
     const keys = el.querySelector<HTMLElement>(".xterm-helper-textarea");
-    if (keys !== null) keys.tabIndex = -1;
+    if (keys !== null) {
+      keys.tabIndex = -1;
+      // Focus lands in xterm's own textarea, so that's what the foot describes: a screen reader reads it on entry.
+      keys.setAttribute("aria-describedby", foot);
+    }
     const took = () => setTyping(true);
     const gave = () => setTyping(false);
     keys?.addEventListener("focus", took);
@@ -472,7 +478,7 @@ export default function TerminalView({
           )}
         </div>
       )}
-      <p className="mc-term-f">
+      <p className="mc-term-f" id={foot}>
         {typing ? (
           <>
             {typingWords} <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Enter</kbd> or{" "}

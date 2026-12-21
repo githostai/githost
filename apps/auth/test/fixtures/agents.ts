@@ -333,6 +333,7 @@ const code = {
     redirectUri: "http://127.0.0.1:33418/callback",
     scopes: ["mcp"],
     resource: "http://127.0.0.1:8787/mcp",
+    acts: ["goals"],
     codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
   },
   status: 201,
