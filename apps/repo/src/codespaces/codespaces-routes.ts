@@ -33,8 +33,9 @@ const CODESPACES_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "A page of this level's secrets (?limit&offset), never a value: Codespaces.Secrets.",
-    // Rows: 10 R / 0 W beside a few, 200 R / 0 W for a page of 100 beside MAX_SECRETS (the page, and the count of all) (codespaces-rows.test.ts), and a quarter more.
-    rows: { read: 250, written: 0 },
+    // Rows: 10 R / 0 W beside a few, 302 R / 0 W for a page of 100 beside MAX_SECRETS (the page, the count of all,
+    // and up to two of each one's selected agents, for none, one or several) (codespaces-rows.test.ts), and a quarter more.
+    rows: { read: 380, written: 0 },
   },
   {
     aspect: "codespaces",

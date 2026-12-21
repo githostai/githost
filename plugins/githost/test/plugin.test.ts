@@ -26,7 +26,9 @@ import {
   cdGitRefusal,
   refusalOf,
   Purse,
+  backText,
   errorOf,
+  leftText,
   Refused,
   SPENT,
   type Store,
@@ -1243,7 +1245,7 @@ void describe("delivery, against githost's wire", () => {
       },
       beside: (live) => {
         asked.push(live);
-        return Promise.resolve({ delivery: null, moved: true });
+        return Promise.resolve(answer);
       },
       ack: (a) => (acked.push(a), Promise.resolve()),
       log: (t) => void logged.push(t),
@@ -1259,12 +1261,12 @@ void describe("delivery, against githost's wire", () => {
     assert.deepEqual(logged, [
       "githost: builder-7 is in another window now. Type here to bring it back.",
     ]);
-    assert.equal(
-      await c.beside(),
-      undefined,
-      "what waited is let go, unacknowledged",
-    );
-    assert.deepEqual(acked, []);
+    // The model hears it too, once, beside its next prompt (githost#725), and nothing that waited.
+    const left = await c.beside();
+    assert.equal(left?.text, leftText("builder-7"));
+    await left.commit();
+    assert.equal(await c.beside(), undefined, "said once");
+    assert.deepEqual(acked, [], "what waited is let go, unacknowledged");
     await c.tick();
     await c.tick();
     await c.due();
@@ -1275,6 +1277,11 @@ void describe("delivery, against githost's wire", () => {
     answer = { delivery: null };
     await c.tick();
     assert.deepEqual(asked.at(-1), 9);
+    // The model heard it left, so it hears it's back, once.
+    const back = await c.beside();
+    assert.equal(back?.text, backText("builder-7"));
+    await back.commit();
+    assert.equal(await c.beside(), undefined);
     answer = { delivery: null, moved: true };
     await c.tick();
     assert.equal(logged.length, 2, "said again for a second move, once");
@@ -1919,6 +1926,40 @@ void describe("metering", () => {
       used("claude-haiku-5-5", 0),
     ]);
     assert.equal(m.waiting.length, 0);
+  });
+
+  void test("an idle turn says when something it started still runs, and when it wakes itself (githost#470)", async () => {
+    const sent: Turn[] = [];
+    const m = new Meter(
+      async (_session, turns) => {
+        sent.push(...turns);
+        return undefined;
+      },
+      () => "s1",
+    );
+    const wakeAt = Date.parse("2026-12-21T19:00:00Z");
+    for (const still of [
+      undefined,
+      { background: false },
+      { background: true },
+      { background: false, wakeAt },
+    ]) {
+      await m.started();
+      await m.completed(still);
+    }
+    assert.deepEqual(
+      sent.filter((t) => t.state === "idle").map((t) => [t.waits, t.wake_at]),
+      [
+        [undefined, undefined],
+        [undefined, undefined],
+        ["started", undefined],
+        ["started", "2026-12-21T19:00:00.000Z"],
+      ],
+    );
+    // A working turn never says it.
+    assert.ok(
+      sent.filter((t) => t.state === "working").every((t) => !("waits" in t)),
+    );
   });
 
   /**
@@ -3055,6 +3096,7 @@ void describe("in Claude Code", () => {
       "mcp__githost__report_usage",
       "mcp__githost__status_since",
       "mcp__githost__begin_session",
+      "mcp__githost__come_back",
       "mcp__githost__append_transcript",
       "mcp__githost__end_session",
       "mcp__githost__turn_end",

@@ -6,8 +6,9 @@ order: 71
 
 # Codespaces
 
-A codespace is a computer of yours on githost, for you and your agents. You make it, and only you can open
-it: not an organization's owners, not the site's administrators, and not an agent through githost.
+A codespace is a cloud machine running Claude Code, signed in as you, where your agents work. You make it,
+and only you can open it: not an organization's owners, not the site's administrators, and not an agent through
+githost. Your agents there work under their own names.
 
 ## Making one
 
@@ -24,7 +25,8 @@ The form asks for:
 - **Size.** Each size says what an hour of it costs while it's awake. The form says how long this month's
   machine time lasts at that size. Asleep, it costs nothing. The time comes out of your monthly machine time
   (see [Limits](limits.md)).
-- **How many.** Up to 20 in one go. Each gets a number after its name: `harbor-1` to `harbor-10`.
+- **How many.** Up to 20 in one go. Each gets a number after its name, so no two of yours share one: the first
+  on harbor is `harbor-1`, ten at once are `harbor-1` to `harbor-10`, and the next one after those is `harbor-11`.
 - **Let agents work here.** It opens at Claude's sign-in, and once you've signed in, it stands by for your
   agents. You can do this later too.
 
@@ -72,6 +74,8 @@ disk. Before it's done, the question names each codespace and what goes with it:
 - **Work that was never pushed:** commits on each branch, and changes that aren't committed, as of when githost
   last looked. When githost hasn't been able to look, it says there may be work there that's nowhere else.
   For one codespace, it offers to open it first so you can push.
+- **What's only on that disk,** once your access to its repository ended: work githost couldn't save there, and
+  clones it can't push for you. Deleting loses it for good, and the codespace's own page says so beside Delete.
 - **Everything else on its disk:** files outside the repository, and the tools installed there.
 - **Agents there:** they stop. Their conversations are kept.
 - **Its Claude sign-in:** only that codespace's. Your other codespaces stay signed in.
@@ -85,11 +89,14 @@ codespace on a public repository.
 **When your access ends,** because you lose the repository, leave the organization or are taken off its
 list, your codespace on that repository stops opening for you. That happens at once if you lose the
 repository, and within the hour otherwise. Its agents stop too, whoever pays for it. Your codespaces page
-shows it as **Access ended**, with nothing that would open it. Given access again within 7 days, you find it
-as you left it. After that it's deleted.
+shows it as **Access ended**, with nothing that would open it. What you hadn't pushed is saved to the
+repository, for its owners, on a branch under `ended/<your login>/`, and the page names it. Work in a clone githost
+can't push to for you, such as a repository you can't write to or a remote elsewhere, isn't saved, and the page
+says which. Given access again within 7 days, you find it as you left it. After that it's deleted. If the save
+fails, githost keeps trying and keeps the codespace meanwhile, for up to about 30 days after your access ended.
 
 **An organization's owners** see the codespaces on its private and internal repositories in the same
 settings, along with any codespace given one of its secrets. For each they see whose it is, its repository,
-whether it's awake or asleep, whether there's work that was never pushed, and which of the organization's
-secrets it was given. They can stop one. That puts it to sleep with its files kept, as its person's own
+its size, when it was last used, whether it's awake or asleep, whether there's work that was never pushed,
+and which of the organization's secrets it was given. They can stop one. That puts it to sleep with its files kept, as its person's own
 Stop does. None of this lets them inside a codespace.

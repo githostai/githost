@@ -61,7 +61,10 @@ function listed(later: boolean) {
 }
 
 /** The Account's answers to codespace calls, and the Repo's view with `inside` as given. */
-function world(inside: boolean, acted: { done: boolean } = { done: true }) {
+function world(
+  inside: boolean,
+  acted: { done: true } | { done: false; why: string } = { done: true },
+) {
   const account = (s: Sent): Answer | undefined => {
     if (s.method === "GET" && s.path.startsWith("/codespaces?")) {
       const later = new URLSearchParams(
@@ -83,11 +86,7 @@ function world(inside: boolean, acted: { done: boolean } = { done: true }) {
     )
       return {
         status: 200,
-        body: [
-          acted.done
-            ? { name: NAME, done: true }
-            : { name: NAME, done: false, why: "not-found" },
-        ],
+        body: [{ name: NAME, ...acted }],
       };
     return undefined;
   };
@@ -183,6 +182,14 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
       expect(answer.status, JSON.stringify(body)).toBe(422);
     }
     expect(codespaceCalls(w)).toEqual([]);
+    // Signed out, it's 401 first, whatever the body says, as on GitHub.
+    for (const path of [
+      "/api/v3/user/codespaces",
+      "/api/v3/repos/acceptance/pin/codespaces",
+    ])
+      expect((await call(w, "POST", path, { body: {} })).status, path).toBe(
+        401,
+      );
   });
 
   it("makes none for an agent: it has no codespaces of its own", async () => {
@@ -336,8 +343,25 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     expect(codespaceCalls(w)).toHaveLength(1);
   });
 
+  it("starts none whose person's access to its repository has ended, and says so", async () => {
+    const w = world(true, { done: false, why: "access-ended" });
+    const refused = await call(
+      w,
+      "POST",
+      "/api/v3/user/codespaces/" + NAME + "/start",
+      { auth: "Bearer " + w.accounts.admin.token },
+    );
+    expect(refused).toMatchObject({
+      status: 403,
+      body: {
+        message:
+          "Your access to this codespace's repository has ended, so it can't be started",
+      },
+    });
+  });
+
   it("answers 404 for one that isn't the caller's, and 422 for deleting an agent's machine", async () => {
-    const w = world(true, { done: false });
+    const w = world(true, { done: false, why: "not-found" });
     const auth = "Bearer " + w.accounts.admin.token;
     expect(
       (

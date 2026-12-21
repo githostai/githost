@@ -74,8 +74,9 @@ export const BOUNDS = {
   // The names, each repository's access and reviews, the people and repositories listed, and the
   // kept page read and the next one kept, and what blocked-by: and blocking: name.
   searchIssues: 1 + 2 * MAX_ISSUE_REPOS + 2 + 2 + LINKED_CALLS,
-  // The search and its owners, and, with no words to rank, the kept page read and the next one kept.
-  searchRepositories: 2 + 2,
+  // @me's login (2), the search and its owners, and, with no words to rank, the kept page read and
+  // the next one kept.
+  searchRepositories: 2 + 2 + 2,
   searchWikis: 1,
   searchIndex: 1,
 } as const;
@@ -969,7 +970,7 @@ export function narrowOf(
     status: q.status,
     // GitHub's search includes archived repositories unless archived: says otherwise.
     archived: q.archived ?? "any",
-    inTitle: q.inTitle ? true : undefined,
+    in: q.in.length === 0 ? undefined : q.in,
     comments: q.comments,
     updated: q.updated,
     created: q.created,
@@ -1356,8 +1357,11 @@ export async function searchRepositories(
     token === null ? query : { ...query, page: null },
     rankedOrder(query),
   );
-  const q = repoQuery(query.q);
-  applied(q.ignored);
+  const parsed = repoQuery(query.q);
+  applied(parsed.ignored);
+  const q = await mine(deps, parsed);
+  if (q === NOBODY)
+    return await repositoriesBody(deps, [], { total: 0, incomplete: false });
   const updated = asked === "updated" || q.sort === "updated";
   // Repo ranks what has words or a topic, and pages that by offset. Anything else it reads in its
   // own order by cursor, which no page number reaches: so past the first MAX_PER_PAGE, the Link's
@@ -1431,6 +1435,25 @@ export async function searchRepositories(
         }
       : {}),
   });
+}
+
+/** A repository search whose owner owns nothing: an owned agent's @me. */
+const NOBODY = "nobody";
+
+/**
+ * user:@me or org:@me as the caller's own login (directory, at most 2 calls); a stranger's is a 422.
+ * An owned agent owns no repositories (it creates in its owner's account), so its @me is NOBODY.
+ */
+async function mine(
+  deps: Deps,
+  q: ReturnType<typeof repoQuery>,
+): Promise<ReturnType<typeof repoQuery> | typeof NOBODY> {
+  if (q.owner !== "@me") return q;
+  if (deps.viewer === undefined)
+    return failed("invalid", "@me is whoever is signed in: sign in to use it.");
+  const me = await accountsByIds(deps.directory, [deps.viewer.accountId]);
+  const login = me.get(deps.viewer.accountId)?.login;
+  return login === undefined ? NOBODY : { ...q, owner: login };
 }
 
 /** Whether repo ranks `words`: it has terms as the stores index them (too many is repo's 400). */

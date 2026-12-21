@@ -443,6 +443,17 @@ async function startMoments(): Promise<unknown[]> {
     }));
 }
 
+/** What the agent's queue holds to tell its Inbox of why a message waits (githost#200), oldest first. */
+const waitsTold = (): Promise<unknown[]> =>
+  inAccount(AGENT, (c) =>
+    c.sql
+      .exec<{ payload: string }>(
+        "SELECT payload FROM actor_queue WHERE type = 'session/waits' ORDER BY messageId",
+      )
+      .toArray()
+      .map((r) => (JSON.parse(r.payload) as { waits: unknown }).waits),
+  );
+
 describe("an agent's own seal at its Account", () => {
   it("is refused once its grant version moved past it, as at its home", async () => {
     await world();
@@ -5777,7 +5788,12 @@ describe("the wake check", () => {
     await inAccount(AGENT, (c) => {
       Money.spent(c, 1);
     });
+    expect(await waitsTold()).toEqual([]);
     expect(await wakeCheck({})).toEqual({ wake: false, why: "budget" });
+    // Held for its budget: its Inbox is told once why a message waits (githost#200), not again.
+    expect(await waitsTold()).toEqual(["budget"]);
+    expect(await wakeCheck({})).toEqual({ wake: false, why: "budget" });
+    expect(await waitsTold()).toEqual(["budget"]);
   });
 
   it("marks a session unheard when its runner sends a turn its plugin never reported, until the plugin reports", async () => {
@@ -8617,7 +8633,7 @@ describe("an agent's machine (program#394)", () => {
     await onRunner(ACCOUNTS.person);
     expect(await said()).toEqual({
       name: wren.name,
-      displayName: "wren",
+      displayName: "wren-1",
       held: "not-standing-by",
     });
     // Someone else's computer: whoever opens it doesn't learn its name or why.

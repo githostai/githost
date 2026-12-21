@@ -23,6 +23,25 @@ async function beginOnMachine(
   return response.json<Machine.Begun>();
 }
 
+/**
+ * `POST /session/machine/back`: the agent itself, in a window it was moved from, beginning there again
+ * only where nothing else holds it (githost#725).
+ */
+async function backOnMachine(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Machine.BeginBody,
+): Promise<Machine.Back> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/session/machine/back",
+    { json: body },
+  );
+  return response.json<Machine.Back>();
+}
+
 /** `POST /session/machine/end`: the agent itself, as its session on a machine ends or goes away. */
 async function endOnMachine(
   access: Client.AccountAccess,
@@ -119,6 +138,7 @@ async function setChoice(
 export {
   answerMachine,
   askMachine,
+  backOnMachine,
   beginOnMachine,
   endOnMachine,
   listChoices,
