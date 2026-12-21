@@ -120,6 +120,10 @@ function Mark({ name, person }: { name: string; person: boolean }) {
   );
 }
 
+/** Whether a session in this state is over: one that couldn't start is as ended as any. */
+const isOver = (state: string): boolean =>
+  state === "ended" || state === "failed";
+
 const STATE_WORDS: Record<string, string> = {
   starting: "Starting: its words appear once its computer has started it.",
   // Waiting for a place: the page above says why, and there's nothing of its own yet to say.
@@ -128,7 +132,8 @@ const STATE_WORDS: Record<string, string> = {
   unheard: "Live, but unreachable: nothing has taken its messages lately.",
   // Out of budget: said once, in the page's pill, with Fund beside it; nothing here.
   exhausted: "",
-  asleep: "Done for now: it goes on when something reaches it.",
+  // What wakes it, or what it waits for, is the page's to say above: a computer that's off, a limit, a message.
+  asleep: "Nothing new for now: what it says next shows here.",
   stopping: "Stopping: its last words arrive as its computer ends it.",
 };
 
@@ -624,7 +629,7 @@ export default function Transcript(p: Props) {
   const toEnd = useRef(false);
   const target = useRef<string>("");
   const root = useRef<HTMLDivElement>(null);
-  const live = state !== "ended";
+  const live = !isOver(state);
 
   // Where the reader came for (#L12, or #c-<commit> from the commit's page): go there once it's loaded.
   useEffect(() => {
@@ -754,7 +759,7 @@ export default function Transcript(p: Props) {
                   : got.state,
               );
               setResting(got.resting);
-              ended = got.state === "ended";
+              ended = isOver(got.state);
               const now = sessionActs([...got.events], {
                 id: p.session,
                 start: p.start,
@@ -918,8 +923,9 @@ export default function Transcript(p: Props) {
   const look = lookOf(state, "session");
   const status =
     complete || !live
-      ? state === "ended"
-        ? next.current === null && hydrated
+      ? !live
+        ? // With nothing kept, the box above says so, and "all of it" would be all of nothing.
+          next.current === null && hydrated && rows.length > 0
           ? `The session has ended. ${p.part ? "That's the end of it." : "This is all of it."}`
           : "The session has ended."
         : p.part
@@ -935,7 +941,9 @@ export default function Transcript(p: Props) {
               ? "Still going, past what this page holds."
               : hydrated
                 ? (STATE_WORDS[state] ?? STATE_WORDS.running)
-                : "Still going. Reload for more of it.";
+                : state === "running"
+                  ? "Still going. Reload for more of it."
+                  : "Reload for anything after this.";
   // Starting (or being woken) with nothing said yet, the box says so itself: "It worked, and no
   // transcript was received" over "Starting…" read as two states. The bar then only announces it.
   const startingEmpty = rows.length === 0 && state === "starting";
