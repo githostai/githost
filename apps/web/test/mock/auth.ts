@@ -269,6 +269,35 @@ export class AccountDomain {
         }),
       );
     }
+    // A repository added to scout's grant (an Access page's one act): its owners may; nobody else's is.
+    if (request.method === "POST" && path === "/grant/repositories") {
+      if (this.name !== `a${2 ** 40 + 2}`)
+        return new Response(
+          JSON.stringify({
+            type: "forbidden",
+            message: "Only whoever may set its grant can",
+          }),
+          { status: 403, headers: { "content-type": "application/json" } },
+        );
+      const { repoId } = (await request.json()) as { repoId: number };
+      const grant = {
+        scopes: { contents: "write", metadata: "read" },
+        repos: [9, repoId],
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+      };
+      return json(
+        JSON.stringify({
+          grant,
+          version: 2,
+          covers: grant,
+          chosen: null,
+          mayStart: false,
+        }),
+      );
+    }
     // ledger-bot's: given one repository to change code in, where nobody has given it a role (githost#653).
     if (
       request.method === "GET" &&
