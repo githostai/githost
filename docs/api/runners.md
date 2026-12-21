@@ -647,6 +647,7 @@ against the caller's address, as an anonymous request does; past 60 a minute, th
 | `POST /api/runner/report` `{"sessions", "folders", "disk_free", "budgets", "conditions", "versions"?}` | `{"stop", "unknown"}`: the reconcile, below. Each session is `{"session", "agent", "state", "native_id"?, "why"?, "remote_control_url"?, "remote_control_link"?: {"live", "since", "cause"?}, "ran"?: {"model", "effort"}}`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `POST /api/runner/sessions/<id>/token`                                                                 | `{"token", "expires_at"}`: the session's token for the next hour, [below](#session-tokens).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `PUT /api/runner/sessions/<id>/transcript?offset=N[&final=1]` (raw bytes)                              | `{"bytes", "final"}`: an append to the session's transcript, [below](#transcripts).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `PUT /api/runner/sessions/<id>/changes` `{"clones"}`                                                   | `{"ok"}`: what the session's agent has changed and not pushed, [below](#what-an-agent-hasnt-pushed).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ### The socket
 
@@ -871,6 +872,26 @@ the transcript as it was when it was put together, and it's put together again o
 5 minutes old. `X-Githost-Transcript-Complete` says whether the session had closed. There's no
 link that opens it without a credential: MCP's `transcript` with `save: true` gives a `curl` command
 for the same download that signs in as you.
+
+### What an agent hasn't pushed
+
+`GET /api/v3/users/<agent>/sessions/<id>/changes` says what the session's agent had changed and not
+pushed when its computer last looked: file names and line counts, never what the files say. It answers
+while the computer is asleep or off, to whoever may read the session's transcript, and goes when the
+transcript does.
+
+`{"seen_at", "clones": [{"path", "branch", "commits", "total", "unsure", "files": [{"path", "was", "added", "deleted", "gone", "new"}]}]}`
+
+- `seen_at` is when githost was last told, and `null` where it never was. What changed after that isn't in it.
+- A clone's `path` is from the agent's folder, and a file's from its clone. `branch` is `null` on no branch.
+- `commits` is how many commits aren't pushed, and `total` how many files aren't. `files` may list fewer.
+- `unsure` is true where there was too much to compare, so some of those files may not have changed: say "up to" `total`.
+- `added` and `deleted` are the file's whole change since its branch left the default one, so they can
+  count lines that were pushed. They're `null` for a binary file or a very large one.
+- `was` is a file's old name, where it was only renamed.
+
+The computer sends it with `PUT /api/runner/sessions/<id>/changes`, `{"clones"}` replacing what was there,
+at most 128 KiB. 409 where the session's transcript isn't kept.
 
 How a program keeps its sessions' transcripts is its own call, in the goal repository's
 `.githost/config`: `transcripts: off` keeps none (the job says `"transcripts": false`, and
