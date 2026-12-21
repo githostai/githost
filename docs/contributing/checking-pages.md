@@ -133,7 +133,9 @@ size the part has on githost.
 
 - **Take it in a walk,** with `cut(name, path, { el })`. `el` names whole things, such as three rows or one card, and the
   picture ends at their edges. `phone` names less for a phone, such as one column of a board. A part wider than 760 pixels
-  fails, so name less of it or give a narrower `window`. `scripts/walk-changelog.ts` takes the changelog's.
+  fails, so name less of it or give a narrower `window`. `scripts/walk-changelog.ts` takes the changelog's, and
+  `scripts/walk-features.ts` takes /features'. Those show the phone's picture at every width (`<Cut phone>`), because their
+  column is about as wide as a phone, so a `window` of 390 takes only that one.
 - **`node scripts/ui-shots.ts --cuts`** takes the few that need the other made-up data, which has workflow runs.
 - **Put the four files in** `apps/web/src/assets/cuts/`, and show them with `<Cut name alt />`. It picks the picture for
   the reader's width and theme.
