@@ -12,6 +12,8 @@ const LOOK_MS = 30_000;
 export function WhoIsHere(props: {
   codespace: string;
   agents: readonly AgentThere[];
+  /** In an agent's place, its session: the others are listed. */
+  except?: string | undefined;
   /** Times it has come back since the page opened: who's there is asked at once. */
   starts: number;
 }): ReactNode {
@@ -40,14 +42,20 @@ export function WhoIsHere(props: {
       document.removeEventListener("visibilitychange", look);
     };
   }, [codespace, starts]);
-  if (agents.length === 0) return null;
+  const listed = agents.filter((a) => a.session !== props.except);
+  if (listed.length === 0) return null;
   return (
-    <ul className="mc-who" aria-label="At work here">
-      {agents.map((a) => (
+    <ul
+      className={props.except === undefined ? "mc-who" : "mc-who mc-others"}
+      aria-label={
+        props.except === undefined ? "Agents here" : "Other agents here"
+      }
+    >
+      {listed.map((a) => (
         <li key={a.session}>
           <a
             href={placeInCodespace(codespace, a.login)}
-            className={a.awake ? undefined : "asleep"}
+            className={a.state === "asleep" ? "asleep" : undefined}
           >
             <span
               className="mark critter square"
@@ -55,8 +63,8 @@ export function WhoIsHere(props: {
               aria-hidden="true"
               dangerouslySetInnerHTML={{ __html: a.mark.day + a.mark.night }}
             />
-            {a.name}
-            {!a.awake && <span className="mc-who-s"> asleep</span>}
+            <span className="mc-who-n">{a.name}</span>
+            <span className="mc-who-s"> {a.state}</span>
           </a>
         </li>
       ))}
