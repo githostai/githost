@@ -146,8 +146,8 @@ export const WORKERS: readonly WorkerSpec[] = [
     // Strangers' pages of public repositories (apps/web/src/lib/stranger-pages.ts).
     cached: ["Pages"],
     binds: [
-      // AddressDomain: what a stranger's address has spent of its limits this minute.
-      edge("auth", ["AccountDomain", "AddressDomain"]),
+      // LimitDomain: each address's, credential's or account's limits (@githost/lib/limits).
+      edge("auth", ["AccountDomain", "LimitDomain"]),
       // KeysDomain: a person's and an organization's secrets, on their Settings pages.
       edge("repo", [...REPO_DOMAINS, "KeysDomain"]),
       edge("git"),
@@ -169,7 +169,7 @@ export const WORKERS: readonly WorkerSpec[] = [
     // engine: a site administrator's look at the scheduled backup, and its start (GET and POST
     // /api/admin/backup → EngineService /backup).
     binds: [
-      edge("auth", ["AccountDomain"]),
+      edge("auth", ["AccountDomain", "LimitDomain"]),
       edge("repo", [...REPO_DOMAINS, "KeysDomain"]),
       edge("engine"),
     ],
@@ -184,7 +184,10 @@ export const WORKERS: readonly WorkerSpec[] = [
     // resource's metadata beside it; and mcp.<host>, its own route, where enrolled agents connect.
     // Both answer, with no redirect between them: a client drops Authorization crossing hosts.
     apex: ["/mcp", "/.well-known/oauth-protected-resource/mcp"],
-    binds: [edge("auth", ["AccountDomain"]), edge("repo", REPO_DOMAINS)],
+    binds: [
+      edge("auth", ["AccountDomain", "LimitDomain"]),
+      edge("repo", REPO_DOMAINS),
+    ],
     // whoami says which commit the instance runs, and since when: agents guess it otherwise.
     version: true,
   },
@@ -194,13 +197,13 @@ export const WORKERS: readonly WorkerSpec[] = [
     defines: [],
     // Basic credentials become a seal at auth (`/credentials/verify`); RepoService resolves
     // owner/repo and does the fetch and the push, so git holds no Durable Object binding.
-    binds: [edge("auth"), edge("repo")],
+    binds: [edge("auth", ["LimitDomain"]), edge("repo")],
   },
   {
     role: "auth",
     dir: "apps/auth",
-    // AddressDomain: strangers' addresses, each counted on its own object (src/address/address-domain.ts).
-    defines: ["AccountDomain", "AddressDomain"],
+    // LimitDomain: each address's, credential's or account's limits (src/limit/limit-domain.ts).
+    defines: ["AccountDomain", "LimitDomain"],
     // Its credential endpoints (sign-in, the OAuth server, Stripe's webhook): auth's own list.
     apex: PUBLIC_PATTERNS,
     // KeysDomain: whether an agent's owner keeps a model credential for it, as its session starts.
@@ -264,7 +267,7 @@ export const WORKERS: readonly WorkerSpec[] = [
     defines: [],
     apps: true,
     binds: [
-      edge("auth", ["AccountDomain"]),
+      edge("auth", ["AccountDomain", "LimitDomain"]),
       edge("engine", ["ContainerDomain"]),
     ],
   },

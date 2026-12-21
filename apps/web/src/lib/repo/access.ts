@@ -51,6 +51,8 @@ export interface AccessInvite {
   readonly inviter: string | null;
   readonly createdAt: number;
   readonly expiresAt: number;
+  /** A person's agent: that person, whose access holds it once it's accepted, whatever role it's offered. Else null. */
+  readonly heldTo: string | null;
 }
 
 /** Everything the page reads. `hidden`: the repository's teams, which the Tenant shows its admins only. */
@@ -156,6 +158,11 @@ export async function accessView(
       ...invites.flatMap((i) => [i.inviteeId, i.invitedBy]),
     ]),
   ]);
+  // A person's agent is held at every request to what its person may do (githost#648): who that is, for an invitation.
+  const heldTo = (id: number): string | null => {
+    const g = isAgentId(id) ? n.agents.get(id) : undefined;
+    return g !== undefined && g.ownerType === "User" ? g.owner : null;
+  };
   const named = (
     id: number,
   ): { login: string; type: "User" | "Bot" } | undefined => {
@@ -243,6 +250,7 @@ export async function accessView(
               inviter: named(i.invitedBy)?.login ?? null,
               createdAt: i.createdAt,
               expiresAt: i.expiresAt,
+              heldTo: heldTo(i.inviteeId),
             },
           ];
     }),

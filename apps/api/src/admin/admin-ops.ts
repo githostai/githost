@@ -38,6 +38,7 @@ import {
   ownSeal,
   type ExportCaller,
 } from "./instance-export.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** How long a sign-in link lasts unless the administrator says: a day (auth's default too). */
 const LINK_HOURS = 24;
@@ -101,7 +102,7 @@ async function adminCaller(call: AdminCall): Promise<AdminWho> {
   const credential = bearerOf(request.headers.get("authorization"));
   if (credential === undefined) {
     // No credential is one that hasn't verified: the address is charged.
-    if (!(await chargeAddress(env.AnonLimiter, ip)))
+    if (!(await chargeAddress(limitOn(env.LimitDomain, "AnonLimiter"), ip)))
       throw new HttpError({
         status: 429,
         type: "rate-limited",

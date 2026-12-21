@@ -141,7 +141,15 @@ describe("waiting_for_me", () => {
   it("says who can't go on without the person's answer, the longest waiting first, and not who asks someone else", async () => {
     const none = { held: null };
     const asks = (account: number, at: number, on: string) => ({
-      asks: { account, at, on, repoId: null, thing: null },
+      asks: {
+        account,
+        at,
+        on,
+        repoId: null,
+        thing: null,
+        machine: null,
+        machineName: null,
+      },
     });
     const { text, data } = await ask([
       agent("lead"),
