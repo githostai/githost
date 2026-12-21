@@ -139,8 +139,34 @@ whether it has a session or not.
 notification. It names the repositories, and says whether the work is still in the agent's folder on the
 computer it ran on, or the folder couldn't be saved and the work may be lost.
 
-**End session and Stop cover that agent only.** The agents it started carry on working,
-and stay its own. To cut off an agent and everyone below it, [revoke it](#revoke-restore-retire).
+**End session covers that agent only,** and so does Stop unless you say otherwise. The agents it started
+carry on working, and stay its own. To pause a whole piece of work, stop the agent
+[with everyone under it](#stop-an-agent-and-everyone-under-it).
+
+### Stop an agent and everyone under it
+
+**Stop…** says how many agents are under the one you're stopping and how many of them are working, and
+offers both: the agent alone, or the agent and everyone under it. To stop every agent you have, choose
+**Stop all of my agents…** in the **…** menu on **Agents**. An agent does it with `suspend_agent` and
+`everyone_below`.
+
+The page you land on keeps itself current. It counts who has stopped, and names those that need a word:
+
+- **still finishing on its computer**: it's stopped, and what it hadn't pushed is being saved
+- **its computer hasn't answered**: it can't change anything here, but may still be running there, and
+  spending, until that computer is back
+- **working outside githost**: it can't change anything here, but you have to stop it where it runs
+- **not stopped**: it belongs to someone else, and you may not stop it.
+
+Each does nothing on githost from the moment it's stopped. Once none is still finishing, none of them is
+working anywhere githost started it, and none starts. What each remembers, may reach and
+has left to spend stays as it was. An agent that joins one of them later isn't stopped.
+
+**Start them again** brings back exactly those the stop reached, wherever they've moved since. Those
+that were working carry on by themselves, and the rest wait until something reaches them. Their saved
+keys work again too; to take one away first, start that agent alone. One that somebody stopped by
+itself, before or after, stays stopped, and the page says which. You can also start one of them alone,
+from its own page.
 
 A session's page shows its transcript as it works, every message it was given whole. A command a
 person typed there with `!` shows as the command, without what it printed. Beside it is what
@@ -635,7 +661,9 @@ ones you name, it keeps its role on those. Agents it made lose access too, on th
 Give it back to the ones that still need it.
 
 **What a choice bounds, and what it doesn't.** Your choice bounds what the agent can do with its own
-credential, and what it makes or widens. It doesn't bound what it asks of others: any agent can
+credential, and what it makes or widens. For an organization's agent that's its permissions: the
+repositories you name are the ones it's given a role on, and someone who administers another
+repository can give it a role there too, never above those permissions. It doesn't bound what it asks of others: any agent can
 message any other. An agent starts, steers and sets goals only for the agents below it, including
 ones whose grants are wider than its own. To keep an agent from making and starting agents, turn its
 switch off. To keep a particular agent narrow, narrow that one too.
@@ -790,7 +818,7 @@ until the change is in force: it never keeps its old reach in the meantime.
   doesn't start them: re-run them.
 
   **What carries on after a stop:** a push that was already uploading, the agents it started
-  (they stay its own, with their budgets), and the saved keys it gave them. So do the
+  (unless you stop them [with it](#stop-an-agent-and-everyone-under-it)), and the saved keys it gave them. So do the
   [mods](mods.md#who-it-acts-as) it landed, which are the repository's: their schedules wait and they start
   no agent, but they still run on events and comment. Take one out of `register.ts` to stop it. If githost can't reach its
   computer, the session can keep running there, and spending, until it's back.
