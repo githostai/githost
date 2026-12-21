@@ -299,7 +299,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
       this.requireRunner(
         opened,
         // A deleted codespace's container still tells how it ended, and its last minutes: the engine's calls.
+        // githostd's leave revokes here after auth revoked its row, whose actor may have got here first:
+        // removing a removed runner again is the same 204 (a repeat leave is refused at auth, 401).
         key !== "GET /" &&
+          key !== "POST /revoke" &&
           !(
             first.entity.kind === "codespace" &&
             (key === "POST /ended" || key === "POST /ran")
