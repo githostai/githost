@@ -950,8 +950,16 @@ void describe("what a credential reaches of a private repository", () => {
     ): Promise<void> => {
       const a = await ask(who, method, at(there), body?.(there));
       const b = await ask(who, method, at(none), body?.(none));
+      // The token's end is left out: an id as short as a clock's minute (10) would be taken for one in it.
       const said = (r: Answer, one: string): string =>
-        idAs(JSON.stringify(bare(asNone(r))), one, "ONE");
+        idAs(
+          JSON.stringify(bare(asNone(r))).replace(
+            /github-authentication-token-expiration: [^\\]*\\n/,
+            "",
+          ),
+          one,
+          "ONE",
+        );
       if (said(a, there) !== said(b, none) || a.text.includes(MARK))
         told.push(
           `${who.name}: ${method} ${at("ONE")}: ${String(a.status)} ${a.text.slice(0, 200)}, for none ${String(b.status)} ${b.text.slice(0, 200)}`,
