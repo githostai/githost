@@ -246,7 +246,7 @@ const iso = (t: number | null) => (t === null ? null : new Date(t).toISOString()
                   ? <> <a class="mono" href={treePath(k.repository, k.ref)}>{k.ref}</a></>
                   : <> <span class="mono">{k.ref}</span></>)}
                 {k.sha !== null && k.repository !== null && <> at <a class="mono" href={commitPath(k.repository, k.sha)}>{k.sha.slice(0, 7)}</a></>}
-                {k.result !== null && k.result !== "nothing" && k.notes[0] !== undefined && <span class="muted">: {k.notes[0]}</span>}
+                {k.result !== null && k.result !== "nothing" && k.notes.length > 0 && <span class="muted">: {k.notes.join(". ")}</span>}
               </li>
             );
           })}
