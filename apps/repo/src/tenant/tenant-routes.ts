@@ -1140,7 +1140,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Hold bytes (and a repository's slot) before a push or an upload, in one transaction. 403 over-limit with the readable refusal.",
-    rows: { read: 40, written: 6 },
+    // What's reserved is a row however many are in flight; up to RELEASE (10) expired ones are
+    // released first, and past them usage/expired is queued for the rest.
+    rows: { read: 40 + 20, written: 6 + 20 },
   },
   {
     aspect: "usage",
@@ -1171,7 +1173,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "May a new CI dispatch start: 403 over-limit past the period's minutes. A running one is never stopped.",
-    rows: { read: 10, written: 0 },
+    // The limits and the meters, what's reserved as one row once up to RELEASE (10) expired
+    // reservations are released (usage/expired queued past them).
+    rows: { read: 10 + 20, written: 20 },
   },
   {
     aspect: "usage",
@@ -1184,8 +1188,9 @@ const TENANT_ROUTES: readonly Route[] = [
     // Up to LAPSE places that ran out taken out with their machines (machines/lapsed), then at a limit
     // the month: the limits, what was charged, and what runs now by size. 17 R at a limit beside 1, 20
     // or 60 machines, 14 R with none; a refusal keeps the wait and queues the tell (tenant-domain.test.ts).
-    // What ran out and is taken out is written: 7 R and 7 W a place (machine-time-actor.ts).
-    rows: { read: 25 + 70, written: 5 + 70 },
+    // What ran out and is taken out is written: 7 R and 7 W a place (machine-time-actor.ts). The
+    // meters release up to RELEASE (10) expired reservations, and queue usage/expired past them.
+    rows: { read: 25 + 70 + 20, written: 5 + 70 + 20 },
   },
   {
     aspect: "usage",
@@ -1246,12 +1251,12 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "Charge CI seconds once per key, in their period. The 80% and 100% notices go out through notify, once a period each.",
     // The charge kept once per key, and a page of old ones pruned (100). The 80% and 100% notices,
-    // at most two a period, also sum the payer's live storage reservations: uploads in flight, each
-    // gone when it settles or expires; nothing caps how many are in flight at once, so 1,000 is an
-    // allowance, not a cap. 1 R / 4 W past the floor measured. A cloud
+    // at most two a period, also read the meters: what's reserved is a row however many uploads are
+    // in flight, after up to RELEASE (10) expired ones are released and usage/expired queued past
+    // them. 1 R / 4 W past the floor measured. A cloud
     // machine's stretch writes its month and its user's, each user's twice for the index of who used the
     // most: 11 W measured across a month's turn, and a notice's record and its queueing come on top.
-    rows: { read: 30 + 1000, written: 16 },
+    rows: { read: 30 + 20, written: 16 + 20 },
   },
   {
     aspect: "usage",
@@ -1271,7 +1276,9 @@ const TENANT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Limits, counters and warnings: for Account's billing, Repo's view (its administrators' plan warnings), or the owner (an org's owners).",
-    rows: { read: 10, written: 0 },
+    // The limits and totals, and what's reserved as one row once up to RELEASE (10) expired
+    // reservations are released (usage/expired queued past them).
+    rows: { read: 10 + 20, written: 20 },
   },
   {
     aspect: "usage",
@@ -1282,7 +1289,7 @@ const TENANT_ROUTES: readonly Route[] = [
     summary:
       "What deleting the organization stops, for its owners' confirmation (githost/githost#362): its repositories, its live agents and those working, their budget not yet spent, and a paid plan's name. One pass over its agents' listing rows.",
     // The listing's rows, one each, at most the agents cap (500 by default, 10,000 raised), and the plan's.
-    rows: { read: 10_100, written: 0 },
+    rows: { read: 10_100 + 20, written: 20 },
   },
   // projects (GitHub's Projects: src/projects)
   {

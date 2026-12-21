@@ -100,7 +100,8 @@ const TOKEN_PERMISSIONS = [
 ] as const;
 /**
  * What an agent's grant may name: a token's permissions. Whether it makes and starts agents is its
- * own switch, `mayStart` (githost#530), never a permission.
+ * own switch, `mayStart` (githost#530), never a permission. Taking one out reaches every stored copy of
+ * a grant: docs/contributing/access.md, "Where a grant is kept", lists them.
  */
 const GRANT_PERMISSIONS = TOKEN_PERMISSIONS;
 /** What a job token may carry: write at most; never secrets, variables, repository_hooks, administration. */
@@ -143,6 +144,7 @@ const ISSUER_NAMES = [
   "web",
   "git",
   "engine",
+  "ports",
 ] as const;
 type IssuerName = (typeof ISSUER_NAMES)[number];
 
