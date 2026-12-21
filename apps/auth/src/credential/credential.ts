@@ -145,6 +145,8 @@ interface TokenVal extends TokenDef {
    */
   readonly originBy: number | null;
   readonly originAt: number | null;
+  /** The token that made it, by id in its maker's account, when a token did; null otherwise. */
+  readonly madeWithToken: string | null;
 }
 
 /** Whose token another came from, and when they made it: what ends with their standing. */
@@ -177,6 +179,7 @@ type TokenRow = {
   readonly appId: number | null;
   readonly originBy: number | null;
   readonly originAt: number | null;
+  readonly madeWithToken: string | null;
 };
 
 /** A stored row that doesn't decode: the row is damaged, never the caller's error. */
@@ -387,10 +390,13 @@ const SESSION_COOKIE_S = SESSION_MAX_MS / 1000;
  */
 const TOUCH_MS = 3_600_000;
 
-/** A token as its account and those over it see it: never its hash, opener, app id or origin. */
+/**
+ * A token as its account and those over it see it: never its hash, opener, app id, origin or the token
+ * that made it (the audit log's entry for its making names that, as the credential it was made with).
+ */
 type TokenView = Omit<
   TokenVal,
-  "hash" | "openedBy" | "appId" | "originBy" | "originAt"
+  "hash" | "openedBy" | "appId" | "originBy" | "originAt" | "madeWithToken"
 >;
 
 /**

@@ -78,6 +78,7 @@ const row: Credential.Row = {
   appId: null,
   originBy: null,
   originAt: null,
+  madeWithToken: "t-maker",
 };
 
 void describe("fromRow", () => {

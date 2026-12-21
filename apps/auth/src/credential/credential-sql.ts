@@ -9,6 +9,7 @@ import migration0012 from "../../migrations/credential/0012-session-index.sql";
 import migration0013 from "../../migrations/credential/0013-token-changed.sql";
 import migration0014 from "../../migrations/credential/0014-token-replaced.sql";
 import migration0015 from "../../migrations/credential/0015-ending-givers.sql";
+import migration0016 from "../../migrations/credential/0016-made-with-token.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -42,11 +43,17 @@ const credentialMigrations: readonly Migration[] = [
     name: "ending-givers",
     sql: migration0015,
   },
+  {
+    aspect: "credential",
+    version: 16,
+    name: "made-with-token",
+    sql: migration0016,
+  },
 ];
 
 const TOKEN_COLUMNS =
   "accountId, tokenId, kind, name, hash, full, permissions, repositories, refs, paths, " +
-  "expiresAt, lastUsedAt, revokedAt, createdAt, openedBy, agentsOrg, madeBy, madeWith, ownHands, appId, originBy, originAt";
+  "expiresAt, lastUsedAt, revokedAt, createdAt, openedBy, agentsOrg, madeBy, madeWith, ownHands, appId, originBy, originAt, madeWithToken";
 
 /** When a token ended: the earlier of its revocation and its expiry (TokenEnded's expression). */
 const ENDED =
@@ -115,7 +122,7 @@ function insertToken(
     .exec<Credential.Row>(
       "INSERT INTO Token (" +
         TOKEN_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         TOKEN_COLUMNS,
       params.accountId,
       params.tokenId,
@@ -141,6 +148,7 @@ function insertToken(
         : (params.appId ?? null),
       params.originBy ?? null,
       params.originAt ?? null,
+      params.madeWithToken ?? null,
     )
     .one();
   return Credential.fromRow(row);

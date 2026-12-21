@@ -1754,6 +1754,8 @@ interface CredentialGiver {
   readonly madeWith: Credential.MadeWith | null;
   /** Where the token they presented came from, when it's the agent's own (originOf); null: nowhere else. */
   readonly origin: Credential.Origin | null;
+  /** The token they presented, by id, when it's a token (Credential.Val's madeWithToken). */
+  readonly madeWithToken?: string | null | undefined;
   readonly end: number | null;
   /** Who the audit log says made or ended a personal token (AccountOps.actorOf). */
   readonly actor: Audit.Actor;
@@ -1798,6 +1800,7 @@ function giverOf(access: Account.ContextAccess): CredentialGiver {
   return {
     madeBy: principal?.id ?? null,
     madeWith: credential?.kind ?? null,
+    madeWithToken: credential?.kind === "token" ? credential.id : null,
     origin:
       credential?.kind === "token" && AccountOps.isSelf(access)
         ? originOf(access.context, credential.id)
@@ -1937,6 +1940,7 @@ function store(
         ownHands: params.ownHands,
         originBy: params.origin?.by ?? null,
         originAt: params.origin?.at ?? null,
+        madeWithToken: params.madeWithToken ?? null,
         ...(params.appId === undefined ? {} : { appId: params.appId }),
         ...(params.lastUsedAt === undefined
           ? {}
@@ -1985,6 +1989,7 @@ async function createToken(
       actor: by.actor,
       madeBy: by.madeBy,
       madeWith: by.madeWith,
+      madeWithToken: by.madeWithToken,
       origin: by.origin,
       ownHands,
       expiresAt: expiryAt(context, body, now, by.end),
@@ -2049,6 +2054,7 @@ async function createDeviceToken(
     {
       madeBy: context.entity.accountId,
       madeWith: session.openedBy === null ? "signed-in" : "token",
+      madeWithToken: session.openedBy,
       origin: null,
       end: null,
       actor: AuditActs.selfActor(context.entity),
@@ -2098,6 +2104,7 @@ async function createFullToken(
         session.kind === "s" && session.openedBy === null
           ? "signed-in"
           : "token",
+      madeWithToken: session.kind === "p" ? session.tokenId : session.openedBy,
       origin: null,
       end: null,
       actor: AuditActs.selfActor(context.entity),
@@ -2341,6 +2348,7 @@ async function rotateToken(
       actor: by.actor,
       madeBy: by.madeBy,
       madeWith: by.madeWith,
+      madeWithToken: by.madeWithToken,
       origin: by.origin,
       name: old.name,
       ownHands: old.ownHands,
@@ -2580,6 +2588,7 @@ async function replaceTokens(
         actor: by.actor,
         madeBy: by.madeBy,
         madeWith: by.madeWith,
+        madeWithToken: by.madeWithToken,
         origin: by.origin,
         expiresAt: by.end,
       },

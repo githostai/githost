@@ -6629,14 +6629,17 @@ describe("an agent's own web sign-in link, made with its own token (docs/api/run
       agentsOrg: null,
       expires: { kind: "default" },
     };
-    expect(
-      (
-        await call(AGENT, browserSeal, "POST", "/tokens", {
-          ...tokenBody,
-          name: "from a page",
-        })
-      ).status,
-    ).toBe(201);
+    const fromPage = await call(AGENT, browserSeal, "POST", "/tokens", {
+      ...tokenBody,
+      name: "from a page",
+    });
+    expect(fromPage.status).toBe(201);
+    // Its end is the opening token's: what the browser makes outlasts nothing that opened it.
+    expect(field(fromPage.body, "view", "expiresAt")).toBe(
+      principal.credential.kind === "token"
+        ? principal.credential.expiresAt
+        : "not a token's browser",
+    );
     expect(
       (
         await call(AGENT, own, "POST", "/tokens", {
