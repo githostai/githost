@@ -259,10 +259,11 @@ async function relay(
   const url = doorUrl(op, search);
   const headers = new Headers({ [DOOR_HEADER]: key });
   // A read a page makes again because a file it has open changed, and unsaved words sent only because somebody else's
-  // change came into them, say so with `auto=1`.
+  // change came into them, say so with `auto=1`. Nothing searches by itself, whatever it says.
   const byItself =
     ASKED_BY_THE_PAGE.has(op) ||
-    ((request.method === "GET" || op === "draft") &&
+    (op !== "search" &&
+      (request.method === "GET" || op === "draft") &&
       search.get("auto") === "1");
   if (!byItself) visits.touch(now());
   // Whose terminals, unsaved words and saves: githostd shows a person only their own.

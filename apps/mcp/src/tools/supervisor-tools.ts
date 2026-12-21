@@ -28,6 +28,7 @@ import * as Budget from "@githost/auth/budget";
 import * as AgentsClient from "@githost/auth/agents-client";
 import * as BudgetClient from "@githost/auth/budget-client";
 import * as Ending from "@githost/auth/ending";
+import type * as Goal from "@githost/auth/goal";
 import * as GoalClient from "@githost/auth/goal-client";
 import * as Session from "@githost/auth/session";
 import * as SessionClient from "@githost/auth/session-client";
@@ -52,7 +53,7 @@ import {
   type GrantBody,
 } from "@githost/rest/limits";
 import { suspensionShape } from "@githost/rest/suspensions";
-import { iso, loginOf } from "./collab-kit.ts";
+import { agentWords, agoWords, iso, loginOf } from "./collab-kit.ts";
 import { budgetView } from "./session-tools.ts";
 import {
   READ,
@@ -671,7 +672,7 @@ const agents: Tool = {
   name: "agents",
   title: "Your reports",
   description:
-    "The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `now`, where its newest session stands (`moment`: `started`, `resumed`, `waiting` `until` a time, `failed` or `ended`; `why`, such as `start`, `turn`, `budget`, `stopped` or `runner-lost`; and `detail`, the runner's or Claude Code's own words), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); `may_start`, whether you may start it (`start_agent`); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). A page of 50; `next` continues.",
+    "The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `now`, where its newest session stands (`moment`: `started`, `resumed`, `waiting` `until` a time, `failed` or `ended`; `why`, such as `start`, `turn`, `budget`, `stopped` or `runner-lost`; and `detail`, the runner's or Claude Code's own words), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). A page of 50; `next` continues.",
   inputSchema: object(
     {
       org: ORG,
@@ -734,7 +735,17 @@ const agents: Tool = {
         since: iso(g.session.since),
         // Absent, never null, where it couldn't be read: null says no session is known.
         ...nowOf(now, g.key.accountId),
-        may_start: g.mayStart,
+        // A stop stands until it's lifted, which start_agent doesn't do: it can't start one now.
+        may_start: g.mayStart && g.stop === null,
+        ...(g.stop === null
+          ? {}
+          : {
+              stopped: {
+                by: g.stop.by,
+                at: iso(g.stop.at),
+                why: g.stop.why ?? null,
+              },
+            }),
         // A goal on a repository the caller can't read says nothing of it; words, to who answers for it.
         on: goalShown(g.goal, reads, g.mayStart) ? g.goal : null,
         ...(g.usage === null ? {} : { reported_usage: g.usage }),
@@ -919,34 +930,98 @@ const agent: Tool = {
       held === undefined || held.grant === null
         ? null
         : await grantView(ctx, held.grant);
-    return toolResult(false, {
-      agent: report.login,
-      state: live?.state ?? "none",
-      since: live === undefined ? null : iso(live.since),
-      session: live?.id ?? null,
-      suspended,
-      goal:
-        on.goal === null
-          ? null
-          : {
-              sentence: on.goal.sentence,
-              issue: on.goal.issue,
-              state: on.goal.state,
-              version: on.goal.version,
-              evidence: on.goal.claim?.evidence ?? [],
-              // Whether the answer is the caller's to give now.
-              may_answer: on.mayCall,
-            },
-      waiting_for_you_since: askedSince(ctx, live, on.rest),
-      // What its next session starts on; null where nobody chose.
-      chosen: list.chosen,
-      sessions: list.sessions.map((s) => sessionView(s, named)),
-      ...(held === undefined || grant === undefined
-        ? {}
-        : { grant_version: held.version, grant }),
-    });
+    const waitingSince = askedSince(ctx, live, on.rest);
+    return toolResult(
+      false,
+      {
+        agent: report.login,
+        state: live?.state ?? "none",
+        since: live === undefined ? null : iso(live.since),
+        session: live?.id ?? null,
+        suspended,
+        goal:
+          on.goal === null
+            ? null
+            : {
+                sentence: on.goal.sentence,
+                issue: on.goal.issue,
+                state: on.goal.state,
+                version: on.goal.version,
+                evidence: on.goal.claim?.evidence ?? [],
+                // Whether the answer is the caller's to give now.
+                may_answer: on.mayCall,
+              },
+        waiting_for_you_since: waitingSince,
+        // What its next session starts on; null where nobody chose.
+        chosen: list.chosen,
+        sessions: list.sessions.map((s) => sessionView(s, named)),
+        ...(held === undefined || grant === undefined
+          ? {}
+          : { grant_version: held.version, grant }),
+      },
+      standsWords(ctx, report.login, live, suspended, on, waitingSince),
+    );
   },
 };
+
+/** How a report stands, in a few sentences for someone who hears them rather than reads the data. */
+function standsWords(
+  ctx: ToolContext,
+  login: string,
+  live: Session.List["sessions"][number] | undefined,
+  suspended: {
+    readonly by: string;
+    readonly at: string;
+    readonly reason: string;
+  } | null,
+  on: Goal.Read,
+  waitingSince: string | null,
+): string {
+  const name = agentWords(ctx, login);
+  const said: string[] = [];
+  if (suspended !== null) {
+    const who = suspended.by === ctx.principal.login ? "You" : suspended.by;
+    said.push(
+      who +
+        " stopped " +
+        name +
+        " " +
+        agoWords(Date.parse(suspended.at)) +
+        (suspended.reason === "" ? "." : ": " + suspended.reason + "."),
+    );
+  } else {
+    const state =
+      live === undefined
+        ? "isn't running"
+        : live.state === "running"
+          ? live.usage?.activity === "working"
+            ? "is working"
+            : "is running, between steps"
+          : live.state === "asleep"
+            ? "is asleep, and wakes when someone writes to it"
+            : live.state === "starting"
+              ? "is starting"
+              : "is stopping";
+    said.push(name + " " + state + ".");
+  }
+  if (on.goal !== null)
+    said.push(
+      "Its goal: " +
+        on.goal.sentence +
+        (on.goal.state === "says_done"
+          ? on.mayCall
+            ? ". It says that's done: is it done, or not yet, and why?"
+            : ". It says that's done."
+          : "."),
+    );
+  if (waitingSince !== null)
+    said.push(
+      "It's waiting for your answer, and asked " +
+        agoWords(Date.parse(waitingSince)) +
+        ".",
+    );
+  return said.join(" ");
+}
 
 /**
  * Since when it has rested on the caller's answer, by its own word (`send`'s `asks`, githost#653); null
