@@ -275,10 +275,13 @@ void describe("rows read and written per use", () => {
       const runs: Share[][] = [];
       const lefts: Record<string, number>[] = [];
       const background: Share[] = [];
+      // Drained once here and then after each run, which is also the next run's before: draining on both
+      // sides of a run doubled the gap between runs past the code's 10 s caches, and a push read 542 to
+      // 575 rows where it reads about 300 warm.
+      stillDue.push(
+        ...(await actionsDrained(w.base)).map((d) => `${name}, before: ${d}`),
+      );
       for (let i = 0; i < WHOLE_RUNS; i++) {
-        stillDue.push(
-          ...(await actionsDrained(w.base)).map((d) => `${name}, before: ${d}`),
-        );
         const since = await traceNow(w.base);
         const before = await waitingBefore(w.base, since);
         await act();
