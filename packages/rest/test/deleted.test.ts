@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { AGENT_IDS } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
   BOUNDS,
@@ -97,8 +98,10 @@ void describe("listDeletedRepos", () => {
       ["mona/site"],
     );
     assert.equal(total(counts), BOUNDS.viewerDeletedRepos);
-    const bot = world({ accountId: HUBOT, ownerId: mona.accountId });
+    // An agent's id as githost gives them: no account has it (directory/read's isAgentId).
+    const bot = world({ accountId: AGENT_IDS + 7, ownerId: mona.accountId });
     assert.deepEqual((await viewerDeletedRepos(bot.deps, {})).items, []);
+    assert.equal(total(bot.counts), 0);
   });
 
   void it("restores and deletes for good by id, the Repo deciding; an anonymous caller signs in first", async () => {
