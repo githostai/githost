@@ -399,7 +399,12 @@ describe("an agent's codespace (program#394)", () => {
       (
         await TunnelToken.mintTunnelToken(
           env.SERVICE_KEYS,
-          { purpose, agentId: AGENT, by: ACCOUNTS.person },
+          {
+            purpose,
+            accountId: AGENT,
+            codespace: undefined,
+            by: ACCOUNTS.person,
+          },
           Date.now(),
         )
       ).token;
@@ -412,6 +417,17 @@ describe("an agent's codespace (program#394)", () => {
             (await serviceSeal("api", "tunnel", { anonymous: true })),
         },
         body: JSON.stringify({ token: await mint("ports") }),
+      }),
+    );
+    await measure("POST /codespace/tunnel ports", async () =>
+      stubOf("agent").fetch("https://auth/codespace/tunnel", {
+        method: "POST",
+        headers: {
+          Authorization:
+            "Bearer " +
+            (await serviceSeal("api", "tunnel", { anonymous: true })),
+        },
+        body: JSON.stringify({ token: await mint("ports"), ports: true }),
       }),
     );
     await measure("GET /codespace/relay", async () =>

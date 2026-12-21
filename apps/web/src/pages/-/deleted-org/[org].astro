@@ -1,0 +1,60 @@
+---
+// A deleted organization's page, as its members find it at /<login> while it can still be restored
+// (githost/githost#362): who deleted it and when, until when it can be restored, and, for an owner
+// signed in themselves, Restore behind a confirmation. pages/[org].astro rewrites here, a POST's
+// body kept; anyone else gets the not-found page there, as for a name that's nothing.
+// Calls: the deleted organization (lib/account/org-deletion.ts deletedOrg, 3), and Restore (1).
+import { HttpError } from "@githost/lib/http-error";
+import Blankslate from "../../../components/Blankslate.astro";
+import Button from "../../../components/Button.astro";
+import Confirm from "../../../components/Confirm.astro";
+import Flash from "../../../components/Flash.astro";
+import IdentityMark from "../../../components/IdentityMark.astro";
+import Time from "../../../components/Time.astro";
+import Layout from "../../../layouts/Layout.astro";
+import { deletedOrg, restoreOrg } from "../../../lib/account/org-deletion";
+import { accountPath, loginParam, orgPath } from "../../../lib/format";
+import { flash } from "../../../lib/page";
+
+const login = loginParam(Astro.params.org);
+const s = Astro.locals.services;
+const gone = await deletedOrg(s, login);
+if (gone === undefined) return Astro.rewrite("/404");
+const here = orgPath(gone.login);
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  if (form.get("action") === "restore" && gone.mayRestore) {
+    try {
+      await restoreOrg(s, gone);
+      return Astro.redirect(`${here}?restored=1`, 303);
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      return Astro.redirect(`${here}?${new URLSearchParams({ failed: `That didn't work: ${e.message}.` })}`, 303);
+    }
+  }
+  return Astro.redirect(here, 303);
+}
+const note = flash(Astro.url);
+const confirming = gone.mayRestore && Astro.url.searchParams.get("confirm") === "restore";
+const byYou = gone.deletedBy.id === s.viewerId;
+---
+<Layout title={`${gone.login} was deleted`}>
+  <div class="do-page stack-lg">
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    <span class="do-mark"><IdentityMark name={gone.login} kind="Organization" size={48} /></span>
+    <Blankslate bare level={2} title={`${gone.login} was deleted`}>
+      Deleted by {byYou ? "you" : <a href={accountPath(gone.deletedBy.login, "User")}>{gone.deletedBy.login}</a>} on{" "}<Time at={gone.deletedAt} format="long" />. An owner can restore it until <Time at={gone.restorableUntil} format="long" />, with its repositories, Projects, members and agents as they were. After that, nobody can bring it back.
+      {gone.mayRestore && !confirming && <Button slot="action" href={`${here}?confirm=restore#restore`}>Restore {gone.login}…</Button>}
+    </Blankslate>
+    {confirming && (
+      <Confirm neutral id="restore" level={2} title={`Restore ${gone.login}?`} action={here} value="restore" confirm={`Restore ${gone.login}`} cancel={here}>
+        Its repositories, Projects, members and agents come back as they were, every agent stopped until someone starts it.
+      </Confirm>
+    )}
+  </div>
+</Layout>
+<style>
+  .do-page { max-width: 44rem; margin-inline: auto; }
+  .do-mark { display: flex; justify-content: center; margin-top: var(--gap-section); }
+</style>

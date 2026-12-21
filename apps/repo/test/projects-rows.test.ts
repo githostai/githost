@@ -8,7 +8,7 @@ import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
 import type { Principal } from "@githost/lib/claims";
 import { beforeAll, expect, it } from "vitest";
-import type * as Projects from "../src/projects/projects.ts";
+import * as Projects from "../src/projects/projects.ts";
 import { PROJECT_ITEMS_ROUTES } from "../src/project-items/project-items-routes.ts";
 import { PROJECTS_ROUTES } from "../src/projects/projects-routes.ts";
 import { handleRepoService } from "../src/service.ts";
@@ -363,6 +363,7 @@ async function round({ items: size, wide }: Shape): Promise<void> {
   if (status === undefined) throw new Error("no Status");
 
   await at("GET /access", () => call(P, me, "GET", "/access"));
+  await at("GET /assignable", () => call(P, me, "GET", "/assignable"));
   await at("PUT /collaborators", () =>
     call(P, me, "PUT", "/collaborators", {
       collaborators: [
@@ -393,6 +394,41 @@ async function round({ items: size, wide }: Shape): Promise<void> {
   await at("PUT /items/:itemId(\\d+)/position", () =>
     call(P, me, "PUT", "/items/" + String(items[1]) + "/position", {
       after: null,
+    }),
+  );
+  // GitHub's items(query:) and REST's q: a page of what the filter keeps, from the kept copy (githost#616).
+  await at("GET /items", () =>
+    call(
+      P,
+      me,
+      "GET",
+      "/items?whole=1&first=100&query=" +
+        encodeURIComponent("is:open status:Todo"),
+    ),
+  );
+  // As many cards dragged together as one write takes: each its value set, and placed.
+  const stack = (
+    await call<Projects.FramedItems>(
+      P,
+      me,
+      "GET",
+      "/items?first=" + String(Projects.MAX_PASTE),
+    )
+  ).page.rows;
+  await at("POST /items/values", () =>
+    call(P, me, "POST", "/items/values", {
+      fieldId: status.fieldId,
+      sets: stack.map((i, n) => {
+        const held = i.values.find((v) => v.fieldId === status.fieldId);
+        const was = held?.kind === "option" ? held.optionId : null;
+        const next = status.options.find((o) => o.id !== was)?.id ?? null;
+        return {
+          itemId: i.itemId,
+          value: next === null ? null : { raw: next },
+          was: was === null ? null : { raw: was },
+          after: n === 0 ? null : stack[n - 1]?.itemId,
+        };
+      }),
     }),
   );
   await at("POST /archive", () =>
@@ -615,5 +651,5 @@ it("keeps each Project route within the rows it declares, on every shape", async
         );
   }
   expect(over).toEqual([]);
-  expect(measured.size).toBe(45);
+  expect(measured.size).toBe(48);
 }, 900_000);

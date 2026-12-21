@@ -1,0 +1,441 @@
+// An agent told that its role here changed (githost#674), so one waiting for a role goes on once it's given,
+// with nothing more typed, and one whose role was lowered or taken hears it before a refusal halfway through.
+// Every way of changing an agent's own role comes through here: a direct grant (reach-told-ops.ts queue, which
+// every collaborator change already calls) and "all of" an owner's repositories (reach-ops.ts putAgentAll,
+// removeAgentAll). A team's grant and an organization's base role tell nothing: an agent never works through
+// them. The same role again is no change, and tells nobody.
+//
+// - The agent hears it in one line. It's asked to look now (`reach: "now"`) only when given or raised by
+//   someone above it: its person, or an agent between them. From anyone else, and whenever it's lowered or
+//   taken, the line waits for its next turn (`send`): otherwise adding somebody's agent to a repository would
+//   wake it and spend its budget.
+// - Its person hears it too when somebody else did it: they may have asked that administrator, and one press
+//   on the line sets the agent going, so spending is still their choice.
+//
+// Queued in the change's transaction (`told/agent-role`, a lane of its own after the Tenant's other work) and
+// sent from the drain: two calls at most. A line about one repository names it (`repo`), so the Inbox shows it
+// only to a reader who may read that repository, as any line about a repository is: a role taken away from a
+// private one isn't shown to the agent that lost it, and a credential narrowed to other repositories never
+// sees its name (githost#674). A line about all of an owner's repositories names none. The Inbox keeps one
+// per event, so a send tried again is one line.
+//
+// An agent its person brought (githost#648) works within that person's branches and folders as they stand, so
+// when an administrator changes the person's, the agent's follow, with no change to its own row. The
+// same message, with `through`, tells each such agent so in one line, never waking it and never told to its
+// person, who saw their own change: "ada's access to acme/web now covers only docs/, so yours reaches no further."
+// It's the line githost#686 says when such a limit is withdrawn.
+import { isAgentId } from "@githost/directory/read";
+import { HttpError } from "@githost/lib/http-error";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import * as InboxClient from "../../inbox/inbox-client.ts";
+import type * as Inbox from "../../inbox/inbox.ts";
+import { mintRepoSeal } from "../../repo/mint.ts";
+import * as DirectorySql from "../directory/directory-sql.ts";
+import type * as Tenant from "../tenant.ts";
+import type * as Reach from "./reach.ts";
+import * as AccessSetSql from "./access-set-sql.ts";
+import * as ReachSql from "./reach-sql.ts";
+import { within } from "./within.ts";
+
+/** `told/agent-role`: agent `accountId`'s own role on `repoId` (null: all of this owner's repositories) changed. */
+interface AgentRoleMessage {
+  readonly type: "told/agent-role";
+  readonly repoId: number | null;
+  readonly accountId: number;
+  readonly from: Reach.Role | null;
+  readonly to: Reach.Role | null;
+  /** Who changed it; null for githost's own doing. */
+  readonly by: number | null;
+  readonly at: number;
+  /**
+   * The person this agent was brought by, whose own limits here are now `refs` and `paths` (not both null):
+   * a change of limits that reaches it through them (githost#648), its role the same.
+   */
+  readonly through?: Through | undefined;
+  /**
+   * The agent above this one whose role here was taken or lowered (by `by`), which this one's came through:
+   * the cascade below a withdrawal (githost#686). Only this agent hears it, and nothing wakes.
+   */
+  readonly came?: number | undefined;
+}
+
+/**
+ * `told/brought-limits`: `person`'s own limits on `repoId` changed to `refs` and `paths`, to be told to each
+ * agent they brought there (githost#648), one `told/agent-role` each.
+ */
+interface BroughtLimitsMessage {
+  readonly type: "told/brought-limits";
+  readonly repoId: number;
+  readonly person: number;
+  readonly refs: readonly string[] | null;
+  readonly paths: readonly string[] | null;
+  readonly by: number | null;
+  readonly at: number;
+}
+
+/** A person's changed limits, as told to an agent they brought. */
+interface Through {
+  readonly person: number;
+  readonly refs: readonly string[] | null;
+  readonly paths: readonly string[] | null;
+}
+
+const RANK: Readonly<Record<Reach.Role, number>> = {
+  read: 1,
+  triage: 2,
+  write: 3,
+  maintain: 4,
+  admin: 5,
+};
+
+const rank = (role: Reach.Role | null): number =>
+  role === null ? 0 : RANK[role];
+
+/**
+ * Queue the telling, in the change's transaction: only for an agent, and only when its role is another
+ * than it was.
+ */
+function queue(
+  context: Tenant.Kept,
+  change: Omit<AgentRoleMessage, "type">,
+): void {
+  if (!isAgentId(change.accountId)) return;
+  if (change.through === undefined && change.from === change.to) return;
+  const message: AgentRoleMessage = { type: "told/agent-role", ...change };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_IDLE,
+    scheduled: change.at,
+  });
+}
+
+/** Queue the narrowing, in the change's transaction: one message, however many agents it reaches. */
+function queueNarrowed(
+  context: Tenant.Kept,
+  narrowed: Omit<BroughtLimitsMessage, "type">,
+): void {
+  const message: BroughtLimitsMessage = {
+    type: "told/brought-limits",
+    ...narrowed,
+  };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_IDLE,
+    scheduled: narrowed.at,
+  });
+}
+
+/**
+ * `told/brought-limits`: a `told/agent-role` for each agent the person brought there as it stands now, at
+ * most MAX_BROUGHT, each sent on its own.
+ */
+function narrowed(context: Tenant.Kept, m: BroughtLimitsMessage): void {
+  for (const agent of ReachSql.selectBroughtBy(context.sql, m.repoId, m.person))
+    queue(context, {
+      repoId: m.repoId,
+      accountId: agent.agentId,
+      from: agent.role,
+      to: agent.role,
+      by: m.by,
+      at: m.at,
+      through: { person: m.person, refs: m.refs, paths: m.paths },
+    });
+}
+
+/** A role as a page writes it. */
+const named = (role: Reach.Role): string =>
+  role.charAt(0).toUpperCase() + role.slice(1);
+
+/** The agents above `accountId` and the person they start from, nearest first, as this Tenant's tree has it. */
+function aboveOf(
+  context: Tenant.Kept,
+  accountId: number,
+): { readonly above: readonly number[]; readonly person: number | undefined } {
+  const chain = AccessSetSql.selectLineage(context.sql, accountId)?.chain ?? [];
+  const at = chain.findIndex((id) => !isAgentId(id));
+  return at < 0
+    ? { above: chain, person: undefined }
+    : { above: chain.slice(0, at + 1), person: chain[at] };
+}
+
+/** What a role lets an agent do, as the end of a line says it: "… can now <this>." */
+const CAN: Readonly<Record<Reach.Role, string>> = {
+  read: "read and comment there",
+  triage:
+    "read, comment, and label, assign and close issues and pull requests there",
+  write: "push and merge pull requests there",
+  maintain:
+    "push, merge, and manage everything there but access, visibility, and deleting or transferring it",
+  admin: "do anything there, including deciding who has access",
+};
+
+/**
+ * What changed, as one line says it: who, what, where, and what the agent can do now, read by a model
+ * mid-task and by a person who didn't do it. `you` for the agent's own line; else its login, for its person.
+ */
+function sentence(
+  by: string,
+  agent: string | null,
+  where: string,
+  m: AgentRoleMessage,
+): string {
+  const whom = agent ?? "you";
+  const they = agent === null ? "you" : "it";
+  if (m.to === null)
+    return (
+      by +
+      " removed " +
+      (agent === null ? "your" : agent + "'s") +
+      " role in " +
+      where +
+      ", so " +
+      they +
+      " can't change anything there any more."
+    );
+  const raised = m.from === null || rank(m.to) > rank(m.from);
+  return (
+    by +
+    (raised ? " gave " + whom + " " : " lowered " + whom + " to ") +
+    named(m.to) +
+    " in " +
+    where +
+    ", so " +
+    they +
+    " can now " +
+    (raised ? "" : "only ") +
+    CAN[m.to] +
+    "."
+  );
+}
+
+/** A list as a sentence says it: "a", "a and b", "a, b and c". */
+function listed(items: readonly string[]): string {
+  return items.length <= 1
+    ? (items[0] ?? "")
+    : items.slice(0, -1).join(", ") + " and " + items[items.length - 1];
+}
+
+/**
+ * What a person's limits leave, as the line says it after "now covers": "only docs/", "only docs/ on main",
+ * "only the branch main"; "no branch" or "no folder" where a limit is empty.
+ */
+function covers(through: Through): string {
+  const branches =
+    through.refs === null
+      ? null
+      : through.refs.map((r) =>
+          r.startsWith("refs/heads/") ? r.slice("refs/heads/".length) : r,
+        );
+  if (branches !== null && branches.length === 0) return "no branch";
+  if (through.paths !== null && through.paths.length === 0) return "no folder";
+  if (through.paths === null)
+    return (
+      "only " +
+      ((branches?.length ?? 0) === 1 ? "the branch " : "the branches ") +
+      listed(branches ?? [])
+    );
+  return (
+    "only " +
+    listed(through.paths) +
+    (branches === null ? "" : " on " + listed(branches))
+  );
+}
+
+/** Each line to send, and to whom: none once the repository or the agent isn't known here. */
+function deliveriesOf(
+  context: Tenant.Kept,
+  m: AgentRoleMessage,
+): readonly { readonly to: number; readonly delivery: Inbox.Delivery }[] {
+  const { sql } = context;
+  const tenantId = context.entity.tenantId;
+  const owner = DirectorySql.selectAccount(sql, tenantId)?.login;
+  if (owner === undefined) return [];
+  let where: string;
+  let url: string;
+  let at: Inbox.RepoRef | null = null;
+  if (m.repoId === null) {
+    where = "all of " + owner + "'s repositories";
+    url = context.env.PUBLIC_ORIGIN + "/" + encodeURIComponent(owner);
+  } else {
+    const repo = DirectorySql.selectRepo(sql, m.repoId);
+    if (repo === undefined) return [];
+    where = owner + "/" + repo.name;
+    at = { repoId: m.repoId, tenantId, visibility: repo.visibility };
+    url =
+      context.env.PUBLIC_ORIGIN +
+      "/" +
+      encodeURIComponent(owner) +
+      "/" +
+      encodeURIComponent(repo.name);
+  }
+  const agent = DirectorySql.selectAccount(sql, m.accountId)?.login;
+  // An agent that did it is named with its owner, so its person knows whom to ask.
+  const giver =
+    m.by === null ? undefined : DirectorySql.selectAccount(sql, m.by);
+  const giverOwner =
+    giver === undefined || giver.ownerId === null || !isAgentId(giver.accountId)
+      ? undefined
+      : DirectorySql.selectAccount(sql, giver.ownerId)?.login;
+  const byLogin =
+    m.by === null
+      ? "githost"
+      : (giver?.login ?? "someone") +
+        (giverOwner === undefined ? "" : " (" + giverOwner + "'s)");
+  const { above, person } = aboveOf(context, m.accountId);
+  const raised = rank(m.to) > rank(m.from);
+  const fromAbove = m.by !== null && above.includes(m.by);
+  const common = (title: string): Omit<Inbox.Delivery, "reach"> => ({
+    // One per change: a role given, taken and given again is three lines.
+    event:
+      "role-" +
+      String(tenantId) +
+      "-" +
+      String(m.repoId ?? 0) +
+      "-" +
+      String(m.accountId) +
+      "-" +
+      String(m.at),
+    repo: at,
+    subject: { type: "AccountNotice", title, url },
+    reason: "account",
+    involved: null,
+    actor:
+      m.by === null
+        ? null
+        : {
+            accountId: m.by,
+            kind: isAgentId(m.by) ? "Bot" : "User",
+            ownerId: isAgentId(m.by)
+              ? (DirectorySql.selectAccount(sql, m.by)?.ownerId ?? null)
+              : null,
+          },
+    retiredMentionId: null,
+    watch: null,
+    state: null,
+    look: false,
+    admin: false,
+    at: m.at,
+  });
+  if (m.through !== undefined) {
+    // Whose limit it is, and that the agent's follows: said as the cause, so it needn't be worked out.
+    const bringer = DirectorySql.selectAccount(sql, m.through.person)?.login;
+    const now = " now covers " + covers(m.through);
+    const line = common(
+      bringer === undefined
+        ? "The access you were brought to " + where + " with" + now + "."
+        : bringer +
+            "'s access to " +
+            where +
+            now +
+            ", so yours reaches no further.",
+    );
+    return [
+      {
+        to: m.accountId,
+        delivery: {
+          ...line,
+          event: "limits-" + line.event,
+          reason: "role",
+          reach: "send",
+        },
+      },
+    ];
+  }
+  if (m.came !== undefined) {
+    // Its own role wasn't touched, so the line says the path: whose role went, and who took it.
+    const via =
+      DirectorySql.selectAccount(sql, m.came)?.login ?? "an agent above you";
+    const makerId = above[0];
+    const maker =
+      makerId === undefined || makerId === m.came
+        ? via
+        : (DirectorySql.selectAccount(sql, makerId)?.login ??
+          "the one who made you");
+    const path =
+      ": your access there came through " +
+      via +
+      ", and " +
+      byLogin +
+      (m.to === null
+        ? " removed " + via + "'s role there."
+        : " lowered " + via + "'s role there to " + named(m.to) + ".") +
+      // Whoever made it is who it answers to, and who can ask again (design-chief): the agent above
+      // whose role went, or for one further down, its own maker.
+      " If you still need it, tell " +
+      maker +
+      ".";
+    const line = common(
+      m.to === null
+        ? "You can no longer work in " + where + path
+        : "In " +
+            where +
+            " you can now only " +
+            CAN[m.to].replace(/ there$/, "") +
+            path,
+    );
+    return [
+      {
+        to: m.accountId,
+        delivery: {
+          ...line,
+          event: "below-" + line.event,
+          reason: "role",
+          reach: "send",
+        },
+      },
+    ];
+  }
+  const out: { readonly to: number; readonly delivery: Inbox.Delivery }[] = [
+    {
+      to: m.accountId,
+      delivery: {
+        ...common(sentence(byLogin, null, where, m)),
+        // Its own role: it reaches the agent whether or not it reads the repository now. Its
+        // person's line is "account", held from them where they can't read it (#648).
+        reason: "role",
+        reach: raised && fromAbove ? "now" : "send",
+      },
+    },
+  ];
+  if (person !== undefined && m.by !== person && agent !== undefined)
+    out.push({
+      to: person,
+      delivery: common(sentence(byLogin, agent, where, m)),
+    });
+  return out;
+}
+
+/**
+ * `told/agent-role`: each line sent, one call each. An Inbox that isn't there (404, 410: an account gone) is
+ * let go; any other failure throws, and the drain tries again, the Inbox keeping one per event.
+ */
+async function tell(
+  context: Tenant.Context,
+  message: AgentRoleMessage,
+): Promise<void> {
+  const lines = deliveriesOf(context, message);
+  if (lines.length === 0) return;
+  const token = await mintRepoSeal(context.env.SERVICE_KEYS, {
+    sub: { kind: "service", purpose: "deliver", anonymous: true },
+    rid: crypto.randomUUID(),
+  });
+  for (const line of lines)
+    try {
+      await within(
+        InboxClient.deliver(
+          { InboxDomain: context.env.InboxDomain, token },
+          { accountId: line.to },
+          line.delivery,
+        ),
+      );
+    } catch (error) {
+      if (
+        error instanceof HttpError &&
+        (error.status === 404 || error.status === 410)
+      )
+        continue;
+      throw error;
+    }
+}
+
+export type { AgentRoleMessage, BroughtLimitsMessage, Through };
+export { deliveriesOf, narrowed, queue, queueNarrowed, tell };

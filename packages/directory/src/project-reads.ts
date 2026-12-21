@@ -3,7 +3,7 @@
 // own object (repo's ProjectDomain, `p<id>`) is the one writer, and decides access: these rows say
 // only where a Project is and what it's called, so a list shows what the Project lets the caller see
 // once the caller opens it.
-import { batch, primary, query, type Query, type Reads } from "./d1.ts";
+import { batch, query, type Query, type Reads } from "./d1.ts";
 
 /** Where a Project stands, as its newest status update says (GitHub's ProjectV2StatusUpdateStatus). */
 export type ProjectStatus =
@@ -202,40 +202,6 @@ export async function linkedRepos(
     params: [projectId],
   });
   return rows.map((row) => row.repo_id);
-}
-
-/** A Project as the instance's backup lists it. */
-export interface InstanceProject {
-  readonly id: number;
-  readonly owner: string;
-  readonly number: number;
-}
-
-/** The most Projects one page of the instance's lists. */
-export const INSTANCE_PROJECTS_PAGE = 500;
-
-/** Every Project on the instance, by id, after `afterId`: a site administrator's backup alone. One subrequest. */
-export async function instanceProjects(
-  r: Reads,
-  afterId: number,
-  limit: number,
-): Promise<{
-  readonly items: readonly InstanceProject[];
-  readonly next: number | undefined;
-}> {
-  const n = Math.max(1, Math.min(limit, INSTANCE_PROJECTS_PAGE));
-  const paged: Query<{ id: number; owner: string; number: number }[]> = {
-    sql:
-      "SELECT p.id AS id, a.login AS owner, p.number AS number FROM projects p " +
-      "JOIN accounts a ON a.id = p.owner_id WHERE p.id > ? ORDER BY p.id LIMIT ?",
-    params: [afterId, n + 1],
-  };
-  const [rows] = await primary(r, [paged] as const);
-  const items = rows.slice(0, n);
-  return {
-    items,
-    next: rows.length > n ? items.at(-1)?.id : undefined,
-  };
 }
 
 const like = (q: string): string =>

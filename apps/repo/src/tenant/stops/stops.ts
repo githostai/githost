@@ -38,5 +38,8 @@ interface StopLeft {
 /** The repositories asked, the ones it last worked in: a call each. */
 const MAX_ASKED = 20;
 
+/** The repositories it worked in that are looked at for those, newest made first. */
+const MAX_LOOKED = 100;
+
 export type { StopPull as Pull, StopRun as Run, StopLeft as Left };
-export { MAX_ASKED };
+export { MAX_ASKED, MAX_LOOKED };

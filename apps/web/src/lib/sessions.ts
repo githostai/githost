@@ -2,13 +2,14 @@
 // shapes and their words. lib/account/sessions.ts and runners.ts read and write them.
 import * as Ending from "@githost/auth/ending";
 import { onMachine } from "@githost/auth/machine";
-import type { RunsOnFrom } from "@githost/lib/agent-model";
+import type { RanOn, RunsOnFrom } from "@githost/lib/agent-model";
 import { issuePath } from "./format";
 import { usd, usdDown, usdExact, usdRow } from "./money";
 import type { Goal } from "./goal";
 import type { StartCause } from "./started";
 
 export { usd, usdDown, usdExact, usdRow };
+export { sessionWords } from "./session-words.ts";
 export { ledgerChange, type LedgerEntry, type LedgerState } from "./ledger.ts";
 
 export {
@@ -42,6 +43,8 @@ export interface WokenCause {
   words: string;
   /** What it was on, linked: its issue's or pull request's title, or `owner/name#number`; null for a message, whose words link. */
   title: string | null;
+  /** Whether `title` is what someone wrote (shown quoted, so it can't read as githost's words), not a name. */
+  quoted: boolean;
   href: string;
 }
 
@@ -53,7 +56,10 @@ export interface WokenFrom {
 }
 
 /** Why an asleep session isn't between turns (@githost/auth/ending): a refused turn, a limit, no funds. */
-export type AsleepWhy = Pick<Ending.Ending, "cause" | "why" | "until" | "next">;
+export type AsleepWhy = Pick<
+  Ending.Ending,
+  "cause" | "why" | "until" | "next" | "detail"
+>;
 
 export interface AgentSession {
   id: string;
@@ -78,6 +84,8 @@ export interface AgentSession {
   workdir: string | null;
   endedAt: number | null;
   endedWhy: string | null;
+  /** Why it isn't working, as a key of the causes table (auth's Session.stopCause); null where none was named. */
+  stopCause: string | null;
   /** Who asked it to end (stop, renew, retire), where the API says. */
   endedBy: string | null;
   /** Running, but nothing has taken its deliveries since then. */
@@ -97,7 +105,7 @@ export interface AgentSession {
    *  nothing it names, or only its own act. */
   wokenFrom: WokenFrom | null;
   /** On githost because its agent's computer was offline or full; null otherwise. */
-  overflowed: "offline" | "full" | null;
+  overflowed: "offline" | "full" | "removed" | null;
   /** The role it was started in, and the guide githost read for it, pinned to a commit. */
   role: Role | null;
   /** What its harness says it used, turn by turn (docs/api/runners.md "Usage"); null before a report. */
@@ -115,6 +123,8 @@ export interface AgentSession {
   effort: string | null;
   modelFrom: RunsOnFrom | null;
   effortFrom: RunsOnFrom | null;
+  /** What its newest answer really ran on, which can differ (runs-on.ts `ranWords`); null until a turn has said. */
+  ran: RanOn | null;
   /** Its claude.ai/code link, given only to the person whose Claude login it runs on; null otherwise. */
   remoteControlUrl: string | null;
 }
@@ -275,6 +285,12 @@ export function usageWords(
   return `${tokens(sum("uncached"))} tokens in, ${tokens(sum("cached"))} from the cache, ${tokens(sum("output"))} out`;
 }
 
+/** What a runner is, in a person's words. */
+export const RUNNER_KIND: Readonly<Record<string, string>> = {
+  local: "Computer",
+  container: "Machine on githost",
+};
+
 /** Runners (the owner's: a person's or an organization's). */
 export interface Runner {
   id: string;
@@ -292,6 +308,8 @@ export interface Runner {
   diskFree: number | null;
   /** What stands on it, as githostd last said it, a sentence each: a permission mode it replaced, say. */
   conditions: string[];
+  /** Whether Claude Code is signed in there, as it last said; null: it hasn't. */
+  claudeSignedIn: boolean | null;
   /** What it runs, as githost-runner last reported it: null where it hasn't said. */
   runnerVersion: string | null;
   runnerInstalledVersion: string | null;
@@ -370,8 +388,13 @@ export function endedWords(
   const you = (l: string | null): string | null =>
     l !== null && l === viewer ? "you" : l;
   const why =
-    Ending.endedOf(s.endedWhy, you(s.endedBy), you(renewedBy), s.place)?.why ??
-    "ended";
+    Ending.endedOf(
+      s.endedWhy,
+      you(s.endedBy),
+      you(renewedBy),
+      s.place,
+      s.stopCause,
+    )?.why ?? "ended";
   return why.charAt(0).toUpperCase() + why.slice(1);
 }
 
@@ -392,5 +415,8 @@ export function bytesWords(n: number): string {
 /** What its machine said of how it ended, for whoever asks; null when it said nothing more. */
 export function endedDetail(s: AgentSession): string | null {
   if (s.state !== "ended") return null;
-  return Ending.endedOf(s.endedWhy, s.endedBy, null, s.place)?.detail ?? null;
+  return (
+    Ending.endedOf(s.endedWhy, s.endedBy, null, s.place, s.stopCause)?.detail ??
+    null
+  );
 }

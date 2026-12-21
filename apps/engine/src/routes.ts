@@ -53,40 +53,13 @@ const FORWARD = 2 * SEND;
 
 const SERVICE_ROUTES: readonly Route[] = [
   {
-    aspect: "backup",
-    method: "GET",
-    path: "/backup",
-    accepts: [service(["api"], "backup")],
-    subrequests: 1,
-    summary:
-      "The scheduled backup for a site administrator (api checked with auth): BackupDomain.status (1). {running, last, report} (lib's backup-run.ts); the report names repositories.",
-  },
-  {
-    aspect: "backup",
-    method: "POST",
-    path: "/backup/run",
-    accepts: [service(["api"], "backup")],
-    subrequests: 1,
-    summary:
-      "Start the scheduled backup now (?force=1 passes over the schedule, never over a run that's going): BackupDomain.run (1). {started: true, sha} or {started: false, why}, in the cron's words.",
-  },
-  {
-    aspect: "backup",
-    method: "GET",
-    path: "/backup/newest",
-    accepts: [service(["api"], "backup.newest")],
-    subrequests: 1,
-    summary:
-      "When the newest run whose copy read back whole ended, for anyone who asks api: BackupDomain.instance (1). {at}, epoch ms or null (lib's backup-run.ts NewestBackup), and nothing else of it.",
-  },
-  {
-    aspect: "backup",
+    aspect: "instance",
     method: "GET",
     path: "/instance",
-    accepts: [service(["api"], "backup")],
-    subrequests: 1,
+    accepts: [service(["api"], "instance-status")],
+    subrequests: 0,
     summary:
-      "The instance's line for a site administrator (api checked with auth; program#393): this engine's version and when it was uploaded, and BackupDomain.instance (1): the newest verified run in counts, whether one runs. {version, deployed_at, backup, backup_running} (lib's backup-run.ts InstanceStatus), times in epoch ms.",
+      "The instance's line for a site administrator (api checked with auth; program#393): this engine's version and when it was uploaded. {version, deployed_at} (lib's instance-status.ts InstanceStatus), in epoch ms.",
   },
   {
     aspect: "plan",
@@ -308,7 +281,7 @@ const JOB_ROUTES: readonly Route[] = [
   },
 ];
 
-/** ContainerDomain (container-domain.ts): an agent's Container. */
+/** ContainerDomain (container-domain.ts): an agent's Container, or a person's own codespace. */
 const CONTAINER_ROUTES: readonly Route[] = [
   {
     aspect: "container",
@@ -317,7 +290,7 @@ const CONTAINER_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "container.boot")],
     subrequests: 6,
     summary:
-      "Have an agent's Container up: the last one's end told to githost if it wasn't (1), whether the agent may call Claude (1), and the start's control calls (4). Its alarm makes 2 at most: whether there's still work, or an end told, and the Container's signal or end.",
+      "Have an agent's Container up: the last one's end told to githost if it wasn't (1), whether the agent may call Claude (1), and the start's control calls (4). Its alarm makes 2 at most: whether there's still work, or an end told, and the Container's signal or end. A person's own codespace (`kind: codespace`, sealed for them) starts with no key or secret and asks nothing about Claude.",
   },
   {
     aspect: "container",
@@ -326,7 +299,7 @@ const CONTAINER_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "container.forget")],
     subrequests: 0,
     summary:
-      "A retired agent's Container ended for good and its saved folder deleted, by the alarm: each makes 2 at most, one R2 list and one delete of up to 1,000 objects, or the Container's end.",
+      "A retired agent's Container, or a deleted codespace's, ended for good and its saved folder deleted, by the alarm: each makes 2 at most, one R2 list and one delete of up to 1,000 objects, or the Container's end.",
   },
   {
     aspect: "container",
@@ -335,16 +308,16 @@ const CONTAINER_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "container.machine")],
     subrequests: 1,
     summary:
-      "A person in an agent's machine (machine-door.ts), repo having decided they may: one call to githostd's door in the Container. A shell is one WebSocket relayed for as long as it's open, whatever is typed.",
+      "A person in an agent's machine (machine-door.ts), repo having decided they may: one call to githostd's door in the Container. A shell is one WebSocket relayed for as long as it's open, whatever is typed. A person's own codespace answers only a call sealed for them that names them as who asked.",
   },
   {
     aspect: "container",
     method: "PUT",
-    path: "/machine/file",
+    path: "/machine/:op",
     accepts: [service(["repo"], "container.machine")],
     subrequests: 1,
     summary:
-      "A file put into an agent's machine: its body streamed to githostd's door in one call.",
+      "A file put into an agent's machine, or unsaved words kept there: its body streamed to githostd's door in one call.",
   },
   {
     aspect: "container",
@@ -353,11 +326,23 @@ const CONTAINER_ROUTES: readonly Route[] = [
     accepts: [service(["repo"], "container.machine")],
     subrequests: 1,
     summary:
-      "A person's codespace stop (program#394), for an asleep agent's machine woken for a visit: githost's view of its runner (GET /api/runner, 1), then githostd asked to save and exit as an idle container is (a signal). 409 agent-working when a job is open or a session isn't asleep; a session started after is cut and woken. {stopping}: false when it isn't up.",
+      "A person's codespace stop (program#394), for an asleep agent's machine woken for a visit: githost's view of its runner (GET /api/runner, 1), then githostd asked to save and exit as an idle container is (a signal). 409 agent-working when a job is open or a session isn't asleep; a session started after is cut and woken. A person's own codespace is asked at once, whatever runs there. {stopping}: false when it isn't up.",
   },
+  ...(["GET", "POST", "PUT", "PATCH", "DELETE"] as const).map(
+    (method): Route => ({
+      aspect: "container",
+      method,
+      path: "/port/*",
+      // The agent's Account signed the grant for this machine, port and person; the object opens it itself.
+      accepts: [{ kind: "raw" }],
+      subrequests: 1,
+      summary:
+        "A browser's request to an app on a port of an agent's machine, from the ports Worker with the Account's grant: one call to githostd's door in the Container. A live connection is one WebSocket, relayed for as long as it's open.",
+    }),
+  ),
 ];
 
-/** ContainerEgress (agent-egress.ts): an agent's Container's calls to gateway.internal. */
+/** ContainerEgress (agent-egress.ts): an agent's Container's calls to gateway.internal; a codespace's are /api/runner's alone. */
 const CONTAINER_EGRESS_PATHS: readonly (readonly [
   Method,
   string,
@@ -415,7 +400,6 @@ const CONTAINER_EGRESS_ROUTES: readonly Route[] = CONTAINER_EGRESS_PATHS.map(
  */
 const EGRESS_METHODS: readonly (readonly [Method, number, string])[] = [
   ["GET", 1, "One R2 get, under the call's egress token."],
-  ["PUT", 1, "One R2 put, under the call's egress token."],
   [
     "POST",
     3,

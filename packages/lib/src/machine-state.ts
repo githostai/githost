@@ -36,8 +36,19 @@ function isIdleMinutes(value: unknown): value is number {
   );
 }
 
+/**
+ * An agent's session waits for a place among its owner's agents running at once: it's asked to start, or
+ * asked awake, and its machine is `Queued`. One rule for its own page, its owner's lists and REST.
+ */
+const waitsForPlace = (
+  session: string,
+  machine: MachineState | null,
+): boolean =>
+  machine === "Queued" && (session === "starting" || session === "asleep");
+
 export type { MachineState };
 export {
+  waitsForPlace,
   MACHINE_FINISH_MS,
   MACHINE_STATES,
   MAX_IDLE_MINUTES,

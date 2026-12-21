@@ -8,7 +8,9 @@
 // function's own bound (its BOUNDS), each route's sum in routes.ts.
 import { credentialed, jobRefused } from "@githost/rest/names";
 import { codeVersionOf } from "@githost/lib/code-version";
+import { RESERVED } from "@githost/auth/names";
 import { HttpError, acceptedPermissions } from "@githost/lib/http-error";
+import { importImageProxyRing, wholeImages } from "@githost/lib/image-sign";
 import { recordCredential } from "./credential-http.ts";
 import { isSeal, type Principal } from "@githost/lib/claims";
 import type { Meter } from "@githost/lib/ratelimit";
@@ -28,14 +30,11 @@ import {
   authenticateJob,
   chargeJobAfter,
   jobReach,
-  type JobClaims,
+  type WorkClaims,
 } from "../caller/job-caller.ts";
 import { bearerOf, malformedAuthorization } from "../caller/caller.ts";
 import { chargeAddress, chargeNow, NOW_LIMIT } from "@githost/lib/shed";
-import { exportReader } from "../admin/instance-export.ts";
-import { restoreWriter } from "../admin/instance-restore.ts";
 import { serviceClaim } from "../claims/service-claims.ts";
-import { exportTokenReader } from "../admin/export-token.ts";
 import type { Bindings } from "../cloudflare.ts";
 import {
   MAX_BODY_BYTES,
@@ -59,6 +58,7 @@ import {
   recordRate,
   refuseRate,
 } from "./rate-http.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** What a REST call needs: the bindings, the request and its URL. */
 interface RestCall {
@@ -114,20 +114,8 @@ interface RestCaller {
   readonly seal: string | undefined;
   /** The account asking; undefined for a stranger and for a job. */
   readonly principal: Principal | undefined;
-  /** The CI job whose token (GITHUB_TOKEN) `seal` is: no account. */
-  readonly job?: JobClaims | undefined;
-  /**
-   * The instance's scheduled backup, on the engine's claim (admin/instance-export.ts): no seal and
-   * no principal, acting for site administrator `adminId`. Only its reads get here, and the one
-   * that serves them (export-ops.ts claimFor) looks for it first.
-   */
-  readonly instanceExport?:
-    | {
-        readonly adminId: number;
-        /** A backup token's id (program#375), whose exports are recorded; undefined for the scheduled backup. */
-        readonly token: string | undefined;
-      }
-    | undefined;
+  /** The CI job whose token (GITHUB_TOKEN) `seal` is, or the mod's run: no account. */
+  readonly job?: WorkClaims | undefined;
   readonly rid: string;
   readonly now: number;
 }
@@ -149,16 +137,42 @@ function badCredentials(message = "Bad credentials"): HttpError {
 async function strangerWatching(call: RestCall): Promise<boolean> {
   const { env, request } = call;
   if (request.headers.has("authorization")) return false;
+  const now = Date.now();
   const ok = await chargeNow(
-    env.NowLimiter,
+    limitOn(env.LimitDomain, "NowLimiter"),
     request.headers.get("cf-connecting-ip"),
   );
   enforceRate(
     request,
     { kind: "anonymous" },
-    anonymousRate(ok, Date.now(), NOW_LIMIT),
+    anonymousRate(ok, now, NOW_LIMIT),
   );
+  callers.set(request, {
+    seal: undefined,
+    principal: undefined,
+    rid: request.headers.get("cf-ray") ?? crypto.randomUUID(),
+    now,
+  });
   return true;
+}
+
+/** Who each request turned out to be, so a second look at it neither authenticates nor charges again. */
+const callers = new WeakMap<Request, RestCaller>();
+
+/**
+ * What @githost/rest takes for the caller this request was already found to be, with no call made:
+ * undefined where no route asked who it was.
+ */
+async function depsKnown(call: RestCall): Promise<Deps | undefined> {
+  const caller = callers.get(call.request);
+  return caller === undefined ? undefined : await depsFor(call, caller);
+}
+
+/** The caller (resolveCaller), kept for depsKnown. */
+async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
+  const caller = await resolveCaller(call, asked);
+  callers.set(call.request, caller);
+  return caller;
 }
 
 /**
@@ -166,7 +180,10 @@ async function strangerWatching(call: RestCall): Promise<boolean> {
  * cache, auth's verify on a miss) and charged by `meter`, or, for a conditional read, once its
  * answer is known (settleRate). 401 for a refused credential, 429 when shed.
  */
-async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
+async function resolveCaller(
+  call: RestCall,
+  asked: Meter,
+): Promise<RestCaller> {
   const { env, request } = call;
   const meter = meterFor(request, asked);
   const ip = request.headers.get("cf-connecting-ip");
@@ -176,32 +193,11 @@ async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
   if (malformedAuthorization(authorization)) throw badCredentials();
   const credential = bearerOf(authorization);
   if (credential === undefined) {
-    const ok = await chargeAddress(env.AnonLimiter, ip);
+    const ok = await chargeAddress(limitOn(env.LimitDomain, "AnonLimiter"), ip);
     enforceRate(request, { kind: "anonymous" }, anonymousRate(ok, now));
     return { seal: undefined, principal: undefined, rid, now };
   }
   if (isSeal(credential)) {
-    const reader = await exportReader(call);
-    if (reader !== undefined)
-      return {
-        seal: undefined,
-        principal: undefined,
-        instanceExport: {
-          adminId: reader.caller.principal.id,
-          token: undefined,
-        },
-        rid: reader.req.rid,
-        now: reader.req.now,
-      };
-    // A restore's request, as the administrator who started it (admin/instance-restore.ts).
-    const writer = await restoreWriter(call);
-    if (writer !== undefined)
-      return {
-        seal: writer.caller.seal,
-        principal: writer.caller.principal,
-        rid: writer.req.rid,
-        now: writer.req.now,
-      };
     return await jobCaller(call, credential, meter, { ip, rid, now });
   }
   const who = await authenticate(env, credential, { ip, rid, meter, now });
@@ -219,16 +215,8 @@ async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
       },
       who.rate,
     );
-  recordCredential(request, who.caller.principal);
-  const backup = await exportTokenReader(
-    env,
-    who.caller.principal,
-    { rid, now },
-    request,
-  );
-  // A backup's token's one write is starting and ending an export, which it's held to already.
-  if (backup === undefined)
-    refuseFineGrainedWrite(request, call.url, who.caller.principal);
+  recordCredential(request, who.caller);
+  refuseFineGrainedWrite(request, call.url, who.caller.principal);
   if (meter.conditional)
     recordLate(request, () => chargeAfter(env, who.caller.principal, rid));
   if (who.caller.rate !== null)
@@ -242,15 +230,6 @@ async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
       },
       who.caller.rate,
     );
-  // A backup's token (#375): served as the scheduled backup is, for the administrator who made it.
-  if (backup !== undefined)
-    return {
-      seal: undefined,
-      principal: undefined,
-      instanceExport: { adminId: backup.id, token: backup.token },
-      rid,
-      now,
-    };
   return {
     seal: who.caller.seal,
     principal: who.caller.principal,
@@ -260,7 +239,7 @@ async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
 }
 
 /**
- * callerOf for a CI job's token. What it reaches is decided once, by path (jobReach), so a route
+ * callerOf for a CI job's token or a mod's run. What it reaches is decided once, by path (jobReach), so a route
  * that's an account's refuses it without knowing of jobs; a repository's passes its seal on.
  */
 async function jobCaller(
@@ -275,15 +254,21 @@ async function jobCaller(
 ): Promise<RestCaller> {
   const { env, request } = call;
   const { ip, rid, now } = req;
-  const who = await authenticateJob(env, seal, { ip, meter, now });
+  const who = await authenticateJob(env, seal, {
+    ip,
+    meter,
+    method: request.method,
+    now,
+  });
   if (who.kind === "refused") throw badCredentials();
   if (who.kind === "limited") throw limited(who.retryAfter);
-  if (who.kind === "over") refuseRate(request, { kind: "job" }, who.rate);
+  if (who.kind === "over")
+    refuseRate(request, { kind: who.job.kind }, who.rate);
   const { job, rate } = who;
   if (meter.conditional)
     recordLate(request, () => chargeJobAfter(env, seal, job));
-  recordRate(request, { kind: "job" }, rate);
-  const reach = jobReach(request.method, call.url.pathname);
+  recordRate(request, { kind: job.kind }, rate);
+  const reach = jobReach(job.kind, request.method, call.url.pathname);
   if (reach === "refused") throw jobRefused();
   return reach === "stranger"
     ? { seal: undefined, principal: undefined, rid, now }
@@ -310,6 +295,10 @@ function refuseFineGrainedWrite(
   if (token === null || request.method === "GET" || request.method === "HEAD")
     return;
   const path = url.pathname;
+  // Making a codespace spends its person's machine time, and no Repo decides it: githost has no codespaces
+  // permission to give a token, so a repository's path is refused as /user/codespaces is.
+  if (/^\/api\/v3\/repos\/[^/]+\/[^/]+\/codespaces\/?$/.test(path))
+    throw accountWrite();
   // A deleted repository is one still, by its id: its Repo decides, as for a live one.
   if (/^\/api\/v3\/(repos|repositories|deleted-repos)\//.test(path)) return;
   if (/^\/api\/v3\/notifications(\/|$)/.test(path)) return;
@@ -344,13 +333,17 @@ function refuseFineGrainedWrite(
     refuseNarrowCreate(principal);
     return;
   }
-  throw new HttpError({
+  throw accountWrite();
+}
+
+/** What a fine-grained token gets for a write of an account's own. */
+const accountWrite = (): HttpError =>
+  new HttpError({
     status: 403,
     type: "forbidden",
     message:
       "this token can't change accounts or organizations: sign in on the web, or use a full-access token from Settings › Tokens",
   });
-}
 
 /** 403 for a fine-grained token that can't create a repository: it needs every one, and administration: write. */
 function refuseNarrowCreate(principal: Principal): void {
@@ -389,8 +382,16 @@ async function depsFor(call: RestCall, caller: RestCaller): Promise<Deps> {
   );
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   const own = caller.job === undefined ? seal : undefined;
+  const origin = originOf(env, url);
   return {
-    origin: originOf(env, url),
+    origin,
+    wholeImages: async (html) =>
+      await wholeImages(
+        html,
+        await importImageProxyRing(env.IMAGE_PROXY_KEYS),
+        caller.now,
+        { origin, reserved: RESERVED },
+      ),
     directory: call.directory,
     auth: { AccountDomain: env.AccountDomain, token: own },
     tenant: { TenantDomain: env.TenantDomain, token: own },
@@ -787,6 +788,7 @@ export {
   callerOf,
   strangerWatching,
   depsFor,
+  depsKnown,
   depsOf,
   getMeta,
   originOf,

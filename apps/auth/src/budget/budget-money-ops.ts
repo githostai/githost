@@ -52,9 +52,12 @@ const retired = (): HttpError => invalid("This agent is retired");
 
 /** The same key, for another funding: never applied, and said so. */
 const keyReused = (): HttpError =>
-  invalid(
-    "Idempotency-Key: this key named another funding (another amount or agent): nothing was added. Use a new key for a new funding",
-  );
+  new HttpError({
+    status: 422,
+    type: "key-reused",
+    message:
+      "Idempotency-Key: this key named another funding (another amount or agent): nothing was added. Use a new key for a new funding",
+  });
 
 const changed = (budget: number | null): HttpError =>
   new HttpError({

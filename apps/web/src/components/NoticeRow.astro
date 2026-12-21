@@ -163,7 +163,7 @@ const at = t.updated_at === null ? 0 : Date.parse(t.updated_at);
  */
 const kind = t.tier === "ready_for_you" && t.actor !== null && t.repository !== null ? readyKindOf(t.reason) : undefined;
 /** The one act the line asks, as a button beside it: it opens what the title opens. */
-const ask = archived ? undefined : notice ? askOf(t.subject) : t.tier === "ready_for_you" && t.repository !== null ? readyAct(kind, n) : undefined;
+const ask = archived ? undefined : notice ? (t.actor?.owner_deleted === true ? undefined : askOf(t.subject)) : t.tier === "ready_for_you" && t.repository !== null ? readyAct(kind, n) : undefined;
 ---
 <li class:list={["nt-row", { unread: t.unread }]}>
   <span class="n-kind" aria-hidden="true"><Icon name={icon} /></span>

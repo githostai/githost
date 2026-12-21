@@ -18,7 +18,7 @@ Read this before you add an event, a notification, a watch or anything else that
 - **A destination that's gone is dropped.** A 410 drops its items at once, and a 404 that lasts about a day is taken as deleted.
 - **A repeat is harmless.** Each item has a number that only goes up for its destination, and a destination skips what it has already taken.
 
-**There's no event bus, because one was tried.** Cloudflare Queues deliver unordered and sometimes twice, so every reader had to rebuild the order the log already had. One slow reader held up others, and one owner's burst delayed everyone. Queues are still right where many outside receivers each need their own retries, as webhooks do, and to carry work back [from one Worker to another](../../ARCHITECTURE.md#the-eight-workers).
+**There's no event bus, because one was tried.** Cloudflare Queues deliver unordered and sometimes twice, so every reader had to rebuild the order the log already had. One slow reader held up others, and one owner's burst delayed everyone. Queues are still right where many outside receivers each need their own retries, as webhooks do, and to carry work back [from one Worker to another](../../ARCHITECTURE.md#the-nine-workers).
 
 **Anything that moves a branch goes through `recordPushed`** (`apps/repo/src/refs/refs-ops.ts`). That's what starts workflows and sends webhooks, so a merge, the merge queue, a fork's sync and a deleted branch all call it.
 
@@ -41,6 +41,8 @@ Each person and each agent has an Inbox, a Durable Object of their own.
 The head of `apps/repo/src/inbox/slots/slots-ops.ts` has the whole of it.
 
 **Every reason is one row of one table,** `REASONS` in `packages/github-shapes/src/notifications.ts`: how long it settles, what it outranks, and whether it wakes an agent. What wakes an agent is also what a person sees as ready for them, read from the same column, so a page and an agent can't disagree. `GET /ready` on the Inbox is the one read of it: the unread notifications with those reasons, and what's waiting for your approval. Add a reason there, and use GitHub's where it has one.
+
+**A reason says why you're in the thread, as GitHub's does, not what happened.** `issues.unblocked`, githost's own event for an issue whose last open blocker here closed, adds no reason: its assignees hear it as `assign`, which wakes an agent, and with nobody assigned its subscribers hear it as they hear a comment (`TO_ASSIGNEES` in `apps/repo/src/notify/notify-recipients.ts`). Its `unblocked` facet names the issue that closed. The close queues one `issues/unblocked` message, which records the events a page at a time, so the close costs the same however many issues it unblocks. It goes to no webhook, feed or timeline: GitHub has none, and the issue's page already shows its blocker closed.
 
 **A team mention is expanded from the team as it stands,** never from a copy, so someone who joined a moment ago is told. The write makes one call however many teams it names. It tells the first page of people, and the queue tells the rest. Only a member of the organization can notify its teams.
 

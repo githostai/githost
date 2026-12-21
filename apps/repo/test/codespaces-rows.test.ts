@@ -2,6 +2,8 @@
 // and selections, and one at every cap (MAX_SECRETS secrets, one selected for MAX_SELECTED repositories and
 // MAX_SELECTED_AGENTS agents, a batch at its most, and many starts remembered for the login). Each stays
 // within what its route declares, its batches priced per item. Every value here is made up.
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
@@ -21,6 +23,13 @@ const KEYS_BY_ISS = {
   repo: TEST_KEYS.repoPrivate,
   api: TEST_KEYS.apiPrivate,
 } as const;
+
+/** Who makes every write here. */
+const ACTOR = {
+  by: { kind: "user", id: 7, owner: null, chain: [] },
+  through: { kind: "signed-in", id: null, session: null },
+  login: "ines",
+};
 
 const claim = (
   iss: keyof typeof KEYS_BY_ISS,
@@ -43,6 +52,13 @@ async function call(
   path: string,
   body?: unknown,
 ): Promise<{ status: number; body: unknown }> {
+  // Every write of a secret says who makes it, and a repository's whose it is, as auth and Repo do.
+  if (method !== "GET" && !/^\/(start|use|claude\/)/.test(path))
+    body = {
+      actor: ACTOR,
+      ...(name.startsWith("r") ? { home: { tenantId: 7, generation: 0 } } : {}),
+      ...(body as Record<string, unknown> | undefined),
+    };
   const res = await env.KeysDomain.getByName(name).fetch(
     "https://keys.local/codespaces" + path,
     {
@@ -104,12 +120,10 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
   const value = await sealedAt(name, user, "made-up-" + "v".repeat(24));
   for (let i = 0; i < secrets; i++)
     await call(name, user, "PUT", "/secrets/S" + String(i).padStart(3, "0"), {
-      by: id,
       value,
       agents: "all",
     });
   const put = await call(name, user, "PUT", "/secrets/T", {
-    by: id,
     value,
     selected: ids(selected, 1),
     selectedAgents: [AGENT, ...ids(agents - 1, 2 ** 40 + 100)],
@@ -120,7 +134,6 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     [LOGIN, '{"made":"up"}'],
   ] as const)
     await call(name, user, "PUT", "/secrets/" + secret, {
-      by: id,
       value: await sealedAt(name, user, v),
     });
   // Starts the login was given: many gone silent past BOOTS_KEPT_MS, and many still remembered.
@@ -249,15 +262,18 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     user,
     "PUT",
     "/secrets/T",
-    { by: id, value, ...both },
+    { value, ...both },
     both.selected.length + both.selectedAgents.length,
   );
   // Every secret given to a new agent: those for selected agents take it, those for all need nothing.
   for (let i = 0; i < secrets; i += 2)
     await call(name, user, "PUT", "/secrets/S" + String(i).padStart(3, "0"), {
-      by: id,
       agents: "selected",
     });
+  // One short of the most, so one more is taken: each name's agents are counted against it.
+  await call(name, user, "PUT", "/secrets/T/agents", {
+    agentIds: ids(agents - 1, 2 ** 40 + 5000),
+  });
   const names = [
     "T",
     ...ids(secrets, 0).map((i) => "S" + String(i).padStart(3, "0")),
@@ -268,8 +284,60 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     user,
     "POST",
     "/agents/" + String(2 ** 40 + 77) + "/select",
-    { names },
+    { names, makerId: null },
     names.length,
+  );
+  // A try that finishes making it replaces them all: with as many, then with none.
+  for (const [what, again] of [
+    ["again", names],
+    ["none", []],
+  ] as const)
+    await at(
+      "POST /codespaces/agents/:agentId(\\d+)/select " + what,
+      name,
+      user,
+      "POST",
+      "/agents/" + String(2 ** 40 + 77) + "/select",
+      { names: again, makerId: null },
+      again.length,
+    );
+  // The same by the agent making it, which has each looked up for itself first; then taken back from it with
+  // all it gave: every agent a secret can be for, but the one that gives.
+  await call(name, user, "PUT", "/secrets/T/agents", { agentIds: [AGENT] });
+  for (const n of names)
+    await call(name, user, "PUT", `/secrets/${n}/agents/${String(AGENT)}`);
+  await at(
+    "POST /codespaces/agents/:agentId(\\d+)/select by an agent",
+    name,
+    user,
+    "POST",
+    "/agents/" + String(2 ** 40 + 78) + "/select",
+    { names, makerId: AGENT },
+    names.length,
+  );
+  // Given as the agent's own makings gave them, under an act as every change is.
+  await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
+    AuditSql.act(
+      state.storage,
+      { actor: Audit.NOBODY, now: 1, homes: [] },
+      () => {
+        for (const given of ids(agents - 2, 2 ** 40 + 20_000))
+          state.storage.sql.exec(
+            "INSERT INTO codespaces_agent_givings (name, agent_id, giver_id) VALUES ('T', ?, ?)",
+            given,
+            AGENT,
+          );
+      },
+    );
+  });
+  await at(
+    "DELETE /codespaces/secrets/:name/agents/:agentId(\\d+) with what it gave",
+    name,
+    user,
+    "DELETE",
+    "/secrets/T/agents/" + String(AGENT),
+    undefined,
+    agents,
   );
 
   // Claude's: the runtime credential, and the login's lease from ask to refuse.
@@ -331,67 +399,6 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     "/secrets/T",
   );
 
-  // A repository's level: its export, a page at a time, and a restore of that page elsewhere.
-  const src = fresh();
-  const srcName = "r" + String(src);
-  const repo = await claim("repo", "codespaces", src);
-  const srcValue = await sealedAt(srcName, repo, "made-up-" + "r".repeat(24));
-  for (let i = 0; i < (most ? Codespaces.MAX_SECRETS : 2); i++)
-    await call(
-      srcName,
-      repo,
-      "PUT",
-      "/secrets/R" + String(i).padStart(3, "0"),
-      {
-        by: 11,
-        value: srcValue,
-      },
-    );
-  let page: unknown = null;
-  {
-    let status = 0;
-    const used = await rowsOf(env.KeysDomain.getByName(srcName), async () => {
-      const r = await call(
-        srcName,
-        await claim("repo", "keys-export", src),
-        "GET",
-        "/export",
-      );
-      status = r.status;
-      page = r.body;
-    });
-    out.set("GET /codespaces/export", { ...used, status, items: 0 });
-  }
-  const rows = (page as { rows: unknown[] }).rows;
-  const dst = fresh();
-  const dstName = "r" + String(dst);
-  // The restored repository already at its most but for this page, so the restore checks the cap.
-  const dstRepo = await claim("repo", "codespaces", dst);
-  const dstValue = await sealedAt(
-    dstName,
-    dstRepo,
-    "made-up-" + "d".repeat(24),
-  );
-  for (let i = 0; i < (most ? Codespaces.MAX_SECRETS - rows.length : 1); i++)
-    await call(
-      dstName,
-      dstRepo,
-      "PUT",
-      "/secrets/D" + String(i).padStart(3, "0"),
-      {
-        by: 11,
-        value: dstValue,
-      },
-    );
-  await at(
-    "POST /codespaces/restore",
-    dstName,
-    await claim("repo", "keys-restore", dst),
-    "POST",
-    "/restore",
-    { source: src, secrets: rows },
-    rows.length,
-  );
   return out;
 }
 

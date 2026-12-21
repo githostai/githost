@@ -34,6 +34,8 @@ import * as Protection from "../src/protection/protection.ts";
 import * as PullsOps from "../src/pulls/pulls-ops.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
+import * as StoredSql from "../src/stored/stored-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import { pathGate, type PathScope } from "../src/repo/path-gate.ts";
@@ -269,8 +271,7 @@ const settles = (access: Repo.ContextAccess): unknown[] =>
       "SELECT payload FROM actor_queue WHERE type = 'packs/settle' ORDER BY messageId",
     )
     .toArray()
-    .map((r) => JSON.parse(r.payload) as { bytes: number })
-    .map((m) => m.bytes);
+    .map(() => RepoSql.selectStored(access.context.sql).bytes);
 
 describe("MergePath", () => {
   it("secret scanning: a githost credential in what the merge made is refused by where it is, never whose, and its holder's Account sent its hash to end it", async () => {
@@ -447,6 +448,8 @@ describe("MergePath", () => {
         pull: PullsSql.selectRow(w.access.context.sql, n),
         packs: packKeys(w.access),
         settles: settles(w.access),
+        // Summed again from everything it counts, after the running total was read.
+        all: StoredSql.recount(w.access.context.sql).bytes,
         pushed: pushedEvents(w.access),
         log: w.access.context.sql
           .exec<{ reason: string; login: string | null }>(
@@ -488,7 +491,9 @@ describe("MergePath", () => {
     expect(out.tip).toBe(C);
     expect(out.pull?.mergedAt).not.toBeNull();
     expect(out.packs).toEqual([params?.["key"]]);
-    expect(out.settles).toEqual([120]);
+    // The merge's reservation is settled by the whole total: its pack (120) and the merge's record.
+    expect(out.all).toBeGreaterThan(120);
+    expect(out.settles).toEqual([out.all]);
     // The base's ref log names the merger, so the acceptance log does too.
     expect(out.log).toEqual({ reason: "merge", login: "octo" });
     // The base's move is a push to it: the `push` webhook and `on: push` workflows read this.

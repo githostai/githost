@@ -245,8 +245,7 @@ async function requireReader(access: Account.ContextAccess): Promise<boolean> {
   const { entity } = context;
   if (AccountOps.isSelf(access)) return entity.siteAdmin;
   if (agentOf(access) !== undefined) return false;
-  // A person's credential, or S(api, instance-export) for one (isSiteAdminReading): usage only reads.
-  if (await AccountOps.isSiteAdminReading(access)) return true;
+  if (await AccountOps.isSiteAdmin(access)) return true;
   const principal = AccountOps.principalOf(access);
   if (
     entity.type === "Organization" &&
@@ -315,9 +314,15 @@ function warningsOf(
         String(pct(storage.used, storage.included)) +
         "%) on the " +
         label +
-        " plan. Over " +
-        PlanConfig.formatBytes(at) +
-        ", pushes and uploads are refused. Free space or upgrade.",
+        " plan. " +
+        // Past where refusing starts, it says pushes are refused now, not that they would be.
+        (storage.used >= at
+          ? "Pushes and uploads are refused until it's under " +
+            PlanConfig.formatBytes(at) +
+            ". Free space or upgrade."
+          : "Over " +
+            PlanConfig.formatBytes(at) +
+            ", pushes and uploads are refused. Free space or upgrade."),
     });
   }
   if (ci.included !== null && ci.used >= ci.included * 0.8) {
@@ -417,7 +422,10 @@ async function usageView(access: Account.ContextAccess): Promise<Plan.Usage> {
       included: limits.storage,
       refusedAt: refused(limits.storage),
     },
-    repositories: { included: limits.repositories },
+    repositories: {
+      count: answer.usage.repoCount,
+      included: limits.repositories,
+    },
     agents: {
       count: AgentsSql.selectLiveCount(sql),
       included: limits.agents,

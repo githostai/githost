@@ -21,6 +21,7 @@ import { mintRepoSeal } from "../../repo/mint.ts";
 import type * as Tenant from "../tenant.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import { ROLE_HELD_MS, TOLD_AT_ONCE } from "./reach-askers.ts";
+import * as TeamRanksOps from "./team-ranks-ops.ts";
 import { within } from "./within.ts";
 
 /** `repoId` is being answered a role it may hold: noted in memory, no row. */
@@ -39,6 +40,8 @@ function changed(context: Tenant.Context): void {
     epoch: TenantSql.bumpEpoch(context.sql),
   };
   if (untold(context, null, now).length > 0) queue(context, now);
+  // A place or a grant that changed in this act is caught up with in team_ranks.
+  TeamRanksOps.queueIfDue(context, now);
 }
 
 function untold(

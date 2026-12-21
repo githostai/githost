@@ -314,6 +314,21 @@ async function runnerDisk(
   });
 }
 
+/**
+ * `PUT /session/machine-ask`: a start of the agent's held on its person, or no longer (null), from its
+ * codespace's or computer's queue (githost/program#474). 1 call.
+ */
+async function setMachineAsk(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  ask: Session.MachineAsk | null,
+): Promise<void> {
+  const body: Session.MachineAskBody = { ask };
+  await Client.callAccount(access, ref, "PUT", "/session/machine-ask", {
+    json: body,
+  });
+}
+
 /** `POST /session/codespace`: the agent's machine changed state (auth `runner-queue/moved`). */
 async function runnerMachine(
   access: Client.AccountAccess,
@@ -615,6 +630,39 @@ async function appendTranscript(
   return response.json<Session.TranscriptAppended>();
 }
 
+/** `PUT /transcripts/:session/changes`: what its agent has changed and not pushed, the body as its runner sent it. */
+async function putChanges(
+  access: Client.AccountStreamAccess,
+  ref: Account.Ref,
+  session: string,
+  bytes: Uint8Array,
+): Promise<Session.ChangesTaken> {
+  const response = await Client.callAccountBytes(
+    access,
+    ref,
+    "PUT",
+    "/transcripts/" + segment(session) + "/changes",
+    bytes,
+  );
+  return response.json<Session.ChangesTaken>();
+}
+
+/** `GET /transcripts/:session/changes`: the same, for whoever may read the transcript. */
+async function getChanges(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  session: string,
+): Promise<Session.Changes> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "GET",
+    "/transcripts/" + segment(session) + "/changes",
+    null,
+  );
+  return response.json<Session.Changes>();
+}
+
 /**
  * `POST /transcripts/:session` with the part as text (the plugin's, whole JSON lines): the agent
  * itself, for its own session on a machine. `start` counts bytes, as the text's UTF-8 does.
@@ -647,7 +695,7 @@ interface MachineAccess {
 }
 
 /**
- * `GET /machine/:op` or `PUT /machine/file` (program#394): a person's call into the agent's machine, its
+ * `GET /machine/:op` or `PUT /machine/:op` (program#394): a person's call into the agent's machine, its
  * query carried, and the answer returned as it is, a refusal included: a shell's WebSocket (101) and a file's
  * body pass through untouched, and the caller reads a refusal's status. One subrequest.
  */
@@ -665,6 +713,8 @@ async function machine(
     "content-length",
     "content-digest",
     "if-none-match",
+    "if-match",
+    "x-githost-find",
   ]) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
@@ -727,20 +777,24 @@ async function getCodespace(
   return response.json<Session.Codespace>();
 }
 
-/** `POST /codespace/tunnel`: whose tunnel a `ports` tunnel token opens, now. One subrequest. */
+/**
+ * `POST /codespace/tunnel`: whose tunnel a `ports` tunnel token opens, now, and with `ports`, what listens
+ * in its machine. One subrequest.
+ */
 async function codespaceTunnel(
   access: Client.AccountAccess,
   ref: Account.Ref,
   token: string,
-): Promise<{ readonly agentId: number; readonly by: number }> {
+  ports = false,
+): Promise<Session.OpenedTunnel> {
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
     "/codespace/tunnel",
-    { json: { token } },
+    { json: { token, ports } },
   );
-  return response.json<{ readonly agentId: number; readonly by: number }>();
+  return response.json<Session.OpenedTunnel>();
 }
 
 /** `POST /codespace/start` or `/stop`: GitHub's start or stop, and the codespace after. One subrequest. */
@@ -760,6 +814,9 @@ async function codespaceAct(
 }
 
 export {
+  setMachineAsk,
+  getChanges,
+  putChanges,
   appendTranscriptText,
   getCodespace,
   codespaceTunnel,

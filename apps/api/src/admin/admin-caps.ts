@@ -11,7 +11,7 @@
 import * as CapsClient from "@githost/auth/caps-client";
 import type * as Caps from "@githost/auth/caps";
 import { HttpError } from "@githost/lib/http-error";
-import { accountAccess, idOf, siteAdminOr404 } from "./admin-account-backup.ts";
+import { accountAccess, idOf, siteAdminOr404 } from "./admin-account.ts";
 import type { AdminCall } from "./admin-ops.ts";
 
 const NAMES: readonly Caps.Name[] = [
@@ -19,6 +19,7 @@ const NAMES: readonly Caps.Name[] = [
   "agents",
   "tokens",
   "runners",
+  "codespaces",
   "repositories",
   "requests",
 ];
@@ -52,6 +53,7 @@ function viewShape(login: string, view: Caps.View) {
       agents: entry(view.caps.agents),
       tokens: entry(view.caps.tokens),
       runners: entry(view.caps.runners),
+      codespaces: entry(view.caps.codespaces),
       repositories: entry(view.caps.repositories),
       requests: entry(view.caps.requests),
     },

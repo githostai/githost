@@ -59,6 +59,7 @@ import { checkSources } from "./sources.ts";
 import { env } from "./env.ts";
 import { pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
+import { rewordedProblem } from "./listed-queries.ts";
 import { takeTurn, type Turn } from "./turns.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -72,6 +73,55 @@ const node = process.execPath;
 // leaves the CPU idle.
 const API_FIRST = "accounts,search,limits,plans";
 const API_WAITS = "ci,wakes";
+
+/**
+ * The API shards a change to tests/api reaches: a part's own file (tests/api/<part>.ts, a name in run.ts's PARTS)
+ * runs the shard that holds it; a helper runs the shards of the parts that import it, followed through the
+ * helpers between; one run.ts imports, or run.ts itself, reaches every part, and runs them all.
+ */
+function apiShardsReached(files: readonly string[]): string[] {
+  const dir = join(root, "tests/api");
+  const todo = files
+    .filter(
+      (f) => /^tests\/api\/[\w-]+\.ts$/.test(f) && existsSync(join(root, f)),
+    )
+    .map((f) => f.slice(10, -3));
+  if (files.some((f) => f.startsWith("tests/api/")) && todo.length === 0)
+    return ["api"];
+  const sources = new Map(
+    readdirSync(dir)
+      .filter((f) => f.endsWith(".ts"))
+      .map(
+        (f) => [f.slice(0, -3), readFileSync(join(dir, f), "utf8")] as const,
+      ),
+  );
+  const parts = [
+    ...(
+      /const PARTS = \[([^\]]*)\]/.exec(sources.get("run") ?? "")?.[1] ?? ""
+    ).matchAll(/"([\w-]+)"/g),
+  ].map((m) => m[1]);
+  const seen = new Set<string>();
+  const shards = new Set<string>();
+  while (todo.length > 0) {
+    const name = todo.pop() ?? "";
+    if (seen.has(name)) continue;
+    seen.add(name);
+    if (name === "run") return ["api"];
+    if (parts.includes(name)) {
+      shards.add(
+        API_FIRST.split(",").includes(name)
+          ? "api/1"
+          : API_WAITS.split(",").includes(name)
+            ? "api/3"
+            : "api/2",
+      );
+      continue;
+    }
+    for (const [other, source] of sources)
+      if (source.includes(`"./${name}.ts"`)) todo.push(other);
+  }
+  return [...shards].sort();
+}
 
 /** A suite: its command, and when and how it runs. */
 interface Suite {
@@ -174,14 +224,19 @@ const filesOf = (...patterns: string[]): string[] =>
     return found.sort();
   });
 const SUITES: Suite[] = [
-  // The preflight checks' own tests (machine paths and TypeScript only; the scans run below), and the bin cache's.
+  // The preflight checks' own tests (machine paths and TypeScript only; the scans run below), the bin cache's, and the
+  // upgrade test's (its own run needs the commit an instance is on: docs/contributing/storage.md).
   {
     name: "paths",
     cmd: [
       node,
       "--test",
       "--test-reporter=spec",
-      ...filesOf("tests/paths/*.test.ts", "tests/build/*.test.ts"),
+      ...filesOf(
+        "tests/paths/*.test.ts",
+        "tests/build/*.test.ts",
+        "tests/upgrade/*.test.ts",
+      ),
     ],
     build: false,
     light: true,
@@ -293,23 +348,6 @@ const SUITES: Suite[] = [
         (f) => !/\/rows(-hold)?\.test\.ts$/.test(f),
       ),
     ],
-    prebuilt: true,
-  },
-  // The backup test (tests/backup/run.ts): scripts/backup.ts's export and restore end to end, on a
-  // seeded instance and onto a second, empty one. Same version only: there is no data migration.
-  { name: "backup", cmd: [node, "tests/backup/run.ts"], prebuilt: true },
-  // The same end to end where nothing serves the acceptance interface (tests/backup/plain.ts), as on
-  // nearly every self-hosted instance.
-  {
-    name: "backup-plain",
-    cmd: [node, "tests/backup/plain.ts"],
-    prebuilt: true,
-  },
-  // The scheduled backup (tests/backup/scheduled.ts): backup-scheduled.ts as its Container runs it, with
-  // no credential, through BackupEgress's own code and api's instance-export reads, to a locked bucket.
-  {
-    name: "backup-scheduled",
-    cmd: [node, "tests/backup/scheduled.ts"],
     prebuilt: true,
   },
   // Sign-in with GitHub, Google and OIDC against a local mock IdP (tests/signin/): the flows, the
@@ -481,25 +519,29 @@ async function slot(): Promise<() => void> {
  */
 if (args.includes("--plan")) {
   const names = new Set(chosen.map((s) => s.name));
+  // Longest first: a run gets 8 machines at a time (suites.yml), so what starts last should be short, and a
+  // full run ends with its longest suite. By main's own run of 2026-12-20: system 19 min, billing 17, api/3 13.
   const MACHINES: readonly (readonly string[])[] = [
-    ["tsc", "fmt", "lint", "paths", "plugin", "brand", "selfhost", "config"],
+    ["system"],
+    ["billing", "rows"],
     ["cargo", "clippy"],
-    ["api/1", "api"],
-    ["api/2"],
     ["api/3"],
-    ["web", "battery", "gh"],
-    ["billing", "backup", "backup-plain", "backup-scheduled", "rows"],
-    ["serve"],
+    ["api/2"],
     ["ui", "signin"],
+    ["api/1", "api"],
+    ["web", "battery", "gh"],
+    ["serve"],
+    ["tsc", "fmt", "lint", "paths", "plugin", "brand", "selfhost", "config"],
   ];
   const plan: string[][] = [];
-  if (names.delete("unit")) plan.push(...unitParts.map((u) => [u.name]));
+  const unit = names.delete("unit");
   for (const m of MACHINES) {
     const here = m.filter((n) => names.delete(n));
     if (here.length > 0) plan.push(here);
   }
   // Anything named nowhere above (a suite added later) gets a machine of its own.
   for (const n of names) plan.push([n]);
+  if (unit) plan.push(...unitParts.map((u) => [u.name]));
   // Where the base isn't known to whoever runs it (away.ts's machines hold one commit), the files go along.
   const changed =
     onlyChange && process.env.GATE_BASE === undefined
@@ -522,8 +564,16 @@ if (args.includes("--plan")) {
               `WEB_FOR='${reach.pages.join(",")}' node scripts/gate.ts --only web`,
             ]
           : [];
+  // A change to tests/api runs the API shard that holds each changed part, on a machine of its own, since it serves
+  // githost too; a change to what the parts share (run.ts, a helper) runs every shard. A changed API test otherwise
+  // reached main without having run anywhere.
+  const api = onlyChange
+    ? apiShardsReached(changed ?? changedFiles(root, gateBase) ?? []).map(
+        (s) => `node scripts/gate.ts --only ${s}`,
+      )
+    : [];
   // Written whole before exiting: process.exit() with stdout a pipe cut a long plan at 64 KB.
-  const out = `${JSON.stringify([...plan.map((m) => `${files}node scripts/gate.ts --only ${m.join(",")}`), ...web])}\n`;
+  const out = `${JSON.stringify([...plan.map((m) => `${files}node scripts/gate.ts --only ${m.join(",")}`), ...web, ...api])}\n`;
   process.stdout.write(out, () => process.exit(0));
   await new Promise<never>(() => {});
 }
@@ -584,6 +634,16 @@ if (args.includes("--plan")) {
       );
       process.exit(1);
     }
+  }
+  // Before a landing, and on this machine: GitHub's have one commit, and this compares two.
+  const reworded = rewordedProblem(
+    root,
+    gateBase,
+    changedFiles(root, gateBase) ?? [],
+  );
+  if (reworded !== undefined) {
+    console.error(reworded);
+    process.exit(1);
   }
   if (preflightOnly) {
     console.log("gate: preflight clean");

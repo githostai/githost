@@ -14,12 +14,13 @@ use std::time::Duration;
 
 /// Where helpers reach the runner: a Unix socket path (the default: only this user can open it,
 /// and the peer's uid is checked), or `tcp:127.0.0.1:<port>` where Unix sockets can't be bound
-/// (some sandboxes refuse them). Over TCP the nonce alone identifies the session.
+/// (some sandboxes refuse them). Over TCP the nonce alone identifies the session, so it's never on a
+/// command line, which any account on the computer can read.
 pub fn is_tcp(addr: &str) -> bool {
     addr.starts_with("tcp:")
 }
 
-type Lookup = dyn Fn(&str, Asker) -> Option<(String, String)> + Send + Sync;
+type Lookup = dyn Fn(&str, Asker) -> Result<(String, String), String> + Send + Sync;
 
 /// Which helper asks. Only the MCP server's shows that a session came up with what it was launched with:
 /// git's is asked by githostd's own clones too.
@@ -62,10 +63,11 @@ fn close_where(which: impl Fn(&std::net::SocketAddr) -> bool) {
 }
 
 /// Answer helpers at `addr` until the process ends or `close`; returns the address bound (a TCP port of 0
-/// becomes the one chosen). `lookup(nonce, asker)` gives `(login, token)`.
+/// becomes the one chosen). `lookup(nonce, asker)` gives `(login, token)`, or why there's none, in words the
+/// helper prints.
 pub fn serve(
     addr: &str,
-    lookup: impl Fn(&str, Asker) -> Option<(String, String)> + Send + Sync + 'static,
+    lookup: impl Fn(&str, Asker) -> Result<(String, String), String> + Send + Sync + 'static,
 ) -> std::io::Result<String> {
     let lookup: std::sync::Arc<Lookup> = std::sync::Arc::new(lookup);
     if let Some(a) = addr.strip_prefix("tcp:") {
@@ -156,6 +158,9 @@ fn same_user(s: &UnixStream) -> bool {
     }
 }
 
+/// What the helpers hear for a nonce that's no session's here.
+pub const NOT_HERE: &str = "this session isn't running on this runner";
+
 fn answer(r: impl std::io::Read, mut w: impl Write, lookup: &Lookup) -> std::io::Result<()> {
     let mut line = String::new();
     BufReader::new(r.take(4096)).read_line(&mut line)?;
@@ -165,14 +170,37 @@ fn answer(r: impl std::io::Read, mut w: impl Write, lookup: &Lookup) -> std::io:
     } else {
         Asker::Git
     };
-    let reply = match v["nonce"].as_str().and_then(|n| lookup(n, asker)) {
-        Some((login, token)) => serde_json::json!({ "login": login, "token": token }),
-        None => serde_json::json!({ "error": "this session isn't running on this runner" }),
+    let found = match v["nonce"].as_str() {
+        Some(n) => lookup(n, asker),
+        None => Err(NOT_HERE.to_string()),
+    };
+    let reply = match found {
+        Ok((login, token)) => serde_json::json!({ "login": login, "token": token }),
+        Err(why) => serde_json::json!({ "error": why }),
     };
     writeln!(w, "{reply}")
 }
 
 /// Ask the runner for the session's current credential.
+/// Whether the runner answers at `addr`, trying for `within`: long enough to ride out its restart
+/// into a new version, which leaves the address unanswered for a moment.
+pub fn answers(addr: &str, within: Duration) -> bool {
+    let until = std::time::Instant::now() + within;
+    loop {
+        let up = match addr.strip_prefix("tcp:") {
+            Some(a) => std::net::TcpStream::connect(a).is_ok(),
+            #[cfg(unix)]
+            None => UnixStream::connect(addr).is_ok(),
+            #[cfg(windows)]
+            None => false,
+        };
+        if up || std::time::Instant::now() >= until {
+            return up;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
 pub fn ask(addr: &str, nonce: &str, asker: Asker) -> Result<(String, String), String> {
     let req = format!(
         "{}\n",
@@ -392,7 +420,7 @@ mod tests {
     #[test]
     fn the_runner_hears_which_helper_asks() {
         let helper = serve("tcp:127.0.0.1:0", |_, by| {
-            Some(("o/a".to_string(), format!("{by:?}")))
+            Ok(("o/a".to_string(), format!("{by:?}")))
         })
         .unwrap();
         for by in [Asker::Git, Asker::Mcp] {
@@ -405,7 +433,11 @@ mod tests {
     fn the_helper_is_reached_through_an_http_proxy_when_not_directly() {
         // A proxy that tunnels to the helper, as the sandbox's does.
         let helper = serve("tcp:127.0.0.1:0", |n, _| {
-            (n == "mine").then(|| ("o/a".to_string(), "t".to_string()))
+            if n == "mine" {
+                Ok(("o/a".to_string(), "t".to_string()))
+            } else {
+                Err(NOT_HERE.to_string())
+            }
         })
         .unwrap();
         let target = helper.strip_prefix("tcp:").unwrap().to_string();
@@ -448,7 +480,7 @@ mod tests {
 
     #[test]
     fn closed_its_port_is_free_for_the_next_version() {
-        let at = serve("tcp:127.0.0.1:0", |_, _| None).unwrap();
+        let at = serve("tcp:127.0.0.1:0", |_, _| Err(NOT_HERE.to_string())).unwrap();
         let a = at.strip_prefix("tcp:").unwrap().to_string();
         close_where(|x| x.to_string() == a);
         let mut bound = None;

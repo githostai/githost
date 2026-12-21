@@ -276,12 +276,23 @@ function pageConnection<V, T>(
         : { from: at.from, skip: at.skip + i + 1 };
     return { node: make(v), cursor: encodeCursor(after) };
   });
-  return connection(
+  const c = connection(
     out,
     total,
     rest || page.next !== null,
     at.from !== "" || at.skip > 0,
   );
+  // An empty page with more to look through still says where from: a client that goes on without a
+  // cursor (gh does) would ask for the first page for ever.
+  return out.length > 0 || rest || page.next === null
+    ? c
+    : {
+        ...c,
+        pageInfo: {
+          ...c.pageInfo,
+          endCursor: encodeCursor({ from: page.next, skip: 0 }),
+        },
+      };
 }
 
 /** A connection whose total is read only when asked for (a list whose page has no count). */
@@ -1901,12 +1912,25 @@ class PullRequestNode extends Conversation {
     if (fork === undefined || head.goneAt !== null) return null;
     // Fields past its names need the fork's own view (the plan's `forkRepo`): read it, on the
     // caller's seal, exactly when one is selected. A fork the caller can't see answers null.
-    if (selectsAny(info, FORK_VIEW_FIELDS)) {
-      const view = await this.ctx.data.forkView(fork.id);
-      return view === null
-        ? null
-        : new RepositoryNode(this.ctx, undefined, factsOf({ dir: fork, view }));
-    }
+    const seen = selectsAny(info, FORK_VIEW_FIELDS)
+      ? await this.ctx.data
+          .forkView(fork.id)
+          .then((view) =>
+            view === null
+              ? null
+              : new RepositoryNode(
+                  this.ctx,
+                  undefined,
+                  factsOf({ dir: fork, view }),
+                ),
+          )
+      : // Its names too are for its readers: the page's forks in one read.
+        await this.ctx.itemRepository(fork.id);
+    if (seen !== null) return seen;
+    // Whoever reads a base that isn't public holds a role on it, and its private fork is named to
+    // them, as GitHub's private forks take on their upstream's access: its names, read as private.
+    // A public base's visitor gets only the forks they can open.
+    if (factsOf(this.scope).visibility === "public") return null;
     return new RepositoryNode(this.ctx, undefined, {
       id: fork.id,
       owner: { id: fork.ownerId, login: fork.owner, type: fork.ownerType },

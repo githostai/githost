@@ -22,7 +22,15 @@ const row = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "running", since: 1, session: "s", resting: null },
+  run: {
+    state: "running",
+    since: 1,
+    session: "s",
+    resting: null,
+    cause: null,
+    last: null,
+  },
+  asks: null,
   goal: null,
   held: null,
   stop: null,
@@ -35,14 +43,16 @@ const row = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
-  budgetSpentAt: null,
+  statusElsewhere: false,
+  spendWithheld: false,
+  unavailable: false,
   goalWithheld: false,
   creatorLeft: false,
   mayCall: false,
   ...more,
 });
 const one = (more: Partial<Listing.Listed>) =>
-  ledOf([{ agents: [row(1, 5, more)], more: false }], null).agents[0];
+  ledOf([{ agents: [row(1, 5, more)], more: false, quiet: 0 }], null).agents[0];
 
 const held = (state: Listing.GoalState): Partial<Listing.Listed> => ({
   goal: "geo/orbit#4",
@@ -60,8 +70,8 @@ const held = (state: Listing.GoalState): Partial<Listing.Listed> => ({
 void test("every owner's are one list, whoever spoke last first, and say when there are more", () => {
   const two = ledOf(
     [
-      { agents: [row(1, 10), row(2, 30)], more: false },
-      { agents: [row(3, 20, { status: null })], more: false },
+      { agents: [row(1, 10), row(2, 30)], more: false, quiet: 0 },
+      { agents: [row(3, 20, { status: null })], more: false, quiet: 0 },
     ],
     null,
   );
@@ -74,9 +84,12 @@ void test("every owner's are one list, whoever spoke last first, and say when th
     ],
   );
   assert.equal(two.more, false);
-  assert.equal(ledOf([{ agents: [row(1, 1)], more: true }], null).more, true);
+  assert.equal(
+    ledOf([{ agents: [row(1, 1)], more: true, quiet: 0 }], null).more,
+    true,
+  );
   const many = Array.from({ length: LED_SHOWN + 1 }, (_, i) => row(i + 1, i));
-  const cut = ledOf([{ agents: many, more: false }], null);
+  const cut = ledOf([{ agents: many, more: false, quiet: 0 }], null);
   assert.equal(cut.agents.length, LED_SHOWN);
   assert.equal(cut.more, true);
 });
@@ -92,12 +105,24 @@ void test("its goal is the sentence it was set, and whether it's done; a cleared
   assert.equal(one({ goal: "geo/orbit#4" })?.goal, null);
 });
 
+/** Its budget, spent since 4. */
+const BROKE = { spent: 5, budget: 5, allotted: 0, exhaustedAt: 4 };
+
 void test("one running between turns is at rest, as an asleep one is, since its turn ended (githost#470)", () => {
   const at = (more: Partial<Listing.Listed>) =>
     conditionOf(row(1, 5, more), null);
   assert.equal(at({}).state, "running");
   assert.deepEqual(
-    at({ run: { state: "running", since: 1, session: "s", resting: 7 } }),
+    at({
+      run: {
+        state: "running",
+        since: 1,
+        session: "s",
+        resting: 7,
+        cause: null,
+        last: null,
+      },
+    }),
     {
       state: "asleep",
       label: null,
@@ -110,29 +135,87 @@ void test("one running between turns is at rest, as an asleep one is, since its 
   // Out of budget says so, whatever its turn.
   assert.equal(
     at({
-      run: { state: "running", since: 1, session: "s", resting: 7 },
-      budgetSpentAt: 4,
+      run: {
+        state: "running",
+        since: 1,
+        session: "s",
+        resting: 7,
+        cause: null,
+        last: null,
+      },
+      asks: null,
+      spend: BROKE,
     }).state,
     "exhausted",
   );
 });
 
+void test("one waiting for a place says so, not working, since it began to wait; out of budget comes first (githost#452)", () => {
+  const waits = (state: "starting" | "asleep" | "running") => ({
+    run: {
+      state,
+      since: 1,
+      session: "s",
+      resting: null,
+      cause: null,
+      last: null,
+    },
+    machine: {
+      size: "standard-1" as const,
+      state: "Queued" as const,
+      since: 6,
+      idleMinutes: null,
+      repoId: null,
+      mayOpen: false,
+    },
+  });
+  const at = (more: Partial<Listing.Listed>) =>
+    conditionOf(row(1, 5, more), null);
+  for (const state of ["starting", "asleep"] as const) {
+    assert.equal(at(waits(state)).state, "waiting");
+    assert.equal(at(waits(state)).since, 6);
+  }
+  assert.equal(at(waits("running")).state, "running");
+  assert.equal(at({ ...waits("starting"), spend: BROKE }).state, "exhausted");
+});
+
 void test("one that stopped says why, and whether someone chose it; one at work or not getting messages doesn't", () => {
   assert.equal(one({})?.stopped, null);
   assert.equal(
-    one({ run: { state: "unheard", since: 1, session: "s", resting: null } })
-      ?.stopped,
+    one({
+      run: {
+        state: "unheard",
+        since: 1,
+        session: "s",
+        resting: null,
+        cause: null,
+        last: null,
+      },
+    })?.stopped,
     null,
   );
   assert.deepEqual(
     one({ stop: { at: 3, by: "ines", why: "on hold" } })?.stopped,
     { why: "by ines: on hold", chosen: true, since: 3 },
   );
-  assert.deepEqual(one({ budgetSpentAt: 4 })?.stopped, {
+  assert.deepEqual(one({ spend: BROKE })?.stopped, {
     why: "its budget is spent",
     chosen: false,
     since: 4,
   });
+});
+
+void test("one the viewer isn't told about says only that it isn't available", () => {
+  const seen = conditionOf(row(1, 5, { unavailable: true }), null);
+  assert.deepEqual(seen, {
+    state: "unavailable",
+    label: null,
+    why: null,
+    chosen: false,
+    since: null,
+    session: null,
+  });
+  assert.equal(one({ unavailable: true })?.stopped, null);
 });
 
 void test("an agent's words on Home are their first paragraph, never cut where they lead into a list", () => {
@@ -154,5 +237,63 @@ void test("an agent's words on Home are their first paragraph, never cut where t
   assert.equal(
     leadWords("  One line, and no more.  "),
     "One line, and no more.",
+  );
+});
+
+void test("those waiting for the viewer's answer come first, the longest waiting first, and nobody else's question moves a row (githost#653)", () => {
+  const led = ledOf(
+    [
+      {
+        agents: [
+          row(1, 50),
+          row(2, 10, {
+            asks: {
+              account: 7,
+              at: 30,
+              on: "message",
+              repoId: null,
+              thing: null,
+              machine: null,
+              machineName: null,
+            },
+          }),
+          row(3, 20, {
+            asks: {
+              account: 7,
+              at: 20,
+              on: "message",
+              repoId: null,
+              thing: null,
+              machine: null,
+              machineName: null,
+            },
+          }),
+          row(4, 40, {
+            asks: {
+              account: 8,
+              at: 5,
+              on: "message",
+              repoId: null,
+              thing: null,
+              machine: null,
+              machineName: null,
+            },
+          }),
+        ],
+        more: false,
+        quiet: 0,
+      },
+    ],
+    null,
+    7,
+  );
+  assert.deepEqual(
+    led.agents.map((a) => [a.agentId, a.asksYou]),
+    [
+      [3, 20],
+      [2, 30],
+      [1, null],
+      [4, null],
+    ],
   );
 });

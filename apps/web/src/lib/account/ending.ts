@@ -26,13 +26,14 @@ export const ownerOf = (login: string): string => login.split("/")[0] ?? login;
 
 /**
  * Whether an agent starts ticked: not one already being carried on, one refused, one never used, or
- * one that a token since replaced, revoked or gone made. A person ticks those knowing them.
+ * one that a token since replaced, revoked or gone made or gave its own, theirs or another owner's. A person ticks those knowing them.
  */
 export const startsTicked = (a: Credential.EndingListed): boolean =>
   a.until === null &&
   a.refused === null &&
   a.usedAt !== null &&
-  a.madeWith === null;
+  a.madeWith === null &&
+  a.givenWith === null;
 
 const self = async (s: Services, viewerId: number, on: string | null) =>
   [

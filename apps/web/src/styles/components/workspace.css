@@ -1,0 +1,1027 @@
+/* A place to work in on a machine (islands/workspace/; program#489): files at the side, the open ones as tabs over an
+   editor, terminals below. It's the whole screen and each part scrolls by itself, so the tabs, the terminal
+   and what's said about a file stay where they are. Its controls are the machine's (machine.css). */
+.page-bare {
+  height: 100dvh;
+}
+.page-bare .mc {
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+}
+.ws [hidden] {
+  display: none !important;
+}
+.ws {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) / 17rem minmax(0, 1fr);
+  background: var(--bg-canvas);
+}
+.ws[hidden] {
+  display: none;
+}
+.ws-terminal {
+  grid-template-columns: minmax(0, 1fr);
+}
+.ws-terminal :is(.ws-side, .ws-tabs, .ws-view) {
+  display: none;
+}
+
+/* The side: the tree, or a search. */
+.ws-side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-subtle);
+  border-inline-end: 1px solid var(--border-default);
+}
+.ws-side-h {
+  display: grid;
+  gap: var(--space-inline);
+  padding: var(--space-inline);
+}
+.ws-side-h .mc-fseg {
+  display: flex;
+}
+.ws-side-h .mc-fseg button {
+  flex: 1;
+  padding-inline: var(--space-inline);
+  white-space: nowrap;
+}
+.ws-side-acts {
+  display: flex;
+  gap: var(--space-pair);
+}
+.ws-find-go {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  min-height: var(--control-md);
+  padding: 0 var(--space-inline);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg-canvas);
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  text-align: start;
+  cursor: text;
+}
+.ws-find-go > span {
+  flex: 1;
+}
+.ws-find-go:hover {
+  color: var(--fg-default);
+}
+.ws-tree {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--space-inline) var(--space-parts);
+  font-size: var(--text-sm);
+}
+.ws-new {
+  display: grid;
+  gap: var(--space-pair);
+  padding: var(--space-pair) var(--space-pair) var(--space-inline);
+}
+.ws-new label {
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.ws :is(.ws-new, .ws-search) input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-md);
+  padding: 0 var(--space-inline);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--fg-default);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+}
+.ws-new input {
+  font-family: var(--font-mono);
+}
+
+.ws-tree .mc-take {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.ws-ch .mc-tn,
+.ws-mark {
+  color: var(--fg-attention);
+}
+.ws-mark {
+  flex: none;
+  font-size: var(--text-xs);
+}
+.ws-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 12rem;
+  padding: var(--space-pair);
+  color: var(--fg-default);
+  background: var(--bg-overlay);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-overlay);
+}
+.ws-menu > * {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0 var(--space-inline);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ws-menu > :is(:hover, :focus-visible) {
+  background: var(--bg-selected);
+}
+
+/* The row of keys a phone's keyboard lacks, only where there's no keyboard to hand. */
+@media (hover: hover) and (pointer: fine) {
+  .ws-dock .mc-keys {
+    display: none;
+  }
+}
+.ws-ch-you {
+  flex: none;
+  padding: 0 var(--space-pair);
+  border-radius: var(--radius-full);
+  background: var(--bg-accent-subtle);
+  color: var(--fg-accent);
+  font-size: var(--text-xs);
+}
+
+/* What shows, on a phone alone. */
+.ws-one {
+  display: none;
+}
+.ws-count {
+  margin-inline-start: var(--space-pair);
+  padding: 0 0.375rem; /* spacing: a count beside its word */
+  border-radius: var(--radius-full);
+  background: var(--bg-active);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* What's changed: each file with how much, and the commits nobody else has yet. */
+.ws-changes {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--space-inline) var(--space-parts);
+  font-size: var(--text-sm);
+}
+.ws-changes :is(p, h2) {
+  margin: var(--space-parts) var(--space-pair) var(--space-pair);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.ws-changes h2 {
+  font-weight: var(--fw-medium);
+  color: var(--fg-default);
+}
+.ws-changes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ws-changes li {
+  display: flex;
+  align-items: center;
+}
+.ws-changes li > input {
+  flex: none;
+  margin: 0 var(--space-pair);
+  accent-color: var(--fg-accent);
+}
+.ws-commit,
+.ws-commit form {
+  display: grid;
+  gap: var(--space-inline);
+}
+.ws-commit {
+  margin-block-start: var(--space-inline);
+}
+.ws :is(.ws-commit textarea, .ws-commit input) {
+  width: 100%;
+  min-height: var(--control-md);
+  padding: var(--space-pair) var(--space-inline);
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--fg-default);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  resize: vertical;
+  field-sizing: content;
+  max-height: 12rem;
+}
+.ws-commit .btn-link {
+  justify-self: start;
+  margin-inline: var(--space-pair);
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+.ws-changes .ws-commit p {
+  margin: 0 var(--space-pair);
+  font-size: var(--text-sm);
+}
+.ws-changes .ws-commit .ws-good {
+  color: var(--fg-success);
+}
+.ws-changes .ws-commit .ws-bad {
+  color: var(--fg-danger);
+}
+.ws-commit pre {
+  margin: 0;
+  max-height: 12rem;
+  overflow: auto;
+  padding: var(--space-inline);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
+  background: var(--bg-inset);
+  border-radius: var(--radius-control);
+}
+.ws-changes li > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  width: 100%;
+  min-height: 1.875rem;
+  padding: 0 var(--space-pair);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  font: inherit;
+  color: var(--fg-default);
+  text-align: start;
+  cursor: pointer;
+}
+.ws-changes li > button:is(:hover, [aria-current]) {
+  background: var(--bg-selected);
+}
+.ws-ch-n {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-ch-n > span {
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.ws-ch-c {
+  flex: none;
+  display: flex;
+  gap: var(--space-pair);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ws-ch-note {
+  margin: 0;
+  padding: var(--space-pair);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.ws-ch-commits li {
+  padding: var(--space-pair);
+  overflow-wrap: anywhere;
+}
+.ws-diff {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.ws-diff .ch-lines {
+  border: 0;
+}
+.ws-diff .ch-ln button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.ws-diff .ch-ln button:hover {
+  color: var(--fg-accent);
+  text-decoration: underline;
+}
+
+/* Searching what's in the files. */
+.ws-search {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-inline);
+  padding: 0 var(--space-inline);
+  font-size: var(--text-sm);
+}
+.ws-search-box {
+  display: flex;
+  gap: var(--space-pair);
+}
+.ws-search-box [role="group"] {
+  display: flex;
+}
+.ws-search-box button {
+  min-width: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--fg-muted);
+  font: var(--text-xs) var(--font-mono);
+  cursor: pointer;
+}
+.ws-search-box button[aria-pressed="true"] {
+  color: var(--fg-default);
+  background: var(--bg-active);
+}
+.ws-search-end {
+  margin: 0;
+  min-height: 1.125rem;
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+.ws-search ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ws-search-l {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.ws-search-l p {
+  margin: var(--space-inline) 0 var(--space-pair);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.ws-search-l p b {
+  font-size: var(--text-sm);
+  font-weight: var(--fw-medium);
+  color: var(--fg-default);
+}
+.ws-search-l button {
+  display: flex;
+  gap: var(--space-inline);
+  width: 100%;
+  min-height: 1.5rem;
+  align-items: center;
+  padding: 0 var(--space-pair);
+  border: 0;
+  border-radius: 4px; /* spacing: a corner on one line of text or a mark, too small for a control's */
+  background: none;
+  color: var(--fg-default);
+  text-align: start;
+  cursor: pointer;
+}
+.ws-search-l button:hover {
+  background: var(--bg-selected);
+}
+.ws-search-n {
+  flex: none;
+  min-width: 2rem;
+  text-align: end;
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ws-search-l code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  font-size: var(--text-xs);
+}
+.ws :is(.ws-search, .ws-find) mark {
+  color: inherit;
+  font-weight: var(--fw-medium);
+  background: var(--bg-attention-subtle);
+  box-shadow: inset 0 -1px var(--fg-attention);
+}
+
+/* The open files, as tabs. */
+.ws-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.ws-tabs {
+  flex: none;
+  display: flex;
+  min-height: 2.25rem;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-default);
+}
+.ws-back {
+  display: none;
+}
+.ws-tabs ul {
+  display: flex;
+  min-width: 0;
+  margin: 0 0 -1px; /* spacing: the open tab covers the line under the tabs */
+  padding: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  list-style: none;
+}
+.ws-tabs li {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-inline-end: 1px solid var(--border-default);
+  border-bottom: 1px solid transparent;
+  color: var(--fg-muted);
+}
+.ws-tabs li[data-on] {
+  background: var(--bg-canvas);
+  color: var(--fg-default);
+  box-shadow: inset 0 2px var(--fg-accent);
+}
+.ws-tabs li.passing > button:first-child {
+  font-style: italic;
+}
+.ws-tabs li > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  height: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: inherit;
+  cursor: pointer;
+}
+.ws-tabs li > button:first-child {
+  padding: 0 0 0 var(--space-parts);
+}
+.ws-tabs .ws-tab-x {
+  justify-content: center;
+  width: 1.75rem;
+  color: var(--fg-muted);
+  opacity: 0;
+}
+.ws-tabs li:is([data-on], :hover, :focus-within) .ws-tab-x {
+  opacity: 1;
+}
+.ws-tab-x:hover {
+  color: var(--fg-default);
+}
+.ws-tab-d {
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+}
+/* Whose hands are on it. */
+.ws-face {
+  flex: none;
+  display: inline-grid;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.ws-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--radius-full);
+  background: var(--fg-muted);
+}
+.ws-dot.choose {
+  background: var(--fg-attention);
+}
+
+/* A file, or what changed lately when none is open. */
+.ws-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.ws-first {
+  height: 100%;
+  overflow: auto;
+  padding: var(--gap-section);
+}
+.ws-drop {
+  position: absolute;
+  inset: var(--space-parts);
+  z-index: 5;
+}
+:is(.ws-file, .ws-viewed, .ws-ed) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+:is(.ws-file, .ws-viewed) {
+  height: 100%;
+}
+.ws-ed {
+  flex: 1;
+}
+.ws-fhead {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-parts);
+  min-height: 2.5rem;
+  padding: 0 var(--space-parts) 0 var(--gap-rows);
+  border-bottom: 1px solid var(--border-muted);
+}
+.ws-crumb {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-crumb b {
+  font-weight: var(--fw-medium);
+  color: var(--fg-default);
+}
+.ws-md {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--gap-columns) var(--gap-section) var(--gap-section);
+}
+.ws-md > * {
+  max-width: 46rem;
+}
+.ws-note {
+  margin: 0;
+  padding: var(--gap-columns);
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+.ws-viewed-in {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--gap-rows);
+}
+.ws-cm {
+  flex: 1;
+  min-height: 0;
+}
+.ws-cm > .cm-editor {
+  height: 100%;
+  font-size: 0.8125rem;
+}
+/* What's said about the file, over it, where the change is. */
+.ws-say {
+  flex: none;
+  max-height: 40%;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-inline) var(--space-parts);
+  padding: var(--space-inline) var(--gap-rows);
+  font-size: var(--text-sm);
+  background: var(--bg-accent-subtle);
+  border-bottom: 1px solid var(--border-default);
+}
+.ws-say.trouble {
+  background: var(--bg-attention-subtle);
+}
+.ws-say p {
+  margin: 0;
+}
+.ws-say pre {
+  grid-column: 1 / -1;
+  order: 1;
+  margin: 0;
+  overflow: auto;
+  /* Read whole, as the editor below wraps: it's what would be put back. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
+}
+.ws-say-acts {
+  display: flex;
+  gap: var(--space-inline);
+}
+.ws .btn-link {
+  font: inherit;
+  color: var(--fg-accent);
+}
+.ws-foot {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-parts);
+  min-height: 1.75rem;
+  margin: 0;
+  padding: 0 var(--gap-rows);
+  font-size: var(--text-xs);
+  color: var(--fg-muted);
+  border-top: 1px solid var(--border-muted);
+}
+
+/* The terminals, below the file. */
+.ws-split {
+  flex: none;
+  height: 7px;
+  margin-block: -3px; /* spacing: a wider handle than the line it drags, over its neighbors */
+  z-index: 3;
+  cursor: row-resize;
+  touch-action: none;
+}
+.ws-split:is(:hover, :focus-visible) {
+  background: var(--fg-accent);
+  outline: none;
+}
+.ws-dock {
+  flex: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-default);
+}
+.ws-terminal .ws-dock {
+  flex: 1;
+}
+.ws-dock .mc-term {
+  flex: 1;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+}
+.ws-dock :is(.mc-shellbox, .mc-xterm),
+.ws-dock .mc-term.full .mc-shellbox {
+  min-height: 0;
+}
+.ws-dockbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  min-height: 2.25rem;
+  padding: 0 var(--gap-rows);
+  border: 0;
+  border-top: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--fg-default);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.ws-dockbar b {
+  font-weight: var(--fw-medium);
+}
+
+/* Finding a file by its name, over everything. */
+.ws-find {
+  width: min(38rem, calc(100vw - 2rem));
+  max-height: min(30rem, 70dvh);
+  margin: 12dvh auto auto; /* spacing: where on the screen it stands, as a palette does */
+  padding: 0;
+  overflow: hidden;
+  color: var(--fg-default);
+  background: var(--bg-overlay);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-overlay);
+}
+.ws-find[open] {
+  display: flex;
+  flex-direction: column;
+}
+.ws-find::backdrop {
+  background: rgb(0 0 0 / 0.2);
+}
+.ws-find-in {
+  flex: none;
+  height: 3rem;
+  padding: 0 var(--gap-rows);
+  border: 0;
+  border-bottom: 1px solid var(--border-muted);
+  outline: none;
+  background: none;
+  font: inherit;
+  font-size: var(--text-md);
+  color: inherit;
+}
+.ws-find ul {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: var(--space-pair);
+  list-style: none;
+}
+.ws-find ul:empty {
+  display: none;
+}
+.ws-find li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+  min-height: 2rem;
+  padding: 0 var(--space-parts);
+  border-radius: var(--radius-control);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ws-find li[aria-selected="true"] {
+  background: var(--bg-selected);
+}
+.ws-find .octicon {
+  flex: none;
+  color: var(--fg-muted);
+}
+.ws-find-n {
+  flex: none;
+}
+.ws-find-d {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-muted);
+}
+.ws-find-none:empty {
+  display: none;
+}
+.ws-find-none {
+  margin: 0;
+  padding: var(--gap-rows);
+  font-size: var(--text-sm);
+  color: var(--fg-muted);
+}
+
+/* In the editor: somebody else's lines, and two versions to choose between. Its other colors are in lib/workspace/editor.ts. */
+.ws-cm .cm-theirs {
+  background: color-mix(in oklab, var(--fg-agent) 9%, transparent);
+}
+.ws-cm .cm-theirs-gutter {
+  box-shadow: inset 3px 0 var(--fg-agent);
+}
+.ws-cm .cm-shown {
+  background: var(--bg-attention-subtle);
+}
+.ws-cm .cm-clash-mine {
+  background: var(--bg-attention-subtle);
+}
+.ws-cm .cm-clash {
+  /* No margin: the editor measures a block by its box, and line numbers after one that has a margin don't line up. */
+  padding: var(--space-inline) var(--space-parts);
+  font: var(--text-sm) / var(--lh-normal) var(--font-sans);
+  white-space: normal;
+  color: var(--fg-default);
+  background: var(--bg-canvas);
+  border: 1px solid var(--fg-attention);
+  border-radius: var(--radius-control);
+}
+.ws-cm .cm-clash p {
+  margin: 0;
+}
+.ws-cm .cm-clash pre {
+  margin: var(--space-inline) 0;
+  padding: var(--space-inline);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-family: var(--font-mono);
+  background: var(--bg-inset);
+  border-radius: 4px; /* spacing: a corner on one line of text or a mark, too small for a control's */
+}
+.ws-cm .cm-clash-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-inline);
+}
+
+/* On a phone, one thing at a time: the files, or the one open, or a terminal. */
+@media (max-width: 47.99rem) {
+  .ws {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .ws-one {
+    order: -1;
+    display: flex;
+    margin: var(--space-inline);
+  }
+  .ws-one button {
+    flex: 1;
+    min-height: 2.5rem;
+    padding-inline: 0;
+    white-space: nowrap;
+  }
+  .ws-side-h .mc-fseg,
+  .ws-dockbar,
+  .ws:not(.ws-reading, .ws-terminal) .ws-main {
+    display: none;
+  }
+  /* Its row of buttons is the page's here, and only the files have more. */
+  .ws-side:not(:has(> .ws-tree:not([hidden]))) .ws-side-h {
+    display: none;
+  }
+  .ws-changes li > button,
+  .ws-commit .btn {
+    min-height: 2.75rem;
+  }
+  .ws-changes li > input {
+    width: 1.375rem;
+    height: 1.375rem;
+  }
+  .ws-side {
+    border: 0;
+    background: none;
+  }
+  .ws-reading .ws-side {
+    display: none;
+  }
+  .ws-tree .mc-row-open {
+    min-height: 2.75rem;
+    font-size: var(--text-md);
+  }
+  .ws-find-go {
+    min-height: 2.75rem;
+  }
+  .ws-find-go kbd {
+    display: none;
+  }
+  .ws-side-acts .mc-ico,
+  .ws-fhead .mc-take {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .ws-tree .mc-take {
+    visibility: visible;
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .ws-menu > * {
+    min-height: 2.75rem;
+  }
+  .ws-tabs {
+    min-height: 2.75rem;
+  }
+  .ws-back {
+    flex: none;
+    display: flex;
+    align-items: center;
+    padding: 0 var(--space-parts) 0 var(--space-inline);
+    border: 0;
+    border-inline-end: 1px solid var(--border-default);
+    background: none;
+    font: inherit;
+    font-size: var(--text-sm);
+    color: var(--fg-accent);
+  }
+  .ws-tabs .ws-tab-x {
+    width: 2.75rem;
+    opacity: 1;
+  }
+  /* Safari zooms into a field whose letters are smaller than this. */
+  .ws
+    :is(
+      .ws-new input,
+      .ws-search input,
+      .ws-commit input,
+      .ws-commit textarea
+    ) {
+    min-height: 2.75rem;
+    font-size: 1rem;
+  }
+  .ws-cm > .cm-editor {
+    font-size: 1rem;
+  }
+  .ws-search-l button {
+    min-height: 2.75rem;
+  }
+  .ws-find li {
+    min-height: 2.75rem;
+  }
+  .ws-md,
+  .ws-first {
+    padding: var(--gap-rows);
+  }
+  .ws-say {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Following somebody: the lines that just landed show arriving, then settle into being theirs (.cm-theirs). */
+.ws-follows .ws-cm .cm-landed {
+  animation: cm-land 1.8s ease-out;
+}
+@keyframes cm-land {
+  from {
+    background: color-mix(in oklab, var(--fg-agent) 32%, transparent);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-follows .ws-cm .cm-landed {
+    animation: none;
+  }
+}
+
+/* What's listening in the machine, beside the terminals' tabs (Running.tsx): an app a press opens in a tab of its
+   own, or, where this githost serves no apps, says how to forward with gh. The way to forward drops over the
+   terminal from the bar, so the bar keeps one line. */
+/* The way to forward hangs from the terminals' bar, so it stays within it at any width. */
+.mc-term-h:has(> .ws-running) {
+  position: relative;
+}
+.ws-running {
+  display: flex;
+  flex: none;
+  gap: var(--space-inline);
+  min-width: 0;
+}
+.ws-running:empty {
+  display: none;
+}
+.ws-app {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-pair);
+  min-height: var(--control-sm);
+  padding: 0 var(--space-inline);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: none;
+  font-size: var(--text-xs);
+  color: var(--fg-default);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ws-app:hover,
+.ws-app[aria-expanded="true"] {
+  background: var(--bg-subtle);
+}
+.ws-app-what {
+  color: var(--fg-muted);
+}
+.ws-app-port {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.ws-fwd {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-pair));
+  inset-inline-end: var(--space-inline);
+  z-index: 2;
+  width: min(32rem, calc(100% - 2 * var(--space-inline)));
+  padding: var(--space-inline);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow-overlay);
+  font-size: var(--text-xs);
+  white-space: normal;
+}
+.ws-fwd p {
+  margin: 0 0 var(--space-pair);
+}
+.ws-fwd-cmd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-inline);
+}
+.ws-fwd-cmd code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+}

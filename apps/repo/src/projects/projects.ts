@@ -102,13 +102,41 @@ interface OwnersChecked {
  */
 type OwnersAsk = "read" | "inOrder" | "whole" | "check";
 
+/** A repository's address as it is now: its owner's login and its name. */
+interface RepoAddress {
+  readonly owner: string;
+  readonly repo: string;
+}
+
 /**
  * What a standing call says of its owners: how many other owners these repositories have (`owners`),
- * and how many of them it neither remembered nor had room to ask (`left`).
+ * and how many of them it neither remembered nor had room to ask (`left`). And each repository's
+ * address, by its id, from the directory rows that said whose it is.
  */
 interface OwnersAsked extends OwnersChecked {
   readonly owners: number;
+  readonly addresses: ReadonlyMap<number, RepoAddress>;
+  /** Each person asked about (PeopleAsk's `ids`), by id, to their login now. */
+  readonly named: ReadonlyMap<number, string>;
+  /** Each login asked about (PeopleAsk's `logins`), lowercased, to whose account it is now. */
+  readonly logins: ReadonlyMap<string, number>;
 }
+
+/**
+ * The people a standing call names in the same directory batch: those on the items about to be shown
+ * (`ids`, at most MAX_PEOPLE_NAMED), whose copies may have an old login, and the logins a filter
+ * names (`logins`, at most MAX_FILTER_LOGINS), which may be old ones.
+ */
+interface PeopleAsk {
+  readonly ids: readonly number[];
+  readonly logins: readonly string[];
+}
+
+/** The most people a standing call names: past it, the rest show the login their copy has. */
+const MAX_PEOPLE_NAMED = 2000;
+
+/** The most logins of a filter a standing call resolves: past it, the rest match by name. */
+const MAX_FILTER_LOGINS = 100;
 
 /**
  * The calls past one for each MAX_OWNERS_ASKED owners that a whole read goes on checking for: room
@@ -448,6 +476,8 @@ interface ItemPatch {
   readonly draft: {
     readonly title: string | null;
     readonly body: string | null;
+    /** Who it's assigned to now, the whole set (GitHub's assigneeIds); null leaves them. */
+    readonly assignees: readonly ProjectPerson[] | null;
   } | null;
   /**
    * githost's web alone (a board's drop): a move in the same write as the values, after an item,
@@ -495,11 +525,16 @@ interface ItemValueSet {
   readonly was: ValueSet["value"];
   /** Undo of a write that closed the issue: as ItemPatch.reopen. */
   readonly reopen: number | null;
+  /**
+   * Where it goes too: just after this item, null for the top; undefined leaves its place. Items are
+   * placed in the order given, so several dropped together each name the one before.
+   */
+  readonly after: number | null | undefined;
 }
 
 /**
  * POST /items/values: one field's value on many items in one write, each its own (a table's paste,
- * its clear, its Undo). At most MAX_PASTE.
+ * its clear, several cards dragged together, and their Undo). At most MAX_PASTE.
  */
 interface ValuesSet {
   readonly fieldId: number;
@@ -549,8 +584,10 @@ interface ItemAdd {
  */
 interface FactsTold {
   readonly repoId: number;
-  /** The repository's name now: the item keeps its owner's login as it had it. */
+  /** The repository's name now. */
   readonly repo: string;
+  /** Its owner now, whose login the item keeps (named with the issue's people, in the same call). */
+  readonly ownerId: number;
   readonly issue: Issues.Val;
   readonly extras: ContentExtras;
 }
@@ -612,6 +649,8 @@ interface ItemsAdd {
   readonly numbers: readonly number[];
   /** What each item added takes, as Add item in a view's column or group gives it. */
   readonly values: readonly ValueSet[];
+  /** The same by names (mcp's open_issue into a Project): the Project resolves them, no read first. */
+  readonly named: readonly NamedSet[];
 }
 
 /**
@@ -1007,6 +1046,8 @@ interface InsightsQuery {
   readonly measure: ChartMeasure | null;
   /** Empty drops the filter; null leaves the chart's. */
   readonly filter: string | null;
+  /** For a saved chart over time, as BurnupQuery's. */
+  readonly zone: string | null;
 }
 
 /** The most charts a Project keeps, and the most X values a chart draws (the rest are "and more"). */
@@ -1084,6 +1125,8 @@ interface BurnupQuery {
   readonly sumField: { readonly field: number | null } | null;
   /** Empty drops the filter; null leaves the chart's. */
   readonly filter: string | null;
+  /** The reader's time zone (an IANA name), whose days the points end; null: UTC. */
+  readonly zone: string | null;
 }
 
 /** The items in each state, counted or a field of theirs summed, at the end of one day (or week): those added by then, not since archived or deleted. */
@@ -1146,6 +1189,8 @@ type Burnup = Framed & {
 interface DraftAdd {
   readonly title: string;
   readonly body: string;
+  /** Who it's assigned to, as the front named them (at most MAX_DRAFT_ASSIGNEES). */
+  readonly assignees: readonly ProjectPerson[];
 }
 
 interface ProjectVal {
@@ -1431,6 +1476,17 @@ type FramedCollaborators = Framed & {
 
 /** GET /access: who has a role here, and what the organization's members get (project.baseRole). */
 type FramedAccess = FramedCollaborators & { readonly role: ProjectRole };
+
+/**
+ * GET /assignable (a writer's): whom a draft may be offered to, by id, for the front to name: the
+ * Project's owner (a person) and the people and agents given a role on it. An organization's members
+ * the front asks its Tenant for. Ids only: the directory names them and leaves out whoever is gone.
+ */
+interface AssignableAnswer {
+  readonly ownerId: number;
+  readonly ownerType: "User" | "Organization";
+  readonly ids: readonly number[];
+}
 
 /** The most views a Project has (GitHub's 50). */
 const MAX_VIEWS = 50;
@@ -1743,6 +1799,11 @@ interface ItemsQuery {
    * ones: what's said depends on the Project's repositories alone, never on what would match.
    */
   readonly whole: boolean;
+  /**
+   * GitHub's Projects filter (`items(query:)`, REST's `q`), as a view's filter is: "" for none. It's
+   * matched against the open items the object keeps (MAX_COPIED_ITEMS), in the Project's order.
+   */
+  readonly query: string;
 }
 
 /** The most repositories one GET /items/texts reads: one call each. */
@@ -1938,6 +1999,11 @@ interface ItemValueWas {
   /** When this write closed its issue: its Undo's `reopen`. */
   readonly closedAt: number | null;
   readonly reopened: Reopened | null;
+  /**
+   * The item it came after when it was placed, null at the top: its Undo's `after`, once those placed
+   * later are back. Undefined when it wasn't placed.
+   */
+  readonly after: number | null | undefined;
 }
 
 /**
@@ -1990,6 +2056,30 @@ const MAX_ITEMS = 50_000;
  */
 const MAX_COPIED_ITEMS = 10_000;
 
+/**
+ * A query's `is:archived` and `-is:archived` taken out (GitHub's `items(query:)` and REST's `q`):
+ * which items it reads, and the rest of it, for the filter.
+ */
+function archivedOf(query: string): {
+  readonly archived: "no" | "yes";
+  readonly rest: string;
+} {
+  let archived: "no" | "yes" = "no";
+  const rest = query
+    .replace(
+      /(^|\s)(-?)is:archived(?=\s|$)/gi,
+      (_m, sp: string, not: string) => {
+        if (not === "") archived = "yes";
+        return sp;
+      },
+    )
+    .trim();
+  return { archived, rest };
+}
+
+/** The most people a draft is assigned to, as an issue's assignees on GitHub. */
+const MAX_DRAFT_ASSIGNEES = 10;
+
 /** What a read that needs the copy says past MAX_COPIED_ITEMS. */
 const tooLarge = (open: number): string =>
   "This Project has " +
@@ -2017,7 +2107,14 @@ type Archived = "no" | "yes" | "all";
 interface ProjectAccess {
   readonly ProjectDomain: { getByName(name: string): DomainStub };
   readonly token: string | undefined;
+  /** The reader's zone, an IANA name, sent as ZONE_HEADER: a filter's `@today` and `@current` are their day. */
+  readonly zone?: string | undefined;
 }
+
+/** The header the reader's zone travels in, from githost's web to a Project. */
+const ZONE_HEADER = "githost-zone";
+
+export { ZONE_HEADER };
 
 export type {
   AutoClose,
@@ -2066,6 +2163,7 @@ export type {
   FramedViews,
   FramedCollaborators,
   FramedAccess,
+  AssignableAnswer,
   RoadmapMarker,
   RoadmapSettings,
   RoadmapZoom,
@@ -2145,10 +2243,12 @@ export type {
   FramedViewItems,
   ItemAdd,
   ItemContent,
+  RepoAddress,
   StandingAnswer,
   OwnersChecked,
   OwnersAsk,
   OwnersAsked,
+  PeopleAsk,
   StoredContent,
   AssigneesChange,
   ItemBefore,
@@ -2178,6 +2278,8 @@ export type {
 };
 export {
   MAX_COPIED_ITEMS,
+  MAX_DRAFT_ASSIGNEES,
+  archivedOf,
   ITEM_STATES,
   itemStateOf,
   BURNUP_RANGES,
@@ -2217,6 +2319,8 @@ export {
   checkCursor,
   parseCheckCursor,
   SPARE_CHECKS,
+  MAX_PEOPLE_NAMED,
+  MAX_FILTER_LOGINS,
   START_CURSOR,
   MAX_DRAWN_COLUMNS,
   COLORS,

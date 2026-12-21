@@ -1,4 +1,4 @@
-// Quieting an instance, and undoing it: part of giving its address to another (docs/selfhost/backup.md).
+// Quieting an instance, and undoing it: part of giving its address to another (docs/selfhost/deploy.md).
 //
 // Quiet, an instance answers every request 503 and does no work of its own, and its data stays as it is
 // (packages/lib/src/quiet.ts). Each Worker gets one new version, made of the classes, containers and
@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { STOP_HEADER } from "../../packages/lib/src/quiet-names.ts";
-import { WORKERS, type Role } from "../../config/workers.ts";
+import { DEPLOYED, type Role } from "../../config/workers.ts";
 import { jsonOf, said, type CfResult, type RunOptions } from "./cf.ts";
 import { holders } from "./dns.ts";
 import { root } from "./images.ts";
@@ -65,7 +65,7 @@ export async function quietWorkers(
 ): Promise<string[]> {
   const there = new Set((await holders(run)).map((w) => w.name));
   const serving = await Promise.all(
-    WORKERS.map((w) => `${prefix}-${w.role}`)
+    DEPLOYED.map((w) => `${prefix}-${w.role}`)
       .filter((name) => there.has(name))
       .map((name) => readServing(run, name)),
   );
@@ -82,14 +82,7 @@ const secretsOf = (v: LiveVersion): string[] =>
  * older engine had and this one doesn't is missing instead, and a call to it fails, which refuses it too.
  */
 export const DOORS: Partial<Record<Role, readonly string[]>> = {
-  engine: [
-    "EngineEgress",
-    "JobEgress",
-    "ContainerEgress",
-    "BackupEgress",
-    "RestoreEgress",
-    "KeyDoor",
-  ],
+  engine: ["EngineEgress", "JobEgress", "ContainerEgress", "KeyDoor"],
 };
 
 /** The Durable Object classes a version declares, by name. */
@@ -315,7 +308,7 @@ const pause = (run: Run, id: string, paused: boolean): Promise<CfResult> =>
  */
 async function sameStill(run: Run, q: Quieted): Promise<void> {
   const moved: string[] = [];
-  for (const { role } of WORKERS) {
+  for (const { role } of DEPLOYED) {
     const worker = `${q.prefix}-${role}`;
     const id = await servedId(run, worker);
     if (id !== q.versions[role] && id !== q.quiet[role])
@@ -384,12 +377,12 @@ export async function examine(prefix: string, run: Run): Promise<Examined> {
       ...["durable-objects", "namespaces", "list"],
     ]),
     pages<Queue>(run, ["queues", "list"]),
-    Promise.all(WORKERS.map((w) => liveVersion(run, `${prefix}-${w.role}`))),
+    Promise.all(DEPLOYED.map((w) => liveVersion(run, `${prefix}-${w.role}`))),
   ]);
   const live = new Map<Role, LiveVersion>();
   const problems: string[] = [];
   for (const [i, v] of versions.entries()) {
-    const { role } = WORKERS[i]!;
+    const { role } = DEPLOYED[i]!;
     const worker = `${prefix}-${role}`;
     live.set(role, v);
     if (v.annotations?.["workers/tag"]?.startsWith(TAG) === true)

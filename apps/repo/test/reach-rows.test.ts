@@ -251,6 +251,10 @@ async function world(n: number): Promise<void> {
       ...repos.slice(1).map((id) => [id, 1, "read"]),
       ...teams.map((id) => [REPO, id, "read"]),
     ])}`,
+    // The best of them for each member, caught up (reach 0033), as the queue leaves it.
+    "DELETE FROM team_ranks_due",
+    "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) SELECT tm.account_id, g.repo_id, 1, MIN(g.team_id) " +
+      "FROM team_members tm JOIN team_grants g ON g.team_id = tm.team_id GROUP BY tm.account_id, g.repo_id",
     `INSERT INTO access (repo_id, account_id, role, creator_path, given_at) VALUES ${values(
       [
         ...readers.map((id) => [REPO, id, "read", null, 1]),
@@ -366,6 +370,7 @@ async function routes(n: number): Promise<void> {
       "/reach/agent-keys/:accountId/uses",
       get(`/reach/agent-keys/${A}/uses`),
     ),
+    use("GET", "/reach/keys-by/:accountId", get(`/reach/keys-by/${P}`)),
     use("GET", "/reach/assignable", get(`/reach/assignable?repoId=${R}`)),
     use("GET", "/reach/invitations", get("/reach/invitations")),
     use(
@@ -448,6 +453,29 @@ async function routes(n: number): Promise<void> {
 
   const api = await admin("admin");
   const acceptance = await service("api", "acceptance");
+  const named = await on("auth", "named");
+  // The owner's own agents, homed at the owner's Tenant, as one just made is.
+  const [own, other] = [AGENT + 90_000, AGENT + 90_001];
+  await put(
+    `INSERT INTO agent_homes (account_id, home_id) VALUES ${values(
+      [own, other].map((id) => [id, PERSON]),
+    )}`,
+  );
+  const naming = (what: string, many: number, agentId: number | null) =>
+    [
+      ", " + what,
+      use(
+        "POST",
+        "/reach/named",
+        () =>
+          ok(named, "POST", "/reach/named", {
+            repos: ids(REPO, many),
+            role: "write",
+            agentId,
+          }),
+        many,
+      ),
+    ] as const;
   const changes: readonly (readonly [string, Use])[] = [
     [
       "",
@@ -457,40 +485,26 @@ async function routes(n: number): Promise<void> {
     ],
     [
       "",
-      use("PUT", "/reach/restore/base", () =>
-        ok(api, "PUT", "/reach/restore/base", {
-          base: "read",
-          why: "restored",
-        }),
+      use("PUT", "/reach/by-admin/base", () =>
+        ok(api, "PUT", "/reach/by-admin/base", { base: "read" }),
       ),
     ],
     [
       "",
-      use("PUT", "/reach/members/:accountId/restore", () =>
-        ok(api, "PUT", `/reach/members/${String(READER)}/restore`, {
+      use("PUT", "/reach/by-admin/members/:accountId", () =>
+        ok(api, "PUT", `/reach/by-admin/members/${String(READER)}`, {
           role: "member",
         }),
       ),
     ],
     [
       ", a person's grant",
-      use("PUT", "/reach/restore/:repoId/:accountId", () =>
-        ok(api, "PUT", `/reach/restore/${String(REPO + 1)}/${String(READER)}`, {
-          role: "read",
-          refs: null,
-          paths: null,
-          giverRoot: null,
-        }),
-      ),
-    ],
-    [
-      ", an agent shut out",
-      use("PUT", "/reach/restore/:repoId/:accountId", () =>
+      use("PUT", "/reach/by-admin/access/:repoId/:accountId", () =>
         ok(
           api,
           "PUT",
-          `/reach/restore/${String(REPO + 2)}/${String(AGENT + 2)}`,
-          { role: null },
+          `/reach/by-admin/access/${String(REPO + 1)}/${String(READER)}`,
+          { role: "read", refs: null, paths: null },
         ),
       ),
     ],
@@ -506,6 +520,27 @@ async function routes(n: number): Promise<void> {
         ok(seal, "PUT", `/reach/teams/2/grants/${String(REPO + 1)}`, {
           role: "write",
         }),
+      ),
+    ],
+    [
+      "",
+      use("PUT", "/reach/team-slugs/:slug/grants/:repoId", () =>
+        ok(seal, "PUT", `/reach/team-slugs/t4/grants/${String(REPO + 1)}`, {
+          role: "admin",
+        }),
+      ),
+    ],
+    [
+      // Someone new to the team that every repository is granted.
+      "",
+      use("PUT", "/reach/teams/:teamId/members/:accountId", () =>
+        ok(seal, "PUT", `/reach/teams/1/members/${String(READER)}`, {}),
+      ),
+    ],
+    [
+      "",
+      use("DELETE", "/reach/teams/:teamId/members/:accountId", () =>
+        ok(seal, "DELETE", `/reach/teams/1/members/${String(READER)}`),
       ),
     ],
     [
@@ -624,6 +659,10 @@ async function routes(n: number): Promise<void> {
         5,
       ),
     ],
+    naming("a hundred asked first", 100, null),
+    naming("one repository", 1, own),
+    // At the small size most of them aren't there.
+    naming("a hundred", 100, other),
     [
       ", an agent's",
       use("DELETE", "/reach/access/:repoId/:accountId", () =>
@@ -696,11 +735,38 @@ async function routes(n: number): Promise<void> {
  * team's members and grants (reach/team-gone), and a leaving member's places on teams with the rest of
  * their cascade (reach/withdrawn). Each a page, whatever the size.
  */
-const STEPS = ["reach/team-gone", "reach/withdrawn"] as const;
+const REMOVALS = ["reach/team-gone", "reach/withdrawn"] as const;
+/**
+ * What team_ranks catches up with after them, the first RANK_STEPS of it: people on every team, each row
+ * written again from all of their places. A team that everyone is on takes thousands at 120, each held to
+ * the same rows (TeamRanksOps.STEP_WORK).
+ */
+const RANKS = ["reach/team-ranks"] as const;
+const RANK_STEPS = 60;
+const STEPS = [...REMOVALS, ...RANKS] as const;
 const steps = new Map<string, Map<number, Rows>>();
 
-async function stepsAfter(n: number): Promise<void> {
-  for (let i = 0; i < 200; i++) {
+async function stepsAfter(
+  n: number,
+  types: readonly string[],
+  most: number,
+): Promise<boolean> {
+  for (let i = 0; i < most; i++) {
+    // The next of `types`, picked before its count starts and taken by its key, as the drain takes one:
+    // finding it reads the whole queue, which the world fills with other work, and is the test's own
+    // statement, not the step's (#685).
+    const picked = await runInDurableObject(
+      stub(),
+      (_: TenantDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec<{ type: string; payload: string }>(
+            "SELECT type, payload FROM actor_queue WHERE type IN (" +
+              types.map((t) => `'${t}'`).join(", ") +
+              ") ORDER BY messageId LIMIT 1",
+          )
+          .toArray()[0],
+    );
+    if (picked === undefined) return true;
     let type: string | undefined;
     const rows = await ownRowsOf(stub(), () =>
       runInDurableObject(
@@ -708,9 +774,9 @@ async function stepsAfter(n: number): Promise<void> {
         async (instance: TenantDomain, state: DurableObjectState) => {
           const next = state.storage.sql
             .exec<{ type: string; payload: string }>(
-              "DELETE FROM actor_queue WHERE messageId = (SELECT messageId FROM actor_queue WHERE type IN (" +
-                STEPS.map((t) => `'${t}'`).join(", ") +
-                ") ORDER BY messageId LIMIT 1) RETURNING type, payload",
+              "DELETE FROM actor_queue WHERE type = ? AND payload = ? RETURNING type, payload",
+              picked.type,
+              picked.payload,
             )
             .toArray()[0];
           const context = instance.initContext(reads(env.directory));
@@ -723,7 +789,7 @@ async function stepsAfter(n: number): Promise<void> {
         },
       ),
     );
-    if (type === undefined) return;
+    if (type === undefined) return true;
     const at = steps.get(type) ?? new Map<number, Rows>();
     const had = at.get(n);
     at.set(n, {
@@ -732,7 +798,7 @@ async function stepsAfter(n: number): Promise<void> {
     });
     steps.set(type, at);
   }
-  throw new Error("the queue never emptied");
+  return false;
 }
 
 const SIZES = [5, 120] as const;
@@ -741,7 +807,8 @@ for (const n of SIZES)
   it(`each reach route, with ${String(n)} of everything`, async () => {
     await world(n);
     await routes(n);
-    await stepsAfter(n);
+    expect(await stepsAfter(n, REMOVALS, 200), "the queue emptied").toBe(true);
+    await stepsAfter(n, RANKS, RANK_STEPS);
     // What the removals left is gone once the steps ran: the team's rows, and the member's places.
     const left = await runInDurableObject(
       stub(),
@@ -885,6 +952,11 @@ const PAGED: ReadonlySet<string> = new Set([
   "GET /reach/teams/:teamId/members",
   "GET /reach/users",
   "POST /reach/teams/expand",
+  // The people of the team whose best role it may now be, to RANKS_AT_ONCE (raiseRanks).
+  "PUT /reach/teams/:teamId/grants/:repoId",
+  "PUT /reach/team-slugs/:slug/grants/:repoId",
+  // The team's repositories, to the same.
+  "PUT /reach/teams/:teamId/members/:accountId",
   "POST /reach/invitations",
   "PUT /reach/members/:accountId, an invitation",
 ]);

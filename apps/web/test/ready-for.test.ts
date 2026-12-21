@@ -39,6 +39,7 @@ const entry = (
   state: "open",
   title: "Turn lint on",
   authorId,
+  authorRelation: "none",
   involved: [],
   createdAt: 1,
   updatedAt: 2,

@@ -1,13 +1,14 @@
 // The codespaces aspect's HTTP, inside the keys object of a level (KeysDomain.codespaces): the scope check,
 // each body read with care, and one operation a route (codespaces-ops.ts).
 import type { OpenedClaims as ClaimsOpened } from "@githost/lib/claims";
+import * as Audit from "@githost/lib/audit";
 import { HttpError } from "@githost/lib/http-error";
+import * as KeysParse from "../keys/keys-parse.ts";
 import type { Matched } from "../route-guard.ts";
+import { isAgentId } from "@githost/directory/read";
 import { readObject } from "../tenant/tenant-parse.ts";
-import * as Codespaces from "./codespaces.ts";
-import * as CodespacesExport from "./codespaces-export.ts";
+import type * as Codespaces from "./codespaces.ts";
 import * as CodespacesOps from "./codespaces-ops.ts";
-import * as CodespacesSql from "./codespaces-sql.ts";
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), {
@@ -57,11 +58,6 @@ function requireScope(
       refused();
     return;
   }
-  // A repository's export and restore: Repo's, at a repository's level only. No account's secrets are in a backup.
-  if (c.purpose === "keys-export" || c.purpose === "keys-restore") {
-    if (opened?.iss !== "repo" || scope.kind !== "repository") refused();
-    return;
-  }
   // Claude's paths (codespaces-claude-http.ts), at an account's level only: api's, and auth's for that account.
   if (c.purpose === "codespaces-claude") {
     if (scope.kind !== "account") return refused();
@@ -98,6 +94,14 @@ function idsOf(raw: unknown, what: string, of = "repository"): number[] {
   return raw;
 }
 
+/** The agent making this one, or null for the person. */
+function makerOf(v: unknown): number | null {
+  if (v === null) return null;
+  return typeof v === "number" && isAgentId(v)
+    ? v
+    : invalid("makerId: the agent making it, or null for the person");
+}
+
 function namesOf(raw: unknown): string[] {
   if (!Array.isArray(raw) || !raw.every((n) => typeof n === "string"))
     return invalid("names must be secrets' names");
@@ -132,8 +136,6 @@ function visibilityOf(raw: unknown): Codespaces.Visibility | undefined {
 }
 
 function putOf(body: Record<string, unknown>): Codespaces.PutBody {
-  const by = body["by"];
-  if (!isId(by)) return invalid("by is required: who sets it");
   const visibility = visibilityOf(body["visibility"]);
   const value = valueIn(body["value"]);
   const place = CodespacesOps.placeIn(body["place"]);
@@ -142,7 +144,6 @@ function putOf(body: Record<string, unknown>): Codespaces.PutBody {
     invalid("agents must be all or selected");
   const agents = raw as Codespaces.Agents | undefined;
   return {
-    by,
     ...(agents === undefined ? {} : { agents }),
     ...(body["selectedAgents"] === undefined
       ? {}
@@ -160,6 +161,19 @@ function putOf(body: Record<string, unknown>): Codespaces.PutBody {
       : { selected: idsOf(body["selected"], "selected") }),
     ...(place === undefined ? {} : { place }),
   };
+}
+
+/** What every write says: only its claim reaches these routes, so who is as whoever decided said. */
+function writeOf(body: Record<string, unknown>): Codespaces.Write {
+  const actor = Audit.parseActor(body["actor"]);
+  if (actor === null || actor.by === null)
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message: "actor must say who is acting",
+    });
+  const home = body["home"];
+  return { actor, home: isRecord(home) ? KeysParse.parseOwner(home) : null };
 }
 
 function pageOf(url: URL): { limit: number; offset: number } {
@@ -197,68 +211,6 @@ function useOf(body: Record<string, unknown>): Codespaces.UseQuery {
   return { ...startOf(body), name: name as string };
 }
 
-/** A box as sealed-box.ts makes one: `b1.<kid>.<epk>.<iv>.<ciphertext>`. Never repeated in a refusal. */
-const BOX =
-  /^b1\.[A-Za-z0-9_-]{1,64}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-/** A repository's level, as scopeName writes it. */
-const REPOSITORY = /^r[1-9]\d{0,15}$/;
-/** The largest value's box: MAX_SECRET_BYTES in base64url, and what seals it. */
-const MAX_BOX = 70_000;
-
-const timeOf = (v: unknown, what: string): number =>
-  typeof v === "number" && Number.isSafeInteger(v) && v >= 0
-    ? v
-    : invalid(what + ": a time in ms");
-
-/** A row of a restore's page, read with care: it came from a file anyone may have edited. */
-function exportedOf(
-  row: unknown,
-  at: string,
-): Codespaces.ExportedSecret<number> {
-  if (!isRecord(row)) return invalid(at + " must be an object");
-  const { name, box, version, shape, updatedBy, sealedAs } = row;
-  if (typeof name !== "string") return invalid(at + ".name: a secret's name");
-  if (typeof box !== "string" || box.length > MAX_BOX || !BOX.test(box))
-    return invalid(at + ".box: a sealed box");
-  if (!isId(version)) return invalid(at + ".version: a count from 1");
-  if (updatedBy !== 0 && !isId(updatedBy))
-    return invalid(at + ".updatedBy: an account's id, or 0");
-  if (
-    sealedAs !== null &&
-    (typeof sealedAs !== "string" || !REPOSITORY.test(sealedAs))
-  )
-    return invalid(at + ".sealedAs: the repository it was set in, or null");
-  return {
-    name: CodespacesOps.nameOf(name),
-    box,
-    version,
-    place: CodespacesOps.placeIn(row["place"]) ?? null,
-    // One that doesn't read is the plain shape, never a page refused.
-    shape: CodespacesSql.shapeOf(JSON.stringify(shape ?? null)),
-    createdAt: timeOf(row["createdAt"], at + ".createdAt"),
-    updatedAt: timeOf(row["updatedAt"], at + ".updatedAt"),
-    updatedBy,
-    sealedAs,
-  };
-}
-
-function restoreOf(
-  body: Record<string, unknown>,
-): Codespaces.RestoreSecretsBody {
-  const { source, secrets } = body;
-  if (!isId(source)) return invalid("source: the exported repository's id");
-  if (!Array.isArray(secrets) || secrets.length > Codespaces.EXPORT_PAGE)
-    return invalid(
-      "secrets must be a list of at most " + String(Codespaces.EXPORT_PAGE),
-    );
-  return {
-    source,
-    secrets: secrets.map((row: unknown, i) =>
-      exportedOf(row, "secrets[" + String(i) + "]"),
-    ),
-  };
-}
-
 async function answer(
   context: CodespacesOps.Context,
   request: Request,
@@ -282,6 +234,7 @@ async function answer(
   // auth's claim for a person's own account: the one level where a secret says which agents use it.
   const personal =
     opened?.claims.kind === "service" && opened.claims.purpose === USER;
+  const now = Date.now();
   switch (route.method + " " + route.path.replace(/\(.*?\)/g, "")) {
     case "GET /codespaces/public-key":
       return json(await CodespacesOps.publicKey(context));
@@ -292,20 +245,6 @@ async function answer(
     case "POST /codespaces/start":
       return json(
         CodespacesOps.forStart(context, startOf(await readObject(request))),
-      );
-    case "GET /codespaces/export":
-      return json(
-        CodespacesExport.exportSecrets(
-          context,
-          url.searchParams.get("after") ?? "",
-        ),
-      );
-    case "POST /codespaces/restore":
-      return json(
-        CodespacesExport.restoreSecrets(
-          context,
-          restoreOf(await readObject(request)),
-        ),
       );
     case "POST /codespaces/use":
       return json(
@@ -320,6 +259,9 @@ async function answer(
         personal,
         agentId,
         namesOf(body["names"]),
+        makerOf(body["makerId"]),
+        writeOf(body),
+        now,
       );
       return noContent();
     }
@@ -342,19 +284,36 @@ async function answer(
         name,
         personal,
         idsOf(body["agentIds"], "agentIds", "agent"),
+        writeOf(body),
+        now,
       );
       return noContent();
     }
     case "PUT /codespaces/secrets/:name/agents/:agentId":
-      CodespacesOps.addSelectedAgent(context, name, personal, agentId);
+      CodespacesOps.addSelectedAgent(
+        context,
+        name,
+        personal,
+        agentId,
+        writeOf(await readObject(request)),
+        now,
+      );
       return noContent();
     case "DELETE /codespaces/secrets/:name/agents/:agentId":
-      CodespacesOps.removeSelectedAgent(context, name, personal, agentId);
+      CodespacesOps.removeSelectedAgent(
+        context,
+        name,
+        personal,
+        agentId,
+        writeOf(await readObject(request)),
+        now,
+      );
       return noContent();
     case "GET /codespaces/secrets/:name":
       return json(CodespacesOps.getSecret(context, name));
     case "PUT /codespaces/secrets/:name": {
-      const put = putOf(await readObject(request));
+      const body = await readObject(request);
+      const put = putOf(body);
       // A person's own secret goes only where they select it, whoever calls (api's REST, the web pages):
       // with none selected, no machine has it.
       const isUser = personal;
@@ -368,13 +327,19 @@ async function answer(
         context,
         name,
         isUser ? { ...put, visibility: "selected" } : put,
-        Date.now(),
+        writeOf(body),
+        now,
         isUser,
       );
       return json(done, done.created ? 201 : 200);
     }
     case "DELETE /codespaces/secrets/:name":
-      CodespacesOps.deleteSecret(context, name);
+      CodespacesOps.deleteSecret(
+        context,
+        name,
+        writeOf(await readObject(request)),
+        now,
+      );
       return noContent();
     case "GET /codespaces/secrets/:name/repositories": {
       const { limit, offset } = pageOf(url);
@@ -386,14 +351,28 @@ async function answer(
         context,
         name,
         idsOf(body["repoIds"], "repoIds"),
+        writeOf(body),
+        now,
       );
       return noContent();
     }
     case "PUT /codespaces/secrets/:name/repositories/:repoId":
-      CodespacesOps.addSelected(context, name, repoId);
+      CodespacesOps.addSelected(
+        context,
+        name,
+        repoId,
+        writeOf(await readObject(request)),
+        now,
+      );
       return noContent();
     case "DELETE /codespaces/secrets/:name/repositories/:repoId":
-      CodespacesOps.removeSelected(context, name, repoId);
+      CodespacesOps.removeSelected(
+        context,
+        name,
+        repoId,
+        writeOf(await readObject(request)),
+        now,
+      );
       return noContent();
     default:
       throw new HttpError({

@@ -1,5 +1,5 @@
 // The claims credential: how a callee learns who is asking without a call (ARCHITECTURE.md,
-// "Who's asking, and what they may do", wins; githost's wiki, Secrets-variables-and-the-instance,
+// "Who's asking, and what they may do", wins; docs/contributing/secrets.md,
 // for the keys). One header carries everything a callee checks:
 //
 //   Authorization: Bearer v2.<b64url(JSON payload)>.<b64url(Ed25519 signature over "v2." + b64url(payload))>
@@ -7,7 +7,7 @@
 //
 // Two kinds of key sign. auth's principal ring (PRINCIPAL_KEYS) signs the principal seal, auth's
 // statement of who a credential is, and a runner's. Each Worker's own service ring (SERVICE_KEYS)
-// signs its service claims, and repo's also signs job claims and pack grants. A verifier holds
+// signs its service claims, and repo's also signs job claims, a mod run's and pack grants. A verifier holds
 // public keys only: PRINCIPAL_PUBLIC_KEYS and SERVICE_PUBLIC_KEYS. Which kind comes from which ring
 // and which issuers is one table here (KIND_KEYS), read on every open and every signing, so a seal
 // can't pass for a service claim nor a service claim for a seal: they're under different keys.
@@ -100,7 +100,8 @@ const TOKEN_PERMISSIONS = [
 ] as const;
 /**
  * What an agent's grant may name: a token's permissions. Whether it makes and starts agents is its
- * own switch, `mayStart` (githost#530), never a permission.
+ * own switch, `mayStart` (githost#530), never a permission. Taking one out reaches every stored copy of
+ * a grant: docs/contributing/access.md, "Where a grant is kept", lists them.
  */
 const GRANT_PERMISSIONS = TOKEN_PERMISSIONS;
 /** What a job token may carry: write at most; never secrets, variables, repository_hooks, administration. */
@@ -143,6 +144,7 @@ const ISSUER_NAMES = [
   "web",
   "git",
   "engine",
+  "ports",
 ] as const;
 type IssuerName = (typeof ISSUER_NAMES)[number];
 
@@ -154,6 +156,7 @@ type ClaimsKindRow =
   | "principal"
   | "runner"
   | "job"
+  | "mod"
   | "report"
   | "packs"
   | "service";
@@ -166,7 +169,7 @@ interface ClaimsKindKeys {
   readonly lifetime: number;
 }
 
-/** A seal's life: the request that signed it, and no longer. Principal, runner and service claims. */
+/** A seal's life: the request that signed it, and no longer. Principal, runner, mod and service claims. */
 const CLAIMS_MS = 60_000;
 /**
  * A job's claims live for the job, not a request: at most this long, whatever its timeout.
@@ -182,7 +185,7 @@ const CLAIMS_SKEW_MS = 5_000;
 
 /**
  * Which ring and issuers may state which claims: a
- * principal or a runner only auth's principal ring; a job or a pack grant only repo's service ring;
+ * principal or a runner only auth's principal ring; a job, a mod run or a pack grant only repo's service ring;
  * a job's report only the engine's service ring; a service claim any Worker's own service ring. The one table: opening and signing both read it.
  * (The engine's pack-job report goes unsigned by queue, so it has no kind here.)
  */
@@ -190,7 +193,14 @@ const KIND_KEYS: Readonly<Record<ClaimsKindRow, ClaimsKindKeys>> = {
   principal: { ring: "principal", iss: ["auth"], lifetime: CLAIMS_MS },
   runner: { ring: "principal", iss: ["auth"], lifetime: CLAIMS_MS },
   job: { ring: "service", iss: ["repo"], lifetime: MAX_JOB_CLAIMS_MS },
-  report: { ring: "service", iss: ["engine"], lifetime: MAX_JOB_CLAIMS_MS },
+  mod: { ring: "service", iss: ["repo"], lifetime: CLAIMS_MS },
+  // repo's for a job handed to a person's own computer, the engine's for one in a Container: the report
+  // routes check which against the job's own row (repo ci-http.ts runningJob; githost#463).
+  report: {
+    ring: "service",
+    iss: ["engine", "repo"],
+    lifetime: MAX_JOB_CLAIMS_MS,
+  },
   packs: { ring: "service", iss: ["repo"], lifetime: MAX_PACKS_CLAIMS_MS },
   service: { ring: "service", iss: ISSUER_NAMES, lifetime: CLAIMS_MS },
 };
@@ -211,19 +221,8 @@ const MAX_SEAL_AUD = ISSUER_NAMES.length;
 const MAX_TOKEN_REPOS = MAX_GRANT_REPOS;
 const MAX_TOKEN_REFS = MAX_GRANT_REFS;
 const MAX_TOKEN_PATHS = MAX_GRANT_PATHS;
-/**
- * What a token may carry beyond any repository's permissions. `instance_export: read` reads the
- * instance's whole export, for a backup job (program#375): only a site administrator's own token,
- * made signed in, with an end, no repositories and no other permission (auth's createToken), and
- * taken only by api's exportReader, which asks auth again whether its person is an administrator.
- * Never in GRANT_PERMISSIONS: no agent carries one.
- */
-const INSTANCE_PERMISSIONS = ["instance_export"] as const;
 /** The permission names a token's scopes may hold, so at most this many. */
-const TOKEN_SCOPES: readonly string[] = [
-  ...TOKEN_PERMISSIONS,
-  ...INSTANCE_PERMISSIONS,
-];
+const TOKEN_SCOPES: readonly string[] = TOKEN_PERMISSIONS;
 /**
  * A token's ref pattern, normalized, and a token's path entry, at most, in UTF-8 bytes
  * (bytes.ts utf8Length): creation, signing and this bound count the same way.
@@ -277,7 +276,7 @@ const MAX_ISSUER_NAME = Math.max(...ISSUER_NAMES.map((name) => name.length));
 const SEAL_VERSION = 2;
 /**
  * What starts every seal of this version. Every seal starts `v<digits>.`, and no raw githost token
- * can: tokens are `gh<k>_…` (ghp_, gho_, ghu_, ghr_, ghc_, gha_, a job's ghs_, a runner's ghn_), all
+ * can: tokens are `gh<k>_…` (ghp_, gho_, ghu_, ghr_, ghc_, gha_, ghm_, a job's ghs_, a runner's ghn_), all
  * `gh`. So an edge tells a seal from a raw token by its first bytes.
  */
 const SEAL_PREFIX = "v2.";
@@ -460,12 +459,11 @@ function newTokenAppId(): number {
 /**
  * What a fine-grained token may do, as GitHub names it: each permission it holds, in
  * TOKEN_PERMISSIONS' order; metadata read always, since any token sees a repository it reaches;
- * agents write for one that manages an organization's agents; and each instance permission it
- * holds (INSTANCE_PERMISSIONS). What a holder is told (api's
+ * and agents write for one that manages an organization's agents. What a holder is told (api's
  * X-Githost-Token-Permissions, mcp's whoami).
  */
 function permissionsOfToken(
-  token: ClaimsToken,
+  token: Pick<ClaimsToken, "scopes" | "agentsOrg">,
 ): readonly (readonly [string, "read" | "write"])[] {
   const out: (readonly [string, "read" | "write"])[] = [];
   for (const name of TOKEN_PERMISSIONS) {
@@ -474,11 +472,25 @@ function permissionsOfToken(
     else if (name === "metadata") out.push([name, "read"]);
   }
   if (token.agentsOrg !== null) out.push(["agents", "write"]);
-  for (const name of INSTANCE_PERMISSIONS) {
-    const level = token.scopes[name];
-    if (level !== undefined) out.push([name, level]);
-  }
   return out;
+}
+
+/**
+ * What an agent may do with `token` (null: a full one) inside its grant's permissions: what both allow, at the
+ * lower level. Named and ordered as permissionsOfToken has it.
+ */
+function permissionsWithin(
+  token: Pick<ClaimsToken, "scopes" | "agentsOrg"> | null,
+  grantScopes: ClaimsToken["scopes"],
+): readonly (readonly [string, "read" | "write"])[] {
+  const granted = permissionsOfToken({ scopes: grantScopes, agentsOrg: null });
+  if (token === null) return granted;
+  const held = new Map(permissionsOfToken(token));
+  return granted.flatMap(([name, level]) => {
+    const own = held.get(name);
+    if (own === undefined) return [];
+    return [[name, own === "read" ? own : level] as const];
+  });
 }
 
 /** The kinds of principal with an account: a person, an agent, or a connector acting for its owner. */
@@ -526,15 +538,28 @@ type ClaimsCredential =
    * names the session), for pages only. Never git's, the API's or MCP's.
    */
   | { readonly kind: "browser" }
-  /** A connected app's access token. */
-  | { readonly kind: "connector"; readonly app: string }
   /**
-   * A site administrator's restore of the instance from a backup (`restore` names it: the engine's
-   * RestoreDomain's id for the run), which api asks auth for on each of the restore Container's calls
-   * (apps/api/src/admin/instance-restore.ts). It never leaves api's call, and nothing but the restore's
-   * own requests (RESTORE_CALLS) is served on it.
+   * A connected app's access token. `acts` is what its person approved it to do by name, beyond what
+   * every connection may (auth's ConnectorOpen): the object that owns an act judges it, and a name it
+   * doesn't know allows nothing. Absent where they approved none.
    */
-  | { readonly kind: "instance-restore"; readonly restore: string };
+  | {
+      readonly kind: "connector";
+      readonly app: string;
+      readonly acts?: readonly string[];
+    }
+  /**
+   * What keeps a person's codespace's unpushed work once their access to its repository ended
+   * (program#474, auth's codespace-keep-ops.ts), `codespace` naming it and `repo` its repository: a push
+   * that creates refs under the seal's token's refs, there, or in another repository its person may still
+   * push to, and nothing else anywhere (repo's can.ts keepRole). Sealed for repo alone, and only through
+   * git's front.
+   */
+  | {
+      readonly kind: "keep";
+      readonly codespace: string;
+      readonly repo: number;
+    };
 
 /**
  * A principal with an account: who, and the credential's own ceiling, never what they may do. No
@@ -574,17 +599,22 @@ interface ClaimsPrincipal {
    */
   readonly grantVersion: number | null;
   /**
-   * Set while an agent is stopped, whichever of its tokens was presented: it may read, and save
-   * its work, and nothing else (getAuthClaims, repo's can()). Absent: not stopped. auth alone says
+   * Set while an agent is stopped, whichever of its tokens was presented: it may save its
+   * work, and nothing else (getAuthClaims, repo's can()). Absent: not stopped. auth alone says
    * it, in the one function that signs a principal.
    */
   readonly stopped?: ClaimsStopped;
 }
 
-/** An agent's stop: when, ms since the epoch, and the login of who stopped it. */
+/**
+ * An agent's stop: when, ms since the epoch, and the login of who stopped it. `ending`: not the agent
+ * but the session its token is for is stopping (stopped, or moved to another computer), so that token
+ * may save its work and nothing else, while the agent goes on in its next session; `by` is githost's.
+ */
 interface ClaimsStopped {
   readonly at: number;
   readonly by: string;
+  readonly ending?: true;
 }
 
 /** A CI job's GITHUB_TOKEN: its repository, run and capped permissions. repo's to state. */
@@ -596,6 +626,21 @@ interface ClaimsJob {
   readonly job: number;
   readonly attempt: number;
   readonly perms: JobPerms;
+}
+
+/**
+ * One run of a repository's mod (.githost/register.ts), calling githost as the repository's own bot.
+ * repo's to state. It says which run and nothing of what that may do: the run's row and the
+ * register.ts on the default branch now say so, at each call. `attempt` is the try it was made for, so
+ * one from a try that was given up doesn't act beside the next. A mod never holds it: whoever runs
+ * the hook does. A route takes it only by naming it (requireService refuses one on a front's claim).
+ */
+interface ClaimsMod {
+  readonly kind: "mod";
+  /** The repository's id. */
+  readonly repoId: number;
+  readonly run: number;
+  readonly attempt: number;
 }
 
 /**
@@ -647,10 +692,10 @@ interface ClaimsPacks {
 
 /**
  * What may ride in a service claim's `on`: auth's principal seal (a principal or a runner) or repo's
- * job claims. Each is verified by its own row of KIND_KEYS, so a job nested there is still repo's
- * service ring's alone and lives at most MAX_JOB_CLAIMS_MS.
+ * job or mod claims. Each is verified by its own row of KIND_KEYS, so a job nested there is still
+ * repo's service ring's alone and lives at most MAX_JOB_CLAIMS_MS.
  */
-type ClaimsSealed = ClaimsPrincipal | ClaimsRunner | ClaimsJob;
+type ClaimsSealed = ClaimsPrincipal | ClaimsRunner | ClaimsJob | ClaimsMod;
 
 /** The kinds of ClaimsSealed: what a service claim's `on` may be. */
 const SEALED_KINDS: readonly ClaimsSealed["kind"][] = [
@@ -659,9 +704,10 @@ const SEALED_KINDS: readonly ClaimsSealed["kind"][] = [
   "connector",
   "runner",
   "job",
+  "mod",
 ];
 
-/** A service claim acting on a principal's seal or a job's claims, as signed: verbatim. */
+/** A service claim acting on a principal's seal or a job's or a mod's claims, as signed: verbatim. */
 interface ClaimsServiceOnSub {
   readonly kind: "service";
   readonly purpose: string;
@@ -688,13 +734,13 @@ type ClaimsServiceSub =
   | ClaimsServiceAnonymousSub
   | ClaimsServiceForSub;
 
-/** Who a service claim acts for, opened: a principal or job by its verified seal, no one, or an id. */
+/** Who a service claim acts for, opened: a principal, a job or a mod by its verified seal, no one, or an id. */
 type ClaimsActing =
   | {
       readonly kind: "on";
       /**
        * The inner seal's claims, verified by its kind's row of KIND_KEYS: a principal or runner
-       * against auth's principal ring, a job against repo's service ring.
+       * against auth's principal ring, a job or a mod against repo's service ring.
        */
       readonly claims: ClaimsSealed;
       /** The seal, verbatim, so the callee can pass it on in its own service claims. */
@@ -718,6 +764,7 @@ interface ClaimsService {
 type ClaimsSub =
   | ClaimsPrincipal
   | ClaimsJob
+  | ClaimsMod
   | ClaimsReport
   | ClaimsRunner
   | ClaimsPacks
@@ -727,6 +774,7 @@ type ClaimsSub =
 type Claims =
   | ClaimsPrincipal
   | ClaimsJob
+  | ClaimsMod
   | ClaimsReport
   | ClaimsRunner
   | ClaimsPacks
@@ -790,12 +838,18 @@ interface ClaimsAuthParams {
   readonly self: IssuerName;
   readonly now?: number | undefined;
   /**
-   * Whether this request is one a stopped principal may still make, beside a GET or HEAD: one that
-   * only reads, or saves its work (a route's `whileStopped`, route-table.ts). Undefined: none is.
+   * Whether this request is one a stopped principal may still make (a route's `whileStopped`,
+   * route-table.ts). Undefined: none is.
    */
   readonly whileStopped?:
     | ((method: string, path: string) => boolean)
     | undefined;
+  /**
+   * This door refuses a stopped principal's every GET and HEAD itself, once it has asked repo's can()
+   * whether they may see the repository (404 where they can't), so one opens here. Unless a door says
+   * so, opening refuses it.
+   */
+  readonly canDecidesReads?: boolean | undefined;
 }
 
 /**
@@ -885,6 +939,7 @@ function kindRow(kind: (ClaimsSub | Claims)["kind"]): ClaimsKindRow {
     case "connector":
       return "principal";
     case "job":
+    case "mod":
     case "report":
     case "runner":
     case "packs":
@@ -1025,6 +1080,7 @@ const PRINCIPAL_KEYS = [
   "stopped",
 ] as const;
 const JOB_KEYS = ["kind", "repoId", "run", "job", "attempt", "perms"] as const;
+const MOD_KEYS = ["kind", "repoId", "run", "attempt"] as const;
 const REPORT_KEYS = ["kind", "repoId", "job"] as const;
 const RUNNER_KEYS = ["kind", "runner", "owner", "queues"] as const;
 const PACKS_KEYS = [
@@ -1044,17 +1100,21 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set<string>([
   ...TOKEN_KEYS,
   ...PRINCIPAL_KEYS,
   ...JOB_KEYS,
+  ...MOD_KEYS,
   ...RUNNER_KEYS,
   ...PACKS_KEYS,
   ...SERVICE_KEYS,
   ...PAYLOAD_KEYS,
   // A credential's and a chain link's (parseCredential, parseChain).
   "app",
+  "acts",
   "via",
   "viaApp",
   "expiresAt",
   "madeSignedIn",
   "opened",
+  // A keep's (program#474): a release before it refuses its seal as a later release's.
+  "codespace",
   "at",
   "by",
 ]);
@@ -1124,6 +1184,20 @@ function isOwnAgentToken(p: ClaimsPrincipal): boolean {
   );
 }
 
+/**
+ * The most acts a connection's seal names, and each one's form. A connection has no token, so its
+ * seal stays far below one at a token's caps (MAX_PRINCIPAL_JSON).
+ */
+const MAX_CLAIMS_ACTS = 16;
+const ACT_NAME = /^[a-z][a-z-]{0,31}$/;
+
+/** Names of acts: some, and few. */
+const isActs = (value: unknown): value is readonly string[] =>
+  Array.isArray(value) &&
+  value.length > 0 &&
+  value.length <= MAX_CLAIMS_ACTS &&
+  value.every((v) => typeof v === "string" && ACT_NAME.test(v));
+
 /** A principal's credential, or undefined: an absent or unknown one never reads as signed in. */
 function parseCredential(value: unknown): ClaimsCredential | undefined {
   if (!isRecord(value)) return undefined;
@@ -1133,12 +1207,20 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
     case "browser":
       return hasOnly(value, ["kind"]) ? { kind: value.kind } : undefined;
     case "connector":
-      return hasOnly(value, ["kind", "app"]) && isName(value.app)
-        ? { kind: "connector", app: value.app }
+      return hasOnly(value, ["kind", "app", "acts"]) &&
+        isName(value.app) &&
+        (value.acts === undefined || isActs(value.acts))
+        ? {
+            kind: "connector",
+            app: value.app,
+            ...(value.acts === undefined ? {} : { acts: value.acts }),
+          }
         : undefined;
-    case "instance-restore":
-      return hasOnly(value, ["kind", "restore"]) && isName(value.restore)
-        ? { kind: "instance-restore", restore: value.restore }
+    case "keep":
+      return hasOnly(value, ["kind", "codespace", "repo"]) &&
+        isName(value.codespace) &&
+        isId(value.repo)
+        ? { kind: "keep", codespace: value.codespace, repo: value.repo }
         : undefined;
     case "token":
       return hasOnly(value, [
@@ -1178,14 +1260,17 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
 function parseStopped(value: unknown): ClaimsStopped | undefined | null {
   if (value === undefined) return undefined;
   return isRecord(value) &&
-    hasOnly(value, ["at", "by"]) &&
+    hasOnly(value, ["at", "by", "ending"]) &&
     typeof value.at === "number" &&
     Number.isSafeInteger(value.at) &&
     value.at >= 0 &&
     typeof value.by === "string" &&
     value.by !== "" &&
-    value.by.length <= MAX_LOGIN
-    ? { at: value.at, by: value.by }
+    value.by.length <= MAX_LOGIN &&
+    (value.ending === undefined || value.ending === true)
+    ? value.ending === true
+      ? { at: value.at, by: value.by, ending: true }
+      : { at: value.at, by: value.by }
     : null;
 }
 
@@ -1260,6 +1345,22 @@ function parseJob(value: Record<string, unknown>): ClaimsJob | undefined {
     job: value.job,
     attempt: value.attempt,
     perms: capPerms(value.perms),
+  };
+}
+
+function parseMod(value: Record<string, unknown>): ClaimsMod | undefined {
+  if (
+    !hasOnly(value, MOD_KEYS) ||
+    !isId(value.repoId) ||
+    !isId(value.run) ||
+    !isId(value.attempt)
+  )
+    return undefined;
+  return {
+    kind: "mod",
+    repoId: value.repoId,
+    run: value.run,
+    attempt: value.attempt,
   };
 }
 
@@ -1358,6 +1459,8 @@ function parseSub(value: unknown): ClaimsSub | undefined {
       return parsePrincipal(value, value.kind);
     case "job":
       return parseJob(value);
+    case "mod":
+      return parseMod(value);
     case "report":
       return parseReport(value);
     case "runner":
@@ -1482,6 +1585,7 @@ function unverifiedKind(
     case "agent":
     case "connector":
     case "job":
+    case "mod":
     case "report":
     case "runner":
     case "packs":
@@ -1636,7 +1740,7 @@ async function verifyKnownSeal(
   if (nested && !SEALED_KINDS.some((k) => k === kind))
     throw refused(
       "claims-issuer",
-      "A service claim acts on a principal's, a runner's or a job's seal, not " +
+      "A service claim acts on a principal's, a runner's, a job's or a mod's seal, not " +
         kind +
         " claims",
     );
@@ -1700,11 +1804,12 @@ function sealedOf(sub: ClaimsSub): ClaimsSealed {
     case "connector":
     case "runner":
     case "job":
+    case "mod":
       return sub;
     default:
       throw refused(
         "claims-issuer",
-        "A service claim's seal isn't a principal's, a runner's or a job's",
+        "A service claim's seal isn't a principal's, a runner's, a job's or a mod's",
       );
   }
 }
@@ -1760,9 +1865,9 @@ async function openClaims(
  * auth reads raw tokens, and an edge reading one as no claims would turn a forgotten seal into a
  * signed-out read.
  *
- * A stopped principal's, bare or on a front's service claim, opens only for a GET or HEAD, or a
- * request `params.whileStopped` lets through: HttpError 403 `agent-stopped` otherwise. Here, so a
- * new route or Worker refuses it until its table says otherwise.
+ * A stopped principal's, bare or on a front's service claim, opens only for a request
+ * `params.whileStopped` lets through, or a GET or HEAD where `params.canDecidesReads`: HttpError 403
+ * `agent-stopped` otherwise. Here, so a new route or Worker refuses it until it says otherwise.
  */
 async function getAuthClaims(
   request: Request,
@@ -1787,8 +1892,10 @@ async function getAuthClaims(
   const stopped = stoppedPrincipal(opened.claims);
   if (
     stopped?.stopped !== undefined &&
-    request.method !== "GET" &&
-    request.method !== "HEAD" &&
+    !(
+      params.canDecidesReads === true &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) &&
     params.whileStopped?.(request.method, new URL(request.url).pathname) !==
       true
   )
@@ -1810,23 +1917,42 @@ function stoppedPrincipal(claims: Claims): ClaimsPrincipal | undefined {
 
 /** What a stopped agent hears for anything but saving its work (getAuthClaims, repo's can()). */
 function stoppedRefusal(login: string, stopped: ClaimsStopped): HttpError {
-  return new HttpError({
-    status: 403,
-    type: "agent-stopped",
-    message:
-      stopped.by +
-      " stopped you at " +
-      new Date(stopped.at).toISOString().replace(/\.\d+Z$/, "Z") +
-      ". You can save your work to a new branch under ended/" +
-      login.toLowerCase() +
-      "/ in a repository you can write to. Everything else waits until you're started again",
-  });
+  const at = new Date(stopped.at).toISOString().replace(/\.\d+Z$/, "Z");
+  const save =
+    "You can save your work to a new branch under ended/" +
+    login.toLowerCase() +
+    "/ in a repository you can write to.";
+  return stopped.ending === true
+    ? new HttpError({
+        status: 403,
+        // As a stopped agent's, so whatever reads a stop (held messages, githostd) reads this one alike.
+        type: "agent-stopped",
+        message:
+          "This session has been ending since " +
+          at +
+          ": it was stopped, or moved to another computer. " +
+          save +
+          " Everything else is refused here; your work goes on in your next session",
+      })
+    : new HttpError({
+        status: 403,
+        type: "agent-stopped",
+        message:
+          stopped.by +
+          " stopped you at " +
+          at +
+          ". " +
+          save +
+          " Everything else waits until you're started again",
+      });
 }
 
 /**
  * `opened`'s service claims, if an issuer in `accept.iss` stated them for `accept.purpose`. No
  * claims at all: HttpError 401 `claims-missing`. Other claims, issuer or purpose: 403
- * `service-refused`. The endpoint still checks who the claim acts for against its own rows.
+ * `service-refused`, and so is a claim acting on a mod's run: what a mod reaches is only what names
+ * it (route-table's `mod`), never what takes any caller a front carries. The endpoint still checks who
+ * the claim acts for against its own rows.
  */
 function requireService(
   opened: ClaimsOpened | undefined,
@@ -1848,6 +1974,12 @@ function requireService(
         accept.purpose +
         " from " +
         accept.iss.join(", "),
+    });
+  if (claims.acting.kind === "on" && claims.acting.claims.kind === "mod")
+    throw new HttpError({
+      status: 403,
+      type: "service-refused",
+      message: "A mod can't call this",
     });
   return claims;
 }
@@ -2110,6 +2242,7 @@ export type {
   ClaimsKey as Key,
   ClaimsKindKeys as KindKeys,
   ClaimsKindRow as KindRow,
+  ClaimsMod as Mod,
   ClaimsOpened as OpenedClaims,
   ClaimsOpenParams as OpenParams,
   ClaimsPacks as Packs,
@@ -2179,10 +2312,11 @@ export {
   SEAL_PREFIX,
   SEAL_VERSION,
   GRANT_PERMISSIONS,
-  INSTANCE_PERMISSIONS,
   TOKEN_PERMISSIONS,
   permissionsOfToken,
+  permissionsWithin,
   viaOf,
+  isActs,
   viaAppOf,
   newTokenAppId,
   TOKEN_SCOPES,
@@ -2192,6 +2326,7 @@ export {
   GRANT_PENDING_RETRY_S,
   formatSeal,
   getAuthClaims,
+  stoppedPrincipal,
   stoppedRefusal,
   parsePrincipalClaims,
   importIssuerKeys,

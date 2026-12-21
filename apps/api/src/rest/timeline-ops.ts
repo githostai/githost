@@ -254,6 +254,7 @@ async function page(
             shell: e.shell,
             took: e.took,
             put: e.put,
+            changed: e.changed,
           },
         ];
     }

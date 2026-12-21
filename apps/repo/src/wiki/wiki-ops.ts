@@ -11,6 +11,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type { CodeActions, CodeGranted } from "@githost/engine/contract";
 import { readableFor } from "../packs/readable-ops.ts";
+import * as ReclaimOps from "../packs/reclaim-ops.ts";
 import * as CommitsOps from "../commits/commits-ops.ts";
 import { codeGrant } from "../code/code-ops.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
@@ -21,6 +22,7 @@ import { can } from "../repo/can.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as RepoOps from "../repo/repo-ops.ts";
+import * as StoredActor from "../stored/stored-actor.ts";
 import * as RepoSql from "../repo/repo-sql.ts";
 import * as ReplicationOps from "../replication/replication-ops.ts";
 import { wikiPort, type Port as WikiPort } from "./wiki-port.ts";
@@ -29,7 +31,7 @@ import * as WikiIndexSql from "./wiki-index-sql.ts";
 import { noteShare } from "./wiki-index-note.ts";
 import * as Wiki from "./wiki.ts";
 import { files, headOf } from "./wiki-files.ts";
-import { nameOfTitle, WikiIndex } from "./wiki-links.ts";
+import { bareName, isPageFile, nameOfTitle, WikiIndex } from "./wiki-links.ts";
 
 /** wiki/sync: tell the wiki what changed in its parent's row, after the change commits. */
 interface WikiSyncMessage {
@@ -75,9 +77,8 @@ function constructBody(
  * `POST /wiki` in a repository: its wiki, made now if it has none, by a writer. ≤6 subrequests: can()
  * ≤2, then for a make the directory's claim 1 (2 when it finds one held), construct 1, settle 1.
  *
- * A site administrator restoring a backup (S(api, admin), as the restore's own routes take) makes it
- * too, with no role here, for the wiki's export to be restored into: also where the repository is
- * archived or has its wiki turned off, as it was when the backup was taken.
+ * A site administrator (S(api, admin)) makes it too, with no role here: also where the repository is
+ * archived or has its wiki turned off.
  */
 async function make(access: Repo.ContextAccess): Promise<Wiki.Made> {
   const claims = opened(access)?.claims;
@@ -161,7 +162,7 @@ function sync(
 ): void {
   if (context.entity.wikiOf !== s.parentId)
     return refuse(422, "validation", "this isn't that repository's wiki");
-  const tenantBefore = context.entity.tenantId;
+  const { tenantId: tenantBefore, state: stateBefore } = context.entity;
   // Whose it is, who sees it and whether it's there are audited, so a change of them needs an act in
   // force: nobody's here, since the repository's own log says who made it.
   AuditActs.byNobody(
@@ -177,9 +178,16 @@ function sync(
   );
   const after = RepoSql.select(context.sql);
   if (after !== undefined) context.entity = after;
-  // A new payer's Tenant has none of its pages: hand them all over again.
+  // Back with its repository (RepoOps.restoreRepo): its last scan is from before the deletion too.
+  if (stateBefore === "deleted" && after?.state === "live")
+    context.storage.transactionSync(() => {
+      ReclaimOps.markReclaim(context.sql, now);
+    });
+  // A new payer's Tenant has none of its pages: hand them all over again. And its storage counts there
+  // now, not at the old one's.
   if (after !== undefined && after.tenantId !== tenantBefore)
     context.storage.transactionSync(() => {
+      StoredActor.enqueueLeft(context.sql, tenantBefore);
       WikiIndexSql.markAllShared(context.sql);
       noteShare(context.sql, now);
     });
@@ -263,14 +271,14 @@ async function follow(context: Repo.Context): Promise<void> {
 
 /**
  * A page's path: Markdown, relative, with no empty, `.` or `..` segment, at most 1024 bytes, and a
- * name before its `.md` (a file called `.md` is no page). How long each name may be is the commit's
+ * name before its ending (a file called `.md` is no page). How long each name may be is the commit's
  * to say (commits-ops.ts).
  */
 function checkPath(path: string): void {
   const segments = path.split("/");
   if (
-    !path.endsWith(".md") ||
-    segments.at(-1) === ".md" ||
+    !isPageFile(path) ||
+    bareName(path) === "" ||
     enc.encode(path).length > 1024 ||
     segments.some((s) => s === "" || s === "." || s === "..") ||
     path.includes("\0")
@@ -278,7 +286,7 @@ function checkPath(path: string): void {
     refuse(
       422,
       "validation",
-      "path: a page is a `.md` file, as `product/Status.md`",
+      "path: a page is a Markdown file, as `product/Status.md`",
     );
 }
 
@@ -320,7 +328,7 @@ async function pages(access: Repo.ContextAccess): Promise<Wiki.Pages> {
 }
 
 /**
- * The file a save's `page` means: a path ending `.md` as given; a name, its page's file wherever it
+ * The file a save's `page` means: a Markdown file's path as given; a name, its page's file wherever it
  * is (wiki-links.ts), else `<Name>.md` at the root. One call for a name in a wiki with commits.
  */
 async function fileOfPage(
@@ -329,13 +337,13 @@ async function fileOfPage(
   tip: string | undefined,
   page: string,
 ): Promise<string> {
-  if (/\.md$/i.test(page)) return page;
+  if (isPageFile(page)) return page;
   const name = nameOfTitle(page);
   if (page.includes("/") || name === "" || name.startsWith("_"))
     return refuse(
       422,
       "validation",
-      "page: a page's name has no `/` and doesn't start with `_`; give its file's path, ending .md, for a page in a folder or the wiki's own files",
+      "page: a page's name has no `/` and doesn't start with `_`; give its file's path, as `product/Status.md`, for a page in a folder or the wiki's own files",
     );
   if (tip === undefined) return name + ".md";
   const listed = await files(context, await grant(), tip);
@@ -416,7 +424,7 @@ async function savePage(
     (granted ??= await codeGrant(context, answer.subject.accountId));
   const path = await fileOfPage(context, grant, before, save.page);
   checkPath(path);
-  const page = (path.split("/").at(-1) ?? path).slice(0, -".md".length);
+  const page = bareName(path);
   const message =
     save.message ?? (save.base === null ? "Create " : "Update ") + page;
   // Two tries: as given, then once merged with the edit that landed since `base`. A page that moves

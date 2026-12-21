@@ -1,12 +1,15 @@
 // The keys Domain's routes, within its object `r<repoId>`, and Repo's at `/keys`, which decide who may and
 // pass the call on.
-import { principal, service, type Route } from "@githost/lib/route-table";
+import {
+  FRONTS,
+  principal,
+  service,
+  type Route,
+} from "@githost/lib/route-table";
 
 const MANAGE = service(["repo"], "keys");
-/** Repo's export, for the administrator taking it (export-ops.ts): the only reads that carry boxes out. */
-const EXPORT = service(["repo"], "keys-export");
-/** Repo's restore, for the administrator restoring (restore-ops.ts): the only writes of `sealed_as`. */
-const RESTORE = service(["repo"], "keys-restore");
+/** A front asking for its caller (mcp's ask_for_key): what may be done is the caller's, as on a principal's seal. */
+const COLLAB = service(FRONTS, "collab");
 
 const KEYS_ROUTES: readonly Route[] = [
   {
@@ -235,6 +238,27 @@ const KEYS_ROUTES: readonly Route[] = [
   },
   {
     aspect: "keys",
+    method: "POST",
+    path: "/keys/take",
+    accepts: [MANAGE],
+    subrequests: 0,
+    // Rows: MAX_TAKEN of one agent's, each a giving and its entry: 1,208 read and 1,002 written. A quarter more. (keys-domain.test.ts "rows at two sizes")
+    rows: { read: 1_510, written: 1_255 },
+    summary:
+      "Take several uses away at once: Keys.TakeBody, at most Keys.MAX_TAKEN. One that's gone already is no refusal. 204.",
+  },
+  {
+    aspect: "keys",
+    method: "GET",
+    path: "/by/:accountId(\\d+)",
+    accepts: [MANAGE],
+    subrequests: 0,
+    rows: { read: 13_000, written: 0 },
+    summary:
+      "What one account saved here and the uses it gave that stand (?after=): Keys.ByAnswer, a page of Keys.BY_PAGE uses.",
+  },
+  {
+    aspect: "keys",
     method: "GET",
     path: "/agents/:agentId(\\d+)",
     accepts: [MANAGE],
@@ -293,72 +317,6 @@ const KEYS_ROUTES: readonly Route[] = [
     summary:
       "The job is over or stopped: its next use fails. 204, also when there was no such job.",
   },
-  {
-    aspect: "keys",
-    method: "GET",
-    path: "/export/keys",
-    accepts: [EXPORT],
-    subrequests: 0,
-    // Every key (at most MAX_KEYS) and its workflows' giving: 202 read with 100 keys. (keys-domain.test.ts, githost#220)
-    rows: { read: 250, written: 0 },
-    summary:
-      "A repository's export (program#364): every key by number, its box still sealed, with its giving to workflows: Keys.ExportedKeys, accounts by id.",
-  },
-  {
-    aspect: "keys",
-    method: "GET",
-    path: "/export/users",
-    accepts: [EXPORT],
-    subrequests: 0,
-    // A page of EXPORT_PAGE: 501 read with a full one. (keys-domain.test.ts, githost#220)
-    rows: { read: 600, written: 0 },
-    summary:
-      "A page of the givings to agents, of Keys.EXPORT_PAGE (?after= the last page's next): Keys.ExportedPage of Keys.ExportedUser, accounts by id.",
-  },
-  {
-    aspect: "keys",
-    method: "GET",
-    path: "/export/used",
-    accepts: [EXPORT],
-    subrequests: 0,
-    // A page of EXPORT_PAGE: 501 read with a full one. (keys-domain.test.ts, githost#220)
-    rows: { read: 600, written: 0 },
-    summary:
-      "A page of the record of use, of Keys.EXPORT_PAGE (?after= the last page's next): Keys.ExportedPage of Keys.ExportedUse.",
-  },
-  {
-    aspect: "keys",
-    method: "POST",
-    path: "/restore/keys",
-    accepts: [RESTORE],
-    subrequests: 0,
-    // At most MAX_KEYS keys, each with its audit entry: 1,512 read and 1,317 written with 100. (keys-domain.test.ts, githost#220)
-    rows: { read: 1_800, written: 1_600 },
-    summary:
-      "Keys.RestoreKeysBody: an export's keys, each sealed_as `r<source>.<number>`, audited as restored by the administrator. Keys.RestoredAnswer; 409 keys-here when this repository has keys saved of its own.",
-  },
-  {
-    aspect: "keys",
-    method: "POST",
-    path: "/restore/users",
-    accepts: [RESTORE],
-    subrequests: 0,
-    // A page of EXPORT_PAGE givings, each with its audit entry, each key's count read once: 4,108 read and 6,002 written with a full page, 100 to each of its keys, each giving counted on its key (migrations/keys 0015). (keys-domain.test.ts, githost#220)
-    rows: { read: 4_900, written: 7_500 },
-    summary:
-      "Keys.RestoreUsersBody: givings of keys restored here; any other's skipped. Keys.RestoredAnswer.",
-  },
-  {
-    aspect: "keys",
-    method: "POST",
-    path: "/restore/used",
-    accepts: [RESTORE],
-    subrequests: 0,
-    // A page of EXPORT_PAGE rows of use, each with its three indexes: 1,101 read and 2,500 written with a full one. (keys-domain.test.ts, githost#220)
-    rows: { read: 1_320, written: 3_000 },
-    summary:
-      "Keys.RestoreUsedBody: the record of use of keys restored here; any other's skipped. Keys.RestoredAnswer.",
-  },
 ];
 
 /** Repo's own, for people: `can()` (at most 1), then the keys object (1). */
@@ -367,7 +325,7 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     aspect: "keys",
     method: "POST",
     path: "/keys/asks",
-    accepts: [principal],
+    accepts: [principal, COLLAB],
     subrequests: 9,
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
@@ -522,6 +480,28 @@ const REPO_KEYS_ROUTES: readonly Route[] = [
     // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
     rows: { read: 2, written: 0 },
     summary: "Take an agent's use of a key away (secrets:write). 204.",
+  },
+  {
+    aspect: "keys",
+    method: "POST",
+    path: "/keys/take",
+    accepts: [principal],
+    subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
+    summary:
+      "Take several uses away at once (secrets:write): {uses: [{number, user}]}, `user` an agent's id, workflows or mirror. One that's gone already is no refusal. 204.",
+  },
+  {
+    aspect: "keys",
+    method: "GET",
+    path: "/keys/by/:accountId(\\d+)",
+    accepts: [principal],
+    subrequests: 2,
+    // Rows: Its own: 1 read, at any size; the keys object's are its route's. A quarter more. (keys-domain.test.ts "rows at two sizes", githost#220)
+    rows: { read: 2, written: 0 },
+    summary:
+      "What somebody saved here and the uses they gave that stand (secrets:write; ?after=): Keys.ByAnswer.",
   },
   {
     aspect: "keys",

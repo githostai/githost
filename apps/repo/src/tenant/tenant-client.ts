@@ -19,17 +19,16 @@ import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
 import type * as Ingest from "./ingest/ingest.ts";
 import type * as IssueTypes from "./issue-types/issue-types.ts";
-import type * as SettingsBackup from "./settings/settings-backup.ts";
+import type * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
+import type * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
 import type * as Projects from "../projects/projects.ts";
 import type * as Reach from "./reach/reach.ts";
-import type * as WaitingBackup from "./reach/waiting-backup.ts";
+import type * as WaitingList from "./reach/waiting-list.ts";
 import * as WikiTextQuery from "./wiki-text/wiki-text-query.ts";
 import * as DirectoryNarrow from "./directory/directory-narrow.ts";
 import * as ReviewsNarrow from "./reviews/reviews-narrow.ts";
 import type * as Reviews from "./reviews/reviews.ts";
 import type * as Status from "./status/status.ts";
-import type * as AuditBackup from "./audit-backup.ts";
-import type * as StatusBackup from "./status/status-backup.ts";
 import type * as Tenant from "./tenant.ts";
 import { objectName } from "./tenant.ts";
 import type * as MachineTime from "./machine-time/machine-time.ts";
@@ -306,6 +305,7 @@ async function tenantRole(
           chain: q.chain.join(","),
           homeId: q.homeId,
           asker: q.asker ?? null,
+          deletedOwner: q.deletedOwner ?? null,
         }),
     )
   ).json<Reach.RoleAnswer>();
@@ -404,6 +404,23 @@ async function tenantAgentKeyUses(
       "/reach/agent-keys/" + seg(accountId) + "/uses" + query({ after }),
     )
   ).json<Reach.AgentKeyUses>();
+}
+
+/** `GET /reach/keys-by/:accountId` (an owner): what somebody saved and gave in this Tenant's repositories. */
+async function tenantKeysBy(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+  after: string | null = null,
+): Promise<Reach.KeysBy> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/reach/keys-by/" + seg(accountId) + query({ after }),
+    )
+  ).json<Reach.KeysBy>();
 }
 
 /** `POST /reach/members/which` (auth `members`, or a principal). 422 `too-many-ids` past MAX_WHICH. */
@@ -672,10 +689,10 @@ async function putTenantMember(
 }
 
 /**
- * `PUT /reach/members/:accountId/restore` (S(api, admin)): a member restored from a backup, with
+ * `PUT /reach/by-admin/members/:accountId` (S(api, admin)): a member a site administrator adds, with
  * no invitation. 409 `last-owner`, 422 `not-a-user`.
  */
-async function restoreTenantMember(
+async function putMemberByAdmin(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   accountId: number,
@@ -686,7 +703,7 @@ async function restoreTenantMember(
       access,
       ref,
       "PUT",
-      "/reach/members/" + seg(accountId) + "/restore",
+      "/reach/by-admin/members/" + seg(accountId),
       body,
     )
   ).json<Reach.Member>();
@@ -890,31 +907,66 @@ async function putTenantAccess(
   ).json<Reach.GrantPut>();
 }
 
-/** `PUT /reach/restore/base` (S(api, admin)): an organization's base role, no owner asked, and why. */
-async function restoreTenantBase(
+/**
+ * `POST /reach/named` (auth `named`, on the maker's seal): the repositories here a new agent's grant names,
+ * given to it, or with no agent yet, which couldn't be.
+ */
+async function giveTenantNamed(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-  body: Reach.BaseRestore,
+  body: Reach.NamedBody,
+): Promise<Reach.NamedAnswer> {
+  return (
+    await callTenant(access, ref, "POST", "/reach/named", body)
+  ).json<Reach.NamedAnswer>();
+}
+
+/** `GET /reach/writers-bring` (an org owner): whether people may bring their own agents to its private repositories. */
+async function writersBring(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Reach.WritersBringAnswer> {
+  return (
+    await callTenant(access, ref, "GET", "/reach/writers-bring")
+  ).json<Reach.WritersBringAnswer>();
+}
+
+/** `PUT /reach/writers-bring` (an org owner): yes or no, and the setting as it then stands. */
+async function setWritersBring(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  allowed: boolean,
+): Promise<Reach.WritersBringAnswer> {
+  return (
+    await callTenant(access, ref, "PUT", "/reach/writers-bring", { allowed })
+  ).json<Reach.WritersBringAnswer>();
+}
+
+/** `PUT /reach/by-admin/base` (S(api, admin)): the base role of an organization made with no owner. */
+async function putBaseByAdmin(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Reach.BasePut,
 ): Promise<void> {
-  await callTenant(access, ref, "PUT", "/reach/restore/base", body);
+  await callTenant(access, ref, "PUT", "/reach/by-admin/base", body);
 }
 
 /**
- * `PUT /reach/restore/:repoId/:accountId` (S(api, admin)): a grant restored from a backup, or with a
- * null role an agent shut out again.
+ * `PUT /reach/by-admin/access/:repoId/:accountId` (S(api, admin)): a grant a site administrator gives,
+ * with no invitation.
  */
-async function restoreTenantAccess(
+async function putAccessByAdmin(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   repoId: number,
   accountId: number,
-  body: Reach.RestorePut,
+  body: Reach.GrantPut,
 ): Promise<void> {
   await callTenant(
     access,
     ref,
     "PUT",
-    "/reach/restore/" + seg(repoId) + "/" + seg(accountId),
+    "/reach/by-admin/access/" + seg(repoId) + "/" + seg(accountId),
     body,
   );
 }
@@ -1226,6 +1278,16 @@ async function publicWorkOfAgent(
   ).json<Views.PublicWorked>();
 }
 
+/** `GET /statuses/shown` (api `shown`): what an organization's agents are doing, as anyone may read it. */
+async function shownTenantStatuses(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Status.Shown> {
+  return (
+    await callTenant(access, ref, "GET", "/statuses/shown")
+  ).json<Status.Shown>();
+}
+
 /** `DELETE /statuses/:id` (the agent that said it, or its owner): its words go, here and in every repository given a copy. */
 async function removeTenantStatus(
   access: Tenant.DomainAccess,
@@ -1252,136 +1314,8 @@ async function removeTenantStatusFrom(
         repoId: from.repoId,
         by: from.by,
         at: from.at,
-        agentId: from.said?.agentId ?? null,
-        saidAt: from.said?.at ?? null,
       }),
   );
-}
-
-/** `GET /reach/grants/:accountId/backup` (api `admin`): when an agent homed here last had its access end. */
-async function backupAgentEnd(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  accountId: number,
-): Promise<Reach.EndAnswer> {
-  return (
-    await callTenant(
-      access,
-      ref,
-      "GET",
-      "/reach/grants/" + seg(accountId) + "/backup",
-    )
-  ).json<Reach.EndAnswer>();
-}
-
-/**
- * `PUT /reach/grants/:accountId/backup` (api `instance-restore`): an agent's end as its backup has it
- * (undefined: as it is here), and the repositories whose restored keys were given to it.
- */
-async function restoreAgentHome(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  accountId: number,
-  body: {
-    readonly endedAt?: number | null;
-    readonly keyRepos: readonly number[];
-  },
-): Promise<Reach.EndAnswer> {
-  return (
-    await callTenant(
-      access,
-      ref,
-      "PUT",
-      "/reach/grants/" + seg(accountId) + "/backup",
-      body,
-    )
-  ).json<Reach.EndAnswer>();
-}
-
-/** `GET /settings/backup` (api `admin`): what someone set at this home. */
-async function backupTenantSettings(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-): Promise<SettingsBackup.Read> {
-  return (
-    await callTenant(access, ref, "GET", "/settings/backup")
-  ).json<SettingsBackup.Read>();
-}
-
-/** `POST /settings/backup` (api `instance-restore`): a backup's put back here. */
-async function restoreTenantSettings(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  body: unknown,
-): Promise<SettingsBackup.Settings> {
-  return (
-    await callTenant(access, ref, "POST", "/settings/backup", body)
-  ).json<SettingsBackup.Settings>();
-}
-
-/** `GET /statuses/backup` (api `admin`): a page of every status at this home, whole. */
-async function backupTenantStatuses(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  after: number,
-): Promise<StatusBackup.SavedPage> {
-  return (
-    await callTenant(access, ref, "GET", "/statuses/backup" + query({ after }))
-  ).json<StatusBackup.SavedPage>();
-}
-
-/** `POST /statuses/backup` (api `instance-restore`): a page of a backup's put back here. */
-async function restoreTenantStatuses(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  body: unknown,
-): Promise<StatusBackup.Restored> {
-  return (
-    await callTenant(access, ref, "POST", "/statuses/backup", body)
-  ).json<StatusBackup.Restored>();
-}
-
-/** `GET /audit/backup` (api `admin`): a page of the audit log, oldest first, for the instance's backup. */
-async function backupTenantAudit(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  q: { readonly after: number | null; readonly through: number | null },
-): Promise<AuditBackup.EntriesPage & { readonly through: number }> {
-  return (
-    await callTenant(
-      access,
-      ref,
-      "GET",
-      "/audit/backup" + query({ after: q.after, through: q.through }),
-    )
-  ).json<AuditBackup.EntriesPage & { through: number }>();
-}
-
-/** `GET /audit/backup/names` (api `admin`): a page of the names the audit log kept. */
-async function backupTenantAuditNames(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  after: number,
-): Promise<AuditBackup.NamesPage> {
-  return (
-    await callTenant(
-      access,
-      ref,
-      "GET",
-      "/audit/backup/names" + query({ after }),
-    )
-  ).json<AuditBackup.NamesPage>();
-}
-
-/** `POST /audit/backup` (api `instance-restore`): a page of a backup's audit log put back here. */
-async function restoreTenantAudit(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  body: unknown,
-): Promise<AuditBackup.Restored> {
-  return (
-    await callTenant(access, ref, "POST", "/audit/backup", body)
-  ).json<AuditBackup.Restored>();
 }
 
 /** `GET /statuses` (who answers for the agents asked about), at their home: newest first. */
@@ -1429,7 +1363,7 @@ async function statusSinceOfAgent(
   ).json<Status.Since>();
 }
 
-/** `GET /waiting` (mcp, for the agent acting), at its home: what it's waiting on there. */
+/** `GET /waiting` (mcp, for the agent acting), at its home or another owner's: what it's waiting on there. */
 async function waitingOfAgent(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
@@ -1556,6 +1490,15 @@ async function settleTenantUsage(
   await callTenant(access, ref, "POST", "/usage/settle", body);
 }
 
+/** `POST /usage/images` (repo `usage`): a payer's image bytes in one repository, as they stand. */
+async function countTenantImages(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: Usage.ImagesBody,
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/usage/images", body);
+}
+
 /** `POST /usage/minutes/admit` (repo `admit`): may an agent's container start, by its runner. */
 async function admitTenantMinutes(
   access: Tenant.DomainAccess,
@@ -1629,7 +1572,28 @@ async function getTenantMachines(
   ).json<MachineTime.State>();
 }
 
-/** `PUT /usage/machines` (api `places`): the most they may cost a month. */
+/** `GET /usage/machines/most` (a principal): the same, with who used the most. */
+async function getTenantMachinesMost(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<MachineTime.Most> {
+  return (
+    await callTenant(access, ref, "GET", "/usage/machines/most")
+  ).json<MachineTime.Most>();
+}
+
+/** `PUT /usage/machines/own` (a principal): the most the account lets them cost a month itself. */
+async function setTenantOwnMachineLimit(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: MachineTime.LimitSet,
+): Promise<MachineTime.Most> {
+  return (
+    await callTenant(access, ref, "PUT", "/usage/machines/own", body)
+  ).json<MachineTime.Most>();
+}
+
+/** `PUT /usage/machines` (api `places`): the most the site lets them cost a month. */
 async function setTenantMachineLimit(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
@@ -1657,6 +1621,16 @@ async function getTenantUsage(
   return (
     await callTenant(access, ref, "GET", "/usage")
   ).json<Usage.UsageAnswer>();
+}
+
+/** `GET /usage/deletion` (an organization's owner): what deleting it stops. */
+async function getTenantDeletionFacts(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Usage.DeletionFacts> {
+  return (
+    await callTenant(access, ref, "GET", "/usage/deletion")
+  ).json<Usage.DeletionFacts>();
 }
 
 // feed
@@ -1789,14 +1763,20 @@ async function tenantSpend(
   ).json<Listing.Spending>();
 }
 
-/** `GET /agents/home?at=`: what `incidents` and `spend` answer, in one call. */
+/** `GET /agents/home?at=&since=`: what `incidents` and `spend` answer, and what a merge got done since `since`, in one call. */
 async function tenantHome(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   bounds: readonly number[],
+  since: number,
 ): Promise<Listing.Home> {
   return (
-    await callTenant(access, ref, "GET", "/agents/home?at=" + bounds.join(","))
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/agents/home?at=" + bounds.join(",") + "&since=" + String(since),
+    )
   ).json<Listing.Home>();
 }
 
@@ -1827,18 +1807,22 @@ async function tenantStartable(
   ).json<Listing.StartableAnswer>();
 }
 
-/** `GET /agents/listing/rows`: the listing rows of `ids` (≤100), in their order; one it lacks left out. */
+/** `GET /agents/listing/rows`: the listing rows of `ids` (≤100), in their order; one it lacks left out.
+ *  `withMe`: each with the caller's own conversation with it. */
 async function tenantListingRows(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   ids: readonly number[],
+  withMe = false,
 ): Promise<Listing.Rows> {
   return (
     await callTenant(
       access,
       ref,
       "GET",
-      "/agents/listing/rows?ids=" + ids.join(","),
+      "/agents/listing/rows?ids=" +
+        ids.join(",") +
+        (withMe ? "&with_me=1" : ""),
     )
   ).json<Listing.Rows>();
 }
@@ -1930,6 +1914,16 @@ async function tenantReceivedInvitations(
       "/views/invitations" + query({ cursor, accountId }),
     )
   ).json<Views.ReceivedAnswer>();
+}
+
+/** `GET /views/held` (S(auth, remove)): what the person whose home this is holds elsewhere. */
+async function tenantHeld(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Views.HeldAnswer> {
+  return (
+    await callTenant(access, ref, "GET", "/views/held")
+  ).json<Views.HeldAnswer>();
 }
 
 /** `GET /views/sources` (a principal). */
@@ -2042,6 +2036,145 @@ async function deleteIssueType(
   typeId: number,
 ): Promise<void> {
   await callTenant(access, ref, "DELETE", "/issue-types/" + seg(typeId));
+}
+
+/**
+ * `GET /codespaces/use` (S(auth, codespace-use), for the person asked about): whether they may use
+ * codespaces on this owner's repository. An owner that can't be reached throws, which is never a yes.
+ */
+async function codespacesUse(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<OrgCodespaces.Use> {
+  return (
+    await callTenant(access, ref, "GET", "/codespaces/use" + query({ repoId }))
+  ).json<OrgCodespaces.Use>();
+}
+
+/** `GET /codespaces/use/here` (S(repo, codespace-use)): that owner's answer alone, for a private fork of `repoId`. */
+async function codespacesUseHere(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+): Promise<OrgCodespaces.Use> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/codespaces/use/here" + query({ repoId }),
+    )
+  ).json<OrgCodespaces.Use>();
+}
+
+/** `GET /codespaces/access` (an org owner): the setting, and a page of the people chosen. */
+async function codespacesAccess(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  page: { readonly after: number; readonly limit: number },
+): Promise<OrgCodespaces.Page> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/codespaces/access" + query({ after: page.after, limit: page.limit }),
+    )
+  ).json<OrgCodespaces.Page>();
+}
+
+/** `PUT /codespaces/access` (an org owner). */
+async function setCodespacesAccess(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  body: OrgCodespaces.Set,
+): Promise<void> {
+  await callTenant(access, ref, "PUT", "/codespaces/access", body);
+}
+
+/** `POST` or `DELETE /codespaces/access/users` (an org owner). */
+async function changeCodespacesUsers(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  act: "add" | "remove",
+  ids: readonly number[],
+): Promise<void> {
+  await callTenant(
+    access,
+    ref,
+    act === "add" ? "POST" : "DELETE",
+    "/codespaces/access/users",
+    { ids },
+  );
+}
+
+/** `GET /codespaces/list` (an org owner): the codespaces on its repositories, last used first. */
+async function codespacesList(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  ask: {
+    readonly accountId: number | null;
+    readonly cursor: string | null;
+    readonly limit: number;
+  },
+): Promise<OrgCodespacesList.Entries> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "GET",
+      "/codespaces/list" +
+        query({
+          accountId: ask.accountId,
+          cursor: ask.cursor,
+          limit: ask.limit,
+        }),
+    )
+  ).json<OrgCodespacesList.Entries>();
+}
+
+/** `PUT /codespaces/list/…` (S(auth, codespace-told), for its person): what theirs is now. */
+async function codespaceTold(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  one: { readonly accountId: number; readonly codespaceId: string },
+  is: OrgCodespacesList.Told,
+): Promise<void> {
+  const path =
+    "/codespaces/list/" + seg(one.accountId) + "/" + seg(one.codespaceId);
+  await callTenant(access, ref, "PUT", path, is);
+}
+
+/** `DELETE /codespaces/list/…` (S(auth, codespace-told), for its person): it's gone. */
+async function codespaceGone(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  one: { readonly accountId: number; readonly codespaceId: string },
+): Promise<void> {
+  const path =
+    "/codespaces/list/" + seg(one.accountId) + "/" + seg(one.codespaceId);
+  await callTenant(access, ref, "DELETE", path);
+}
+
+/** `POST /codespaces/list/:id/stop` (an org owner): the claim that stops it at its person's Account. */
+async function codespaceStop(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  id: number,
+  accountId: number,
+): Promise<OrgCodespacesList.Stop> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "POST",
+      "/codespaces/list/" + seg(id) + "/stop",
+      {
+        accountId,
+      },
+    )
+  ).json<OrgCodespacesList.Stop>();
 }
 
 /** An issue type's wire body: GitHub's names. */
@@ -2222,47 +2355,14 @@ async function listTenantShutOut(
   ).json<Reach.ShutOutAnswer>();
 }
 
-/** `GET /reach/agents/all` (S(api, admin)): a page of the agents given "all of" this owner's repositories. */
-async function listTenantAgentsAll(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  q?: Reach.PageQuery,
-): Promise<Reach.AgentsAllAnswer> {
-  return (
-    await callTenant(
-      access,
-      ref,
-      "GET",
-      "/reach/agents/all" +
-        query({ after: q?.after ?? null, limit: q?.limit ?? null }),
-    )
-  ).json<Reach.AgentsAllAnswer>();
-}
-
-/** `PUT /reach/restore/agents/:accountId/all` (S(api, admin)): "all of" given back from a backup. */
-async function restoreTenantAgentAll(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  accountId: number,
-  body: Reach.AgentAllRestore,
-): Promise<void> {
-  await callTenant(
-    access,
-    ref,
-    "PUT",
-    "/reach/restore/agents/" + seg(accountId) + "/all",
-    body,
-  );
-}
-
-/** `GET /reach/waiting`: a page of a repository's unanswered invitations, or with null the organization's. */
+/** `GET /reach/waiting`: a page of a repository's unanswered invitations. */
 async function listWaiting(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-  repoId: number | null,
+  repoId: number,
   after: number,
   deleted = false,
-): Promise<WaitingBackup.WaitingPage> {
+): Promise<WaitingList.WaitingPage> {
   return (
     await callTenant(
       access,
@@ -2271,18 +2371,7 @@ async function listWaiting(
       "/reach/waiting" +
         query({ repoId, after, deleted: deleted ? "true" : null }),
     )
-  ).json<WaitingBackup.WaitingPage>();
-}
-
-/** `POST /reach/waiting` (api `instance-restore`): a backup's invitations put back. */
-async function restoreTenantWaiting(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  body: WaitingBackup.WaitingPut,
-): Promise<WaitingBackup.WaitingRestored> {
-  return (
-    await callTenant(access, ref, "POST", "/reach/waiting", body)
-  ).json<WaitingBackup.WaitingRestored>();
+  ).json<WaitingList.WaitingPage>();
 }
 
 const makersOf = (repoId: number): string =>
@@ -2294,7 +2383,7 @@ async function listMakers(
   ref: Tenant.Ref,
   repoId: number,
   deleted = false,
-): Promise<WaitingBackup.Makers> {
+): Promise<WaitingList.Makers> {
   return (
     await callTenant(
       access,
@@ -2302,26 +2391,14 @@ async function listMakers(
       "GET",
       makersOf(repoId) + query({ deleted: deleted ? "true" : null }),
     )
-  ).json<WaitingBackup.Makers>();
-}
-
-/** `POST /reach/repos/:repoId/makers` (api `instance-restore`): a backup's put back. */
-async function restoreTenantMakers(
-  access: Tenant.DomainAccess,
-  ref: Tenant.Ref,
-  repoId: number,
-  body: WaitingBackup.Makers,
-): Promise<void> {
-  await callTenant(access, ref, "POST", makersOf(repoId), body);
+  ).json<WaitingList.Makers>();
 }
 
 export { copyTenantLike as copyLike, moveTenantAgent as moveAgent };
 
 export {
   listWaiting as invitationsWaiting,
-  restoreTenantWaiting as restoreInvitations,
   listMakers as makers,
-  restoreTenantMakers as restoreMakers,
   getStanding as standing,
   postStanding as standingWith,
   createProject,
@@ -2329,6 +2406,15 @@ export {
   createIssueType,
   putIssueType,
   deleteIssueType,
+  codespacesUse,
+  codespacesUseHere,
+  codespacesAccess,
+  setCodespacesAccess,
+  changeCodespacesUsers,
+  codespacesList,
+  codespaceTold,
+  codespaceGone,
+  codespaceStop,
   listTenantGrants as grants,
   listTenantShutOut as shutOut,
   createTenantTeam as createTeam,
@@ -2344,8 +2430,10 @@ export {
   admitTenantMinutes as admitMinutes,
   askTenantPlaces as askPlaces,
   getTenantMachines as machines,
+  getTenantMachinesMost as machinesMost,
   getTenantPlaces as places,
   setTenantMachineLimit as setMachineLimit,
+  setTenantOwnMachineLimit as setOwnMachineLimit,
   setTenantPlaces as setPlaces,
   chargeTenantCi as chargeCi,
   createTenant as create,
@@ -2361,6 +2449,7 @@ export {
   getTenant as get,
   getTenantLeaving as leaving,
   getTenantUsage as usage,
+  getTenantDeletionFacts as deletionFacts,
   hideTenantView as hideView,
   listTenantInvitations as invitations,
   listTenantMembers as members,
@@ -2371,11 +2460,9 @@ export {
   listTenantTeams as teams,
   pullTenantFeed as pull,
   putTenantAccess as putAccess,
-  restoreTenantAccess as restoreAccess,
-  restoreTenantAgentAll as restoreAgentAll,
-  listTenantAgentsAll as agentsAll,
-  restoreTenantBase as restoreBase,
-  restoreTenantMember as restoreMember,
+  putAccessByAdmin,
+  putBaseByAdmin,
+  putMemberByAdmin,
   nameTenantOwner as nameOwner,
   tellTenantOwners as tellOwners,
   putTenantBase as putBase,
@@ -2389,6 +2476,7 @@ export {
   reserveTenantUsage as reserve,
   searchTenantRepos as search,
   settleTenantUsage as settle,
+  countTenantImages as countImages,
   tenantAccountsWhich as accountsWhich,
   tenantFeedAgents as feedAgents,
   tenantHome as home,
@@ -2402,6 +2490,7 @@ export {
   tenantFeedHead as head,
   tenantGrant as grant,
   tenantAgentKeyUses as agentKeyUses,
+  tenantKeysBy as keysBy,
   tenantAgentKeys as agentKeys,
   tenantKeyGrant as keyGrant,
   tenantKeySaver as keySaver,
@@ -2429,12 +2518,7 @@ export {
   clearTenantUserStatus as clearUserStatus,
   isInsideForStatus as insideForStatus,
   listTenantStatuses as statuses,
-  backupAgentEnd as agentEnd,
-  restoreAgentHome,
-  backupTenantSettings as backupSettings,
-  restoreTenantSettings as restoreSettings,
-  backupTenantStatuses as backupStatuses,
-  restoreTenantStatuses as restoreStatuses,
+  shownTenantStatuses as shownStatuses,
   removeTenantStatus as removeStatus,
   removeTenantStatusFrom as removeStatusFrom,
   latestTenantStatuses as latestStatuses,
@@ -2450,14 +2534,15 @@ export {
   tenantRoles as roles,
   tenantMentioned as mentioned,
   bulkTenantAccess as bulkAccess,
+  giveTenantNamed as giveNamed,
+  setWritersBring,
+  writersBring,
   tenantReceivedInvitations as receivedInvitations,
   tenantViewSources as viewSources,
+  tenantHeld as held,
   unlistTenantRepo as unlist,
   keepTenantAudit as audit,
   listTenantAudit as auditLog,
-  backupTenantAudit as backupAudit,
-  backupTenantAuditNames as backupAuditNames,
-  restoreTenantAudit as restoreAudit,
   listTenantRefused as refused,
   replayTenantRefused as replay,
 };

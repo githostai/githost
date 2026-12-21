@@ -25,6 +25,7 @@ const create = {
     budget: null,
     grant: null,
     mayStart: true,
+    secrets: [],
   },
   status: 201,
   answer: {
@@ -58,6 +59,8 @@ const create = {
         ownHands: false,
       },
     },
+    notGiven: [],
+    takesPart: [],
   },
   match: [],
 } satisfies Fixture<Agents.CreateBody, Agents.Created>;
@@ -75,6 +78,7 @@ const createTaken = {
     budget: null,
     grant: null,
     mayStart: true,
+    secrets: [],
   },
   status: 422,
   answer: { type: "already_exists", message: "mona/scout already exists" },
@@ -94,6 +98,7 @@ const createElsewhere = {
     budget: null,
     grant: null,
     mayStart: true,
+    secrets: [],
   },
   status: 403,
   answer: { message: "Forbidden" },
@@ -122,10 +127,11 @@ const list = {
         budget: null,
         goal: null,
         stop: null,
+        asks: null,
         changedAt: 0,
         readyForYou: false,
         spendWithheld: false,
-        budgetSpentAt: null,
+        unavailable: false,
         path: "",
         depth: 0,
         created: 0,
@@ -159,10 +165,11 @@ const tree = {
         budget: null,
         goal: null,
         stop: null,
+        asks: null,
         changedAt: 0,
         readyForYou: false,
         spendWithheld: false,
-        budgetSpentAt: null,
+        unavailable: false,
         path: "",
         created: 0,
         depth: 1,
@@ -326,6 +333,7 @@ const code = {
     redirectUri: "http://127.0.0.1:33418/callback",
     scopes: ["mcp"],
     resource: "http://127.0.0.1:8787/mcp",
+    acts: ["goals"],
     codeChallenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
   },
   status: 201,
@@ -371,6 +379,19 @@ const staleGrant = {
   },
   match: ["type"],
 } satisfies Fixture<Agents.GrantBody, Agents.GrantView>;
+
+const addGrantRepository = {
+  name: "an agent's person owner adds one repository to the list its grant keeps it to",
+  method: "POST",
+  route: "/grant/repositories",
+  path: "/grant/repositories",
+  account: "agent",
+  caller: { kind: "seal", as: "person", token: "session" },
+  body: { repoId: 8 },
+  status: 200,
+  answer: { grant: { ...narrowed, repos: [7, 8] }, version: 1 },
+  match: ["grant", "version"],
+} satisfies Fixture<{ repoId: number }, Agents.GrantView>;
 
 const treeNear = {
   name: "an agent's tree, to its person owner: its chain, and its grant because the owner is near",
@@ -486,39 +507,6 @@ const ownerDemoted = {
   path: "/agents/owner-demoted",
 } satisfies Fixture<Agents.MemberLeftBody, null>;
 
-const rebuild = {
-  name: "a site administrator restores a person's agent from a backup, its grant to come",
-  method: "POST",
-  route: "/agents/restore",
-  path: "/agents/restore",
-  account: "person",
-  caller: { kind: "service", iss: "api", purpose: "admin", for: "admin" },
-  body: {
-    name: "builder",
-    displayName: "Builder",
-    creator: "mona",
-    grant: "pending",
-    token: false,
-    stopped: null,
-    mayStart: true,
-    // When it was made on the instance the backup came from: what its page and lists show.
-    createdAt: 1_700_000_000_000,
-  },
-  status: 201,
-  answer: {
-    agent: {
-      accountId: ACCOUNTS.agent + 1,
-      ownerId: ACCOUNTS.person,
-      name: "builder",
-      login: "mona/builder",
-      revoked: false,
-    },
-    token: null,
-    report: { creator: "ok", grant: "pending" },
-  },
-  match: ["token", "report"],
-} satisfies Fixture<Agents.RebuildBody, Agents.Rebuilt>;
-
 const placeholder = {
   name: "an owner makes a placeholder for an identity from before githost",
   method: "POST",
@@ -550,11 +538,11 @@ const AGENTS_FIXTURES = {
   treeNear,
   treeFar,
   narrowGrant,
+  addGrantRepository,
   staleGrant,
   create,
   createTaken,
   createElsewhere,
-  rebuild,
   placeholder,
   list,
   tree,

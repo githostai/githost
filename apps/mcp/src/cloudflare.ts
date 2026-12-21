@@ -1,18 +1,18 @@
 // The mcp Worker's environment, named so it can't collide with another Worker's (backend-domain,
 // "Worker entrypoint files"). Its bindings are config/workers.ts's edges for mcp (auth with
-// AccountDomain, repo with its four Domains, web) and apps/mcp/resources.ts: the directory and facts
-// D1 read bindings, the two limiters, its secrets and vars. The binding check builds the config from
+// AccountDomain and LimitDomain, repo with its four Domains, web) and apps/mcp/resources.ts: the
+// directory and facts D1 read bindings, its secrets and vars. The binding check builds the config from
 // the same two sources.
 import type {
   D1Database,
   DurableObjectNamespace,
   Fetcher,
-  RateLimit,
 } from "@cloudflare/workers-types";
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import type { D1Like } from "@githost/directory/read";
 import type { DomainStreamStub } from "@githost/lib/domain-fetch-stream";
 import type { DomainAccess as InboxAccess } from "@githost/repo/inbox";
+import type { LimitNamespace } from "@githost/lib/limits";
 
 interface McpEnv {
   /** The Domain this Worker defines: one object per MCP session. */
@@ -31,17 +31,11 @@ interface McpEnv {
   /** D1, read only: names and listings (repo writes them). */
   readonly directory: D1Database;
   readonly facts: D1Database;
-  /** Callers per IP address (an IPv6 one by its /64): every request whose credential hasn't verified. */
-  readonly AnonLimiter: RateLimit;
-  /** Each verified credential, by its hash. */
-  readonly CredentialLimiter: RateLimit;
-  /** Credentials checked per IP address: a request whose credential no isolate has a seal for (config/resources.ts verifyLimiter). */
-  readonly VerifyLimiter: RateLimit;
+  /** Each address's, credential's or account's limits, counted on its own object (auth's LimitDomain; @githost/lib/limits). */
+  readonly LimitDomain: LimitNamespace;
 
   /** mcp's own Ed25519 ring: the service claims it signs. */
   readonly SERVICE_KEYS: string;
-  /** The image proxy's MAC key, for when a tool renders HTML (none does yet). */
-  readonly IMAGE_PROXY_KEYS: string;
   /** auth's principal public keys. */
   readonly PRINCIPAL_PUBLIC_KEYS: string;
   /** Every issuer's service public keys: `{ issuer: { kid: jwk } }`. */
@@ -57,13 +51,6 @@ interface McpEnv {
   readonly VERSION?:
     | { readonly tag: string; readonly timestamp: string }
     | undefined;
-}
-
-/** A rate-limit binding, as far as the shed uses it. */
-interface McpLimiter {
-  limit(options: {
-    readonly key: string;
-  }): Promise<{ readonly success: boolean }>;
 }
 
 /**
@@ -84,9 +71,8 @@ interface McpBindings {
   readonly RepoService: DomainStreamStub;
   /** The directory's D1, read only (a D1Database satisfies D1Like). */
   readonly directory: D1Like;
-  readonly AnonLimiter: McpLimiter;
-  readonly CredentialLimiter: McpLimiter;
-  readonly VerifyLimiter: McpLimiter;
+  /** Each address's, credential's or account's limits, counted on its own object (auth's LimitDomain; @githost/lib/limits). */
+  readonly LimitDomain: LimitNamespace;
   readonly SERVICE_KEYS: string;
   readonly PRINCIPAL_PUBLIC_KEYS: string;
   readonly SERVICE_PUBLIC_KEYS: string;
@@ -98,4 +84,4 @@ interface McpBindings {
     | undefined;
 }
 
-export type { McpEnv as Env, McpBindings as Bindings, McpLimiter as Limiter };
+export type { McpEnv as Env, McpBindings as Bindings };

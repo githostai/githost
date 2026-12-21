@@ -17,6 +17,7 @@ import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import type * as Repo from "../repo/repo.ts";
+import * as ReplicationOps from "../replication/replication-ops.ts";
 import * as Issues from "./issues.ts";
 import * as IssuesOps from "./issues-ops.ts";
 import * as IssuesSql from "./issues-sql.ts";
@@ -69,7 +70,10 @@ interface DepTellMessage {
   readonly actor?: Repo.Actor | null;
 }
 
-/** issues/dep-state: issue `number` closed or reopened; each end elsewhere is told in its own message. */
+/**
+ * issues/dep-state: issue `number` closed or reopened; each end elsewhere is told in its own message,
+ * and the owner's search how the issues here it blocks or is blocked by stand now.
+ */
 interface DepStateMessage {
   readonly type: "issues/dep-state";
   readonly number: number;
@@ -277,9 +281,24 @@ function toldState(
   open: boolean,
 ): boolean {
   const { context } = access;
-  return context.storage.transactionSync(() =>
-    IssuesSql.setDependencyAwayOpen(context.sql, number, side, other, open),
-  );
+  return context.storage.transactionSync(() => {
+    const kept = IssuesSql.setDependencyAwayOpen(
+      context.sql,
+      number,
+      side,
+      other,
+      open,
+    );
+    const row = kept ? IssuesSql.selectRow(context.sql, number) : undefined;
+    if (row !== undefined)
+      ReplicationOps.recordBlocks(
+        context,
+        context.entity.repoId,
+        [{ number, ...IssuesSql.blocksOf(row) }],
+        Date.now(),
+      );
+    return kept;
+  });
 }
 
 /** At this repository's turning private, inside its write: dropping its ends with other owners is enqueued. */
@@ -294,7 +313,7 @@ function turnedPrivate(context: Repo.Context, now: number): void {
 /**
  * issues/dep-state: one issues/dep-tell for each end of `number` elsewhere (at most
  * MAX_DEPENDENCIES each way), with the issue's state as it is now. An end with another owner's issue
- * hears nothing while this repository is private.
+ * hears nothing while this repository is private. Its ends here are search's to hear, in one item.
  */
 function stateStep(access: Repo.ContextAccess, message: DepStateMessage): void {
   const { context } = access;
@@ -302,6 +321,12 @@ function stateStep(access: Repo.ContextAccess, message: DepStateMessage): void {
   context.storage.transactionSync(() => {
     const row = IssuesSql.selectRow(context.sql, message.number);
     if (row === undefined) return;
+    ReplicationOps.recordBlocks(
+      context,
+      context.entity.repoId,
+      IssuesSql.selectBlocksAround(context.sql, message.number),
+      now,
+    );
     const hidden = context.entity.visibility !== "public";
     for (const d of IssuesSql.selectDependenciesAway(
       context.sql,
@@ -379,9 +404,10 @@ const depsAwayPolicies: Queue.Policies<DepsAwayMessage> = {
   },
   "issues/dep-state": {
     kind: "must-not-be-lost",
-    why: "An issue closed or reopened, fanned out to its ends elsewhere, one issues/dep-tell each (at most MAX_DEPENDENCIES each way). Lost, those issues' Blocked wouldn't follow it.",
+    why: "An issue closed or reopened, fanned out to its ends elsewhere, one issues/dep-tell each (at most MAX_DEPENDENCIES each way). Lost, those issues' Blocked wouldn't follow it, nor is:blocked those here.",
     cost: 0,
     // One message enqueued for each end elsewhere, both ways: measured 152 and 100 for 50.
+    // The issues here it stands beside are one item: 209 and 2 for 50 each way.
     rows: { read: 400, written: 220 },
   },
   "issues/deps-private": {

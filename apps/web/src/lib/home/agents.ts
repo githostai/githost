@@ -101,6 +101,8 @@ export interface AgentsSaid {
   readonly led: {
     readonly agents: readonly LedAgent[];
     readonly more: boolean;
+    /** Stopped or done and still a day or more: counted, not shown. */
+    readonly quiet: number;
   };
   /**
    * A read the viewer is entitled to (their own Tenant, an org they're in, their own agents) was
@@ -139,6 +141,7 @@ export async function agentsSaid(
   const led = ledOf(
     pages.flatMap((p) => p.page?.led ?? []),
     viewer,
+    s.viewerId,
   );
   // Those who spoke last, then whoever of the led ones spoke before them.
   const byId = new Map<number, AgentSaid>();

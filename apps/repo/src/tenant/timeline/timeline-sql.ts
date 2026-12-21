@@ -5,6 +5,8 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0005 from "../../../migrations/timeline/0005-tables.sql";
 import migration0006 from "../../../migrations/timeline/0006-way.sql";
+import migration0007 from "../../../migrations/timeline/0007-asks.sql";
+import migration0008 from "../../../migrations/timeline/0008-runs.sql";
 import type * as Ingest from "../ingest/ingest.ts";
 import type * as Status from "../status/status.ts";
 import type * as Timeline from "./timeline.ts";
@@ -12,6 +14,8 @@ import type * as Timeline from "./timeline.ts";
 const timelineMigrations: readonly Migration[] = [
   { aspect: "timeline", version: 5, name: "tables", sql: migration0005 },
   { aspect: "timeline", version: 6, name: "way", sql: migration0006 },
+  { aspect: "timeline", version: 7, name: "asks", sql: migration0007 },
+  { aspect: "timeline", version: 8, name: "runs", sql: migration0008 },
 ];
 
 type MessageRow = {
@@ -42,8 +46,8 @@ function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
     sql
       .exec(
         "INSERT INTO timeline_message (message_id, account_id, direction, other_id, at, from_id, " +
-          "from_kind, to_id, to_kind, text, session, via, steering) " +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+          "from_kind, to_id, to_kind, text, session, via, steering, asks) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
           "ON CONFLICT (message_id, account_id, direction) DO NOTHING RETURNING seq",
         m.id,
         m.accountId,
@@ -58,6 +62,7 @@ function insertMessage(sql: SqlStorage, m: Timeline.Recorded): boolean {
         m.session,
         m.via,
         m.direction === "received" && m.steering ? 1 : 0,
+        m.direction === "sent" && m.asks === true ? 1 : 0,
       )
       .toArray().length > 0
   );
@@ -201,6 +206,38 @@ function insertSession(sql: SqlStorage, e: Ingest.AccountSessionEvent): void {
 }
 
 /**
+ * Keep a change of an agent's run, as its Account told it (account/run, once a change of its state,
+ * session or cause): at its own since, so runs told together keep the order they happened in. An
+ * ended run is kept by the session that ended (`last`); a none with no session ever is nothing to
+ * keep.
+ */
+function insertRun(
+  sql: SqlStorage,
+  accountId: number,
+  run: {
+    readonly state: string;
+    readonly since: number | null;
+    readonly session: string | null;
+    readonly cause: string | null;
+    readonly last: string | null;
+  },
+  at: number,
+): void {
+  const session = run.state === "none" ? run.last : run.session;
+  if (session === null) return;
+  sql
+    .exec(
+      "INSERT INTO timeline_run (account_id, session, state, cause, at) VALUES (?, ?, ?, ?, ?) RETURNING seq",
+      accountId,
+      session,
+      run.state,
+      run.cause,
+      run.since ?? at,
+    )
+    .toArray();
+}
+
+/**
  * An agent's newest session moment, whichever session: one seek of timeline_session_at. Null when
  * none is known.
  */
@@ -279,6 +316,24 @@ function selectLastFrom(
     .toArray()[0];
 }
 
+/** The newest message agent `accountId` sent `other`, its text cut to `max`: one index seek. */
+function selectLastTo(
+  sql: SqlStorage,
+  accountId: number,
+  other: number,
+  max: number,
+): WithRow | undefined {
+  return sql
+    .exec<WithRow>(
+      WITH_COLUMNS + "'sent' ORDER BY at DESC, seq DESC LIMIT 1",
+      max,
+      max,
+      accountId,
+      other,
+    )
+    .toArray()[0];
+}
+
 /** The first message agent `accountId` sent `other` after `since` (at, seq), cut the same: one index seek. */
 function selectFirstTo(
   sql: SqlStorage,
@@ -319,9 +374,11 @@ export {
   insertMessage,
   insertSession,
   spokeBefore,
+  insertRun,
   selectAgentNow,
   selectFirstTo,
   selectLastFrom,
+  selectLastTo,
   selectSessions,
   selectActsOf,
   selectMessages,

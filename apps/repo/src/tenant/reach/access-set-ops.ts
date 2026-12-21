@@ -6,7 +6,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { agentLineage, isAgentId } from "@githost/directory/read";
 import * as AuditSql from "@githost/lib/audit-sql";
-import { creatorPath, MAX_PATH_DEPTH } from "@githost/lib/creator-path";
+import { creatorPath, idsOf, MAX_PATH_DEPTH } from "@githost/lib/creator-path";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as AuditActs from "../audit-acts.ts";
@@ -17,8 +17,10 @@ import * as DirectorySql from "../directory/directory-sql.ts";
 import * as TenantClient from "../tenant-client.ts";
 import * as AccessSetSql from "./access-set-sql.ts";
 import type * as Reach from "./reach.ts";
+import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
 import { isNoGrant, lastInTurn, storedGrant } from "./reach-grant.ts";
 import * as ReachSql from "./reach-sql.ts";
+import * as TeamRanksOps from "./team-ranks-ops.ts";
 
 /** Rows one cascade step looks at: each agent below has a row or two here, so about a page of agents. */
 const CASCADE_PAGE = 50;
@@ -222,6 +224,32 @@ const takes = (
   givenAt <= mark.at &&
   AccessSetSql.rankOf(role) > AccessSetSql.rankOf(mark.role);
 
+/**
+ * An agent below the one a mark names hears, in one line that never wakes it, that its role on `repoId` (null:
+ * all of the owner's) went or was lowered because that agent's did, and who did it (githost#686). Not a
+ * person's mark (one who left), nor the named agent's own rows.
+ */
+function tellBelow(
+  context: Tenant.Context,
+  mark: AccessSetSql.WithdrawalRow,
+  accountId: number,
+  repoId: number | null,
+  from: Reach.Role,
+  to: Reach.Role | null,
+): void {
+  const came = idsOf(mark.path).at(-1);
+  if (came === undefined || !isAgentId(came) || came === accountId) return;
+  ReachAgentToldOps.queue(context, {
+    repoId,
+    accountId,
+    from,
+    to,
+    by: mark.cause?.by?.id ?? null,
+    at: mark.at,
+    came,
+  });
+}
+
 /** In a mark's act: one collaborator row under it goes, or is lowered to its cap. Whether it changed. */
 function takeRow(
   context: Tenant.Context,
@@ -238,6 +266,7 @@ function takeRow(
       ReachSql.shutOut(sql, row.repoId, row.accountId);
   } else AccessSetSql.lowerAccess(sql, row.repoId, row.accountId, mark.role);
   ViewsOps.grantChanged(context, row.repoId, row.accountId, mark.role, now);
+  tellBelow(context, mark, row.accountId, row.repoId, row.role, mark.role);
   return true;
 }
 
@@ -258,6 +287,7 @@ function takeAll(
     if (!takes(mark, row.role, row.givenAt)) return false;
     if (cap === null) AccessSetSql.deleteAgentAll(sql, row.accountId);
     else AccessSetSql.lowerAgentAll(sql, row.accountId, cap);
+    tellBelow(context, mark, row.accountId, null, row.role, cap);
     return true;
   }
   if (
@@ -265,7 +295,11 @@ function takeAll(
     ReachSql.selectAccess(sql, repoId, row.accountId) !== undefined
   )
     return false;
-  if (cap === null) return ReachSql.shutOut(sql, repoId, row.accountId);
+  if (cap === null) {
+    const out = ReachSql.shutOut(sql, repoId, row.accountId);
+    if (out) tellBelow(context, mark, row.accountId, repoId, row.role, null);
+    return out;
+  }
   if (
     !takes(mark, row.role, row.givenAt) ||
     ReachSql.isShutOut(sql, repoId, row.accountId)
@@ -280,6 +314,7 @@ function takeAll(
     now,
     row,
   );
+  tellBelow(context, mark, row.accountId, repoId, row.role, cap);
   return true;
 }
 
@@ -329,6 +364,7 @@ function step(context: Tenant.Context, now: number): StepDone {
       if (places > 0) {
         // A step deletes one kind of page: the next looks for more places, and goes on when there are none.
         n += places;
+        TeamRanksOps.queueIfDue(context, now);
       } else if (person !== null && mark.cursorRepo === null) {
         const own = AccessSetSql.accessOf(sql, person, mark.at, CASCADE_PAGE);
         for (const row of own)
@@ -879,7 +915,7 @@ function makerOf(
 const HELD = { public: false, direct: true } as const;
 
 /** The role a grant's permissions come to: admin with administration, write with any write, else read. */
-function grantRank(grant: Reach.AgentGrant): number {
+function grantRank(grant: Reach.ServedGrant): number {
   if (grant.scopes["administration"] === "write") return 5;
   return Object.values(grant.scopes).includes("write") ? 3 : 1;
 }
@@ -906,7 +942,7 @@ function madeRole(
 /** The most an agent's grant lets its rows give here: an organization's agent with none, what members read. */
 function grantCap(
   context: Tenant.Context,
-  limits: Reach.AgentGrant | null,
+  limits: Reach.ServedGrant | null,
 ): number {
   if (limits !== null) return grantRank(limits);
   if (context.entity.kind !== "Organization") return ReachSql.rankOf("admin");
@@ -991,20 +1027,23 @@ const namedBy = (grant: Reach.AgentGrant | null): CopyRepos =>
 /**
  * An organization's agent's grant replaced, at its home: its rows here follow what changed.
  *
- * What the new one doesn't allow goes, whatever the rows came from: a repository it doesn't name is
- * withdrawn and a role above it lowered, each reaching the agents below (a mark). Held to the rows
- * themselves, so a grant narrowed while the agent was stopped or revoked narrows them too.
+ * What the one before named and this one doesn't is withdrawn, and any role above what its permissions
+ * give is lowered, each reaching the agents below (a mark). A role given beyond the list stays: the list
+ * says what its grant gives, never all it has (githost#609). `before` is the last grant that allowed
+ * something, where `was` allows nothing, so one narrowed while the agent was revoked narrows its rows
+ * too. Where neither can be told, whatever it doesn't name goes.
  *
  * What it allows and `was` didn't is given: a repository newly named, every one, or a higher role where
  * the row still has the one `was` gave. Nothing else, so a grant sent again (a token rotated, an agent
  * started) gives back nothing that was taken or lowered since, and one that follows a grant of nothing
- * or one that didn't read (`was` undefined) gives nothing. Never past a repository it's kept out of.
+ * or one that didn't read (`was` undefined) gives nothing. A row the one before didn't name, given by hand,
+ * is never raised. Never past a repository it's kept out of.
  *
  * A grant of nothing (revoked, retired) leaves the rows: the agent is refused by the grant itself, and
  * has them again when it's restored. No grant at all gives the base role, as a ceiling on nothing else.
  *
- * Reads every row the agent holds here, at each new version, a rotated token's too: it goes when an
- * agent's access is its rows alone and grants go (docs/contributing/access.md).
+ * Reads every row the agent holds here, at each new version, a rotated token's too
+ * (docs/contributing/access.md).
  */
 function regranted(
   context: Tenant.Context,
@@ -1012,6 +1051,7 @@ function regranted(
   was: Reach.AgentGrant | null | undefined,
   is: Reach.AgentGrant | null,
   now: number,
+  before?: Reach.AgentGrant | null,
 ): void {
   const { sql } = context;
   if (context.entity.kind !== "Organization") return;
@@ -1037,13 +1077,27 @@ function regranted(
         : ReachSql.rankOn(sql, repoId, maker, HELD);
     return roleAt(Math.min(most, held));
   };
+  const names = namedBy(is);
+  // One that came to no role at all (none, where the base role is none) had named nothing.
+  const namedWas = !known ? null : capWas === 0 ? [] : namedBy(was);
+  // What its rows here came from: null, every one; undefined, it can't be told.
+  const from = known
+    ? namedWas
+    : before === undefined
+      ? undefined
+      : namedBy(before);
+  /** Whether the grant before gave the row, or may have (`repoId` null: "all of"). */
+  const gave = (repoId: number | null): boolean =>
+    from === undefined ||
+    from === null ||
+    (repoId !== null && from.includes(repoId));
   /** A row's role under the new grant: it moves with the grant while it has the role the old one gave. */
   const follows = (
     held: Reach.Role,
     repoId: number | null,
   ): Reach.Role | null => {
     const rank = ReachSql.rankOf(held);
-    const theirs = known && held === given(repoId, capWas);
+    const theirs = known && gave(repoId) && held === given(repoId, capWas);
     if (rank > cap) {
       // No grant gives the base role here, and holds back nothing a person set by hand: a row that
       // differs from what the old one gave. Where that isn't known, it's taken as the grant's.
@@ -1061,25 +1115,20 @@ function regranted(
         keepExceptions(context, accountId, maker, role, path, now) === COPY_PAGE
       );
   };
-  const names = namedBy(is);
-  // One that came to no role at all (none, where the base role is none) had named nothing.
-  const namedWas = !known ? null : capWas === 0 ? [] : namedBy(was);
   AuditActs.following(context, now, "granted", () => {
     const all = AccessSetSql.selectAgentAll(sql, accountId);
     // Named one by one where it had every one: it keeps the role it has on each, as a row of its own.
     const kept =
-      names === null || all === undefined
+      names === null || all === undefined || !gave(null)
         ? []
         : names.flatMap((repoId) => {
             const held = roleAt(ReachSql.rankOn(sql, repoId, accountId, HELD));
             const role = held === null ? null : follows(held, repoId);
             return role === null ? [] : [{ repoId, role }];
           });
-    if (names !== null) {
-      if (all !== undefined) {
-        AccessSetSql.deleteAgentAll(sql, accountId);
-        withdrawBelow(context, 0, path, null, now);
-      }
+    if (names !== null && all !== undefined && gave(null)) {
+      AccessSetSql.deleteAgentAll(sql, accountId);
+      withdrawBelow(context, 0, path, null, now);
     } else if (all !== undefined) {
       // As live marks leave it: one they withdraw is the cascade's to delete, never given anew here.
       const held = roleAt(ReachSql.heldAll(sql, accountId));
@@ -1100,7 +1149,7 @@ function regranted(
         if (ReachSql.rankOf(role) < ReachSql.rankOf(held))
           withdrawBelow(context, 0, path, role, now);
       }
-    } else if (known && namedWas !== null) {
+    } else if (names === null && known && namedWas !== null) {
       const role = given(null, cap);
       if (role !== null) {
         exceptions(role);
@@ -1125,7 +1174,7 @@ function regranted(
     }));
     for (const { repoId, rank } of rows) {
       const held = roleAt(rank);
-      const allowed = names === null || names.includes(repoId);
+      const allowed = names === null || names.includes(repoId) || !gave(repoId);
       // Withdrawn by a live mark: the cascade's to delete.
       if (allowed && held === null) continue;
       const role = allowed && held !== null ? follows(held, repoId) : null;

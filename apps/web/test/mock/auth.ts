@@ -16,6 +16,8 @@ interface Env {
   readonly TOKEN_SESSION: string;
   readonly VERIFIED_BY_TOKEN: string;
   readonly SIGN_IN: string;
+  /** "none": ada has made no codespace. */
+  readonly CODESPACES: string;
   readonly TOKEN: string;
   readonly OPENED: string;
   readonly ACCOUNT: string;
@@ -40,6 +42,205 @@ const json = (body: string, status = 200): Response =>
     status,
     headers: { "content-type": "application/json" },
   });
+
+/**
+ * ada's codespaces, as GET /codespaces and /codespaces/:name answer them, last used first: one waiting for
+ * its sign-in, one up, one asleep with work never pushed, one that couldn't start, one asleep nobody has
+ * looked in, near its deletion, on a repository she can't open any more, and one with no repository.
+ */
+function ownCodespaces(url: URL, none: boolean): Response | undefined {
+  const path = url.pathname;
+  if (path !== "/codespaces" && !path.startsWith("/codespaces/"))
+    return undefined;
+  const now = Date.now();
+  const HOUR = 3_600_000;
+  const on = (
+    repoId: number,
+    ref: string,
+  ): ({ readonly repoId: number } & Record<string, unknown>) | null => ({
+    repoId,
+    ownerId: repoId === 7 ? 1 : 101,
+    ref,
+    devcontainerPath: null,
+    setupCommit: null,
+  });
+  const one = (
+    n: number,
+    displayName: string,
+    of: { state: string; used: number } & Record<string, unknown>,
+  ) => {
+    const { used, ...rest } = of;
+    return {
+      id: `r${String(900 + n)}`,
+      number: 2 ** 52 + n,
+      name: `${displayName}-${String(n).repeat(16).slice(0, 16)}`,
+      displayName,
+      on: on(7, "main"),
+      size: "standard-1",
+      idleMinutes: 30,
+      retentionMinutes: 43_200,
+      createdAt: now - 200 * HOUR,
+      lastUsedAt: now - used * HOUR,
+      expiresAt:
+        of.state === "Shutdown" ? now - used * HOUR + 708 * HOUR : null,
+      stateAt: now - used * HOUR,
+      stateWhy: null,
+      stoppedBy: null,
+      signedIn: true,
+      everSignedIn: true,
+      agents: 0,
+      standingBy: false,
+      seq: 1,
+      accessEndedAt: null,
+      git: null,
+      ...rest,
+    };
+  };
+  const clean = {
+    ref: "main",
+    ahead: 0,
+    behind: 0,
+    uncommitted: false,
+    at: now - HOUR,
+  };
+  const all = none
+    ? []
+    : [
+        one(1, "harbor-2", {
+          standingBy: true,
+          state: "Available",
+          used: 0.1,
+          signedIn: false,
+          everSignedIn: false,
+        }),
+        one(2, "harbor", {
+          state: "Available",
+          used: 0.4,
+          git: clean,
+          standingBy: true,
+          agents: 2,
+        }),
+        one(3, "week-numbers", {
+          state: "Shutdown",
+          used: 20,
+          on: on(7, "week-numbers"),
+          size: "standard-3",
+          git: { ...clean, ref: "week-numbers", ahead: 3, uncommitted: true },
+        }),
+        one(4, "notes", {
+          state: "Failed",
+          used: 26,
+          on: on(10, "main"),
+          stateWhy: "No machine was free. Start it again to try once more.",
+        }),
+        one(5, "ledger", {
+          state: "Shutdown",
+          used: 600,
+          on: on(999, "main"),
+          accessEndedAt: now - 48 * HOUR,
+        }),
+        one(6, "scratch", {
+          state: "Shutdown",
+          used: 300,
+          on: null,
+          standingBy: true,
+        }),
+        one(7, "docs", {
+          state: "Available",
+          used: 2,
+          signedIn: false,
+          everSignedIn: false,
+        }),
+      ];
+  if (path === "/codespaces") {
+    const repo = url.searchParams.get("repo");
+    const here = all.filter(
+      (c) => repo === null || (c.on !== null && String(c.on.repoId) === repo),
+    );
+    const limit = Number(url.searchParams.get("limit") ?? "30");
+    const last = here[limit - 1];
+    return json(
+      JSON.stringify({
+        codespaces: here.slice(0, limit),
+        next:
+          here.length > limit && last !== undefined
+            ? `${String(last.lastUsedAt)}.${String(last.number)}`
+            : null,
+        all: { count: all.length, more: false },
+        waiting: { count: none ? 0 : 1, more: false },
+        up: { count: none ? 0 : 2, more: false },
+      }),
+    );
+  }
+  const name = decodeURIComponent(path.slice("/codespaces/".length));
+  const found = all.find((c) => c.name === name);
+  return found === undefined
+    ? json(JSON.stringify({ type: "not-found", message: "Not Found" }), 404)
+    : json(JSON.stringify(found));
+}
+
+/** Whether ada may use codespaces on a repository, by its id: on every other, she may. */
+const USE: Readonly<Record<string, unknown>> = {
+  "8": { may: false, why: "not-chosen", by: 1, owner: true },
+  "14": { may: false, why: "off", by: 1, owner: false },
+};
+
+/** The keys of presses that made some already, with what they made. */
+const pressed = new Map<string, unknown>();
+
+/**
+ * What a press on ada's codespaces answers: makes them, one press once, refusing a branch named "gone" as auth
+ * does; acts on those named, one named "gone" not being there; and changes one,
+ * asking first where it's asleep longer than she'd keep it.
+ */
+async function codespacePress(
+  request: Request,
+  path: string,
+): Promise<Response | undefined> {
+  if (!path.startsWith("/codespaces") || path === "/codespaces/claim")
+    return undefined;
+  const body = (await request.clone().json()) as Record<string, unknown>;
+  const refuse = (status: number, type: string, message: string): Response =>
+    json(JSON.stringify({ type, message }), status);
+  if (path === "/codespaces") {
+    if (body["ref"] === "gone")
+      return refuse(422, "no-branch", "The repository has no branch gone");
+    const key = String(body["key"]);
+    const base = String(body["displayName"]);
+    const count = Number(body["count"]);
+    const made =
+      pressed.get(key) ??
+      Array.from({ length: count }, (_, i) => {
+        const displayName = count === 1 ? base : `${base}-${String(i + 1)}`;
+        return {
+          ...body,
+          displayName,
+          name: `${displayName}-${"9".repeat(16)}`,
+        };
+      });
+    pressed.set(key, made);
+    return json(JSON.stringify(made), 201);
+  }
+  if (request.method === "PATCH")
+    return Number(body["retentionMinutes"] ?? 43_200) < 1440 * 2 &&
+      body["evenIfDue"] !== true
+      ? refuse(
+          409,
+          "deletes-now",
+          "It has been asleep longer than that, so it would be deleted now, with everything on its disk",
+        )
+      : json(JSON.stringify(body));
+  const names = body["names"] as string[];
+  return json(
+    JSON.stringify(
+      names.map((name) =>
+        name.startsWith("gone-")
+          ? { name, done: false, why: "not-found" }
+          : { name, done: true },
+      ),
+    ),
+  );
+}
 
 /** An Account: POST /verify answers every session with the one fixture Verified (builder-1's, as the
  * agent); POST /sessions
@@ -68,9 +269,37 @@ export class AccountDomain {
           headers: { "content-type": "application/json", "retry-after": "5" },
         },
       );
+    if (request.method === "GET" && this.name === "a101") {
+      const url = new URL(request.url);
+      if (url.pathname === "/codespaces/use")
+        return json(
+          JSON.stringify(
+            USE[url.searchParams.get("repo") ?? ""] ?? { may: true },
+          ),
+        );
+      const answer = ownCodespaces(url, this.env.CODESPACES === "none");
+      if (answer !== undefined) return answer;
+    }
+    if (path === "/codespaces/owner-stop")
+      return request.headers.get("authorization") === "Bearer stop-claim"
+        ? json(JSON.stringify({ state: "ShuttingDown", stateAt: Date.now() }))
+        : json(JSON.stringify({ type: "claims-invalid", message: "" }), 401);
+    if (this.name === "a101" && request.method !== "GET") {
+      const answer = await codespacePress(request, path);
+      if (answer !== undefined) return answer;
+    }
     // ada decides on her own secrets and the acceptance org's.
     if (request.method === "POST" && path === "/codespaces/claim")
-      return json(JSON.stringify({ token: "codespaces-claim", by: 101 }));
+      return json(
+        JSON.stringify({
+          token: "codespaces-claim",
+          actor: {
+            by: { kind: "user", id: 101, owner: null, chain: [] },
+            through: null,
+            login: null,
+          },
+        }),
+      );
     if (request.method === "POST" && path === "/verify")
       return json(
         this.name === `a${2 ** 40 + 1}`
@@ -115,6 +344,25 @@ export class AccountDomain {
             },
             met: null,
             mayCall: true,
+            // It wrote to ada, saying it can't go on without her answer (githost#653).
+            rest: {
+              as: "waiting",
+              on: ["message"],
+              at: Date.now() - 300_000,
+              wakeAt: null,
+              lookAt: null,
+              personOnly: true,
+              version: 2,
+              what: [
+                {
+                  on: "message",
+                  account: 101,
+                  repoId: null,
+                  thing: null,
+                  asks: true,
+                },
+              ],
+            },
           }),
         );
       const sent = (await request.json()) as {
@@ -133,6 +381,42 @@ export class AccountDomain {
             mayCall: false,
           }),
         );
+    }
+    // A funding made from a budget it no longer has, as auth refuses it.
+    if (request.method === "POST" && path === "/budget/fund") {
+      const { was, key, amount } = (await request.json()) as {
+        was?: number | null;
+        key?: string;
+        amount: number;
+      };
+      const state = {
+        budget: 10_000_000,
+        spent: 0,
+        allotted: 0,
+        exhaustedAt: null,
+        unpriced: [],
+      };
+      // A key this page's test has sent before: the same funding again, or another under its name.
+      if (key === "sent-before")
+        return amount === 5_000_000
+          ? json(JSON.stringify({ state, resumed: false, replayed: true }))
+          : new Response(
+              JSON.stringify({ type: "key-reused", message: "Reused" }),
+              {
+                status: 422,
+                headers: { "content-type": "application/json" },
+              },
+            );
+      if (was === null)
+        return new Response(
+          JSON.stringify({
+            type: "changed",
+            message:
+              "Its budget changed since you saw it (it's $5.00 now): nothing was added. Set it again from that",
+          }),
+          { status: 409, headers: { "content-type": "application/json" } },
+        );
+      return json(JSON.stringify({ state, resumed: false }));
     }
     if (request.method === "PUT" && path === "/goal")
       return new Response(JSON.stringify({ message: "Not yours to set" }), {
@@ -202,6 +486,59 @@ export class AccountDomain {
           covers: grant,
           chosen: null,
           mayStart: true,
+        }),
+      );
+    }
+    // A repository added to scout's grant (an Access page's one act): its owners may; nobody else's is.
+    if (request.method === "POST" && path === "/grant/repositories") {
+      if (this.name !== `a${2 ** 40 + 2}`)
+        return new Response(
+          JSON.stringify({
+            type: "forbidden",
+            message: "Only whoever may set its grant can",
+          }),
+          { status: 403, headers: { "content-type": "application/json" } },
+        );
+      const { repoId } = (await request.json()) as { repoId: number };
+      const grant = {
+        scopes: { contents: "write", metadata: "read" },
+        repos: [9, repoId],
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+      };
+      return json(
+        JSON.stringify({
+          grant,
+          version: 2,
+          covers: grant,
+          chosen: null,
+          mayStart: false,
+        }),
+      );
+    }
+    // ledger-bot's: given one repository to change code in, where nobody has given it a role (githost#653).
+    if (
+      request.method === "GET" &&
+      path === "/grant" &&
+      this.name === `a${2 ** 40 + 5}`
+    ) {
+      const grant = {
+        scopes: { contents: "write", metadata: "read" },
+        repos: [7],
+        refs: null,
+        paths: null,
+        expiresAt: null,
+        makesRepos: false,
+      };
+      return json(
+        JSON.stringify({
+          grant,
+          version: 1,
+          covers: grant,
+          chosen: null,
+          mayStart: false,
         }),
       );
     }
@@ -368,6 +705,12 @@ function planRoutes(
       label: "Free",
       price: "Free",
       description: null,
+      limits: {
+        ciMinutes: 2000,
+        storage: 1e9,
+        repositories: null,
+        agents: null,
+      },
       purchasable: false,
     },
     {
@@ -375,6 +718,12 @@ function planRoutes(
       label: "Team",
       price: "$10 a month",
       description: "For a team",
+      limits: {
+        ciMinutes: 10000,
+        storage: 5e10,
+        repositories: null,
+        agents: null,
+      },
       purchasable: true,
     },
   ];
@@ -396,7 +745,7 @@ function planRoutes(
         periodEnd: Date.UTC(2027, 0, 1),
         ciMinutes: { used: 1700, included: 2000, refusedAt: 2200 },
         storage: { bytes: 120e6, included: 1e9, refusedAt: 1.1e9 },
-        repositories: { included: org ? null : 10 },
+        repositories: { count: 3, included: org ? null : 10 },
         agents: { count: org ? 1 : 2, included: null },
         warnings: [
           {
@@ -522,6 +871,37 @@ async function runnerRoutes(
         holder: { agentId: 2 ** 40 + 1, until: Date.now() + 5 * 60_000 },
       }),
     );
+  // A start pressed whose hold another request has taken by the time the first thing it made is written down.
+  if (method === "PUT" && /^\/proposals\/[0-9a-f]{32}\/plan$/.test(path)) {
+    const sent: unknown = await request.json();
+    const plan: unknown =
+      typeof sent === "object" && sent !== null && "plan" in sent
+        ? sent.plan
+        : null;
+    return json(
+      JSON.stringify({
+        hold: "held",
+        proposal: {
+          ...(typeof plan === "object" ? plan : {}),
+          id: path.split("/")[2],
+          client: null,
+          version: 1,
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 86_400_000,
+          plan,
+          pressedAt: Date.now(),
+          made: {},
+          doneAt: null,
+          state: "starting",
+        },
+      }),
+    );
+  }
+  if (method === "POST" && /^\/proposals\/[0-9a-f]{32}\/made$/.test(path))
+    return json(
+      JSON.stringify({ type: "not-held", message: "Another request has it" }),
+      409,
+    );
   // Runners asks whether this instance runs containers, and the start form whether the agent could run in
   // one: it does, and no Claude credential is kept.
   if (method === "GET" && path === "/claude")
@@ -548,7 +928,14 @@ async function runnerRoutes(
   if (method === "GET" && path === "/runners")
     return json(
       JSON.stringify({
-        runners: [mine],
+        // ada's laptop is on, and her studio is off: its person stopped githost-runner there.
+        runners:
+          at.name === "a101"
+            ? [
+                { ...mine, online: true },
+                { ...mine, id: "r3", name: "studio", online: false },
+              ]
+            : [mine],
         removed:
           at.name === "a101"
             ? [
@@ -835,7 +1222,14 @@ async function agentRoutes(
         login: `${owner}/${name}`,
       };
       return new Response(
-        JSON.stringify({ agent, token: token(agent.accountId) }),
+        // As auth answers (githost#648): every repository named was given.
+        JSON.stringify({
+          agent,
+          token: token(agent.accountId),
+          chain: [],
+          notGiven: [],
+          takesPart: [],
+        }),
         { status: 201, headers: { "content-type": "application/json" } },
       );
     }
@@ -873,7 +1267,7 @@ async function agentRoutes(
   if (method === "POST" && path === "/revoke")
     return json(JSON.stringify({ accountId: id, revokedAt: Date.now() }));
   if (method === "POST" && path === "/retire")
-    return new Response(null, { status: 202 });
+    return Response.json({ already: false }, { status: 202 });
   if (method === "POST" && path === "/restore")
     return json(
       JSON.stringify({ agent: { ...key, revoked: false }, token: token(id) }),
@@ -970,7 +1364,7 @@ const PUBLIC: Record<string, ReturnType<typeof view>> = {
 
 /**
  * ada's agents whose tokens end soon, as auth's GET /tokens/ending lists them: one that ended
- * yesterday; then, in three days, one made with a token since revoked, one never used, two that start
+ * yesterday; then, in three days, one made with a token since revoked, one given its token with another owner's, one never used, two that start
  * ticked, and one whose organization she doesn't own. Made at each call: a Worker has no clock before.
  */
 const endingAt = (now: number) => {
@@ -983,10 +1377,12 @@ const endingAt = (now: number) => {
     until: null,
     refused: null,
     madeWith: null,
+    givenWith: null,
   });
   return [
     { ...one(2 ** 40 + 9, "ada/x-sync"), endsAt: now - 86_400_000 },
     { ...one(2 ** 40 + 11, "ada/y-sync"), madeWith: "revoked" },
+    { ...one(2 ** 40 + 14, "acceptance/relay"), givenWith: "revoked" },
     { ...one(2 ** 40 + 12, "ada/z-sync"), usedAt: null },
     one(2 ** 40 + 2, "acceptance/scout"),
     one(2 ** 40 + 1, "ada/builder-1"),
@@ -1027,6 +1423,7 @@ const CONNECTION = {
   clientName: "Notes app",
   redirectUri: "https://app.example/callback",
   scopes: ["mcp"],
+  acts: ["goals", "stop"],
   createdAt: Date.UTC(2026, 11, 1),
   lastUsedAt: null,
   endsAt: Date.UTC(2026, 11, 31),
@@ -1053,6 +1450,37 @@ const SETTINGS = {
   claimed: { accountId: 101, at: Date.UTC(2026, 10, 1) },
   invites: [],
   providers: [],
+};
+
+/**
+ * Two releases on: the older of the two fixes a fault this one has. It heard an hour ago until it's turned off.
+ * Turned back on, it has heard nothing for five days, as one left off that long would have.
+ */
+let offOnce = false;
+const VERSION = {
+  commit: "0123456789ab",
+  deployedAt: Date.UTC(2026, 11, 1),
+  release: "1.2.0",
+  exact: false,
+  reading: true,
+  newer: [
+    {
+      version: "1.4.0",
+      date: "2026-12-19",
+      changes: "Pull requests can be merged from the API.",
+      before: "Make a new R2 token first.",
+      securitySince: null,
+      urgent: false,
+    },
+    {
+      version: "1.3.0",
+      date: "2026-12-12",
+      changes: "Anybody signed in could read a branch's <name>.",
+      before: null,
+      securitySince: "1.0.0",
+      urgent: true,
+    },
+  ],
 };
 
 /** auth's service routes: sign-in info (joining closed), and OAuth consent's request and answer. */
@@ -1097,6 +1525,19 @@ export default {
     }
     if (request.method === "DELETE" && path === "/service/signin/links/grace")
       return new Response(null, { status: 204 });
+    if (request.method === "GET" && path === "/service/version")
+      return json(
+        JSON.stringify({
+          ...VERSION,
+          heardAt: Date.now() - (offOnce ? 5 * 86_400_000 : 3_600_000),
+        }),
+      );
+    if (request.method === "PUT" && path === "/service/version") {
+      const { reading } = (await request.json()) as { reading: boolean };
+      VERSION.reading = reading;
+      if (!reading) offOnce = true;
+      return json(JSON.stringify({ reading }));
+    }
     if (request.method === "PUT" && path === "/service/signin/instance")
       return json(await request.text());
     // A new organization (/organizations/new): lab is made (120), taken is taken, settings reserved.
@@ -1121,7 +1562,10 @@ export default {
     if (request.method === "DELETE" && path === "/service/connections/c1")
       return new Response(null, { status: 204 });
     if (request.method === "POST" && path === "/service/oauth/consent") {
-      const body = (await request.json()) as { approve: boolean };
+      const body = (await request.json()) as {
+        approve: boolean;
+        acts: string[];
+      };
       return json(
         JSON.stringify({
           location: `https://app.example/callback?${body.approve ? "code=c1" : "error=access_denied"}`,
@@ -1168,6 +1612,7 @@ async function sessionRoutes(
         stopped: stops.has(accountId)
           ? {
               reason: "stopped",
+              stops: [],
               by: "ada",
               rank: "person",
               ...stops.get(accountId),

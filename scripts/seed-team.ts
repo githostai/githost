@@ -46,6 +46,8 @@ const TRIALS = `${ORG}/trials`;
 /** Not in any agent's grant: only mara reads it. */
 const BOOKS = `${ORG}/books`;
 const REPOS = [HOST, PROGRAM, TRIALS];
+/** Five messages and their answers in one morning, one to an agent eight deep (below). */
+const MORNING = process.env.SEED_MORNING === "1";
 
 type J = Record<string, unknown>;
 interface Who {
@@ -599,42 +601,53 @@ const TEAM: Member[] = [
 const ISSUES: Record<string, { by: string; title: string; body: string }> = {
   first: {
     by: "lead",
-    title: "The agents pages, first",
+    title: "Show people what their agents are doing",
     body: "The agents pages are the program's first priority. A person who delegated work needs to see what their agents have ready for them, what's going wrong, what merged and whether the spend is buying anything.\n\n- [x] Listing row (agents-routes)\n- [ ] /agents: ready for you, going wrong, merged, the team\n- [ ] /agents/tree in path order\n- [ ] An agent's page",
   },
   floor: {
     by: "platform-head",
-    title: "Rebuild step 1–3: the object floor",
+    title: "Make every page load faster",
     body: "Schema checked once per wake, queues that coalesce by (kind, key), rate buckets in memory. MECHANISMS.md §0 has the budget: ≤ 2 R and 0 W of overhead per request.",
   },
   listing: {
     by: "agents-routes",
-    title: "Reading agents as a team: the listing row",
+    title: "List all your agents on one page",
     body: "One row per agent in its owner's account, pushed on change: who, state on three axes, newest status, spend. The list, the tree and a subtree are each one range read.",
   },
   agentpage: {
     by: "design-chief",
-    title: "An agent's page: what it's doing, what's new, spend and controls",
+    title: "Give each agent a page of its own",
     body: "The page answers: what is it on and why, what did it land, what has it ready for me, and is its spend buying anything.",
   },
   standing: {
     by: "design-chief",
-    title: "Move Standing's information onto the pages it belongs to",
-    body: "Standing duplicates the agents pages and the repository's checks. Each fact moves to where a person looks for it.",
+    title: "Show test results on the repository's page",
+    body: "The Standing page repeats what the agents pages and the repository's checks already say. Test results move to the repository's page, where people look for them.",
   },
   design: {
     by: "architect",
-    title: "The design githost is rebuilt from",
+    title: "Write down the design in one page",
     body: "Ten mechanisms on one floor, each with its budget in rows and subrequests.",
+  },
+  // Two a merge closes, for Home's "what got done" (githost#218).
+  rate: {
+    by: "platform-head",
+    title: "Rate limits write rows on every request",
+    body: "Each charge against a rate bucket writes 2–7 rows. Nothing about a bucket needs to outlive the object's memory.",
+  },
+  profile: {
+    by: "lead",
+    title: "A public person's profile says Not found when signed out",
+    body: "Signed out, `/<login>` is a 404 for a person whose profile is public.",
   },
   packs: {
     by: "pack-upkeep",
-    title: "Pack maintenance rebuilds every root on each push",
+    title: "Pushes are slow on a busy repository",
     body: "On a busy repository each push triggers a reclaim that walks every root. It should keep a cursor and do one bounded step per alarm.",
   },
   rows: {
     by: "row-meter",
-    title: "Count rows read and written per invocation",
+    title: "Measure what each page costs to load",
     body: "Each route declares (R, W) beside its subrequests; the counter fails a use over its ceiling or one that grows with history.",
   },
   spendq: {
@@ -644,12 +657,12 @@ const ISSUES: Record<string, { by: string; title: string; body: string }> = {
   },
   hosted: {
     by: "runner-cloud",
-    title: "Run agents in githost's own containers",
+    title: "Run agents in the cloud",
     body: "Hosted sessions: their spend counted from Claude's answers, sizes that fit our own build, and engines kept warm so an agent starts at once.",
   },
   keys: {
     by: "keys-lead",
-    title: "Secrets: agents use a key they never see",
+    title: "Let agents use a key they never see",
     body: "Store, scope and audit keys; swap them into requests at the door.",
   },
 };
@@ -668,6 +681,8 @@ interface Pr {
   checks?: "success" | "failure" | "pending";
   reviewers?: string[];
   issue?: string;
+  /** Its merge closes the issue ("Closes #n"), where it's only part of it otherwise. */
+  closes?: true;
 }
 const lines = (n: number, f: (i: number) => string) =>
   Array.from({ length: n }, (_, i) => f(i)).join("\n") + "\n";
@@ -681,7 +696,7 @@ const PRS: Pr[] = [
     merge: "platform-head",
     checks: "success",
     issue: "floor",
-    title: "Check each object's schema once per wake",
+    title: "Check the database once at startup, not on every request",
     body: "Each Durable Object read `_schema` on every request: 21 to 203 rows per request by object. Now it reads one row when it wakes and holds the version in memory.\n\nMeasured under serve:system, 500 requests to a repository object: rows read per request 47 → 2. Closes the first item of #2.",
     files: {
       "packages/floor/src/schema.ts":
@@ -700,8 +715,9 @@ const PRS: Pr[] = [
     m: 300,
     merge: "platform-head",
     checks: "success",
-    issue: "floor",
-    title: "Keep rate buckets in object memory, not rows",
+    issue: "rate",
+    closes: true,
+    title: "Keep rate limits in memory",
     body: "A rate-limit charge wrote 2–7 rows per request. Buckets now live in the object's memory; losing one on eviction errs generous, at most once per wake.\n\nRows written per request on /api/v3/repos: 5.1 → 0.",
     files: {
       "packages/floor/src/rate.ts":
@@ -716,7 +732,7 @@ const PRS: Pr[] = [
     merge: "lead",
     checks: "success",
     issue: "rows",
-    title: "Count rows read and written per invocation under serve:system",
+    title: "Count what each page reads, in the tests",
     body: "Sums `cursor.rowsRead` and `rowsWritten` per fetch, alarm, WebSocket message and RPC, and fails a use over the ceiling its route declares.\n\nFirst run: 4 routes over their ceilings, listed in rows.md.",
     files: {
       "scripts/row-meter.ts": lines(60, (i) =>
@@ -734,7 +750,7 @@ const PRS: Pr[] = [
     merge: "design-chief",
     checks: "success",
     issue: "first",
-    title: "/agents: what's ready for you first, then what's going wrong",
+    title: "Agents page: what's ready for you comes first",
     body: "The page now opens on what's ready for you (a review, a question, a stop only you can lift), then what's going wrong, then what merged. The team follows.\n\nShots at 1440 in dark and light, and at 390, are in the checks' artifacts.",
     files: {
       "apps/web/src/pages/agents/index.astro":
@@ -754,7 +770,7 @@ const PRS: Pr[] = [
     merge: "runner-cloud",
     checks: "success",
     issue: "hosted",
-    title: "Count a hosted session's spend from Claude's answers",
+    title: "Count what a cloud agent spends as it works",
     body: "In githost's containers each answer is counted as it passes on its way back; the plugin's reports say only what the session is doing. An agent can change what its plugin says, not Claude's answer.",
     files: {
       "apps/engine/src/spend.ts": lines(36, (i) =>
@@ -772,7 +788,7 @@ const PRS: Pr[] = [
     merge: "lead",
     checks: "success",
     issue: "design",
-    title: "MECHANISMS.md: ten mechanisms and their budgets",
+    title: "The design, on one page",
     body: "The design the rebuild follows: each mechanism says what GitHub calls it, what it reads and writes per use, and what bounds it. ≤ 1,000 W and ≤ 50,000 R per active agent-hour.",
     files: {
       "docs/MECHANISMS.md": lines(140, (i) =>
@@ -807,7 +823,9 @@ const PRS: Pr[] = [
     m: 540,
     merge: "lead",
     checks: "success",
-    title: "A public person's profile reads signed out, not Not found",
+    issue: "profile",
+    closes: true,
+    title: "Show public profiles to people who aren't signed in",
     body: "Signed out, `/<login>` answered 404 for a public person because the page asked for their private repositories first. It asks for public ones when nobody is signed in.",
     files: {
       "apps/web/src/pages/[login].astro":
@@ -822,7 +840,7 @@ const PRS: Pr[] = [
     m: 35,
     checks: "failure",
     issue: "floor",
-    title: "Coalesce queued messages by kind and key",
+    title: "Send repeated messages once",
     body: "A queued row is one per (kind, key) pending: a second trigger while one is pending writes nothing. Claims live in memory; attempts are written only on failure.",
     files: {
       "packages/floor/src/queue.ts": lines(70, (i) =>
@@ -842,7 +860,7 @@ const PRS: Pr[] = [
     checks: "success",
     reviewers: [P],
     issue: "listing",
-    title: "GET /user/agents: the listing row, with status and spend",
+    title: "API: list your agents with their status and spend",
     body: `The list reads one row per agent from the owner's account, in path order with \`?sort=tree\`: 104 rows read for a page of 100, 0 written.\n\n@${P}, this changes what every agents page reads, so I'd like your eyes on the fields before team-pages builds on them.`,
     files: {
       "apps/api/src/rest/agents-list.ts": lines(88, (i) =>
@@ -864,7 +882,7 @@ const PRS: Pr[] = [
     checks: "success",
     reviewers: [P],
     issue: "first",
-    title: "/agents/tree: who started whom, in path order",
+    title: "Show who started each agent",
     body: "The tree reads the listing in path order: one read per page. Each agent shows what it's on, what it merged today and what it spent since.",
     files: {
       "apps/web/src/pages/agents/tree.astro": lines(64, (i) =>
@@ -926,7 +944,7 @@ const PRS: Pr[] = [
     m: 95,
     checks: "success",
     issue: "keys",
-    title: "Swap the saved key into outbound requests at the door",
+    title: "Add the saved key to a request as it leaves",
     body: "The agent sends a placeholder; the door swaps in the saved key for allowed hosts only.",
     files: {
       "apps/keys/src/door.ts": lines(58, (i) => `// door ${i}`),
@@ -1184,6 +1202,49 @@ for (const m of TEAM) {
   at(startAt(m.name), `start ${m.name}`, () => start(m));
 }
 
+// harbor/host's mods, for its Mods page (githost#574): two on a schedule, two on what happens, one that judges a
+// push. None acts on anything the day does, so the day goes as written with them there.
+const MODS = `export const permissions = { issues: "write", pull_requests: "write" };
+
+export function register(on) {
+  // Each morning, the lead looks for work nobody has touched in two days, and asks who has it.
+  on("schedule", { every: "day", at: "14:00", start: "harbor/lead" }, function staleWork($, e) {
+    $.start({ message: "Find open issues with no word in two days, and ask whoever has each one." });
+  });
+
+  // A short summary of the week's merges, sent to mara.
+  on("schedule", { every: "week", at: "00:30" }, function weekInBrief($, e) {
+    $.notify("mara", "The week's merges are ready to read.");
+  });
+
+  // An issue labeled page-broken goes straight to the agent who looks after the pages.
+  on("issues.labeled", { start: "harbor/team-pages" }, function fixPage($, e) {
+    if (e.label.name === "page-broken")
+      $.start({ goal: e.issue.number, message: "Find the cause, and open a pull request." });
+  });
+
+  // A new issue with no label gets "triage", so nothing new goes unseen.
+  on("issues.opened", { from: "anyone", fetch: ["githost"] }, async function triage($, e) {
+    const at = e.repository.url + "/issues/" + e.issue.number;
+    const issue = await (await $.fetch(at)).json();
+    if (issue.labels.length > 0) return;
+    await $.fetch(at + "/labels", { method: "POST", body: JSON.stringify({ labels: ["triage"] }) });
+  });
+
+  on("push", { ref: "refs/heads/main", paths: ["apps/web/**"] }, function pagesMoved($, e) {
+    $.log(e.changes.length + " files of the web app changed");
+  });
+
+  // A migration that drops data has to say where the data went.
+  on("pre-receive", { paths: ["migrations/**"], content: true }, function dropsSayWhere($, e, next) {
+    for (const c of e.changes)
+      if (c.new !== undefined && /\\bdrop (table|column)\\b/i.test(c.new) && !/^-- moved:/m.test(c.new))
+        return { refuse: c.path + ": this drops data, so say where it went (a -- moved: line)" };
+    return next(e);
+  });
+}
+`;
+
 // The code: main, then each pull request on its own branch.
 at(1020, "harbor/host's main", async () => {
   execFileSync(GIT, ["clone", "-q", authed(mara), DIR], {
@@ -1205,6 +1266,7 @@ at(1020, "harbor/host's main", async () => {
         ) + "\n",
       "apps/web/src/pages/agents/index.astro":
         "---\n// The agents page: a roster.\n---\n<ul></ul>\n",
+      ".githost/register.ts": MODS,
     },
     ago(1020),
   );
@@ -1222,7 +1284,7 @@ for (const pr of PRS) {
     push(author, pr.branch);
     const issueLine =
       pr.issue !== undefined
-        ? `\n\nPart of #${String(issueNumbers.get(pr.issue))}.`
+        ? `\n\n${pr.closes === true ? "Closes" : "Part of"} #${String(issueNumbers.get(pr.issue))}.`
         : "";
     const r = (await call("POST", `/api/v3/repos/${HOST}/pulls`, author.token, {
       title: pr.title,
@@ -1232,12 +1294,23 @@ for (const pr of PRS) {
     })) as J & { head: { sha: string } };
     prNumbers.set(pr.key, Number(r.number));
     if (pr.checks !== undefined) {
+      // How long each took: a check with no times reads "0 s", as if nothing ran. Each starts when the pull
+      // request opens, in the story's minutes: times that far back are outside what seed-team-clock moves, so
+      // the seconds between start and end stay seconds.
+      const opened = T0 - pr.m * M;
+      const after = (seconds: number) =>
+        new Date(opened + seconds * 1000).toISOString();
       await call("POST", `/api/v3/repos/${HOST}/check-runs`, author.token, {
         name: "gate",
         head_sha: r.head.sha,
         ...(pr.checks === "pending"
-          ? { status: "in_progress" }
-          : { status: "completed", conclusion: pr.checks }),
+          ? { status: "in_progress", started_at: after(0) }
+          : {
+              status: "completed",
+              conclusion: pr.checks,
+              started_at: after(0),
+              completed_at: after(254),
+            }),
         output:
           pr.checks === "failure"
             ? {
@@ -1258,6 +1331,8 @@ for (const pr of PRS) {
           head_sha: r.head.sha,
           status: "completed",
           conclusion: "success",
+          started_at: after(0),
+          completed_at: after(117),
           output: {
             title: "Pages unchanged but the ones this touches",
             summary: "1440 dark and light, 390",
@@ -1493,38 +1568,40 @@ for (const m of TEAM) {
     });
   }),
 );
-// mara's notes to her agents; lead takes its deliveries (heard), design-chief and pack-upkeep haven't yet.
-(
-  [
+if (!MORNING) {
+  // mara's notes to her agents; lead takes its deliveries (heard), design-chief and pack-upkeep haven't yet.
+  (
     [
-      50,
-      "lead",
-      "If the listing row slips, move someone from the workflows work onto it and tell me which issue you paused.",
-    ],
-    [
-      40,
-      "pack-upkeep",
-      "You've spent a lot since your last push. Before you retry the build again, write down what you've learned.",
-    ],
-    [
-      30,
-      "design-chief",
-      "The tree reads well at four levels. Try it with a hundred agents before you settle the spacing.",
-    ],
-  ] as const
-).forEach(([m, to, text]) =>
-  at(m, `mara's note to ${to}`, async () => {
-    await call("POST", `/api/v3/users/${login(to)}/messages`, maraToken, {
-      text,
+      [
+        50,
+        "lead",
+        "If the listing row slips, move someone from the workflows work onto it and tell me which issue you paused.",
+      ],
+      [
+        40,
+        "pack-upkeep",
+        "You've spent a lot since your last push. Before you retry the build again, write down what you've learned.",
+      ],
+      [
+        30,
+        "design-chief",
+        "The tree reads well at four levels. Try it with a hundred agents before you settle the spacing.",
+      ],
+    ] as const
+  ).forEach(([m, to, text]) =>
+    at(m, `mara's note to ${to}`, async () => {
+      await call("POST", `/api/v3/users/${login(to)}/messages`, maraToken, {
+        text,
+      });
+    }),
+  );
+  // lead writes to mara: what's ready for her.
+  at(20, "lead's note to mara", async () => {
+    await call("POST", `/api/v3/users/${P}/messages`, await asAgent("lead"), {
+      text: "Three changes are ready for your review today: agents-routes' listing row, team-pages' tree, and floor-queue's fix once its tests pass. I'd read the listing row first; the pages build on it.",
     });
-  }),
-);
-// lead writes to mara: what's ready for her.
-at(20, "lead's note to mara", async () => {
-  await call("POST", `/api/v3/users/${P}/messages`, await asAgent("lead"), {
-    text: "Three changes are ready for your review today: agents-routes' listing row, team-pages' tree, and floor-queue's fix once its tests pass. I'd read the listing row first; the pages build on it.",
   });
-});
+}
 // lead's session has run all day, and its transcript is as long as that makes it. Its runner sends it in pieces.
 const transcriptRounds = Number(process.env.SEED_TRANSCRIPT ?? 200);
 if (transcriptRounds > 0)
@@ -1555,10 +1632,10 @@ if (transcriptRounds > 0)
   });
 // lead hears everything written to it: it takes each delivery and acknowledges it, as githost's plugin does, and
 // once more at the day's end (lines written in the last two seconds aren't offered yet).
-for (const m of [25, 1])
-  at(m, "lead hears its deliveries", async () => {
+const hears = (m: number, name: string) =>
+  at(m, `${name} hears its deliveries`, async () => {
     await new Promise((done) => setTimeout(done, 3_000));
-    const t = await asAgent("lead");
+    const t = await asAgent(name);
     for (let i = 0; i < 20; i++) {
       const { delivery } = (await call(
         "GET",
@@ -1573,6 +1650,7 @@ for (const m of [25, 1])
       );
     }
   });
+for (const m of [25, 1]) hears(m, "lead");
 // routes-tests takes once and no more: an Inbox that was listened to and then isn't is what makes a running session
 // read unheard, once a delivery has waited a minute untaken (apps/repo/src/inbox/wake/wake-ops.ts).
 at(4, "routes-tests takes its deliveries", async () => {
@@ -1896,6 +1974,409 @@ if (tailSize > 0) {
       at(m - 5, `status ${name}`, () => crewSays(name));
   });
 }
+
+// ---- SEED_MORNING=1: mara wrote to five agents this morning and each answered her, for judging how the lists of
+// messages read after one (githost/githost#599). One of them is eight deep: mara, lead, platform-head and five more
+// above it, so its box names everyone in a chain that long.
+function morning(): void {
+  const chain: readonly (readonly [string, string])[] = [
+    ["storage-lead", "platform-head"],
+    ["index-rebuild", "storage-lead"],
+    ["shard-mover", "index-rebuild"],
+    ["shard-checks", "shard-mover"],
+    ["checks-replay", "shard-checks"],
+    ["replay-diff", "checks-replay"],
+  ];
+  chain.forEach(([name, by], i) =>
+    at(1090 - i * 4, `make ${name}`, () =>
+      makeCrewmate(name, by, 60 - i * 8, true),
+    ),
+  );
+  // Each is started from the top down: an agent starts others only on a computer it's running on itself.
+  chain.forEach(([name, by], i) => {
+    const m = mate(name, by, "running");
+    crewLive.push(m);
+    at(1060 - i * 4, `start ${name}`, () => start(m));
+  });
+  // Two whose work is in git rather than in a pull request (githost/githost#666): tide-tables has two commits on a
+  // branch of its own and opened nothing, so its page says where they are; harbor-notes pushed straight to main
+  // and its session is over.
+  const inGit: readonly (readonly [
+    string,
+    string,
+    number,
+    "running" | "ended",
+    readonly (readonly [string, Record<string, string>])[],
+  ])[] = [
+    [
+      "tide-tables",
+      "agents/tide-tables",
+      48,
+      "running",
+      [
+        [
+          "Read the tide table's times in the harbor's own zone",
+          {
+            "docs/tides.md":
+              "# Tides\n\nEach time is the harbor's own, as the harbor master posts it.\n",
+          },
+        ],
+        [
+          "Say which day a tide past midnight falls on",
+          {
+            "docs/tides.md":
+              "# Tides\n\nEach time is the harbor's own, as the harbor master posts it.\nA tide after midnight belongs to the day it falls on, not the evening before.\n",
+          },
+        ],
+      ],
+    ],
+    [
+      "harbor-notes",
+      "main",
+      44,
+      "ended",
+      [
+        [
+          "Fix the broken link to the mooring list",
+          {
+            "docs/moorings.md":
+              "# Moorings\n\nThe list is on the harbor office's board, and in [moorings.csv](moorings.csv).\n",
+          },
+        ],
+      ],
+    ],
+  ];
+  for (const [name, branch, m, end, commits] of inGit) {
+    const member = mate(name, "lead", end);
+    if (end === "running") crewLive.push(member);
+    at(m, `make ${name}`, () => makeCrewmate(name, "lead", 6, false));
+    at(m - 1, `start ${name}`, () => start(member));
+    at(m - 6, `${name} pushes to ${branch}`, async () => {
+      const author = { login: login(name), token: tok(name) };
+      git("remote", "set-url", "origin", authed(author));
+      git("fetch", "-q", "origin");
+      git("checkout", "-q", "-B", `seed/${name}`, "origin/main");
+      commits.forEach(([title, files], i) =>
+        commit(author, title, files, ago(m - 4 - i * 2)),
+      );
+      push(author, branch);
+      await crewSpend(name, 1.4, m - 6);
+      await call("POST", "/api/v3/user/statuses", await asAgent(name), {
+        text:
+          branch === "main"
+            ? "Fixed the mooring list's link on main."
+            : "Two commits on agents/tide-tables: the tide table reads in the harbor's own zone. Reading what's left before I open a pull request.",
+      });
+    });
+    if (end === "ended") {
+      // Asked for, said done and called done: its goal reads finished.
+      at(m - 2, `goal ${name}`, async () => {
+        await call(
+          "PUT",
+          `/api/v3/users/${login(name)}/goal`,
+          await asAgent("lead"),
+          {
+            sentence: "The harbor docs link only to pages that are there",
+          },
+        );
+      });
+      at(m - 8, `goal claim ${name}`, async () => {
+        await call(
+          "POST",
+          `/api/v3/users/${login(name)}/goal/claim`,
+          await asAgent(name),
+          {},
+        );
+      });
+      at(m - 9, `goal call ${name}`, async () => {
+        await call(
+          "POST",
+          `/api/v3/users/${login(name)}/goal/calls`,
+          await asAgent("lead"),
+          {
+            verdict: "done",
+            reason: "Checked every link in docs/: they all open.",
+          },
+        );
+      });
+    }
+    if (end === "ended")
+      at(m - 10, `end ${name}`, async () => {
+        const s = String(sessions.get(name));
+        await call(
+          "POST",
+          `/api/v3/users/${login(name)}/sessions/${s}/cancel`,
+          tok("lead"),
+        );
+        await take(s, { ok: true, kept: [] });
+      });
+  }
+  at(12, "status replay-diff", async () => {
+    await call("POST", "/api/v3/user/statuses", await asAgent("replay-diff"), {
+      text: `Comparing what a search returns before and after the index moves: 214 of 220 queries match, and I'm reading the six that don't (${HOST}#${String(issueNumbers.get("floor"))}).`,
+    });
+  });
+  coming();
+  const wrote: readonly (readonly [number, string, string, string])[] = [
+    [
+      235,
+      "design-chief",
+      "The tree reads well at four levels. Try it with a hundred agents before you settle the spacing.",
+      "Tried it with 120. The names still line up, but the page takes four screens on a phone, so I've folded every level below the third. The picture is on the issue.",
+    ],
+    [
+      210,
+      "pack-upkeep",
+      "You've spent a lot since your last push. Before you retry the build again, write down what you've learned.",
+      "Written up on the issue. Short version: the step rebuilds every root because it compares dates, not contents. I'll fix that before I retry, which should cost about $15.",
+    ],
+    [
+      180,
+      "runner-cloud",
+      "Can runner-pool finish on another $20, or is it going in circles?",
+      "It can finish. What's left is one race between two agents starting at once, and it has a test that shows it. I'd fund it with $20 and stop there.",
+    ],
+    [
+      150,
+      "replay-diff",
+      "Which queries came back different? If any of them are ones people type, stop the move until they match.",
+      "Six did, and two are ones people type: a file name with a dot, and a phrase in quotes. I've asked shard-mover to hold the move, and it has.",
+    ],
+    [
+      120,
+      "lead",
+      "If the listing row slips, move someone from the workflows work onto it and tell me which issue you paused.",
+      "It hasn't slipped: agents-routes has it ready for your review. If you ask for changes I'll move hooks-lead onto it, and pause the workflow triggers.",
+    ],
+  ];
+  for (const [m, to, text, answer] of wrote) {
+    at(m, `mara's note to ${to}`, async () => {
+      await call("POST", `/api/v3/users/${login(to)}/messages`, maraToken, {
+        text,
+      });
+    });
+    hears(m - 2, to);
+    at(m - 9, `${to} answers mara`, async () => {
+      await call("POST", `/api/v3/users/${P}/messages`, await asAgent(to), {
+        text: answer,
+      });
+    });
+    // Still listening at the day's end, as lead is, or its row says nothing sent to it gets through.
+    if (to !== "lead") hears(1, to);
+  }
+}
+
+// ---- Coming back to the team after the morning (githost/githost#681): three agents that wrote to mara, each as an agent
+// does, through githost's MCP tools and then the end of its turn. One asks her in a comment with `asks`, one only tells
+// her it's done, and one asks what the page already shows (floor-schema's change is merged).
+async function mcp(token: string, name: string, args: unknown): Promise<void> {
+  const r = await call("POST", "/mcp", token, {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name, arguments: args },
+  });
+  const result = r.result as J | undefined;
+  if (r.error !== undefined || result?.isError === true)
+    throw new Error(`${name}: ${JSON.stringify(r).slice(0, 300)}`);
+}
+function coming(): void {
+  const issue = (key: string): number => issueNumbers.get(key) ?? 1;
+  const three: readonly {
+    readonly name: string;
+    readonly m: number;
+    readonly act: (t: string) => Promise<void>;
+  }[] = [
+    {
+      name: "ledger-check",
+      m: 70,
+      act: (t) =>
+        mcp(t, "comment", {
+          repo: HOST,
+          number: issue("hosted"),
+          markdown: `@${P} Which day does a month's spend close on: the 1st, or the month's last day? The billing doc and the ledger's own notes disagree, and the totals change with it, so I've stopped until you say.`,
+          asks: true,
+        }),
+    },
+    {
+      name: "notes-sweep",
+      m: 55,
+      act: (t) =>
+        mcp(t, "send", {
+          to: P,
+          text: "It's done: I read this week's release notes against what merged, and every change is in them. Nothing for you to do.",
+        }),
+    },
+    {
+      name: "schema-follow",
+      m: 40,
+      act: (t) =>
+        mcp(t, "comment", {
+          repo: HOST,
+          number: issue("floor"),
+          markdown: `@${P} Has floor-schema's change been merged yet? I'd like to build the ledger's columns on it.`,
+          asks: true,
+        }),
+    },
+  ];
+  // Read when the status is said, once the issues have their numbers.
+  const said = (): Readonly<Record<string, string>> => ({
+    "ledger-check": `Adding up the month's spend for the ledger (${HOST}#${String(issue("hosted"))}). The billing doc and the ledger's notes disagree on which day a month closes, so I've asked mara.`,
+    "notes-sweep":
+      "Read this week's release notes against what merged: every change is in them.",
+  });
+  three.forEach(({ name, m, act }, i) => {
+    at(1086 - i * 2, `make ${name}`, () =>
+      makeCrewmate(name, "lead", 6, false),
+    );
+    const member = mate(name, "lead", "running");
+    crewLive.push(member);
+    at(1040 - i * 2, `start ${name}`, () => start(member));
+    // Agents here usually say what they're on before they write. schema-follow asks without a word
+    // of status, so the list is seen to bring it to the top on its asking alone (githost/githost#681).
+    if (name !== "schema-follow")
+      at(m + 5, `${name} says what it's on`, async () => {
+        await call("POST", "/api/v3/user/statuses", await asAgent(name), {
+          text: said()[name] ?? "",
+        });
+      });
+    at(m, `${name} writes to mara`, async () => {
+      const t = await sessionToken(name);
+      if (t === undefined) throw new Error(`${name} has no session`);
+      await act(t);
+    });
+    // Its turn ends: idle, and the plugin asks what it waits on.
+    at(m - 1, `${name}'s turn ends`, async () => {
+      const t = await sessionToken(name);
+      const session = sessions.get(name);
+      if (t === undefined || session === undefined) return;
+      await mcp(t, "report_usage", {
+        session,
+        turns: [
+          {
+            turn: `${name}-end`,
+            state: "idle",
+            at: new Date().toISOString(),
+            usage: [],
+          },
+        ],
+      });
+      await mcp(t, "turn_end", {});
+    });
+  });
+}
+
+if (MORNING) morning();
+
+// runner-cloud asks mara whether to fund runner-pool and ends its turn on it, as githost's plugin ends one: so the
+// lists and its page say it waits for an answer from her (githost/githost#684). Asked through MCP, as an agent's
+// session asks: `send` with `asks`, then `turn_end` until what it waits on is kept (tests/system/walk-asks.ts).
+/** A tool's answer: its structured content. */
+async function mcpTool(token: string, name: string, args: J): Promise<J> {
+  const r = await fetch(BASE + "/mcp", {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name, arguments: args },
+    }),
+  });
+  const t = await r.text();
+  if (!r.ok || t.includes('"isError":true') || t.includes('"error":'))
+    throw new Error(`${name} -> ${String(r.status)} ${t.slice(0, 300)}`);
+  const answer: unknown = JSON.parse(t);
+  const result =
+    typeof answer === "object" && answer !== null && "result" in answer
+      ? answer.result
+      : undefined;
+  return typeof result === "object" &&
+    result !== null &&
+    "structuredContent" in result &&
+    typeof result.structuredContent === "object" &&
+    result.structuredContent !== null
+    ? { ...result.structuredContent }
+    : {};
+}
+at(6, "runner-cloud asks mara", async () => {
+  const t = await asAgent("runner-cloud");
+  await mcpTool(t, "send", {
+    to: P,
+    text: "runner-pool can finish on another $20: what's left is one race, with a test that shows it. Shall I fund it?",
+    asks: true,
+  });
+  const session = String(sessions.get("runner-cloud"));
+  const until = Date.now() + 60_000;
+  for (let turn = 0; ; turn++) {
+    // A turn's end, as the plugin has it: idle now, then what it waits on.
+    await mcpTool(t, "report_usage", {
+      session,
+      turns: [
+        {
+          turn: `runner-cloud-asks-${String(turn)}`,
+          state: "idle",
+          at: new Date().toISOString(),
+          usage: [],
+        },
+      ],
+    });
+    // With a goal, turn_end says what it waits on and the plugin rests it there (turn_rest), as here.
+    const ended = await mcpTool(t, "turn_end", {});
+    const goal = ended.goal;
+    const waiting: unknown[] = Array.isArray(ended.waiting)
+      ? ended.waiting
+      : [];
+    const what = waiting.filter(
+      (w: unknown): w is J & { on: string } =>
+        typeof w === "object" &&
+        w !== null &&
+        "on" in w &&
+        typeof w.on === "string",
+    );
+    if (
+      typeof goal === "object" &&
+      goal !== null &&
+      "version" in goal &&
+      typeof goal.version === "number" &&
+      what.length > 0
+    )
+      await mcpTool(t, "turn_rest", {
+        version: goal.version,
+        as: "waiting",
+        on: [...new Set(what.map((w) => w.on))],
+        what: what.map(({ person: _person, until: _until, ...w }) => w),
+        person_only: what.every((w) => w.person === true),
+      });
+    // The listing answers an array, which call's J holds by its indices.
+    const rows: unknown[] = Object.values(
+      await call(
+        "GET",
+        `/api/v3/orgs/${ORG}/agents?sort=status&per_page=100`,
+        maraToken,
+      ),
+    );
+    const waits = rows.some(
+      (a) =>
+        typeof a === "object" &&
+        a !== null &&
+        "login" in a &&
+        a.login === login("runner-cloud") &&
+        "waiting_for" in a &&
+        a.waiting_for !== null,
+    );
+    if (waits) {
+      console.error("seed-team: runner-cloud waits for mara's answer");
+      return;
+    }
+    if (Date.now() > until) throw new Error("runner-cloud waits on nobody");
+    await new Promise((done) => setTimeout(done, 2_000));
+  }
+});
 
 // The other repositories the statuses name. harbor/books is outside every agent's grant, so a status that names its
 // issue names something most readers can't see.

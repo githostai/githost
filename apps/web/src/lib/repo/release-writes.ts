@@ -8,10 +8,11 @@
 // saves the form first with `then=edit`, which answers with the editor again, sends them, and
 // publishes last, so no one is told of a release whose files aren't there yet.
 //
-// Bounds, in subrequests: a preview renders (3); a save is 1, and one refused because someone changed
+// Bounds, in subrequests: a preview renders (3); notes written from what's merged read 5; a save is 1, and one refused because someone changed
 // the release reads it again (1).
 import { HttpError } from "@githost/lib/http-error";
 import type * as Releases from "@githost/repo/releases";
+import { notesFor } from "@githost/rest/release-notes";
 import * as ReleasesClient from "@githost/repo/releases-client";
 import { failure } from "../collab-forms";
 import type { Services } from "../services/request";
@@ -123,6 +124,12 @@ export async function filesNow(
     console.error("release: its files weren't read", e);
     return [];
   }
+}
+
+/** The notes the form last wrote, which it carries; undefined when it wrote none. */
+function postedNotes(form: FormData): WrittenNotes | undefined {
+  const body = text(form, "written").replace(/\r\n?/g, "\n");
+  return body === "" ? undefined : { body, name: text(form, "written_name") };
 }
 
 /** The files ticked to go when the form is saved. */
@@ -257,6 +264,12 @@ export async function latestOf(
   }
 }
 
+/** Notes the form wrote, which writing them again replaces: the notes, and the title they gave it. */
+export interface WrittenNotes {
+  readonly body: string;
+  readonly name: string;
+}
+
 /** The form as a post leaves it, when it isn't done. */
 export interface ReleaseState {
   readonly fields: ReleaseFields;
@@ -265,6 +278,9 @@ export interface ReleaseState {
   readonly gone?: boolean;
   readonly theirs?: ReleaseFields;
   readonly preview?: string;
+  readonly written?: WrittenNotes | undefined;
+  /** What writing the notes found, said beside its button. */
+  readonly wrote?: string;
   /** The files ticked to be removed. */
   readonly removing?: readonly number[];
 }
@@ -285,7 +301,80 @@ export async function answerRelease(
   const answer = await answered(s, found, form, removing);
   return "done" in answer
     ? { ...answer, again: text(form, "then") === "edit" }
-    : { ...answer, removing };
+    : { written: postedNotes(form), ...answer, removing };
+}
+
+/**
+ * The form with notes written from what's merged since the release before, after what's typed there, and
+ * its tag as the title when it has none. Notes it wrote before (`before`) and nobody has changed are
+ * replaced, title and all. Nothing is saved.
+ */
+async function withNotes(
+  s: Services,
+  found: FoundRepo,
+  fields: ReleaseFields,
+  opened: OpenedRelease | undefined,
+  before: WrittenNotes | undefined,
+): Promise<ReleaseState> {
+  if (fields.tag === "")
+    return {
+      fields,
+      opened,
+      error: "Choose a tag first, or name a new one: the notes are for it.",
+    };
+  const [owner = "", name = ""] = found.detail.name.split("/");
+  try {
+    const notes = await s.withSeal(async (on) => {
+      s.budget.spend("repo release notes' span");
+      s.budget.spend("repo code log");
+      s.budget.spend("repo code log, its second page");
+      s.budget.spend("repo release notes' pull requests");
+      s.budget.spend("directory names of who opened them");
+      return notesFor(
+        await s.rest(on),
+        { id: found.repoId, owner, name },
+        {
+          tag: fields.tag,
+          ...(fields.target === "" ? {} : { target: fields.target }),
+        },
+      );
+    });
+    const kept = before !== undefined && fields.body.includes(before.body);
+    const said = fields.body.trimEnd();
+    const since = notes.since === null ? "so far" : `since ${notes.since}`;
+    return {
+      fields: {
+        ...fields,
+        name:
+          fields.name === "" ||
+          (before !== undefined && fields.name === before.name)
+            ? notes.name
+            : fields.name,
+        body: kept
+          ? // A function, so a "$" in a title is itself.
+            fields.body.replace(before.body, () => notes.body)
+          : said === ""
+            ? notes.body
+            : said + "\n\n" + notes.body,
+      },
+      opened,
+      // The title it gave: one that was typed is never taken for its own.
+      written: {
+        body: notes.body,
+        name:
+          fields.name === "" ||
+          (before !== undefined && fields.name === before.name)
+            ? notes.name
+            : "",
+      },
+      wrote:
+        notes.pulls === 0
+          ? `No pull requests merged ${since}, so there's only a link to ${notes.since === null ? "the commits" : "the full comparison"}.`
+          : `Added ${notes.pulls === 1 ? "1 pull request" : `${String(notes.pulls)} pull requests`} merged ${since}.`,
+    };
+  } catch (e) {
+    return { fields, opened, error: refusal(e, fields) };
+  }
 }
 
 async function answered(
@@ -297,6 +386,8 @@ async function answered(
   const fields = posted(form);
   const opened = postedOpened(form);
   const view = text(form, "view");
+  if (view === "notes")
+    return await withNotes(s, found, fields, opened, postedNotes(form));
   if (view !== "") {
     if (view !== "preview") return { fields, opened };
     const repo = { repoId: found.repoId, full: found.detail.name };

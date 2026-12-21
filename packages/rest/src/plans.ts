@@ -41,7 +41,10 @@ export function planShape(account: string, u: Plan.Usage) {
       included_bytes: u.storage.included,
       refused_at_bytes: u.storage.refusedAt,
     },
-    repositories: { included: u.repositories.included },
+    repositories: {
+      count: u.repositories.count,
+      included: u.repositories.included,
+    },
     agents: { count: u.agents.count, included: u.agents.included },
     warnings: u.warnings.map((w) => ({
       code: w.code,

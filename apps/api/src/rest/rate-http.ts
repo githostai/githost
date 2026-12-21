@@ -27,6 +27,7 @@ type Charged =
       readonly owner: number | null | undefined;
     }
   | { readonly kind: "job" }
+  | { readonly kind: "mod" }
   | { readonly kind: "anonymous" };
 
 interface Charge {
@@ -167,7 +168,9 @@ class RateRefused extends Error {
             : "API rate limit exceeded for " +
               (who.kind === "job"
                 ? "this job's GITHUB_TOKEN"
-                : "user ID " + String(who.id ?? 0)) +
+                : who.kind === "mod"
+                  ? "this hook"
+                  : "user ID " + String(who.id ?? 0)) +
               ". If you reach out to GitHub Support for help, please include the request ID.",
     );
     this.name = "RateRefused";

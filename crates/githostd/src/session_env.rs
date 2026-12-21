@@ -36,7 +36,32 @@ pub const BLANK: &[&str] = &[
     "SSH_ASKPASS",
     "GIT_SSH",
     "GIT_SSH_COMMAND",
+    // A GitHub token exported in whatever shell started the daemon, or the folder that person's `gh`
+    // keeps its sign-in in, made an agent's `gh` act as them. gh treats an empty value as unset. One
+    // the person means their agents to have stands (`github_given`).
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GH_CONFIG_DIR",
 ];
+
+/// Those of BLANK that `gh` signs in with.
+pub const GITHUB_SIGN_IN: &[&str] = &[
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GH_CONFIG_DIR",
+];
+
+/// The value of `name` that the person gives Claude Code in their own settings (`env` in its
+/// settings.json, whose text is `settings`): given on purpose, so their agents have it too.
+pub fn github_given(settings: &str, name: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(settings).ok()?;
+    let given = v.get("env")?.get(name)?.as_str()?;
+    (!given.is_empty()).then(|| given.to_string())
+}
 
 /// The person's own values, from githostd's environment (the person's terminal): the daemon's
 /// may be another session's.
@@ -100,11 +125,12 @@ pub fn vars(
     // an agent's `git add -A` committed them otherwise.
     let ignore = p.files.join("gitignore");
     std::fs::write(&ignore, b"/.xdg/\n")?;
+    // Paths past Windows' 260 characters too (`core.longpaths`, which other systems' git ignores).
     let gitconfig = p.files.join("gitconfig");
     std::fs::write(
         &gitconfig,
         format!(
-            "[push]\n\tdefault = current\n[core]\n\texcludesFile = {}\n",
+            "[push]\n\tdefault = current\n[core]\n\tlongpaths = true\n\texcludesFile = {}\n",
             git_quoted(&ignore.display().to_string())
         ),
     )?;
@@ -174,6 +200,20 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim_end(), path);
+    }
+
+    #[test]
+    fn a_github_token_is_the_persons_only_where_their_settings_give_it() {
+        for k in super::GITHUB_SIGN_IN {
+            assert!(super::BLANK.contains(k), "{k}");
+        }
+        let settings = r#"{ "env": { "GH_TOKEN": "theirs", "GITHUB_TOKEN": "" } }"#;
+        let given = |s: &str, k: &str| super::github_given(s, k);
+        assert_eq!(given(settings, "GH_TOKEN"), Some("theirs".into()));
+        assert_eq!(given(settings, "GITHUB_TOKEN"), None);
+        assert_eq!(given(settings, "GH_ENTERPRISE_TOKEN"), None);
+        assert_eq!(given("{}", "GH_TOKEN"), None);
+        assert_eq!(given("not JSON", "GH_TOKEN"), None);
     }
 
     #[cfg(unix)]

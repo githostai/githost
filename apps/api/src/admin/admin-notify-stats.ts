@@ -12,7 +12,7 @@
 import { HttpError } from "@githost/lib/http-error";
 import { STATS_PURPOSE, stats, type StatsHour } from "@githost/repo/inbox";
 import { serviceClaim } from "../claims/service-claims.ts";
-import { idOf } from "./admin-account-backup.ts";
+import { idOf } from "./admin-account.ts";
 import { siteAdmin, type AdminCall } from "./admin-ops.ts";
 
 /** The hours an answer reaches back by default (main's), and at most (the Inbox keeps a week). */

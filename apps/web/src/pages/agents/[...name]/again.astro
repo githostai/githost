@@ -1,0 +1,90 @@
+---
+// Start it again… from a stopped agent's page, when it has saved keys: a stop holds them back and a start gives
+// them all back, so it lists them first, ticked, and takes away any left unticked before the start. An agent
+// with none starts from its own page. Its own page, because the agent's is at web's whole budget already.
+//
+// A page is at most eight repositories' keys (Tenant.agentKeyUses). With more to come, the button takes away
+// what's unticked here and goes on; the last page's starts the agent. Taking a key away that fails starts nothing.
+//
+// Calls: the agent and its keys (2); a post, a call for each repository a key is taken from (at most 8), then the
+// start (2, lib/account/profile.ts agentAct); plus the shell's 2.
+import { HttpError } from "@githost/lib/http-error";
+import Button from "../../../components/Button.astro";
+import Flash from "../../../components/Flash.astro";
+import KeyStays from "../../../components/keys/KeyStays.astro";
+import Layout from "../../../layouts/Layout.astro";
+import { readKeysHeld } from "../../../lib/account/agent-keys";
+import { agentAct } from "../../../lib/account/profile";
+import { agentNamed } from "../../../lib/account/sessions";
+import { agentPath, loginParam } from "../../../lib/format";
+import { takeUses, unticked } from "../../../lib/repo/key-uses";
+
+const name = loginParam(Astro.params.name);
+const { services, me } = Astro.locals;
+if (!name.includes("/")) return Astro.rewrite("/404");
+const back = agentPath(name);
+const here = `${back}/again`;
+if (me === null || services.viewerId === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: here })}`, 303);
+const short = name.slice(name.indexOf("/") + 1);
+const pageOf = (after: number) => `${here}?${new URLSearchParams({ after: String(after) })}`;
+
+let failed: string | null = null;
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const next = Number(form.get("next"));
+  try {
+    const gone = unticked(form);
+    await takeUses(services, gone);
+    if (form.get("action") === "next" && Number.isSafeInteger(next) && next > 0) return Astro.redirect(pageOf(next), 303);
+    await agentAct(services, name, { kind: "lift" });
+    const without = gone.length === 0 ? "" : ` ${gone.length === 1 ? "The key you unticked is" : `The ${String(gone.length)} keys you unticked are`} taken away.`;
+    return Astro.redirect(`${back}?${new URLSearchParams({ done: `${short} is started again: it does what it's asked, from where it was.${without}` })}`, 303);
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    failed = e.message;
+    Astro.response.status = e.status;
+  }
+}
+
+const from = Number(Astro.url.searchParams.get("after"));
+const after = Number.isSafeInteger(from) && from > 0 ? from : null;
+const agent = failed === null ? await agentNamed(services, name) : null;
+const held = agent === null ? null : await readKeysHeld(services, { id: agent.id, ownerId: agent.ownerId }, after);
+// Not the viewer's to see: its own page has the start, and says who may.
+if (held !== null && held.keys === null) return Astro.redirect(back, 303);
+const keys = held?.keys ?? [];
+const next = held?.next ?? null;
+const rows = keys.map((k) => ({ use: { repoId: k.repoId, number: k.number, user: agent?.id ?? 0 }, name: k.name, href: k.href, repository: k.repository, mayTake: k.mayTakeAway === true }));
+const some = rows.some((r) => r.mayTake);
+---
+<Layout title={`Start ${short} again`} section="agents" narrow>
+  <div class="ag">
+    <h1 class="ag-title">Start {short} again</h1>
+    {failed !== null ? (
+      <Flash variant="danger" title="It wasn't started." focus>
+        {failed}. Keys you unticked may be taken away already. <a href={here}>See what it has now</a>
+      </Flash>
+    ) : (
+      <form method="post" action={after === null ? here : pageOf(after)} class="ag-form" data-awaits>
+        {rows.length === 0
+          ? <p>{after === null ? `${short} has no saved keys` : "It has no more saved keys"}{next === null ? "." : " on this page."}</p>
+          : <>
+              <p>It can use {rows.length === 1 && next === null && after === null ? "this saved key" : "these saved keys"} again as soon as it starts.{some && " Untick one to take it away first."}</p>
+              <KeyStays label={`Saved keys ${short} has`} rows={rows} />
+            </>}
+        <div class="ag-acts">
+          {next === null
+            ? <Button type="submit" variant="primary" name="action" value="again">Start {short}</Button>
+            : <><input type="hidden" name="next" value={String(next)} /><Button type="submit" variant="primary" name="action" value="next">{some ? "Take away what's unticked, and see more keys" : "See more keys"}</Button></>}
+          <Button href={back}>Cancel</Button>
+        </div>
+      </form>
+    )}
+  </div>
+</Layout>
+<style>
+  .ag, .ag-form { display: grid; gap: var(--gap-rows); }
+  .ag p { margin: 0; }
+  .ag-title { margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
+  .ag-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+</style>

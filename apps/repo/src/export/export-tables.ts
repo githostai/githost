@@ -41,10 +41,9 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     subject_id: "repo", // ? only where subject_kind = 'repo' (else a number, ref, sha or local id)
   },
 
-  // The log past its window: its index. Each key is rewritten to the target's prefix (restore-sql's adjust).
+  // The log past its window: its index.
   event_segments: {},
-  // Who those segments name: so a backup's people hold them. The ghost's are dropped as they're
-  // restored (restore-sql's adjust): two the target lacks would be one row.
+  // Who those segments name.
   event_segment_people: { account_id: "account" },
 
   // Issues: one number sequence for issues and pulls, the issues and their labels,
@@ -55,8 +54,7 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
     author_owner_id: "account",
     closed_by_id: "account",
     closed_by_owner_id: "account",
-    // type_id is the owner org's issue type's number, kept as it is: the org's types come back under
-    // the numbers they had (tenant/settings/settings-backup-ops.ts).
+    // type_id is the owner org's issue type's number, kept as it is.
   },
   labels: {},
   issue_labels: {},
@@ -176,15 +174,12 @@ const EXPORTED: Readonly<Record<string, Readonly<Record<string, IdKind>>>> = {
   },
 
   // Images in what people wrote (the bytes travel as R2 objects at images/<repo id>/<image id>).
-  // Rows still `uploading`, or gone, have no object: restore drops them.
+  // Rows still `uploading`, or gone, have no object. Who pays (payer_id) stays behind.
   images: {
     repo_id: "repo",
     uploader_id: "account",
     uploader_owner_id: "account",
   },
-  // The outside images' bytes held (githost#488). Restore drops the images still uploading, so the
-  // count it carries may stand above theirs by what was in flight: it errs toward refusing.
-  images_allowance: {},
 
   // Deployments: what was deployed where, how each went, and the environments.
   environments: { repo_id: "repo" },
@@ -265,6 +260,10 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "when each schedule hook runs next, and its last run: planned again from the registration on the target",
   push_hook_starts:
     "the agents hooks asked to start lately: a limit's count, and answers awaited from the source's auth",
+  push_hook_calls:
+    "the hooks calling out right now: work in flight, whose calls are to the source",
+  push_hook_rates:
+    "what hooks' calls have used of the API this hour: a limit's count, started afresh on the target",
   push_hook_wakes:
     "the agents hooks asked to look now this past hour: a limit's count, started afresh on the target",
 
@@ -279,8 +278,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
     "a deletion in progress: how far its purge has deleted its objects",
   repo_restore: "a restore of a deleted repository in progress",
   repo_transfer: "a transfer in progress",
-  stored:
-    "stored-bytes accounting with the payer: the restore reserves and counts its own",
+  images_payers:
+    "whose storage the source's images count against: a restored image counts with the repository",
 
   // The audit log: who could reach the source, and who changed it. It stays with the source and its
   // owner's Tenant, where nobody can alter it; a file somebody holds isn't a record of that.
@@ -351,7 +350,7 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   pack_reach:
     "the last scan's reachable set, an R2 object under the source's prefix: derived; a restore has none until its first scan, and until then reads every listed pack whole",
   commit_removals:
-    "removals of a commit in flight: each holds the commit it removes, which a backup must not carry",
+    "removals of a commit in flight: each holds the commit it removes, which an export must not carry",
   push_bypasses:
     "push protection's placeholders and bypasses, each its pusher's for 3 hours at most: work in flight, which a restore drops (a pusher pushes again and takes a new one)",
   pack_live:
@@ -432,6 +431,8 @@ const NOT_EXPORTED: Readonly<Record<string, string>> = {
   ci_job_plans:
     "CI work in flight: where each job of an unfinished run is, its container included",
   ci_pump: "CI work in flight: the one queued pump's mark",
+  ci_computers:
+    "the computers offered for workflows, which belong to this instance's accounts: offered again on the target",
   ci_listeners:
     "derived: read again from the default branch's workflows at the next push or issue",
   ci_schedules:

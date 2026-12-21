@@ -1,6 +1,7 @@
 // GitHub's burn-up (Insights' default chart): how many of a Project's items are open, completed, not
-// planned or closed, at the end of each day (or week) of a range. Pure: it walks back from what each
+// planned or closed, at the end of each day (or week) of a range, in the reader's time zone. Pure: it walks back from what each
 // item is now through the changes kept since the range began (projects-sql.ts selectStates).
+import { zoneDays } from "@githost/lib/zone-days";
 import type { StateCounts, StateRow } from "./projects-sql.ts";
 import * as Projects from "./projects.ts";
 
@@ -65,6 +66,8 @@ interface BurnupInput {
   readonly states: readonly StateRow[];
   readonly from: number;
   readonly to: number;
+  /** The reader's time zone, whose days the points end. */
+  readonly zone: string;
 }
 
 /** Without what adding and taking away decimals leaves behind: 0.1 and 0.2 less both is 0. */
@@ -80,7 +83,7 @@ const zero = (): Counts => ({
 });
 
 /**
- * One point a day from `from` to `to` (a week past BURNUP_DAILY_DAYS), the last at `to`. Each item
+ * One point a day from `from` to `to` (pointTimes). Each item
  * walks back from its state now: a change after `from` undoes to the state it left, and an add (`was`
  * null) to not being there. What it was then is counted at `from`, and each change from its time on.
  * An item with no change after `from` was then what it is now: every item has its add kept.
@@ -117,7 +120,7 @@ function burnupPoints(input: BurnupInput): {
     if (now !== null) start[now] += amount;
   }
   deltas.sort((a, b) => a.at - b.at);
-  const { step, times } = pointTimes(from, to);
+  const { step, times } = pointTimes(from, to, input.zone);
   const counts = start;
   const points: Projects.BurnupPoint[] = [];
   let d = 0;
@@ -133,17 +136,29 @@ function burnupPoints(input: BurnupInput): {
   return { step, points };
 }
 
-/** A point a day from `from` to `to` (a week past BURNUP_DAILY_DAYS), oldest first, the last at `to`. */
+/**
+ * A point a day from `from` to `to` (a week past BURNUP_DAILY_DAYS), oldest first: each at the end of
+ * its day in `zone`, so a day has one count whatever range it's in and whenever it's asked, but the
+ * last at `to`, which is now for a range that ends today.
+ */
 function pointTimes(
   from: number,
   to: number,
+  zone: string,
 ): { readonly step: "day" | "week"; readonly times: number[] } {
   const step = to - from > Projects.BURNUP_DAILY_DAYS * DAY ? "week" : "day";
   const every = step === "week" ? WEEK : DAY;
-  const n = Math.max(0, Math.floor((to - from) / every));
-  const times: number[] = [];
-  for (let k = n; k >= 0; k -= 1) times.push(to - k * every);
-  return { step, times };
+  const { dayOf, momentOn } = zoneDays(zone);
+  // Days are stepped by date, not by 24 hours, which a clock change would put into the next one.
+  const last = Date.parse(dayOf(to) + "T00:00:00Z");
+  const times = [to];
+  for (let k = 1; ; k += 1) {
+    const day = new Date(last - k * every).toISOString().slice(0, 10);
+    const end = momentOn(day, "23:59:59.999");
+    if (end === undefined || end < from) break;
+    times.push(end);
+  }
+  return { step, times: times.reverse() };
 }
 
 function pointOf(at: number, c: Counts): Projects.BurnupPoint {
@@ -168,6 +183,8 @@ interface LoggedInput {
   readonly states: readonly StateRow[];
   readonly from: number;
   readonly to: number;
+  /** The reader's time zone, whose days the points end. */
+  readonly zone: string;
   /** For each time, what the changes after it did (projects-sql.ts changesAfter). */
   readonly changesAfter: (times: readonly number[]) => readonly StateCounts[];
 }
@@ -180,7 +197,7 @@ function loggedPoints(input: LoggedInput): {
   readonly step: "day" | "week";
   readonly points: Projects.BurnupPoint[];
 } {
-  const { step, times } = pointTimes(input.from, input.to);
+  const { step, times } = pointTimes(input.from, input.to, input.zone);
   const before = (c: Readonly<StateCounts>, after: StateCounts): Counts => ({
     open: c.open - after.open,
     completed: c.completed - after.completed,

@@ -406,6 +406,7 @@ const TENANT_FIXTURES = {
           paths: null,
           limitedBy: null,
           maker: ACCOUNTS.person,
+          person: ACCOUNTS.person,
         },
       ],
       shutOut: [],
@@ -862,7 +863,14 @@ const TENANT_FIXTURES = {
     body: {
       from: ACCOUNTS.org,
       first: 1,
-      items: [{ kind: "source", accountId: ACCOUNTS.person, role: "owner" }],
+      items: [
+        {
+          kind: "source",
+          accountId: ACCOUNTS.person,
+          role: "owner",
+          deleted: false,
+        },
+      ],
     },
     status: 200,
     answer: { applied: 1 },
@@ -880,9 +888,10 @@ const TENANT_FIXTURES = {
     // The org the person founded: its Tenant told their home as it was constructed.
     answer: {
       sources: [{ sourceId: ACCOUNTS.org, role: "owner", sig: null, epoch: 0 }],
+      deleted: [],
       total: 1,
     },
-    match: ["sources", "total"],
+    match: ["sources", "deleted", "total"],
   } satisfies Fixture<null, Views.SourcesAnswer>,
   aPersonListsTheirAgentsRepositories: {
     name: "a person lists their agent's repositories at its home: none from ownership alone, only what it's granted",
@@ -1002,7 +1011,7 @@ const TENANT_FIXTURES = {
     caller: { kind: "service", iss: "repo", purpose: "admit", for: "person" },
     body: { repoId: REPOS.personRepo, bytes: 1_000_000, use: "push" },
     status: 200,
-    answer: { reservationId: "r1", warnings: [] },
+    answer: { reservationId: "r1", bytes: 1_000_000, warnings: [] },
     match: ["warnings"],
   } satisfies Fixture<Usage.ReserveBody, Usage.ReserveAnswer>,
   aPushPastTheLimitIs: {
@@ -1036,7 +1045,7 @@ const TENANT_FIXTURES = {
       creator: ACCOUNTS.person,
     },
     status: 200,
-    answer: { reservationId: "r1", warnings: [] },
+    answer: { reservationId: "r1", bytes: 0, warnings: [] },
     match: ["warnings"],
   } satisfies Fixture<Usage.ReserveBody, Usage.ReserveAnswer>,
   aStrangersCreateInTheOrgIsRefused: {
@@ -1069,14 +1078,25 @@ const TENANT_FIXTURES = {
     caller: { kind: "service", iss: "repo", purpose: "usage", for: null },
     body: {
       repoId: REPOS.personRepo,
-      id: "push-1",
       reservationId: "r1",
-      bytes: 900_000,
+      stored: { bytes: 900_000, at: 1 },
     },
     status: 204,
     answer: null,
     match: [],
   } satisfies Fixture<Usage.SettleBody, null>,
+  repoTellsAPayerItsImages: {
+    name: "Repo tells an uploader's payer what its images in a repository come to",
+    method: "POST",
+    route: "/usage/images",
+    path: "/usage/images",
+    object: tenant("person"),
+    caller: { kind: "service", iss: "repo", purpose: "usage", for: null },
+    body: { repoId: REPOS.orgRepo, bytes: 400_000 },
+    status: 204,
+    answer: null,
+    match: [],
+  } satisfies Fixture<Usage.ImagesBody, null>,
   repoTakesPlacesForItsJobs: {
     name: "Repo asks for places for its jobs",
     method: "POST",

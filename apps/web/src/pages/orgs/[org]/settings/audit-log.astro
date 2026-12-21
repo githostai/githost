@@ -4,13 +4,12 @@
 // narrow it, as `?why=repository-made`.
 import PageHeader from "../../../../components/PageHeader.astro";
 import Pagination from "../../../../components/Pagination.astro";
-import Time from "../../../../components/Time.astro";
-import Value from "../../../../components/AuditValue.astro";
+import AuditList from "../../../../components/AuditList.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
 import { auditOf, auditWord } from "../../../../lib/account/audit";
 import { readOrg } from "../../../../lib/account/orgs";
 
-import { keyAt, keyLinks, seqKey } from "../../../../lib/paging";
+import { idKey, keyAt, keyLinks } from "../../../../lib/paging";
 
 const { services, me } = Astro.locals;
 const o = await readOrg(services, Astro.params.org!);
@@ -21,7 +20,7 @@ const word = (name: string): string | null => {
 };
 const what = word("what");
 const why = word("why");
-const at = keyAt(Astro.url, seqKey);
+const at = keyAt(Astro.url, idKey);
 const page = await auditOf(services, o.login, o.id, { before: at.after === null ? null : Number(at.after), what, why }, me?.name ?? null);
 const links = keyLinks(Astro.url, at, page.next);
 const narrowed = what !== null || why !== null;
@@ -33,48 +32,14 @@ const narrowed = what !== null || why !== null;
   <div class="stack-lg">
     {narrowed && <p class="al-d">Only {what !== null && <strong>{what}</strong>}{what !== null && why !== null && ", "}{why !== null && <strong>{why}</strong>}. <a href={Astro.url.pathname}>Show everything</a></p>}
     <Pagination label="Pages of the audit log" previous={links.previous} following={links.next}>
-      <section class="set-sec" aria-label="Entries">
-        <div class="set-sheet">
-          {page.items.length === 0 ? (
-            <p class="set-empty">{at.after === null ? "Nothing recorded yet." : "No earlier entries."}</p>
-          ) : (
-            <ol class="set-rows">
-              {page.items.map((r) => (
-                <li id={`entry-${r.seq}`} class="al-entry">
-                  <p class="al-line">
-                    <span class="al-sentence">{r.sentence}{r.admin && ", as a site administrator"}{r.whyWords !== null && <>, <a href={`?why=${encodeURIComponent(r.why ?? "")}`}>{r.whyWords}</a></>}</span>
-                    <span class="al-when"><a href={`?what=${encodeURIComponent(r.what)}`} class="al-what">{r.whatWords}</a> · <Time at={r.at} />{r.restored && " · from a backup"}</span>
-                  </p>
-                  {r.changes.length > 0 && (
-                    <table class="al-changes">
-                      <caption class="sr-only">What changed</caption>
-                      <tbody>
-                        {r.changes.map((c) => (
-                          <tr><th scope="row">{c.name}</th><td>{c.before === "—" ? <Value v={c.after} /> : <><span class="al-was"><Value v={c.before} /></span> → <Value v={c.after} /></>}</td></tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </li>
-              ))}
-            </ol>
-          )}
-        </div>
-      </section>
+      {page.items.length === 0 ? (
+        <div class="set-sheet"><p class="set-empty">{at.after === null ? "Nothing recorded yet." : "No earlier entries."}</p></div>
+      ) : (
+        <AuditList rows={page.items} />
+      )}
     </Pagination>
   </div>
 </SettingsLayout>
 <style>
   .al-d { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
-  /* An entry: its sentence in ink, then its kind (a filter) and when, then what moved, quiet below it. */
-  .al-entry { padding: var(--pad-row); }
-  .al-entry + .al-entry { border-top: 1px solid var(--border-muted); }
-  .al-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--gap-rows); }
-  .al-sentence { flex: 1 1 24rem; min-width: 0; overflow-wrap: anywhere; }
-  .al-when { font-size: var(--text-sm); color: var(--fg-muted); white-space: nowrap; }
-  .al-what { color: inherit; }
-  .al-changes { margin-block-start: var(--space-inline); border-collapse: collapse; font-size: var(--text-sm); }
-  .al-changes th { font-weight: var(--fw-normal); color: var(--fg-muted); text-align: start; padding: 0 var(--gap-rows) 0 0; vertical-align: baseline; white-space: nowrap; }
-  .al-changes td { padding: 0; overflow-wrap: anywhere; }
-  .al-was { color: var(--fg-muted); text-decoration: line-through; }
 </style>

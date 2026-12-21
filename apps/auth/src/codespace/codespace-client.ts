@@ -1,0 +1,397 @@
+// Typed calls to the codespace aspect, at a person's object as that person.
+import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
+import type { OrgCodespaces } from "@githost/repo/tenant";
+import type * as Account from "../account/account.ts";
+import { objectName as accountObjectName } from "../account/account.ts";
+import * as Client from "../client.ts";
+import type * as Runner from "../runner/runner.ts";
+import type * as Session from "../session/session.ts";
+import * as Codespace from "./codespace.ts";
+
+/** `GET /codespaces`: a page of the person's own, last used first, with counts of all of them. */
+async function listCodespaces(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  query: Codespace.Query,
+): Promise<Codespace.Page> {
+  const params = new URLSearchParams({ limit: String(query.limit) });
+  if (query.repoId !== null) params.set("repo", String(query.repoId));
+  if (query.waiting) params.set("waiting", "1");
+  if (query.after !== null)
+    params.set("after", Codespace.cursorOf(query.after));
+  const response = await Client.callAccount(
+    access,
+    person,
+    "GET",
+    "/codespaces?" + params.toString(),
+    null,
+  );
+  return response.json<Codespace.Page>();
+}
+
+/** `GET /codespaces/use`: whether the person may make one on a repository now, and who decided if not. */
+async function mayUseCodespaces(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  repoId: number,
+): Promise<OrgCodespaces.Use> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "GET",
+    "/codespaces/use?repo=" + String(repoId),
+    null,
+  );
+  return response.json<OrgCodespaces.Use>();
+}
+
+/**
+ * `GET` or `PUT /codespaces/:name/machine/:op`: its person in their
+ * codespace's machine, the query carried and the answer returned as it is, a refusal included; a shell's
+ * WebSocket (101) and a PUT's body (a file, a draft, a commit) pass through untouched. One subrequest.
+ */
+async function machine(
+  access: {
+    readonly AccountDomain: {
+      getByName(name: string): {
+        fetch(input: string, init?: RequestInit): Promise<Response>;
+      };
+    };
+    readonly token: string;
+  },
+  person: Account.Ref,
+  name: string,
+  op: string,
+  request: Request,
+): Promise<Response> {
+  const url = new URL(request.url);
+  const headers = new Headers({ authorization: "Bearer " + access.token });
+  for (const header of [
+    "upgrade",
+    "sec-websocket-protocol",
+    "content-type",
+    "content-length",
+    "content-digest",
+    "if-none-match",
+    "if-match",
+    "x-githost-find",
+  ]) {
+    const value = request.headers.get(header);
+    if (value !== null) headers.set(header, value);
+  }
+  const put = request.method === "PUT";
+  return await access.AccountDomain.getByName(accountObjectName(person)).fetch(
+    "https://account.local/codespaces/" +
+      encodeURIComponent(name) +
+      "/machine/" +
+      encodeURIComponent(op) +
+      url.search,
+    {
+      method: put ? "PUT" : "GET",
+      headers,
+      ...(put ? { body: request.body } : {}),
+    },
+  );
+}
+
+/** `GET /codespaces/:name`: one of the person's own; 404 for any other. */
+async function getCodespace(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  name: string,
+): Promise<Codespace.Val> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "GET",
+    "/codespaces/" + encodeURIComponent(name),
+    null,
+  );
+  return response.json<Codespace.Val>();
+}
+
+/** `GET /codespaces/:name?internal=1`: one, with its tunnel tokens for gh's `connection`. One subrequest. */
+async function getWithTunnel(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  name: string,
+): Promise<Codespace.Val & { readonly tunnel: Session.CodespaceTunnel }> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "GET",
+    "/codespaces/" + encodeURIComponent(name) + "?internal=1",
+    null,
+  );
+  return response.json<
+    Codespace.Val & { readonly tunnel: Session.CodespaceTunnel }
+  >();
+}
+
+/**
+ * `POST /codespaces/tunnel`: a Dev Tunnels management call on the codespace `name`, on api's claim for no
+ * one, its `ports` tunnel token the only credential; with `ports`, what listens in its machine. One subrequest.
+ */
+async function tunnel(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  name: string,
+  token: string,
+  ports: boolean,
+): Promise<{
+  readonly by: number;
+  readonly ports: readonly Session.OpenPort[] | null;
+}> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/tunnel",
+    { json: { name, token, ports } },
+  );
+  return response.json<{
+    readonly by: number;
+    readonly ports: readonly Session.OpenPort[] | null;
+  }>();
+}
+
+/**
+ * `GET /codespaces/relay?name=`: gh's relay WebSocket into the codespace `name`, on web's claim for no one,
+ * its `connect` tunnel token the only credential. One subrequest.
+ */
+async function relay(
+  access: {
+    readonly AccountDomain: {
+      getByName(name: string): {
+        fetch(input: string, init?: RequestInit): Promise<Response>;
+      };
+    };
+    readonly token: string;
+  },
+  person: Account.Ref,
+  name: string,
+  token: string,
+): Promise<Response> {
+  return await access.AccountDomain.getByName(accountObjectName(person)).fetch(
+    "https://account.local/codespaces/relay?name=" + encodeURIComponent(name),
+    {
+      method: "GET",
+      headers: {
+        authorization: "Bearer " + access.token,
+        upgrade: "websocket",
+        "x-githost-tunnel": token,
+      },
+    },
+  );
+}
+
+/** `POST /codespaces`: the ones made, in order; the same `key` again answers those. */
+async function makeCodespaces(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  body: Codespace.Make,
+): Promise<readonly Codespace.Val[]> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces",
+    { json: body },
+  );
+  return response.json<readonly Codespace.Val[]>();
+}
+
+/** `PATCH /codespaces/:name`; 409 `deletes-now` unless `evenIfDue`. */
+async function changeCodespace(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  name: string,
+  body: Codespace.Change,
+): Promise<Codespace.Val> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "PATCH",
+    "/codespaces/" + encodeURIComponent(name),
+    { json: body },
+  );
+  return response.json<Codespace.Val>();
+}
+
+/** `POST /codespaces/start`, `/stop` or `/delete`, up to Codespace.MAX_AT_ONCE by name: a result each. */
+async function actOnCodespaces(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  act: "start" | "stop" | "delete",
+  names: readonly string[],
+): Promise<readonly Codespace.Acted[]> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/" + act,
+    { json: { names } },
+  );
+  return response.json<readonly Codespace.Acted[]>();
+}
+
+/** `POST /codespaces/standing`: whether the person's agents may work in each. */
+async function standCodespaces(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  names: readonly string[],
+  on: boolean,
+): Promise<readonly Codespace.Acted[]> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/standing",
+    { json: { names, on } },
+  );
+  return response.json<readonly Codespace.Acted[]>();
+}
+
+/** `POST /codespaces/told` (S(auth, runner-queue/moved), for the person): one changed. */
+async function toldOfCodespace(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  message: RunnerCodespaceMessage,
+): Promise<void> {
+  await Client.callAccount(access, person, "POST", "/codespaces/told", {
+    json: message,
+  });
+}
+
+/** `POST /codespaces/credential`, on its runner's seal: what its terminal uses, or why there's none. */
+async function codespaceCredential(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+): Promise<Codespace.Credential> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/credential",
+    null,
+  );
+  return response.json<Codespace.Credential>();
+}
+
+/** `POST /codespaces/keep/:id`, on its runner's seal: its githostd's answer to keep `id`. */
+async function codespaceKept(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  id: string,
+  answer: Codespace.KeepAnswer,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/keep/" + encodeURIComponent(id),
+    { json: answer },
+  );
+}
+
+/** `POST /codespaces/machine`: the engine's claim (`access.token`) for the person's codespace to runner claims. */
+async function verifyMachine(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  codespace: string,
+): Promise<Runner.Verified> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/machine",
+    { json: { codespace } },
+  );
+  return response.json<Runner.Verified>();
+}
+
+/** `POST /codespaces/owner-stop` (S(repo, codespace-stop/…), `access.token`): the one its claim names. */
+async function ownerStop(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+): Promise<Codespace.Stopped> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/owner-stop",
+    null,
+  );
+  return response.json<Codespace.Stopped>();
+}
+
+/** `POST /codespaces/opened`: what the codespace whose runner's seal this is was opened on. */
+async function openedOn(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+): Promise<Codespace.Opened> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/opened",
+    null,
+  );
+  return response.json<Codespace.Opened>();
+}
+
+/** `POST /codespaces/:id/look` (S(auth, codespace-look), for the person): ask again whether they may use it. */
+async function lookAgain(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  id: string,
+): Promise<void> {
+  await Client.callAccount(
+    access,
+    person,
+    "POST",
+    "/codespaces/" + encodeURIComponent(id) + "/look",
+    null,
+  );
+}
+
+/**
+ * `GET /codespaces/held/:id` (S(auth, codespace-held), acting for the agent): which of the person's
+ * codespaces the agent's start waits in, and why; 404 when `id` isn't one of theirs.
+ */
+async function heldIn(
+  access: Client.AccountAccess,
+  person: Account.Ref,
+  id: string,
+): Promise<Codespace.Held> {
+  const response = await Client.callAccount(
+    access,
+    person,
+    "GET",
+    "/codespaces/held/" + encodeURIComponent(id),
+    null,
+  );
+  return response.json<Codespace.Held>();
+}
+
+export {
+  actOnCodespaces as act,
+  changeCodespace as change,
+  codespaceCredential as credential,
+  codespaceKept as kept,
+  getCodespace as get,
+  getWithTunnel,
+  heldIn,
+  listCodespaces as list,
+  machine,
+  lookAgain as look,
+  makeCodespaces as make,
+  mayUseCodespaces as mayUse,
+  ownerStop,
+  openedOn as opened,
+  relay,
+  standCodespaces as stand,
+  toldOfCodespace as told,
+  tunnel,
+  verifyMachine,
+};

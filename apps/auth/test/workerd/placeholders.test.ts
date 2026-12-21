@@ -18,8 +18,8 @@ import { ACCOUNTS } from "../fixtures/fixture.ts";
 import {
   construct,
   makeWorld,
+  ownsRepos,
   principalSeal,
-  serviceSeal,
   setMembers,
 } from "./replay.ts";
 
@@ -145,6 +145,7 @@ const entityOf = (id: number) =>
 beforeEach(async () => {
   await makeWorld(AGENTS_FIXTURES.create);
   expect((await construct("org")).status).toBe(201);
+  await ownsRepos("org", [501]);
   await setMembers("org", ["person"], ["person"]);
 });
 
@@ -309,25 +310,6 @@ describe("a placeholder agent", () => {
     expect((await placeholder(await sealOf(importer), "a6")).status).toBe(403);
   });
 
-  it("is made by a site administrator's restore on api's admin claim, and by no other service claim", async () => {
-    const restoring = await placeholder(
-      await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
-      "left-long-ago",
-    );
-    expect(restoring.status).toBe(201);
-    expect(await entityOf(idOf(restoring))).toMatchObject({
-      placeholder: true,
-    });
-    for (const seal of [
-      await serviceSeal("web", "admin", { for: ACCOUNTS.admin }),
-      await serviceSeal("api", "instance-export", { for: ACCOUNTS.admin }),
-      await principalSeal("admin", "session"),
-    ]) {
-      const refused = await placeholder(seal, "a7");
-      expect([401, 403]).toContain(refused.status);
-    }
-  });
-
   it("is refused every path that could revive or empower it", async () => {
     const id = idOf(await placeholder(await owner(), "old-bot"));
     const seal = await owner();
@@ -361,20 +343,8 @@ describe("a placeholder agent", () => {
       grant: WRITES,
     });
     expect(field(grant.body, "message")).toBe(
-      "octo-org/old-bot is a placeholder for an imported identity: it never acts here",
+      "octo-org/old-bot is only a name, for what was done before it was here: it never acts here",
     );
-    // A site administrator's restore sets a restored agent's empty grant once: never a placeholder's.
-    const restored = await send(
-      id,
-      await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
-      "PUT",
-      "/grant",
-      { version: 0, grant: WRITES },
-    );
-    expect([restored.status, field(restored.body, "type")]).toEqual([
-      409,
-      "retired",
-    ]);
     // Handed to another agent.
     const lead = await real("lead", WRITES);
     const other = await real("other", WRITES);

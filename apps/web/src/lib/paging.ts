@@ -5,6 +5,7 @@
  * shows is either exact (the API said so, or this is the last page) or a lower bound it says
  * plainly ("100+").
  */
+import type * as Issues from "@githost/repo/issues";
 
 /** A list's size: exact, or at least `n`. */
 export interface Tally {
@@ -14,6 +15,15 @@ export interface Tally {
 
 export const exactly = (n: number): Tally => ({ n, exact: true });
 export const atLeast = (n: number): Tally => ({ n, exact: false });
+
+/** A filtered list's open or closed, as repo counts them: a lower bound when `atLeast` names it. */
+export const stateTally = (
+  counts: Issues.Counts,
+  state: Issues.State,
+): Tally => ({
+  n: counts[state],
+  exact: counts.atLeast?.includes(state) !== true,
+});
 
 const fmt = new Intl.NumberFormat("en-US");
 
@@ -330,8 +340,6 @@ const TRAIL_MAX = 200;
 
 /** An id key: a positive whole number. */
 export const idKey = (k: string): boolean => /^[1-9]\d{0,14}$/.test(k);
-/** An audit entry's seq: below zero for one a restore put back (repo's audit-backup-ops.ts). */
-export const seqKey = (k: string): boolean => /^(0|-?[1-9]\d{0,14})$/.test(k);
 /** A login key: the Tenant's members-by-login cursor, `<accountId>:<lowercased login>`. */
 export const loginKey = (k: string): boolean =>
   /^\d{1,15}:[a-z0-9._/-]{0,100}$/.test(k);

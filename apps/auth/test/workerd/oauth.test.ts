@@ -13,6 +13,9 @@ import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as ConnectorActor from "../../src/connector/connector-actor.ts";
 import { PRUNE_GRANTS } from "../../src/connector/connector-ops.ts";
 import { NOBODY } from "@githost/lib/audit";
+import type * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
+import * as ConnectorSql from "../../src/connector/connector-sql.ts";
 import { endAccount } from "../../src/account/account-ops.ts";
 import * as AccountSql from "../../src/account/account-sql.ts";
 import { s256 } from "../../src/connector/connector-ops.ts";
@@ -30,6 +33,12 @@ import { countRowsAt, expectWithinRoute, type Rows } from "./rows-at.ts";
 import { expectWithin, spentBy } from "./rows-spent.ts";
 
 const ORIGIN = "http://127.0.0.1:8787";
+
+/** A client's address, each call its own, so the file's calls don't spend one address's sign-in limit. */
+let calls = 0;
+const from = (): Record<string, string> => ({
+  "CF-Connecting-IP": `198.51.100.${(calls++ % 250) + 1}`,
+});
 const RESOURCE = ORIGIN + "/mcp";
 const VERIFIER =
   "a-pkce-verifier-of-at-least-forty-three-characters-0123456789";
@@ -69,7 +78,10 @@ const field = (body: unknown, key: string): unknown =>
 async function get(
   path: string,
 ): Promise<{ status: number; location: string }> {
-  const response = await SELF.fetch(ORIGIN + path, { redirect: "manual" });
+  const response = await SELF.fetch(ORIGIN + path, {
+    redirect: "manual",
+    headers: from(),
+  });
   await response.body?.cancel();
   return {
     status: response.status,
@@ -95,7 +107,7 @@ async function authorize(
 }
 
 /** Authorize, then the person approves: the code on the client's redirect. */
-async function approvedCode(): Promise<string> {
+async function approvedCode(acts?: readonly string[]): Promise<string> {
   const asked = await authorize();
   expect(asked.status).toBe(303);
   const req = new URL(asked.location, ORIGIN).searchParams.get("req") ?? "";
@@ -103,6 +115,7 @@ async function approvedCode(): Promise<string> {
     asPerson("POST", "/service/oauth/consent", "consent", {
       request: req,
       approve: true,
+      ...(acts === undefined ? {} : { acts }),
     }),
   );
   expect(consented.status).toBe(200);
@@ -119,7 +132,10 @@ async function tokenCall(
 ): Promise<{ status: number; body: unknown }> {
   const response = await SELF.fetch(ORIGIN + "/oauth/token", {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      ...from(),
+    },
     body: new URLSearchParams({ client_id: CLIENT_ID, ...fields }).toString(),
   });
   return { status: response.status, body: await response.json() };
@@ -131,7 +147,10 @@ async function revokeCall(
 ): Promise<{ status: number; body: unknown }> {
   const response = await SELF.fetch(ORIGIN + "/oauth/revoke", {
     method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      ...from(),
+    },
     body: new URLSearchParams({ client_id: CLIENT_ID, ...fields }).toString(),
   });
   const text = await response.text();
@@ -231,6 +250,155 @@ async function openedAtRepo(seal: string) {
     { keys, self: "repo" },
   );
 }
+
+/** The person's own audit entries for connected apps, oldest first, and how many copies wait to go. */
+async function appEntries(): Promise<{
+  entries: readonly Audit.Entry[];
+  waiting: number;
+}> {
+  return await runInDurableObject(stubOf("person"), (_instance, state) => ({
+    entries: AuditSql.selectAfter(state.storage.sql, 0, 100)
+      .map((r) => r.entry)
+      .filter((e) => e.what === "app"),
+    waiting: state.storage.sql
+      .exec<{ n: number }>("SELECT count(*) AS n FROM audit_out")
+      .one().n,
+  }));
+}
+
+/** End the person's one connection from Settings. */
+async function endFromSettings(): Promise<void> {
+  const listed = await send(
+    asPerson("GET", "/service/connections", "connections", null),
+  );
+  const connections = field(listed.body, "connections");
+  const id = String(
+    field(Array.isArray(connections) ? connections[0] : undefined, "id"),
+  );
+  const ended = await send({
+    ...asPerson(
+      "DELETE",
+      "/service/connections/" + encodeURIComponent(id),
+      "connections",
+      null,
+    ),
+    route: "/service/connections/:id",
+  });
+  expect(ended.status).toBe(204);
+}
+
+describe("a connected app in its person's audit log", () => {
+  beforeEach(async () => {
+    await makeWorld(SERVICE_FIXTURES.connections);
+  });
+
+  it("says who connected it and what it may reach, and who ended it", async () => {
+    await exchangeCode(await approvedCode());
+    await endFromSettings();
+    const { entries, waiting } = await appEntries();
+    const [made, ended] = entries;
+    expect(entries).toHaveLength(2);
+    const account = { kind: "account", id: ACCOUNTS.person };
+    expect(made).toMatchObject({
+      who: account,
+      on: account,
+      by: { kind: "user", id: ACCOUNTS.person },
+      from: null,
+      before: null,
+      after: {
+        client: CLIENT_ID,
+        scope: "mcp offline_access",
+        resource: RESOURCE,
+      },
+    });
+    expect(ended).toMatchObject({
+      by: { kind: "user", id: ACCOUNTS.person },
+      from: null,
+      before: made?.after,
+      after: null,
+    });
+    // Its own name for itself is free text, so the entry leaves it out.
+    expect(Object.keys(made?.after ?? {}).sort()).toEqual([
+      "acts",
+      "app",
+      "client",
+      "endsAt",
+      "resource",
+      "scope",
+    ]);
+    expect(waiting).toBeGreaterThan(0);
+  });
+
+  it("says when the app gave it back, or its code or refresh token came twice", async () => {
+    const why = async (): Promise<unknown> => {
+      const last = (await appEntries()).entries.at(-1);
+      expect(last?.after).toBeNull();
+      expect(last?.by).toBeNull();
+      return last?.from?.why;
+    };
+    const given = await exchangeCode(await approvedCode());
+    await revokeCall({ token: String(field(given.body, "access_token")) });
+    expect(await why()).toBe("app-gave-back");
+
+    const code = await approvedCode();
+    await exchangeCode(code);
+    await exchangeCode(code);
+    expect(await why()).toBe("credential-reused");
+
+    const pair = await exchangeCode(await approvedCode());
+    for (let i = 0; i < 3; i++)
+      await tokenCall({
+        grant_type: "refresh_token",
+        refresh_token: String(field(pair.body, "refresh_token")),
+      });
+    expect(await why()).toBe("credential-reused");
+    // Three connected and three ended: the retry that was allowed wrote nothing.
+    expect((await appEntries()).entries).toHaveLength(6);
+  });
+
+  it("refuses a connection made with nobody said to have made it", async () => {
+    await exchangeCode(await approvedCode());
+    await runInDurableObject(stubOf("person"), (_instance, state) => {
+      const { sql } = state.storage;
+      expect(() => sql.exec("UPDATE ConnectorGrant SET revokedAt = 1")).toThrow(
+        /NOT NULL/,
+      );
+      expect(() =>
+        sql.exec(
+          "INSERT INTO ConnectorGrant SELECT 'x', clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, NULL, acts FROM ConnectorGrant",
+        ),
+      ).toThrow(/NOT NULL/);
+    });
+  });
+
+  it("starts with the apps connected before it was recorded, and not one that ran out", async () => {
+    await exchangeCode(await approvedCode());
+    await runInDurableObject(stubOf("person"), (_instance, state) => {
+      const { storage } = state;
+      storage.sql.exec("DROP TRIGGER audit_app_ai");
+      storage.sql.exec(
+        "INSERT INTO ConnectorGrant SELECT 'over', clientId, clientName, redirectUri, resource, scope, 1, 2, 1, NULL, acts FROM ConnectorGrant",
+      );
+      const start = ConnectorSql.migrations.find(
+        (m) => m.name === "audit-start",
+      );
+      if (start === undefined || !("run" in start)) throw new Error("no start");
+      start.run(storage);
+    });
+    const { entries } = await appEntries();
+    const [made, started] = entries;
+    expect(entries).toHaveLength(2);
+    // Recorded before a connection named its acts (connector/0004-acts), so the start has none.
+    const { acts: _acts, ...before } = made?.after ?? {};
+    expect(started).toMatchObject({
+      by: null,
+      from: { act: null, why: "already-there" },
+      before: null,
+      after: before,
+    });
+    expect(started?.after).not.toHaveProperty("acts");
+  });
+});
 
 describe("connecting an OAuth client to mcp", () => {
   beforeEach(async () => {
@@ -348,6 +516,36 @@ describe("connecting an OAuth client to mcp", () => {
     expect(field(shown, "endsAt")).toBe(
       Number(field(shown, "lastUsedAt")) + 30 * 24 * 60 * 60 * 1000,
     );
+  });
+
+  it("carries what its person approved by name to the seal and the connections list, and nothing githost doesn't know", async () => {
+    const pair = await exchangeCode(await approvedCode(["stop", "goals"]));
+    const verified = await verify(String(field(pair.body, "access_token")));
+    const opened = await openedAtRepo(String(verified.seal));
+    expect(JSON.stringify(opened?.claims)).toContain(
+      JSON.stringify({ acts: ["goals", "stop"] }).slice(1, -1),
+    );
+    const list = await send(
+      asPerson("GET", "/service/connections", "connections", null),
+    );
+    const [newest] = field(list.body, "connections") as readonly unknown[];
+    expect(field(newest, "acts")).toEqual(["goals", "stop"]);
+    // One approved for nothing by name has the seal every connection had before there was any.
+    const plain = await exchangeCode(await approvedCode());
+    const before = await verify(String(field(plain.body, "access_token")));
+    expect(
+      JSON.stringify((await openedAtRepo(String(before.seal)))?.claims),
+    ).not.toContain("acts");
+    // A name githost doesn't have is refused, not dropped: the page would have said it.
+    const asked = await authorize();
+    const wrong = await send(
+      asPerson("POST", "/service/oauth/consent", "consent", {
+        request: new URL(asked.location, ORIGIN).searchParams.get("req") ?? "",
+        approve: true,
+        acts: ["goals", "money"],
+      }),
+    );
+    expect(wrong.status).toBe(422);
   });
 
   it("makes none of its person's tokens: the seal it verifies to is a connector's", async () => {
@@ -634,6 +832,7 @@ async function oldConnections(
       .toArray();
     for (const { id } of standing)
       for (let i = 0; i < history; i++) token(id, i);
+    sql.exec("INSERT INTO audit_act (id, head, homes) VALUES (1, '{}', '[]')");
     for (let g = 0; g < grants; g++) {
       const id = "old-" + String(g);
       sql.exec(
@@ -649,6 +848,7 @@ async function oldConnections(
       );
       for (let i = 0; i < tokens; i++) token(id, i);
     }
+    sql.exec("DELETE FROM audit_act");
   });
 }
 
@@ -855,6 +1055,9 @@ describe("removing the connections that no longer stand", () => {
     await runInDurableObject(stubOf("person"), (_instance, state) => {
       const { sql } = state.storage;
       const now = Date.now();
+      sql.exec(
+        "INSERT INTO audit_act (id, head, homes) VALUES (1, '{}', '[]')",
+      );
       // One idle 31 days, one past its end; neither was ever revoked.
       for (const [id, endsAt, lastUsedAt] of [
         ["idle", now + 86_400_000, now - 31 * 86_400_000],
@@ -878,6 +1081,7 @@ describe("removing the connections that no longer stand", () => {
           now - 40 * 86_400_000,
         );
       }
+      sql.exec("DELETE FROM audit_act");
     });
     expect((await exchangeCode(await approvedCode())).status).toBe(200);
     expect(await pruneWaits()).toBe(true);

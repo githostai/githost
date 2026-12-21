@@ -208,18 +208,23 @@ export function gitEvent(
     const now = str(p.new);
     // Null is the feed's: commits taken back, for a reader who can't write there.
     if (ref === null || p.old === undefined || p.new === undefined) return null;
+    const pushedPast = p.reason === "bypass" && p.restored === undefined;
     return {
       ...base,
       type: "ref.updated",
       ref,
       old,
       new: now,
-      // Why it moved, as the ref log says it; a pull request's own ref is its bookkeeping.
+      // Why it moved, as the ref log says it; a pull request's own ref is its bookkeeping. A bypasser's
+      // push is a push, said as past the rule; a bypasser's restore names what it put back.
       reason: PULL_REF.test(ref)
         ? "review"
-        : isReason(p.reason)
-          ? p.reason
-          : "push",
+        : pushedPast
+          ? "push"
+          : isReason(p.reason)
+            ? p.reason
+            : "push",
+      ...(pushedPast ? { bypassed: true as const } : {}),
       forced: p.forced === true,
       on_behalf_of:
         actor.forWhom === undefined ? null : { login: actor.forWhom },
@@ -232,7 +237,7 @@ export function gitEvent(
       : e.kind === "pulls.review_submitted" ||
           e.kind === "pulls.review_comment_created"
         ? num(p.pull)
-        : num(e.subject === null ? null : Number(e.subject.id));
+        : num(Number(e.subject.id));
   if (number === null) return null;
   const about = { number, title: e.title ?? "", pull: true };
   switch (e.kind) {
@@ -247,7 +252,11 @@ export function gitEvent(
         revision: num(p.revision) ?? 0,
       };
     case "pulls.closed":
-      return { ...base, ...about, type: "pull_request", action: "closed" };
+      // A merge closes its pull request too (GitHub's one `closed` with `merged`, for REST and
+      // webhooks): pulls.merged beside it is the row that says so, with how and into what.
+      return p.merged === true
+        ? null
+        : { ...base, ...about, type: "pull_request", action: "closed" };
     case "pulls.reopened":
       return { ...base, ...about, type: "pull_request", action: "reopened" };
     case "pulls.merged": {
@@ -266,7 +275,7 @@ export function gitEvent(
         ...(bypass === undefined
           ? {}
           : {
-              bypassed: bypassParts(bypass).map((x) => x.replaceAll("`", "")),
+              bypassed: bypassParts(bypass),
             }),
         ...(baseRef === null
           ? {}

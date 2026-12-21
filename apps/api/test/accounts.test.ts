@@ -3,7 +3,7 @@
 // answers is @githost/rest's, tested there.
 import { describe, expect, it } from "vitest";
 import { claimAt, fakeWorld } from "./fakes.ts";
-import { call } from "./http.ts";
+import { askedOfRepo, call } from "./http.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { planLimitResponse } from "../src/rest/rest-http.ts";
 
@@ -245,6 +245,57 @@ describe("REST v3 repository and account writes", () => {
     expect((await call(w, "GET", "/api/v3/user/plan")).status).toBe(401);
   });
 
+  it("answers a month of cloud machines, who used the most of it and both limits, and sets the account's own", async () => {
+    const w = fakeWorld();
+    const auth = "Bearer " + w.accounts.admin.token;
+    const asked = () => w.sent.filter((s) => s.to === "tenant");
+    for (const path of [
+      "/api/v3/user/machine-time",
+      "/api/v3/orgs/acceptance/machine-time",
+    ]) {
+      const before = asked().length;
+      const read = await call(w, "GET", path, { auth });
+      expect(read.status).toBe(200);
+      expect(read.body).toMatchObject({
+        month: "2026-12",
+        limit_usd: 20,
+        site_limit_usd: 50,
+        used_usd: 12.34,
+        running: 2,
+        most_used: [
+          { type: "agent", name: "mona/scout", used_usd: 9 },
+          { type: "codespace", name: "harbor-3-x7", used_usd: 3 },
+          { type: "agent", name: null, used_usd: 0.34 },
+        ],
+        more: false,
+      });
+      for (const limit_usd of [12.5, 0, null])
+        expect(
+          (await call(w, "PUT", path, { auth, body: { limit_usd } })).body,
+        ).toEqual(read.body);
+      for (const body of [{}, { limit_usd: -1 }, { limit_usd: "5" }])
+        expect([
+          body,
+          (await call(w, "PUT", path, { auth, body })).status,
+        ]).toEqual([body, 422]);
+      expect(
+        asked()
+          .slice(before)
+          .map((s) => [s.method, s.path, s.body]),
+      ).toEqual([
+        ["GET", "/usage/machines/most", null],
+        ["PUT", "/usage/machines/own", { limitMicros: 12_500_000 }],
+        ["PUT", "/usage/machines/own", { limitMicros: 0 }],
+        ["PUT", "/usage/machines/own", { limitMicros: null }],
+      ]);
+      expect((await call(w, "GET", path)).status).toBe(401);
+    }
+    const agent = await call(w, "GET", "/api/v3/user/machine-time", {
+      auth: "Bearer " + w.accounts.agent.token,
+    });
+    expect(agent.status).toBe(403);
+  });
+
   it("changes the caller's profile and promotes a site administrator; refuses strangers 401", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
@@ -312,9 +363,7 @@ describe("REST v3 repository and account writes", () => {
       { auth },
     );
     expect([gone.status, gone.body]).toEqual([202, { removed: 1 }]);
-    expect(
-      w.sent.filter((s) => s.to === "repo").map((s) => s.method + " " + s.path),
-    ).toEqual([
+    expect(askedOfRepo(w).map((s) => s.method + " " + s.path)).toEqual([
       "GET /refs/kept?ref=refs%2Fheads%2Ftopic&limit=30",
       "POST /refs/kept/41/restore",
       "DELETE /refs/kept/41?name=refs%2Farchive%2Fheads%2Ftopic%2F19700101T000000Z-41",
@@ -353,9 +402,7 @@ describe("a ref deleted as GitHub's git refs API does", () => {
         )
       ).status,
     ).toBe(401);
-    expect(
-      w.sent.filter((s) => s.to === "repo").map((s) => s.method + " " + s.path),
-    ).toEqual([
+    expect(askedOfRepo(w).map((s) => s.method + " " + s.path)).toEqual([
       "DELETE /refs?ref=refs%2Fheads%2Ftopic",
       "DELETE /refs?ref=refs%2Fheads%2Fnope",
     ]);

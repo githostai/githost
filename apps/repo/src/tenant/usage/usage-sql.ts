@@ -4,6 +4,10 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0005 from "../../../migrations/usage/0005-tables.sql";
 import migration0006 from "../../../migrations/usage/0006-image-reservations.sql";
+import migration0007 from "../../../migrations/usage/0007-images.sql";
+import migration0008 from "../../../migrations/usage/0008-totals.sql";
+import migration0009 from "../../../migrations/usage/0009-reserved.sql";
+import migration0010 from "../../../migrations/usage/0010-totals-from-rows.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Usage from "./usage.ts";
 
@@ -14,6 +18,15 @@ const migrations: readonly Migration[] = [
     version: 6,
     name: "image-reservations",
     sql: migration0006,
+  },
+  { aspect: "usage", version: 7, name: "images", sql: migration0007 },
+  { aspect: "usage", version: 8, name: "totals", sql: migration0008 },
+  { aspect: "usage", version: 9, name: "reserved", sql: migration0009 },
+  {
+    aspect: "usage",
+    version: 10,
+    name: "totals-from-rows",
+    sql: migration0010,
   },
 ];
 
@@ -118,16 +131,19 @@ function upsertLimits(sql: SqlStorage, limits: Usage.Limits): Usage.Limits {
 
 type TotalsRow = {
   readonly storageBytes: number;
+  /** Images' share of storageBytes (usage_images). */
+  readonly imageBytes: number;
   readonly repoCount: number;
 };
 
-const TOTALS_COLUMNS = "storage_bytes AS storageBytes, repo_count AS repoCount";
+const TOTALS_COLUMNS =
+  "storage_bytes AS storageBytes, image_bytes AS imageBytes, repo_count AS repoCount";
 
 function selectTotals(sql: SqlStorage): TotalsRow {
   return (
     sql
       .exec<TotalsRow>("SELECT " + TOTALS_COLUMNS + " FROM usage WHERE id = 1")
-      .toArray()[0] ?? { storageBytes: 0, repoCount: 0 }
+      .toArray()[0] ?? { storageBytes: 0, imageBytes: 0, repoCount: 0 }
   );
 }
 
@@ -147,6 +163,46 @@ function addTotals(
       repoDelta,
       storageDelta,
       repoDelta,
+    )
+    .one();
+}
+
+// ---- usage_images ----
+
+/** The image bytes counted in a repository; 0 for none. */
+function selectImageBytes(sql: SqlStorage, repoId: number): number {
+  return (
+    sql
+      .exec<{ bytes: number }>(
+        "SELECT bytes FROM usage_images WHERE repo_id = ?",
+        repoId,
+      )
+      .toArray()[0]?.bytes ?? 0
+  );
+}
+
+/** A repository's image bytes are now `bytes`; none leaves no row. */
+function setImageBytes(sql: SqlStorage, repoId: number, bytes: number): void {
+  if (bytes === 0)
+    sql.exec("DELETE FROM usage_images WHERE repo_id = ?", repoId);
+  else
+    sql.exec(
+      "INSERT INTO usage_images (repo_id, bytes) VALUES (?, ?) " +
+        "ON CONFLICT (repo_id) DO UPDATE SET bytes = excluded.bytes",
+      repoId,
+      bytes,
+    );
+}
+
+/** Add `delta` image bytes (which may be negative) to the totals; returns the new totals. */
+function addImageTotals(sql: SqlStorage, delta: number): TotalsRow {
+  return sql
+    .exec<TotalsRow>(
+      "INSERT INTO usage (id, storage_bytes, image_bytes) VALUES (1, MAX(0, ?1), MAX(0, ?1)) " +
+        "ON CONFLICT (id) DO UPDATE SET storage_bytes = MAX(0, storage_bytes + ?1), " +
+        "image_bytes = MAX(0, image_bytes + ?1) RETURNING " +
+        TOTALS_COLUMNS,
+      delta,
     )
     .one();
 }
@@ -211,51 +267,30 @@ type RepoBytesRow = {
   readonly bytes: number;
 };
 
-/** Add `delta` (which may be negative) to a repository's bytes, never below 0. */
-function addRepoBytes(
+/**
+ * Set a repository's bytes to the total it told, unless one told later is here already. → how much
+ * they changed by.
+ */
+function setRepoBytes(
   sql: SqlStorage,
   repoId: number,
-  delta: number,
-): RepoBytesRow {
-  return sql
-    .exec<RepoBytesRow>(
-      "INSERT INTO usage_repos (repo_id, bytes) VALUES (?, MAX(0, ?)) " +
-        "ON CONFLICT (repo_id) DO UPDATE SET bytes = MAX(0, bytes + ?) RETURNING repo_id AS repoId, bytes",
+  stored: Usage.Stored,
+): number {
+  const had = sql
+    .exec<{ bytes: number; at: number }>(
+      "SELECT bytes, told_at AS at FROM usage_repos WHERE repo_id = ?",
       repoId,
-      delta,
-      delta,
     )
-    .one();
-}
-
-/** The last count of pushed bytes heard from a repository; 0 before the first. */
-function selectHeard(sql: SqlStorage, repoId: number): number {
-  return (
-    sql
-      .exec<{ heard: number }>(
-        "SELECT heard FROM usage_repos WHERE repo_id = ?",
-        repoId,
-      )
-      .toArray()[0]?.heard ?? 0
+    .toArray()[0];
+  if (had !== undefined && stored.at <= had.at) return 0;
+  sql.exec(
+    "INSERT INTO usage_repos (repo_id, bytes, told_at) VALUES (?1, ?2, ?3) " +
+      "ON CONFLICT (repo_id) DO UPDATE SET bytes = ?2, told_at = ?3",
+    repoId,
+    stored.bytes,
+    stored.at,
   );
-}
-
-/** Keep the count heard, and add what's new in it to the repository's bytes. */
-function addHeard(
-  sql: SqlStorage,
-  repoId: number,
-  heard: number,
-  delta: number,
-): void {
-  sql
-    .exec(
-      "INSERT INTO usage_repos (repo_id, bytes, heard) VALUES (?1, ?2, ?3) " +
-        "ON CONFLICT (repo_id) DO UPDATE SET bytes = bytes + ?2, heard = ?3 RETURNING repo_id",
-      repoId,
-      delta,
-      heard,
-    )
-    .toArray();
+  return stored.bytes - (had?.bytes ?? 0);
 }
 
 /** Forget a repository (a purge, a transfer out). → the bytes it counted. */
@@ -297,17 +332,48 @@ const RESERVATION_COLUMNS =
   "reservation_id AS reservationId, repo_id AS repoId, bytes, repo, use_kind AS use, " +
   "created_at AS createdAt, expires_at AS expiresAt";
 
-/** What unexpired reservations hold: bytes, and repository slots. */
-function selectReserved(
-  sql: SqlStorage,
-  now: number,
-): { readonly bytes: number; readonly repos: number } {
+/**
+ * What reservations hold, bytes and repository slots: a row however many are in flight. Those that
+ * expired leave it as `releaseExpired` reaches them, which every reading of the meters does first.
+ */
+function selectReserved(sql: SqlStorage): {
+  readonly bytes: number;
+  readonly repos: number;
+} {
   return sql
     .exec<{ bytes: number; repos: number }>(
-      "SELECT COALESCE(SUM(bytes), 0) AS bytes, COALESCE(SUM(repo), 0) AS repos FROM reservations WHERE expires_at > ?",
-      now,
+      "SELECT bytes, repos FROM reserved_totals WHERE k = 1",
     )
     .one();
+}
+
+/** The total moves by what these held. Every write to `reservations` that changes `held` calls it. */
+function moveReserved(
+  sql: SqlStorage,
+  rows: readonly { readonly bytes: number; readonly repo: number }[],
+  sign: 1 | -1,
+): void {
+  if (rows.length === 0) return;
+  sql.exec(
+    "UPDATE reserved_totals SET bytes = bytes + ?, repos = repos + ? WHERE k = 1",
+    sign * rows.reduce((sum, r) => sum + r.bytes, 0),
+    sign * rows.reduce((sum, r) => sum + r.repo, 0),
+  );
+}
+
+/** Up to `limit` reservations that expired at or before `now` stop holding; how many did. */
+function releaseExpired(sql: SqlStorage, now: number, limit: number): number {
+  const gone = sql
+    .exec<{ bytes: number; repo: number }>(
+      "UPDATE reservations SET held = 0 WHERE reservation_id IN " +
+        "(SELECT reservation_id FROM reservations WHERE held = 1 AND expires_at <= ? ORDER BY expires_at LIMIT ?) " +
+        "RETURNING bytes, repo",
+      now,
+      limit,
+    )
+    .toArray();
+  moveReserved(sql, gone, -1);
+  return gone.length;
 }
 
 function insertReservation(
@@ -322,9 +388,9 @@ function insertReservation(
     readonly expiresAt: number;
   },
 ): ReservationRow {
-  return sql
+  const held = sql
     .exec<ReservationRow>(
-      "INSERT INTO reservations (reservation_id, repo_id, bytes, repo, use_kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING " +
+      "INSERT INTO reservations (reservation_id, repo_id, bytes, repo, use_kind, created_at, expires_at, held) VALUES (?, ?, ?, ?, ?, ?, ?, 1) RETURNING " +
         RESERVATION_COLUMNS,
       r.reservationId,
       r.repoId,
@@ -335,6 +401,8 @@ function insertReservation(
       r.expiresAt,
     )
     .one();
+  moveReserved(sql, [held], 1);
+  return held;
 }
 
 /** Release a reservation; what it held, or undefined when it's gone (settled, or long expired). */
@@ -342,13 +410,17 @@ function deleteReservation(
   sql: SqlStorage,
   reservationId: number,
 ): ReservationRow | undefined {
-  return sql
-    .exec<ReservationRow>(
-      "DELETE FROM reservations WHERE reservation_id = ? RETURNING " +
+  const row = sql
+    .exec<ReservationRow & { held: number }>(
+      "DELETE FROM reservations WHERE reservation_id = ? RETURNING held, " +
         RESERVATION_COLUMNS,
       reservationId,
     )
     .toArray()[0];
+  if (row === undefined) return undefined;
+  if (row.held === 1) moveReserved(sql, [row], -1);
+  const { held: _held, ...reservation } = row;
+  return reservation;
 }
 
 /** Forget up to `limit` reservations that expired before `before`; returns how many. */
@@ -357,15 +429,21 @@ function pruneReservations(
   before: number,
   limit: number,
 ): number {
-  return sql
-    .exec<{ reservationId: number }>(
+  const gone = sql
+    .exec<{ held: number; bytes: number; repo: number }>(
       "DELETE FROM reservations WHERE reservation_id IN " +
         "(SELECT reservation_id FROM reservations WHERE expires_at < ? ORDER BY expires_at LIMIT ?) " +
-        "RETURNING reservation_id AS reservationId",
+        "RETURNING held, bytes, repo",
       before,
       limit,
     )
-    .toArray().length;
+    .toArray();
+  moveReserved(
+    sql,
+    gone.filter((r) => r.held === 1),
+    -1,
+  );
+  return gone.length;
 }
 
 // ---- usage_applied ----
@@ -467,16 +545,18 @@ export {
   selectRepositoryCap,
   upsertRepositoryCap,
   selectTotals,
+  selectImageBytes,
+  setImageBytes,
+  addImageTotals,
   addTotals,
   selectPeriod,
   addCiSeconds,
   addEngineSeconds,
-  addRepoBytes,
-  selectHeard,
-  addHeard,
+  setRepoBytes,
   deleteRepoBytes,
   selectLargest,
   selectReserved,
+  releaseExpired,
   insertReservation,
   deleteReservation,
   pruneReservations,

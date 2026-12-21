@@ -21,6 +21,7 @@ import {
   leastEach,
   wholeRows,
   wholeShares,
+  wokeIn,
   batchSenders,
   causedUses,
   formatLeft,
@@ -522,6 +523,17 @@ void describe("an action held whole", () => {
     deepStrictEqual(actionsOver([cost({ read: 71, shares })]), [
       "a secret's use: read 71 of 70, written 0 of 0\n    60 R 12 W  RepoDomain message said ×4\n    14 R 4 W  RepoDomain alarm ×2\n    5 R 1 W  EngineDomain POST /receive-pack",
     ]);
+  });
+
+  void it("says which objects woke in an action over its rows", () => {
+    const woken = use({ first: true, object: "acme/1" });
+    deepStrictEqual(wokeIn([woken, woken, use({ first: false })]), [
+      `${woken.class} acme/1`,
+    ]);
+    const [line = ""] = actionsOver([
+      cost({ read: 71, woke: [[], wokeIn([woken])] }),
+    ]);
+    ok(line.includes(`run 2: ${woken.class} acme/1`), line);
   });
 
   void it("holds each use at its least over the runs, and leaves out one some run didn't have", () => {

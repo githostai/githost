@@ -11,7 +11,7 @@ import {
 import { HttpError } from "@githost/lib/http-error";
 import { isUpgrading } from "../error-response.ts";
 import type * as Service from "../service/service.ts";
-import { PROVIDERS } from "./providers.ts";
+import * as SignInActs from "./signin-acts.ts";
 import * as SignInD1 from "./signin-d1.ts";
 
 /** A fresh instance lets nobody join until its administrator says otherwise (the claim aside). */
@@ -225,51 +225,18 @@ function parseInviteBody(body: unknown): Service.InviteBody {
   const normalized =
     typeof email === "string" ? normalizeEmail(email) : undefined;
   if (normalized === undefined) throw invalid("email: an email address");
-  const restored = field("restored");
-  if (restored === undefined) return { email: normalized };
-  const r = (k: string): unknown =>
-    typeof restored === "object" && restored !== null
-      ? Reflect.get(restored, k)
-      : undefined;
-  const id = (v: unknown): v is number =>
-    typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
-  const invitedBy = r("invitedBy");
-  const createdAt = r("createdAt");
-  const usedBy = r("usedBy");
-  const usedAt = r("usedAt");
-  if (!id(invitedBy) || !id(createdAt))
-    throw invalid(
-      "restored: {invitedBy, createdAt, usedBy, usedAt}, account ids and milliseconds since 1970",
-    );
-  if (usedBy !== null && !id(usedBy))
-    throw invalid("restored.usedBy: an account id, or null");
-  if (usedAt !== null && !id(usedAt))
-    throw invalid("restored.usedAt: milliseconds since 1970, or null");
-  // Used or not, both or neither.
-  if ((usedBy === null) !== (usedAt === null))
-    throw invalid("restored: usedBy and usedAt are both set or both null");
-  return {
-    email: normalized,
-    restored: { invitedBy, createdAt, usedBy, usedAt },
-  };
+  return { email: normalized };
 }
 
-/** Invite an email, or restore an invitation (again: the first stands). One subrequest. */
+/** Invite an email (again: the first stands). One subrequest. */
 async function invite(
   reads: Reads,
   body: Service.InviteBody,
   admin: number,
   now: number,
 ): Promise<Service.Invite> {
-  const r = body.restored;
   const [[row]] = await SignInD1.write(SignInD1.writer(reads), [
-    SignInD1.insertInviteQuery(
-      body.email,
-      r?.invitedBy ?? admin,
-      r?.createdAt ?? now,
-      r?.usedBy ?? null,
-      r?.usedAt ?? null,
-    ),
+    SignInD1.insertInviteQuery(body.email, admin, now),
   ]);
   if (row === undefined)
     throw new HttpError({
@@ -413,21 +380,30 @@ async function link(
   external: External,
   now: number,
 ): Promise<LinkRefusal | null> {
-  return await linkAs(reads, identityOf(external, accountId, now));
+  return await linkAs(
+    reads,
+    identityOf(external, accountId, now),
+    SignInActs.byPerson(accountId, now),
+  );
 }
 
 /**
  * Link an identity as given, its times included: a signed-in person's (link), or a backup's
- * restored by a site administrator. One subrequest.
+ * restored by a site administrator, as `act` says. One subrequest.
  */
 async function linkAs(
   reads: Reads,
   identity: SignInD1.IdentityVal,
+  act: SignInActs.SignInAct,
 ): Promise<LinkRefusal | null> {
   try {
-    const [, inserted, [owner]] = await SignInD1.write(
+    const [, , inserted, [owner]] = await SignInD1.write(
       SignInD1.writer(reads),
-      SignInD1.linkIdentityQuery(identity),
+      [
+        SignInD1.beginActQuery(act),
+        ...SignInD1.linkIdentityQuery(identity),
+        SignInD1.endActQuery(),
+      ],
     );
     if (inserted.length > 0) return null;
     return owner?.account_id === identity.accountId ? "linked" : "linked_other";
@@ -451,7 +427,9 @@ async function joinIdentity(
 ): Promise<"linked" | null> {
   try {
     await SignInD1.write(SignInD1.writer(reads), [
+      SignInD1.beginActQuery(SignInActs.byPerson(accountId, now, "joined")),
       ...SignInD1.insertIdentityQuery(identityOf(external, accountId, now)),
+      SignInD1.endActQuery(),
       SignInD1.deleteJoinQuery(external),
       ...(invited === null
         ? []
@@ -504,64 +482,31 @@ function parseLinkBody(body: unknown): Service.SignInLinkBody {
   return { login, hours };
 }
 
-/** A backup's time: milliseconds since 1970, or undefined when absent. */
-function backupTime(v: unknown, what: string): number | undefined {
-  if (v === undefined || v === null) return undefined;
-  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0)
-    throw invalid(what + ": milliseconds since 1970");
-  return v;
-}
-
-/** A string field within `max` characters, never empty. */
-function boundedText(v: unknown, what: string, max: number): string {
-  if (typeof v !== "string" || v === "" || v.length > max)
-    throw invalid(what + ": a string of at most " + String(max));
-  return v;
-}
-
-/** POST /service/signin/accounts/:login/identities' body (main's limits: api.ts, its identities route). */
-function parseIdentityRestoreBody(body: unknown): Service.IdentityRestoreBody {
-  if (typeof body !== "object" || body === null)
-    throw invalid("Expected an object");
-  const provider: unknown = Reflect.get(body, "provider");
-  const found = PROVIDERS.find((p) => p === provider);
-  if (found === undefined) throw invalid("provider: github, google or oidc");
-  const email: unknown = Reflect.get(body, "email");
-  let normalized: string | null = null;
-  if (email !== undefined && email !== null) {
-    normalized =
-      typeof email === "string" && email.length <= 254
-        ? (normalizeEmail(email) ?? null)
-        : null;
-    if (normalized === null) throw invalid("email: not an email address");
-  }
-  return {
-    provider: found,
-    issuer: boundedText(Reflect.get(body, "issuer"), "issuer", 500),
-    subject: boundedText(Reflect.get(body, "subject"), "subject", 255),
-    email: normalized,
-    createdAt: backupTime(Reflect.get(body, "createdAt"), "createdAt"),
-    lastUsedAt: backupTime(Reflect.get(body, "lastUsedAt"), "lastUsedAt"),
-  };
-}
-
-/** Issue a person's sign-in link, replacing any they had. One subrequest. */
+/** Issue a person's sign-in link, replacing any they had, as `act` says. One subrequest. */
 async function issueLink(
   reads: Reads,
-  link: SignInD1.LinkRow,
+  link: Omit<SignInD1.LinkRow, "act">,
+  act: SignInActs.SignInAct,
 ): Promise<SignInD1.LinkRow> {
-  const [, [row]] = await SignInD1.write(
-    SignInD1.writer(reads),
-    SignInD1.issueLinkQueries(link),
-  );
+  const [, , [row]] = await SignInD1.write(SignInD1.writer(reads), [
+    SignInD1.beginActQuery(act),
+    ...SignInD1.issueLinkQueries({ ...link, act: act.act }),
+    SignInD1.endActQuery(),
+  ]);
   if (row === undefined) throw new Error("issueLink: no row returned");
   return row;
 }
 
 /** Revoke a person's sign-in link: false when they had none. One subrequest. */
-async function revokeLink(reads: Reads, accountId: number): Promise<boolean> {
-  const [gone] = await SignInD1.write(SignInD1.writer(reads), [
+async function revokeLink(
+  reads: Reads,
+  accountId: number,
+  act: SignInActs.SignInAct,
+): Promise<boolean> {
+  const [, gone] = await SignInD1.write(SignInD1.writer(reads), [
+    SignInD1.beginActQuery(act),
     SignInD1.revokeLinkQuery(accountId),
+    SignInD1.endActQuery(),
   ]);
   return gone.length > 0;
 }
@@ -593,9 +538,22 @@ async function useLink(
   now: number,
 ): Promise<LinkUsed> {
   try {
-    const [, , inserted, [owner], used] = await SignInD1.write(
+    // Whoever opened the link: an administrator chose the account, and nobody is known to have followed it.
+    const act: SignInActs.SignInAct = {
+      act: crypto.randomUUID(),
+      at: now,
+      by: null,
+      admin: false,
+      through: null,
+      from: null,
+    };
+    const [, , , inserted, [owner], used] = await SignInD1.write(
       SignInD1.writer(reads),
-      SignInD1.useLinkQueries(hash, identityOf(external, 0, now), now),
+      [
+        SignInD1.beginLinkActQuery(act, hash),
+        ...SignInD1.useLinkQueries(hash, identityOf(external, 0, now), now),
+        SignInD1.endActQuery(),
+      ],
     );
     const [link] = used;
     if (link === undefined || owner === undefined)
@@ -653,6 +611,7 @@ async function unlink(
   accountId: number,
   ref: { readonly provider: string; readonly subject: string },
   enabled: readonly { readonly provider: string; readonly issuer: string }[],
+  now: number,
 ): Promise<void> {
   const usable = (i: SignInD1.IdentityVal): boolean =>
     enabled.some((e) => e.provider === i.provider && e.issuer === i.issuer);
@@ -672,17 +631,32 @@ async function unlink(
       type: "last",
       message: "This is the only way to sign in to this account",
     });
-  await SignInD1.write(
-    SignInD1.writer(reads),
-    SignInD1.deleteIdentityQuery(it, accountId, mine.length),
-  );
+  await SignInD1.write(SignInD1.writer(reads), [
+    SignInD1.beginActQuery(SignInActs.byPerson(accountId, now)),
+    ...SignInD1.deleteIdentityQuery(it, accountId, mine.length),
+    SignInD1.endActQuery(),
+  ]);
+}
+
+/** Nobody signs in as `accountId` again, by `act`: what did so is gone. Again, it changes nothing. One subrequest. */
+async function forget(
+  reads: Reads,
+  accountId: number,
+  act: SignInActs.SignInAct,
+): Promise<void> {
+  await SignInD1.write(SignInD1.writer(reads), [
+    SignInD1.beginActQuery(act),
+    ...SignInD1.forgetQueries(accountId),
+    SignInD1.endActQuery(),
+  ]);
 }
 
 export type { Admission, External, LinkRefusal, LinkUsed, Refusal, Settings };
 export {
+  settingsFrom,
+  forget,
   issueLink,
   liveLink,
-  parseIdentityRestoreBody,
   parseLinkBody,
   revokeLink,
   useLink,

@@ -85,13 +85,8 @@ interface AgentsGrantAnswer extends AgentsGrantView {
 interface AgentsGrantBody {
   /** Null: no grant, the agent's whole reach. */
   readonly grant: AgentsGrant | null;
-  /** The version this was decided on: 409 when it has changed. Null: a restored agent's first grant. */
+  /** The version this was decided on: 409 when it has changed. Null: none was read, 422. */
   readonly version: number | null;
-  /**
-   * A restore's only (S(api, admin)): the choice a person made of it, as the backup kept it, put
-   * back as it was. Absent or null: none. Anyone else giving it is 422.
-   */
-  readonly chosen?: AgentsChosen | null | undefined;
 }
 
 /** POST /tree/narrow: the creator's grant, and its version. */
@@ -101,6 +96,12 @@ interface TreeNarrowBody {
   /** The creator's grant version this was read at. */
   readonly version: number;
 }
+
+/**
+ * How many owners' repositories one making may name (githost#648): each owner's Tenant is asked twice, to
+ * check and then to give, so this bounds the making's calls.
+ */
+const MAX_NAMED_OWNERS = 2;
 
 /** POST /agents: a new agent of the owner this object is, made by the caller. */
 interface AgentsCreateBody {
@@ -120,19 +121,50 @@ interface AgentsCreateBody {
    * maker is always on, since it couldn't make otherwise, so this never gives more than it has.
    */
   readonly mayStart: boolean;
+  /**
+   * Which of its person's Codespaces secrets it's given, by name, beside those for all their agents
+   * (githost#159); an agent gives only what it uses itself. None for an organization's agent, whose secrets
+   * follow its repositories.
+   */
+  readonly secrets: readonly string[];
+  /**
+   * False: make it with no token, for a caller that starts it and has nobody to show one to
+   * (githost/program#191). Its session gets a credential of its own.
+   */
+  readonly firstToken?: false | undefined;
 }
 
-/** POST /agents' answer: the agent, and its first token, shown once. */
-interface AgentsCreated {
+/** POST /grant/named's answer: the grant as it now stands, and what a making would say of what was named. */
+interface AgentsNamedView
+  extends
+    AgentsGrantView,
+    Pick<AgentsCreatedWithoutToken, "notGiven" | "takesPart"> {}
+
+/** POST /agents' answer where no first token was asked for. */
+interface AgentsCreatedWithoutToken {
   readonly agent: AgentsKey;
   /** Who made it, up to the root: its creator first. */
   readonly chain: readonly number[];
+  /**
+   * The repositories its person named that it wasn't given, though they could have been when asked just
+   * before (githost#648): given from the repository's Access page. Empty nearly always.
+   */
+  readonly notGiven: readonly number[];
+  /**
+   * The public repositories named that its person can't give, or its organization doesn't own: it has no role
+   * there, and still reads them, opens issues and comments as its grant allows. Asking again changes nothing.
+   */
+  readonly takesPart: readonly number[];
+}
+
+/** POST /agents' answer: the agent, and its first token, shown once. */
+interface AgentsCreated extends AgentsCreatedWithoutToken {
   readonly token: Credential.TokenCreated;
 }
 
 /**
- * POST /agents/placeholders, at an organization: a placeholder agent for an identity from before
- * githost (an import's author), made already retired, with no credential, grant or budget.
+ * POST /agents/placeholders: at an organization, a placeholder agent for an identity from before
+ * githost (an import's author). Made already retired, with no credential, grant or budget.
  */
 interface AgentsPlaceholderBody {
   /** Its name within the organization, as an agent's (reserved names refused). */
@@ -148,61 +180,21 @@ interface AgentsPlaceholderMade {
   readonly created: boolean;
 }
 
-/**
- * POST /agents/restore, at the owner (S(api, admin): a site administrator's restore from a backup,
- * scripts/backup.ts): an agent rebuilt no wider than it was (main's restoreTree). `creator` names
- * who made it by login (a person, or `owner/name` of this owner's agents); `grant` says whether it
- * had one: "pending" (set once its repositories are back, PUT /grant), "empty" (no access until
- * someone sets it), or null (none: it reaches what its creator does).
- */
-interface AgentsRebuildBody {
+/** POST /agents/by-admin, at the owner (S(api, admin)): an agent a site administrator makes for them. */
+interface AgentsAdminCreateBody {
   readonly name: string;
   readonly displayName: string | null;
-  readonly creator: string | null;
-  readonly grant: "pending" | "empty" | null;
-  /** Whether to make its first token (shown once); a restore makes none. */
+  /** Whether to make its first token (shown once). */
   readonly token: boolean;
-  /**
-   * The stop that stood on it when the backup was made, put back as it was, in the transaction that
-   * makes it: so it's never unstopped here. Who stopped it by login (resolved here, or the restoring
-   * administrator's id behind that login when they're not), when, as what, and why. Null: none.
-   */
-  readonly stopped: AgentsRestoredStop | null;
-  /** Whether it may make and start agents (githost#530), as the backup kept it. */
-  readonly mayStart: boolean;
-  /** When it was made, as the backup has it (never ahead); null: now. */
-  readonly createdAt: number | null;
-  /** Its ids on the instances the backup came from, oldest first (githost#197); absent or [] for none. */
-  readonly formerIds?: readonly number[] | undefined;
-  /**
-   * When its access last ended where it was backed up (null: never), which its home keeps as it is, so
-   * what it was given before stays over there. Absent: the backup can't say, and its home takes the
-   * restore's empty grant as the end, as any first empty grant (fail closed).
-   */
-  readonly endedAt?: number | null | undefined;
 }
 
-/** A stop as a backup carries it (GET /api/admin/accounts/:name's `stopped`), the time in ms. */
-interface AgentsRestoredStop {
-  readonly by: string;
-  readonly at: number;
-  readonly rank: Stop.Rank;
-  readonly why: string;
-}
-
-/** What a restore made: the agent, its token when asked for, and what it could be sure of. */
-interface AgentsRebuilt {
+/** POST /agents/by-admin's answer: the agent, and its token when asked for. */
+interface AgentsAdminMade {
   readonly agent: AgentsKey;
   readonly token: Credential.TokenCreated | null;
-  readonly report: {
-    /** ok: made by its creator; none: no creator given; unresolved: one given that isn't here. */
-    readonly creator: "ok" | "none" | "unresolved";
-    /** none: no grant (its creator's reach); pending or empty: no access until one is set. */
-    readonly grant: "none" | "pending" | "empty";
-  };
 }
 
-/** No access anywhere: what a restore gives an agent it can't be sure of, until one is set. */
+/** No access anywhere. */
 const EMPTY_GRANT: AgentsGrant = {
   scopes: {},
   repos: [],
@@ -252,12 +244,14 @@ interface AgentsListed {
   /** Null with `spendWithheld`: the reader doesn't read its statuses, so not what it spends either. */
   readonly budget: Budget.State | null;
   readonly spendWithheld: boolean;
-  /** When the budget it spends from ran out, to whoever sees it, though they don't see the figures. */
-  readonly budgetSpentAt: number | null;
+  /** It can't run now, and that's all this reader is told: neither why nor since when. */
+  readonly unavailable: boolean;
   /** What its live session is on (goalKey), or null. */
   readonly goal: string | null;
   /** The stop that stands on it, or null. */
   readonly stop: Session.ListedStop | null;
+  /** Whom it can't go on without, and since when, between turns or asleep; null otherwise, and where the reader isn't told why it waits. */
+  readonly asks: { readonly account: number; readonly at: number } | null;
   /** When its run, stop or budget's state last changed (0: not since it was listed). */
   readonly changedAt: number;
   /** Suspended for a cause its owner can undo (a stop, a spent budget): its home Tenant's listing says. */
@@ -333,7 +327,7 @@ type TreeCascade =
     };
 
 /**
- * Why an agent is stopped. Someone stopped it: it may read and save its work until it's started
+ * Why an agent is stopped. Someone stopped it: it may only save its work until it's started
  * again (src/stop/). Or its creator left: an organization's agent does at most what each of its
  * chain may there, so when the person its chain starts from leaves, it can do nothing, and the
  * organization stops it (SessionOps.stopCreatorLeft) until an owner adopts it or starts it again. Until
@@ -344,16 +338,21 @@ type TreeStopped =
       readonly reason: "stopped";
       readonly at: number;
       readonly by: string;
-      /** What they stopped it as, which says who may start it again (a backup carries it). */
+      /** What they stopped it as, which says who may start it again. */
       readonly rank: Stop.Rank;
       readonly why: string;
+      /** Every stop that stands on it: its own first, then each it's under with others (githost#428). */
+      readonly stops: readonly Stop.Said[];
     }
   | {
       readonly reason: "creator_left";
       readonly orgId: number;
-      /** The organization's stop, for a backup to carry; null until it's here. */
-      readonly stop: AgentsRestoredStop | null;
-    };
+    }
+  /**
+   * It can't be reached now, and that's all a reader who only sees it in its owner's list is told: who stopped it, when and why are for
+   * whoever may read its sessions. The why is free text, written for the people who run the agent.
+   */
+  | { readonly reason: "unavailable" };
 
 /**
  * That the agent was retired: when, and who did it by login as it was then (null: auth did, for
@@ -370,10 +369,14 @@ interface TreeRetired {
 /** Most narrowings one tree answer lists; `narrowedMore` says there are more. */
 const MAX_NARROWED_SHOWN = 50;
 
+/** Most secrets named as an agent is made: all an account keeps (apps/repo codespaces.ts MAX_SECRETS). */
+const MAX_NAMED_SECRETS = 100;
+
 /**
  * GET /tree, at the agent's object: its place in its tree, by id (a front resolves logins and
  * repository names in one bulk read each). `grant`, `narrowed` and `narrowedMore` are present only
  * for the near: the agent itself, an account in its chain, its person owner, a site administrator.
+ * `stopped` says who and why to those and to an owner of its organization; to anyone else, `unavailable`.
  */
 interface AgentsTree {
   readonly accountId: number;
@@ -384,7 +387,8 @@ interface AgentsTree {
   readonly ownerId: number;
   readonly retired: TreeRetired | null;
   readonly cascade: TreeCascade | null;
-  readonly stopped: TreeStopped | null;
+  /** Absent for whoever doesn't see it among its owner's agents, stopped or not. Null: it isn't. */
+  readonly stopped?: TreeStopped | null | undefined;
   readonly grant?: AgentsGrantView | undefined;
   readonly narrowed?: readonly TreeNarrowed[] | undefined;
   readonly narrowedMore?: boolean | undefined;
@@ -394,6 +398,11 @@ interface AgentsTree {
 interface TreeRetireBody {
   /** Why, as the owner's notice and the hand-back's record say it. */
   readonly reason: string | null;
+}
+
+/** POST /retire's answer: whether the agent was retired before this call, so a repeat can say so. */
+interface TreeRetireAnswer {
+  readonly already: boolean;
 }
 
 /** POST /tree/rechain, at a child whose creator retired or handed it on: it moves to `to`, heading `chain`. */
@@ -777,6 +786,7 @@ export type {
   AgentsGrant as Grant,
   AgentsChosen as Chosen,
   AgentsGrantView as GrantView,
+  AgentsNamedView as NamedView,
   AgentsGrantAnswer as GrantAnswer,
   AgentsGrantBody as GrantBody,
   AgentsRole as Role,
@@ -786,17 +796,18 @@ export type {
   TreeStopped as Stopped,
   TreeRetired as Retired,
   AgentsCreateBody as CreateBody,
+  AgentsCreatedWithoutToken as CreatedWithoutToken,
   AgentsCreated as Created,
   AgentsPlaceholderBody as PlaceholderBody,
   AgentsPlaceholderMade as PlaceholderMade,
-  AgentsRebuildBody as RebuildBody,
-  AgentsRestoredStop as RestoredStop,
-  AgentsRebuilt as Rebuilt,
+  AgentsAdminCreateBody as AdminCreateBody,
+  AgentsAdminMade as AdminMade,
   AgentsListed as Listed,
   AgentsPage as Page,
   AgentsInTree as InTree,
   AgentsTreePage as TreePage,
   TreeRetireBody as RetireBody,
+  TreeRetireAnswer as RetireAnswer,
   TreeCreatorBody as CreatorBody,
   TreeAdopted as Adopted,
   AgentsMadeMessage as MadeMessage,
@@ -820,6 +831,8 @@ export {
   EMPTY_GRANT,
   ORG_NO_GRANT,
   isEmptyGrant,
+  MAX_NAMED_OWNERS,
+  MAX_NAMED_SECRETS,
   MAX_NARROWED_SHOWN,
   decodeGrant,
   decodeChosen,

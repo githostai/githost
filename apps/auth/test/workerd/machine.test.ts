@@ -2,7 +2,11 @@
 // (requirements §7): the agent itself begins its run there, idempotent on Claude Code's session id;
 // nothing of its transcript is taken until the person has said its machine's transcripts go to
 // githost; then the agent appends to its own run, which its owner reads and a stranger can't find.
-import { env, runInDurableObject } from "cloudflare:test";
+import {
+  env,
+  runDurableObjectAlarm,
+  runInDurableObject,
+} from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import * as Account from "../../src/account/account.ts";
 import * as MachineSql from "../../src/machine/machine-sql.ts";
@@ -18,6 +22,7 @@ import {
   principalSeal,
   runnerSeal,
   sentTo,
+  stubOf,
   storeRunner,
 } from "./replay.ts";
 
@@ -98,13 +103,18 @@ async function append(
   session: string,
   start: number,
   text: string,
+  final = false,
 ): Promise<unknown> {
   return (
     await call(
       AGENT,
       await agent(),
       "POST",
-      "/transcripts/" + session + "?start=" + String(start),
+      "/transcripts/" +
+        session +
+        "?start=" +
+        String(start) +
+        (final ? "&final=true" : ""),
       text,
     )
   ).body;
@@ -118,6 +128,70 @@ async function sessionOf(
 }
 
 describe("an agent's session on a person's own machine", () => {
+  it("asks its person in their Inbox while it waits, and takes the question back when they answer (githost#481)", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const asks = async () => {
+      await runDurableObjectAlarm(stubOf("person"));
+      return (await sentTo(env.InboxDomain, "i" + String(PERSON)))
+        .filter((s) => s.path === "/deliver")
+        .map((s) => s.body);
+    };
+    const subject = {
+      type: "TranscriptAsk",
+      id: MACHINE.id,
+      title: "Transcripts from " + MACHINE.name,
+      url:
+        env.PUBLIC_ORIGIN +
+        "/settings/runners/computers/" +
+        encodeURIComponent(MACHINE.id),
+    };
+    await begin();
+    expect(await asks()).toMatchObject([
+      {
+        event: "machine/" + MACHINE.id + "/asked",
+        repo: null,
+        reason: "transcript_ask",
+        actor: null,
+        subject,
+        state: { now: { ask: "1" }, was: {} },
+      },
+    ]);
+    // Another conversation from the same computer asks the same question again, one the Inbox keeps
+    // once by its event: a computer kept before the Inbox had its question is asked when next used.
+    await begin("6a1d8b63-2f3c-4d4e-9fa0-1b2c3d4e5f60");
+    const again = await asks();
+    expect(again).toHaveLength(2);
+    expect(again[1]).toEqual(again[0]);
+    const answer = async (to: string): Promise<void> => {
+      const r = await call(
+        PERSON,
+        await person(),
+        "PUT",
+        "/machines/" + MACHINE.id,
+        {
+          answer: to,
+        },
+      );
+      expect(r.status).toBe(200);
+    };
+    await answer("githost");
+    const after = await asks();
+    expect(after).toHaveLength(3);
+    expect(after[2]).toMatchObject({
+      event: expect.stringMatching(
+        new RegExp("^machine/" + MACHINE.id + "/answered:\\d+$"),
+      ) as unknown,
+      subject,
+      reason: "transcript_ask",
+      quiet: true,
+      state: { now: { ask: "0" }, was: {} },
+    });
+    // Changing their mind isn't a question: nothing more, nor a conversation from it now it's answered.
+    await answer("machine");
+    await begin("7b2e9c74-3a4d-4e5f-8ab1-2c3d4e5f6071");
+    expect(await asks()).toHaveLength(3);
+  });
+
   it("counts an ended conversation resumed there as from when it began", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const first = await begin();
@@ -315,13 +389,48 @@ describe("an agent's session on a person's own machine", () => {
     ).toBe(422);
     await answer("githost");
 
+    // Closed by its last piece, it takes what was kept on the machine only while the person's
+    // yes sends earlier conversations too, and stays closed (githost/githost#479).
+    expect(await append(first.session, 16, "", true)).toEqual({
+      bytes: 16,
+      final: true,
+    });
+    expect(await append(first.session, 16, '{"c":3}\n')).toEqual({
+      refused: "closed",
+    });
+    await call(PERSON, await person(), "PUT", "/machines/" + MACHINE.id, {
+      answer: "githost",
+      earlier: true,
+    });
+    expect(await append(first.session, 16, '{"c":3}\n')).toEqual({
+      bytes: 24,
+      final: true,
+    });
+    const after = await call(
+      AGENT,
+      await person(),
+      "GET",
+      "/transcripts/" + first.session + "?from=16",
+      null,
+    );
+    expect(after.body).toMatchObject({
+      from: 16,
+      text: '{"c":3}\n',
+      next: null,
+      final: true,
+    });
+    await answer("githost");
+    expect(await append(first.session, 24, '{"d":4}\n')).toEqual({
+      refused: "closed",
+    });
+
     // No runner's seal appends to it.
     await storeRunner("person", false);
     const byRunner = await call(
       AGENT,
       await runnerSeal("r1", "person"),
       "POST",
-      "/transcripts/" + first.session + "?start=16",
+      "/transcripts/" + first.session + "?start=24",
       "x\n",
     );
     expect(byRunner.body).toEqual({ refused: "no-session" });
@@ -429,6 +538,18 @@ describe("an agent's session on a person's own machine", () => {
       state: "ended",
       endedWhy: "moved to another window",
     });
+    // Its list leads with A, live again though B began after it, and pages on without showing it twice.
+    const list = async (query: string) =>
+      (await call(AGENT, await person(), "GET", "/session/list" + query, null))
+        .body as { sessions: { id: string }[]; next: number | null };
+    const ids = (l: { sessions: { id: string }[] }) =>
+      l.sessions.map((s) => s.id);
+    expect(ids(await list(""))).toEqual([a.session, b.session]);
+    const one = await list("?limit=1");
+    expect(ids(one)).toEqual([a.session]);
+    const two = await list(`?limit=1&before=${String(one.next)}`);
+    expect(ids(two)).toEqual([b.session]);
+    expect(two.next).toBeNull();
 
     // And in B again: still one session for each conversation.
     const again = await begin(OTHER);

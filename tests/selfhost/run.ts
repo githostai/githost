@@ -11,7 +11,7 @@
 //    nothing answers on, so it fails there, having written nothing to the secrets folder.
 // 3. The unit tests of its modules (scripts/selfhost/*.test.ts): deploy order, DNS, image
 //    builds, the version check, zones, the secrets folder; a trial's sign-in provider
-//    (scripts/trial); and `pnpm backup`'s (tests/backup/*.test.ts): where an export keeps its objects, and its client's limits.
+//    (scripts/trial); and `pnpm data`'s (tests/data/*.test.ts): where an export keeps its objects, and its client's limits.
 // 4. Image tags, and the images workflow against every image a Worker's resources name.
 //
 // What it doesn't prove: the deploy itself, which reads a real account from its first step.
@@ -144,7 +144,7 @@ const GITHUB =
 // 1. Refusals before the account.
 
 await check(
-  "flags: no host, a bad prefix, an unknown environment or a bad namespace is refused before cf runs",
+  "flags: no host, a bad prefix or an unknown environment is refused before cf runs",
   () => {
     const s = secretsFolder("flags", { "githost-auth.prod.env": GITHUB });
     const cfg = configFile("flags");
@@ -162,7 +162,6 @@ await check(
       selfhost([...base(s, cfg), "--env", "dev"]),
       /--env is prod or staging/,
     );
-    refused(selfhost([...base(s, cfg), "--namespace", "0"]), /--namespace/);
   },
 );
 
@@ -262,33 +261,30 @@ await check(
 
 // 3. Its modules' own tests.
 
-await check(
-  "the unit tests of pnpm selfhost's modules and pnpm backup's",
-  () => {
-    // node passes a pattern that matches no file, so a folder that moved would go untested.
-    const files = [
-      "scripts/selfhost/*.test.ts",
-      "scripts/trial/*.test.ts",
-      "tests/backup/*.test.ts",
-    ].map((pattern) => {
-      const found = globSync(pattern, { cwd: root });
-      assert(found.length > 0, `no test file matches ${pattern}`);
-      return found;
-    });
-    try {
-      execFileSync(
-        process.execPath,
-        ["--test", "--test-reporter=dot", ...files.flat()],
-        { cwd: root, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" },
-      );
-    } catch (x) {
-      const e = x as Error & { stdout: string; stderr: string };
-      throw new Error(
-        `${e.stdout}\n${e.stderr}`.trim().split("\n").slice(-30).join("\n"),
-      );
-    }
-  },
-);
+await check("the unit tests of pnpm selfhost's modules and pnpm data's", () => {
+  // node passes a pattern that matches no file, so a folder that moved would go untested.
+  const files = [
+    "scripts/selfhost/*.test.ts",
+    "scripts/trial/*.test.ts",
+    "tests/data/*.test.ts",
+  ].map((pattern) => {
+    const found = globSync(pattern, { cwd: root });
+    assert(found.length > 0, `no test file matches ${pattern}`);
+    return found;
+  });
+  try {
+    execFileSync(
+      process.execPath,
+      ["--test", "--test-reporter=dot", ...files.flat()],
+      { cwd: root, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" },
+    );
+  } catch (x) {
+    const e = x as Error & { stdout: string; stderr: string };
+    throw new Error(
+      `${e.stdout}\n${e.stderr}`.trim().split("\n").slice(-30).join("\n"),
+    );
+  }
+});
 
 // 4. Images.
 
@@ -340,26 +336,7 @@ await check(
       assert(inputs.includes(df), `${df}: not among its own inputs`);
       assert(/^src-[0-9a-f]{24}$/.test(imageTag(df)), `tag ${imageTag(df)}`);
       const own = members.find((m) => m.dir === dirOf(join(root, df)));
-      if (own === undefined) {
-        // An image no crate builds (the backup's: Node running scripts as they are). Hashing the
-        // workspace's manifests would move its tag on every Rust change for nothing; what it needs is
-        // that every module a copied script imports is copied, and hashed, too.
-        for (const p of inputs.filter((i) => i.endsWith(".ts")))
-          for (const [, spec = ""] of readFileSync(
-            join(root, p),
-            "utf8",
-          ).matchAll(/\bfrom\s+"(\.{1,2}\/[^"]+)"/g)) {
-            const dep = relative(
-              root,
-              resolve(root, dirOf(join(root, p)), spec),
-            );
-            assert(
-              inputs.includes(dep),
-              `${df}: ${p} imports ${dep}, which isn't among its inputs`,
-            );
-          }
-        continue;
-      }
+      assert(own !== undefined, `${df}: no crate in the workspace builds it`);
       for (const p of ["Cargo.toml", "Cargo.lock"])
         assert(
           inputs.includes(p),

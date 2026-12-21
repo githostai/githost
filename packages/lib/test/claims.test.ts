@@ -19,6 +19,7 @@ import {
   type IssuerKeys,
   type IssuerName,
   type Job,
+  type Mod,
   JOB_PERMISSIONS,
   KIND_KEYS,
   MAX_CLAIMS_CHAIN,
@@ -153,6 +154,7 @@ const job: Job = {
   attempt: 1,
   perms: { contents: "read", issues: "write" },
 };
+const mod: Mod = { kind: "mod", repoId: 7, run: 3, attempt: 1 };
 const report: Sub = { kind: "report", repoId: 7, job: 12 };
 const runner: Runner = {
   kind: "runner",
@@ -296,13 +298,17 @@ function requestWith(token: string | undefined): Request {
   });
 }
 
-/** `seal`'s claims as getAuthClaims opens them at `self` at Date.now. */
+/** `seal`'s claims as getAuthClaims opens them at `self` at Date.now, a stopped agent's too. */
 async function open(
   seal: string,
   self: IssuerName = "repo",
 ): Promise<Claims | undefined> {
-  return (await getAuthClaims(requestWith(seal), { keys: await keys(), self }))
-    ?.claims;
+  const opened = await getAuthClaims(requestWith(seal), {
+    keys: await keys(),
+    self,
+    whileStopped: () => true,
+  });
+  return opened?.claims;
 }
 
 /** A seal's payload, decoded. */
@@ -324,6 +330,7 @@ void describe("the claims seal", () => {
       [auth, connector, "repo"],
       [auth, runner, "repo"],
       [repo, job, "repo"],
+      [repo, mod, "repo"],
       [repo, packs, "engine"],
       [
         repo,
@@ -395,7 +402,12 @@ void describe("the claims seal", () => {
       { aud: ["repo"] },
     );
     for (const bearer of [seal, nested]) {
-      const ask = async (method: string, path: string, open = false) =>
+      const ask = async (
+        method: string,
+        path: string,
+        open = false,
+        canDecidesReads = false,
+      ) =>
         await getAuthClaims(
           new Request("https://repo" + path, {
             method,
@@ -404,17 +416,22 @@ void describe("the claims seal", () => {
           {
             keys: await keys(),
             self: "repo",
+            canDecidesReads,
             ...(open
               ? { whileStopped: (m, p) => m === "POST" && p === "/git/fetch" }
               : {}),
           },
         );
-      assert.notEqual(await ask("GET", "/issues"), undefined);
+      assert.notEqual(await ask("GET", "/issues", false, true), undefined);
+      assert.notEqual(await ask("HEAD", "/issues", false, true), undefined);
       assert.notEqual(await ask("POST", "/git/fetch", true), undefined);
       for (const refused of [
         () => ask("POST", "/issues", true),
         () => ask("POST", "/git/fetch"),
         () => ask("DELETE", "/"),
+        () => ask("GET", "/issues"),
+        () => ask("HEAD", "/issues", true),
+        () => ask("POST", "/issues", false, true),
       ])
         await assert.rejects(
           refused,
@@ -425,6 +442,40 @@ void describe("the claims seal", () => {
             e.message.startsWith("mona stopped you at 20"),
         );
     }
+  });
+
+  void it("opens an ending session's seal as a stopped one, and says its session is ending, not who stopped it", async () => {
+    at(T0);
+    const ending: Principal = {
+      ...agent,
+      stopped: { at: T0 - 1_000, by: "githost", ending: true },
+    };
+    const seal = await sign(await principalKey(), ending, { aud: ["repo"] });
+    const ask = async (method: string, path: string) =>
+      await getAuthClaims(
+        new Request("https://repo" + path, {
+          method,
+          headers: { Authorization: "Bearer " + seal },
+        }),
+        {
+          keys: await keys(),
+          self: "repo",
+          whileStopped: (m, p) => m === "POST" && p === "/git/fetch",
+        },
+      );
+    const opened = (await ask("POST", "/git/fetch"))?.claims;
+    assert.ok(opened !== undefined && opened.kind === "agent");
+    assert.deepEqual(opened.stopped, ending.stopped);
+    await assert.rejects(
+      () => ask("POST", "/deliveries/take"),
+      (e) =>
+        e instanceof HttpError &&
+        e.status === 403 &&
+        e.type === "agent-stopped" &&
+        e.message.startsWith("This session has been ending since 20") &&
+        e.message.includes("ended/") &&
+        !e.message.includes("githost stopped you"),
+    );
   });
 
   void it("refuses a principal whose stop can't be read, rather than reading it as not stopped", async () => {
@@ -438,6 +489,8 @@ void describe("the claims seal", () => {
       { at: 1, by: "" },
       { at: "now", by: "mona" },
       { at: -1, by: "mona" },
+      { at: 1, by: "githost", ending: false },
+      { at: 1, by: "githost", ending: "yes" },
     ])
       assert.equal(
         (
@@ -499,6 +552,7 @@ void describe("the claims seal", () => {
         principal: 60_000,
         runner: 60_000,
         job: 24 * 3600_000,
+        mod: 60_000,
         report: 24 * 3600_000,
         packs: 6 * 3600_000,
         service: 60_000,
@@ -557,8 +611,8 @@ void describe("the claims seal", () => {
         badClaims,
         JSON.stringify(aud),
       );
-    // Seven is the most: each role once.
-    assert.equal(MAX_SEAL_AUD, 7);
+    // Eight is the most: each role once.
+    assert.equal(MAX_SEAL_AUD, 8);
     await sign(auth, user, { aud: ISSUER_NAMES });
     // An object's name signed by hand is refused at open: no Worker is called that.
     assert.deepEqual(
@@ -591,7 +645,7 @@ void describe("the claims seal", () => {
 });
 
 void describe("which ring and issuer may state which claims", () => {
-  void it("is one table: principal and runner auth's principal ring, job and packs repo's service ring, report the engine's, service any Worker's", () => {
+  void it("is one table: principal and runner auth's principal ring, job, mod and packs repo's service ring, report the engine's and repo's, service any Worker's", () => {
     assert.deepEqual(
       Object.fromEntries(
         Object.entries(KIND_KEYS).map(([row, k]) => [row, [k.ring, k.iss]]),
@@ -600,11 +654,12 @@ void describe("which ring and issuer may state which claims", () => {
         principal: ["principal", ["auth"]],
         runner: ["principal", ["auth"]],
         job: ["service", ["repo"]],
-        report: ["service", ["engine"]],
+        mod: ["service", ["repo"]],
+        report: ["service", ["engine", "repo"]],
         packs: ["service", ["repo"]],
         service: [
           "service",
-          ["auth", "repo", "api", "mcp", "web", "git", "engine"],
+          ["auth", "repo", "api", "mcp", "web", "git", "engine", "ports"],
         ],
       },
     );
@@ -632,10 +687,11 @@ void describe("which ring and issuer may state which claims", () => {
       // A job or a pack grant from anyone but repo.
       [authService, job, wrongIssuer],
       [api, job, wrongIssuer],
+      [authService, mod, wrongIssuer],
+      [api, mod, wrongIssuer],
       [api, packs, wrongIssuer],
       [authService, packs, wrongIssuer],
-      // A job's report from anyone but the engine, repo included.
-      [repo, report, wrongIssuer],
+      // A job's report from anyone but the engine (in a Container) and repo (on a person's computer).
       [api, report, wrongIssuer],
       [authService, report, wrongIssuer],
       // A service claim from the principal ring: its kid k2 is looked for in auth's service ring,
@@ -881,6 +937,25 @@ void describe("service claims nest the principal", () => {
         ),
         badClaims,
       );
+  });
+
+  void it("requireService refuses a front's claim on a mod's run, whatever the endpoint names", async () => {
+    at(T0);
+    const on = await sign(await serviceKey("repo"), mod);
+    const seal = await sign(await serviceKey("api"), {
+      kind: "service",
+      purpose: "code",
+      on,
+    });
+    const opened = await getAuthClaims(requestWith(seal), {
+      keys: await keys(),
+      self: "repo",
+    });
+    assert.equal(opened?.claims.kind, "service");
+    assert.throws(
+      () => requireService(opened, { iss: ["api"], purpose: "code" }),
+      (e) => e instanceof HttpError && e.status === 403,
+    );
   });
 
   void it("requireService takes the issuers and purpose an endpoint names, and nothing else", async () => {
@@ -1217,6 +1292,19 @@ void describe("the program a person acted through (githost#112)", () => {
   });
 });
 
+void describe("a connection's acts", () => {
+  void it("come back as they were sealed, and are absent where none were approved", async () => {
+    const auth = await principalKey();
+    for (const credential of [
+      { kind: "connector", app: "Claude" },
+      { kind: "connector", app: "Claude", acts: ["goals", "stop"] },
+    ] as const) {
+      const sub = { ...connector, token: null, credential };
+      assert.deepEqual(await open(await sign(auth, sub)), sub);
+    }
+  });
+});
+
 void describe("a principal seal carries no authority", () => {
   void it("has exactly the identity keys, at compile time and in the parser", () => {
     // Compile time: a key added to Principal fails this line until the list here changes too.
@@ -1320,6 +1408,14 @@ void describe("a principal seal carries no authority", () => {
     } as const;
     const read = await open(await sign(auth, { ...user, credential: opened }));
     assert.deepEqual(Reflect.get(Object(read), "credential"), opened);
+  });
+
+  void it("reads a codespace's keep as what it is, naming its codespace", async () => {
+    at(T0);
+    const auth = await principalKey();
+    const keep = { kind: "keep", codespace: "cs-1", repo: 33 } as const;
+    const read = await open(await sign(auth, { ...user, credential: keep }));
+    assert.deepEqual(Reflect.get(Object(read), "credential"), keep);
   });
 
   void it("knows every key a principal's parsers read: a wrong value at any of them is refused outright, never a later release's", async () => {
@@ -1452,6 +1548,16 @@ void describe("a principal seal carries no authority", () => {
       { ...user, credential: { kind: "password" } },
       { ...connector, credential: { kind: "connector" } },
       { ...connector, credential: { kind: "connector", app: "" } },
+      // A keep names its codespace: without one it's refused, as a release that doesn't know the kind
+      // refuses it (as "password" above).
+      { ...user, credential: { kind: "keep" } },
+      { ...user, credential: { kind: "keep", codespace: "" } },
+      { ...user, credential: { kind: "keep", codespace: "cs-1" } },
+      { ...user, credential: { kind: "keep", codespace: "cs-1", repo: 0 } },
+      ...[[], [""], [1], "goals", null, Array(17).fill("a")].map((acts) => ({
+        ...connector,
+        credential: { kind: "connector", app: "Claude", acts },
+      })),
     ])
       assert.deepEqual(
         await refusalOf(open(await signRaw(auth, payloadOf(auth, sub)))),

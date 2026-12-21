@@ -42,7 +42,7 @@ The engine judges an object by its header before reading it. A diff spends one b
 
 The api Worker holds no state. It turns a request into calls to the parts that do, and their answers into GitHub's JSON:
 
-1. **Shed.** One charge to a Cloudflare rate limiter, before any object is called.
+1. **Shed.** One charge to the key's own limit object (`LimitDomain`, `packages/lib/src/limits.ts`), before any other object is called.
 2. **Who's asking.** One call to auth turns the credential into a signed statement, a _seal_ (`apps/api/src/caller/caller-ops.ts`).
 3. **Names to ids.** One read of the directory.
 4. **The part that holds the data decides** what the caller may do. api decides nothing about access.
@@ -52,6 +52,7 @@ Some rules are applied once, on the way in or out, so a new route can't forget t
 
 - **A fine-grained token can't write outside its repositories.** A new account or organization route refuses these tokens until someone opens it (`refuseFineGrainedWrite` in `apps/api/src/rest/rest-ops.ts`).
 - **A signed-out reader isn't told about people's business,** such as who owns an agent or who has access to a repository (`strangers.ts`, beside it). `null` there means hidden, where `[]` means none.
+- **A refusal never says that a repository is there to someone who can't see it.** Under a repository's path it goes out only once the caller is shown to see the repository, and is otherwise the not found of a name nothing has (`unseen.ts`, beside it). That costs two calls, and only on a refusal. An answer that isn't a refusal is the route's own to get right.
 - **Every `200` with JSON carries an `ETag`,** and [a match answers `304`](../api/v3.md#conditional-requests), because agents poll. Don't put a relative time such as "2 hours ago" in a body: it changes on every read, and no `304` would ever match. The tag is checked after access is.
 
 **A ref written through the API is a push with an empty pack,** judged by the code that judges any other push. Don't write a ref another way, or branch protection, path limits and the ref log would each need a second copy.
@@ -60,7 +61,7 @@ Some rules are applied once, on the way in or out, so a new route can't forget t
 
 ## Where limits are counted
 
-[Rate limits](../api/rate-limits.md) has the numbers. Each account counts its own requests in memory, in the object that checks its credential, so counting costs no extra call and no rows (`apps/auth/src/ratelimit/`). The count is exact, the same from every location, and can say how much is left. Cloudflare's limiter only says yes or no, and counts each location apart. The price is that an account's window starts again when its object restarts, so a limit can come out looser than it says.
+[Rate limits](../api/rate-limits.md) has the numbers. Each account counts its own requests in memory, in the object that checks its credential, so counting costs no extra call and no rows (`apps/auth/src/ratelimit/`). The count is exact, the same from every location, and can say how much is left. The shed's limit objects only say yes or no. The price is that an account's window starts again when its object restarts, so a limit can come out looser than it says.
 
 - **An owner's agents share one bucket,** or making agents would multiply an allowance. An agent takes up to 200 requests at a time from it, so it doesn't ask for each one.
 - **The shed in front protects the objects, not the allowance** (`packages/lib/src/shed.ts`). Its ceiling is far above what the real limits allow. A credential gets a key of its own only once it has verified. Until then its address is charged, so made-up credentials are shed before they cost auth anything.
@@ -71,7 +72,7 @@ Some rules are applied once, on the way in or out, so a new route can't forget t
 **Cache a read only where many readers reach one object for it,** and measure that they do. Anywhere else a cache adds only stale answers. **Don't add a cache of who may see something.** Access is checked first, every time, and the cache holds only what's shown after. The one exception is what an organization says about a person, kept [for about a minute](#counting-calls), because asking each time would cost a call on every request.
 
 - **Code reads** (trees, diffs, blame) are kept in KV, because every view of a popular repository would otherwise reach its one Container. The key holds everything that makes the answer what it is: the repository's id, its pack epoch and the object ids asked for. So a value can't go stale, which matters because KV can't be cleared quickly. Failures and refusals aren't kept (`apps/repo/src/code/code-cache.ts`).
-- **A public repository's pages, for signed-out readers,** are kept for a few seconds. The page view is charged and the repository's visibility asked before a copy is served (`apps/web/src/lib/stranger-pages.ts`). Cloudflare's cache doesn't run locally, so the tests prove githost's side, and a hit can be seen only in production.
+- **A public repository's pages, for signed-out readers,** are kept for 5 seconds. The page view is charged and the repository's visibility asked before a copy is served. Nothing else clears a copy, so a commit removed for good or a comment deleted may still be read by a stranger for that long (`apps/web/src/lib/stranger-pages.ts`). Cloudflare's cache doesn't run locally, so the tests prove githost's side, and a hit can be seen only in production.
 
 Branch lists, issues, anyone's Inbox and settings aren't cached: each belongs to one repository or one reader, whose object carries the reads itself.
 

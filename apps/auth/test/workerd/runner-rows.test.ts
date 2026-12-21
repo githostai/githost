@@ -100,7 +100,6 @@ const ROUTES: readonly (readonly [string, string, unknown, number])[] = [
   ["GET /runners", "/runners", null, 200],
   ["GET /runners/:id", "/runners/r0", null, 200],
   ["GET /runners/:id/allowed", "/runners/r0/allowed", null, 200],
-  ["PUT /runners/:id/capacity", "/runners/r0/capacity", { capacity: 2 }, 200],
   [
     "PUT /runners/:id/allowed/:accountId",
     "/runners/r0/allowed/" + String(ACCOUNTS.stranger),

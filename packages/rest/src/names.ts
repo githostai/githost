@@ -14,6 +14,7 @@ import {
   isAgentId,
   repoAndLogins,
   repoByName,
+  reposByIds,
   reposByIdsQuery,
   type DirectoryAccount,
   type DirectoryRepo,
@@ -26,6 +27,7 @@ import {
   type Account,
 } from "@githost/github-shapes/users";
 import { candidates, loginsIn } from "./bodies.ts";
+import { MAX_READABLE, readable as readReadable } from "@githost/repo/reads";
 import { HttpError } from "@githost/lib/http-error";
 import { invalid } from "./body.ts";
 import type { Deps, Viewer } from "./deps.ts";
@@ -82,16 +84,29 @@ export async function readableRepo(
   owner: string,
   name: string,
 ): Promise<DirectoryRepo> {
-  const d = await repoByName(deps.directory, owner, name);
-  if (d === undefined) throw notFound();
-  const view = await deps.repo.get({ repoId: d.id });
-  if (view.visitor === true)
+  const { repo, visitor } = await seenRepo(deps, owner, name);
+  if (visitor)
     throw new HttpError({
       status: 403,
       type: "forbidden",
       message: "This token or grant doesn't include this repository",
     });
-  return d;
+  return repo;
+}
+
+/**
+ * A repository by `owner/name` (an old name too) that the caller sees at all, and whether that's only
+ * as a `visitor` would: 404 alike for one it can't see and a name nothing has. 2 calls.
+ */
+export async function seenRepo(
+  deps: Deps,
+  owner: string,
+  name: string,
+): Promise<{ readonly repo: DirectoryRepo; readonly visitor: boolean }> {
+  const repo = await repoByName(deps.directory, owner, name);
+  if (repo === undefined) throw notFound();
+  const view = await deps.repo.get({ repoId: repo.id });
+  return { repo, visitor: view.visitor === true };
 }
 
 /** The names a page's ids resolve to; an id the directory hasn't (a deletion in flight) is absent. */
@@ -101,6 +116,23 @@ export interface Names {
   readonly accounts: ReadonlyMap<number, Account>;
   /** Of the agents named, the retired ones: history still names them. */
   readonly retired: ReadonlySet<number>;
+  /** Of the agents named, those whose organization is deleted, until it's restored. */
+  readonly ownerDeleted: ReadonlySet<number>;
+}
+
+/**
+ * Which of `ids` the caller reads now, of the first MAX_READABLE: for names kept from when they were
+ * chosen, whose reader may have lost the repository since. One not read, past the first or whose owner
+ * doesn't answer isn't in it. 1 call; none for none.
+ */
+export async function readsNow(
+  deps: Pick<Deps, "reads">,
+  ids: readonly number[],
+): Promise<ReadonlySet<number>> {
+  const asked = [...new Set(ids)].slice(0, MAX_READABLE);
+  if (asked.length === 0) return new Set();
+  const { found } = await readReadable(deps.reads, { names: [], ids: asked });
+  return new Set(found.map((f) => f.repo.repoId));
 }
 
 /** `xs` in lists of at most MAX_LOOKUP, as each directory lookup takes them. */
@@ -135,7 +167,12 @@ export async function namesOf(
   );
   const accountSet = [...asked];
   if (repoSet.length === 0 && accountSet.length === 0)
-    return { repos: new Map(), accounts, retired: new Set() };
+    return {
+      repos: new Map(),
+      accounts,
+      retired: new Set(),
+      ownerDeleted: new Set(),
+    };
   const rows = await batch(deps.directory, [
     ...chunks(repoSet).map(reposByIdsQuery),
     ...chunks(accountSet.filter((id) => !isAgentId(id))).map(
@@ -145,6 +182,7 @@ export async function namesOf(
   ]);
   const repos = new Map<number, DirectoryRepo>();
   const retired = new Set<number>();
+  const ownerDeleted = new Set<number>();
   // The kinds share one batch of chunks, so each row tells its kind by its columns: only
   // accounts have a login, and of the others only repositories their owner's login version.
   for (const r of rows.flat()) {
@@ -169,9 +207,10 @@ export async function namesOf(
         owner: { login: r.owner, type: r.owner_type },
       });
       if (r.retired_at !== null) retired.add(r.id);
+      if (typeof r.owner_deleted_at === "number") ownerDeleted.add(r.id);
     }
   }
-  return { repos, accounts, retired };
+  return { repos, accounts, retired, ownerDeleted };
 }
 
 /** The directory account a login names (an old login follows its rename), or 404. 1 call. */
@@ -356,4 +395,24 @@ export async function mentionsOf(
   if (logins.length === 0) return () => ({});
   const found = await repoAndLogins(deps.directory, owner, name, logins);
   return (text) => mentionsAmong(found, text, full);
+}
+
+/**
+ * The repositories of some codespaces (or anything else) that the caller reads, by id: the directory's batch and repo's
+ * readable read, side by side (2), none for none. One someone else started in a repository the caller
+ * can't read shows no repository (#394): its name, owner and clone URL are not theirs to
+ * learn here.
+ */
+export async function reposWith(
+  deps: Deps,
+  asked: readonly (number | null)[],
+): Promise<Map<number, DirectoryRepo>> {
+  const ids = [...new Set(asked.flatMap((id) => (id === null ? [] : [id])))];
+  if (ids.length === 0) return new Map();
+  const [found, reads] = await Promise.all([
+    reposByIds(deps.directory, ids),
+    readReadable(deps.reads, { names: [], ids }),
+  ]);
+  const read = new Set(reads.found.map((f) => f.repo.repoId));
+  return new Map([...found].filter(([id]) => read.has(id)));
 }

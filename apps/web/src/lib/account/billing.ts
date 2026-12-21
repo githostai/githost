@@ -6,18 +6,20 @@
 // person owner (an agent reads its owner's plan), an organization's owners; others get a 404.
 //
 // Bounds, in subrequests: switches 1, shared with the header (signInInfo); planOf 1 (auth's plan
-// usage), or 2 for an agent (then the directory's name for its owner); machineTimeOf 1; billingOf 1;
+// usage), or 2 for an agent (then the directory's name for its owner); machineTimeOf 2; setMachineLimit 1; billingOf 1;
 // billingRedirect 1.
 
 import * as PlanClient from "@githost/auth/plan-client";
 import type * as Plan from "@githost/auth/plan";
-import { accountsByIds } from "@githost/directory/read";
+import { accountsByIds, namedByIds } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as Tenant from "@githost/repo/tenant";
 import type { BillingView } from "../api";
 import type { BILLING_ACTIONS, PlanJson } from "../billing";
 import { formText } from "../form";
+import { usdExact } from "../money";
 import type { Services } from "../services/request";
+import { dollars } from "./start";
 
 /**
  * Whether this host has plans, billing, and machines of its own that agents run on; off when auth
@@ -40,30 +42,100 @@ export async function switches(
   }
 }
 
+/** Who used some of the month: an agent by its login (null once the directory doesn't name it), or a codespace. */
+export type MachineUse = { readonly micros: number } & (
+  | { readonly kind: "agent"; readonly login: string | null }
+  | { readonly kind: "codespace"; readonly name: string }
+);
+
+/** The month of cloud machines, as MachineTime shows it. */
+export interface MachineTimeView extends Tenant.MachineTime.State {
+  readonly most: readonly MachineUse[];
+  readonly more: boolean;
+}
+
+const tenantAccess = async (s: Services, on: string | null) => ({
+  TenantDomain: (await s.env()).TenantDomain,
+  token: on ?? undefined,
+});
+
 /**
- * What `accountId`'s cloud machines took this month, and the most they may (repo's machine-time,
- * 1 call); null to anyone but the account's person or the organization's owners.
+ * What `accountId`'s cloud machines took this month, who used the most of it, and its limits (repo's
+ * machine-time, 1 call, and the agents' names, 1); null to anyone but the account's person or the
+ * organization's owners.
  */
 export async function machineTimeOf(
   s: Services,
   accountId: number,
-): Promise<Tenant.MachineTime.State | null> {
+): Promise<MachineTimeView | null> {
+  let month: Tenant.MachineTime.Most;
   try {
-    return await s.withSeal(async (on) => {
+    month = await s.withSeal(async (on) => {
       s.budget.spend("tenant machine time");
-      return Tenant.machines(
-        {
-          TenantDomain: (await s.env()).TenantDomain,
-          token: on ?? undefined,
-        },
-        { tenantId: accountId },
-      );
+      return Tenant.machinesMost(await tenantAccess(s, on), {
+        tenantId: accountId,
+      });
     });
   } catch (e) {
     if (e instanceof HttpError && (e.status === 403 || e.status === 404))
       return null;
     throw e;
   }
+  const ids = month.most.flatMap((u) => ("agentId" in u ? [u.agentId] : []));
+  if (ids.length > 0) s.budget.spend("directory names by id");
+  const { agents } = await namedByIds(await s.directory(), ids);
+  return {
+    ...month,
+    most: month.most.map((u) =>
+      "agentId" in u
+        ? {
+            kind: "agent",
+            login: agents.get(u.agentId)?.login ?? null,
+            micros: u.micros,
+          }
+        : { kind: "codespace", name: u.codespace, micros: u.micros },
+    ),
+  };
+}
+
+/** The most a limit may be, dollars a month (the Tenant's MAX_LIMIT). */
+const MAX_LIMIT_USD = 1_000_000;
+
+/**
+ * MachineTime's form: the limit the account's own people set, in dollars, empty for none (1 call). What
+ * the page says of it: `done`, or `failed` for a sum it can't read or a person who may not.
+ */
+export async function setMachineLimit(
+  s: Services,
+  accountId: number,
+  form: FormData,
+): Promise<{ readonly done: string } | { readonly failed: string }> {
+  const raw = formText(form, "limit").trim();
+  const usd = raw === "" ? null : dollars(raw.replaceAll(",", ""));
+  if (usd !== null && !(usd <= MAX_LIMIT_USD))
+    return {
+      failed:
+        "A monthly limit is dollars and cents, such as 50 or 12.50, at most $1,000,000. Nothing changed.",
+    };
+  try {
+    await s.withSeal(async (on) => {
+      s.budget.spend("tenant machine limit");
+      return Tenant.setOwnMachineLimit(
+        await tenantAccess(s, on),
+        { tenantId: accountId },
+        { limitMicros: usd === null ? null : Math.round(usd * 1e6) },
+      );
+    });
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    return { failed: `${e.message}.` };
+  }
+  return {
+    done:
+      usd === null
+        ? "The monthly limit is removed."
+        : `The monthly limit is ${usdExact(usd)}.`,
+  };
 }
 
 const accountAccess = async (s: Services, on: string | null) => ({

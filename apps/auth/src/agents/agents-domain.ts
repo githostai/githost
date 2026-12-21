@@ -25,6 +25,52 @@ async function putGrant(
   return AccountOps.json(await AgentsOps.setGrant(access, body, now));
 }
 
+/** POST /grant/named {repos}: one owner's repositories named for an agent that's made, and given (githost#648). */
+async function postGrantNamed(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const repos = AccountOps.isRecord(body) ? body["repos"] : undefined;
+  if (
+    !Array.isArray(repos) ||
+    !repos.every(
+      (id): id is number =>
+        typeof id === "number" && Number.isSafeInteger(id) && id > 0,
+    )
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "repos: a list of repositories' ids",
+    });
+  return AccountOps.json(
+    await AgentsOps.nameRepositories(access, repos, Date.now()),
+  );
+}
+
+/** POST /grant/repositories {repoId}: one repository more in the list its grant keeps it to. */
+async function postGrantRepository(
+  access: Account.ContextAccess,
+  request: Request,
+): Promise<Response> {
+  const body = await AccountOps.readJson(request);
+  const repoId = AccountOps.isRecord(body) ? body["repoId"] : undefined;
+  if (
+    typeof repoId !== "number" ||
+    !Number.isSafeInteger(repoId) ||
+    repoId <= 0
+  )
+    throw new HttpError({
+      status: 422,
+      type: "invalid",
+      message: "repoId: a repository's id",
+    });
+  return AccountOps.json(
+    await AgentsOps.addGrantRepository(access, repoId, Date.now()),
+  );
+}
+
 /** PUT /may-start {mayStart}: whether the agent may make and start agents (githost#530). */
 async function putMayStart(
   access: Account.ContextAccess,
@@ -82,14 +128,16 @@ async function postPlaceholders(
   return AccountOps.json(made, made.created ? 201 : 200);
 }
 
-/** POST /agents/restore: at the owner, an agent rebuilt from a backup by a site administrator. */
-async function postAgentRestore(
+/** POST /agents/by-admin: at the owner, an agent a site administrator makes for them. */
+async function postAgentByAdmin(
   access: Account.ContextAccess,
   request: Request,
 ): Promise<Response> {
-  const body = AgentsOps.parseRestoreBody(await AccountOps.readJson(request));
+  const body = AgentsOps.parseAdminCreateBody(
+    await AccountOps.readJson(request),
+  );
   return AccountOps.json(
-    await AgentsOps.restoreOwned(access, body, Date.now()),
+    await AgentsOps.makeByAdmin(access, body, Date.now()),
     201,
   );
 }
@@ -152,7 +200,7 @@ async function postStandingLost(
 }
 
 export {
-  postAgentRestore,
+  postAgentByAdmin,
   postPlaceholders,
   postStandingLost,
   getAgent,
@@ -162,6 +210,8 @@ export {
   postAcceptanceAgents,
   postAgents,
   postTokensReplace,
+  postGrantNamed,
+  postGrantRepository,
   putGrant,
   putMayStart,
   putListed,

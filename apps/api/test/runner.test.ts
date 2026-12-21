@@ -35,6 +35,39 @@ const past = (sent: readonly Sent[]) =>
     .filter((s) => !(s.to === "account" && s.path === "/runner/verify"))
     .map((s) => [s.to, s.method, s.path, s.authorization]);
 
+describe("a devcontainer.json as it is on the machine", () => {
+  const read = async (body: unknown, auth = AUTH) => {
+    const w = fakeWorld({ account: account() });
+    const r = await call(w, "POST", "/api/runner/devcontainer", { auth, body });
+    expect(past(w.sent)).toEqual([]);
+    return r;
+  };
+  const path = ".devcontainer/devcontainer.json";
+
+  it("is read as githost reads one, for a runner and nobody else", async () => {
+    const text = '{ // fixed\n "postCreateCommand": "pnpm install", }';
+    const r = await read({ path, text });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({
+      devcontainer: {
+        path,
+        commit: "",
+        recovery: false,
+        postCreateCommand: "pnpm install",
+      },
+    });
+    const other = "Bearer " + Credential.mint("n", OWNER);
+    expect((await read({ path, text }, other)).status).toBe(401);
+  });
+
+  it("says why one can't be applied, and refuses a path that isn't one", async () => {
+    const broken = await read({ path, text: "{" });
+    expect(broken.body).toMatchObject({ devcontainer: { recovery: true } });
+    expect((await read({ path: "../x", text: "{}" })).status).toBe(400);
+    expect((await read({ path })).status).toBe(400);
+  });
+});
+
 describe("the runner protocol's credential", () => {
   it("refuses none, a malformed one and one auth refuses with 401, charging the address for the bad ones", async () => {
     const w = fakeWorld({ account: account() });
@@ -261,12 +294,18 @@ describe("the runner protocol's calls", () => {
         sessions: [],
         folders: [],
         versions: { running: "0.1.0", installed: "0.2.0", claude: "<b>" },
+        machine: { state: "ShuttingDown", since: 5, idle_timeout_minutes: 30 },
+        claude_signed_in: false,
+        disk_total: 9e9,
       },
     });
     expect(r.status).toBe(200);
     expect(w.sent.find((s) => s.path === "/report")?.body).toEqual(
       expect.objectContaining({
         versions: { running: "0.1.0", installed: "0.2.0" },
+        machine: { state: "ShuttingDown", idle_timeout_minutes: 30 },
+        claude_signed_in: false,
+        disk_total: 9e9,
       }),
     );
   });
@@ -317,6 +356,61 @@ describe("the runner protocol's calls", () => {
       { repo: "plain", result: "failed" },
       { repo: "bare", result: "failed" },
     ]);
+  });
+
+  it("passes on the cause a runner names, where the causes table has it, with a state, a report and a job's answer", async () => {
+    const w = fakeWorld({
+      account: account(),
+      runnerQueue: (s) =>
+        s.path === "/report"
+          ? { status: 200, body: { stop: [], unknown: [] } }
+          : s.path === "/sessions/s-1/state"
+            ? { status: 204, body: null }
+            : undefined,
+    });
+    const why =
+      "its last turn failed: It hasn't answered since it was last started";
+    await call(w, "POST", "/api/runner/sessions/s-1/state", {
+      auth: AUTH,
+      body: { state: "asleep", why, status: "waiting", cause: "unanswered" },
+    });
+    expect(w.sent.at(-1)).toMatchObject({
+      path: "/sessions/s-1/state",
+      body: { state: "asleep", why, cause: "unanswered" },
+    });
+    // A machine stopped under its turn: its cut, and its cause.
+    await call(w, "POST", "/api/runner/sessions/s-1/state", {
+      auth: AUTH,
+      body: { state: "asleep", cause: "machine-stopped" },
+    });
+    expect(w.sent.at(-1)).toMatchObject({
+      body: { cut: "machine-stopped", cause: "machine-stopped" },
+    });
+    // One the table doesn't have is no cause.
+    await call(w, "POST", "/api/runner/sessions/s-1/state", {
+      auth: AUTH,
+      body: { state: "asleep", why, cause: "no-such-cause" },
+    });
+    expect(Reflect.get(Object(w.sent.at(-1)?.body), "cause")).toBeUndefined();
+    await call(w, "POST", "/api/runner/report", {
+      auth: AUTH,
+      body: {
+        sessions: [
+          {
+            session: "s-1",
+            agent: "o/a",
+            state: "ended",
+            why: "every command it ran failed",
+            cause: "sandbox-failed",
+          },
+        ],
+        folders: [],
+      },
+    });
+    expect(w.sent.at(-1)).toMatchObject({
+      path: "/report",
+      body: { sessions: [{ session: "s-1", cause: "sandbox-failed" }] },
+    });
   });
 
   it("refuses a report past its caps before the queue, and a session's state but running or asleep", async () => {
@@ -528,6 +622,7 @@ describe("the runner protocol's calls", () => {
           },
           sessions: [],
           openJobs: 0,
+          workflowRepos: [],
         },
       }),
     });
@@ -566,6 +661,7 @@ describe("the runner protocol's calls", () => {
           },
           sessions: [],
           openJobs: 0,
+          workflowRepos: [],
         },
       }),
     });
@@ -706,5 +802,51 @@ describe("a computer removing itself", () => {
     });
     expect(r.status).toBe(404);
     expect(w.sent).toEqual([]);
+  });
+});
+
+describe("what a person's codespace is opened on", () => {
+  const opened = async (body: unknown, status = 200) => {
+    const w = fakeWorld({
+      account: account((s) =>
+        s.path === "/codespaces/opened" ? { status, body } : undefined,
+      ),
+    });
+    const r = await call(w, "GET", "/api/runner/codespace", { auth: AUTH });
+    // Its person's Account, then the repository's name, and no more.
+    expect(past(w.sent).slice(0, 1)).toEqual([
+      ["account", "POST", "/codespaces/opened", "Bearer " + SEAL],
+    ]);
+    expect(past(w.sent).length).toBeLessThanOrEqual(2);
+    return r;
+  };
+  const git = { name: "Mara", email: "7+mara@noreply.githost.example" };
+  const said = { name: "harbor", git, refused: null, devcontainer: null };
+
+  it("names its repository, and says when that's gone", async () => {
+    const fullName: unknown = expect.stringMatching(/^[^/]+\/[^/]+$/);
+    const anyString: unknown = expect.any(String);
+    const r = await opened({ ...said, on: { repoId: 501, ref: "weeks" } });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({
+      codespace: {
+        ...said,
+        repository: {
+          name: fullName,
+          ref: "weeks",
+        },
+      },
+    });
+    const gone = await opened({ ...said, on: { repoId: 9_999, ref: "main" } });
+    expect(gone.body).toMatchObject({
+      codespace: { repository: null, refused: anyString },
+    });
+    const none = await opened({ ...said, on: null });
+    expect(none.body).toEqual({ codespace: { ...said, repository: null } });
+  });
+
+  it("is a 404 for any other runner", async () => {
+    const r = await opened({ type: "not-found", message: "Not Found" }, 404);
+    expect(r.status).toBe(404);
   });
 });

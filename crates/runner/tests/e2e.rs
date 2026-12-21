@@ -32,6 +32,9 @@ struct State {
     /// How long git's fetches take before they answer.
     slow_git: Duration,
     bad_auth: u32,
+    /// The job is over: its reports and log are refused, and how often one was.
+    refuse: bool,
+    refused: u32,
     job_run: BTreeMap<u64, u64>,
     artifacts: Vec<FakeArtifact>,
     caches: Vec<FakeCache>,
@@ -178,6 +181,15 @@ fn serve(st: &Arc<Mutex<State>>, repos: &Path, mut req: tiny_http::Request) {
         st.lock().unwrap().bad_auth += 1;
         req.respond(tiny_http::Response::from_string("forbidden").with_status_code(403)).ok();
         return;
+    }
+    {
+        let mut s = st.lock().unwrap();
+        if s.refuse && right == SECRET {
+            s.refused += 1;
+            drop(s);
+            req.respond(tiny_http::Response::from_string("isn't running").with_status_code(403)).ok();
+            return;
+        }
     }
     st.lock().unwrap().job_calls.push((url.clone(), token.clone()));
     let mut body = Vec::new();
@@ -407,7 +419,7 @@ fn shared_with(fake: &Fake, data: &Path, actions_url: &str) -> Arc<Shared> {
     let cfg = Arc::new(Config {
         data: data.to_path_buf(),
         sandbox: Sandbox::none("tests"),
-        limits: Limits::default(),
+        limits: Some(Limits::default()),
         actions_url: actions_url.into(),
         path: std::env::var("PATH").unwrap(),
         name: "test-runner".into(),
@@ -524,7 +536,7 @@ fn run_one(sh: &Shared, j: JobReq) {
     let own = matches!(sh.cfg.sandbox.kind, Kind::Own);
     let alone = own.then(|| ALONE.lock().unwrap());
     let flag = one::take(sh, &j);
-    one::run(sh, j, flag);
+    one::run(sh, j, flag, || {});
     if own {
         std::fs::remove_dir_all(sh.cfg.data.join("work")).unwrap();
     }
@@ -1137,6 +1149,63 @@ jobs:
     std::fs::remove_dir_all(&root).ok();
 }
 
+/// On a person's own computer a job has their home folder and its programs, no limits of ours, and no
+/// warning about a runner they never set up.
+#[test]
+fn a_persons_computer_runs_a_job_as_them() {
+    let root = tmp("person");
+    let repos = root.join("repos");
+    let fake = Fake::start(&repos);
+    let home = root.join("home");
+    std::fs::create_dir_all(home.join(".cargo/bin")).unwrap();
+    std::fs::write(home.join("mark"), "theirs").unwrap();
+    let sha = commit(&repos, "acme/p", &[(".github/workflows/p.yml", "on: push\njobs:\n  p:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          echo \"mark=$(cat \"$HOME/mark\") path=$PATH files=$(ulimit -f)\"\n")]);
+    let mut sh = Arc::into_inner(with_sandbox(shared(&fake, &root.join("data")), Sandbox::person(home.clone()))).unwrap();
+    let mut cfg = Arc::into_inner(sh.cfg).unwrap();
+    cfg.limits = None;
+    sh.cfg = Arc::new(cfg);
+    push(&fake, &Arc::new(sh), "acme/p", &sha, json!({}));
+    let l = fake.log("p");
+    assert_eq!(fake.conclusion("p"), "success", "{l}");
+    assert!(l.contains("mark=theirs"), "{l}");
+    assert!(l.contains(&home.join(".cargo/bin").display().to_string()), "{l}");
+    assert!(l.contains("files=unlimited"), "{l}");
+    assert!(l.contains("Sandbox: none: steps run as the person") && !l.contains("GITHOST_RUNNER_ALLOW_UNISOLATED"), "{l}");
+    assert!(fake.final_status("p").annotations.is_empty());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+/// githost refusing what a job says means the job is over there (its computer taken back, or cancelled
+/// and given up on): its steps stop, and its log isn't sent again and again.
+#[test]
+fn a_job_githost_refuses_stops() {
+    let root = tmp("refused");
+    let repos = root.join("repos");
+    let fake = Fake::start(&repos);
+    let sha = commit(&repos, "acme/r", &[(".github/workflows/r.yml", "on: push\njobs:\n  r:\n    runs-on: ubuntu-latest\n    steps:\n      - run: while :; do echo tick; sleep 0.2; done\n")]);
+    let sh = shared(&fake, &root.join("data"));
+    let st = fake.state.clone();
+    let refuser = std::thread::spawn(move || {
+        while !st.lock().unwrap().statuses.iter().any(|(_, s)| s.steps.iter().any(|s| s.status == "in_progress")) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // githost ended it itself, and takes nothing more from it.
+        let mut s = st.lock().unwrap();
+        let (id, mut last) = s.statuses.last().unwrap().clone();
+        last.status = "completed".into();
+        last.conclusion = Some("cancelled".into());
+        s.statuses.push((id, last));
+        s.refuse = true;
+    });
+    let t = Instant::now();
+    push(&fake, &sh, "acme/r", &sha, json!({}));
+    refuser.join().unwrap();
+    assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
+    let refused = fake.state.lock().unwrap().refused;
+    assert!((1..=3).contains(&refused), "asked {refused} times after the first refusal");
+    std::fs::remove_dir_all(&root).ok();
+}
+
 fn with_sandbox(sh: Arc<Shared>, sandbox: Sandbox) -> Arc<Shared> {
     let mut sh = Arc::into_inner(sh).unwrap();
     let mut cfg = Arc::into_inner(sh.cfg).unwrap();
@@ -1438,6 +1507,7 @@ jobs:
         s.job_ids.insert(id, key.into());
         s.job_run.insert(id, 5);
     }
+    let said = root.join("stderr");
     let mut child = Command::new(env!("CARGO_BIN_EXE_githost-job-runner"))
         .args(["--listen", "127.0.0.1:0", "--data"])
         .arg(root.join("data"))
@@ -1445,11 +1515,13 @@ jobs:
         .env("GITHOST_RUNNER_SECRET", RUNNER_SECRET)
         .env("GITHOST_RUNNER_ALLOW_UNISOLATED", "1")
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(std::fs::File::create(&said).unwrap())
         .spawn()
         .unwrap();
     let mut line = String::new();
     std::io::BufRead::read_line(&mut std::io::BufReader::new(child.stdout.take().unwrap()), &mut line).unwrap();
+    // It prints where it listens, or stops and says why: started as root, say, which it refuses.
+    assert!(!line.is_empty(), "the runner stopped before it listened: {}", std::fs::read_to_string(&said).unwrap());
     let base = format!("http://{}", line.trim().rsplit(' ').next().unwrap());
     let post = |path: &str, v: &Value| ureq::post(format!("{base}{path}")).header("x-githost-secret", RUNNER_SECRET).config().http_status_as_error(false).build().send_json(v).unwrap();
     // All but its health takes the runner's own secret, which no job's token is.

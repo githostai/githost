@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
 import {
@@ -166,6 +167,65 @@ describe("choosing where an agent runs", () => {
     expect((await choose(on("githost"), ACCOUNTS.stranger)).status).toBe(404);
     expect((await choose(on("githost"), ACCOUNTS.agent)).status).toBe(200);
   });
+
+  it("takes a codespace of the one choosing, and answers another's as none (program#474)", async () => {
+    await world();
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      for (const [id, createdBy] of [
+        ["rharbor", ACCOUNTS.person],
+        ["rsomeone", ACCOUNTS.stranger],
+      ] as const)
+        RunnerSql.insert(state.storage.sql, {
+          accountId: ACCOUNTS.person,
+          id,
+          name: id,
+          kind: "codespace",
+          capacity: 2,
+          hash: null,
+          agentId: null,
+          createdBy,
+          createdAt: Date.now(),
+        });
+    });
+    expect((await choose(on("computer", "rharbor"))).body).toMatchObject({
+      holds: on("computer", "rharbor"),
+    });
+    expect((await choose(on("computer", "rsomeone"))).status).toBe(404);
+  });
+
+  it("goes to a chosen codespace of theirs that isn't standing by, with no computer joined (program#474)", async () => {
+    await world();
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      const { sql } = state.storage;
+      RunnerSql.revoke(
+        sql,
+        { accountId: ACCOUNTS.person, id: "r1" },
+        1,
+        "owner",
+      );
+      RunnerSql.insert(sql, {
+        accountId: ACCOUNTS.person,
+        id: "rharbor",
+        name: "harbor",
+        kind: "codespace",
+        capacity: 2,
+        hash: null,
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+        createdAt: Date.now(),
+      });
+    });
+    const chosen = on("computer", "rharbor");
+    expect((await choose(chosen)).body).toEqual({
+      chosen,
+      holds: chosen,
+      next: chosen,
+    });
+    // Chosen nowhere in particular, a computer is none of theirs: it isn't offered.
+    expect((await choose(on("computer"))).body).toMatchObject({
+      next: "no-computer",
+    });
+  });
 });
 
 describe("a start's pick, once it's chosen", () => {
@@ -314,18 +374,12 @@ describe("with nobody having chosen, the page and the start agree", () => {
     });
   });
 
-  it("that one whose computer was removed starts nowhere until a person chooses", async () => {
+  it("that one whose computer was removed, with none left, goes back to githost, where it could have started when it was made (githost#237)", async () => {
     await world();
     await keep(true);
     await ranOn("r1", "computer");
     await takeOff();
-    expect(await view()).toMatchObject({ next: "no-computer" });
-    const refused = await start();
-    expect(refused.status).toBe(422);
-    expect(refused.body).toMatchObject({
-      type: "no-computer",
-      message: "The computer it ran on was removed. Choose where it runs",
-    });
+    expect(await view()).toMatchObject({ next: on("githost") });
     // Chosen to run on a computer, it's told so: the one it ran on isn't what's missing.
     expect((await choose(on("computer"))).body).toMatchObject({
       next: "no-computer",
@@ -337,6 +391,63 @@ describe("with nobody having chosen, the page and the start agree", () => {
       next: on("githost"),
     });
     expect((await start()).body).toMatchObject({ place: "codespace" });
+  });
+
+  it("that one whose computer was removed says so on the session it starts on githost (githost#237)", async () => {
+    await world();
+    await keep(true);
+    await ranOn("r1", "computer");
+    await takeOff();
+    expect((await start()).body).toMatchObject({
+      place: "codespace",
+      overflowed: "removed",
+    });
+  });
+
+  it("that a person chose a computer for, and it was removed, starts where nobody choosing would send it (githost#237)", async () => {
+    await world();
+    await keep(true);
+    await ranOn("r1", "computer");
+    await choose(on("computer", "r1"));
+    await takeOff();
+    expect(await view()).toMatchObject({ chosen: null, next: on("githost") });
+    expect((await start()).body).toMatchObject({
+      place: "codespace",
+      overflowed: "removed",
+    });
+  });
+
+  it("that a person chose a computer for keeps the place when it's removed, on another computer or on githost (githost#237)", async () => {
+    await world();
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      RunnerSql.insert(state.storage.sql, {
+        accountId: ACCOUNTS.person,
+        id: "r2",
+        name: "desktop",
+        kind: "local",
+        capacity: 4,
+        hash: "h2",
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+        createdAt: Date.now(),
+        revokedAt: null,
+        revokedBy: null,
+      });
+    });
+    await choose(on("computer", "r1"), CHILD);
+    await choose(on("computer-or-githost", "r1"));
+    await takeOff();
+    expect(await view()).toMatchObject({
+      chosen: on("computer-or-githost"),
+      next: on("computer-or-githost"),
+    });
+    const child = await call(
+      "person",
+      await principalSeal("person", "session"),
+      "GET",
+      "/places/" + String(CHILD),
+    );
+    expect(child.body).toMatchObject({ chosen: null });
   });
 
   it("that a session in somebody's own Claude Code doesn't count as having run", async () => {

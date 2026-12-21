@@ -28,6 +28,16 @@ const PACKS_OBJECT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "packs",
+    method: "POST",
+    path: "/packs/reach-changed",
+    accepts: [service(PACK_JOBS.iss, PACK_JOBS.purpose)],
+    subrequests: 0,
+    summary:
+      "The engine found the reachable set it was given changed since its scan stored it (ReachChanged → {scans}), from repo's githost-pack-jobs consumer: a scan is due, once for a set in force, and a repeat or an older set changes nothing.",
+    rows: { read: 8, written: 4 },
+  },
+  {
+    aspect: "packs",
     method: "GET",
     path: "/packs/reclaim",
     accepts: [service(RECLAIM_STATE.iss, RECLAIM_STATE.purpose)],
@@ -82,12 +92,24 @@ const PACKS_CONSUMERS: readonly Consumer[] = [
     maxBatchSize: 10,
     subrequestsPerMessage: 3,
     summary:
-      "The engine's pack-job reports: each to its repository's RepoDomain, POST /packs/jobs/:job_id; one too large for a message read back from R2 first and deleted once delivered.",
+      "The engine's pack-job reports: each to its repository's RepoDomain, POST /packs/jobs/:job_id; one too large for a message read back from R2 first and deleted once delivered. And a reachable set found changed (ReachChanged): POST /packs/reach-changed, one call.",
   },
 ];
 
+/**
+ * The most packs listed that a use reading the whole list is budgeted for: a push's start and commit
+ * and a code read (their grants name the packs), a job's swap and the steps that plan one. The list
+ * grows a pack a push and shrinks a merge at a time, and nothing holds it under this but merges: past
+ * JobsOps.MAX_MERGE packs a merge goes ahead of any other job (noteRepack). So a use over its rows
+ * with a list longer than this says merges fell behind, not that the use costs too much. Measured at
+ * 85 at most beside four people pushing without a stop and a removal going (commit-removed's system
+ * test, githost/githost#651); before merges went ahead, 1,370.
+ */
+const LISTED_MOST = 128;
+
 export {
   CHECK,
+  LISTED_MOST,
   PACK_JOBS,
   PACKS_CONSUMERS,
   PACKS_OBJECT_ROUTES,

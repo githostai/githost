@@ -11,7 +11,6 @@
 //!
 //! Bounded, and closed when it can't tell: a fixed budget of tree reads and commits walked per push.
 //! Past either, the ref's answer is `unknown`, and the gateway refuses it saying so.
-use std::collections::{HashSet, VecDeque};
 
 use gix::ObjectId;
 use gix::bstr::{BString, ByteSlice};
@@ -169,6 +168,10 @@ pub struct RefCheck {
     /// Something outside the scopes didn't count because the merge base has it too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excused: Option<Excused>,
+    /// The branch and the default branch have more than one best merge base (a criss-cross merge), so
+    /// nothing was excused: `outside` may hold paths the writer never changed.
+    #[serde(rename = "crissCross", skip_serializing_if = "std::ops::Not::not")]
+    pub criss_cross: bool,
 }
 
 /// What a check took the merge base's word for: the base, and the first path (sorted).
@@ -200,7 +203,11 @@ pub fn check(db: impl Find + Copy, spec: &Spec, wants: Vec<Want>) -> Vec<RefChec
                 };
             }
             match one(db, spec, &w, &mut trees, &mut commits) {
-                Some((mut paths, excused)) => {
+                Some(Found {
+                    mut paths,
+                    excused,
+                    criss_cross,
+                }) => {
                     paths.sort();
                     let count = paths.len();
                     paths.truncate(REPORT);
@@ -210,6 +217,7 @@ pub fn check(db: impl Find + Copy, spec: &Spec, wants: Vec<Want>) -> Vec<RefChec
                         count,
                         unknown: false,
                         excused,
+                        criss_cross,
                     }
                 }
                 None => RefCheck {
@@ -222,6 +230,15 @@ pub fn check(db: impl Find + Copy, spec: &Spec, wants: Vec<Want>) -> Vec<RefChec
         .collect()
 }
 
+/// One ref's answer: its paths outside the scopes, what its merge base excused of them, and whether
+/// it had more than one best base, so that nothing was.
+#[derive(Debug, PartialEq)]
+struct Found {
+    paths: Vec<String>,
+    excused: Option<Excused>,
+    criss_cross: bool,
+}
+
 /// The ref's paths outside the scopes, and what its merge base excused of them; None: unknown.
 fn one(
     db: impl Find + Copy,
@@ -229,7 +246,7 @@ fn one(
     w: &Want,
     trees: &mut usize,
     commits: &mut usize,
-) -> Option<(Vec<String>, Option<Excused>)> {
+) -> Option<Found> {
     let mut walk = Walk {
         db,
         budget: trees,
@@ -253,15 +270,22 @@ fn one(
     walk.diff(&mut BString::default(), Some(new), against)?;
     let candidates = walk.out;
     if candidates.is_empty() {
-        return Some((candidates, None));
+        return Some(Found { paths: candidates, excused: None, criss_cross: false });
     }
     // A branch: what its merge base with the default branch already had isn't the writer's change.
     let Some(default) = w.default else {
-        return Some((candidates, None));
+        return Some(Found { paths: candidates, excused: None, criss_cross: false });
     };
-    let Some(base) = merge_base(db, tip, default, commits)? else {
-        return Some((candidates, None));
+    let Some(bases) = merge_bases(db, tip, default, commits)? else {
+        return Some(Found { paths: candidates, excused: None, criss_cross: false });
     };
+    // After a criss-cross merge there's more than one best base, and the excuse names one, which the
+    // gateway checks was a tip here (git-push-checks.ts pathRefusal): excuse nothing, so none goes
+    // unchecked. It errs closed.
+    if bases.len() > 1 {
+        return Some(Found { paths: candidates, excused: None, criss_cross: true });
+    }
+    let base = *bases.first()?;
     let base_tree = walk_root(db, base)?;
     let new_tree = new;
     let mut out = Vec::new();
@@ -276,7 +300,11 @@ fn one(
         }
     }
     let base = base.to_string();
-    Some((out, excused.map(|path| Excused { base, path })))
+    Some(Found {
+        paths: out,
+        excused: excused.map(|path| Excused { base, path }),
+        criss_cross: false,
+    })
 }
 
 /// The object `id` names once its tags are followed (at most TAGS of them); None: unreadable.
@@ -335,49 +363,72 @@ fn entry_at(db: impl Find + Copy, root: ObjectId, path: &[u8], budget: &mut usiz
     Some(None)
 }
 
-/// A merge base of `a` and `b`: every ancestor of `b` (breadth-first, at most the budget), then
-/// `a`'s ancestors breadth-first until one is among them. Some(None): no common ancestor within
-/// what was walked of `a` and all of `b`'s history; None: out of budget (unknown). An older common
-/// ancestor than the best counts more paths as the writer's, never fewer: it errs closed.
-fn merge_base(
+/// The best merge bases of `a` and `b`, as git finds them (gix's `merge_base`: both histories walked
+/// newest first, stopping once only commits older than a common one are left), so its cost is the
+/// commits newer than the base on either side, never the whole history (commits sharing a date are
+/// told apart by the order they were reached, so many in one second cost more, up to the budget).
+/// Every one is best: none is an ancestor of another, and an older common ancestor is never among
+/// them, since excusing a path against one could pass a branch that puts back what the default
+/// branch changed since.
+/// Some(None): no common ancestor; None: out of budget, or a commit that couldn't be read (unknown).
+fn merge_bases(
     db: impl Find + Copy,
     a: ObjectId,
     b: ObjectId,
     budget: &mut usize,
-) -> Option<Option<ObjectId>> {
-    let parents = |id: ObjectId| -> Option<Vec<ObjectId>> {
-        let mut buf = Vec::new();
-        let c = db.find_commit(&id, &mut buf).ok()?;
-        Some(c.parents().collect())
+) -> Option<Option<Vec<ObjectId>>> {
+    let counted = Counted {
+        db,
+        left: std::cell::Cell::new(*budget),
+        stopped: std::cell::Cell::new(false),
     };
-    let mut seen_b = HashSet::new();
-    let mut q = VecDeque::from([b]);
-    while let Some(id) = q.pop_front() {
-        if !seen_b.insert(id) {
-            continue;
-        }
-        if *budget == 0 {
-            return None;
-        }
-        *budget -= 1;
-        q.extend(parents(id)?);
+    let found = {
+        let mut graph = gix::revwalk::Graph::new(&counted, None);
+        gix::revision::plumbing::merge_base(a, &[b], &mut graph)
+    };
+    *budget = counted.left.get();
+    if counted.stopped.get() {
+        return None;
     }
-    let mut seen_a = HashSet::new();
-    let mut q = VecDeque::from([a]);
-    while let Some(id) = q.pop_front() {
-        if seen_b.contains(&id) {
-            return Some(Some(id));
+    Some(found.ok()?.map(|bases| bases.into_iter().collect()))
+}
+
+/// The push's object store, counting the commits read against its budget. Past the budget, or at a
+/// commit it can't find (which gix's walk would take as no parent, and so as a root), it stops.
+struct Counted<D> {
+    db: D,
+    left: std::cell::Cell<usize>,
+    stopped: std::cell::Cell<bool>,
+}
+
+impl<D: Find> Find for Counted<D> {
+    fn try_find<'a>(
+        &self,
+        id: &gix::oid,
+        buffer: &'a mut Vec<u8>,
+    ) -> gix::Result<Option<gix::objs::Data<'a>>> {
+        let stop = || {
+            self.stopped.set(true);
+            gix::Error::from_error(std::io::Error::other(
+                "the path check's merge base is out of budget",
+            ))
+        };
+        if self.stopped.get() {
+            return Err(stop());
         }
-        if !seen_a.insert(id) {
-            continue;
+        let found = self.db.try_find(id, buffer)?;
+        match found {
+            None => Err(stop()),
+            Some(d) if d.kind == gix::objs::Kind::Commit => {
+                if self.left.get() == 0 {
+                    return Err(stop());
+                }
+                self.left.set(self.left.get() - 1);
+                Ok(Some(d))
+            }
+            Some(d) => Ok(Some(d)),
         }
-        if *budget == 0 {
-            return None;
-        }
-        *budget -= 1;
-        q.extend(parents(id)?);
     }
-    Some(None)
 }
 
 struct Walk<'a, D> {
@@ -521,6 +572,143 @@ mod tests {
             "README.md is outside the first scope"
         );
         assert!(!two.allows(b"projects/billing/a"));
+    }
+
+    /// A commit dated `t` seconds into 2026, so the walk's newest-first order doesn't depend on
+    /// how fast the test runs.
+    fn c_at(r: &Repo, msg: &str, t: u32) -> ObjectId {
+        let date = format!("{} +0000", 1_767_225_600 + u64::from(t));
+        r.git(&["add", "-A"]);
+        let out = std::process::Command::new("git")
+            .args(["commit", "-q", "-m", msg])
+            .current_dir(&r.dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_AUTHOR_NAME", "alice")
+            .env("GIT_AUTHOR_EMAIL", "alice@example")
+            .env("GIT_COMMITTER_NAME", "alice")
+            .env("GIT_COMMITTER_EMAIL", "alice@example")
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        r.head()
+    }
+
+    #[test]
+    fn a_merge_base_costs_how_far_back_it_is_not_how_long_history_is() {
+        let r = Repo::new("pathgrant-long-history");
+        r.write("a.txt", "0");
+        c_at(&r, "root", 0);
+        let mut fork = None;
+        for i in 1..=60 {
+            r.write("a.txt", &i.to_string());
+            let id = c_at(&r, &format!("main {i}"), i * 60);
+            if i == 55 {
+                fork = Some(id);
+            }
+        }
+        let fork = fork.unwrap();
+        let main = r.head();
+        r.git(&["checkout", "-q", "-b", "hotfix", &fork.to_string()]);
+        r.write("b.txt", "fix");
+        let fix = c_at(&r, "fix", 61 * 60);
+        let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
+        let db = Both {
+            live: &live,
+            new: None,
+        };
+        let mut budget = 20_000;
+        let got = merge_bases(db, fix, main, &mut budget);
+        let used = 20_000 - budget;
+        assert_eq!(got, Some(Some(vec![fork])));
+        // The base is 5 commits behind main and 1 behind the fix: what's read is about that, not
+        // main's 61 commits.
+        assert!(used <= 12, "read {used} commits");
+        // Unrelated histories, walked whole within budget: no base.
+        r.git(&["checkout", "-q", "--orphan", "alone"]);
+        r.write("c.txt", "alone");
+        let alone = c_at(&r, "alone", 30);
+        let mut budget = 1000;
+        assert_eq!(merge_bases(db, alone, main, &mut budget), Some(None));
+        // Out of budget: unknown.
+        let mut budget = 3;
+        assert_eq!(merge_bases(db, alone, main, &mut budget), None);
+    }
+
+    #[test]
+    fn putting_back_what_main_changed_is_the_writers_even_with_an_older_ancestor_for_a_parent() {
+        let r = Repo::new("pathgrant-older-parent");
+        r.write("projects/billing/plan.md", "v0");
+        let older = c(&r, "older");
+        r.write("projects/billing/plan.md", "v1");
+        let best = c(&r, "billing v1");
+        r.write("projects/geo/plan.md", "geo");
+        let main = c(&r, "geo");
+        // The tip sets billing back to v0, with the older commit as its first parent and the best
+        // base as its second: walked breadth-first from the tip, the older one is met first.
+        r.git(&["checkout", "-q", "-b", "back", &best.to_string()]);
+        r.write("projects/billing/plan.md", "v0");
+        r.git(&["add", "-A"]);
+        let tree = r.git(&["write-tree"]);
+        let tip = r.git(&[
+            "commit-tree",
+            tree.trim(),
+            "-p",
+            &older.to_string(),
+            "-p",
+            &best.to_string(),
+            "-m",
+            "billing back to v0",
+        ]);
+        let tip = ObjectId::from_hex(tip.trim().as_bytes()).unwrap();
+        let s = spec(&[&["projects/geo/"]]);
+        let got = run(&r, &s, vec![want("refs/heads/back", None, tip, Some(main))]);
+        assert_eq!(got[0].outside, ["projects/billing/plan.md"], "{got:?}");
+        assert!(!got[0].unknown);
+    }
+
+    #[test]
+    fn after_a_criss_cross_merge_nothing_is_excused() {
+        let r = Repo::new("pathgrant-criss-cross");
+        r.write("projects/billing/plan.md", "v0");
+        r.write("projects/geo/plan.md", "g0");
+        c(&r, "root");
+        r.git(&["checkout", "-q", "-b", "other"]);
+        r.write("projects/geo/other.md", "o");
+        let x = c(&r, "other");
+        r.git(&["checkout", "-q", "main"]);
+        r.write("projects/billing/plan.md", "v1");
+        let y = c(&r, "billing v1");
+        // Each side merges the other: two best bases, x and y.
+        r.git(&["merge", "-q", "--no-edit", &x.to_string()]);
+        r.write("projects/billing/plan.md", "v2");
+        let main = c(&r, "billing v2");
+        r.git(&["checkout", "-q", "other"]);
+        r.git(&["merge", "-q", "--no-edit", &y.to_string()]);
+        let tip = r.head();
+        let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
+        let db = Both {
+            live: &live,
+            new: None,
+        };
+        let mut budget = 1000;
+        let mut bases = merge_bases(db, tip, main, &mut budget).unwrap().unwrap();
+        bases.sort();
+        let mut both = vec![x, y];
+        both.sort();
+        assert_eq!(bases, both, "two best bases");
+        let s = spec(&[&["projects/geo/"]]);
+        let got = run(&r, &s, vec![want("refs/heads/other", None, tip, Some(main))]);
+        // billing is v1 at the tip, as at y: one best base would excuse it, two don't.
+        assert_eq!(got[0].outside, ["projects/billing/plan.md"], "{got:?}");
+        assert_eq!(got[0].excused, None);
+        assert!(got[0].criss_cross);
+        assert_eq!(
+            serde_json::to_value(&got[0]).unwrap()["crissCross"],
+            serde_json::json!(true)
+        );
     }
 
     #[test]

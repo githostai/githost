@@ -4,6 +4,8 @@
 // owner's Account's (auth's agents aspect), which decides who may; what each reaches and did is the
 // owner's Tenant's (its feed), read only for the owner's own list.
 
+import { waitsForPlace } from "@githost/lib/machine-state";
+import { causeRow } from "@githost/lib/causes";
 import { getAccount } from "@githost/auth/account-client";
 import {
   listAgents,
@@ -75,9 +77,12 @@ export function agentShape(
     created_at: iso(a.createdAt),
     revoked: a.key.revoked,
     // An organization's agent whose creator left it (as its user says, agentTree).
-    stopped: a.creatorLeft
-      ? { reason: "creator_left", org: owner.login }
-      : null,
+    // For a reader who doesn't read its statuses, only that it isn't available, whatever holds it.
+    stopped: a.unavailable
+      ? { reason: "unavailable" as const }
+      : a.creatorLeft
+        ? { reason: "creator_left" as const, org: owner.login }
+        : null,
     // githost's: what it reaches and when it last pushed or acted, in the owner's own list.
     ...(stats === undefined
       ? {}
@@ -501,18 +506,91 @@ const RUN_STATUS = {
 } as const;
 
 /**
- * Its run in agent-life's shape, from today's compact state: an ended one's conclusion, cause and
- * message aren't on the row yet (null), until step 5's run transitions replace this mapping. None:
- * null.
+ * Whom it can't go on without, in one of two exact shapes: words it said (a message, or a mention in a
+ * repository's `issue/12`), or a start held on its person, on their codespace or computer, with why and
+ * which machine. Null: nobody, or a reader who isn't told why it waits.
  */
-function runOf(r: Tenant.Listing.Run) {
-  if (r.state === "none" || r.session === null) return null;
+export interface WaitingForWords {
+  readonly id: number;
+  readonly since: string | null;
+  /** message, mention…; null where it didn't say. */
+  readonly on: string | null;
+  readonly repository_id: number | null;
+  readonly thing: string | null;
+}
+
+export interface WaitingForHeld {
+  readonly id: number;
+  readonly since: string | null;
+  readonly on: "codespace" | "computer";
+  /** sandbox, runner or sign-in for a codespace; offline for a computer. */
+  readonly reason: string;
+  /** `name`: the codespace's address (/codespaces/<name>) or the computer's name; `display_name`: what it shows. */
+  readonly machine: { readonly name: string; readonly display_name: string };
+}
+
+function waitingForOf(
+  asks: Tenant.Listing.Asks | null,
+): WaitingForWords | WaitingForHeld | null {
+  if (asks === null) return null;
+  const since = iso(asks.at);
+  if (
+    (asks.on === "codespace" || asks.on === "computer") &&
+    asks.thing !== null &&
+    asks.machine !== null
+  )
+    return {
+      id: asks.account,
+      since,
+      on: asks.on,
+      reason: asks.thing,
+      machine: {
+        name: asks.machine,
+        display_name: asks.machineName ?? asks.machine,
+      },
+    };
+  return {
+    id: asks.account,
+    since,
+    on: asks.on,
+    repository_id: asks.repoId,
+    thing: asks.thing,
+  };
+}
+
+/**
+ * Its run in agent-life's shape, from its listing row: the live session's, or with none the newest that
+ * ended, `completed` with the conclusion its cause gives (lib's causes table; one that only waits, or
+ * none named, is a `failure`, as githostd says it). Asleep, a refused wake's cause. Never run: null.
+ */
+function runOf({
+  run: r,
+  machine,
+}: Pick<Tenant.Listing.Listed, "run" | "machine">) {
+  if (r.state === "none")
+    return r.last === null
+      ? null
+      : {
+          id: r.last,
+          status: "completed",
+          conclusion: causeRow(r.cause ?? "ended").conclusion ?? "failure",
+          cause: r.cause ?? "ended",
+          until: null,
+          message: null,
+          since: iso(r.since),
+        };
+  if (r.session === null) return null;
   return {
     id: r.session,
-    // Between turns, a running session waits for what comes next, as an asleep one does.
-    status: r.resting === null ? RUN_STATUS[r.state] : "waiting",
+    // Asked awake and waiting for a place to run in, it's queued, as a start is. Between turns, a running
+    // session waits for what comes next, as an asleep one does.
+    status: waitsForPlace(r.state, machine?.state ?? null)
+      ? "queued"
+      : r.resting === null
+        ? RUN_STATUS[r.state]
+        : "waiting",
     conclusion: null,
-    cause: null,
+    cause: r.state === "asleep" ? r.cause : null,
     until: null,
     message: null,
     since: iso(r.since),
@@ -568,6 +646,8 @@ function withMeOf(names: Named, w: Tenant.Listing.WithMe) {
         ? null
         : { ...said(w.last), heard_at: iso(w.last.heardAt) },
     next: w.next === null ? null : said(w.next),
+    // Where it waits for the viewer, the newest message it sent them: what it asked.
+    asked: w.asked === null ? null : said(w.asked),
   };
 }
 
@@ -631,9 +711,12 @@ export function listedShape(
     // For good: it's here for what it last said (status order). Null for a live one.
     retired_at: iso(a.retiredAt),
     // An organization's agent whose creator left it (as its user says, agentTree).
-    stopped: a.creatorLeft
-      ? { reason: "creator_left", org: owner.login }
-      : null,
+    // For a reader who doesn't read its statuses, only that it isn't available, whatever holds it.
+    stopped: a.unavailable
+      ? { reason: "unavailable" as const }
+      : a.creatorLeft
+        ? { reason: "creator_left" as const, org: owner.login }
+        : null,
     ...(stats === undefined
       ? {}
       : {
@@ -672,6 +755,8 @@ export function listedShape(
             cause: "suspended" as const,
             by: a.stop.by,
             reason: a.stop.why ?? null,
+            // The agent, or person, it was suspended with; null for a suspension of its own.
+            top: a.stop.top ?? null,
           }
         : b !== null && b.exhaustedAt !== null
           ? {
@@ -679,9 +764,17 @@ export function listedShape(
               cause: "budget" as const,
               by: null,
               reason: null,
+              top: null,
             }
           : null,
-    run: runOf(a.run),
+    run: runOf(a),
+    // Whom it can't go on without, by account id, since when, and on what (message, mention…, and for a
+    // mention its repository by id and `issue/12`): it said it's asking (send's or comment's asks), and it's
+    // between turns or asleep. Null otherwise, and for a reader who isn't told why it waits.
+    // A start held on its person (on codespace or computer) says why instead (`reason`: sandbox, runner,
+    // sign-in or offline), and on which machine (`machine`: its name, for /codespaces/<name>, and the name
+    // it shows); only they are told it.
+    waiting_for: waitingForOf(a.asks),
     // What stopped it that nobody chose, as GET /user/home/stops counts it; null when nothing did.
     stopped_by:
       a.incident === null
@@ -714,7 +807,7 @@ export function listedShape(
     // What it's on, for whoever may read its repository; withheld otherwise.
     goal: a.goal,
     goal_withheld: a.goalWithheld,
-    // The goal it was set, for whoever reads its statuses (null with status_withheld).
+    // The goal it was set, for whoever answers for it (null with spend_withheld).
     held_goal: heldGoalOf(names, a),
     // What was chosen for it, null where nobody chose; what runs is its session's to say.
     model: a.choice.model,
@@ -748,6 +841,8 @@ export function listedShape(
             at: iso(s.at),
           },
     status_withheld: a.statusWithheld,
+    status_elsewhere: a.statusElsewhere,
+    spend_withheld: a.spendWithheld,
     ready_for_you: a.readyForYou,
     changed_at: iso(a.changedAt === 0 ? null : a.changedAt),
     // The viewer's own newest message to it, when it was heard and what it sent them next, with

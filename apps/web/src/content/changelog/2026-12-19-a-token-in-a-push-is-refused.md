@@ -8,4 +8,4 @@ docs:
 ---
 
 Push a githost token by accident and githost refuses the push, names the commit and line it's on, and
-revokes the token.
+revokes the token. The key of a computer that runs your agents keeps working, and its owner is told.

@@ -45,7 +45,7 @@ export function versionNotices(v: RunnerVersions): VersionNotice[] {
   )
     notices.push({
       lead: `githost-runner ${v.runnerInstalledVersion} is installed on this computer, but ${v.runnerVersion} is still running. It goes on as the new one once no job is under way. If this stays, stop githost-runner there (Ctrl-C) and run`,
-      command: "githost-runner run",
+      command: "githost-runner",
       tail: "again.",
     });
   if (

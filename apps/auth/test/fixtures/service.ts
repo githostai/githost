@@ -23,6 +23,7 @@ const info = {
     providers,
     claimOpen: false,
     machines: true,
+    codespaces: true,
     plans: [
       {
         id: "free",
@@ -132,6 +133,55 @@ const instance = {
   answer: { name: "Example's githost" },
   match: ["name"],
 } satisfies Fixture<Service.InstanceName, Service.InstanceName>;
+
+const version = {
+  name: "an administrator reads which version the instance runs",
+  method: "GET",
+  route: "/service/version",
+  path: "/service/version",
+  account: null,
+  caller: {
+    kind: "service",
+    iss: "web",
+    purpose: "admin",
+    for: null,
+    on: "admin",
+  },
+  body: null,
+  status: 200,
+  answer: {
+    commit: null,
+    deployedAt: null,
+    release: null,
+    exact: false,
+    reading: true,
+    heardAt: null,
+    newer: [],
+  },
+  match: ["reading", "newer"],
+} satisfies Fixture<null, Service.InstanceVersion>;
+
+const versionReading = {
+  name: "an administrator stops the daily read of the list of releases",
+  method: "PUT",
+  route: "/service/version",
+  path: "/service/version",
+  account: null,
+  caller: {
+    kind: "service",
+    iss: "web",
+    purpose: "admin",
+    for: null,
+    on: "admin",
+  },
+  body: { reading: false },
+  status: 200,
+  answer: { reading: false },
+  match: ["reading"],
+} satisfies Fixture<
+  Service.InstanceVersionChange,
+  Service.InstanceVersionChange
+>;
 
 const invite = {
   name: "an administrator invites someone",
@@ -341,25 +391,6 @@ const createPersonRefused = {
   match: ["message"],
 } satisfies Fixture<Service.AccountCreateBody, Service.AccountCreated>;
 
-const idsAboveRefused = {
-  name: "only an instance restore raises the next ids",
-  method: "POST",
-  route: "/service/accounts/ids-above",
-  path: "/service/accounts/ids-above",
-  account: null,
-  caller: {
-    kind: "service",
-    iss: "api",
-    purpose: "create",
-    for: null,
-    on: "person",
-  },
-  body: { account: 500, agent: 4100 },
-  status: 403,
-  answer: { message: "Only an instance restore raises the next ids" },
-  match: ["message"],
-} satisfies Fixture<{ account: number; agent: number }, null>;
-
 const consent = {
   name: "consenting to a request that expired (or was never /oauth/authorize's) is gone",
   method: "POST",
@@ -373,7 +404,7 @@ const consent = {
     for: null,
     on: "person",
   },
-  body: { request: "signed-request", approve: true },
+  body: { request: "signed-request", approve: true, acts: ["goals"] },
   status: 410,
   answer: {
     message: "This request has expired: start connecting again from the client",
@@ -449,26 +480,6 @@ const acceptanceAgentBadName = {
   match: ["type"],
 } satisfies Fixture<Service.AcceptanceAgentBody, null>;
 
-const identityRestore = {
-  name: "an administrator restores a person's identity from a backup",
-  method: "POST",
-  route: "/service/signin/accounts/:login/identities",
-  path: "/service/signin/accounts/Mona/identities",
-  account: null,
-  caller: { kind: "service", iss: "api", purpose: "admin", for: "admin" },
-  body: {
-    provider: "github",
-    issuer: "https://github.com",
-    subject: "583231",
-    email: "mona@example.com",
-    createdAt: 1000,
-    lastUsedAt: 2000,
-  },
-  status: 201,
-  answer: { provider: "github", subject: "583231", status: "linked" },
-  match: ["provider", "subject", "status"],
-} satisfies Fixture<Service.IdentityRestoreBody, Service.IdentityRestored>;
-
 const SERVICE_FIXTURES = {
   acceptanceAgent,
   acceptanceAgentBadName,
@@ -478,6 +489,8 @@ const SERVICE_FIXTURES = {
   policy,
   policyKeepingVerified,
   instance,
+  version,
+  versionReading,
   invite,
   uninvite,
   signInLink,
@@ -485,12 +498,10 @@ const SERVICE_FIXTURES = {
   siteAdmin,
   siteAdminRefused,
   identities,
-  identityRestore,
   unlinkLast,
   createOrg,
   createTaken,
   createPersonRefused,
-  idsAboveRefused,
   consent,
   connections,
   disconnect,

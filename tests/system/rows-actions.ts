@@ -15,6 +15,7 @@
 // Then what each answered, cut short. ACTIONS=<words> runs only the actions whose names contain them
 // (ACTIONS=projects: the Projects ones). ROWS_DETAIL=1 prints, on stderr,
 // each queued message's rows and each use's costliest statements with theirs: where to look.
+import { setTimeout } from "node:timers/promises";
 import {
   actionsQuiet,
   causedUses,
@@ -29,7 +30,7 @@ import {
   waitingBefore,
   wholeRows,
 } from "./rows.ts";
-import { startWorld } from "./rows-world.ts";
+import { IDLE_MS, startWorld } from "./rows-world.ts";
 
 const REPEAT = Number(process.env.REPEAT ?? "3");
 const ONLY = process.env.ACTIONS ?? "";
@@ -49,14 +50,17 @@ try {
       `no action's name contains "${ONLY}": ${all.map((a) => a.name).join("; ")}`,
     );
   const per = (total: number): string => String(Math.round(total / REPEAT));
-  for (const { name, act, rows, design, apart } of priced) {
+  for (const { name, act, rows, design, apart, idle } of priced) {
     const answer = await act(); // warm: a first use's own costs (a cache's fill) aren't the action's
     if (answer !== undefined && answer !== "")
       answers.push(`${name}: ${JSON.stringify(answer).slice(0, 600)}`);
     await actionsQuiet(world.base);
     const since = await traceNow(world.base);
     const before = await waitingBefore(world.base, since);
-    for (let i = 0; i < REPEAT; i++) await act();
+    for (let i = 0; i < REPEAT; i++) {
+      if (idle === true) await setTimeout(IDLE_MS);
+      await act();
+    }
     await actionsQuiet(world.base);
     // What the action caused (causedUses): background that ran in its window isn't its own.
     const uses = causedUses(await readWindow(world.base, since));

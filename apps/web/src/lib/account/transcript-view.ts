@@ -20,6 +20,8 @@ export interface TranscriptRows {
   readonly rows: Row[];
   /** Answers to tools on earlier pages. */
   readonly answers: Answer[];
+  /** Spans kept on the computer whose notes, on earlier pages too, say they were sent later. */
+  readonly sentLater: number[];
   /** The number of the first line of the next chunk. */
   readonly line: number;
   readonly next: number | null;
@@ -71,12 +73,13 @@ export function rowsOf(
   line: number,
   home: string | null,
 ): TranscriptRows {
-  const parsed = parse(chunk.text, line);
+  const parsed = parse(chunk.text, line, new Map(), chunk.from);
   for (const w of markdownOf(parsed.rows)) w.set(statusHtml(w.text, { home }));
   return {
     from: chunk.from,
     rows: parsed.rows,
     answers: parsed.answers,
+    sentLater: parsed.sentLater,
     // A chunk ends at a line's end (transcriptPage), so nothing waits for the next.
     line: parsed.next,
     next: chunk.next,

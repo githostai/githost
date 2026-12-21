@@ -172,15 +172,22 @@ async function wake(
       told(null);
     }
     if (end !== null && passed !== undefined && saysEnd) {
+      const chain = (
+        AgentsSql.selectTree(sql, entity.accountId)?.chain ?? []
+      ).filter((id) => id !== person.accountId);
       await CredentialClient.tellEnding(
         await ownAccess(context, "tree", person.accountId),
         person,
         {
           agentId: entity.accountId,
           login: entity.login,
-          chain: (
-            AgentsSql.selectTree(sql, entity.accountId)?.chain ?? []
-          ).filter((id) => id !== person.accountId),
+          chain,
+          givers: EndingSql.selectGivers(
+            sql,
+            entity.accountId,
+            [entity.accountId, person.accountId, ...chain],
+            Credential.MAX_GIVERS + 1,
+          ),
           endsAt: end,
           madeAt: entity.createdAt,
           usedAt: EndingSql.selectLastUsed(sql, entity.accountId, now),
@@ -278,12 +285,95 @@ function tell(
   });
 }
 
-/** GET /tokens/ending: the person's agents whose tokens end within a week, or have ended. */
-function list(context: Account.Context): Credential.EndingList {
-  const rows = EndingSql.selectEnding(context.sql, Credential.MAX_ENDING + 1);
+/** Of two answers about an agent's tokens, the one to look at first. */
+const worse = (
+  a: Credential.EndingListed["givenWith"],
+  b: Credential.EndingListed["givenWith"],
+): Credential.EndingListed["givenWith"] => {
+  for (const said of ["revoked", "gone", "unknown"] as const)
+    if (a === said || b === said) return said;
+  return null;
+};
+
+/**
+ * Ask one other owner's Account (1) which of `rows` came from a token of theirs that has since ended.
+ * `unknown` for each when it doesn't say, so none reads as fine unasked. Never throws.
+ */
+async function askGiver(
+  context: Account.Context,
+  giver: number,
+  rows: readonly EndingSql.EndingRow[],
+): Promise<ReadonlyMap<number, Credential.EndingListed["givenWith"]>> {
+  const { madeWith } = await CredentialClient.madeWith(
+    await ownAccess(context, "tree", giver),
+    { accountId: giver },
+    { agents: rows.map((row) => [row.agentId, ...row.chain]) },
+  ).catch((error: unknown): Credential.MadeWithAnswer => {
+    console.error("tokens ending: an owner didn't answer", giver, error);
+    return { madeWith: [] };
+  });
+  return new Map(
+    rows.map((row, at) => {
+      const said = madeWith[at];
+      return [row.agentId, said === undefined ? "unknown" : said];
+    }),
+  );
+}
+
+/**
+ * GET /tokens/ending: the person's agents whose tokens end within a week, or have ended. An organization's
+ * agent may hold a token another owner's token gave it, and only their Account knows whether that one
+ * was revoked, so each such owner is asked as the list is read (1 each, at most MAX_GIVERS).
+ */
+async function list(context: Account.Context): Promise<Credential.EndingList> {
+  const read = EndingSql.selectEnding(
+    context.sql,
+    context.entity.accountId,
+    Credential.MAX_ENDING + 1,
+  );
+  const rows = read.slice(0, Credential.MAX_ENDING);
+  const givers = [...new Set(rows.flatMap((row) => row.givers ?? []))].slice(
+    0,
+    Credential.MAX_GIVERS,
+  );
+  const answers = new Map(
+    await Promise.all(
+      givers.map(
+        async (giver) =>
+          [
+            giver,
+            await askGiver(
+              context,
+              giver,
+              rows.filter((row) => row.givers?.includes(giver) === true),
+            ),
+          ] as const,
+      ),
+    ),
+  );
+  const agents = rows.map(
+    ({ chain: _chain, givers: from, ...row }): Credential.EndingListed => ({
+      ...row,
+      // Not known yet: told of before its givers were kept, so unchecked until its next warning.
+      givenWith:
+        from === null
+          ? "unknown"
+          : from
+              .map((giver) => {
+                const said = answers.get(giver)?.get(row.agentId);
+                return said === undefined ? "unknown" : said;
+              })
+              .reduce(worse, null),
+    }),
+  );
+  // Those to think about first, among those whose tokens end together; the rest keep their order.
+  const fine = (a: Credential.EndingListed): number =>
+    a.madeWith === null && a.givenWith === null ? 1 : 0;
   return {
-    agents: rows.slice(0, Credential.MAX_ENDING),
-    more: rows.length > Credential.MAX_ENDING,
+    agents: agents.toSorted((a, b) =>
+      a.endsAt === b.endsAt ? fine(a) - fine(b) : a.endsAt - b.endsAt,
+    ),
+    more: read.length > Credential.MAX_ENDING,
   };
 }
 

@@ -1,11 +1,9 @@
 // The Project Domain's Durable Object (backend-domain): one Project, `p<id>` (projects.ts).
 //
-// Constructed explicitly, by its owner's Tenant (POST / under repo's `projects` seal) or a backup's
-// restore (projects-restore.ts), once the directory has numbered it: a guessed name reaches an object
-// that answers 404 and keeps nothing. No queue: its alarm sends the audit log's copies, runs
-// auto-archive, and ends an export or a restore left open. Each call is one transaction over its own
-// rows, and what it reaches beyond
-// them (the owner's Tenant, an item's Repo, the directory) it reaches in the request, a fixed number
+// Constructed explicitly, by its owner's Tenant (POST / under repo's `projects` seal), once the directory
+// has numbered it: a guessed name reaches an object that answers 404 and keeps nothing. No queue: its
+// alarm sends the audit log's copies and runs auto-archive. Each call is one transaction over its own
+// rows, and what it reaches beyond them (the owner's Tenant, an item's Repo, the directory) it reaches in the request, a fixed number
 // of times (projects-routes.ts).
 import { DurableObject } from "cloudflare:workers";
 import type { DurableObjectState, SqlStorage } from "@cloudflare/workers-types";
@@ -18,10 +16,11 @@ import {
 import { principal } from "@githost/lib/route-table";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
 import * as DirectoryProjects from "@githost/directory/projects";
-import { batch, primaryReads, reads, type Reads } from "@githost/directory/d1";
+import { batch, reads, type Reads } from "@githost/directory/d1";
 import {
   MAX_LOOKUP,
   namedByIds,
+  peopleQueries,
   reposByIdsQuery,
 } from "@githost/directory/read";
 import * as Audit from "@githost/lib/audit";
@@ -30,9 +29,6 @@ import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { Schema, type Migration } from "@githost/lib/migrate";
 import type { Env } from "../cloudflare.ts";
-import { afterOf } from "../export/export-http.ts";
-import { migrateUnderExport } from "../export/export-migrate.ts";
-import * as ExportSql from "../export/export-sql.ts";
 import * as IssuesClient from "../issues/issues-client.ts";
 import * as ProjectItemsClient from "../project-items/project-items-client.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -42,10 +38,6 @@ import * as TenantClient from "../tenant/tenant-client.ts";
 import { readObject } from "../tenant/tenant-parse.ts";
 import * as Projects from "./projects.ts";
 import * as ProjectsAudit from "./projects-audit.ts";
-import * as ProjectsExport from "./projects-export.ts";
-import { requireRestoreClaims } from "../export/export.ts";
-import { requireAdministrator } from "./projects-export.ts";
-import * as ProjectsRestore from "./projects-restore.ts";
 import * as ProjectsOps from "./projects-ops.ts";
 import * as ProjectsParse from "./projects-parse.ts";
 import { PROJECTS_ROUTES, underMcp } from "./projects-routes.ts";
@@ -82,6 +74,20 @@ function callerOf(
     return { id: c.id, login: c.login, type: "User" };
   if (c.kind === "agent") return { id: c.id, login: c.login, type: "Bot" };
   return undefined;
+}
+
+/** The reader's zone githost's web sent (Projects.ZONE_HEADER), when it's one this runtime knows. */
+function zoneOf(request: Request): string | undefined {
+  const zone = request.headers.get(Projects.ZONE_HEADER);
+  if (zone === null || zone.length > 64 || !/^[A-Za-z0-9_+\-/]+$/.test(zone))
+    return undefined;
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+    }).resolvedOptions().timeZone;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -194,7 +200,8 @@ function rememberedFor(
  * only by a `round` (Projects.OwnersAsk: `check`, or a `whole` read with owners left), MAX_OWNERS_ASKED. Any other read remembers nothing, so a role given
  * or taken shows on the next page unless the caller checked that owner in the last OWNER_ANSWER_MS. A Tenant's answer counts only for
  * its own repositories. The rest are `unasked`, and `left` counts their owners; one the directory
- * doesn't have (gone) is neither.
+ * doesn't have (gone) is neither. The same directory batch names `people` as they are now: the
+ * items' people by id, and a filter's logins, an old one resolving.
  */
 async function standingOf(
   env: Env,
@@ -205,6 +212,7 @@ async function standingOf(
   repos: readonly number[],
   how: Projects.OwnersAsk,
   teams: readonly number[],
+  people: Projects.PeopleAsk = { ids: [], logins: [] },
 ): Promise<Projects.StandingAnswer & Projects.OwnersAsked> {
   // The Project's teams go only to its owner's Tenant, whose teams they are.
   const ask = (tenantId: number, ids: readonly number[]) =>
@@ -215,17 +223,39 @@ async function standingOf(
       tenantId === ownerId ? teams : [],
     );
   const unique = [...new Set(repos)];
-  if (unique.length === 0)
-    return { ...(await ask(ownerId, [])), left: 0, owners: 0 };
+  // The people on the items, and those a filter names, in the same batch (githost#679).
+  const asking = peopleQueries(
+    [...new Set(people.ids)].slice(0, Projects.MAX_PEOPLE_NAMED),
+    [...new Set(people.logins)].slice(0, Projects.MAX_FILTER_LOGINS),
+  );
   const chunks: number[][] = [];
   for (let i = 0; i < unique.length; i += MAX_LOOKUP)
     chunks.push(unique.slice(i, i + MAX_LOOKUP));
-  const found = (
-    await batch(
-      directory,
-      chunks.map((c) => reposByIdsQuery(c)),
-    )
-  ).flat();
+  const named =
+    chunks.length === 0 && people.ids.length === 0 && people.logins.length === 0
+      ? undefined
+      : await batch(directory, [
+          ...asking.queries,
+          ...chunks.map((c) => reposByIdsQuery(c)),
+        ]);
+  const [a, g, byLogin, agentsByLogin, ...repoRows] = named ?? [[], [], [], []];
+  const names = asking.read([a, g, byLogin, agentsByLogin]);
+  const said = {
+    named: new Map([
+      ...[...names.accounts].map(([id, x]): [number, string] => [id, x.login]),
+      ...[...names.agents].map(([id, x]): [number, string] => [id, x.login]),
+    ]),
+    logins: names.logins,
+  };
+  if (unique.length === 0)
+    return {
+      ...(await ask(ownerId, [])),
+      left: 0,
+      owners: 0,
+      addresses: new Map(),
+      ...said,
+    };
+  const found = repoRows.flat();
   const byOwner = new Map<number, number[]>();
   for (const x of found)
     byOwner.set(x.owner_id, [...(byOwner.get(x.owner_id) ?? []), x.id]);
@@ -294,6 +324,10 @@ async function standingOf(
     ],
     left: rest.length,
     owners: others.length,
+    addresses: new Map(
+      found.map((x) => [x.id, { owner: x.owner, repo: x.name }]),
+    ),
+    ...said,
   };
 }
 
@@ -310,8 +344,18 @@ function portsOf(
   const writer = { reads: directory, expected: DIRECTORY_MIGRATIONS };
   const repo = { RepoDomain: env.RepoDomain, token: seal };
   return {
-    standing: (ownerId, repos, how, teams) =>
-      standingOf(env, seal, directory, remembered, ownerId, repos, how, teams),
+    standing: (ownerId, repos, how, teams, people) =>
+      standingOf(
+        env,
+        seal,
+        directory,
+        remembered,
+        ownerId,
+        repos,
+        how,
+        teams,
+        people,
+      ),
     checkOwners: async (ownerId, repos) => {
       const { left } = await standingOf(
         env,
@@ -382,6 +426,10 @@ function portsOf(
         else if (a.revoked) gone.set(id, "revoked");
       return gone;
     },
+    accounts: async (logins) => {
+      const asking = peopleQueries([], logins);
+      return asking.read(await batch(directory, asking.queries)).logins;
+    },
     people: async (ids) => {
       const named = await namedByIds(directory, ids);
       return ids.flatMap((id): Projects.ProjectPerson[] => {
@@ -433,13 +481,12 @@ const MIGRATIONS: readonly Migration[] = [
   ...AuditSql.migrations,
   ...ProjectsSql.migrations,
   ...ProjectsAudit.migrations,
-  ...ExportSql.migrations,
 ];
 
 class ProjectDomain extends DurableObject<Env> {
   /**
-   * MIGRATIONS, checked once per wake (lib/migrate.ts Schema). Built by `POST /`, or by a restore's
-   * commit: a Project nobody made has none.
+   * MIGRATIONS, checked once per wake (lib/migrate.ts Schema). Built by `POST /`: a Project nobody
+   * made has none.
    */
   readonly schema: Schema;
 
@@ -456,11 +503,7 @@ class ProjectDomain extends DurableObject<Env> {
     super(ctx, env);
     noteUnnamed("Project", ctx.id);
     this.sql = ctx.storage.sql;
-    this.schema = new Schema(ctx.storage, MIGRATIONS, {
-      apply: migrateUnderExport,
-      // A restore's commit puts its rows in a step a call, at the export's migrations: no Project yet.
-      held: () => ProjectsRestore.committing(ctx.storage.sql),
-    });
+    this.schema = new Schema(ctx.storage, MIGRATIONS);
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -477,10 +520,9 @@ class ProjectDomain extends DurableObject<Env> {
   }
 
   /**
-   * Copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, a page of
-   * open_values' filling (projects-sql.ts fillOpenValues), then the end of an export or a restore left
-   * open, each of which sets the alarm again for its own time.
-   * At most 3 subrequests (routes.ts ALARM_BUDGETS).
+   * Copies of the audit log, a page an alarm (projects-audit.ts), auto-archive when it's due, and a page
+   * of open_values' filling (projects-sql.ts fillOpenValues).
+   * At most 2 subrequests (routes.ts ALARM_BUDGETS).
    */
   override async alarm(): Promise<void> {
     const { env } = this;
@@ -498,7 +540,7 @@ class ProjectDomain extends DurableObject<Env> {
             directory,
             undefined,
             rememberedFor(new Map(), "visitor"),
-          ).indexCounts,
+          ),
           Date.now(),
         );
       } catch (error) {
@@ -506,10 +548,8 @@ class ProjectDomain extends DurableObject<Env> {
         console.error("project auto-archive:", error);
       }
       ProjectsSql.fillOpenValues(storage.sql);
-      await ProjectsExport.expire(storage);
     }
-    await ProjectsRestore.expire(directory, storage, built);
-    if (this.schema.built()) await this.schedule();
+    if (built) await this.schedule();
   }
 
   /**
@@ -531,23 +571,12 @@ class ProjectDomain extends DurableObject<Env> {
       this.env.PRINCIPAL_PUBLIC_KEYS,
       this.env.SERVICE_PUBLIC_KEYS,
     );
-    const opened = await getAuthClaims(request, { keys, self: "repo" });
+    const opened = await getAuthClaims(request, {
+      keys,
+      self: "repo",
+    });
     const matched = matchRoute(PROJECTS_ROUTES, request.method, url.pathname);
     requireAccepted(matched.route, opened);
-    if (matched.route.path.startsWith("/restore")) {
-      requireRestoreClaims(opened);
-      // A restore resolves what its earlier requests made, which a replica may not have yet: the
-      // primary (#475).
-      const answer = await this.restore(
-        request,
-        opened,
-        matched,
-        primaryReads(this.env.directory),
-      );
-      // A restore's commit builds the Project: its auto-archive, if on, is due again from here.
-      if (this.schema.built()) await this.schedule();
-      return answer;
-    }
     const constructing =
       matched.route.method === "POST" && matched.route.path === "/";
     if (constructing) this.schema.build();
@@ -562,82 +591,6 @@ class ProjectDomain extends DurableObject<Env> {
           ProjectsOps.archiveSoon(this.sql, Date.now());
         await this.schedule();
       }
-    }
-  }
-
-  /**
-   * A Project brought back from a backup (projects-restore.ts), in an object no Project is made in
-   * yet: until its commit builds one, every other route here answers 404.
-   */
-  private async restore(
-    request: Request,
-    opened: OpenedClaims | undefined,
-    { route, params }: Matched,
-    directory: Reads,
-  ): Promise<Response> {
-    const { env } = this;
-    const { storage } = this.ctx;
-    const id = params["restore"] ?? "";
-    switch (route.method + " " + route.path) {
-      case "POST /restore": {
-        const s = ProjectsRestore.parseStart(await readObject(request));
-        if (this.ctx.id.name !== Projects.projectName(s.id))
-          throw new HttpError({
-            status: 400,
-            type: "wrong-project",
-            message: "The body names another Project",
-          });
-        if (this.schema.built())
-          throw new HttpError({
-            status: 409,
-            type: "constructed",
-            message: "This Project is made already",
-          });
-        return json(await ProjectsRestore.start(storage, s, MIGRATIONS), 201);
-      }
-      case "POST /restore/:restore/tables/:table": {
-        const page = ProjectsRestore.parseRows(await readObject(request));
-        return json(
-          await ProjectsRestore.rows(
-            env,
-            directory,
-            storage,
-            id,
-            params["table"] ?? "",
-            page.columns,
-            page.rows,
-          ),
-        );
-      }
-      case "POST /restore/:restore/commit": {
-        const made = await ProjectsRestore.commit(directory, storage, id, {
-          actor: Audit.actorOf(opened),
-          list: MIGRATIONS,
-          auditList: AuditSql.migrations,
-          build: () => {
-            this.schema.build();
-          },
-        });
-        // Its fields and views were written under it: nothing kept from before stands.
-        ProjectsSql.forget(this.sql);
-        await ProjectsAudit.ensureSending(storage);
-        return json(made);
-      }
-      case "POST /restore/:restore/repositories/:repoId(\\d+)":
-        await ProjectsRestore.repository(
-          env,
-          directory,
-          storage,
-          id,
-          Number(params["repoId"]),
-        );
-        return noContent();
-      case "DELETE /restore/:restore":
-        await ProjectsRestore.drop(directory, storage, id, this.schema.built());
-        ProjectsSql.forget(this.sql);
-        return noContent();
-      default:
-        return notFound();
     }
   }
 
@@ -724,15 +677,10 @@ class ProjectDomain extends DurableObject<Env> {
       ),
       caller: callerOf(opened),
       now,
+      zone: zoneOf(request),
     };
     try {
-      return await this.served(
-        ctx,
-        request,
-        opened,
-        { route, params },
-        directory,
-      );
+      return await this.served(ctx, request, opened, { route, params });
     } catch (e) {
       // A service's own routes have no reader to judge.
       throw route.accepts.includes(principal)
@@ -747,9 +695,7 @@ class ProjectDomain extends DurableObject<Env> {
     request: Request,
     opened: OpenedClaims | undefined,
     { route, params }: Matched,
-    directory: Reads,
   ): Promise<Response> {
-    const { sql } = this;
     const url = new URL(request.url);
     const key = route.method + " " + route.path;
     const itemId = Number(params["itemId"]);
@@ -781,36 +727,6 @@ class ProjectDomain extends DurableObject<Env> {
         this.schema.forget();
         return json(gone);
       }
-      case "POST /export":
-        requireAdministrator(opened);
-        return json(
-          await ProjectsExport.start(
-            this.env,
-            directory,
-            this.ctx.storage,
-            MIGRATIONS,
-          ),
-          201,
-        );
-      case "GET /export/:export":
-        requireAdministrator(opened);
-        return json(ProjectsExport.manifest(sql, params["export"] ?? ""));
-      case "GET /export/:export/tables/:table":
-        requireAdministrator(opened);
-        return json(
-          await ProjectsExport.page(
-            this.env,
-            directory,
-            sql,
-            params["export"] ?? "",
-            params["table"] ?? "",
-            afterOf(url),
-          ),
-        );
-      case "DELETE /export/:export":
-        requireAdministrator(opened);
-        ProjectsExport.drop(this.ctx.storage, params["export"] ?? "");
-        return noContent();
       case "PUT /links/:repoId(\\d+)":
         await ProjectsOps.link(ctx, Number(params["repoId"]), true);
         return noContent();
@@ -1071,6 +987,8 @@ class ProjectDomain extends DurableObject<Env> {
         );
       case "GET /access":
         return json(await ProjectsOps.access(ctx));
+      case "GET /assignable":
+        return json(await ProjectsOps.assignable(ctx));
       case "PUT /base-role":
         return json(
           await ProjectsOps.setBaseRole(

@@ -50,7 +50,6 @@ export default defineConfig({
         bindings: {
           ...(METERED ? { GITHOST_ROW_METER: "1" } : {}),
           SERVICE_KEYS: testServiceKeys("mcp"),
-          IMAGE_PROXY_KEYS: "",
           PRINCIPAL_PUBLIC_KEYS: TEST_PRINCIPAL_PUBLIC_KEYS,
           SERVICE_PUBLIC_KEYS: TEST_SERVICE_PUBLIC_KEYS,
           PUBLIC_ORIGIN: "http://localhost:7800",

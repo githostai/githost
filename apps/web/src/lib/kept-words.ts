@@ -2,6 +2,8 @@
 // redirecting with `failed=`, and a post from someone signed out would go to sign in: either way the
 // words went with it. The middleware (src/middleware.ts) reads the post's words here and answers
 // with pages/-/kept.astro instead: why, the words to edit or copy, and the same form to send again.
+// The page says which fields were typed in, with their labels, as it sends the form
+// (lib/typed-fields.ts); without script, those named as prose here are what's kept.
 // So every form keeps what's written in it, with nothing of its own to add. A page that draws itself
 // again with the words in place does better, and isn't touched.
 
@@ -21,9 +23,38 @@ export const PROSE: ReadonlySet<string> = new Set([
   "sentence",
   "text",
   "why",
+  "words",
 ]);
-/** A title is shown to edit beside the prose, but a post of nothing else isn't one to keep. */
+/** A title is shown to edit beside the prose; without script, a post of nothing else isn't kept. */
 const TITLES: ReadonlySet<string> = new Set(["title", "commit_title"]);
+/** Typed only to go ahead or to prove something, never something to keep: a name typed to confirm, a code. */
+const PASSING: ReadonlySet<string> = new Set(["verify", "code"]);
+/** The field a page adds as it sends a form: what was typed in it, as TypedField[] in JSON. */
+export const TYPED = "kept_typed";
+/** One line's kinds of input, or a text area (`textarea`). */
+const KINDS = [
+  "textarea",
+  "text",
+  "email",
+  "url",
+  "tel",
+  "number",
+  "date",
+  "time",
+] as const;
+export type TypedKind = (typeof KINDS)[number];
+/** A field's name, its label ("" for none) and its kind. */
+export type TypedField = readonly [
+  name: string,
+  label: string,
+  kind: TypedKind,
+];
+/** `type` as a kind people type in; undefined for one they pick from, search with or keep secret. */
+export const typedKind = (type: string): TypedKind | undefined =>
+  KINDS.find((k) => k === type);
+/** The most fields a form is taken to say, and the longest label. */
+const MOST_TYPED = 100;
+const LONGEST_LABEL = 100;
 /** Fields that hold a secret: never written into a page, so their form can't be sent again from it. */
 const SECRET = /^(?:value|key)$|token|secret|password/;
 /** The field a kept form carries: the account that wrote it, and the only one it's sent as. */
@@ -38,14 +69,22 @@ export const NOT_PROSE: ReadonlySet<string> = new Set([
   "repos",
   "value",
 ]);
+/** The pages someone signs in or joins by. */
+const SIGNING_IN = /^\/(?:signin|join)(?:\/|$)/;
 /** The longest post read for its words, in bytes: past it, the answer is the form's own. */
 const MOST = 2_000_000;
 
 export interface KeptField {
   readonly name: string;
   readonly value: string;
-  /** How it's drawn: prose in a text area, a title on one line, anything else carried unseen. */
-  readonly as: "prose" | "title" | "hidden";
+  /** How it's drawn: prose in a text area, a line on one, anything else carried unseen. */
+  readonly as: "prose" | "line" | "hidden";
+  /** What the form called it; undefined where it didn't say. */
+  readonly label?: string | undefined;
+  /** For a line, its input's type: a date is picked again as one. */
+  readonly type?: Exclude<TypedKind, "textarea"> | undefined;
+  /** Whether the page said it was typed: such a field is reason enough to keep the form. */
+  readonly typed?: true | undefined;
 }
 export interface Kept {
   /** Where the form was posted, and is sent again. */
@@ -63,6 +102,40 @@ export interface Kept {
   readonly signedOut: boolean;
 }
 
+/** What the page said was typed (TYPED), by name. It's the browser's word: anything not in shape is left out. */
+function saidTyped(
+  sent: readonly [string, unknown][],
+): Map<string, { label: string | undefined; kind: TypedKind }> {
+  const said = new Map<
+    string,
+    { label: string | undefined; kind: TypedKind }
+  >();
+  const json = sent.find(([name]) => name === TYPED)?.[1];
+  if (typeof json !== "string") return said;
+  let list: unknown;
+  try {
+    list = JSON.parse(json);
+  } catch {
+    return said;
+  }
+  if (!Array.isArray(list)) return said;
+  for (const one of list.slice(0, MOST_TYPED) as unknown[]) {
+    if (!Array.isArray(one)) continue;
+    const [name, label, type] = one as unknown[];
+    const kind = typeof type === "string" ? typedKind(type) : undefined;
+    if (typeof name !== "string" || kind === undefined || PASSING.has(name))
+      continue;
+    said.set(name, {
+      label:
+        typeof label === "string" && label !== ""
+          ? label.slice(0, LONGEST_LABEL)
+          : undefined,
+      kind,
+    });
+  }
+  return said;
+}
+
 /** The form's fields, its words marked and its secrets left out; null when nobody wrote anything. */
 export function wordsOf(
   entries: Iterable<[string, unknown]>,
@@ -77,39 +150,58 @@ export function wordsOf(
   const was = new Map(sent.map(([name, value]) => [name, lines(value)]));
   const untouched = (name: string, value: string) =>
     was.get(`${name}_was`) === lines(value);
+  const said = saidTyped(sent);
   for (const [name, value] of sent) {
-    if (typeof value !== "string" || name === KEPT_AS) continue;
-    if (SECRET.test(name)) secret ||= value !== "";
-    else
+    if (typeof value !== "string" || name === KEPT_AS || name === TYPED)
+      continue;
+    if (SECRET.test(name)) {
+      secret ||= value !== "";
+      continue;
+    }
+    const typed = said.get(name);
+    if (untouched(name, value)) fields.push({ name, value, as: "hidden" });
+    else if (typed !== undefined)
       fields.push({
         name,
         value,
-        as: untouched(name, value)
-          ? "hidden"
-          : PROSE.has(name)
-            ? "prose"
-            : TITLES.has(name)
-              ? "title"
-              : "hidden",
+        label: typed.label,
+        typed: true,
+        ...(typed.kind === "textarea"
+          ? { as: "prose" }
+          : { as: "line", type: typed.kind }),
       });
+    else if (PROSE.has(name)) fields.push({ name, value, as: "prose" });
+    else if (TITLES.has(name))
+      fields.push({ name, value, as: "line", label: "Title" });
+    else fields.push({ name, value, as: "hidden" });
   }
   // A reaction's `content` is the emoji picked, not something written.
   if (fields.some((f) => f.name === "action" && f.value === "react"))
     return null;
-  return fields.some((f) => f.as === "prose" && f.value.trim() !== "")
-    ? { fields, secret }
-    : null;
+  return fields.some(isWords) ? { fields, secret } : null;
 }
+
+/** Whether a field holds something they wrote, which a refused save would lose. */
+const isWords = (f: KeptField): boolean =>
+  (f.as === "prose" || f.typed === true) && f.value.trim() !== "";
+
+/** The kept fields as the page would say them (TYPED), for the form that sends them again. */
+export const typedAgain = (fields: readonly KeptField[]): TypedField[] =>
+  fields
+    .filter((f) => f.typed === true)
+    .map((f) => [f.name, f.label ?? "", f.type ?? "textarea"]);
 
 /**
  * Whether a request is a person's browser sending a form, whose words are worth reading: a page
  * navigation (a script's fetch handles its own answer), urlencoded (an upload's files couldn't be
- * sent again), and no larger than MOST.
+ * sent again), and no larger than MOST. Signing in and joining aren't saves: their pages answer
+ * for themselves, and going back to sign-in from one says nothing of being signed out.
  */
 export function keepable(request: Request): boolean {
   const length = Number(request.headers.get("content-length") ?? "NaN");
   return (
     request.method === "POST" &&
+    !SIGNING_IN.test(new URL(request.url).pathname) &&
     request.headers.get("sec-fetch-dest") === "document" &&
     (request.headers.get("content-type") ?? "").startsWith(
       "application/x-www-form-urlencoded",
@@ -119,7 +211,8 @@ export function keepable(request: Request): boolean {
 }
 
 /**
- * Whether a page still has the words in it, as one that draws its form again does. Each field is
+ * Whether a page still has the words in it, as one that draws its form again does. A line is looked
+ * for as a field's value, since a word or a number is on many pages anyway. Anything else is
  * looked for by its longest run that HTML writes as it is: no quote, bracket, ampersand or line
  * break. One with no such run can't be found, so it counts as missing.
  */
@@ -127,15 +220,15 @@ export function showsWords(
   html: string,
   fields: readonly KeptField[],
 ): boolean {
-  return fields
-    .filter((f) => f.as === "prose" && f.value.trim() !== "")
-    .every((f) => {
-      const run = f.value
-        .split(/[&<>"'`\r\n]/)
-        .reduce((a, b) => (b.length > a.length ? b : a), "")
-        .trim();
-      return run !== "" && html.includes(run);
-    });
+  return fields.filter(isWords).every((f) => {
+    if (f.as === "line" && !/[&<>"'`]/.test(f.value))
+      return html.includes(`value="${f.value}"`);
+    const run = f.value
+      .split(/[&<>"'`\r\n]/)
+      .reduce((a, b) => (b.length > a.length ? b : a), "")
+      .trim();
+    return run !== "" && html.includes(run);
+  });
 }
 
 /** What a thrown error says of the save: a service's own 403 or 404 is one, anything else a fault. */
@@ -145,6 +238,23 @@ function statusOf(error: unknown): number {
   if (Reflect.get(error, "name") === "RewriteWithBodyUsed") return 404;
   const status: unknown = Reflect.get(error, "status");
   return status === 403 || status === 404 ? status : 500;
+}
+
+/**
+ * Whether a form that wasn't saved (`status`) can't be sent again as it was. One about its page as it
+ * stood, a merge or a review of a commit (`head`) or money added to a budget (`was`), would only be
+ * refused again: it's answered from the page as it is now. And money that may have been added
+ * mustn't be added twice.
+ */
+export function onlyToCopy(
+  status: number,
+  fields: readonly KeptField[],
+): boolean {
+  const has = (name: string) => fields.some((f) => f.name === name);
+  return (
+    (status === 422 && (has("head") || has("was"))) ||
+    (status === 500 && has("amount"))
+  );
 }
 
 export interface Refusal {

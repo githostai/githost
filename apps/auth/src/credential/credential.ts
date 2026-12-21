@@ -26,9 +26,10 @@ import type * as Routes from "../routes.ts";
  * token, minted for its runner; n: a runner's credential, whose tail is its owner's id (a Runner
  * row's hash, src/runner/); w: an agent's session in its browser, the page cookie (`ghw_`); b: the
  * one-time code a session's token gets to sign a browser in with (`ghb_`, only /signin/session takes
- * it). Only p and s are Token rows; a, w and b are kept beside their session (credential/0002, 0009).
+ * it); m: a codespace's terminal's, its person's, for its one repository (src/codespace/). Only p and s are
+ * Token rows; a, w and b are kept beside their session (credential/0002, 0009), and m beside its codespace.
  */
-type TokenKind = "p" | "s" | "u" | "r" | "c" | "a" | "n" | "w" | "b";
+type TokenKind = "p" | "s" | "u" | "r" | "c" | "a" | "n" | "w" | "b" | "m";
 
 /** The kinds kept in the Token table. */
 type StoredTokenKind = "p" | "s";
@@ -38,7 +39,7 @@ type StoredTokenKind = "p" | "s";
  * tokens (mcp's OAuth clients), agents' session tokens (an agent working on its runner), and an
  * agent's browser session (only for web's pages: verify refuses it to any other caller).
  */
-type VerifiedTokenKind = "p" | "s" | "u" | "a" | "w";
+type VerifiedTokenKind = "p" | "s" | "u" | "a" | "w" | "m";
 
 const VERIFIED_KINDS: ReadonlySet<TokenKind> = new Set([
   "p",
@@ -46,6 +47,7 @@ const VERIFIED_KINDS: ReadonlySet<TokenKind> = new Set([
   "u",
   "a",
   "w",
+  "m",
 ]);
 
 /** The format version this release mints. */
@@ -62,6 +64,7 @@ const PREFIX_OF_KIND: Readonly<Record<TokenKind, string>> = {
   n: "ghn_",
   w: "ghw_",
   b: "ghb_",
+  m: "ghm_",
 };
 const KIND_OF_LETTER: Readonly<Record<string, TokenKind>> = {
   p: "p",
@@ -73,9 +76,10 @@ const KIND_OF_LETTER: Readonly<Record<string, TokenKind>> = {
   n: "n",
   w: "w",
   b: "b",
+  m: "m",
 };
 const TOKEN_FORMAT =
-  /^gh([pourcanwb])_([A-Za-z0-9_-]{43})\.([1-9][0-9]{0,5})\.([1-9][0-9]{0,15})$/;
+  /^gh([pourcanwbm])_([A-Za-z0-9_-]{43})\.([1-9][0-9]{0,5})\.([1-9][0-9]{0,15})$/;
 
 /** What a token names, read from its text alone. */
 interface ParsedToken {
@@ -466,6 +470,12 @@ interface CredentialVerified {
   readonly rate: Rate.State | null;
   /** What a web session's row says of it; null for every other kind. */
   readonly viewer: CredentialViewer | null;
+  /**
+   * The permissions an agent's grant gives it, whichever credential it presents; absent for anyone else, and
+   * for an agent no grant limits. Beside the seal and never in it: it's for telling the agent what it may do
+   * (api's X-Githost-Token-Permissions). What decides is the grant itself, read at its home on each call.
+   */
+  readonly grantScopes?: Readonly<Record<string, "read" | "write">> | undefined;
 }
 
 /** POST /sessions and POST /sessions/oidc: a new web session. Its text is shown once. */
@@ -584,8 +594,13 @@ interface CredentialEndingAgent {
 interface CredentialEndingBody extends CredentialEndingAgent {
   /** The agents above it, up to the person, who isn't in it. */
   readonly chain: readonly number[];
+  /** Whoever else's tokens its own came from (ending-sql's selectGivers), at most MAX_GIVERS + 1. */
+  readonly givers: readonly number[];
   readonly warning: CredentialEndingWarning;
 }
+
+/** Whether a token that made an agent, or gave one a token, still stands: revoked since, or gone. */
+type CredentialMadeWithEnded = "revoked" | "gone";
 
 /** An agent in the list: being carried on until `until`, or refused, and what its Account said. */
 interface CredentialEndingListed extends CredentialEndingAgent {
@@ -595,7 +610,19 @@ interface CredentialEndingListed extends CredentialEndingAgent {
    * A token of this person's that made it, or one above it, or gave one a token, was revoked since, or
    * is gone: it may be what a stolen token left. Null: none was.
    */
-  readonly madeWith: "revoked" | "gone" | null;
+  readonly madeWith: CredentialMadeWithEnded | null;
+  /** The same of another owner's token; `unknown` when their Account didn't say. */
+  readonly givenWith: CredentialMadeWithEnded | "unknown" | null;
+}
+
+/** POST /tokens/made-with, at an owner: each an agent's id and those above it. */
+interface CredentialMadeWithBody {
+  readonly agents: readonly (readonly number[])[];
+}
+
+/** Its answer, in the same order: whether a token of this account's that made one of them ended. */
+interface CredentialMadeWithAnswer {
+  readonly madeWith: readonly (CredentialMadeWithEnded | null)[];
 }
 
 /** GET /tokens/ending: the agents whose tokens end within a week or have, soonest first. */
@@ -607,6 +634,12 @@ interface CredentialEndingList {
 
 /** Most agents one PUT /tokens/ending carries on, and the list names. */
 const MAX_ENDING = 200;
+
+/** Other owners one GET /tokens/ending asks of their tokens. An agent given one by any past these is `unknown`. */
+const MAX_GIVERS = 10;
+
+/** Ids one agent's list holds in POST /tokens/made-with: itself and those above it (lib's MAX_CLAIMS_CHAIN). */
+const MAX_MADE_WITH_IDS = 9;
 
 /** PUT /tokens/ending: the person carries these agents of their list on until `expiresAt`. */
 interface CredentialCarryBody {
@@ -622,6 +655,28 @@ interface CredentialEndBody {
 interface CredentialTokenAgentBody {
   readonly agentId: number;
 }
+
+/**
+ * POST /tokens/:tokenId/runners's body (githost#549): the computer collecting its credential on a yes
+ * said with this token, by its owner, its id and its name.
+ */
+interface CredentialTokenRunnerBody {
+  readonly ownerId: number;
+  readonly runnerId: string;
+  readonly name: string;
+}
+
+/** POST /tokens/:tokenId/runners's answer: when the token ends, which the computer ends by. */
+interface CredentialTokenRunnerHeld {
+  readonly endsAt: number;
+}
+
+/** A TokenRunner row: a computer a token of this person's added. */
+type CredentialTokenRunner = {
+  readonly tokenId: string;
+  readonly ownerId: number;
+  readonly runnerId: string;
+};
 
 /** POST /tokens' answer: the token's text, shown once, and the token. */
 interface CredentialTokenCreated {
@@ -761,9 +816,15 @@ export type {
   TokenOrigin as Origin,
   MadeWith,
   CredentialTokenAgent as TokenAgent,
+  CredentialTokenRunner as TokenRunner,
+  CredentialTokenRunnerBody as TokenRunnerBody,
+  CredentialTokenRunnerHeld as TokenRunnerHeld,
   CredentialTokenAgents as TokenAgents,
   CredentialApp as App,
   CredentialTokenAgentBody as TokenAgentBody,
+  CredentialMadeWithEnded as MadeWithEnded,
+  CredentialMadeWithBody as MadeWithBody,
+  CredentialMadeWithAnswer as MadeWithAnswer,
   CredentialCarryBody as CarryBody,
   CredentialEndBody as EndBody,
   CredentialEndingAgent as EndingAgent,
@@ -777,13 +838,7 @@ export type {
   CredentialEnded as Ended,
   CredentialTokenList as TokenList,
 };
-/** What a backup token started an export of: a repository or a Project by id, or (null) the accounts. */
-type ExportedByToken =
-  | { readonly repository: number | null }
-  | { readonly project: number };
-
 export type {
-  ExportedByToken,
   TokenKind as Kind,
   StoredTokenKind as StoredKind,
   VerifiedTokenKind as VerifiedKind,
@@ -806,6 +861,8 @@ export {
   isTokenLive as isLive,
   TOKEN_VERSION as VERSION,
   MAX_ENDING,
+  MAX_GIVERS,
+  MAX_MADE_WITH_IDS,
   MAX_TOKEN_MS,
   DEFAULT_TOKEN_MS,
   SESSION_MS,

@@ -44,13 +44,11 @@ export interface Token {
   id: string;
   name: string;
   fullAccess: boolean;
-  /** A backup job's token (program#375): reads the instance's export, and nothing else. */
-  instanceExport: boolean;
   permissions: Partial<Record<TokenPermission, Access>>;
   /** "all", or the `owner/name`s the directory names. */
   repositories: "all" | string[];
-  /** Repositories it names that the directory no longer does: deleted ones. */
-  deleted: number;
+  /** Repositories it names that the viewer can't open: deleted, or no longer theirs to read. */
+  closed: number;
   /** Repositories past what one read names, counted only. */
   unread: number;
   refs: string[] | null;
@@ -76,7 +74,7 @@ export const permitted = (
 export function reach(
   t: Pick<
     Token,
-    "permissions" | "repositories" | "deleted" | "unread" | "agentsOrg"
+    "permissions" | "repositories" | "closed" | "unread" | "agentsOrg"
   >,
 ): string {
   const may =
@@ -86,7 +84,7 @@ export function reach(
   const where =
     t.repositories === "all"
       ? null
-      : t.repositories.length + t.deleted + t.unread;
+      : t.repositories.length + t.closed + t.unread;
   return `${may === 1 ? "1 permission" : `${String(may)} permissions`} in ${where === null ? "all repositories" : where === 1 ? "1 repository" : `${String(where)} repositories`}`;
 }
 

@@ -8,7 +8,7 @@ import type * as Claude from "./claude.ts";
 async function here(
   access: Client.AccountAccess,
   ref: Account.Ref,
-  agentId: number | null = null,
+  agentId: number | typeof Claude.NEW_AGENT | null = null,
 ): Promise<Claude.Here> {
   const response = await Client.callAccount(
     access,

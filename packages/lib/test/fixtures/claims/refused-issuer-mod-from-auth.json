@@ -1,0 +1,13 @@
+{
+  "now": 1800000000000,
+  "description": "A mod's run signed by auth's service key: only repo's states them",
+  "self": "api",
+  "headers": {
+    "Authorization": "Bearer v2.eyJhdWQiOlsiYXBpIl0sImV4cCI6MTgwMDAwMDA2MDAwMCwiaXNzIjoiYXV0aCIsImtpZCI6ImsxIiwicmlkIjoiZml4dHVyZS0xIiwic3ViIjp7ImF0dGVtcHQiOjEsImtpbmQiOiJtb2QiLCJyZXBvSWQiOjcsInJ1biI6M30sInYiOjJ9.NVXB20NZvbpBDLLITB5PIklngY09Pf93uPepR9nod8njMcfM_sD2o1MhNkB_wlJWHuv-T_Wk05_4jCrBuoPSDw"
+  },
+  "expect": {
+    "outcome": "refused",
+    "status": 401,
+    "type": "claims-issuer"
+  }
+}

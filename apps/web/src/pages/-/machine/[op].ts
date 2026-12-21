@@ -1,17 +1,22 @@
-// An agent's machine, from its page's island (lib/machine.ts says what each op answers): `GET|PUT
-// /-/machine/<op>?agent=<owner/name>&…`, same origin only. A shell is a WebSocket upgrade passed through to
+// A machine, from its page's island (lib/machine.ts says what each op answers): `GET|PUT
+// /-/machine/<op>?agent=<owner/name>&…` for an agent's, `?codespace=<name>&…` for the viewer's own codespace,
+// same origin only. A shell is a WebSocket upgrade passed through to
 // the container, so the answer is rebuilt only to make its headers the page's own.
 //
 // Bounds, in subrequests: 2 (lib/machine.ts), plus the middleware's.
 import { HttpError } from "@githost/lib/http-error";
 import type { APIRoute } from "astro";
 import {
+  codespaceCall,
+  codespacePortsCall,
   isMachineCall,
   machineCall,
+  portsCall,
   sameOrigin,
   tunnelCall,
   wakeMachine,
 } from "../../../lib/machine";
+import { isOwnName } from "@githost/rest/own-codespaces";
 
 const refuse = (status: number, message: string, type?: string): Response =>
   new Response(JSON.stringify({ message, type }), {
@@ -23,7 +28,7 @@ const refuse = (status: number, message: string, type?: string): Response =>
   });
 
 /**
- * `GET /-/machine/tunnel?agent=`: `gh codespace ssh` and `cp`'s Dev Tunnels relay (the codespace's
+ * `GET /-/machine/tunnel?agent=` or `?codespace=`: `gh codespace ssh` and `cp`'s Dev Tunnels relay (the codespace's
  * `clientRelayUri`), a WebSocket whose only credential is the `connect` tunnel token in
  * `Authorization: Tunnel …`. Not a page's call: no session, and so no same-origin check, which guards a
  * cookie this never reads. Bounds: 2, as the page's calls.
@@ -42,11 +47,18 @@ async function relay(
     request.headers.get("authorization") ?? ""
   ).split(" ");
   if (scheme !== "Tunnel" || token === "") return refuse(401, "Not authorized");
+  // An agent's machine by its agent's name, or a person's own codespace by its own.
+  const codespace = url.searchParams.get("codespace");
   const agent = url.searchParams.get("agent") ?? "";
-  if (!/^[^/\s]+\/[^/\s]+$/.test(agent))
-    return refuse(400, "agent is <owner>/<name>");
+  const which = codespace ?? agent;
+  if (
+    codespace !== null
+      ? !isOwnName(codespace)
+      : !/^[^/\s]+\/[^/\s]+$/.test(agent)
+  )
+    return refuse(400, "agent is <owner>/<name>, or codespace its name");
   try {
-    const res = await tunnelCall(locals.services, agent, token);
+    const res = await tunnelCall(locals.services, which, token);
     const webSocket: unknown = Reflect.get(res, "webSocket");
     if (res.status === 101 && webSocket !== null && webSocket !== undefined) {
       const protocol = res.headers.get("sec-websocket-protocol");
@@ -73,15 +85,34 @@ const handle: APIRoute = async ({ params, url, request, locals }) => {
   if (!sameOrigin(request, url.origin))
     return refuse(403, "Only githost's own pages open a machine");
   if (locals.me === null) return refuse(401, "Sign in first");
+  const codespace = url.searchParams.get("codespace");
   const agent = url.searchParams.get("agent") ?? "";
-  if (!/^[^/\s]+\/[^/\s]+$/.test(agent))
+  if (codespace === null && !/^[^/\s]+\/[^/\s]+$/.test(agent))
     return refuse(400, "agent is <owner>/<name>");
+  if (codespace !== null && !/^[^/\s]+$/.test(codespace))
+    return refuse(400, "codespace is its name");
   try {
-    const res = await machineCall(locals.services, agent, op, request);
+    const res =
+      codespace !== null
+        ? op === "ports"
+          ? await codespacePortsCall(locals.services, codespace, request)
+          : await codespaceCall(locals.services, codespace, op, request)
+        : op === "ports"
+          ? await portsCall(locals.services, agent, request)
+          : await machineCall(locals.services, agent, op, request);
     // workerd's Response carries the socket; lib.dom's type doesn't name it.
     const webSocket: unknown = Reflect.get(res, "webSocket");
-    if (res.status === 101 && webSocket !== null && webSocket !== undefined)
-      return new Response(null, { status: 101, webSocket } as ResponseInit);
+    if (res.status === 101 && webSocket !== null && webSocket !== undefined) {
+      // The subprotocol the machine chose, as relay() passes it on: a socket that asked for one needs it back.
+      const protocol = res.headers.get("sec-websocket-protocol");
+      return new Response(null, {
+        status: 101,
+        webSocket,
+        ...(protocol === null
+          ? {}
+          : { headers: { "sec-websocket-protocol": protocol } }),
+      } as ResponseInit);
+    }
     const headers = new Headers(res.headers);
     headers.set("cache-control", "no-store");
     // A file's bytes are never rendered as a page of githost's: shown as text, or downloaded.

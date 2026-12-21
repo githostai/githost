@@ -89,8 +89,6 @@ interface StatusRemoved {
 /** A removal judged by a repository that has a copy. */
 interface StatusRemovedFrom extends StatusRemoved {
   readonly repoId: number;
-  /** Set when the copy came back with a restore, whose number isn't the status's: who said it, and when. */
-  readonly said?: { readonly agentId: number; readonly at: number };
 }
 
 /** A status as kept. Its words never change; removed, they're gone and the rest stays. */
@@ -314,6 +312,21 @@ type StatusNewest =
       readonly open: StatusUserVal | null;
     };
 
+/** One on an organization's public list. */
+interface StatusShownVal {
+  readonly id: number;
+  readonly at: number;
+  readonly agentId: number;
+  readonly text: string;
+  /** Its repository by its name now, without its owner's. */
+  readonly issue: StatusIssue;
+}
+
+/** `GET /statuses/shown`: the newest each agent said that anyone may read, newest first. */
+interface StatusShown {
+  readonly statuses: readonly StatusShownVal[];
+}
+
 /** An issue as it's written: `owner/name#12`. */
 function formatIssue(issue: StatusNamed): string {
   return issue.repo + "#" + String(issue.number);
@@ -321,6 +334,8 @@ function formatIssue(issue: StatusNamed): string {
 
 export type {
   StatusSessionNow as SessionNow,
+  StatusShown as Shown,
+  StatusShownVal as ShownVal,
   StatusAgentNow as AgentNow,
   StatusNamed as Named,
   StatusIssue as Issue,

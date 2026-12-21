@@ -7,6 +7,7 @@
 //   through auth's client with service claims naming the issuer, the purpose and the principal.
 //
 // This file holds the typed routes' wire types and the error codes the public ones redirect with.
+import type * as ConnectorOpen from "../connector/connector-open.ts";
 
 /** The sign-in providers auth may be configured with. */
 type ServiceProvider = "github" | "google" | "oidc";
@@ -143,6 +144,8 @@ interface ServiceSignInInfo {
   readonly billing: boolean;
   /** Whether this githost runs agents on machines of its own, whose time each account's month counts. */
   readonly machines: boolean;
+  /** Whether people make codespaces of their own here (PEOPLES_CODESPACES): a page offers none where not. */
+  readonly codespaces: boolean;
 }
 
 /** GET /signin/settings and PUT's body: the join policy (administrators only). */
@@ -182,19 +185,9 @@ interface ServiceInvite {
   readonly usedAt: number | null;
 }
 
-/**
- * POST /signin/invites. `restored`: an invitation a backup carries (scripts/backup.ts), kept as it
- * was: who invited (an account id here; 0 for someone this instance doesn't have), when, and who
- * used it. Absent: the caller invites now.
- */
+/** POST /signin/invites. */
 interface ServiceInviteBody {
   readonly email: string;
-  readonly restored?: {
-    readonly invitedBy: number;
-    readonly createdAt: number;
-    readonly usedBy: number | null;
-    readonly usedAt: number | null;
-  };
 }
 
 /** POST /signin/links: a one-time sign-in link for an existing person, lasting `hours` (1 to 168; a day by default). */
@@ -216,6 +209,43 @@ interface ServiceInstanceName {
   readonly name: string;
 }
 
+/** A release this githost doesn't have. */
+interface ServiceNewerRelease {
+  readonly version: string;
+  /** The day it was published, "2027-01-31". */
+  readonly date: string;
+  /** What it changes for whoever runs a githost, in a sentence. Plain text. */
+  readonly changes: string;
+  /** What to do before updating to it, in a sentence, as plain text; null when nothing. */
+  readonly before: string | null;
+  /** The first release with the security fault it fixes ("" where that isn't known); null when it fixes none. */
+  readonly securitySince: string | null;
+  /** That fault is in the version this githost runs. */
+  readonly urgent: boolean;
+}
+
+/** GET /version: which version this githost runs, and what it has heard of newer ones. */
+interface ServiceInstanceVersion {
+  /** The commit it was deployed from; null where the upload doesn't say. */
+  readonly commit: string | null;
+  readonly deployedAt: number | null;
+  /** The newest release this build includes; null before the first. */
+  readonly release: string | null;
+  /** Whether it is that release, and not a later commit. */
+  readonly exact: boolean;
+  /** Whether it reads the list of releases from GitHub about once a day. */
+  readonly reading: boolean;
+  /** When it last read it; null: never. */
+  readonly heardAt: number | null;
+  /** Newest first. */
+  readonly newer: readonly ServiceNewerRelease[];
+}
+
+/** PUT /version. */
+interface ServiceInstanceVersionChange {
+  readonly reading: boolean;
+}
+
 /** A person's linked external identity. */
 interface ServiceIdentity {
   readonly provider: ServiceProvider;
@@ -225,27 +255,6 @@ interface ServiceIdentity {
   readonly email: string | null;
   readonly createdAt: number;
   readonly lastUsedAt: number | null;
-}
-
-/**
- * POST /signin/accounts/:login/identities: a person's identity restored from a backup by a site
- * administrator, as it was linked (scripts/backup.ts). Its times are milliseconds since 1970;
- * absent, it's linked now and never used.
- */
-interface ServiceIdentityRestoreBody {
-  readonly provider: ServiceProvider;
-  readonly issuer: string;
-  readonly subject: string;
-  readonly email: string | null;
-  readonly createdAt?: number | undefined;
-  readonly lastUsedAt?: number | undefined;
-}
-
-/** The identity restored: `linked` (201), or `already` the person's (200). */
-interface ServiceIdentityRestored {
-  readonly provider: ServiceProvider;
-  readonly subject: string;
-  readonly status: "linked" | "already";
 }
 
 /** GET /signin/identities: the signed-in person's linked identities. */
@@ -265,20 +274,10 @@ interface ServiceAccountCreateBody {
   /** The profile's bio (an organization's description) from the start; "" when absent. */
   readonly bio?: string | undefined;
   /**
-   * An organization made with no owner (a site administrator's only: a restore's, whose owners
-   * come back after it, scripts/backup.ts); otherwise the creator is its first owner.
+   * An organization made with no owner (a site administrator's only, who
+   * adds its owners after it); otherwise the creator is its first owner.
    */
   readonly ownerless?: boolean | undefined;
-  /**
-   * When it was made, on the instance a backup came from, in ms: an instance restore's alone (its
-   * seal), never after now. Absent: now.
-   */
-  readonly createdAt?: number | undefined;
-  /**
-   * Its ids on the instances a backup came from, oldest first: an instance restore's alone (its seal).
-   * A commit's noreply address that names one of them is this account's (githost#197).
-   */
-  readonly formerIds?: readonly number[] | undefined;
 }
 
 /** POST /accounts' answer. */
@@ -303,6 +302,8 @@ interface ServiceOAuthConsent {
   /** The request, as /oauth/authorize handed it to the consent page. */
   readonly request: string;
   readonly approve: boolean;
+  /** What the page named that the app may do beyond every connection's (ConnectorOpen.ACTS). */
+  readonly acts: readonly string[];
 }
 
 /** POST /oauth/consent's answer: where to send the browser (the client's redirect, with a code or an error). */
@@ -318,6 +319,8 @@ interface ServiceConnection {
   /** Where the client's browser returns: "returning to <host>". */
   readonly redirectUri: string;
   readonly scopes: readonly string[];
+  /** What the person approved by name when they connected it (ConnectorOpen.ACTS). */
+  readonly acts: readonly ConnectorOpen.Act[];
   readonly createdAt: number;
   readonly lastUsedAt: number | null;
   /** When it ends unless used again first: the idle limit, or the grant's own end if sooner. */
@@ -346,10 +349,11 @@ export type {
   ServiceInvite as Invite,
   ServiceInviteBody as InviteBody,
   ServiceSignInLinkBody as SignInLinkBody,
-  ServiceIdentityRestoreBody as IdentityRestoreBody,
-  ServiceIdentityRestored as IdentityRestored,
   ServiceSignInLink as SignInLink,
   ServiceInstanceName as InstanceName,
+  ServiceInstanceVersion as InstanceVersion,
+  ServiceInstanceVersionChange as InstanceVersionChange,
+  ServiceNewerRelease as NewerRelease,
   ServiceIdentity as Identity,
   ServiceIdentityList as IdentityList,
   ServiceAccountCreateBody as AccountCreateBody,

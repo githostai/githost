@@ -1,40 +1,51 @@
 ---
 /**
- * One runner in settings: whether it's online and when it last reported, its capacity (changeable),
- * free disk, its key found leaked and how to end it, what githostd says stands on it, the githost-runner and Claude Code it runs and when either is out of date, who may start agents on it, the sessions it holds, the agents' folders on it and its recent jobs, then Remove in a
+ * One runner in settings: whether it's standing by and when it last reported, how many agents it runs at once (set on the computer),
+ * free disk, its key found leaked and how to end it, what githostd says stands on it, the githost-runner and Claude Code it runs and when either is out of date, who may start agents on it, the repositories whose workflow jobs it runs (githost#463), the sessions it holds, the agents' folders on it and its recent jobs, then Remove in a
  * Danger zone. As GitHub's runner page, with sessions where GitHub has its active job.
  *
  * Facts show only what's true of it now: nothing running, nothing reported and no jobs leave no line.
  *
  * @example <RunnerView r={runner} here="/settings/runners/3f9c…" list="/settings/runners" confirm={null} viewer="mona" />
  */
+import SignInFirst from "../SignInFirst.astro";
 import Button from "../Button.astro";
 import Confirm from "../Confirm.astro";
+import Icon from "../Icon.astro";
 import StateLabel from "../StateLabel.astro";
 import Time from "../Time.astro";
 import Who from "../Who.astro";
 import { sessionPath, whoDid } from "../../lib/format";
 import type { RunnerPage } from "../../lib/account/runners";
 import { names, onIt } from "../../lib/account/removal";
-import { bytesWords } from "../../lib/sessions";
+import { bytesWords, RUNNER_KIND } from "../../lib/sessions";
 import { versionNotices, versionRows } from "../../lib/account/runner-versions";
+import { MAX_WORKFLOW_REPOS, offerWords } from "../../lib/account/runners";
+import { repoPath } from "../../lib/format";
 
 interface Props {
   r: RunnerPage;
   here: string;
   list: string;
-  /** `remove`, or `allowed-<id>` to take someone off the list. */
+  /**
+   * `remove`, `allowed-<id>` to take someone off the list, or `workflows-<repoId>` to take a
+   * repository off its workflows.
+   */
   confirm: string | null;
   /** Who's reading, so their own acts read as "you". */
   viewer: string | null;
+  /** Signed in with a sign-in method, not a token: letting someone in takes that (githost#677). */
+  signedIn: boolean;
 }
-const { r, here, confirm, viewer } = Astro.props;
+const { r, here, confirm, viewer, signedIn } = Astro.props;
 const on = r.online;
-const JOB: Record<string, string> = { start: "Start", wake: "Wake", fresh: "Renew", stop: "Stop", retire: "Retire" };
+const running = r.sessions.filter((s) => s.state === "running").length;
+const full = running >= r.capacity;
+const JOB: Record<string, string> = { start: "Start", wake: "Wake", fresh: "Renew", stop: "Stop", retire: "Retire", workflow: "Workflow" };
 const JOB_STATE: Record<string, string> = { queued: "waiting", leased: "taken", done: "done", failed: "failed" };
 /** How many of its newest jobs the runner's queue answers: at that many, there may be older ones. */
 const JOBS_SHOWN = 20;
-const registrant = r.createdBy ?? "Whoever registered it";
+const registrant = r.createdBy ?? "Whoever added it";
 /** Newest first, as the jobs are. */
 const live = r.sessions.filter((s) => s.state !== "ended").toSorted((a, b) => (b.since ?? 0) - (a.since ?? 0));
 /** Biggest first: what to clear when the disk fills. */
@@ -49,27 +60,37 @@ const unsaved = r.unsaved.map((u) => `${u.agent} in ${u.repository}`);
 /** What it runs, and what to do when that's out of date. */
 const versions = versionRows(r);
 const outdated = versionNotices(r);
+/** Workflow jobs (githost#463): why it takes none, or which repositories it takes them for. */
+const wf = r.workflows;
+const OS: Record<string, string> = { linux: "Linux", macos: "macOS" };
+const ARCH: Record<string, string> = { x64: "X64", arm64: "ARM64" };
+const platform = wf.os !== null && wf.arch !== null ? `${OS[wf.os] ?? wf.os} on ${ARCH[wf.arch] ?? wf.arch}` : null;
+/** An offer asked for and not yet said yes to: `?offer=owner/name`, shown in words first. */
+const asked = Astro.url.searchParams.get("offer")?.trim() ?? "";
+const offering = asked !== "" && r.mayAllow && wf.refused === null ? { repo: asked.replace(/^@/, "") } : null;
+const reposFull = wf.repos.length >= MAX_WORKFLOW_REPOS;
 ---
 <div class="stack-lg">
   <dl class="summary panel rv-sum ink-links">
-    <div><dt>Status</dt><dd><StateLabel kind="runner" state={on ? "online" : "offline"} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
-    {on && <div><dt>Running</dt><dd>{r.sessions.filter((s) => s.state === "running").length} of {r.capacity}</dd></div>}
+    <div><dt>Status</dt><dd><StateLabel kind="runner" state={!on ? "offline" : full ? "full" : "online"} size="sm" /> {(r.seenAt ?? r.lastUsedAt) !== null ? <span>reported <Time at={(r.seenAt ?? r.lastUsedAt)!} /></span> : <span>never reported</span>}</dd></div>
+    {on && <div><dt>Running</dt><dd>{running} of {r.capacity}{full && ". The next one waits for room."}</dd></div>}
+    <div><dt>Agents at once</dt><dd>{r.capacity}{r.kind === "local" && <>. To change it, edit <code>capacity</code> in githost-runner's <code>config.json</code> on that computer. It prints where the file is when it starts.</>}</dd></div>
     {r.diskFree !== null && <div><dt>Free disk</dt><dd>{bytesWords(r.diskFree)}</dd></div>}
-    <div><dt>Kind</dt><dd>{r.kind}</dd></div>
+    <div><dt>Kind</dt><dd>{RUNNER_KIND[r.kind] ?? r.kind}</dd></div>
     {versions.map((v) => <div><dt>{v.term}</dt><dd>{v.value}</dd></div>)}
-    {r.createdAt !== null && <div><dt>Registered</dt><dd><Time at={r.createdAt} />{r.createdBy !== null && r.createdBy !== "" && <> by {whoDid(r.createdBy, viewer)}</>}</dd></div>}
+    {r.createdAt !== null && <div><dt>Added</dt><dd><Time at={r.createdAt} />{r.createdBy !== null && r.createdBy !== "" && <> by {whoDid(r.createdBy, viewer)}</>}</dd></div>}
   </dl>
   {r.keyFound !== null && (
     <div class="flash flash-danger rv-key">
       <p><strong>The key for {r.name} was {r.keyFound.where}, and it still works.</strong> Whoever holds it can act as that computer.{r.keyFound.kept ? ' It may still be there for others to read.' : ' githost kept it out of there, but whoever put it in had it.'} <span class="rv-small">Found <Time at={r.keyFound.at} />.</span></p>
-      <p><strong>To end it,</strong> run <code>githost-runner leave</code> on that computer. It saves your agents' unpushed work first. If you can't get to the computer, <a href={`${here}?confirm=remove#danger`}>remove it here</a>: agents running there stop being reachable, and work they hadn't pushed stays on that computer. Then register it again if you still want it.</p>
+      <p><strong>To end it,</strong> run <code>githost-runner leave</code> on that computer. It saves your agents' unpushed work first. If you can't get to the computer, <a href={`${here}?confirm=remove#danger`}>remove it here</a>: agents running there stop being reachable, and work they hadn't pushed stays on that computer. Then add it again if you still want it.</p>
       <p><strong>Afterward, look through your agents,</strong> and at what they've done since this computer was added. A session started with the key can go on for up to an hour, and an agent made with it stays until you remove it.</p>
     </div>
   )}
   {r.conditions.length > 0 && (
     <div class="flash flash-attention small" role="status">
       <p><strong>githost-runner on this computer says:</strong></p>
-      <ul>{r.conditions.map((c) => <li>{c}</li>)}</ul>
+      <ul class="rv-says">{r.conditions.map((c) => <li>{c}</li>)}</ul>
     </div>
   )}
   {outdated.map((n) => (
@@ -78,24 +99,9 @@ const outdated = versionNotices(r);
     </div>
   ))}
 
-  <section class="set-sec" aria-labelledby="rv-cap-h">
-    <h2 id="rv-cap-h">Capacity</h2>
-    <form method="post" action={here} class="set-sheet">
-      <div class="set-body rv-cap">
-        <input type="hidden" name="id" value={r.id} />
-        <div class="field">
-          <label for="rv-capacity">Sessions at once</label>
-          <input id="rv-capacity" name="capacity" type="number" min="1" max="64" value={String(r.capacity)} required aria-describedby="rv-capacity-hint" />
-        </div>
-        <Button type="submit" name="action" value="capacity">Save</Button>
-        <p class="hint rv-cap-hint" id="rv-capacity-hint">A hard limit: a start or wake past it waits until a session ends or sleeps.</p>
-      </div>
-    </form>
-  </section>
-
   <section id="allowed" class="set-sec" aria-labelledby="rv-allow-h">
     <h2 id="rv-allow-h">Who can start agents on it</h2>
-    <p class="set-sub">{r.mayAllow ? "You can, and so can" : `${registrant} can, and so can`} anyone added here.{!r.mayAllow && ` Only ${r.createdBy ?? "whoever registered it"} can add someone: it's their computer.`} An agent already running on this computer can start helpers beside itself. Whoever you add reads, in their agents' conversations, whatever those agents read here.</p>
+    <p class="set-sub">{r.mayAllow ? "You can, and so can" : `${registrant} can, and so can`} anyone added here.{!r.mayAllow && ` Only ${r.createdBy ?? "whoever added it"} can add someone: it's their computer.`} An agent already running on this computer can start helpers beside itself. Whoever you add reads, in their agents' conversations, whatever those agents read here.</p>
     <div class="set-sheet">
       {r.allowed.length === 0 ? (
         <p class="set-empty">Nobody else has been added.</p>
@@ -122,7 +128,8 @@ const outdated = versionNotices(r);
           })}
         </ul>
       )}
-      {r.mayAllow && (
+      {r.mayAllow && !signedIn && <SignInFirst what="Letting someone else start agents on a computer" here={here} />}
+      {r.mayAllow && signedIn && (
         <form method="post" action={here} class="set-add">
           <input type="hidden" name="id" value={r.id} />
           <div class="field rv-allow-who">
@@ -130,10 +137,75 @@ const outdated = versionNotices(r);
             <input id="rv-allow" name="login" type="text" class="mono" required autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="rv-allow-hint" />
           </div>
           <Button type="submit" name="action" value="allow">Add</Button>
-          <p class="hint" id="rv-allow-hint">A person's login, or an agent's as <code>owner/name</code>. Agents here can use what's on this computer, such as your files and keys. An agent does what the agents above it ask, so adding one means trusting all of them.</p>
+          <p class="hint" id="rv-allow-hint">A person's login, or an agent's as <code>owner/name</code>. An agent does what the agents above it ask, so adding one lets them in as well.</p>
         </form>
       )}
     </div>
+  </section>
+
+  <section id="workflows" class="set-sec" aria-labelledby="rv-wf-h">
+    <div class="set-head"><h2 id="rv-wf-h">Workflows</h2>{wf.refused === null && wf.repos.length > 0 && <p class="set-count">{wf.repos.length} {wf.repos.length === 1 ? "repository" : "repositories"}</p>}</div>
+    {wf.refused !== null ? (
+      <div class="set-sheet">
+        <div class="set-body stack-sm">
+          <p><strong>This computer can't take workflow jobs.</strong> {wf.refused}{/[.!?]$/.test(wf.refused) ? "" : "."}</p>
+        </div>
+      </div>
+    ) : (
+      <>
+        <p class="set-sub">Jobs that ask for <code>runs-on: self-hosted</code> run here, one at a time, for the repositories listed{platform !== null && <>, as <code>{platform}</code></>}. Each job's folder is deleted when it ends. A pull request from a fork never runs here.</p>
+        <div class="set-sheet">
+          {wf.repos.length === 0 ? (
+            <p class="set-empty"><Icon name="gear" /> No repository's workflows run here.{r.mayAllow && " Name one below."}</p>
+          ) : (
+            <ul class="set-rows" aria-labelledby="rv-wf-h">
+              {wf.repos.map((w) => {
+                const removing = confirm === `workflows-${w.repoId}`;
+                return (
+                  <li>
+                    <div class="rv-row rv-allowed">
+                      <a class="rv-repo" href={repoPath(w.fullName)}>{w.fullName}</a>
+                      <span class="rv-small">offered <Time at={w.offeredAt} /></span>
+                      {!removing && (
+                        <span class="rv-off">
+                          <Button size="sm" href={`${here}?confirm=workflows-${w.repoId}#take-off-repo`} aria-label={`Take ${w.fullName} off`}>Remove…</Button>
+                        </span>
+                      )}
+                    </div>
+                    <p class="rv-small rv-words">{offerWords(w.fullName)}</p>
+                    {removing && (
+                      <Confirm id="take-off-repo" neutral title={`Stop running ${w.fullName}'s workflows here?`} action={here} value="workflows-withdraw" confirm={`Take ${w.fullName} off`} cancel={`${here}#workflows`}>
+                        <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repoId" value={String(w.repoId)} /><input type="hidden" name="repo" value={w.fullName} /></Fragment>
+                        Its jobs won't come to this computer from now on, and one running here is cancelled. What it has already changed on the computer stays changed.
+                      </Confirm>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {offering !== null ? (
+            <Confirm id="offer" title={`Run ${offering.repo}'s workflows on ${r.name}?`} action={here} value="workflows-offer" confirm={`Run ${offering.repo}'s workflows here`} cancel={`${here}#workflows`}>
+              <Fragment slot="fields"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="repo" value={offering.repo} /></Fragment>
+              {offerWords(offering.repo)}
+            </Confirm>
+          ) : !r.mayAllow ? (
+            <p class="set-empty">Only {r.createdBy ?? "whoever added it"} can offer it to a repository: jobs run here as them.</p>
+          ) : reposFull ? (
+            <p class="set-empty">This computer runs workflows for {MAX_WORKFLOW_REPOS} repositories, its most. Take one off to add another.</p>
+          ) : (
+            <form method="get" action={`${here}#offer`} class="set-add">
+              <div class="field rv-allow-who">
+                <label for="rv-wf-repo">Repository</label>
+                <input id="rv-wf-repo" name="offer" type="text" class="mono" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="owner/name" aria-describedby="rv-wf-hint" />
+              </div>
+              <Button type="submit">Continue…</Button>
+              <p class="hint" id="rv-wf-hint">One you administer.</p>
+            </form>
+          )}
+        </div>
+      </>
+    )}
   </section>
 
   {live.length > 0 && (
@@ -179,7 +251,7 @@ const outdated = versionNotices(r);
           {r.jobs.map((j) => (
             <li><div class="rv-row">
               <span class="rv-kind">{JOB[j.kind] ?? j.kind}</span>
-              <Who name={j.agent} kind="agent" link />
+              {j.kind === "workflow" ? (j.agent !== "" && <a href={repoPath(j.agent)}>{j.agent}</a>) : <Who name={j.agent} kind="agent" link />}
               <span class="rv-small">{j.error ? <><span class="rv-failed">failed</span>: {j.error}</> : (JOB_STATE[j.state] ?? j.state)}{j.tries > 1 ? `, ${j.tries} tries` : ""}</span>
               {j.createdAt !== null && <span class="rv-small rv-when"><Time at={j.createdAt} /></span>}
             </div></li>
@@ -197,7 +269,7 @@ const outdated = versionNotices(r);
           <div class="set-row">
             <div class="set-row-main">
               <p class="set-row-h">Remove this computer</p>
-              <p class="set-row-d">Its credential stops at once, so it takes no more jobs, and the sessions on it end. Their history stays recorded.</p>
+              {confirm !== "remove" && <p class="set-row-d">Its credential stops at once, so it takes no more jobs, and the sessions on it end. Their history stays recorded.</p>}
             </div>
             {confirm !== "remove" && <div class="set-row-side"><Button variant="outline-danger" href={`${here}?confirm=remove#danger`}>Remove computer…</Button></div>}
           </div>
@@ -226,6 +298,7 @@ const outdated = versionNotices(r);
               )}
               <span class="rv-left">Its credential stops working at once, so it takes no more jobs.{affected === null && " The agents' folders stay on its disk, and work they haven't pushed is only there."}</span>
               {unsaved.length > 0 && <span class="rv-left"><strong>Some work couldn't be pushed when a session ended:</strong> {names(unsaved)}. Copy it from the computer if you still want it.</span>}
+              <span class="rv-left">On the computer, githost-runner stays installed, and the agents' folders stay marked as trusted in Claude Code's settings there (<code>~/.claude.json</code>), until you run <code>githost-runner leave</code> there. It still works after this.{affected === null && <> If you can get to the computer, run it instead of removing it here: it saves the agents' unpushed work first, then takes the computer off here too.</>}</span>
               <span class="rv-left">To use the computer again, add it again with a new code.</span>
             </Confirm>
           )}
@@ -237,12 +310,11 @@ const outdated = versionNotices(r);
 <style>
   .rv-sum { padding: var(--pad-sheet); }
   .rv-key p + p { margin-top: var(--space-inline); }
+  /* What it says can hold a path, longer than a phone is wide. */
+  .rv-says { overflow-wrap: anywhere; }
   .rv-left { display: block; margin-top: var(--space-inline); }
-  .rv-cap { display: grid; grid-template-columns: 9rem auto; justify-content: start; align-items: end; gap: var(--space-inline) var(--space-parts); }
-  .rv-cap-hint { grid-column: 1 / -1; margin: 0; }
   /* A row of words on one baseline (not .set-row, which stacks its parts on a phone). */
   .rv-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-pair) var(--space-parts); padding: var(--pad-row); }
-  .rv-cap :global(.btn) { justify-self: start; }
   .rv-allowed { align-items: center; }
   .rv-off { margin-left: auto; }
   .rv-allow-who { flex: 0 1 22rem; }
@@ -255,5 +327,8 @@ const outdated = versionNotices(r);
   }
   .rv-kind { font-weight: var(--fw-medium); min-width: 4.5rem; }
   .rv-size { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .rv-words { margin: 0; padding: var(--pad-row); padding-top: 0; }
   .rv-failed { color: var(--fg-danger); }
+  .rv-repo { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+  .rv-off { display: inline-flex; flex-wrap: wrap; gap: var(--space-pair); }
 </style>

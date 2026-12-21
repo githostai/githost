@@ -1,6 +1,5 @@
 // The keys Domain's typed client (backend-client): one function a route, each one subrequest. Repo's calls
 // take its own `keys` claim for whoever it let in; `use` takes the engine's `key` claim for the agent.
-import type * as Audit from "@githost/lib/audit";
 import {
   type DomainResponse,
   type DomainStub,
@@ -42,10 +41,9 @@ async function call(
 async function moved(
   access: KeysAccess,
   home: Keys.Home,
-  owner: Keys.Owner,
-  cause: Audit.Cause | null,
+  body: Keys.MovedBody,
 ): Promise<void> {
-  await call(access, home, "PUT", "/owner", { ...owner, cause });
+  await call(access, home, "PUT", "/owner", body);
 }
 
 /** As a trusted plan's job starts: what it may use, by the names its workflow uses. */
@@ -72,9 +70,9 @@ async function endJob(
 async function forget(
   access: KeysAccess,
   home: Keys.Home,
-  cause: Audit.Cause | null,
+  body: Keys.PurgeBody,
 ): Promise<void> {
-  await call(access, home, "DELETE", "/", { cause });
+  await call(access, home, "DELETE", "/", body);
 }
 
 const keyPath = (ref: Keys.Ref): string => "/keys/" + String(ref.number);
@@ -279,6 +277,33 @@ async function takeAway(
   );
 }
 
+/** Take several uses away at once; one that's gone already is no refusal. */
+async function takeUses(
+  access: KeysAccess,
+  home: Keys.Home,
+  body: Keys.TakeBody,
+): Promise<void> {
+  await call(access, home, "POST", "/keys/take", body);
+}
+
+/** What `accountId` saved here and the uses it gave that stand, a page from `after`. */
+const by = async (
+  access: KeysAccess,
+  home: Keys.Home,
+  accountId: number,
+  after: string | null,
+): Promise<Keys.ByAnswer> =>
+  (
+    await call(
+      access,
+      home,
+      "GET",
+      "/by/" +
+        String(accountId) +
+        (after === null ? "" : "?after=" + encodeURIComponent(after)),
+    )
+  ).json<Keys.ByAnswer>();
+
 /** Every key `agentId` was given here: for its home, which says who may read it. */
 const givenTo = async (
   access: KeysAccess,
@@ -302,80 +327,9 @@ const use = async (
 ): Promise<Keys.UseAnswer> =>
   (await call(access, home, "POST", "/use", body)).json<Keys.UseAnswer>();
 
-/** A repository's export (program#364), on Repo's `keys-export` claim: every key, its box still sealed. */
-const exportKeys = async (
-  access: KeysAccess,
-  home: Keys.Home,
-): Promise<Keys.ExportedKeys<number>> =>
-  (await call(access, home, "GET", "/export/keys")).json<
-    Keys.ExportedKeys<number>
-  >();
-
-const afterQuery = (after: string | null): string =>
-  after === null ? "" : "?after=" + encodeURIComponent(after);
-
-/** A page of the givings to agents. */
-const exportUsers = async (
-  access: KeysAccess,
-  home: Keys.Home,
-  after: string | null,
-): Promise<Keys.ExportedPage<Keys.ExportedUser<number>>> =>
-  (await call(access, home, "GET", "/export/users" + afterQuery(after))).json<
-    Keys.ExportedPage<Keys.ExportedUser<number>>
-  >();
-
-/** A page of the record of use. */
-const exportUsed = async (
-  access: KeysAccess,
-  home: Keys.Home,
-  after: string | null,
-): Promise<Keys.ExportedPage<Keys.ExportedUse<number>>> =>
-  (await call(access, home, "GET", "/export/used" + afterQuery(after))).json<
-    Keys.ExportedPage<Keys.ExportedUse<number>>
-  >();
-
-/**
- * A restore's rows as Repo sends them: its logins found as ids, and the rest as the backup had it, which
- * the keys object reads with care (keys-parse.ts).
- */
-type Rows = readonly Readonly<Record<string, unknown>>[];
-
-/** A restore's keys (program#364), on Repo's `keys-restore` claim. */
-const restoreKeys = async (
-  access: KeysAccess,
-  home: Keys.Home,
-  body: Omit<Keys.RestoreKeysBody, "keys"> & { readonly keys: Rows },
-): Promise<Keys.RestoredAnswer> =>
-  (
-    await call(access, home, "POST", "/restore/keys", body)
-  ).json<Keys.RestoredAnswer>();
-
-const restoreUsers = async (
-  access: KeysAccess,
-  home: Keys.Home,
-  body: Omit<Keys.RestoreUsersBody, "users"> & { readonly users: Rows },
-): Promise<Keys.RestoredAnswer> =>
-  (
-    await call(access, home, "POST", "/restore/users", body)
-  ).json<Keys.RestoredAnswer>();
-
-const restoreUsed = async (
-  access: KeysAccess,
-  home: Keys.Home,
-  body: { readonly used: Rows },
-): Promise<Keys.RestoredAnswer> =>
-  (
-    await call(access, home, "POST", "/restore/used", body)
-  ).json<Keys.RestoredAnswer>();
-
 export type { KeysAccess as Access };
 export {
-  exportKeys,
-  exportUsed,
-  exportUsers,
-  restoreKeys,
-  restoreUsed,
-  restoreUsers,
+  by,
   answer,
   ask,
   asks,
@@ -399,6 +353,7 @@ export {
   takeAway,
   takeWorkflows,
   takeMirror,
+  takeUses,
   use,
   used,
   view,

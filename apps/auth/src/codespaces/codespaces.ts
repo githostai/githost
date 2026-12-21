@@ -1,6 +1,8 @@
 // The codespaces aspect's types (codespaces-ops.ts): what a front sends auth's POST /codespaces/claim and
 // what it answers. Types only, so a front importing the client brings none of auth's storage with it.
 
+import type * as Audit from "@githost/lib/audit";
+
 interface ClaimBody {
   /**
    * What the claim is for, and what a refusal names: an account's Codespaces secrets, or an
@@ -15,8 +17,8 @@ interface ClaimBody {
 interface ClaimAnswer {
   /** auth's `codespaces` claim for this account, for its keys object: as long-lived as this request. */
   readonly token: string;
-  /** Who it's for: the person deciding, recorded as the secret's setter. */
-  readonly by: number;
+  /** Who asked, as the audit log says it: every write carries it, for the entry written with the change. */
+  readonly actor: Audit.Actor;
 }
 
 export type { ClaimAnswer, ClaimBody };

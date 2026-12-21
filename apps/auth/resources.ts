@@ -1,8 +1,6 @@
 // The auth Worker's resources (config/resources.ts). It consumes what repo tells Account by
 // queue: wakes, and the RunnerQueue's session moves.
 import {
-  anonLimiter,
-  credentialLimiter,
   DEAD,
   NONE,
   VERIFY_VARS,
@@ -12,7 +10,7 @@ import {
   type SecretChoice,
 } from "../../config/resources.ts";
 import { PROVIDERS, PROVIDER_SECRETS } from "./src/signin/providers.ts";
-import { CONSUMERS, maxSubrequests } from "./src/routes.ts";
+import { CONSUMERS, RELEASES_COST, maxSubrequests } from "./src/routes.ts";
 
 /**
  * Sign-in's providers, each on when its client id and secret, both secrets, are set (lead,
@@ -47,9 +45,12 @@ export const resources: ResourcesOf = (mode) => ({
   crons: [
     {
       schedule: "* * * * *",
-      subrequests: 3,
+      // A minute each in turn, releases or the sign-in changes (src/index.ts): the larger of the two.
+      subrequests:
+        3 +
+        Math.max(RELEASES_COST, 12 /* signin-changes.ts CHANGES_BATCH */ + 2),
       summary:
-        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page each of expired device grants and codes for a computer (src/device/device-d1.ts, src/join/join-d1.ts, 1).",
+        "The sweep of abandoned joins (src/signin/signin-sweep.ts): frees logins claimed by joins that never finished, a day on, a batch a minute; and a page each of expired device grants and codes for a computer (src/device/device-d1.ts, src/join/join-d1.ts, 1). Then, a minute each in turn: a newer githost, about once a day the list of releases from GitHub, and a page of site administrators told of a security fix (src/release/release-ops.ts); or the sign-in changes waiting for their Accounts' audit logs (src/signin/signin-changes.ts), at most 12 a run: the page read (1), each Account once (≤ 12), and what went taken out (1).",
     },
   ],
   d1: [
@@ -131,7 +132,6 @@ export const resources: ResourcesOf = (mode) => ({
   },
   // Its apex paths are public (config/workers.ts), so it sheds for itself, as every public Worker
   // does: each presented credential, and every unverified one by IP.
-  ratelimits: [anonLimiter(mode), credentialLimiter(mode)],
   // An OAuth client is all secret, its id included, kept per environment (lead, 2026-12-14).
   secrets: [
     "PRINCIPAL_KEYS",
@@ -153,6 +153,8 @@ export const resources: ResourcesOf = (mode) => ({
     PUBLIC_ORIGIN: LOCAL_ORIGIN,
     // "on" runs agents in githost's containers (claude.ts): on unless the operator turns it off.
     AGENT_CONTAINERS: "on",
+    // "open" lets people make codespaces of their own (codespace-make-ops.ts): closed unless set.
+    PEOPLES_CODESPACES: "",
     // mcp's origin: connector tokens are for exactly `<MCP_ORIGIN>/mcp`, the resource mcp serves.
     // In an instance it is mcp's host, set for auth and mcp alike (config/worker-config.ts).
     MCP_ORIGIN: LOCAL_ORIGIN,

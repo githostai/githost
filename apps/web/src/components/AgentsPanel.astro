@@ -2,14 +2,15 @@
 /**
  * A list of agents with, for whoever manages them, the new-agent form and the revoke and restore
  * confirmations: /settings/agents (yours) and /orgs/:org/agents (an org's, managed by its owners).
- * The page does the POST (lib/account/agents.ts `agentsAction`) and passes what to show, a token
- * just made for an agent included (shown once); without `manage` the list is read-only (no form,
+ * The page does the POST (lib/account/agents.ts `agentsAction`) and passes what to show, a restored
+ * agent's new token included (shown once); without `manage` the list is read-only (no form,
  * no Tokens, Revoke or Restore). The list pages by name, Previous and Next (lib/paging.ts keyLinks).
  *
  * @example <AgentsPanel agents={page.items} total={page.total} here={here} tokensFor={tokensFor} manage heading="Agents you started" empty="…" />
  */
 import Login from "./Login.astro";
-import type { ShownToken } from "../lib/account/agents";
+import type { RefusedAgent, ShownToken } from "../lib/account/agents";
+import type { SecretChoices } from "../lib/secrets/secrets";
 import type { OwnedAgent } from "../lib/agents";
 import type { Tally } from "../lib/paging";
 import CloneUrl from "./CloneUrl.astro";
@@ -18,8 +19,7 @@ import Pagination from "./Pagination.astro";
 import { agentPath, plural } from "../lib/format";
 import { Feed } from "@githost/repo/tenant";
 import Button from "./Button.astro";
-import RunsOnFields from "./agents/RunsOnFields.astro";
-import { NEW_RUNS_ON } from "../lib/runs-on";
+import NewAgentForm from "./agents/NewAgentForm.astro";
 import Confirm from "./Confirm.astro";
 import Flash from "./Flash.astro";
 import Icon from "./Icon.astro";
@@ -36,7 +36,7 @@ interface Props {
   previous?: string | undefined;
   following?: string | undefined;
   at?: Record<string, string>;
-  /** A token just made for an agent (created or restored), shown once. */
+  /** A restored agent's new token, shown once. */
   shown?: ShownToken | null;
   /** The page's own URL, without a query: forms post here, confirmations link here. */
   here: string;
@@ -48,14 +48,22 @@ interface Props {
   heading: string;
   /** Show the new-agent form (`?new=1`, or after a failed create). */
   showForm?: boolean;
-  formError?: string | null;
+  /** Why the form was refused, and what it was sent with. */
+  refused?: RefusedAgent | null;
+  /** The organization whose agents these are; null for a person's. */
+  org?: string | null;
+  /** The repository New agent was opened from (`?repo=`), already in the form. */
+  repo?: string | null;
+  /** A person's own agents: the secrets to choose from, null where they couldn't be read. An organization's
+   *  has none to choose: its agents use the secrets of the repositories they work in. */
+  secrets?: SecretChoices | null | undefined;
   /** `?confirm=revoke|restore&login=`: the confirmation to show. */
   confirm?: string | null;
   confirmLogin?: string | null;
   /** The empty list's text. */
   empty: string;
 }
-const { agents, total, previous, following, at = {}, shown = null, here, tokensFor, manage = false, heading, showForm = false, formError = null, confirm = null, confirmLogin = null, empty } = Astro.props;
+const { agents, total, previous, following, at = {}, shown = null, here, tokensFor, manage = false, heading, showForm = false, refused = null, org = null, repo = null, secrets, confirm = null, confirmLogin = null, empty } = Astro.props;
 // Revoked last; the rest in auth's order, by name (a stable sort).
 const rows = [...agents].sort((a, b) => Number(a.revoked) - Number(b.revoked));
 const target = manage ? agents.find((a) => a.login === confirmLogin) : undefined;
@@ -69,43 +77,16 @@ const onList = (href: string | undefined) => (href === undefined ? undefined : `
 const QUIET_MS = 90 * 86_400_000;
 ---
 {shown !== null && (
-  <Flash variant="success" title={shown.why === "created" ? `${shown.agent} is created.` : `${shown.agent} is restored.`} focus>
+  <Flash variant="success" title={`${shown.agent} is restored.`} focus>
     <span class="ap-once">
-      {shown.why === "created" ? "Its token is below." : "Its old tokens and sessions stay ended; here is its new token."}
-      {" "}Copy it now: it's shown only this once, and not again if you reload. {shown.view.full ? `It can do whatever ${shown.agent} is granted.` : shown.view.repositories === "all" ? `It can do some of what ${shown.agent} is granted.` : `It can do some of what ${shown.agent} is granted, in ${plural(shown.view.repositories.length, "repository", "repositories")}.`} Next, add the agent to a repository or a team.
-      {shown.modelUnset === true && " The model and effort you chose weren't saved: choose them again when you start it."}
+      Its old tokens and sessions stay ended; here is its new token. Copy it now: it's shown only this once, and not again if you reload. {shown.view.full ? `It can do whatever ${shown.agent} is granted.` : shown.view.repositories === "all" ? `It can do some of what ${shown.agent} is granted.` : `It can do some of what ${shown.agent} is granted, in ${plural(shown.view.repositories.length, "repository", "repositories")}.`}
     </span>
     <CloneUrl id="agent-token" url={shown.secret} label={`Token for ${shown.agent}`} labelHidden copyLabel="Copy token" />
-    {/* Its expiry, and where to change what it may do: making an agent in one step mustn't leave a stronger token than two. */}
+    {/* Its expiry, and where to change what it may do. */}
     <span class="ap-terms">{shown.view.expiresAt !== null ? <>Expires <Time at={shown.view.expiresAt} format="date" /></> : "Doesn't expire"} · <a href={tokensFor(shown.agent)}>change it in Tokens</a></span>
   </Flash>
 )}
-
-{manage && showForm && (
-  <section class="set-sec" aria-labelledby="new-h" id="new">
-    <h2 id="new-h">New agent</h2>
-    <form method="post" action={here} class="set-sheet">
-      <div class="set-body">
-        {formError && <Flash variant="danger" title="Couldn't save." focus>{formError}</Flash>}
-        <div class="field">
-          <label for="agent-login">Login</label>
-          <input id="agent-login" name="login" type="text" required maxlength="39" autocomplete="off" spellcheck="false" autocapitalize="off" pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*" class="mono" placeholder="review-bot" aria-describedby="agent-login-hint" />
-          <span class="hint" id="agent-login-hint">Its name everywhere: in logs, commits, reviews. Letters, digits and single hyphens; it can't be changed.</span>
-        </div>
-        <div class="field">
-          <label for="agent-name">Display name <span class="hint">(optional)</span></label>
-          <input id="agent-name" name="name" type="text" maxlength="255" autocomplete="off" placeholder="Review bot" />
-        </div>
-        <RunsOnFields id="agent" next={NEW_RUNS_ON} unpicked="This is what your agents get unless you choose." />
-      </div>
-      <div class="set-foot">
-        <p class="set-foot-note">Its first token is shown once, when it's created; then add it to a repository or a team.</p>
-        <Button href={here}>Cancel</Button>
-        <Button type="submit" variant="primary" name="action" value="create">Create agent</Button>
-      </div>
-    </form>
-  </section>
-)}
+{manage && showForm && <NewAgentForm here={here} org={org} refused={refused} secrets={secrets} repo={repo} />}
 
 <section aria-labelledby="agents-h" class="set-sec">
   <div class="set-head">

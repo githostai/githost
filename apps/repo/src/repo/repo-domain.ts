@@ -24,7 +24,7 @@ import type {
 } from "@cloudflare/workers-types";
 import { postPitrRestart, setPitr } from "@githost/lib/pitr";
 import { whileStopped } from "../while-stopped.ts";
-import { ALARM_BUDGETS } from "../routes.ts";
+import { ALARM_BUDGETS, OBJECT_ROUTES, ROOT_MOVERS } from "../routes.ts";
 import type { Env } from "../cloudflare.ts";
 import { routeCi } from "../ci/ci-http.ts";
 import { routeCodespaces } from "../codespaces/codespaces-repo-http.ts";
@@ -52,10 +52,7 @@ import * as WikiIndexSql from "../wiki/wiki-index-sql.ts";
 import * as ObjectPurgeSql from "../object-purge/object-purge-sql.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import { routeExport } from "../export/export-http.ts";
-import { routeRestore } from "../export/restore-http.ts";
-import * as RestoreOps from "../export/restore-ops.ts";
 import { isBackup } from "../export/export.ts";
-import * as RestoreSql from "../export/restore-sql.ts";
 import * as ExportSql from "../export/export-sql.ts";
 import * as ExportOps from "../export/export-ops.ts";
 import { routeImports } from "../imports/imports-http.ts";
@@ -93,17 +90,25 @@ import * as StoredSql from "../stored/stored-sql.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
-import { matchRoute, requireAccepted } from "../route-guard.ts";
+import {
+  isModCall,
+  matchPath,
+  matchRoute,
+  requireAccepted,
+} from "../route-guard.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import {
   getAuthClaims,
   importIssuerKeys,
   requireService,
+  stoppedPrincipal,
+  stoppedRefusal,
   type OpenedClaims,
 } from "@githost/lib/claims";
 import { errorText, HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { type Migration, Schema } from "@githost/lib/migrate";
+import type * as Queue from "@githost/lib/queue";
 import * as QueueOps from "@githost/lib/queue-ops";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -131,6 +136,8 @@ import * as GitRoutes from "../git/git-routes.ts";
 import { routeObjects } from "../objects/objects-http.ts";
 import * as ObjectsSql from "../objects/objects-sql.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import * as ReclaimOps from "../packs/reclaim-ops.ts";
+import * as SwapHold from "../packs/swap-hold.ts";
 import { RECEIVE_HEADER } from "../git/git-receive.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { noteUnnamed } from "@githost/lib/object-name";
@@ -156,7 +163,6 @@ const MIGRATIONS: readonly Migration[] = [
   ...SaidSql.migrations,
   ...StartsSql.migrations,
   ...CiSql.migrations,
-  ...StoredSql.migrations,
   ...ReplicationSql.migrations,
   ...PacksSql.migrations,
   ...ReleasesSql.migrations,
@@ -177,6 +183,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...RetentionSql.migrations,
   ...MirrorSql.migrations,
   ...SecretScanningSql.migrations,
+  // Last: its version 2 sums what the others' tables hold, each at its latest.
+  ...StoredSql.migrations,
 ];
 
 /** A contributing aspect's routes: the rest of the path after its segment. */
@@ -242,7 +250,6 @@ const ASPECT_ROUTES: Readonly<Record<string, AspectRouter>> = {
   imports: routeImports,
   webhooks: routeWebhooks,
   export: routeExport,
-  "export-restore": routeRestore,
 };
 
 /** The service claims construction takes: repo's own create (RepoService). */
@@ -359,69 +366,62 @@ class RepoDomain extends DurableObject<Env> {
   }
 
   /**
-   * Arm the alarm: for the queue's next message; or, while a restore's commit has the repository
-   * (restore-sql.ts committing), for its end, when one left unfinished is undone, and at once for
-   * each step of undoing one; or at `retry`, after one failed. Meanwhile the queue waits: its work
-   * would see the repository half made.
+   * Arm the alarm for the queue's next message.
    */
-  async arm(context: Repo.Kept, retry?: number): Promise<void> {
-    const held = RestoreSql.committing(context.sql);
-    if (held === undefined)
-      return QueueOps.scheduleNextAlarm(context, Date.now());
-    const at = retry ?? (held.phase === "undo" ? Date.now() : held.until);
-    const memory = QueueSql.memory(context.sql);
-    memory.armed ??= await context.storage.getAlarm();
-    if (memory.armed !== at) {
-      await context.storage.setAlarm(at);
-      memory.armed = at;
-    }
+  async arm(context: Repo.Kept): Promise<void> {
+    const now = Date.now();
+    const hold = ReclaimOps.held(context.sql, now);
+    return hold === undefined
+      ? QueueOps.scheduleNextAlarm(context, now)
+      : QueueOps.armFor(context, hold.step === undefined ? hold.until : now);
   }
 
   override async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
     const kept = this.kept();
     if (kept === undefined) return;
-    // A restore's commit has the repository: no drain, but its end, and undoing one a step at a time.
-    const held = RestoreSql.committing(kept.sql);
-    if (held !== undefined) {
-      // This alarm's step of the restore is its unit of work, with its own Reads.
-      const context = this.unitOf(kept, reads(this.env.directory));
-      let failed = false;
+    const context = kept;
+    // Each message is a unit of work: its own Reads, made as it starts.
+    const receive = (
+      access: Queue.ReceiveAccess<Repo.Kept>,
+      message: Messages.Message,
+    ): Promise<void> =>
+      Messages.receive(
+        { context: this.unitOf(access.context, reads(this.env.directory)) },
+        message,
+      );
+    // Under a removal's hold the queue waits too, for its messages move roots as requests do (a merge,
+    // a kept tip's expiry): only the hold's own step runs.
+    const hold = ReclaimOps.held(context.sql, Date.now());
+    if (hold !== undefined) {
       try {
-        if (held.phase === "undo") await RestoreOps.undo(context);
-        else if (held.until <= Date.now())
-          await RestoreOps.expire(context, held.id);
-      } catch (error) {
-        failed = true;
-        console.error(
-          `restore ${held.id}: ending or undoing its commit failed: ${errorText(error)}`,
-          error,
+        await QueueOps.runNow<Repo.Kept, Messages.Message>(
+          context,
+          hold.step,
+          Messages.policies,
+          receive,
         );
       } finally {
-        // Armed whatever happened, so the repository never sits answering 503 with no alarm; after a
-        // failure, a minute on, so a lasting fault is tried at a steady pace.
-        await this.arm(kept, failed ? Date.now() + 60_000 : undefined);
+        await this.arm(context);
       }
       return;
     }
-    const context = kept;
+    const budget = QueueOps.drainBudget<Repo.Kept, Messages.Message>(
+      ALARM_BUDGETS.RepoDomain,
+      Messages.policies,
+      receive,
+      // Each message is also charged its Reads' one found() retry (d1.ts).
+      FOUND_RETRIES,
+    );
     try {
       await QueueOps.drain<Repo.Kept, Messages.Message>(context, {
         retrying: alarmInfo?.isRetry,
         entity: "repo:r" + String(context.entity.repoId),
-        ...QueueOps.drainBudget<Repo.Kept, Messages.Message>(
-          ALARM_BUDGETS.RepoDomain,
-          Messages.policies,
-          // Each message is a unit of work: its own Reads, made as it starts.
-          (access, message) =>
-            Messages.receive(
-              {
-                context: this.unitOf(access.context, reads(this.env.directory)),
-              },
-              message,
-            ),
-          // Each message is also charged its Reads' one found() retry (d1.ts).
-          FOUND_RETRIES,
-        ),
+        ...budget,
+        // A message that began a hold is the drain's last.
+        budgetLeft: () =>
+          SwapHold.until(context.sql, Date.now()) === undefined
+            ? budget.budgetLeft()
+            : -1,
         policies: Messages.policies,
         retryAfter: (attempts, retry) =>
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
@@ -533,8 +533,23 @@ class RepoDomain extends DurableObject<Env> {
       keys,
       self: "repo",
       whileStopped,
+      canDecidesReads: true,
       ...(startedAt === undefined ? {} : { now: startedAt }),
     });
+    // A mod reaches only the routes whose rows name it. Asked here, once for every aspect, since some
+    // take any caller a front carries without asking their row.
+    if (isModCall(opened))
+      requireAccepted(
+        matchRoute(
+          OBJECT_ROUTES.RepoDomain ?? [],
+          routing.request.method,
+          routing.url.pathname,
+        ).route,
+        opened,
+      );
+    const { method } = routing.request;
+    if (opened !== undefined && (method === "GET" || method === "HEAD"))
+      await this.refuseStoppedRead(opened, directory);
     const [segment, rest] = nextPathSegment(routing.path);
     if (segment === undefined)
       return this.routeRoot(routing, opened, directory);
@@ -560,30 +575,23 @@ class RepoDomain extends DurableObject<Env> {
     }
     const context = this.initContext(directory);
     if (context === undefined) {
-      // A wiki purged already says so: code from before this route answers 404 for a wiki that's there.
+      // A wiki purged already says so, so a purge tried again is done, where a 404 would be a wiki never made.
       if (routing.path === "/wiki/purge")
         throw new HttpError({ status: 410, type: "gone", message: "Gone" });
       return notFound();
     }
-    // A restore's commit has the repository until it's done or undone: nobody sees it half made, and
-    // its client asks again until then (the restore's own routes alone go on).
-    const held = RestoreSql.committing(context.sql);
+    // A removal's last step has the roots still for a moment: what would move one waits here, before
+    // anything it's judged by is read.
     if (
-      segment !== "export-restore" &&
-      held !== undefined &&
-      !(
-        held.phase === "held" &&
-        opened?.claims.kind === "service" &&
-        opened.claims.acting.kind !== "on" &&
-        AROUND_RESTORE.test(routing.request.method + " " + routing.path)
+      opened !== undefined &&
+      SwapHold.until(context.sql, Date.now()) !== undefined &&
+      ROOT_MOVERS.some(
+        (r) =>
+          r.method === routing.request.method &&
+          matchPath(r.path, routing.path) !== undefined,
       )
     )
-      throw new HttpError({
-        status: 503,
-        type: "restoring",
-        message:
-          "This repository is being restored from a backup: try again in a minute",
-      });
+      await SwapHold.pass(context.sql);
     // Between a repository and its wiki, whatever the state: a deleted one's wiki has to hear it, and
     // hear that it's back, or gone for good. The table's row decides who may call.
     if (BETWEEN_WIKI.has(routing.path))
@@ -591,17 +599,15 @@ class RepoDomain extends DurableObject<Env> {
         { context, claims: opened?.claims, iss: opened?.iss },
         { ...routing, path: rest },
       );
-    // A wiki is what its repository is now (1). Forgetting held roles needs none of it, nor does a restore
-    // into it: its repository may be held, answering nobody, until everything of it is back.
-    if (segment !== "roles" && segment !== "export-restore")
-      await WikiOps.follow(context);
-    // One that can still be undeleted is in the operator's backup, and there's no other way to read it.
+    // A wiki is what its repository is now (1). Forgetting held roles needs none of it.
+    if (segment !== "roles") await WikiOps.follow(context);
+    // A site administrator can export one that can still be undeleted: there's no other way to read it.
     if (
       context.entity.state !== "live" &&
       !(
         context.entity.state === "deleted" &&
-        ((segment === "export" && isBackup(opened)) ||
-          MARKING.test(routing.path))
+        segment === "export" &&
+        isBackup(opened)
       )
     )
       return notFound();
@@ -610,6 +616,7 @@ class RepoDomain extends DurableObject<Env> {
       claims: opened?.claims,
       iss: opened?.iss,
       ...((routing.path === RECEIVE_START ||
+        routing.path === RECEIVE_COMMIT ||
         IMPORT_FINISH.test(routing.path)) &&
       token !== undefined
         ? { sealHash: await sha256Hex(token) }
@@ -695,6 +702,20 @@ class RepoDomain extends DurableObject<Env> {
         return this.routeTransfer(access, next, opened);
       case "events":
         return this.routeEvents(access, next);
+      case "retell": {
+        requireAccepted(
+          matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
+            .route,
+          opened,
+        );
+        const { context } = access;
+        if (routing.request.method !== "POST")
+          return json({ telling: ReplicationOps.telling(context) });
+        context.storage.transactionSync(() => {
+          ReplicationOps.retell(context);
+        });
+        return json({ telling: true }, 202);
+      }
       case "log":
       case "refs":
         // The table's row decides who may call (route-guard.ts), as for the aspects' routes.
@@ -738,6 +759,28 @@ class RepoDomain extends DurableObject<Env> {
     return seal.sealHash === (await sha256Hex(token))
       ? seal.startedAt
       : undefined;
+  }
+
+  /**
+   * A stopped agent reads nothing, asked by itself or by a Worker for it: refused here for every
+   * route, so none has to reach can() to refuse it. can() is asked first (≤2), so a repository it
+   * can't see is still 404. Saving its work makes no GET here.
+   */
+  private async refuseStoppedRead(
+    opened: OpenedClaims,
+    directory: Reads,
+  ): Promise<void> {
+    const agent = stoppedPrincipal(opened.claims);
+    if (agent?.stopped === undefined) return;
+    const context = this.initContext(directory);
+    if (context === undefined) return notFound();
+    await WikiOps.follow(context);
+    await can(
+      { context, claims: opened.claims, iss: opened.iss },
+      "contents:read",
+    );
+    // can() lets a credential that doesn't reach a public repository read it as a visitor.
+    throw stoppedRefusal(agent.login, agent.stopped);
   }
 
   /** `/`: construct, view, edit, delete. */
@@ -904,14 +947,6 @@ const BETWEEN_WIKI: ReadonlySet<string> = new Set([
   "/wiki/purge",
   "/wiki/shared",
 ]);
-/**
- * What a restore still asks of a repository it holds (restore-sql.ts "held"), each on a claim of githost's
- * own, which its route checks: its wiki made, what its statuses name, and a Project's items in it.
- */
-const AROUND_RESTORE =
-  /^(POST \/wiki|POST \/statuses\/names|PUT \/project-items\/restored\/\d+)$/;
-/** A restore's last call to a deleted one, asked again: `POST /export-restore/:id/deleted`. */
-const MARKING = /^\/export-restore\/[^/]+\/deleted$/;
 const RECEIVE_START = "/git/receive/start";
 const RECEIVE_COMMIT = "/git/receive/commit";
 const IMPORT_FINISH =

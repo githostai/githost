@@ -22,24 +22,35 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Inbound from "@githost/lib/inbound";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
-import { isAgentId } from "@githost/directory/read";
+import { isAgentId, namedByIds } from "@githost/directory/read";
+import { ownedOrgs } from "@githost/directory/org-owners";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
 import * as TenantClient from "@githost/repo/tenant";
+import * as InboxClient from "@githost/repo/inbox";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import type * as Account from "../account/account.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
+import * as CodespaceActOps from "../codespace/codespace-act-ops.ts";
+import * as CodespaceOps from "../codespace/codespace-ops.ts";
+import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Credential from "../credential/credential.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
+import * as CredentialSql from "../credential/credential-sql.ts";
 import * as Claude from "../claude/claude.ts";
 import { signService } from "../sign.ts";
 import * as Runner from "./runner.ts";
 import type * as RunnerActor from "./runner-actor.ts";
+import * as RunnerClient from "./runner-client.ts";
 import * as Place from "../place/place.ts";
 import * as JoinClient from "../join/join-client.ts";
+import * as JoinSql from "../join/join-sql.ts";
 import * as PlaceSql from "../place/place-sql.ts";
 import * as RunnerSql from "./runner-sql.ts";
 
@@ -55,31 +66,13 @@ const noSuchRunner = (): HttpError =>
 const badCredentials = (): HttpError =>
   new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
 
-function isCapacity(value: unknown): value is number {
-  return (
-    typeof value === "number" &&
-    Number.isSafeInteger(value) &&
-    value >= 1 &&
-    value <= Runner.MAX_CAPACITY
-  );
-}
-
-const CAPACITY = "capacity is 1 to " + String(Runner.MAX_CAPACITY);
-
-/** PUT /runners/:id/capacity's body. */
-function parseCapacityBody(body: unknown): Runner.Capacity {
-  if (!AccountOps.isRecord(body) || !isCapacity(body.capacity))
-    throw invalid(CAPACITY);
-  return { capacity: body.capacity };
-}
-
 /** A runner id, as a body names one: at most this long. */
 const MAX_RUNNER_ID = 128;
 
 /** POST /runners/pick's body. */
 function parsePickBody(body: unknown): Runner.PickBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { agentId, by, runner, renews, resumes } = body;
+  const { agentId, by, runner, renews, resumes, asked } = body;
   if (!AccountOps.isId(agentId)) throw invalid("agentId: an agent's id");
   if (!AccountOps.isId(by)) throw invalid("by: the id of who starts it");
   if (
@@ -91,6 +84,8 @@ function parsePickBody(body: unknown): Runner.PickBody {
     throw invalid("runner: null or a runner's id");
   if (renews !== undefined && typeof renews !== "boolean")
     throw invalid("renews: true or false");
+  if (asked !== undefined && typeof asked !== "boolean")
+    throw invalid("asked: true or false");
   if (
     resumes !== undefined &&
     resumes !== null &&
@@ -104,6 +99,7 @@ function parsePickBody(body: unknown): Runner.PickBody {
     renews: renews ?? false,
     resumes: resumes ?? null,
     ran: parseRan(body.ran),
+    asked: asked ?? false,
   };
 }
 
@@ -265,7 +261,43 @@ async function listRunners(
       accountId,
       now - Runner.REMOVED_SHOWN_MS,
     ).map(view),
+    codespaces: CodespaceOps.seesCodespaces(access)
+      ? codespacesOf(context)
+      : [],
   };
+}
+
+/** Its person's own codespaces as places a start can go, by name (MAX_RUNNERS, two reads). */
+function codespacesOf(context: Account.Context): Runner.CodespaceEntry[] {
+  const { sql, entity } = context;
+  const records = new Map(
+    CodespaceSql.list(sql, {
+      repoId: null,
+      waiting: false,
+      after: null,
+      limit: Runner.MAX_RUNNERS,
+    }).map((c) => [c.id, c] as const),
+  );
+  return RunnerSql.selectCodespaceLoads(sql, entity.accountId)
+    .toSorted((a, b) => a.runner.name.localeCompare(b.runner.name))
+    .flatMap(({ runner, live }) => {
+      const c = records.get(runner.id);
+      return c === undefined
+        ? []
+        : [
+            {
+              id: runner.id,
+              name: runner.name,
+              displayName: c.displayName,
+              capacity: runner.capacity,
+              live,
+              standingBy: c.standingBy,
+              state: c.state,
+              signedIn: c.signedIn,
+              sandboxRefused: c.sandboxRefused,
+            },
+          ];
+    });
 }
 
 /**
@@ -289,43 +321,201 @@ async function getRunner(
   };
 }
 
-/** POST /runner/link: a computer's socket opened or closed, as its RunnerQueue says. None removed since. */
-function linkRunner(
+/**
+ * POST /runner/link: a computer's socket opened or closed, as its RunnerQueue says. None removed since.
+ * Gone with agents on it, or back after that, its person hears (tellComputersPerson): the one who can
+ * turn it on again (githost#229).
+ */
+async function linkRunner(
   access: Account.ContextAccess,
   message: Inbound.RunnerLinkMessage,
-): void {
+): Promise<void> {
   const { context } = access;
   const ref = { accountId: context.entity.accountId, id: message.runner };
-  RunnerSql.link(context.sql, ref, {
+  const kept = RunnerSql.link(context.sql, ref, {
     online: message.online,
     at: message.at,
   });
+  const { stopped } = message;
+  if (!kept || stopped === undefined) return;
+  const runner = RunnerSql.select(context.sql, ref);
+  // A person's computer or their own codespace: a container is its agent's, and never goes this way.
+  if (runner === undefined || runner.kind === "container") return;
+  try {
+    await tellComputersPerson(access, runner, message.online, stopped);
+  } catch (error) {
+    console.error("runner " + runner.id + ": telling its person", error);
+  }
 }
 
-/** A container is its agent's: it isn't sized or removed as a computer is. */
+/**
+ * A computer's person, told that it went offline with agents on it, or that it's back (3 calls at
+ * most): for a person's own computer or codespace, that person; for an organization's computer,
+ * whoever added it, while they're still among its members, who can read its computers (1), the rule
+ * runnerBack's page link follows (session-ops.ts): if that page narrows to owners, this moves with it. An agent is named only where its
+ * person sees it on the computer's page: always on their own computer; on an organization's, the
+ * organization's agents and their own. The rest are counted. The logins from the directory (1), and one
+ * delivery (1), one line for the leaving, which its coming back settles. Its agents' makers hear
+ * theirs from each agent's Account; one who's this person too hears only this (session-ops.ts).
+ */
+async function tellComputersPerson(
+  access: Account.ContextAccess,
+  runner: Runner.Val,
+  online: boolean,
+  stopped: Inbound.RunnerLinkStopped,
+): Promise<void> {
+  const { context } = access;
+  const { entity } = context;
+  if (entity.type === "Bot") return;
+  const person = entity.type === "User" ? entity.accountId : runner.createdBy;
+  if (isAgentId(person)) return;
+  if (entity.type === "Organization") {
+    const which = await standing(access, person);
+    if (!which.members.includes(person)) return;
+  }
+  const page =
+    (entity.type === "Organization"
+      ? "/orgs/" + encodeURIComponent(entity.login)
+      : "") +
+    "/settings/runners/" +
+    encodeURIComponent(runner.id);
+  const title = online
+    ? runner.name + " is back online"
+    : offlineLine(
+        runner.name,
+        stopped,
+        (await namedByIds(context.directory, stopped.agents)).agents,
+        entity.type === "User" ? undefined : [entity.accountId, person],
+      );
+  const token = await signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "deliver",
+    aud: ["repo"],
+    acting: { for: person },
+    rid: access.rid,
+  });
+  await InboxClient.deliver(
+    { InboxDomain: context.env.InboxDomain, token },
+    { accountId: person },
+    {
+      event:
+        (online ? "computer-back:" : "computer-offline:") +
+        runner.id +
+        ":" +
+        String(stopped.leftAt),
+      repo: null,
+      subject: {
+        type: "AccountNotice",
+        id: "computer-offline:" + runner.id + ":" + String(stopped.leftAt),
+        title,
+        url: page,
+      },
+      reason: "account",
+      involved: null,
+      actor: null,
+      retiredMentionId: null,
+      watch: null,
+      state: null,
+      look: false,
+      settled: online,
+      admin: false,
+      reach: null,
+      at: Date.now(),
+    },
+  );
+}
+
+/**
+ * "studio went offline, and 2 agents stopped with it: githost/round-44 and 1 you can't see. They start
+ * again when studio is back with githost-runner running." `seers` are on an organization's computer
+ * the owners whose agents its person sees (the organization's and their own); on a person's own
+ * computer, undefined: every agent is named.
+ */
+function offlineLine(
+  name: string,
+  stopped: Inbound.RunnerLinkStopped,
+  agents: ReadonlyMap<
+    number,
+    { readonly login: string; readonly ownerId: number }
+  >,
+  seers: readonly number[] | undefined,
+): string {
+  const seen = (ownerId: number): boolean =>
+    seers === undefined || seers.includes(ownerId);
+  const named = stopped.agents
+    .map((id) => agents.get(id))
+    .filter((a) => a !== undefined && seen(a.ownerId))
+    .map((a) => a?.login ?? "");
+  const hidden = stopped.agents.length - named.length;
+  const more = stopped.count - stopped.agents.length;
+  const parts = [
+    ...named,
+    ...(more > 0 ? [String(more) + " more"] : []),
+    ...(hidden > 0 ? [String(hidden) + " you can't see"] : []),
+  ];
+  const list =
+    parts.length === 1
+      ? (parts[0] ?? "")
+      : parts.slice(0, -1).join(", ") + " and " + (parts.at(-1) ?? "");
+  const one = stopped.count === 1;
+  return (
+    name +
+    " went offline, and " +
+    (one ? "1 agent" : String(stopped.count) + " agents") +
+    " stopped with it" +
+    (named.length > 0 ? ": " + list : "") +
+    ". " +
+    (one ? "It starts" : "They start") +
+    " again when " +
+    name +
+    " is back with githost-runner running."
+  );
+}
+
+/** POST /runner/said: what a computer says of itself, as its RunnerQueue tells it. None removed since. */
+function runnerSaid(
+  access: Account.ContextAccess,
+  message: Inbound.RunnerSaidMessage,
+): void {
+  const { context } = access;
+  const ref = { accountId: context.entity.accountId, id: message.runner };
+  RunnerSql.said(context.sql, ref, message);
+}
+
+/**
+ * A container is its agent's, and a codespace is made, sized and deleted as one (codespace/): neither is
+ * sized or removed as a computer is.
+ */
 function requireComputer(context: Account.Context, ref: Runner.Ref): void {
-  if (RunnerSql.select(context.sql, ref)?.kind === "container")
+  const kind = RunnerSql.select(context.sql, ref)?.kind;
+  if (kind === "codespace")
+    throw invalid("This is a codespace: change or delete it as one");
+  if (kind === "container")
     throw invalid(
       "This is the container githost runs an agent in: it's kept with its agent",
     );
 }
 
-/** PUT /runners/:id/capacity: size a runner. Its RunnerQueue is sized by its own route. */
-async function setRunnerCapacity(
-  access: Account.ContextAccess,
+/**
+ * A runner an agent can be chosen for (PUT /places/:agentId): a computer of this account's not removed, or
+ * a codespace of the one choosing (program#474), which is only ever its person's own. Another's codespace
+ * is the same 404 as none, so its id tells nobody it's there; an agent's own container is a 422.
+ */
+function requirePlaceable(
+  context: Account.Context,
   id: string,
-  body: Runner.Capacity,
-): Promise<Runner.View> {
-  await requireRunnerRole(access, "owner");
-  const entity = requireLiveOwner(access.context);
-  requireComputer(access.context, { accountId: entity.accountId, id });
-  const runner = RunnerSql.setCapacity(
-    access.context.sql,
-    { accountId: entity.accountId, id },
-    body.capacity,
-  );
-  if (runner === undefined) throw noSuchRunner();
-  return Runner.viewOf(runner, Date.now());
+  by: number,
+): void {
+  const runner = RunnerSql.select(context.sql, {
+    accountId: context.entity.accountId,
+    id,
+  });
+  if (runner === undefined || runner.revokedAt !== null) throw noSuchRunner();
+  if (runner.kind === "codespace") {
+    if (runner.createdBy !== by) throw noSuchRunner();
+    return;
+  }
+  requireComputer(context, runner);
 }
 
 /** DELETE /runners/:id: remove a runner; its credential stops at once. */
@@ -337,11 +527,13 @@ async function removeRunner(
   await requireRunnerRole(access, "owner");
   const entity = requireLiveOwner(access.context);
   requireComputer(access.context, { accountId: entity.accountId, id });
-  const runner = revokeRow(
-    access.context,
-    { accountId: entity.accountId, id },
-    now,
-    "owner",
+  const runner = AuditActs.byCaller(access, now, () =>
+    revokeRow(
+      access.context,
+      { accountId: entity.accountId, id },
+      now,
+      "owner",
+    ),
   );
   if (runner === undefined) throw noSuchRunner();
 }
@@ -362,9 +554,172 @@ function revokeRow(
     const runner = RunnerSql.revoke(context.sql, ref, now, by);
     if (runner !== undefined) {
       RunnerSql.dropKeyFound(context.sql, ref);
+      PlaceSql.endRunner(context.sql, runner.id);
       queueRemoved(context, { runnerId: runner.id });
+      // In its owner's audit log, as its adding is (join-ops.ts collect): the caller's act says who. With
+      // none in force this throws, so no path removes a computer unrecorded.
+      AuditSql.entry(context.sql, {
+        what: "computer",
+        who: null,
+        on: { kind: "computer", id: runner.id },
+        before: {
+          kind: runner.kind,
+          createdBy: runner.createdBy,
+          madeWith: runner.madeWith,
+          removedAs: by,
+        },
+        after: null,
+      });
     }
     return runner;
+  });
+}
+
+/**
+ * A runners-end delivery (githost#549) from person `by`: the token computer `runnerId` was added with ends at `endsAt`,
+ * now for a revoke. A computer keeps the earlier of its end and this one, so a later end never extends
+ * it; one whose end has come is removed through revokeRow, as any removal is, so its queue closes its
+ * socket. One not made yet is refused at its join, so a collect that's still asking the token's person
+ * makes nothing. A computer added with another token, or none, is left as it is.
+ */
+function applyEnd(
+  context: Account.Context,
+  by: number,
+  end: Runner.EndBody,
+  now: number,
+): void {
+  const { accountId } = context.entity;
+  const ref = { accountId, id: end.runnerId };
+  context.storage.transactionSync(() => {
+    const runner = RunnerSql.select(context.sql, ref);
+    if (runner === undefined) {
+      JoinSql.refuseRunner(context.sql, accountId, by, end.runnerId, now);
+      return;
+    }
+    if (
+      runner.createdBy !== by ||
+      runner.madeWith !== end.tokenId ||
+      runner.revokedAt !== null
+    )
+      return;
+    if (end.endsAt <= now) {
+      endRow(context, ref, now, "token");
+      return;
+    }
+    if (runner.endsAt !== null && end.endsAt >= runner.endsAt) return;
+    RunnerSql.setEnd(context.sql, ref, end.endsAt);
+    queueEnds(context, ref.id, end.endsAt);
+  });
+}
+
+/**
+ * Remove a computer as its token's end or its adder's leaving says, through revokeRow, under an act of
+ * nobody's that says which: it follows from that, which the token's or the organization's log has.
+ */
+function endRow(
+  context: Account.Context,
+  ref: Runner.Ref,
+  now: number,
+  by: "token" | "adder",
+): void {
+  AuditActs.act(
+    context,
+    {
+      actor: Audit.NOBODY,
+      now,
+      from: { act: null, why: by === "token" ? "token-ended" : "adder-gone" },
+    },
+    () => revokeRow(context, ref, now, by),
+  );
+}
+
+/** Look at computer `runnerId` again at `at`, when it's due to end (runner/ends). */
+function queueEnds(
+  context: Account.Context,
+  runnerId: string,
+  at: number,
+): void {
+  const message: RunnerActor.EndsMessage = { type: "runner/ends", runnerId };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_FOREGROUND,
+    scheduled: at,
+  });
+}
+
+/**
+ * The runner/ends message: a computer whose end has come is removed (`token`). One whose end moved
+ * later can't be (applyEnd keeps the earlier), and one already removed is left; a message for an end
+ * that moved earlier finds it gone already.
+ */
+function endIfDue(
+  context: Account.Context,
+  message: RunnerActor.EndsMessage,
+  now: number,
+): void {
+  const ref = { accountId: context.entity.accountId, id: message.runnerId };
+  const runner = RunnerSql.select(context.sql, ref);
+  if (runner === undefined || runner.endsAt === null || runner.endsAt > now)
+    return;
+  endRow(context, ref, now, "token");
+}
+
+/**
+ * The computers `memberId` added here end (`adder`), a page of them: they left this organization, are no
+ * longer its owner, or their account ended, so they may no longer add one here, and what they added
+ * goes with that, signed in or by token alike (githost#549). Whether there may be more.
+ */
+function endAddedBy(
+  context: Account.Context,
+  added: { readonly memberId: number; readonly at: number },
+  now: number,
+): boolean {
+  const { accountId } = context.entity;
+  const ids = RunnerSql.listAddedBy(
+    context.sql,
+    accountId,
+    added.memberId,
+    added.at + ADDED_CLOCKS_APART_MS,
+    Runner.ENDED_PAGE,
+  );
+  for (const id of ids) endRow(context, { accountId, id }, now, "adder");
+  return ids.length === Runner.ENDED_PAGE;
+}
+
+/**
+ * How far past a change of standing, by its Tenant's clock, a computer added here may read by this
+ * object's clock and still have been added before it: 10 s, as for tokens (CredentialOps).
+ */
+const ADDED_CLOCKS_APART_MS = 10_000;
+
+/**
+ * Whoever added computers here may no longer add one since `at`: what they added by then ends, on this
+ * account's queue (runner/added-by), queued in the same transaction as whatever said so. One they add
+ * after, once they may again, stays.
+ */
+function endAddedByLater(
+  context: Account.Context,
+  memberId: number,
+  at: number,
+): void {
+  const message: RunnerActor.AddedByMessage = {
+    type: "runner/added-by",
+    memberId,
+    at,
+  };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_FOREGROUND,
+  });
+}
+
+/** The runner/added-by message: a page, and the next queued while there may be more. */
+function endAddedByStep(
+  context: Account.Context,
+  message: RunnerActor.AddedByMessage,
+  now: number,
+): void {
+  context.storage.transactionSync(() => {
+    if (endAddedBy(context, message, now))
+      endAddedByLater(context, message.memberId, message.at);
   });
 }
 
@@ -429,6 +784,183 @@ async function closeQueue(
   );
 }
 
+/** POST /runners/adder-gone: `memberId`, whom auth acts for, may no longer add a computer here. */
+function adderGone(
+  context: Account.Context,
+  memberId: number,
+  body: Runner.AdderGoneBody,
+): void {
+  if (context.entity.type !== "Organization")
+    throw new HttpError({
+      status: 422,
+      type: "not-organization",
+      message: "Only an organization's computers end with whoever added them",
+    });
+  context.storage.transactionSync(() =>
+    endAddedByLater(context, memberId, body.at),
+  );
+}
+
+/** Organizations runner/adder-gone tells a step: each one call, after the directory's page (1). */
+const ADDER_GONE_PAGE = 8;
+
+/** runner/adder-gone's subrequests at most. */
+const ADDER_GONE_COST = 1 + ADDER_GONE_PAGE;
+
+/** After a failed step, it's tried again this much later: 30 s. An organization that failed alone backs off from here. */
+const ADDER_GONE_RETRY_MS = 30_000;
+
+/**
+ * The walk goes round once more this much later: an organization whose Tenant hadn't yet told the
+ * directory its owners is missed the first time, and found once the copy has caught up. Telling one
+ * twice changes nothing.
+ */
+const ADDER_GONE_AGAIN_MS = 3_600_000;
+
+/**
+ * A person's account was revoked at `at`: each organization they own (the directory's copy of its
+ * owners) is told, a page at a time, so the computers they added there end (POST /runners/adder-gone),
+ * and the walk goes round once more ADDER_GONE_AGAIN_MS later (`again`). Queued in the revoke's
+ * transaction. Restoring them brings none back: they add them again.
+ */
+function adderGoneLater(
+  context: Account.Context,
+  at: number,
+  { after, again }: { readonly after: number; readonly again: boolean } = {
+    after: 0,
+    again: false,
+  },
+  scheduled?: number,
+): void {
+  const message: RunnerActor.AdderGoneMessage = {
+    type: "runner/adder-gone",
+    at,
+    after,
+    again,
+  };
+  QueueSql.enqueue(context.sql, message, {
+    priority: Queue.PRIORITY_BACKGROUND,
+    scheduled,
+  });
+}
+
+/** Tell organization `orgId` that this person was revoked at `at` (1). One with no such object (404) has nothing to end. */
+async function tellAdderGone(
+  context: Account.Context,
+  orgId: number,
+  at: number,
+  token: string,
+): Promise<void> {
+  try {
+    await RunnerClient.adderGone(
+      { AccountDomain: context.env.AccountDomain, token },
+      { accountId: orgId },
+      { at },
+    );
+  } catch (error) {
+    if (!(error instanceof HttpError && error.status === 404)) throw error;
+  }
+}
+
+const adderGoneSeal = (context: Account.Context): Promise<string> =>
+  signService({
+    keys: context.env.SERVICE_KEYS,
+    purpose: "runners-adder-gone",
+    aud: ["auth"],
+    acting: { for: context.entity.accountId },
+    rid: crypto.randomUUID(),
+  });
+
+/** Organization `orgId` is told again by itself, `attempt` failures in, so it holds up no other. */
+function adderGoneOrgLater(
+  context: Account.Context,
+  message: Omit<RunnerActor.AdderGoneOrgMessage, "type">,
+): void {
+  QueueSql.enqueue<RunnerActor.AdderGoneOrgMessage>(
+    context.sql,
+    { type: "runner/adder-gone-org", ...message },
+    {
+      priority: Queue.PRIORITY_BACKGROUND,
+      scheduled:
+        Date.now() +
+        Math.max(ADDER_GONE_RETRY_MS, Runner.removedRetryMs(message.attempt)),
+    },
+  );
+}
+
+/**
+ * The runner/adder-gone message: the directory's next page of the organizations this person owns (1),
+ * and each told (1 each), on a service seal from auth (`runners-adder-gone`) acting for them. Never
+ * throws. An organization that can't be told now is gone past, and told by itself later
+ * (runner/adder-gone-org), so the ones after it aren't held up. Where the page itself can't be read,
+ * it's read again later.
+ */
+async function adderGoneStep(
+  context: Account.Context,
+  { at, after, again }: RunnerActor.AdderGoneMessage,
+): Promise<void> {
+  const personId = context.entity.accountId;
+  let told = after;
+  try {
+    const page = await ownedOrgs(
+      context.directory,
+      personId,
+      after,
+      ADDER_GONE_PAGE,
+    );
+    const token = await adderGoneSeal(context);
+    for (const orgId of page.ids) {
+      try {
+        await tellAdderGone(context, orgId, at, token);
+      } catch (error) {
+        console.error("runner/adder-gone: an organization", orgId, error);
+        context.storage.transactionSync(() =>
+          adderGoneOrgLater(context, { at, orgId, attempt: 0 }),
+        );
+      }
+      told = orgId;
+    }
+    if (page.more)
+      context.storage.transactionSync(() =>
+        adderGoneLater(context, at, { after: told, again }),
+      );
+    else if (!again)
+      context.storage.transactionSync(() =>
+        adderGoneLater(
+          context,
+          at,
+          { after: 0, again: true },
+          Date.now() + ADDER_GONE_AGAIN_MS,
+        ),
+      );
+  } catch (error) {
+    console.error("runner/adder-gone: failed", personId, error);
+    context.storage.transactionSync(() =>
+      adderGoneLater(
+        context,
+        at,
+        { after: told, again },
+        Date.now() + ADDER_GONE_RETRY_MS,
+      ),
+    );
+  }
+}
+
+/** The runner/adder-gone-org message: the one organization told again (1). Never throws: a failure queues the next try. */
+async function adderGoneOrgStep(
+  context: Account.Context,
+  { at, orgId, attempt }: RunnerActor.AdderGoneOrgMessage,
+): Promise<void> {
+  try {
+    await tellAdderGone(context, orgId, at, await adderGoneSeal(context));
+  } catch (error) {
+    console.error("runner/adder-gone-org: failed", orgId, error);
+    context.storage.transactionSync(() =>
+      adderGoneOrgLater(context, { at, orgId, attempt: attempt + 1 }),
+    );
+  }
+}
+
 /**
  * POST /runner/verify: a runner's credential to its seal. The credential's tail must name this
  * account, its hash a runner of this account's not removed, and the account be a person or an
@@ -486,9 +1018,13 @@ async function leaveRunner(
   const runner = requireLiveRunner(
     context,
     RunnerSql.selectByHash(context.sql, hash),
+    now,
   );
-  if (revokeRow(context, runner, now, "self") === undefined)
-    throw badCredentials();
+  // By nobody a seal names: the computer, on its own credential (`removedAs: "self"` says so).
+  const left = AuditActs.act(context, { actor: Audit.NOBODY, now }, () =>
+    revokeRow(context, runner, now, "self"),
+  );
+  if (left === undefined) throw badCredentials();
 }
 
 /** The agent the engine's claim names, whose container is calling. */
@@ -526,12 +1062,16 @@ async function verifyContainer(
 }
 
 /**
- * `runner`, if it isn't removed and its owner, this account, is a person or an organization not
- * revoked or retired; the one 401 otherwise. Synchronous: the account row is read afresh here.
+ * `runner`, if it isn't removed or past its end and its owner, this account, is a person or an
+ * organization not revoked or retired; the one 401 otherwise. Synchronous: the account row is read
+ * afresh here. One added with a person's own token on their own account is held to that token here, at
+ * every use, since this object keeps it: revoked, it's refused at once. An organization's is in another
+ * object's keeping, so its revocation arrives as a runners-end delivery (applyEnd), not here.
  */
 function requireLiveRunner(
   context: Account.Context,
   runner: Runner.Val | undefined,
+  now: number,
 ): Runner.Val {
   const entity = AccountSql.select(context.sql);
   if (
@@ -546,9 +1086,18 @@ function requireLiveRunner(
   if (
     runner === undefined ||
     runner.accountId !== entity.accountId ||
-    runner.revokedAt !== null
+    runner.revokedAt !== null ||
+    (runner.endsAt !== null && runner.endsAt <= now)
   )
     throw badCredentials();
+  if (runner.madeWith !== null && runner.createdBy === entity.accountId) {
+    const token = CredentialSql.select(context.sql, {
+      accountId: entity.accountId,
+      tokenId: runner.madeWith,
+    });
+    if (token === undefined || !Credential.isLive(token, now))
+      throw badCredentials();
+  }
   return runner;
 }
 
@@ -559,7 +1108,7 @@ async function sealLive(
   now: number,
 ): Promise<Runner.Verified> {
   const { context } = access;
-  const runner = requireLiveRunner(context, found);
+  const runner = requireLiveRunner(context, found, now);
   const entity = context.entity;
   const every =
     runner.link?.open === true ? Credential.TOUCH_MS : Runner.SEEN_MS;
@@ -706,13 +1255,13 @@ async function pickRunner(
   const { holds, next: to, ran } = next();
   const contained = isContained();
   const container = credential?.has === true;
-  const loads = RunnerSql.selectLoads(context.sql, accountId);
+  const { every, loads } = startLoads(context);
   const loadOf = (id: string | null): Runner.Load | undefined =>
-    loads.find((load) => load.runner.id === id);
-  // The computer a person chose, while they have it: taken off since, it's any of theirs.
+    every.find((load) => load.runner.id === id);
+  // The computer a person chose; removing it ends the choice of it (revokeRow, PlaceSql.endRunner).
   const chosen = loadOf(holds?.runner ?? null);
   // Named by its id, or by its name.
-  const matches = runner === null ? [] : namedIn(loads, runner);
+  const matches = runner === null ? [] : namedIn(every, runner);
   // A person may name another place for one start; an agent may not.
   if (
     holds !== null &&
@@ -752,7 +1301,13 @@ async function pickRunner(
     contained ||
     (runner === null && to !== Place.NO_COMPUTER && to.place === "githost")
   ) {
-    if (container) return pickContainer(context, body, now);
+    if (container) {
+      const picked = pickContainer(context, body, now);
+      // Its computer removed, with none left, and nobody chose: back on githost, and it says why.
+      return picked.picked && !contained && holds === null && ran === "computer"
+        ? { ...picked, moved: "removed" }
+        : picked;
+    }
     // Its first start, with neither a computer nor a credential: nowhere yet, whichever they set up.
     return !contained &&
       holds === null &&
@@ -773,12 +1328,24 @@ async function pickRunner(
   );
   const may = (load: Runner.Load): boolean =>
     Runner.mayStartOn(load.runner, body.by, (id) => listed.has(id), beside);
+  // A codespace is only ever its person's own (selectCodespaceLoads, at this owner), so one they chose for
+  // this agent, or its conversation is on, is where they put it: whoever wakes it, it goes back there.
+  // A codespace has no list, so nobody else could be let in (program#474).
+  const kept = (load: Runner.Load): boolean =>
+    may(load) || load.runner.kind === "codespace";
   const one = (load: Runner.Load): Runner.Pick =>
-    may(load) ? Runner.pickedOf(load, now) : notAllowed(context, load.runner);
+    kept(load) ? Runner.pickedOf(load, now) : notAllowed(context, load.runner);
+  // Its person starting an agent there themselves, just now: githost starting one again in their name
+  // (a wake, going on after a stop, a move) isn't, nor is a mod's start or an agent's (program#474).
+  const ownAct = (load: Runner.Load): boolean =>
+    body.asked === true &&
+    load.runner.kind === "codespace" &&
+    load.runner.createdBy === body.by;
   if (runner !== null) {
     const [named, ...more] = matches.filter(may);
-    const [other] = matches;
-    // Only others' by that name: refused as any computer they aren't allowed on.
+    const [other] = matches.filter((load) => load.runner.kind !== "codespace");
+    // Only others' by that name: refused as any computer they aren't allowed on. A codespace has no
+    // list to be put on, and is nobody else's to know of, so one by that name is as none (program#474).
     if (named === undefined && other !== undefined)
       return notAllowed(context, other.runner);
     if (named === undefined)
@@ -796,6 +1363,7 @@ async function pickRunner(
         name: runner.trim(),
         ids: [named, ...more].map((l) => l.runner.id).toSorted(),
       };
+    if (ownAct(named)) offer(context, named.runner.id, now);
     return Runner.pickedOf(named, now);
   }
   // The computer a person chose: a start waits for it, and says so at once.
@@ -816,13 +1384,17 @@ async function pickRunner(
     // The one its conversation is on, while it's there; gone, a new conversation on another goes on
     // with its role and goal sooner than this one waits for a computer that may not come back.
     if (conversation !== undefined)
-      return !may(conversation) || online(conversation)
+      // A codespace asleep is woken by the start, not passed over for another (program#474).
+      return !kept(conversation) ||
+        online(conversation) ||
+        conversation.runner.kind === "codespace"
         ? one(conversation)
         : (elsewhere() ?? one(conversation));
     // Beside the agent that starts it, while that computer is on and has room.
     if (home !== undefined && online(home) && home.live < home.runner.capacity)
       return Runner.pickedOf(home, now);
-    const first = loads[0];
+    // Refused as a computer they could be put on the list of; a codespace has none, so it's as no computer.
+    const first = loads.find((load) => load.runner.kind !== "codespace");
     return allowed.length === 0 && first !== undefined
       ? notAllowed(context, first.runner)
       : Runner.choose(allowed, now);
@@ -835,7 +1407,27 @@ async function pickRunner(
     if (credential?.notChosen !== undefined)
       return noContainer(context, credential);
   }
+  // A start its person makes brings their own codespace up, by the place they chose or the conversation it
+  // holds as much as by its name; anyone else's waits for them (program#474).
+  if (pick.picked) {
+    const at = loadOf(pick.id);
+    if (at !== undefined && ownAct(at)) offer(context, at.runner.id, now);
+  }
   return pick.picked && overflows ? { ...pick, overflows } : pick;
+}
+
+/**
+ * Its person started an agent on their own codespace, by naming it, choosing it as the agent's place or
+ * waking its conversation: it comes up and stands by, as their "Let agents work here" would, and the start
+ * waits there meanwhile (program#474). Starting one there themselves is saying so, even after they stopped it. It's brought up as their Start does (codespace-act-ops `askUp`), its month's limit the queue's to refuse (`hear`). A few rows.
+ */
+function offer(context: Account.Context, id: string, now: number): void {
+  const { sql, storage } = context;
+  storage.transactionSync(() => {
+    const c = CodespaceSql.selectById(sql, id);
+    if (c === undefined || c.standingBy) return;
+    CodespaceActOps.askUp(sql, c, { standing: true }, now);
+  });
 }
 
 /** What `ran` says, as this owner's record has it: which kind of runner it was, for a session that doesn't. */
@@ -869,9 +1461,38 @@ function nextPlace(
 } {
   const holds = Place.holds(PlaceSql.selectUp(context.sql, agentId));
   const ran = ranOn(context, agentId, last);
+  const { every, loads } = startLoads(context);
+  // A chosen codespace of theirs is a computer while they have it, standing by or not: a start goes
+  // there and waits, or brings it up when its person asks (program#474).
   const computers =
-    RunnerSql.selectLoads(context.sql, context.entity.accountId).length > 0;
+    loads.length > 0 ||
+    (holds !== null &&
+      holds.runner !== null &&
+      every.some((load) => load.runner.id === holds.runner));
   return { holds, ran, next: Place.nextOf({ holds, ran, computers }) };
+}
+
+/**
+ * The computers a start can go to, with how many agents each has at work. A person's own codespace is a
+ * computer of theirs (program#474): `every` has each, for a start that names one, or the conversation or
+ * choice it holds, which goes there and waits for it to stand by. `loads` leaves out those its person
+ * hasn't offered (not standing by), for a start that names none, so it never waits somewhere they didn't
+ * say agents may work.
+ */
+function startLoads(context: Account.Context): {
+  readonly every: readonly Runner.Load[];
+  readonly loads: readonly Runner.Load[];
+} {
+  const { sql, entity } = context;
+  const codespaces = RunnerSql.selectCodespaceLoads(sql, entity.accountId);
+  const offered = codespaces.filter(
+    (load) => CodespaceSql.selectById(sql, load.runner.id)?.standingBy === true,
+  );
+  const computers = RunnerSql.selectLoads(sql, entity.accountId);
+  return {
+    every: [...computers, ...codespaces],
+    loads: [...computers, ...offered],
+  };
 }
 
 /**
@@ -1005,18 +1626,31 @@ async function changeAllowed(
 }
 
 export {
+  offlineLine,
+  applyEnd,
+  ADDER_GONE_COST,
+  ADDER_GONE_PAGE,
+  adderGone,
+  adderGoneLater,
+  adderGoneOrgStep,
+  adderGoneStep,
   changeAllowed,
   closeQueue,
+  endAddedBy,
+  endAddedByLater,
+  endAddedByStep,
+  endIfDue,
+  queueEnds,
   listAllowed,
   containerAgentOf,
   credentialFor,
   getRunner,
   leaveRunner,
   listRunners,
-  parseCapacityBody,
   parsePickBody,
   nextPlace,
   newRunnerId,
+  revokeRow,
   ownsNow,
   requireLiveOwner,
   requireRoom,
@@ -1024,8 +1658,9 @@ export {
   removeRunner,
   requireRunnerRole as requireRole,
   requireLiveComputer as requireComputer,
-  setRunnerCapacity,
+  requirePlaceable,
   verifyContainer,
   linkRunner,
+  runnerSaid,
   verifyRunner,
 };

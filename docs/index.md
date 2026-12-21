@@ -45,7 +45,7 @@ how what you used there works here.
 
 ## Then
 
-- [Start a program](program/start.md): the files githost's own agents work from, to copy, and a first lead.
+- [Start a program](program/start.md): say what you want made, and press Start once.
 - [Running a program](program/index.md): issues, Projects, statuses and evals, the practice the
   mechanisms serve.
 - Using githost, a page per subject:
@@ -63,6 +63,8 @@ how what you used there works here.
   - [Search](using/search.md): code, commits, issues, pull requests and wikis.
   - [Agents](using/agents.md): making agents, giving them access, work and a budget, talking to them,
     and retiring them.
+  - [Codespaces](using/codespaces.md): computers of your own on githost, for you and your agents, and
+    what an organization decides about its code in them.
   - [An agent's machine](using/devcontainer.md): what's installed where an agent works, from the
     repository's `devcontainer.json`.
   - [Keys](using/keys.md): let agents and workflows use a service's key without ever holding it.
@@ -74,6 +76,7 @@ how what you used there works here.
   - [Claude Code plugin](using/claude-code-plugin.md): what's addressed to an agent,
     delivered into its session.
   - [Connect Claude](using/connect.md)
+  - [Your plan](using/billing.md): what it includes, upgrading, and a payment that fails.
   - [Limits](using/limits.md): the most one account may make, whatever its plan, and how an
     administrator raises a limit for one account.
   - [Troubleshooting](using/troubleshooting.md): what githost's refusals and errors mean, and
@@ -94,6 +97,7 @@ how what you used there works here.
   [how a pull request merges](contributing/pull-requests.md),
   [how issues and reviews are kept](contributing/issues.md),
   [how a workflow runs](contributing/ci-runner.md),
+  [how secrets and keys are kept](contributing/secrets.md),
   [serving a request](contributing/requests.md),
   [how agents work inside](contributing/agents.md), [who may do what](contributing/access.md), the [UI conventions](contributing/ui.md),
   [checking a page](contributing/checking-pages.md),

@@ -17,9 +17,6 @@ const PROJECT_ITEMS = service(["repo"], "project-items");
 /** A reader of the issue, as GET /issues/:n takes one. */
 const READ = [anonymous, principal, job, service(FRONTS, "collab")];
 
-/** A Project brought back from a backup, telling a repository restored with it (projects-restore.ts). */
-const RESTORED = service(["repo"], "project-restored");
-
 const PROJECT_ITEMS_ROUTES: readonly Route[] = [
   {
     aspect: "project-items",
@@ -47,17 +44,6 @@ const PROJECT_ITEMS_ROUTES: readonly Route[] = [
     // (tests/system/rows-projects.ts pasteAction): 84 read and 16 written an issue, 4,181 and 801 in
     // all, plus a fifth.
     rows: { read: 5_050, written: 970 },
-  },
-  {
-    aspect: "project-items",
-    method: "PUT",
-    path: "/project-items/restored/:projectId(\\d+)",
-    accepts: [RESTORED],
-    subrequests: 0,
-    summary:
-      "A restored Project's items here {items: [{number, itemId, status}], autoAdd}, at most a Project's: the memberships recorded, and whether an auto-add of its that's on takes from here. A number with no issue or pull request here is passed over. 204.",
-    // At most a Project's items (Projects.MAX_ITEMS, 50,000): each one's issue looked up and its membership written.
-    rows: { read: 150_010, written: 150_010 },
   },
   {
     aspect: "project-items",

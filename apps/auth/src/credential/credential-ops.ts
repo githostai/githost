@@ -42,9 +42,12 @@ import * as RateLimitOps from "../ratelimit/ratelimit-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as StopOps from "../stop/stop-ops.ts";
+import * as CodespaceSql from "../codespace/codespace-sql.ts";
+import * as Codespace from "../codespace/codespace.ts";
 import * as Credential from "./credential.ts";
 import * as CredentialSql from "./credential-sql.ts";
 import * as EndingOps from "./ending-ops.ts";
+import * as TokenRunnersOps from "./token-runners-ops.ts";
 
 const badCredentials = (): HttpError =>
   new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
@@ -300,10 +303,10 @@ async function verify(
     return await verifySessionToken(context, params);
   if (Credential.verifiable(params.credential)?.kind === "w")
     return await verifyBrowser(context, params);
+  if (Credential.verifiable(params.credential)?.kind === "m")
+    return await verifyCodespaceToken(context, params);
   const token = await liveToken(context, params.credential, params.now);
   const entity = context.entity;
-  // Before anything is charged: a backup's token asked for by anyone but api is refused.
-  const aud = audienceOf(token, params);
   // Before anything is charged: an agent whose grant has expired is refused, never sealed.
   const grantVersion = AgentsOps.sealGrantVersion(context, params.now);
   const chain =
@@ -355,52 +358,54 @@ async function verify(
       token.kind === "s"
         ? { siteAdmin: entity.siteAdmin, signedIn: token.openedBy === null }
         : null,
+    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const seal = await signPrincipal(
     context,
     principalOf(context, entity, token, grantVersion, chain),
-    { ...params, aud },
+    params,
     token.expiresAt,
   );
   return { seal, ...answer };
 }
 
-/**
- * Who a token's seal is addressed to: as asked, but an `instance_export` token's only to api, where
- * exportReader takes it, and to auth, which api's charge of a cached seal presents it at. So mcp,
- * git, repo and the rest never take it. A front other than api asking is the one 401.
- */
-function audienceOf(
-  token: Credential.Val,
-  params: CredentialVerifyParams,
-): readonly IssuerName[] {
-  if (!isInstanceExport(token.permissions)) return params.aud;
-  if (
-    (params.via !== undefined && params.via !== "api") ||
-    !params.aud.includes("api")
-  )
-    throw badCredentials();
-  return params.aud.filter((aud) => aud === "api" || aud === "auth");
+/** What an agent's grant lets it do, to be told beside its seal (Credential.Verified). Its own row: no call. */
+function grantSaid(
+  context: Account.Context,
+): Pick<Credential.Verified, "grantScopes"> {
+  const { entity, sql } = context;
+  if (entity.type !== "Bot") return {};
+  const covers = AgentsOps.coverOf(
+    context,
+    AgentsSql.selectGrant(sql, entity.accountId)?.grant ?? null,
+  );
+  return covers === null ? {} : { grantScopes: covers.scopes };
 }
 
 /**
  * A principal seal for `principal`, addressed as verify was asked, expiring CLAIMS_MS from now or
  * when its token does, whichever is first: an expired token's seal stops with it, as main's check
- * at every request did. A stopped agent's says so, whichever of its tokens was presented.
+ * at every request did. A stopped agent's says so, whichever of its tokens was presented; so does
+ * the token of a session that's ending (`endingSince`, endingOf), which may only save its work.
  */
 async function signPrincipal(
   context: Account.Context,
   principal: Principal,
   params: CredentialVerifyParams,
   tokenExpiresAt: number | null,
+  endingSince: number | null = null,
 ): Promise<string> {
   const key = await importSigningKey(context.env.PRINCIPAL_KEYS, {
     iss: "auth",
     ring: "principal",
   });
-  // After the await: the stop as it stands when this is signed.
-  const stopped = StopOps.factOf(context);
+  // After the await: the stop as it stands when this is signed. The agent's own stop says more.
+  const stopped =
+    StopOps.factOf(context) ??
+    (endingSince === null
+      ? null
+      : { at: endingSince, by: "githost", ending: true as const });
   return await signClaims(
     key,
     {
@@ -474,6 +479,7 @@ async function verifySessionToken(
     expiresAt: token.expiresAt,
     rate,
     viewer: null,
+    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const seal = await signPrincipal(
@@ -491,8 +497,179 @@ async function verifySessionToken(
     },
     params,
     token.expiresAt,
+    Session.endingSince(session),
   );
   return { seal, ...answer };
+}
+
+/**
+ * Verify what a codespace's terminal uses (kind `m`, codespace-credential-ops.ts): its person's, limited to the
+ * codespace's one repository, while the codespace is there and may use it. Both are read at each use, so
+ * deleting the codespace ends it. Never full, so it's refused wherever a limited token is. Its requests charge
+ * the person's own buckets, and what it does is shown as theirs, as what they type on any computer is.
+ */
+async function verifyCodespaceToken(
+  context: Account.Context,
+  params: CredentialVerifyParams,
+): Promise<Credential.Verified> {
+  const parsed = Credential.verifiable(params.credential);
+  if (parsed?.kind !== "m" || parsed.accountId !== context.entity.accountId)
+    throw badCredentials();
+  const hash = await Credential.hash(params.credential);
+  const entity = refreshEntity(context);
+  const found = CodespaceSql.selectToken(context.sql, hash);
+  if (found === undefined) {
+    const keep = CodespaceSql.selectKeepToken(context.sql, hash);
+    if (keep !== undefined) return await verifyKeepToken(context, params, keep);
+  }
+  if (
+    entity.type !== "User" ||
+    entity.revokedAt !== null ||
+    entity.retiredAt !== null ||
+    found === undefined ||
+    found.expiresAt <= params.now ||
+    found.codespace.on === null ||
+    found.codespace.accessEndedAt !== null
+  )
+    throw badCredentials();
+  const { expiresAt, codespace } = found;
+  const limits: Credential.Limits = {
+    permissions: Codespace.TOKEN_MAY,
+    repositories: [found.codespace.on.repoId],
+    refs: null,
+    paths: null,
+  };
+  const rate =
+    params.meter === null
+      ? null
+      : await RateLimitOps.chargeShared(context, params.rid, {
+          accountId: entity.accountId,
+          meter: params.meter,
+          tokenId: null,
+          now: params.now,
+        });
+  const answer = {
+    principal: {
+      accountId: entity.accountId,
+      login: entity.login,
+      type: entity.type,
+      ownerId: entity.ownerId,
+    },
+    kind: "m" as const,
+    limits,
+    scopes: null,
+    expiresAt,
+    rate,
+    viewer: null,
+  };
+  if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
+  const id = "codespace:" + codespace.id;
+  const seal = await signPrincipal(
+    context,
+    {
+      kind: "user",
+      id: entity.accountId,
+      login: entity.login,
+      owner: null,
+      chain: [],
+      grantVersion: null,
+      token: {
+        id,
+        scopes: limits.permissions,
+        repos: limits.repositories,
+        refs: null,
+        paths: null,
+        expiresAt,
+        agentsOrg: null,
+      },
+      credential: { kind: "token", id, expiresAt },
+      session: null,
+    },
+    params,
+    expiresAt,
+  );
+  return { seal, ...answer };
+}
+
+/**
+ * Verify what keeps a codespace's work once its person's access to its repository ended (codespace-keep-ops.ts):
+ * while that keep isn't answered and its half hour lasts, its person live. Only git's front asks for it, and its
+ * seal is repo's alone, so no route of auth's, api's or mcp's takes it; repo's can.ts lets it create refs under
+ * the keep's ref in the codespace's one repository and refuses it everything else, reads included. Good until
+ * its githostd answers, or KEEP_TOKEN_MS, which outlasts a long push (git asks again partway through one).
+ */
+async function verifyKeepToken(
+  context: Account.Context,
+  params: CredentialVerifyParams,
+  found: NonNullable<ReturnType<typeof CodespaceSql.selectKeepToken>>,
+): Promise<Credential.Verified> {
+  const entity = context.entity;
+  const { keep, codespace } = found;
+  if (
+    params.via !== "git" ||
+    !params.aud.includes("repo") ||
+    entity.type !== "User" ||
+    entity.revokedAt !== null ||
+    entity.retiredAt !== null ||
+    keep.tokenEndsAt === null ||
+    keep.tokenEndsAt <= params.now ||
+    codespace.on === null
+  )
+    throw badCredentials();
+  const expiresAt = keep.tokenEndsAt;
+  const refs = [keep.ref, keep.ref + "-*"];
+  const limits: Credential.Limits = {
+    permissions: { contents: "write" },
+    // Its own repository, and any other its person may still push to (repo's can.ts keepRole).
+    repositories: "all",
+    refs,
+    paths: null,
+  };
+  const id = "keep:" + keep.id;
+  const seal = await signPrincipal(
+    context,
+    {
+      kind: "user",
+      id: entity.accountId,
+      login: entity.login,
+      owner: null,
+      chain: [],
+      grantVersion: null,
+      token: {
+        id,
+        scopes: limits.permissions,
+        repos: limits.repositories,
+        refs,
+        paths: null,
+        expiresAt,
+        agentsOrg: null,
+      },
+      credential: {
+        kind: "keep",
+        codespace: codespace.id,
+        repo: codespace.on.repoId,
+      },
+      session: null,
+    },
+    // repo's, and auth's for git's charge on the cached seal (POST /service/rate/charge), as git asks.
+    { ...params, aud: params.aud.filter((a) => a === "repo" || a === "auth") },
+    expiresAt,
+  );
+  return {
+    seal,
+    principal: {
+      accountId: entity.accountId,
+      login: entity.login,
+      type: entity.type,
+      ownerId: entity.ownerId,
+    },
+    kind: "m",
+    limits,
+    scopes: null,
+    expiresAt,
+    rate: null,
+    viewer: null,
+  };
 }
 
 // ---- An agent's session in its browser (docs/api/runners.md)
@@ -878,29 +1055,16 @@ async function openPersonBrowser(
     !Credential.isLive(opener, now)
   )
     return undefined;
-  const { opened, tokenId } = await openSessionRow(context, opener, now, {
-    by: { kind: "user", id: accountId, owner: null, chain: [] },
-    through: { kind: "token", id: opener.tokenId, session: null },
-    login: entity.login,
-  });
-  AuditActs.act(
+  const opened = await openSession(
     context,
+    opener,
+    now,
     {
-      actor: {
-        by: { kind: "user", id: accountId, owner: null, chain: [] },
-        through: { kind: "token", id: opener.tokenId, session: null },
-        login: entity.login,
-      },
-      now,
+      by: { kind: "user", id: accountId, owner: null, chain: [] },
+      through: { kind: "token", id: opener.tokenId, session: null },
+      login: entity.login,
     },
-    () =>
-      AuditSql.entry(context.sql, {
-        what: "sign-in",
-        who: null,
-        on: { kind: "account", id: accountId },
-        before: null,
-        after: { token: opener.tokenId, link: "used", session: tokenId },
-      }),
+    true,
   );
   return {
     token: opened.session,
@@ -1069,6 +1233,7 @@ async function verifyBrowser(
     expiresAt: row.expiresAt,
     rate,
     viewer: null,
+    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const seal = await signPrincipal(
@@ -1131,6 +1296,7 @@ async function verifyAgentBrowser(
     expiresAt: row.expiresAt,
     rate,
     viewer: null,
+    ...grantSaid(context),
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
   const principal = principalOf(context, entity, token, grantVersion, chain);
@@ -1238,6 +1404,7 @@ async function verifyConnector(
     viewer: null,
   };
   if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
+  const acts = ConnectorOps.actsOf(stands.grant);
   const key = await importSigningKey(context.env.PRINCIPAL_KEYS, {
     iss: "auth",
     ring: "principal",
@@ -1252,7 +1419,12 @@ async function verifyConnector(
         owner: null,
         chain: [],
         token: null,
-        credential: { kind: "connector", app: appLabel(stands.grant) },
+        credential: {
+          kind: "connector",
+          app: appLabel(stands.grant),
+          // Absent when there are none, as every seal was before acts were named.
+          ...(acts.length === 0 ? {} : { acts }),
+        },
         session: null,
         grantVersion: null,
       },
@@ -1654,6 +1826,8 @@ interface CredentialMint
    * moves it past the row's createdAt; before then, the new value hasn't been used. Undefined: never used.
    */
   readonly lastUsedAt?: number | null | undefined;
+  /** A session's: it was opened by following a link its opener made. */
+  readonly link?: boolean | undefined;
   /** The act this token is part of (a rotation's, which ends the old one too). Undefined: its own. */
   readonly act?: string | undefined;
 }
@@ -1737,12 +1911,14 @@ function store(
           "or ask a site administrator to raise the limit",
       });
   }
-  // A personal token's making is in the account's audit log, by whoever made it (its trigger).
+  // A personal token's making is in the account's audit log, by whoever made it (its trigger), and so
+  // is every session's opening, in the same transaction: an account whose log has neither was never
+  // signed in to, which its removal rests on (removal-ops.ts).
   const val = AuditActs.act(
     context,
     { actor: params.actor, now, act: params.act },
-    () =>
-      CredentialSql.insert(sql, {
+    () => {
+      const made = CredentialSql.insert(sql, {
         accountId: entity.accountId,
         tokenId: crypto.randomUUID(),
         kind: params.kind,
@@ -1766,121 +1942,29 @@ function store(
         ...(params.lastUsedAt === undefined
           ? {}
           : { lastUsedAt: params.lastUsedAt }),
-      }),
+      });
+      if (made.kind === "s")
+        AuditSql.entry(sql, {
+          what: "sign-in",
+          who: null,
+          on: { kind: "account", id: entity.accountId },
+          before: null,
+          after: {
+            session: made.tokenId,
+            ...(made.openedBy === null ? {} : { token: made.openedBy }),
+            ...(params.link === true ? { link: "used" } : {}),
+          },
+        });
+      return made;
+    },
   );
   if (params.kind === "p") scheduleAfterChange(context);
   return { token: text, val };
 }
 
 /**
- * Whether a token's permissions name `instance_export` (program#375): a backup job's, which reads the
- * instance's whole export through api's exportReader and nothing else.
- */
-const isInstanceExport = (
-  permissions: Credential.Val["permissions"],
-): boolean => permissions["instance_export"] !== undefined;
-
-/**
- * An `instance_export` token is a site administrator's own, made by them signed in (not with another
- * token, nor by an agent or for them by anyone), and it reads, holds nothing else and ends: 403 for
- * who may not, 422 for a shape that isn't it. api's exportReader asks auth again at every use whether
- * its person is still an administrator, and takes it only with `madeSignedIn`, so this is the
- * maker's check, not the only one.
- */
-function requireInstanceExportMaker(
-  context: Account.Context,
-  token: Pick<
-    Credential.TokenCreateBody,
-    "full" | "permissions" | "repositories" | "refs" | "paths" | "agentsOrg"
-  >,
-  by: Pick<CredentialGiver, "madeBy" | "madeWith">,
-  expiresAt: number | null,
-): void {
-  const entity = refreshEntity(context);
-  if (
-    entity.type !== "User" ||
-    !entity.siteAdmin ||
-    by.madeBy !== entity.accountId ||
-    by.madeWith !== "signed-in"
-  )
-    throw new HttpError({
-      status: 403,
-      type: "forbidden",
-      message:
-        "instance_export: only a site administrator makes one, for themselves, signed in on Settings › Tokens",
-    });
-  const names = Object.keys(token.permissions);
-  if (
-    token.full ||
-    names.length !== 1 ||
-    token.permissions["instance_export"] !== "read"
-  )
-    throw invalid(
-      'instance_export: {"instance_export": "read"} alone, on a fine-grained token',
-    );
-  if (
-    token.repositories === "all" ||
-    token.repositories.length !== 0 ||
-    token.refs !== null ||
-    token.paths !== null ||
-    token.agentsOrg !== null
-  )
-    throw invalid(
-      "instance_export: repositories [], refs and paths null, agentsOrg null: it reads the export only",
-    );
-  if (expiresAt === null)
-    throw invalid("instance_export: a backup's token always expires");
-}
-
-/**
- * An export a live backup token of this account's started (a repository, a Project or the accounts),
- * written to its audit log as the account's own act through that token: who sees an export there can
- * tell which token did it and revoke that one. 404 for any other token.
- */
-function recordExport(
-  context: Account.Context,
-  tokenId: string,
-  what: Credential.ExportedByToken,
-  now: number,
-): void {
-  const entity = refreshEntity(context);
-  const token = CredentialSql.select(context.sql, {
-    accountId: entity.accountId,
-    tokenId,
-  });
-  if (
-    token === undefined ||
-    token.kind !== "p" ||
-    !Credential.isLive(token, now) ||
-    !isInstanceExport(token.permissions)
-  )
-    throw noSuchToken();
-  AuditActs.act(
-    context,
-    {
-      actor: {
-        by: { kind: "user", id: entity.accountId, owner: null, chain: [] },
-        through: { kind: "token", id: tokenId, session: null },
-        login: entity.login,
-      },
-      admin: true,
-      now,
-    },
-    () =>
-      AuditSql.entry(context.sql, {
-        what: "export",
-        who: null,
-        on: { kind: "account", id: entity.accountId },
-        before: null,
-        after: { token: tokenId, ...what },
-      }),
-  );
-}
-
-/**
  * A personal token, its expiry resolved, no later than `by.end`. Only a person's manages an
- * organization's agents: an agent's is refused (422). One naming `instance_export` is held to
- * requireInstanceExportMaker.
+ * organization's agents: an agent's is refused (422).
  */
 async function createToken(
   context: Account.Context,
@@ -1893,16 +1977,6 @@ async function createToken(
 ): Promise<Credential.TokenCreated> {
   if (body.agentsOrg !== null && context.entity.type !== "User")
     throw invalid("agentsOrg: only a person's token manages agents");
-  if (isInstanceExport(body.permissions)) {
-    if (body.expires.kind === "never")
-      throw invalid("instance_export: a backup's token always expires");
-    requireInstanceExportMaker(
-      context,
-      body,
-      by,
-      expiryAt(context, body, now, by.end),
-    );
-  }
   const minted = await mint(
     context,
     {
@@ -2080,33 +2154,15 @@ function expiryAt(
 
 /**
  * A web session for the account, opened by `opener`'s sign-in (null: sign-in's own), and ending no
- * later than it.
+ * later than it; `link`, when a link the opener made was followed. Its audit entry is written with it.
  */
 async function openSession(
   context: Account.Context,
   opener: Pick<Credential.Val, "tokenId" | "expiresAt"> | null,
   now: number,
+  actor: Audit.Actor = AuditActs.selfActor(context.entity),
+  link = false,
 ): Promise<Credential.SessionOpened> {
-  return (
-    await openSessionRow(
-      context,
-      opener,
-      now,
-      AuditActs.selfActor(context.entity),
-    )
-  ).opened;
-}
-
-/** openSession, with the session's own token id, and the audit log's actor for its act. */
-async function openSessionRow(
-  context: Account.Context,
-  opener: Pick<Credential.Val, "tokenId" | "expiresAt"> | null,
-  now: number,
-  actor: Audit.Actor,
-): Promise<{
-  readonly opened: Credential.SessionOpened;
-  readonly tokenId: string;
-}> {
   const expiresAt = Math.min(
     now + Credential.SESSION_MS,
     opener?.expiresAt ?? Number.MAX_SAFE_INTEGER,
@@ -2129,17 +2185,15 @@ async function openSessionRow(
       madeWith: null,
       origin: null,
       ownHands: false,
+      link,
     },
     now,
   );
   return {
-    opened: {
-      session: minted.token,
-      expiresAt,
-      slides: opener === null,
-      account: AccountOps.publicView(context.entity),
-    },
-    tokenId: minted.val.tokenId,
+    session: minted.token,
+    expiresAt,
+    slides: opener === null,
+    account: AccountOps.publicView(context.entity),
   };
 }
 
@@ -2182,7 +2236,10 @@ const noSuchToken = (): HttpError =>
     message: "No such live token",
   });
 
-/** Revoke a personal token; the sessions its sign-in opened end with it. */
+/**
+ * Revoke a personal token; the sessions its sign-in opened end with it, and the computers it added
+ * (TokenRunnersOps).
+ */
 function revokeToken(
   context: Account.Context,
   tokenId: string,
@@ -2201,6 +2258,7 @@ function revokeToken(
     CredentialSql.revoke(context.sql, ref, now),
   );
   CredentialSql.deleteSessionsOpenedBy(context.sql, ref);
+  TokenRunnersOps.queueRunnersEnd(context, tokenId, now);
   scheduleAfterChange(context);
   return AgentsOps.bumpGrantVersion(context, now);
 }
@@ -2283,8 +2341,6 @@ async function rotateToken(
   if (old.full && (context.entity.type !== "Bot" || !mayFull))
     throw fullIsMadeInASession();
   // Its next is made as the first was: by its administrator, signed in.
-  if (isInstanceExport(old.permissions))
-    requireInstanceExportMaker(context, old, by, old.expiresAt);
   // One act: the new token made and the old one ended.
   const act = crypto.randomUUID();
   const minted = await mint(
@@ -2448,11 +2504,6 @@ function changeToken(
     paths: old.paths,
     expiresAt: body.expiresAt ?? old.expiresAt,
   };
-  // A backup's token is made by its administrator, signed in, and stays what it was made as.
-  if (isInstanceExport(old.permissions) !== isInstanceExport(next.permissions))
-    throw invalid(
-      "instance_export: a backup's token is made as one, and stays one: make a new token",
-    );
   if (
     body.expiresAt !== undefined &&
     old.expiresAt !== null &&
@@ -2468,9 +2519,13 @@ function changeToken(
     old.expiresAt !== next.expiresAt;
   if (!limitsMoved && old.name === next.name)
     return { view: viewOf(old), bumped: false };
-  const changed = AuditActs.act(context, { actor, now }, () =>
-    CredentialSql.change(context.sql, ref, next),
-  );
+  const changed = AuditActs.act(context, { actor, now }, () => {
+    const val = CredentialSql.change(context.sql, ref, next);
+    // The computers it added end no later than it does (githost#549).
+    if (next.expiresAt !== null && next.expiresAt !== old.expiresAt)
+      TokenRunnersOps.queueRunnersEnd(context, tokenId, next.expiresAt);
+    return val;
+  });
   if (changed === undefined) throw noSuchToken();
   if (!limitsMoved) return { view: viewOf(changed), bumped: false };
   // What it may do moved: the sessions its sign-ins opened end, as on revoking, and an agent's
@@ -2621,15 +2676,34 @@ function endCredentials(
       now,
     );
     ConnectorSql.revokeAll(context.sql, now);
+    TokenRunnersOps.queueRunnersEnd(context, null, now);
     return ended.length;
   });
+}
+
+/**
+ * Whether a cached seal says less than its session now does: it names a session that has begun ending
+ * since it was signed, and isn't `stopped`. Its front verifies afresh (401 grant-stale at POST
+ * /rate/charge), and the new seal may only save its work. Reads one row.
+ */
+function sealBehindSession(
+  context: Account.Context,
+  principal: { readonly session: string | null; readonly stopped?: unknown },
+): boolean {
+  if (principal.session === null || principal.stopped !== undefined)
+    return false;
+  const session = SessionSql.select(context.sql, {
+    accountId: context.entity.accountId,
+    id: principal.session,
+  });
+  return Session.endingSince(session) !== null;
 }
 
 /**
  * Whether the credential whose hash is `hash` (Credential.hash: SHA-256, hex) still stands for
  * this account: the account live, and the hash a live token of its own (a personal token or a web
  * session), an agent's session token whose session may still hold one (a retired agent's while its
- * runner stops it: Session.mayHoldToken), or a connector's standing grant. A front asks this on each request it serves from a cached seal (POST /rate/charge), so a
+ * runner stops it: Session.mayHoldToken), a codespace's terminal's or keep's, or a connector's standing grant. A front asks this on each request it serves from a cached seal (POST /rate/charge), so a
  * credential revoked or expired stops on its next request, as main's verify did, not when the
  * cached seal ends. Reads only.
  */
@@ -2662,6 +2736,24 @@ function standsByHash(
         now,
       )
     );
+  // A closed codespace's keep's (codespace-keep-ops.ts): while its window lasts, as verifyKeepToken.
+  const keep = CodespaceSql.selectKeepToken(context.sql, hash);
+  if (keep !== undefined)
+    return (
+      !retired &&
+      keep.keep.tokenEndsAt !== null &&
+      keep.keep.tokenEndsAt > now &&
+      keep.codespace.on !== null
+    );
+  // A codespace's terminal's (codespace-credential-ops.ts): while its hour lasts and its access stands.
+  const codespace = CodespaceSql.selectToken(context.sql, hash);
+  if (codespace !== undefined)
+    return (
+      !retired &&
+      codespace.expiresAt > now &&
+      codespace.codespace.on !== null &&
+      codespace.codespace.accessEndedAt === null
+    );
   return (
     !retired &&
     ConnectorOps.standing(
@@ -2674,14 +2766,15 @@ function standsByHash(
 }
 
 export {
+  refreshEntity,
   originOf,
   isEnded,
   mintBrowserCode,
   openBrowser,
   parseBrowserCodeBody,
   parseBrowserSignInBody,
-  recordExport,
   standsByHash,
+  sealBehindSession,
   endCredentials,
   fullIsMadeInASession,
   createFullToken,

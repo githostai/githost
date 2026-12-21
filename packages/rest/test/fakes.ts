@@ -38,7 +38,7 @@ import { RELEASES_FIXTURES } from "../../../apps/repo/test/fixtures/releases.ts"
 import { REPOS as INBOX_REPOS } from "../../../apps/repo/test/fixtures/fixture.ts";
 import { repo as repoFixture } from "../../../apps/repo/test/fixtures/repo-values.ts";
 import { SqliteD1 } from "../../directory/test/sqlite-d1.ts";
-import { codeHandler } from "./code-fake.ts";
+import { codeHandler, HEAD, PARENT } from "./code-fake.ts";
 import type { Deps, Viewer } from "../src/deps.ts";
 
 export const ORIGIN = "https://githost.test";
@@ -327,8 +327,20 @@ function authHandler(viewer: Viewer | undefined, near: Tree | undefined) {
       if (v === undefined) throw notFound();
       return { ...v, ...(body as object) };
     }
+    // A person's own codespaces (auth's GET /codespaces): none here; own-codespaces' tests list some.
+    if (method === "GET" && url.pathname === "/codespaces") {
+      if (viewer?.accountId !== id) throw notFound();
+      const none = { count: 0, more: false };
+      return { codespaces: [], next: null, all: none, waiting: none, up: none };
+    }
     if (method === "GET" && url.pathname === "/agents/helper" && id === MONA)
       return AGENT_KEY;
+    // The caller's own account (GET /user): only the account itself asks.
+    if (method === "GET" && url.pathname === "/whoami") {
+      const account = profiles.get(id);
+      if (account === undefined || viewer?.accountId !== id) throw notFound();
+      return { account, session: null, budget: null, grant: null };
+    }
     // auth's /tree takes an account's seal: a stranger's call is refused.
     if (method === "GET" && url.pathname === "/tree" && viewer === undefined)
       throw new HttpError({
@@ -340,7 +352,31 @@ function authHandler(viewer: Viewer | undefined, near: Tree | undefined) {
     if (method === "POST" && url.pathname === "/codespace/tunnel") {
       const token: unknown = Reflect.get(Object(body), "token");
       if (id !== AGENT || token !== TUNNEL_PORTS) throw notFound();
-      return { agentId: AGENT, by: MONA };
+      return {
+        agentId: AGENT,
+        by: MONA,
+        ports:
+          Reflect.get(Object(body), "ports") === true
+            ? [
+                { port: 3000, program: null, since: null },
+                { port: 5173, program: "node", since: CODESPACE_NOW },
+              ]
+            : null,
+      };
+    }
+    // A Dev Tunnels call on one of Mona's own codespaces, at her Account: her token for it, or nothing.
+    if (method === "POST" && url.pathname === "/codespaces/tunnel") {
+      const token: unknown = Reflect.get(Object(body), "token");
+      const name: unknown = Reflect.get(Object(body), "name");
+      if (id !== MONA || token !== OWN_TUNNEL_PORTS || name !== OWN_CODESPACE)
+        throw notFound();
+      return {
+        by: MONA,
+        ports:
+          Reflect.get(Object(body), "ports") === true
+            ? [{ port: 8000, program: "python3", since: null }]
+            : null,
+      };
     }
     if (url.pathname.startsWith("/codespace") && id === AGENT) {
       if (viewer?.accountId !== MONA) throw notFound();
@@ -386,6 +422,15 @@ function authHandler(viewer: Viewer | undefined, near: Tree | undefined) {
 /** The tunnel tokens Mona's agent's Account mints for her (tunnel-token.ts's form, not signed here). */
 export const TUNNEL_CONNECT = "ght1.connect.sig";
 export const TUNNEL_PORTS = "ght1.ports.sig";
+/** One of Mona's own codespaces, and a `ports` tunnel token for it, which names her Account. */
+export const OWN_CODESPACE = "harbor-0123456789abcdef";
+export const OWN_TUNNEL_PORTS =
+  "ght1." +
+  btoa(JSON.stringify({ v: 1, p: "ports", a: ACCOUNTS.person }))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "") +
+  ".sig";
 
 /** When the codespace fixtures were read: a wake just before it says Starting. */
 export const CODESPACE_NOW = 1_800_000_000_000;
@@ -413,7 +458,14 @@ export const LISTED_ROW: Listing.Listed = {
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  run: { state: "none", since: null, session: null, resting: null },
+  run: {
+    state: "none",
+    since: null,
+    session: null,
+    resting: null,
+    cause: null,
+    last: null,
+  },
   goal: null,
   held: null,
   stop: null,
@@ -426,10 +478,13 @@ export const LISTED_ROW: Listing.Listed = {
   saidAt: 0,
   readyForYou: false,
   statusWithheld: false,
-  budgetSpentAt: null,
+  statusElsewhere: false,
+  spendWithheld: false,
+  unavailable: false,
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,
+  asks: null,
 };
 
 /**
@@ -450,6 +505,8 @@ function machinesListed(url: URL): Listing.Page {
         since: 1_700_000_100_000,
         session: "s1",
         resting: null,
+        cause: null,
+        last: null,
       },
       machine: { ...seen, mayOpen },
     }) satisfies Listing.Listed;
@@ -540,6 +597,7 @@ const sources = new Map<number, Views.SourcesAnswer>([
   [
     MONA,
     {
+      deleted: [],
       sources: [
         { sourceId: ACME, sig: "s", epoch: 1, role: "member" },
         { sourceId: ORG, sig: "s", epoch: 1, role: "owner" },
@@ -846,7 +904,7 @@ function tenantHandler(
   if (path === "GET /views/sources")
     return (
       sources.get(id) ??
-      ({ sources: [], total: 0 } satisfies Views.SourcesAnswer)
+      ({ deleted: [], sources: [], total: 0 } satisfies Views.SourcesAnswer)
     );
   throw notFound();
 }
@@ -885,6 +943,8 @@ const review = (
   state: kind === "pull" ? "merged" : "open",
   title,
   authorId,
+  // Mona owns what she wrote; her agent's standing is one its repository hasn't said.
+  authorRelation: authorId === MONA ? "owner" : null,
   involved: [],
   labels: [{ name: "bug", color: "d73a4a" }],
   createdAt: Date.UTC(2026, 0, day),
@@ -909,6 +969,7 @@ export const REVIEWS = [
  * repositories she reads, by id.
  */
 function readsHandler(
+  basePrivate: boolean,
   _object: string,
   method: string,
   url: URL,
@@ -952,6 +1013,9 @@ function readsHandler(
         ...f,
         repo: {
           ...f.repo,
+          ...(basePrivate && f.repo.repoId === KIOSK
+            ? { visibility: "private" as const }
+            : {}),
           archived: f.repo.repoId === ARCHIVED,
           hasWiki: true,
         },
@@ -1610,7 +1674,10 @@ function ci(
   return undefined;
 }
 
-function collabHandler(calls: CollabCall[]): Handler {
+function collabHandler(
+  calls: CollabCall[],
+  headRepoId: number | undefined,
+): Handler {
   return (object, method, url, body) => {
     calls.push({
       object,
@@ -1726,6 +1793,17 @@ function collabHandler(calls: CollabCall[]): Handler {
     if (method === "GET" && url.pathname === "/releases")
       return { items: [v1], next: null };
     if (method === "POST" && url.pathname === "/releases") return v1;
+    // A release's notes: main's commits past v1.0.0's, one of them a pull request of Mona's.
+    if (method === "POST" && url.pathname === "/releases/notes")
+      return {
+        head: HEAD,
+        previous: { tag: v1.tag, oid: PARENT },
+      };
+    if (method === "POST" && url.pathname === "/releases/notes/pulls")
+      return {
+        items: [{ number: 7, title: "Wrap the header", authorId: MONA }],
+        more: false,
+      };
     if (
       method === "GET" &&
       (url.pathname === "/releases/latest" ||
@@ -1855,7 +1933,11 @@ function collabHandler(calls: CollabCall[]): Handler {
       ...asked,
     });
     if (ciAnswer !== undefined) return ciAnswer;
-    const pull = COLLAB_FIXTURES.anAgentOpensAPull.answer;
+    const opened = COLLAB_FIXTURES.anAgentOpensAPull.answer;
+    const pull =
+      headRepoId === undefined
+        ? opened
+        : { ...opened, head: { ...opened.head, repoId: headRepoId } };
     // A repository's refs by prefix: every repository's `patch` branch is at f…f; no other branch.
     if (method === "GET" && url.pathname === "/refs") {
       const prefix = url.searchParams.get("prefix") ?? "";
@@ -1999,6 +2081,17 @@ function collabHandler(calls: CollabCall[]): Handler {
       return { base: "refs/heads/main", configuration: null, entries: [entry] };
     const issue = COLLAB_FIXTURES.aPersonOpensAnIssue.answer;
     if (method === "POST" && url.pathname === "/issues") return issue;
+    // One issue here and one in another repository, whichever side is asked; none for #2.
+    if (
+      /^\/issues\/\d+\/dependencies\/(blocked_by|blocking)$/.test(url.pathname)
+    )
+      return url.pathname.startsWith("/issues/2/")
+        ? { items: [], next: null, elsewhere: [] }
+        : {
+            items: [issue],
+            next: null,
+            elsewhere: [{ repoId: WEB, number: 3 }],
+          };
     if (/^\/issues\/\d+$/.test(url.pathname)) {
       if (method === "GET") return issue;
       // A patch's state, assignees and milestone, as Repo would apply them.
@@ -2109,6 +2202,10 @@ export interface WorldOptions {
   readonly insideAgent?: boolean | undefined;
   /** What an owner's Tenant answers GET /agents/listing; a throw is its failure. */
   readonly listing?: ((owner: number, url: URL) => Listing.Page) | undefined;
+  /** The repository every pull's head is in; its own when left out. */
+  readonly headRepoId?: number | undefined;
+  /** `readable` answers mona/kiosk, every pull's base, as private: its reader holds a role on it. */
+  readonly basePrivate?: boolean | undefined;
 }
 
 /** A fresh world for one test, as `viewer` (undefined: anonymous). */
@@ -2130,6 +2227,7 @@ export function world(viewer?: Viewer, options?: WorldOptions): World {
   seedDirectory(d1);
   const deps: Deps = {
     origin: ORIGIN,
+    wholeImages: (html) => Promise.resolve(html),
     directory: reads(
       countedD1(d1, () => {
         counts.d1++;
@@ -2162,9 +2260,20 @@ export function world(viewer?: Viewer, options?: WorldOptions): World {
       token: "seal-repo",
     },
     reads: {
-      RepoService: stub("reads", readsHandler, () => {
-        counts.reads++;
-      }),
+      RepoService: stub(
+        "reads",
+        (object, method, url, body) =>
+          readsHandler(
+            options?.basePrivate === true,
+            object,
+            method,
+            url,
+            body,
+          ),
+        () => {
+          counts.reads++;
+        },
+      ),
       token: "claims-reads",
     },
     repo: {
@@ -2180,7 +2289,7 @@ export function world(viewer?: Viewer, options?: WorldOptions): World {
     collab: {
       RepoDomain: {
         getByName: (name) =>
-          stub(name, collabHandler(collabCalls), () => {
+          stub(name, collabHandler(collabCalls, options?.headRepoId), () => {
             counts.repo++;
           }),
       },

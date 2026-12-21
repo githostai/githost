@@ -309,7 +309,7 @@ async function main(system: System): Promise<void> {
             included_bytes: 300_000,
             refused_at_bytes: 330_000,
           },
-          repositories: { included: 3 },
+          repositories: { count: 0, included: 3 },
           agents: { count: 0, included: 2 },
           warnings: [],
         },
@@ -338,7 +338,7 @@ async function main(system: System): Promise<void> {
   );
 
   await check(
-    "the operator's view is the account's, with the plan set for it; a restore keeps its reason and time",
+    "the operator's view is the account's, with the plan set for it",
     async () => {
       const a = await system.person("pa");
       const before = await adminPlan(a.login);
@@ -360,34 +360,6 @@ async function main(system: System): Promise<void> {
         ["assignment" in own, "engine_minutes" in own, obj(own.plan).name],
         [false, false, "paid"],
         "the account's own view",
-      );
-      const was = {
-        plan: "tiny",
-        reason: "restored",
-        changed_at: "2026-02-01T00:00:00.000Z",
-      };
-      await ok(system.admin, "PUT", `/api/admin/accounts/${a.login}/plan`, was);
-      eq(
-        (await adminPlan(a.login)).assignment,
-        {
-          plan: "tiny",
-          source: "admin",
-          reason: was.reason,
-          changed_at: was.changed_at,
-        },
-        "as it was",
-      );
-      eq(
-        (
-          await send(
-            system.admin.token,
-            "PUT",
-            `/api/admin/accounts/${a.login}/plan`,
-            { plan: "free", changed_at: "yesterday" },
-          )
-        ).status,
-        422,
-        "a time that isn't one",
       );
     },
   );

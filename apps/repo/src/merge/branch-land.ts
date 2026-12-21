@@ -175,7 +175,7 @@ function land(
   const pack = out.pack;
   if (pack === undefined || pack.objects === 0) {
     PacksSql.insertGarbage(sql, receive.packKey, "no pack written", now);
-    PacksActor.enqueueSettle(context, receive, 0);
+    PacksActor.enqueueSettle(context, receive);
   } else {
     PacksSql.insert(
       sql,
@@ -192,7 +192,7 @@ function land(
       now,
     );
     JobsOps.noteInsert(sql, now);
-    PacksActor.enqueueSettle(context, receive, pack.bytes);
+    PacksActor.enqueueSettle(context, receive);
   }
   return { method: out.method };
 }

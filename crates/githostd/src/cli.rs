@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 
 /// Run by the agents' sessions and by the container's image, never typed by a person.
-pub const INTERNAL: &[&str] = &["container", "credential", "token", "guard"];
+pub const INTERNAL: &[&str] = &["container", "credential", "token", "guard", "alive"];
 
 /// The guide, on githost.ai whichever githost this computer is for: the program is the same.
 const GUIDE: &str = "https://githost.ai/docs/using/agents#set-up-a-computer-to-run-agents";
@@ -27,13 +27,12 @@ pub enum Asked {
         trust: bool,
     },
     Run,
-    Start,
-    Stop,
     Status,
     Leave {
         saving: bool,
     },
     Trust,
+    RetrySetup,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -55,7 +54,15 @@ struct Command {
     values: &'static [&'static str],
     flags: &'static [&'static str],
     words: usize,
+    /// It's for a person's codespace, and listed only there.
+    codespace: bool,
 }
+
+/// What `githost-runner` alone does: run, until it's stopped.
+const RUNS: &str = "let agents work on this computer while it runs";
+const RUNS_MORE: &str = "Agents from githost work on this computer while githost-runner runs, however you run \
+                         it. When it stops (Ctrl-C, or any other way it ends), the agents at work here stop \
+                         with it, each keeping its conversation and its folder. Run it again to carry on.";
 
 const COMMANDS: &[Command] = &[
     Command {
@@ -70,34 +77,7 @@ const COMMANDS: &[Command] = &[
         values: &["--host"],
         flags: &["--no-trust"],
         words: 1,
-    },
-    Command {
-        name: "start",
-        takes: "",
-        says: "run in the background, now and whenever you sign in",
-        more: "Run it again after an update, to change to the new version.",
-        values: &[],
-        flags: &[],
-        words: 0,
-    },
-    Command {
-        name: "stop",
-        takes: "",
-        says: "stop that, and no longer start when you sign in",
-        more: "This computer stays on githost, but no agent can be started, woken or stopped here until \
-               githost-runner runs again. Agents already at work keep going, and soon can't reach githost.",
-        values: &[],
-        flags: &[],
-        words: 0,
-    },
-    Command {
-        name: "run",
-        takes: "",
-        says: "run in this terminal, until Ctrl-C",
-        more: "",
-        values: &[],
-        flags: &[],
-        words: 0,
+        codespace: false,
     },
     Command {
         name: "status",
@@ -107,6 +87,7 @@ const COMMANDS: &[Command] = &[
         values: &[],
         flags: &[],
         words: 0,
+        codespace: false,
     },
     Command {
         name: "leave",
@@ -120,6 +101,7 @@ const COMMANDS: &[Command] = &[
         values: &[],
         flags: &["--without-saving"],
         words: 0,
+        codespace: false,
     },
     Command {
         name: "trust",
@@ -130,25 +112,36 @@ const COMMANDS: &[Command] = &[
         values: &[],
         flags: &[],
         words: 0,
+        codespace: false,
+    },
+    Command {
+        name: "retry-setup",
+        takes: "",
+        says: "run this codespace's setup again, after it failed",
+        more: "It goes on from the step that failed, or from an earlier one whose line you changed, with \
+               devcontainer.json as it is in the folder now: you needn't commit it first.",
+        values: &[],
+        flags: &[],
+        words: 0,
+        codespace: true,
     },
 ];
 
-fn help() -> String {
-    let wide = COMMANDS
-        .iter()
+fn help(codespace: bool) -> String {
+    let listed = || COMMANDS.iter().filter(|c| codespace || !c.codespace);
+    let wide = listed()
         .map(|c| c.name.len() + c.takes.len())
         .max()
         .unwrap_or(0);
-    let list: String = COMMANDS
-        .iter()
-        .map(|c| {
+    let list: String = std::iter::once(format!("  githost-runner {:<wide$}   {RUNS}\n", ""))
+        .chain(listed().map(|c| {
             let shown = format!("{}{}", c.name, c.takes);
             format!("  githost-runner {shown:<wide$}   {}\n", c.says)
-        })
+        }))
         .collect();
     format!(
         "githost-runner runs your githost agents on this computer, with the Claude Code signed in here.\n\n\
-         {list}\n\
+         {list}\n{RUNS_MORE}\n\n\
          `githost-runner <command> --help` says more about one, and `githost-runner --version` which version \
          this is.\nGuide: {GUIDE}"
     )
@@ -172,13 +165,16 @@ fn help_of(c: &Command) -> String {
     )
 }
 
-/// What `args` (after the program's name) ask for. An error is for the person, and nothing was done.
-pub fn read(args: &[String]) -> Result<Typed, String> {
+/// What `args` (after the program's name) ask for, typed in a person's codespace or on a computer. An error is
+/// for the person, and nothing was done.
+pub fn read(args: &[String], codespace: bool) -> Result<Typed, String> {
     let named = |a: &String| COMMANDS.iter().find(|c| c.name == a);
     let only = |asked| Ok(Typed { asked, home: None });
-    if args.is_empty() || args.iter().any(|a| a == "--help" || a == "-h") {
+    if args.iter().any(|a| a == "--help" || a == "-h") {
         return only(Asked::Help(
-            args.iter().find_map(named).map_or_else(help, help_of),
+            args.iter()
+                .find_map(named)
+                .map_or_else(|| help(codespace), help_of),
         ));
     }
 
@@ -223,17 +219,29 @@ pub fn read(args: &[String]) -> Result<Typed, String> {
         return only(Asked::Version);
     }
     if words.is_empty() {
-        return Err(
-            "say what to do first, such as `githost-runner status`. `githost-runner --help` lists \
-                    the commands. Nothing was done"
-                .into(),
-        );
+        if let Some(u) = flags
+            .first()
+            .cloned()
+            .or(host.map(|_| "--host".to_string()))
+        {
+            return Err(format!(
+                "`githost-runner` doesn't take `{u}`. `githost-runner --help` says what it takes. \
+                 Nothing was done"
+            ));
+        }
+        return Ok(Typed {
+            asked: Asked::Run,
+            home: home.map(PathBuf::from),
+        });
     }
 
     let name = words.remove(0);
     if name == "help" {
         return only(Asked::Help(
-            words.iter().find_map(named).map_or_else(help, help_of),
+            words
+                .iter()
+                .find_map(named)
+                .map_or_else(|| help(codespace), help_of),
         ));
     }
     if name == "version" && words.is_empty() && flags.is_empty() {
@@ -261,13 +269,11 @@ pub fn read(args: &[String]) -> Result<Typed, String> {
             host,
             trust: !has("--no-trust"),
         },
-        "run" => Asked::Run,
-        "start" => Asked::Start,
-        "stop" => Asked::Stop,
         "status" => Asked::Status,
         "leave" => Asked::Leave {
             saving: !has("--without-saving"),
         },
+        "retry-setup" => Asked::RetrySetup,
         _ => Asked::Trust,
     };
     Ok(Typed {
@@ -282,7 +288,7 @@ mod tests {
 
     fn typed(line: &str) -> Result<Typed, String> {
         let args: Vec<String> = line.split_whitespace().map(str::to_string).collect();
-        read(&args)
+        read(&args, false)
     }
 
     #[test]
@@ -310,7 +316,7 @@ mod tests {
                 );
             }
         }
-        for line in ["", "--help", "-h", "help", "nonsense --help"] {
+        for line in ["--help", "-h", "help", "nonsense --help"] {
             let Ok(Typed {
                 asked: Asked::Help(said),
                 ..
@@ -319,7 +325,13 @@ mod tests {
                 panic!("{line}")
             };
             assert!(said.contains(GUIDE), "{line}: {said}");
-            assert!(COMMANDS.iter().all(|c| said.contains(c.says)), "{said}");
+            assert!(
+                COMMANDS
+                    .iter()
+                    .all(|c| said.contains(c.says) != c.codespace),
+                "{said}"
+            );
+            assert!(said.contains(RUNS), "{said}");
             assert!(
                 !INTERNAL
                     .iter()
@@ -327,6 +339,15 @@ mod tests {
                 "{said}"
             );
         }
+    }
+
+    #[test]
+    fn a_codespace_lists_its_own_too() {
+        let asked = read(&["--help".to_string()], true).unwrap().asked;
+        let Asked::Help(said) = asked else {
+            panic!("{asked:?}")
+        };
+        assert!(COMMANDS.iter().all(|c| said.contains(c.says)), "{said}");
     }
 
     #[test]
@@ -339,13 +360,15 @@ mod tests {
             "leave --home --without-saving",
             "leave --home=",
             "leave --home /a --home /b",
-            "stop --host https://x",
-            "start -f",
+            "--host https://x",
+            "--home /h --no-trust",
+            "run",
+            "start",
+            "stop",
             "trust --yes",
             "join 7QK2-M4XD-9TWH --yes",
             "join 7QK2 M4XD",
             "join 7QK2-M4XD-9TWH --host",
-            "--home /x",
             "--version now",
             "nonsense",
         ] {
@@ -370,10 +393,10 @@ mod tests {
                 Some("/h"),
             ),
             ("--home /h status", Asked::Status, Some("/h")),
-            ("run --home=/h", Asked::Run, Some("/h")),
-            ("start", Asked::Start, None),
-            ("stop", Asked::Stop, None),
+            ("", Asked::Run, None),
+            ("--home=/h", Asked::Run, Some("/h")),
             ("trust", Asked::Trust, None),
+            ("retry-setup", Asked::RetrySetup, None),
             ("leave", Asked::Leave { saving: true }, None),
             (
                 "leave --without-saving",

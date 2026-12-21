@@ -63,6 +63,7 @@ const ownerAnswer: CanAnswer = {
   pushes: true,
   withheld: [],
   bypass: null,
+  bypasser: false,
   skipped: [],
   act: actOf(OWNER, null, { role: "admin" }),
   teams: [],
@@ -473,11 +474,11 @@ describe("runs of code that isn't the repository's own", () => {
   });
 
   const withSecret = (w: World) =>
-    withAccess(w, async ({ context }) =>
+    withAccess(w, async (access) =>
       CiSecretsOps.putSecret(
-        context,
+        access,
         "token",
-        await CiSecretsOps.sealedFor(context, "s3cr3t"),
+        await CiSecretsOps.sealedFor(access.context, "s3cr3t"),
         1,
       ),
     );
@@ -707,6 +708,59 @@ describe("runs of code that isn't the repository's own", () => {
     await rerun(w, runId, { kind: "all" });
     await drive(w);
     expect(await handed(w)).toMatchObject({ secrets: { TOKEN: "s3cr3t" } });
+  });
+
+  it("runs a workflow a codespace's keep saved without secrets, by hand or from a pull of it", async () => {
+    const KEPT = "refs/heads/ended/mona/harbor-3/20261221T000000Z";
+    /** What a codespace's keep may do (repo's can.ts keepRole): create refs under its own. */
+    const KEEP: Acts.Credential = {
+      kind: "keep",
+      id: "cs-1",
+      scopes: { contents: "write" },
+      refs: [[KEPT, KEPT + "-*"]],
+      paths: [],
+    };
+    const kept = async (): Promise<World> => {
+      const w = await world();
+      await main(w);
+      w.filesAt.set(B, [OLD]);
+      await withAccess(w, (a) => {
+        a.context.sql.exec(
+          "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, NULL)",
+          KEPT,
+          B,
+        );
+      });
+      await pushed(w, KEPT, ZERO, B, WRITER, KEEP);
+      await drive(w);
+      // Its push sets off nothing.
+      expect(w.started).toHaveLength(0);
+      return w;
+    };
+    // By hand, by an owner, at the saved branch.
+    const w = await kept();
+    await withAccess(w, (a) =>
+      CiControlOps.workflowDispatch(
+        a,
+        ownerAnswer,
+        {
+          workflow: "ci.yml",
+          ref: KEPT.slice("refs/heads/".length),
+          inputs: {},
+        },
+        Date.now(),
+      ),
+    );
+    await drive(w);
+    expect(w.started).toHaveLength(1);
+    expect(await handed(w)).toEqual(READ_ONLY);
+    expect((await runNow(w)).noSecrets).toBe(NOT_MAINS);
+    // From a pull an owner opens of it.
+    const pulled = await kept();
+    await forkPull(pulled, person, {}, false, KEPT);
+    expect(pulled.started).toHaveLength(1);
+    expect(await handed(pulled)).toEqual(READ_ONLY);
+    expect((await runNow(pulled)).noSecrets).toBe(NOT_MAINS);
   });
 
   it("gives a proposal no secrets when it changes something its author may not", async () => {
@@ -1088,11 +1142,11 @@ describe("a job and the agent that set its run going", () => {
         },
       }),
     ];
-    await withAccess(w, async ({ context }) => {
+    await withAccess(w, async (access) => {
       await CiSecretsOps.putSecret(
-        context,
+        access,
         "ONE",
-        await CiSecretsOps.sealedFor(context, "first"),
+        await CiSecretsOps.sealedFor(access.context, "first"),
         1,
       );
     });

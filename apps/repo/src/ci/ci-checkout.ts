@@ -10,6 +10,7 @@ import { codeGrant } from "../code/code-ops.ts";
 import { borrowedFor } from "../forks/forks-ops.ts";
 import { decidingClaims } from "../repo/can.ts";
 import type { Answer as EngineAnswer } from "../repo/engine-port.ts";
+import * as PacksSql from "../packs/packs-sql.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import type * as Dispatch from "./ci-dispatch.ts";
@@ -117,7 +118,9 @@ async function borrowedByRun(
   others.delete(body.sha);
   if (body.pr !== undefined) others.delete(body.pr.baseSha);
   if (others.size > 0) {
-    const shown = RefsSql.selectTargets(context.sql);
+    const shown = PacksSql.selectRootsAmong(context.sql, RefsSql.SHOWN_ROOTS, [
+      ...others,
+    ]);
     const asked = [...others].filter((oid) => !shown.has(oid));
     if (asked.length > MAX_ASKED) return [];
     if (asked.length > 0 && !(await holds(context, asked))) return [];

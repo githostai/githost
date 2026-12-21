@@ -15,12 +15,13 @@ import type * as Objects from "../src/objects/objects.ts";
 import { MADE_KEPT_MS, MAX_UNUSED_OBJECTS } from "../src/objects/objects.ts";
 import * as ObjectsActor from "../src/objects/objects-actor.ts";
 import * as ObjectsOps from "../src/objects/objects-ops.ts";
+import { reachOf } from "../src/objects/objects-own.ts";
 import * as ObjectsSql from "../src/objects/objects-sql.ts";
 import * as ForksSql from "../src/forks/forks-sql.ts";
 import { visibleAmong, visibleQueries } from "../src/packs/readable-ops.ts";
 import * as PullsSql from "../src/pulls/pulls-sql.ts";
-import type * as PacksActor from "../src/packs/packs-actor.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
 import type * as Repo from "../src/repo/repo.ts";
@@ -33,6 +34,7 @@ import {
 import { noEngine } from "./fixtures/engine-fake.ts";
 import { waitingIn } from "./fixtures/queue.ts";
 import { writePacksByHand } from "./fixtures/packs.ts";
+import { rowsIn } from "./rows-of.ts";
 
 const MAIN = "a".repeat(40);
 const BLOB = "1".repeat(40);
@@ -180,7 +182,10 @@ function world(base: Repo.ContextAccess): World {
             ...context.ports.tenant,
             reserve: async (_: number, r: { bytes: number }) => {
               reserved.push(r.bytes);
-              return { ok: true as const, reservationId: "res-1" };
+              return {
+                ok: true as const,
+                reservationId: `res-${String(reserved.length)}`,
+              };
             },
           },
         },
@@ -233,10 +238,11 @@ const rows = (w: World) =>
     )
     .toArray();
 
+/** Each reservation waiting to be settled, as the total it will tell. */
 const settled = (w: World): number[] =>
   waitingIn(w.access.context.sql)
-    .filter((m): m is PacksActor.SettleMessage => m.type === "packs/settle")
-    .map((m) => m.bytes);
+    .filter((m) => m.type === "packs/settle")
+    .map(() => RepoSql.selectStored(w.access.context.sql).bytes);
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -395,10 +401,15 @@ describe("POST /objects", () => {
             unreadable: p["unreadable"],
             lent: p["lent"],
             reach: p["reach"],
+            reachSha256: p["reachSha256"],
           }))
           .at(-1);
       // The fork's last scan, whose reachable set says what of the lent packs is its own.
-      PacksSql.setReach(sql, { key: `${own}scan.reach`, seq: 1 }, 0);
+      PacksSql.setReach(
+        sql,
+        { key: `${own}scan.reach`, seq: 1, sha256: "a".repeat(64) },
+        0,
+      );
       const made = (access: Repo.ContextAccess, object: Objects.Ask) =>
         ObjectsOps.make(access, { object, api: "https://x/api" }, 10);
       await made(as(new Set([8])), blob);
@@ -421,7 +432,12 @@ describe("POST /objects", () => {
     });
     expect(out.own).not.toBe("r7/");
     // Content alone names nothing: nobody is asked.
-    const none = { unreadable: [], lent: undefined, reach: undefined };
+    const none = {
+      unreadable: [],
+      lent: undefined,
+      reach: undefined,
+      reachSha256: undefined,
+    };
     expect(out.byContent).toEqual({ asked: [], fenced: none });
     // The parent can't be read by this writer: what only its packs hold is answered as not here,
     // but for what the fork's own last scan reached (make.rs `lent`).
@@ -431,6 +447,7 @@ describe("POST /objects", () => {
         unreadable: [],
         lent: ["r7/parent.pack"],
         reach: `${out.own}scan.reach`,
+        reachSha256: "a".repeat(64),
       },
     });
     expect(out.reading).toEqual({ asked: [7, 8], fenced: none });
@@ -528,7 +545,8 @@ describe("POST /objects", () => {
     // Until then no clone streams their packs; the commit's landing clears its tree's and blob's too.
     expect(out.unreached).toEqual([COMMIT, COMMIT, COMMIT]);
     expect(out.reached).toEqual([]);
-    expect(out.charged).toEqual([100, 100, 100]);
+    // Each make's reservation is settled by the repository's whole total: the pack before and the three.
+    expect(out.charged).toEqual([600, 600, 600]);
     expect(out.at).toEqual({
       ref: "refs/heads/topic",
       oid: COMMIT,
@@ -614,13 +632,27 @@ describe("POST /objects", () => {
         BLOB,
       );
       await make(w, commit(STRANGER));
-      return w.calls.map(([, p]) => [p["strangers"], p["tips"]]);
+      w.refuse = {
+        ok: false,
+        status: 422,
+        message: "Parent SHA does not exist",
+      };
+      const lost = await refused(make(w, commit(STRANGER)));
+      return {
+        lost,
+        asked: w.calls.map(([, p]) => [p["strangers"], p["tips"]]),
+      };
     });
-    expect(asked).toEqual([
-      [[], []],
-      // The made commit and the kept tip are its history's too.
-      [[STRANGER], [MAIN, COMMIT, BLOB]],
-    ]);
+    expect(asked).toEqual({
+      lost: "422 Parent SHA does not exist",
+      asked: [
+        [[], []],
+        [[STRANGER], [MAIN]],
+        // Not on the default branch: the made commit and the kept tip are its history's too.
+        [[STRANGER], [MAIN]],
+        [[STRANGER], [MAIN, COMMIT, BLOB]],
+      ],
+    });
   });
 
   it("makes it again when a rewrite replaced a pack it was made against", async () => {
@@ -642,7 +674,8 @@ describe("POST /objects", () => {
         charged: settled(w),
       };
     });
-    expect(out).toEqual({ oid: BLOB, makes: 2, garbage: 1, charged: [100] });
+    // The rewritten pack (300) and the blob made again (100), told once.
+    expect(out).toEqual({ oid: BLOB, makes: 2, garbage: 1, charged: [400] });
   });
 
   it("forgets what nothing pointed at in 7 days, and has reclaim take it", async () => {
@@ -700,6 +733,38 @@ describe("POST /objects/ref", () => {
       missing: "422 Object does not exist",
       reached: STRANGER,
     });
+  });
+
+  it("reads the same for a commit the default branch reaches however many branches there are, and looks from the rest only when it doesn't", async () => {
+    const asked = async (branches: number, reached: boolean) =>
+      withCollab(async (base) => {
+        const w = world(base);
+        const { context } = w.access;
+        const { sql } = context;
+        const tips = Array.from({ length: branches }, (_, i) =>
+          (i + 1).toString(16).padStart(40, "0"),
+        );
+        tips.forEach((oid, i) =>
+          sql.exec(
+            "INSERT INTO refs (name, oid, peeled) VALUES (?, ?, NULL)",
+            "refs/heads/b" + String(i).padStart(3, "0"),
+            oid,
+          ),
+        );
+        if (reached) w.reached.add(STRANGER);
+        const { read } = await rowsIn(
+          sql,
+          () => reachOf(context, null, STRANGER),
+          true,
+        );
+        return { read, tips: w.calls.map(([, p]) => p["tips"]), all: tips };
+      });
+    const few = await asked(3, true);
+    const many = await asked(200, true);
+    expect(few.tips).toEqual([[MAIN]]);
+    expect([many.read, many.tips]).toEqual([few.read, few.tips]);
+    const lost = await asked(3, false);
+    expect(lost.tips).toEqual([[MAIN], [MAIN, ...lost.all]]);
   });
 
   it("refuses as GitHub does: a ref that exists, one that doesn't, a move that drops commits", async () => {
@@ -782,6 +847,45 @@ describe("POST /objects/ref", () => {
     });
   });
 
+  it("looks again when a pack is rewritten as it's checked", async () => {
+    await withCollab(async (base) => {
+      const w = world(base);
+      const { context } = w.access;
+      const { engine } = context.ports;
+      let checks = 0;
+      const rewritten: World = {
+        ...w,
+        access: {
+          ...w.access,
+          context: {
+            ...context,
+            ports: {
+              ...context.ports,
+              engine: {
+                ...engine,
+                receiveNothing: (head) => {
+                  checks++;
+                  if (checks === 1) {
+                    PacksSql.replaceInPlace(context.sql, "r1001/0.pack", {
+                      key: "r1001/1.pack",
+                      objects: 3,
+                      bytes: 300,
+                      deduplicated: 0,
+                    });
+                    PacksSql.addRewritten(context.sql, "r1001/0.pack");
+                  }
+                  return engine.receiveNothing(head);
+                },
+              },
+            },
+          },
+        },
+      };
+      expect((await point(rewritten, "refs/heads/new", MAIN)).oid).toBe(MAIN);
+      expect(checks).toBe(2);
+    });
+  });
+
   it("records no receive, and leaves no pack to clear when it's refused, since it stores none", async () => {
     const out = await withCollab(async (base) => {
       const w = world(base);
@@ -803,8 +907,9 @@ describe("POST /objects/ref", () => {
         why,
         receives: count("seen"),
         garbage: count("pack_garbage"),
-        // What each reserved is given back.
+        // What each reserved is given back, by telling a total nothing was added to.
         released: settled(w).slice(before),
+        total: RepoSql.selectStored(sql).bytes,
         ref: RefsSql.select(sql, "refs/heads/x")?.oid,
       };
     });
@@ -812,7 +917,8 @@ describe("POST /objects/ref", () => {
       why: "422 branch must point to a commit",
       receives: 0,
       garbage: 0,
-      released: [0, 0],
+      released: [out.total, out.total],
+      total: out.total,
       ref: COMMIT,
     });
   });

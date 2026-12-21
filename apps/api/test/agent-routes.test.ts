@@ -255,7 +255,80 @@ describe("REST v3 suspended", () => {
       session: { id: "s-1", state: "stopping" },
     });
     expect((await call(w, "DELETE", path, { auth })).status).toBe(204);
-    expect((await call(w, "GET", path, { auth })).status).toBe(405);
+    expect((await call(w, "POST", path, { auth })).status).toBe(405);
+  });
+
+  it("suspends an agent with everyone below it, says who is still ending and who isn't reached, and unsuspends them", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.person.token;
+    const path = "/api/v3/users/mona/scout/suspended";
+    const r = await call(w, "PUT", path, {
+      auth,
+      body: { everyone_below: true, reason: "looping" },
+    });
+    expect(r.status, JSON.stringify(r.body)).toBe(202);
+    expect(r.body).toMatchObject({
+      suspended: { by: "mona", at: "2023-11-14T22:13:20Z" },
+      going: "suspending",
+      done: false,
+      counts: { agents: 2, waiting: 1, suspending: 1, were_working: 1 },
+      agents: [
+        {
+          login: "mona/scout",
+          state: "suspending",
+          ending: { since: "2023-11-14T22:13:20Z", place: "codespace" },
+          was_working: true,
+        },
+        { login: null, state: "waiting", failed: "It didn't answer" },
+      ],
+      next: null,
+    });
+    expect(
+      w.sent.find((s) => s.method === "PUT" && s.path === "/stop/tree")?.body,
+    ).toEqual({ why: "looping" });
+    const read = await call(w, "GET", path + "?state=all&after=50", { auth });
+    expect(read.status, JSON.stringify(read.body)).toBe(200);
+    const off = await call(w, "DELETE", path + "?everyone_below=true", {
+      auth,
+    });
+    expect(off.status, JSON.stringify(off.body)).toBe(202);
+    expect(off.body).toMatchObject({
+      going: "unsuspending",
+      unsuspended: { by: "mona", at: "2023-11-14T22:13:21Z" },
+    });
+  });
+
+  it("refuses a malformed everyone_below or state before asking auth", async () => {
+    const w = world();
+    const auth = "Bearer " + w.accounts.person.token;
+    const path = "/api/v3/users/mona/scout/suspended";
+    for (const [method, at, body] of [
+      ["PUT", path, { everyone_below: "yes" }],
+      ["DELETE", path + "?everyone_below=1", undefined],
+      ["GET", path + "?state=some", undefined],
+      ["GET", path + "?after=x", undefined],
+    ] as const)
+      expect((await call(w, method, at, { auth, body })).status).toBe(422);
+    expect(w.sent.filter((s) => s.path.startsWith("/stop"))).toEqual([]);
+  });
+
+  it("suspends all of a person's own agents at their account, and never an agent's", async () => {
+    const w = world();
+    const path = "/api/v3/user/suspended_agents";
+    const auth = "Bearer " + w.accounts.person.token;
+    for (const [method, status] of [
+      ["PUT", 202],
+      ["GET", 200],
+      ["DELETE", 202],
+    ] as const) {
+      const r = await call(w, method, path, { auth });
+      expect(r.status, JSON.stringify(r.body)).toBe(status);
+    }
+    expect((await call(w, "PUT", path, {})).status).toBe(401);
+    const agent = await call(w, "PUT", path, {
+      auth: "Bearer " + w.accounts.agent.token,
+    });
+    expect(agent.status).toBe(403);
   });
 });
 

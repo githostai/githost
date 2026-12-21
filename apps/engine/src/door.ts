@@ -1,5 +1,5 @@
-// The door: how a call leaves carrying something its caller mustn't hold (the wiki's
-// How-an-agent-uses-a-key-it-never-sees). Who is calling, and what they may add, is settled before
+// The door: how a call leaves carrying something its caller mustn't hold
+// (docs/contributing/secrets.md). Who is calling, and what they may add, is settled before
 // here. This knows nothing of containers, so anything that sends calls on for code it doesn't trust
 // can use it.
 //

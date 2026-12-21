@@ -4,9 +4,9 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
-import { makeWorld, send, type AnyFixture } from "./replay.ts";
+import { makeWorld, seedSignIn, send, type AnyFixture } from "./replay.ts";
 
-const { unlinkLast, identities, identityRestore, invite } = SERVICE_FIXTURES;
+const { unlinkLast, identities, invite } = SERVICE_FIXTURES;
 
 /** An error body's message. */
 const messageOf = (body: unknown): unknown =>
@@ -20,13 +20,14 @@ async function link(
   issuer: string,
   subject: string,
 ): Promise<void> {
-  await env.signin
-    .prepare(
-      "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) " +
-        "VALUES (?, ?, ?, ?, NULL, 0) RETURNING 1",
-    )
-    .bind(provider, issuer, subject, ACCOUNTS.person)
-    .all();
+  await seedSignIn([
+    env.signin
+      .prepare(
+        "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) " +
+          "VALUES (?, ?, ?, ?, NULL, 0) RETURNING 1",
+      )
+      .bind(provider, issuer, subject, ACCOUNTS.person),
+  ]);
 }
 
 describe("unlinking an identity", () => {
@@ -122,84 +123,6 @@ describe("unlinking an identity", () => {
   });
 });
 
-describe("restoring an identity from a backup", () => {
-  /** Who the identity signs in as now, and its times. */
-  async function stored(subject: string) {
-    return await env.signin
-      .prepare(
-        "SELECT account_id, email, created_at, last_used_at FROM identities WHERE subject = ?",
-      )
-      .bind(subject)
-      .first();
-  }
-
-  it("links it to the person as the backup has it, then answers already", async () => {
-    await makeWorld(identityRestore);
-    const made = await send(identityRestore);
-    expect([made.status, made.body]).toEqual([
-      201,
-      { provider: "github", subject: "583231", status: "linked" },
-    ]);
-    expect(await stored("583231")).toEqual({
-      account_id: ACCOUNTS.person,
-      email: "mona@example.com",
-      created_at: 1000,
-      last_used_at: 2000,
-    });
-    const again = await send({ ...identityRestore, status: 200 });
-    expect([again.status, again.body]).toEqual([
-      200,
-      { provider: "github", subject: "583231", status: "already" },
-    ]);
-  });
-
-  it("is for site administrators only", async () => {
-    const asPerson: AnyFixture = {
-      ...identityRestore,
-      caller: { ...identityRestore.caller, for: "person" },
-    };
-    await makeWorld(asPerson);
-    const refused = await send({ ...asPerson, status: 403 });
-    expect([refused.status, messageOf(refused.body)]).toEqual([
-      403,
-      "Must be a site administrator",
-    ]);
-    expect(await stored("583231")).toBeNull();
-  });
-
-  it("refuses another account's identity (409), no person (404), and a malformed one (422)", async () => {
-    await makeWorld(identityRestore);
-    await env.signin
-      .prepare(
-        "INSERT INTO identities (provider, issuer, subject, account_id, email, created_at) " +
-          "VALUES ('github', 'https://github.com', '583231', ?, NULL, 0) RETURNING 1",
-      )
-      .bind(ACCOUNTS.admin)
-      .all();
-    const other = await send({ ...identityRestore, status: 409 });
-    expect([other.status, messageOf(other.body)]).toEqual([
-      409,
-      "That identity signs in as another account here",
-    ]);
-    // An organization isn't a person.
-    const org = await send({
-      ...identityRestore,
-      path: "/service/signin/accounts/nobody-here/identities",
-      status: 404,
-    });
-    expect(org.status).toBe(404);
-    for (const body of [
-      { ...identityRestore.body, provider: "myspace" },
-      { ...identityRestore.body, subject: "" },
-      { ...identityRestore.body, email: "nobody" },
-      { ...identityRestore.body, createdAt: -5 },
-    ])
-      expect(
-        (await send({ ...identityRestore, body, status: 422 })).status,
-      ).toBe(422);
-  });
-});
-
 describe("inviting", () => {
   it("refuses someone not an administrator", async () => {
     const asPerson: AnyFixture = {
@@ -215,39 +138,6 @@ describe("inviting", () => {
       status: 403,
       message: "Must be a site administrator",
     });
-  });
-
-  it("restores an invitation as a backup carries it", async () => {
-    await makeWorld(invite);
-    const restored = {
-      invitedBy: ACCOUNTS.person,
-      createdAt: 1000,
-      usedBy: ACCOUNTS.admin,
-      usedAt: 2000,
-    };
-    const made = await send({
-      ...invite,
-      status: 201,
-      body: { email: "Used@Example.com", restored },
-    });
-    expect({ status: made.status, body: made.body }).toEqual({
-      status: 201,
-      body: { email: "used@example.com", ...restored },
-    });
-    // Half a use, or an id that isn't one, is refused.
-    for (const bad of [
-      { ...restored, usedAt: null },
-      { ...restored, invitedBy: -1 },
-      { ...restored, createdAt: "yesterday" },
-    ])
-      expect(
-        (
-          await send({
-            ...invite,
-            body: { email: "x@example.com", restored: bad },
-          })
-        ).status,
-      ).toBe(422);
   });
 
   it("refuses an address that isn't one", async () => {

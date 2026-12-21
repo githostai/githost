@@ -17,6 +17,11 @@ interface SessionListedMessage {
   readonly attempt?: number | undefined;
 }
 
+/** Tell the agent's home what its runner's moves did since it was last told (session-ops.ts tellMoved). */
+interface SessionToldMessage {
+  readonly type: "session/told";
+}
+
 /** Tell the agent's Inbox its goal or role was set anew; `attempt`: failures before it. */
 interface SessionLineMessage {
   readonly type: "session/line";
@@ -33,8 +38,19 @@ interface SessionStopMessage {
   readonly session: string;
   readonly by?: string | undefined;
   readonly attempt?: number | undefined;
-  /** When it ends here if its runner hasn't said it stopped; absent: its runner's hour from when it began stopping. */
-  readonly endsAt?: number | undefined;
+}
+
+/**
+ * Tell the agent's Inbox its session slept at `at`, or ended (`ended`), or was started again after a
+ * stop (`again`); `attempt`: failures before it.
+ */
+interface SessionAsleepMessage {
+  readonly type: "session/asleep";
+  readonly session: string;
+  readonly at: number;
+  readonly again?: true | undefined;
+  readonly ended?: true | undefined;
+  readonly attempt?: number | undefined;
 }
 
 /** Wake a session that slept on its owner's Claude limit, now that it's reset; `attempt`: failures before it. */
@@ -110,7 +126,9 @@ type SessionMessage =
   | SessionPrepareMessage
   | SessionUnheardMessage
   | SessionListedMessage
+  | SessionToldMessage
   | SessionLineMessage
+  | SessionAsleepMessage
   | SessionStopMessage
   | SessionWaitedMessage
   | SessionCutMessage
@@ -134,7 +152,7 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
   "session/prepare": {
     kind: "must-not-be-lost",
     why: "A start answers once its session is recorded, and only this reads its guide and queues its runner's job: if it's lost, the session stays starting for good and the agent never runs. Queued because a program's engine may take minutes to read a guide, longer than a request should wait, and so a failed read or enqueue is tried again with backoff. The receiver never throws: a try that may pass later queues its own successor, and one refused for good, or still failing after ten minutes, ends the start as failed, so none is left starting.",
-    cost: 3,
+    cost: 4,
     rows: { read: 30, written: 7 },
   },
   "session/listed": {
@@ -143,11 +161,27 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     cost: 1,
     rows: { read: 40, written: 10 },
   },
+  "session/told": {
+    kind: "must-not-be-lost",
+    why: "Ensured with a runner's move, one at a time per agent, to tell its home's lists, REST's run and Home what the move did. Lost, they'd say what the agent last did before it until its next change: a session that ended would show as working. It carries nothing, since the moved sessions are marked untold on their rows and the next telling of any kind (this, or a change that tells in place) tells them, each end once; so a repeat tells nothing new. The receiver writes in one transaction and never calls out or throws.",
+    cost: 0,
+    // The open session, the untold ends, the state row, what stops it, and the home's stream record:
+    // measured at 18 and 3 (5 with the delivery queued), and 24 and 7 telling an end and a start
+    // (session.test, "what a move writes").
+    rows: { read: 24, written: 7 },
+  },
   "session/line": {
     kind: "must-not-be-lost",
     why: "The line is how a running agent hears its goal or role changed, and how an asleep one's Inbox may wake it; nothing sends it again if this is lost. Queued so PUT /session/goal and /session/role make no call for it, and so a failed send is tried again with backoff. The receiver never throws: a send that may pass later (a 5xx, 408, 429, or no answer) queues its own successor; one refused for good is logged and let go. Its event id makes a repeat land once.",
     cost: 1,
     // The message itself, or its successor queued: the line goes to the agent's Inbox.
+    rows: { read: 5, written: 5 },
+  },
+  "session/asleep": {
+    kind: "must-not-be-lost",
+    why: "Queued with a session's move to asleep or to its end, or with the end of a stop that held it asleep: only this tells the agent's Inbox that the take its plugin held is dead, so the Inbox judges what waits and asks for a wake. Lost, a message handed to that take waits for good and nothing wakes the agent (githost#279). The receiver never throws: a send that may pass later queues its own successor with backoff; one refused for good is logged and let go. The Inbox takes a repeat as one.",
+    cost: 1,
+    // The message itself, or its successor queued.
     rows: { read: 5, written: 5 },
   },
   "session/stop": {
@@ -204,12 +238,17 @@ async function receiveSessionMessage(
       return await SessionOps.tellUnheard(access.context, message);
     case "session/listed":
       return await SessionOps.tellListed(access.context, message.attempt ?? 0);
+    case "session/told":
+      SessionOps.tellMoved(access.context, Date.now());
+      return;
     case "session/line":
       return await SessionOps.tellLine(
         access.context,
         message.line,
         message.attempt ?? 0,
       );
+    case "session/asleep":
+      return await SessionOps.tellAsleep(access.context, message);
     case "session/stop":
       return await SessionOps.tellStop(access.context, message);
     case "session/waited":
@@ -230,7 +269,9 @@ export type {
   SessionRestingMessage as RestingMessage,
   SessionPrepareMessage as PrepareMessage,
   SessionListedMessage as ListedMessage,
+  SessionToldMessage as ToldMessage,
   SessionLineMessage as LineMessage,
+  SessionAsleepMessage as AsleepMessage,
   SessionStopMessage as StopMessage,
   SessionUnheardMessage as UnheardMessage,
   SessionWaitedMessage as WaitedMessage,

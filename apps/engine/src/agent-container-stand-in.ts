@@ -87,6 +87,8 @@ class AgentContainerStandIn {
       env: options?.env ?? {},
       instance: options?.instance ?? null,
       internet: options?.enableInternet ?? false,
+      disk: options?.containerSnapshot?.id ?? null,
+      entrypoint: options?.entrypoint ?? null,
       https: [...this.#out.keys()].flatMap((o) =>
         o.startsWith("https://") ? [o.slice("https://".length)] : [],
       ),
@@ -107,6 +109,17 @@ class AgentContainerStandIn {
   async destroy(): Promise<void> {
     await this.#call("POST", "/destroy");
     this.#running = false;
+  }
+
+  /** Its disk, saved by the host (`docker commit`), as the platform saves a snapshot. */
+  async snapshotContainer(): Promise<{ id: string; size: number }> {
+    const res = await this.#call("POST", "/disk");
+    const body: unknown = await res.json();
+    const id: unknown = Reflect.get(Object(body), "id");
+    const size: unknown = Reflect.get(Object(body), "size");
+    if (typeof id !== "string" || typeof size !== "number")
+      throw new Error("agent container host: no saved disk in its answer");
+    return { id, size };
   }
 
   signal(signo: number): void {

@@ -17,6 +17,7 @@ import migration0028 from "../../migrations/projects/0028-team-collaborators.sql
 import migration0029 from "../../migrations/projects/0029-chart-measures.sql";
 import migration0030 from "../../migrations/projects/0030-counts-shown.sql";
 import migration0031 from "../../migrations/projects/0031-workflow-filters.sql";
+import migration0032 from "../../migrations/projects/0032-no-export.sql";
 import * as ProjectsFilter from "./projects-filter.ts";
 import * as Projects from "./projects.ts";
 
@@ -68,6 +69,12 @@ const projectsMigrations: readonly Migration[] = [
     version: 31,
     name: "workflow-filters",
     sql: migration0031,
+  },
+  {
+    aspect: "projects",
+    version: 32,
+    name: "no-export",
+    sql: migration0032,
   },
 ];
 
@@ -1610,17 +1617,6 @@ function itemsOfContent(
   );
 }
 
-/**
- * Its counts set from its items, every one read: for a restore, whose rows went in with counts of
- * their own as well as the triggers' (projects-restore.ts commit). Nothing else needs it.
- */
-function recountItems(sql: SqlStorage): void {
-  sql.exec(
-    "UPDATE project SET items_all = (SELECT count(*) FROM items), " +
-      "items_open = (SELECT count(*) FROM items WHERE archived_at IS NULL)",
-  );
-}
-
 /** Its items, archived or not: kept on its row (migration 0011's triggers), one row read. */
 function countItems(sql: SqlStorage): number {
   return (
@@ -2550,6 +2546,32 @@ function itemBefore(
         item.itemId,
       )
       .toArray()[0]?.item_id ?? null
+  );
+}
+
+/** As itemBefore, from the item's place as it is now: a write that moves several changes the others'. */
+function itemBeforeNow(sql: SqlStorage, itemId: number): number | null {
+  const [now] = sql
+    .exec<{ position: number }>(
+      "SELECT position FROM items WHERE item_id = ?",
+      itemId,
+    )
+    .toArray();
+  return now === undefined
+    ? null
+    : itemBefore(sql, { itemId, position: now.position });
+}
+
+/** Which of `ids` are items here, archived ones included. */
+function itemsHere(sql: SqlStorage, ids: readonly number[]): Set<number> {
+  return new Set(
+    sql
+      .exec<{ item_id: number }>(
+        "SELECT item_id FROM items WHERE item_id IN (SELECT value FROM json_each(?))",
+        JSON.stringify(ids),
+      )
+      .toArray()
+      .map((r) => r.item_id),
   );
 }
 
@@ -3490,7 +3512,6 @@ export {
   openColumns,
   selectOpenPages,
   selectRepos,
-  recountItems,
   deleteField,
   deleteItem,
   selectStates,
@@ -3507,6 +3528,8 @@ export {
   itemBefore,
   itemOfContent,
   moveItem,
+  itemBeforeNow,
+  itemsHere,
   projectsMigrations as migrations,
   renameField,
   selectField,

@@ -24,6 +24,7 @@ const rings = {
   git: keys.service.git ?? "",
   repo: keys.service.repo ?? "",
   engine: keys.service.engine ?? "",
+  ports: keys.service.ports ?? "",
 };
 
 /** The directory's schema, applied to the test D1 by the world (replay.ts). */
@@ -66,6 +67,9 @@ export default defineConfig({
         ],
         durableObjects: {
           AccountDomain: { className: "AccountDomain", useSQLite: true },
+          LimitDomain: { className: "LimitDomain", useSQLite: true },
+          // The same objects, bound untyped, for the test that puts one to sleep (evictDurableObject).
+          LimitDomainAsIs: { className: "LimitDomain", useSQLite: true },
           TenantDomain: { className: "FakeTenantDomain", useSQLite: true },
           InboxDomain: { className: "FakeInboxDomain", useSQLite: true },
           RepoDomain: { className: "FakeRepoDomain", useSQLite: true },
@@ -88,16 +92,6 @@ export default defineConfig({
             throw new Error(`tests reach no network: ${req.method} ${req.url}`);
           return answer;
         },
-        ratelimits: {
-          AnonLimiter: {
-            namespace_id: "1001",
-            simple: { limit: 1000, period: 60 },
-          },
-          CredentialLimiter: {
-            namespace_id: "1002",
-            simple: { limit: 1000, period: 60 },
-          },
-        },
         bindings: {
           ...(METERED ? { GITHOST_ROW_METER: "1" } : {}),
           PRINCIPAL_KEYS: keys.principal,
@@ -106,6 +100,7 @@ export default defineConfig({
           PRINCIPAL_PUBLIC_KEYS: keys.principalPublic,
           SERVICE_PUBLIC_KEYS: keys.servicePublic,
           AGENT_CONTAINERS: "on",
+          PEOPLES_CODESPACES: "open",
           PUBLIC_ORIGIN: "http://127.0.0.1:8787",
           MCP_ORIGIN: "http://127.0.0.1:8787",
           // GitHub is the one provider on, as the service fixtures list it.

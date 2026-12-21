@@ -11,7 +11,7 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use support::{Fake, git};
+use support::{CommandLines, Fake, git};
 
 struct Runner {
     child: Child,
@@ -111,6 +111,10 @@ fn start_program(
     std::fs::write(home.join("runner-token"), &fake.runner_token).unwrap();
     std::fs::create_dir_all(home.join("claude/fake")).unwrap();
     std::fs::write(home.join("claude/fake/knobs.json"), knobs.to_string()).unwrap();
+    // `"signed_out": true` among the knobs is a computer nobody has signed in to Claude Code on yet.
+    if knobs["signed_out"] == true {
+        std::fs::write(home.join("claude/fake/signed-out"), "").unwrap();
+    }
     // A Claude Code login that has run once; `githostd trust` marks the agents' folder trusted,
     // as join does (the fake refuses an untrusted folder, as `claude --bg` does).
     std::fs::write(home.join("claude/.claude.json"), r#"{"numStartups": 1}"#).unwrap();
@@ -157,7 +161,7 @@ fn start_program(
         run.env("HOME", person);
     }
     let child = run
-        .args(["run", "--home"])
+        .arg("--home")
         .arg(&home)
         .env("PATH", path)
         // The sandbox check looks only at these stand-ins, never at the machine's own bubblewrap.
@@ -245,9 +249,17 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         json!({ "daemonEnv": {
             "TMPDIR": "/leak/tmp", "TMPPREFIX": "/leak/zsh", "CLAUDE_ENV_FILE": "/leak/env.sh",
             "GIT_CONFIG_GLOBAL": "/leak/gitconfig", "XDG_CONFIG_HOME": "/leak/xdg",
-            "AI_AGENT": "another-agent", "PROGRAM_BROWSER": "ws://leak"
+            "AI_AGENT": "another-agent", "PROGRAM_BROWSER": "ws://leak",
+            "GH_TOKEN": "exported-in-a-shell", "GITHUB_TOKEN": "exported-in-a-shell",
+            "GH_CONFIG_DIR": "/leak/gh"
         } }),
     );
+    // One GitHub token the person gives Claude Code in their own settings, so their agents have it.
+    std::fs::write(
+        r.home.join("claude/settings.json"),
+        r#"{ "env": { "GITHUB_TOKEN": "in-their-settings" } }"#,
+    )
+    .unwrap();
     let folder = r.home.join("agents/alice");
     std::fs::create_dir_all(&folder).unwrap();
     // What the fake session does: commit and push a branch (git asks githostd for the agent's
@@ -266,6 +278,8 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         .to_string(),
     )
     .unwrap();
+
+    let lines = CommandLines::watch();
 
     // Start.
     fake.push_job(json!({ "id": "j1", "kind": "start", "agent": { "login": "alice", "name": "Alice", "email": "7+alice@noreply.githost.test" }, "session": "s-alice-1", "goal": { "repo": "work", "number": 1 }, "message": "Fix the thing.", "by": "owner", "repos": [{ "url": url }] }));
@@ -376,6 +390,10 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         "{seen}"
     );
     assert!(seen.contains("\nAI_AGENT=\n"), "{seen}");
+    // Its `gh` never signs in with a token that only came with the daemon's shell.
+    let line = |l: &str| seen.lines().any(|x| x == l);
+    assert!(line("GH_TOKEN="), "{seen}");
+    assert!(line("GITHUB_TOKEN=in-their-settings"), "{seen}");
     assert!(seen.contains("\nPROGRAM_BROWSER=\n"), "{seen}");
     assert!(
         !settings.to_string().contains("tok-"),
@@ -429,6 +447,21 @@ fn an_agent_starts_sleeps_wakes_stops_and_retires() {
         pids.iter().all(|p| !alive(*p)),
         "leftover still running: {pids:?}"
     );
+
+    // Nobody else on the computer could read a way to its token: it's on no command line, though the
+    // helpers ran.
+    let lines = lines.seen();
+    let nonce = settings["env"]["GITHOST_SESSION"].as_str().unwrap();
+    // GitHub's machines set CI, and there it has to have looked.
+    if lines.is_empty() && std::env::var_os("CI").is_none() {
+        eprintln!("command lines not checked: they can't be read here, as in an agent's sandbox");
+    } else {
+        assert!(lines.iter().any(|l| l.contains("githost-runner")));
+    }
+    for secret in [nonce, "tok-s-alice", &fake.runner_token] {
+        let on: Vec<_> = lines.iter().filter(|l| l.contains(secret)).collect();
+        assert!(on.is_empty(), "{on:?}");
+    }
 
     // Its transcript reached githost, and it shows the MCP connection got its token.
     let t = String::from_utf8(
@@ -702,6 +735,7 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
         .unwrap();
     let mut c = Command::new("sh")
         .args(["-c", &format!("{} get", helper.trim_start_matches('!'))])
+        .env("GITHOST_SESSION", env["GITHOST_SESSION"].as_str().unwrap())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -719,14 +753,15 @@ fn a_session_keeps_its_guard_and_credential_through_an_upgrade_of_githostd() {
         out.status
     );
 
-    // Ctrl-C ends the runner, not ivy, and it says so as it goes.
+    // Ctrl-C stops the runner, and ivy with it: asleep, with its conversation kept, and githost told.
     unsafe { libc::kill(r.child.id() as i32, libc::SIGINT) };
     assert!(r.child.wait().unwrap().success());
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/sessions/s-ivy-1/state" && c.2["state"] == "asleep"
+    });
     let said = std::fs::read_to_string(r.home.join("runner.out")).unwrap();
-    assert!(
-        said.contains("1 agent is still running on this computer: ivy."),
-        "{said}"
-    );
+    assert!(said.contains("githost-runner stopped."), "{said}");
+    assert!(!said.contains("still running on this computer"), "{said}");
     drop(r);
     std::fs::remove_dir_all(&brew).unwrap();
 }
@@ -792,12 +827,12 @@ fn a_runner_says_its_versions_and_goes_on_as_a_newer_one_installed_where_it_ran_
     }
     std::fs::remove_file(&link).unwrap();
     std::os::unix::fs::symlink(&new, &link).unwrap();
-    // Its sessions run it by the same path (their guard, git's credential), so only `run` counts.
+    // Its sessions run it by the same path (their guard, git's credential), so only a bare run counts.
     let runs = || {
         std::fs::read_to_string(&ran)
             .unwrap_or_default()
             .lines()
-            .filter(|l| l.starts_with("run "))
+            .filter(|l| l.starts_with("--home "))
             .map(str::to_string)
             .collect::<Vec<_>>()
     };
@@ -807,7 +842,7 @@ fn a_runner_says_its_versions_and_goes_on_as_a_newer_one_installed_where_it_ran_
     }
     assert_eq!(
         runs(),
-        [format!("run --home {}", r.home.display())],
+        [format!("--home {}", r.home.display())],
         "{}",
         std::fs::read_to_string(r.home.join("runner.log")).unwrap_or_default()
     );
@@ -912,6 +947,11 @@ fn a_wake_that_loses_the_mcp_is_reported_and_a_copy_is_followed() {
         fake.calls("/api/runner/sessions/s-bob-1/transcript")
             .is_empty(),
         "a transcript went up for a session whose program said off"
+    );
+    assert!(
+        fake.calls("/api/runner/sessions/s-bob-1/changes")
+            .is_empty(),
+        "nor what it hadn't pushed"
     );
 }
 
@@ -1332,64 +1372,17 @@ fn refuses_to_start_on_a_full_disk_or_past_capacity() {
     drop(r);
 }
 
+/// Where Claude Code's sandbox can't start, whether bubblewrap refuses or isn't installed, a session starts
+/// with the sandbox off and the same walls, with nothing asked, and the computer's page says so. Once the
+/// sandbox runs again, the next session is in it and the page stops saying so.
 #[cfg(target_os = "linux")]
 #[test]
-fn no_agent_starts_where_claude_codes_sandbox_cant() {
-    for (bwrap, says) in [
-        ("refuses", "uid map"),
-        ("missing", "install the packages `bubblewrap` and `socat`"),
-    ] {
-        no_agent_starts(bwrap, says, false);
-    }
-    // A yes to working without the sandbox doesn't cover what installing would put right.
-    no_agent_starts(
-        "missing",
-        "install the packages `bubblewrap` and `socat`",
-        true,
-    );
-}
-
-#[cfg(target_os = "linux")]
-fn no_agent_starts(bwrap: &str, says: &str, without_sandbox: bool) {
-    let fake = Fake::start();
-    let r = start_runner(
-        &fake,
-        json!({ "without_sandbox": without_sandbox }),
-        json!({ "bwrap": bwrap }),
-    );
-    fake.agent("ada", "unused-until-minted");
-    fake.push_job(json!({
-        "id": "j1", "kind": "start", "session": "s1", "message": "Hello.", "by": "owner",
-        "agent": { "login": "ada", "name": "ada", "email": "1+ada@noreply.githost.test" }, "repos": []
-    }));
-    let a = ack_of(&fake, "j1", 30);
-    assert_eq!(a["ok"], false, "{a}");
-    let why = a["error"].as_str().unwrap();
-    assert!(
-        why.contains("no agent starts") && why.contains(says),
-        "{why}"
-    );
-    // Where it's installed and can't start, the way to say yes to working without it.
-    assert_eq!(why.contains("join again"), bwrap == "refuses", "{why}");
-    assert!(
-        records(&r)
-            .iter()
-            .any(|x| x["warning"].as_str().is_some_and(|w| w.contains(says))),
-        "said as githostd starts too"
-    );
-}
-
-/// Where the sandbox is installed and can't start, and the person said yes at join to agents running
-/// without it, a session starts with Claude Code's sandbox off and the same walls, and the computer's page
-/// says so. Once the sandbox runs again, the next session is in it and the page stops saying so.
-#[cfg(target_os = "linux")]
-#[test]
-fn where_the_person_said_yes_agents_run_without_the_sandbox_until_it_runs_again() {
+fn where_the_sandbox_cant_run_agents_run_without_it_until_it_runs_again() {
     const SAYS: &str = "Agents here run without Claude Code's sandbox";
     let fake = Fake::start();
     let r = start_runner(
         &fake,
-        json!({ "without_sandbox": true }),
+        json!({ "capacity": 3 }),
         json!({ "bwrap": "refuses" }),
     );
     // A report after the first `from` that says it, or doesn't.
@@ -1442,6 +1435,12 @@ fn where_the_person_said_yes_agents_run_without_the_sandbox_until_it_runs_again(
     assert_eq!(within["sandbox"]["enabled"], true);
     assert_eq!(within["sandbox"]["failIfUnavailable"], true);
     says(fake.calls("/api/runner/report").len(), false);
+
+    std::fs::remove_file(r.home.join("bin/bwrap")).unwrap();
+    let from = fake.calls("/api/runner/report").len();
+    let missing = start("cal", "j3");
+    assert_eq!(missing["sandbox"], json!({ "enabled": false }));
+    says(from, true);
 }
 
 /// Without githost's plugin nothing counts what a session spends or stops it, so an agent that has
@@ -1910,6 +1909,75 @@ fn a_job_handed_again_as_the_socket_opens_is_answered_and_not_run_again() {
     assert_eq!(ran, ["d1", "d2", "d3", "d4"]);
 }
 
+/// githost asks for a report down the socket. One still under way when githostd stops is waited for,
+/// and the socket closes after it: a call after the close would make a computer that's gone look online.
+#[test]
+fn a_report_asked_for_is_over_before_the_socket_closes() {
+    let fake = Fake::start();
+    let set = |f: &dyn Fn(&mut support::State)| {
+        f(&mut fake.state.0.lock().unwrap());
+        fake.state.1.notify_all();
+    };
+    set(&|g| {
+        g.hold_reports = true;
+        g.sockets
+            .push_back(vec![json!({ "frame": { "kind": "report" } })]);
+    });
+    // Its own reports are hours apart, so the one after the socket opens is the one asked for.
+    let mut r = start_runner(&fake, json!({ "report_secs": 7200 }), json!({}));
+    let at = |g: &support::State, method: &str, path: &str| {
+        g.calls.iter().rposition(|c| c.0 == method && c.1 == path)
+    };
+    let until = std::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        {
+            let g = fake.state.0.lock().unwrap();
+            let opened = at(&g, "SOCKET", "/api/runner/channel");
+            if opened.is_some() && at(&g, "POST", "/api/runner/report") > opened {
+                break;
+            }
+            assert!(std::time::Instant::now() < until, "{:?}", g.calls);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    unsafe { libc::kill(r.child.id() as i32, libc::SIGTERM) };
+    std::thread::sleep(Duration::from_secs(3));
+    {
+        let g = fake.state.0.lock().unwrap();
+        assert_eq!(at(&g, "CLOSED", "/api/runner/channel"), None);
+    }
+    set(&|g| g.hold_reports = false);
+    fake.wait_call(60, |c| c.0 == "CLOSED");
+    let _ = r.child.wait();
+    let g = fake.state.0.lock().unwrap();
+    assert_eq!(
+        at(&g, "CLOSED", "/api/runner/channel"),
+        Some(g.calls.len() - 1),
+        "nothing is said after the close: {:?}",
+        g.calls
+    );
+}
+
+/// githost says new things down the socket before every githostd knows them. One it doesn't know is
+/// passed over, and the socket goes on. `$GITHOSTD` tries an installed version.
+#[test]
+fn a_frame_from_a_newer_githost_is_passed_over() {
+    let fake = Fake::start();
+    let job = json!({ "id": "d1", "kind": "stop", "agent": { "login": "dana", "budget": false }, "session": "s-dana-1" });
+    fake.state.0.lock().unwrap().sockets.push_back(vec![
+        json!({ "frame": { "kind": "report" } }),
+        json!({ "frame": { "kind": "someday", "with": { "more": [1] } } }),
+        job,
+    ]);
+    let _r = start_runner(&fake, json!({}), json!({}));
+    ack_heard(&fake, "d1");
+    assert_eq!(
+        fake.state.0.lock().unwrap().accepted,
+        1,
+        "on the one socket"
+    );
+}
+
 /// The job's answer, once githost has heard it.
 fn ack_heard(fake: &Fake, job: &str) -> serde_json::Value {
     fake.wait_call(90, |c| {
@@ -2021,6 +2089,53 @@ fn a_running_sessions_transcript_reaches_githost_once_its_turn_goes_quiet() {
     assert_eq!(fake.state.0.lock().unwrap().change_pieces, 0);
     fake.push_job(json!({ "id": "f2", "kind": "stop", "agent": { "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" }, "session": "s-finn-1" }));
     assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
+}
+
+/// What an agent hasn't pushed reaches githost as its turn ends, by name and not by what it says; the same again isn't
+/// sent, and what changed since is said as it's ended.
+#[test]
+fn what_an_agent_hasnt_pushed_reaches_githost_when_it_changes() {
+    let fake = Fake::start();
+    fake.agent("finn", "x");
+    let r = start_runner(&fake, json!({}), json!({}));
+    let app = r.home.join("agents/finn/app");
+    std::fs::create_dir_all(&app).unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "-q", "-b", "fix"])
+        .current_dir(&app)
+        .status()
+        .unwrap();
+    assert!(git.success());
+    std::fs::write(app.join("draft.txt"), "one line\nand its words\n").unwrap();
+    std::fs::write(
+        r.home.join("agents/finn/.fake-claude.json"),
+        json!({ "stayAlive": true }).to_string(),
+    )
+    .unwrap();
+    let agent = json!({ "login": "finn", "name": "Finn", "email": "9+finn@noreply.githost.test" });
+    fake.push_job(json!({ "id": "f1", "kind": "start", "agent": agent, "session": "s-finn-1" }));
+    let a = ack_of(&fake, "f1", 60);
+    assert_eq!(a["ok"], true, "{a}");
+    let said = |f: &Fake| -> Vec<serde_json::Value> {
+        f.calls("/api/runner/sessions/s-finn-1/changes")
+            .into_iter()
+            .map(|c| c.2)
+            .collect()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(40);
+    while said(&fake).is_empty() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let file = |name: &str, added: u32| json!({ "path": name, "was": null, "added": added, "deleted": 0, "gone": false, "new": true });
+    let clone = |files: Vec<serde_json::Value>| json!({ "clones": [{ "path": "app", "branch": "fix", "commits": 0, "total": files.len(), "unsure": false, "files": files }] });
+    // Several ticks on, it has still been said once.
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    assert_eq!(said(&fake), [clone(vec![file("draft.txt", 2)])]);
+    std::fs::remove_file(app.join("draft.txt")).unwrap();
+    std::fs::write(app.join("later.txt"), "x\n").unwrap();
+    fake.push_job(json!({ "id": "f2", "kind": "stop", "agent": agent, "session": "s-finn-1" }));
+    assert_eq!(ack_of(&fake, "f2", 60)["ok"], true);
+    assert_eq!(said(&fake).last(), Some(&clone(vec![file("later.txt", 1)])));
 }
 
 /// A turn that writes as it goes, in a session that stays up after it: what the turn wrote last
@@ -2774,6 +2889,40 @@ fn a_session_on_a_persons_computer_runs_in_accept_edits_whatever_the_mode_says()
     );
 }
 
+/// Nobody signed in to Claude Code is said in every report, so githost can say it wherever the computer is
+/// picked, and once someone signs in, a later report says that, with no restart.
+#[test]
+fn nobody_signed_in_is_said_until_someone_signs_in() {
+    let fake = Fake::start();
+    let r = start_runner(&fake, json!({}), json!({ "signed_out": true }));
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/report"
+            && c.2["claude_signed_in"] == false
+            && c.2["conditions"].as_array().is_some_and(|a| {
+                a.iter().any(|w| {
+                    w.as_str().is_some_and(|w| {
+                        w.starts_with("Couldn't find a Claude Code sign-in on this computer")
+                    })
+                })
+            })
+    });
+    std::fs::remove_file(r.home.join("claude/fake/signed-out")).unwrap();
+    // Signing in changes Claude Code's own file, which is what has it asked again.
+    let state = r.home.join("claude/.claude.json");
+    let mut kept: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+    kept["oauthAccount"] = json!({});
+    std::fs::write(&state, kept.to_string()).unwrap();
+    fake.wait_call(30, |c| {
+        c.1 == "/api/runner/report"
+            && c.2["claude_signed_in"] == true
+            && c.2["conditions"].as_array().is_some_and(|a| {
+                !a.iter()
+                    .any(|w| w.as_str().is_some_and(|w| w.starts_with("Couldn't find")))
+            })
+    });
+}
+
 /// A folder nobody has trusted is said in every report, without the person's home folder's name,
 /// and once `githostd trust` runs, the next report no longer says it: the page is right when the
 /// person looks again, with no restart.
@@ -3331,6 +3480,10 @@ impl Drop for Contained {
 
 impl Contained {
     fn start(fake: &Fake, person: &Path) -> Contained {
+        Contained::start_as(fake, person, &[])
+    }
+
+    fn start_as(fake: &Fake, person: &Path, env: &[(&str, &str)]) -> Contained {
         let claude = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-claude.ts");
         let bin = person.join(".cache/bin");
         std::fs::create_dir_all(&bin).unwrap();
@@ -3356,6 +3509,7 @@ impl Contained {
             .env("GITHOSTD_HELPER", "tcp:127.0.0.1:0")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .envs(env.iter().copied())
             .stdout(Stdio::null())
             .stderr(std::fs::File::create(person.with_extension("log")).unwrap())
             .spawn()
@@ -3379,6 +3533,151 @@ impl Contained {
         }
         self.person.clone()
     }
+}
+
+/// A clone of `url` at `dir`, its remote githost's URL with no credential in it.
+fn clone_at(url: &str, login: &str, token: &str, dir: &Path) {
+    let authed = url.replacen("http://", &format!("http://{login}:{token}@"), 1);
+    git(
+        dir.parent().unwrap(),
+        &["clone", "-q", &authed, dir.to_str().unwrap()],
+    );
+    git(dir, &["remote", "set-url", "origin", url]);
+}
+
+/// A closed codespace woken for its work alone (program#474): the person's clones, two of one
+/// repository among them, go to the ref githost gave and the ones beside it, with the credential it
+/// gave; a refused one is left on the disk with no bundle; and githostd takes no other job.
+#[test]
+fn a_closed_codespace_keeps_its_work_to_the_ref_it_is_given_and_takes_nothing_else() {
+    let fake = Fake::start();
+    fake.agent("mara", "keep-once");
+    let work = fake.repo("work");
+    let other = fake.repo("other");
+    let clean = fake.repo("clean");
+    let theirs = fake.repo("theirs");
+    fake.refuse_pushes("other");
+    fake.agent("someone", "theirs");
+    let person = home();
+    std::fs::create_dir_all(person.join("code")).unwrap();
+    for name in ["shop", "shop2"] {
+        let dir = person.join("code").join(name);
+        clone_at(&work, "mara", "keep-once", &dir);
+        std::fs::write(dir.join(format!("{name}.txt")), "not committed\n").unwrap();
+    }
+    git(&person.join("code/shop"), &["add", "shop.txt"]);
+    git(&person.join("code/shop"), &["commit", "-qm", "unpushed"]);
+    clone_at(&other, "mara", "keep-once", &person.join("other"));
+    std::fs::write(person.join("other/x.txt"), "x\n").unwrap();
+    clone_at(&clean, "mara", "keep-once", &person.join("clean"));
+    clone_at(&theirs, "someone", "theirs", &person.join("theirs"));
+    std::fs::write(person.join("theirs/y.txt"), "y\n").unwrap();
+    clone_at(&theirs, "someone", "theirs", &person.join("theirs-clean"));
+    // Clones whose remote isn't on githost: one with a commit it never pushed, one as it was fetched.
+    for name in ["off", "off-clean"] {
+        let dir = person.join(name);
+        clone_at(&clean, "mara", "keep-once", &dir);
+        git(
+            &dir,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "https://bob:hunter2@example.test/bob/off.git",
+            ],
+        );
+    }
+    std::fs::write(person.join("off/z.txt"), "z\n").unwrap();
+    git(&person.join("off"), &["add", "z.txt"]);
+    git(&person.join("off"), &["commit", "-qm", "never pushed"]);
+    // The keep's credential doesn't reach `theirs`.
+    fake.only_repos("mara", &["work", "other", "clean"]);
+    // Opened on `work`; refused, so its setup clones nothing here.
+    fake.state.0.lock().unwrap().codespace = Some(
+        json!({ "name": "cs1", "repository": { "name": "work", "ref": "main" }, "refused": "not in a test", "devcontainer": null }),
+    );
+    let _c = Contained::start_as(&fake, &person, &[("GITHOST_MACHINE", "codespace")]);
+    let whole = "refs/heads/ended/mara/cs1/20261221T000000Z";
+    fake.push_job(json!({ "id": "k1", "kind": "keep", "ref": whole, "token": "keep-once", "author": { "name": "mara", "email": "1+mara@noreply.githost.test" } }));
+    let answer = fake.wait_call(120, |c| c.1 == "/api/runner/keep/k1").2;
+    let clones = answer["clones"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{answer}"));
+    let of = |end: &str| {
+        clones
+            .iter()
+            .find(|c| c["path"].as_str().is_some_and(|p| p.ends_with(end)))
+            .unwrap_or_else(|| panic!("no {end} in {answer}"))
+            .clone()
+    };
+    let shop = of("/code/shop");
+    let shop2 = of("/code/shop2");
+    assert_eq!(shop["kept"]["ref"], whole, "{answer}");
+    assert_eq!(shop2["kept"]["ref"], format!("{whole}-shop2"), "{answer}");
+    for (c, r) in [
+        (&shop, whole.to_string()),
+        (&shop2, format!("{whole}-shop2")),
+    ] {
+        let at = git(&fake.bare("work"), &["rev-parse", &r]);
+        assert_eq!(at.trim(), c["kept"]["sha"].as_str().unwrap(), "{answer}");
+    }
+    let tree = git(&fake.bare("work"), &["ls-tree", "-r", "--name-only", whole]);
+    assert!(tree.contains("shop.txt"), "{tree}");
+    assert!(
+        of("/other")["failed"]
+            .as_str()
+            .is_some_and(|w| w.contains("on the disk, which is kept")),
+        "{answer}"
+    );
+    assert!(
+        !person.join("other").join(ended_kept_dir()).exists(),
+        "no bundle on a codespace"
+    );
+    assert_eq!(of("/clean")["nothing"], true, "{answer}");
+    assert_eq!(shop["repository"], "work", "{answer}");
+    // The codespace's own repository's clones say so, and only they.
+    assert_eq!(shop["own"], true, "{answer}");
+    assert_eq!(shop2["own"], true, "{answer}");
+    for c in clones {
+        if c["repository"] != "work" {
+            assert!(c.get("own").is_none(), "{answer}");
+        }
+    }
+    assert_eq!(of("/other")["repository"], "other", "{answer}");
+    // githost won't take it, and nothing will change that: unkept, named by its repository.
+    let theirs = of("/theirs");
+    assert!(theirs["unkept"].is_string(), "{answer}");
+    assert_eq!(theirs["repository"], "theirs", "{answer}");
+    assert!(theirs.get("failed").is_none(), "{answer}");
+    assert_eq!(of("/theirs-clean")["nothing"], true, "{answer}");
+    // Off githost, read from its own last fetch: named by its remote, without the password.
+    let off = of("/off");
+    assert!(off["unkept"].is_string(), "{answer}");
+    assert_eq!(off["url"], "https://example.test/bob/off.git", "{answer}");
+    assert!(!answer.to_string().contains("hunter2"), "{answer}");
+    assert_eq!(of("/off-clean")["nothing"], true, "{answer}");
+    assert!(
+        !clones
+            .iter()
+            .any(|c| c["path"].as_str().is_some_and(|p| p.contains(".githostd"))),
+        "{answer}"
+    );
+    assert!(
+        fake.calls("/api/runner/jobs/k1/ack").is_empty(),
+        "a keep is answered once, at its own route"
+    );
+    // Nothing more is taken: the codespace rests once githost has the answer.
+    fake.push_job(json!({ "id": "j2", "kind": "start", "agent": { "login": "kim", "name": "kim" }, "session": "s-kim" }));
+    std::thread::sleep(Duration::from_secs(8));
+    assert_eq!(
+        fake.state.0.lock().unwrap().jobs.len(),
+        1,
+        "a job taken after a keep"
+    );
+}
+
+fn ended_kept_dir() -> &'static str {
+    githostd::ended::KEPT_DIR
 }
 
 /// Agent `login` started in a container with a clone of `work`, its session running `script`, then

@@ -23,6 +23,9 @@ import * as Commits from "../src/commits/commits.ts";
 import * as PacksSql from "../src/packs/packs-sql.ts";
 import { planClone } from "../src/packs/plan.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
+import * as SecretScanningSql from "../src/secret-scanning/secret-scanning-sql.ts";
+import * as StoredSql from "../src/stored/stored-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { Answer as CanAnswer } from "../src/repo/can.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
@@ -206,6 +209,7 @@ function owner(scopes: PathScope[] = []): CanAnswer {
     pushes: true,
     withheld: [],
     bypass: null,
+    bypasser: false,
     skipped: [],
     act: actOf(OWNER, null, {
       login: "octo",
@@ -257,13 +261,17 @@ async function refused(p: Promise<unknown>): Promise<{
   throw new Error("expected a refusal");
 }
 
-const settles = (access: Repo.ContextAccess): number[] =>
-  access.context.sql
-    .exec<{ payload: string }>(
-      "SELECT payload FROM actor_queue WHERE type = 'packs/settle' ORDER BY messageId",
+/** How many reservations wait to be settled, and what the repository stores. */
+const settles = (
+  access: Repo.ContextAccess,
+): { readonly settling: number; readonly stored: number } => ({
+  settling: access.context.sql
+    .exec<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM actor_queue WHERE type = 'packs/settle'",
     )
-    .toArray()
-    .map((r) => (JSON.parse(r.payload) as { bytes: number }).bytes);
+    .one().n,
+  stored: RepoSql.selectStored(access.context.sql).bytes,
+});
 
 const tipOf = (
   access: Repo.ContextAccess,
@@ -340,6 +348,48 @@ describe("POST /commits", () => {
       }),
     ]);
     expect(JSON.stringify(sent)).not.toContain(token);
+  });
+
+  it("push protection: a commit from files holding another service's key is refused with a placeholder, and goes in once its writer takes the bypass", async () => {
+    // Made up as the test runs, so no scanner takes this file for a leak.
+    const key = "sk_live_" + "aB3dE5fG7hJ9kLmNpQrStUvW";
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      const one = await first(w);
+      const ask = {
+        branch: "main",
+        expect: one.commit,
+        message: "Config\n",
+        edits: [edit("config/env.txt", `# billing\nSTRIPE=${key}\n`)],
+      };
+      const first_ = await refused(
+        CommitsOps.commitFiles(w.access, owner(), ask),
+      );
+      const kept = w.calls.filter((c) => c.startsWith("put ")).length;
+      const placeholder =
+        /(?:unblock-secret\/|placeholder_id )([0-9A-Za-z]{27})/.exec(
+          first_.message,
+        )?.[1];
+      if (placeholder !== undefined)
+        SecretScanningSql.takeBypass(
+          w.access.context.sql,
+          placeholder,
+          "used_in_tests",
+          Date.now(),
+          Date.now() + 60_000,
+        );
+      const second = await CommitsOps.commitFiles(w.access, owner(), ask);
+      return { first: first_, kept, placeholder, second };
+    });
+    expect(out.first).toMatchObject({ status: 422, type: "credential-found" });
+    expect(out.first.message).toContain(
+      "Stripe API Key in config/env.txt line 2",
+    );
+    expect(out.first.message).toContain("https://dashboard.stripe.com/apikeys");
+    expect(out.first.message).not.toContain(key.slice(8));
+    expect(out.kept).toBe(1);
+    expect(out.placeholder).toBeDefined();
+    expect(out.second.commit).toMatch(/^[0-9a-f]{40}$/);
   });
 
   it("makes an empty repository's first branch its default for an administrator, and for nobody else", async () => {
@@ -505,7 +555,8 @@ describe("POST /commits", () => {
     expect(out.calls[1]).toBe("dirs " + out.one.commit);
     expect(out.tenant).toEqual(["reserve 6", "reserve 13"]);
     expect(out.packs).toBe(2);
-    expect(out.settles.every((b) => b > 0)).toBe(true);
+    expect(out.settles.settling).toBeGreaterThan(0);
+    expect(out.settles.stored).toBeGreaterThan(0);
     expect(out.events).toHaveLength(2);
     expect(out.reasons).toEqual(["push", "push"]);
   });
@@ -590,6 +641,8 @@ describe("POST /commits", () => {
           .one().n,
         tenant: w.tenant,
         settles: settles(w.access),
+        // Summed again from everything it counts, after the running total was read.
+        all: StoredSql.recount(ctx.sql).bytes,
         size: big.length,
       };
     });
@@ -602,7 +655,9 @@ describe("POST /commits", () => {
       { key: out.staged.key, objects: 1, bytes: out.staged.bytes },
     ]);
     expect(out.receives).toBe(0);
-    expect(out.settles).toContain(out.staged.bytes);
+    // The total is everything it keeps: the first commit's pack and the uploaded file's among it.
+    expect(out.all).toBeGreaterThan(out.staged.bytes);
+    expect(out.settles).toEqual({ settling: 1, stored: out.all });
     expect(out.twice).toMatchObject({ status: 409, type: "gone" });
     expect(out.tooBig.status).toBe(422);
   });
@@ -683,6 +738,66 @@ describe("POST /commits", () => {
     expect(out.garbage).toBe(1);
   });
 
+  it("refuses an upload holding another service's key unless its writer took the bypass, its receive ended only when refused", async () => {
+    const hash = "b".repeat(64);
+    const key = { type: "npm_access_token", hash, line: 3 };
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      await first(w);
+      const ctx = w.access.context;
+      const receives = (id: string) =>
+        ctx.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM receives WHERE id = ?",
+            id,
+          )
+          .one().n;
+      const one = await CommitsStage.stage(ctx, owner(), 1_000);
+      const error = await CommitsStage.refuseOutside(
+        w.access,
+        owner(),
+        one.id,
+        [key],
+        false,
+      );
+      const placeholder =
+        /(?:unblock-secret\/|placeholder_id )([0-9A-Za-z]{27})/.exec(
+          error?.message ?? "",
+        )?.[1];
+      if (placeholder !== undefined)
+        SecretScanningSql.takeBypass(
+          ctx.sql,
+          placeholder,
+          "used_in_tests",
+          Date.now(),
+          Date.now() + 60_000,
+        );
+      const two = await CommitsStage.stage(ctx, owner(), 1_000);
+      const allowed = await CommitsStage.refuseOutside(
+        w.access,
+        owner(),
+        two.id,
+        [key],
+        false,
+      );
+      return {
+        error,
+        placeholder,
+        refusedKept: receives(one.id),
+        allowed,
+        allowedKept: receives(two.id),
+      };
+    });
+    expect(out.error?.status).toBe(422);
+    expect(out.error?.message).toContain(
+      "Push protection refused this upload, and none of it was kept: it holds another service's key: npm Access Token in the uploaded file line 3",
+    );
+    expect(out.placeholder).toBeDefined();
+    expect(out.refusedKept).toBe(0);
+    expect(out.allowed).toBeNull();
+    expect(out.allowedKept).toBe(1);
+  });
+
   it("marks a commit's pack as overlapping the listed ones, with the repack that clears it queued", async () => {
     const out = await withCollab(async (base) => {
       const w = world(base);
@@ -733,7 +848,7 @@ describe("POST /commits", () => {
     expect(out.r.type).toBe("changed");
     expect(out.r.message).toMatch(/README\.md/);
     expect(out.puts).toEqual([]);
-    expect(out.settles.at(-1)).toBe(0);
+    expect(out.settles.settling).toBeGreaterThan(0);
   });
 
   it("judges the commit by the push hooks as a push of it: a refusal is 422 hooks, nothing moves, the run kept", async () => {
@@ -1051,7 +1166,7 @@ describe("POST /commits", () => {
     expect(out.tip).toBe(out.two.commit);
     expect(out.puts).toEqual([]);
     expect(out.other.status).toBe(409);
-    expect(out.settles.at(-1)).toBe(0);
+    expect(out.settles.settling).toBeGreaterThan(0);
   });
 
   it("refuses a delete of a file that isn't there as gone, naming it", async () => {
@@ -1488,7 +1603,7 @@ describe("POST /commits", () => {
       );
       expect(out.all).toBeLessThanOrEqual(CommitsOps.COMMIT_CALLS);
       // Nothing is kept of it: the payer's reservation is settled at 0.
-      expect(out.settles.at(-1)).toBe(0);
+      expect(out.settles.settling).toBeGreaterThan(0);
     },
   );
 

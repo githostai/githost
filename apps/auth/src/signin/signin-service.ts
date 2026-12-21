@@ -8,15 +8,10 @@ import * as Claude from "../claude/claude.ts";
 import * as PlanConfig from "../plan/plan-config.ts";
 import { Conflict, Refused, type Reads } from "@githost/directory/d1";
 import { isUpgrading } from "../error-response.ts";
-import {
-  accountByLogin,
-  accountsByIds,
-  type DirectoryAccount,
-} from "@githost/directory/read";
-import { CLAIMS_MS } from "@githost/lib/claims";
-import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
+import { accountByLogin, type DirectoryAccount } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as AccountClient from "../account/account-client.ts";
+import * as Audit from "@githost/lib/audit";
 import * as AccountOps from "../account/account-ops.ts";
 import type { Env } from "../cloudflare.ts";
 import {
@@ -27,6 +22,7 @@ import {
 import type * as Service from "../service/service.ts";
 import { signService } from "../sign.ts";
 import { randomToken, sha256b64url } from "./seal.ts";
+import * as SignInActs from "./signin-acts.ts";
 import * as SignInOps from "./signin-ops.ts";
 import * as Providers from "./providers.ts";
 
@@ -68,6 +64,20 @@ function forOf(caller: Caller): number {
   return id;
 }
 
+/** A site administrator's act, for the audit log: the person their claim acts for. */
+const adminAct = (
+  access: SignInAccess,
+  now: number,
+  why: Audit.Why | null = null,
+): SignInActs.SignInAct =>
+  SignInActs.byAdmin(
+    access.caller.kind === "claims"
+      ? Audit.actorOf(access.caller.opened)
+      : Audit.NOBODY,
+    now,
+    why,
+  );
+
 /** The person the claim acts for, when they're a site administrator; 403 otherwise (1 subrequest). */
 async function requireSiteAdmin(access: SignInAccess): Promise<number> {
   const accountId = forOf(access.caller);
@@ -104,62 +114,6 @@ async function getSiteAdmin(access: SignInAccess): Promise<Response> {
   return new Response(null, { status: 204 });
 }
 
-/** A restore's run id, as the engine names it. */
-const RESTORE_ID = /^[0-9a-f-]{36}$/;
-
-/**
- * POST /service/restore-seal: the principal seal a site administrator's restore from a backup writes
- * on (api's admin/instance-restore.ts, which checked with the engine that run `restore` is going and
- * was started by them): their seal, for api, auth and repo, for the minute, as a full credential's,
- * through a credential that names the restore, so what it writes is recorded as theirs. 403 when the
- * account the claim acts for isn't a site administrator (1); its login from the directory (1).
- */
-async function postRestoreSeal(
-  access: SignInAccess,
-  request: Request,
-): Promise<Response> {
-  const accountId = await requireSiteAdmin(access);
-  const body: unknown = await request.json().catch(() => undefined);
-  const restore: unknown = Reflect.get(Object(body), "restore");
-  if (typeof restore !== "string" || !RESTORE_ID.test(restore))
-    throw new HttpError({
-      status: 400,
-      type: "contract",
-      message: "{restore}: the run's id",
-    });
-  const account = (await accountsByIds(access.directory, [accountId])).get(
-    accountId,
-  );
-  if (account === undefined)
-    throw new HttpError({ status: 404, message: "No such account" });
-  const key = await importSigningKey(access.env.PRINCIPAL_KEYS, {
-    iss: "auth",
-    ring: "principal",
-  });
-  const now = Date.now();
-  const seal = await signClaims(
-    key,
-    {
-      sub: {
-        kind: "user",
-        id: accountId,
-        login: account.login,
-        owner: null,
-        chain: [],
-        grantVersion: null,
-        token: null,
-        credential: { kind: "instance-restore", restore },
-        session: null,
-      },
-      aud: ["api", "auth", "repo"],
-      exp: now + CLAIMS_MS,
-      rid: access.rid,
-    },
-    now,
-  );
-  return AccountOps.json({ seal });
-}
-
 /** GET /service/signin/info: what the sign-in page shows, to anyone. */
 async function getInfo(access: SignInAccess): Promise<Response> {
   const settings = await SignInOps.readSettings(access.signin);
@@ -171,6 +125,7 @@ async function getInfo(access: SignInAccess): Promise<Response> {
     plans: PlanConfig.publicPlans(access.env),
     billing: BillingStripe.stripeConfig(access.env) !== undefined,
     machines: Claude.containersOn(access.env.AGENT_CONTAINERS),
+    codespaces: access.env.PEOPLES_CODESPACES === "open",
   };
   return AccountOps.json(info);
 }
@@ -283,13 +238,17 @@ async function postLink(
   const person = await personByLogin(access, body.login);
   const code = randomToken();
   const now = Date.now();
-  const link = await SignInOps.issueLink(access.signin, {
-    hash: await sha256b64url(code),
-    account_id: person.id,
-    created_by: admin,
-    created_at: now,
-    expires_at: now + body.hours * 3_600_000,
-  });
+  const link = await SignInOps.issueLink(
+    access.signin,
+    {
+      hash: await sha256b64url(code),
+      account_id: person.id,
+      created_by: admin,
+      created_at: now,
+      expires_at: now + body.hours * 3_600_000,
+    },
+    adminAct(access, now),
+  );
   const answer: Service.SignInLink = {
     login: person.login,
     url:
@@ -308,60 +267,19 @@ async function deleteLink(
 ): Promise<Response> {
   await requireSiteAdmin(access);
   const person = await personByLogin(access, login);
-  if (!(await SignInOps.revokeLink(access.signin, person.id)))
+  if (
+    !(await SignInOps.revokeLink(
+      access.signin,
+      person.id,
+      adminAct(access, Date.now()),
+    ))
+  )
     throw new HttpError({
       status: 404,
       type: "not-found",
       message: "No sign-in link for " + person.login,
     });
   return new Response(null, { status: 204 });
-}
-
-/**
- * POST /service/signin/accounts/:login/identities: a site administrator restores a person's
- * identity from a backup (scripts/backup.ts), as it was linked: they sign in through their
- * provider as before, with no token or session carried over. 404 for no such person; 409 when the
- * identity signs in as someone else here, or the person has as many as they may. Administrators
- * (1), the person in the directory (1), signin (1).
- */
-async function postAccountIdentity(
-  access: SignInAccess,
-  login: string,
-  request: Request,
-): Promise<Response> {
-  await requireSiteAdmin(access);
-  const body = SignInOps.parseIdentityRestoreBody(
-    await AccountOps.readJson(request),
-  );
-  const person = await personByLogin(access, login);
-  const now = Date.now();
-  const refused = await SignInOps.linkAs(access.signin, {
-    provider: body.provider,
-    issuer: body.issuer,
-    subject: body.subject,
-    accountId: person.id,
-    email: body.email,
-    createdAt: body.createdAt ?? now,
-    lastUsedAt: body.lastUsedAt ?? null,
-  });
-  if (refused === "linked_other")
-    throw new HttpError({
-      status: 409,
-      type: "linked_other",
-      message: "That identity signs in as another account here",
-    });
-  if (refused === "linked_full")
-    throw new HttpError({
-      status: 409,
-      type: "linked_full",
-      message: "That person has as many linked identities as they may",
-    });
-  const answer: Service.IdentityRestored = {
-    provider: body.provider,
-    subject: body.subject,
-    status: refused === null ? "linked" : "already",
-  };
-  return AccountOps.json(answer, refused === null ? 201 : 200);
 }
 
 /** GET /service/signin/identities: the person's linked identities. */
@@ -405,6 +323,7 @@ async function deleteIdentity(
       accountId,
       { provider, subject },
       enabledIssuers(access.env),
+      Date.now(),
     );
   } catch (error) {
     if (isUpgrading(error)) throw error;
@@ -422,12 +341,10 @@ async function deleteIdentity(
 export type { SignInAccess };
 export {
   deleteIdentity,
-  postAccountIdentity,
   deleteInvite,
   deleteLink,
   getSiteAdmin,
   postLink,
-  postRestoreSeal,
   enabledIssuers,
   getIdentities,
   getIdentitiesOf,

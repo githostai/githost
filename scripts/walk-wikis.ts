@@ -72,21 +72,6 @@ export default async function walk(w: Walk): Promise<void> {
     const answer = (await r.json()) as { items: unknown[] };
     return answer.items.length;
   };
-  // What search answers once a change has reached it: a few seconds at most.
-  const settles = async (
-    q: string,
-    signedIn: boolean,
-    want: number,
-  ): Promise<number> => {
-    let n = await found(q, signedIn);
-    for (
-      const t = Date.now();
-      n !== want && Date.now() - t < 15_000;
-      n = await found(q, signedIn)
-    )
-      await new Promise((r) => setTimeout(r, 300));
-    return n;
-  };
   const write = async (
     repo: string,
     pages: readonly (readonly [string, string])[],
@@ -139,7 +124,7 @@ export default async function walk(w: Walk): Promise<void> {
   await open("kiosk");
   check("ten pages first", (await rows().count()) === 10, await rows().count());
   const said = await page.locator("main").innerText();
-  check("no count", !/\b14\b/.test(said));
+  check("the first page says its range", said.includes("1–10 wiki pages"));
   await four("first");
   await page.getByRole("link", { name: "Next" }).click();
   await page.waitForURL(/page=2/);
@@ -147,6 +132,12 @@ export default async function walk(w: Walk): Promise<void> {
     "then the rest",
     (await rows().count()) === all - 10,
     await rows().count(),
+  );
+  check(
+    "the last page says how many in all",
+    (await page.locator("main").innerText()).includes(
+      `11–${String(all)} of ${String(all)} wiki pages`,
+    ),
   );
   check(
     "no page after it",
@@ -175,7 +166,9 @@ export default async function walk(w: Walk): Promise<void> {
   await open("kiosk label:bug");
   check(
     "says what it left out",
-    (await page.locator("main").innerText()).includes("label:bug"),
+    (await page.locator("main").innerText()).includes(
+      "Searched without label:bug, since wiki pages have no labels.",
+    ),
   );
   await four("left-out");
   await open("kiosk repo:harbor/host");
@@ -209,10 +202,10 @@ export default async function walk(w: Walk): Promise<void> {
   // A stranger finds only what's public; then neither half, at once, with nothing said of it.
   check("a stranger's", (await found("kiosk", false)) === PUBLIC.length);
   await send("PATCH", "/api/v3/repos/harbor/host", { has_wiki: false });
-  const off = await settles("kiosk", true, PUBLIC.length);
+  const off = await found("kiosk", true);
   check("a wiki turned off", off === PUBLIC.length, off);
   await send("PATCH", "/api/v3/repos/mara/kiosk", { private: true });
-  const hidden = await settles("kiosk", false, 0);
+  const hidden = await found("kiosk", false);
   check("made private, a stranger finds nothing", hidden === 0, hidden);
   check(
     "and its owner still does",

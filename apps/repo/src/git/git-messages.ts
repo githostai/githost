@@ -5,6 +5,7 @@ import type {
   PathsOutside,
   ProtectCheck,
   TipInfo,
+  OutsideFound,
   TokensFound,
 } from "@githost/engine/contract";
 import type {
@@ -259,6 +260,9 @@ function outsides(v: unknown): PathsOutside[] {
     ...(p.excused === undefined
       ? {}
       : { excused: excusal(p.excused, at + ".excused") }),
+    ...(p.crissCross === undefined
+      ? {}
+      : { crissCross: bool(p.crissCross, at + ".crissCross") }),
   }));
 }
 
@@ -345,6 +349,11 @@ function outcome(v: unknown): ReceiveOutcome {
       v.tokensMore === undefined
         ? false
         : bool(v.tokensMore, "outcome.tokensMore"),
+    outsideKeys: outsideKeysOf(v.outsideKeys),
+    outsideMore:
+      v.outsideMore === undefined
+        ? false
+        : bool(v.outsideMore, "outcome.outsideMore"),
   };
 }
 
@@ -355,20 +364,38 @@ function tokensOf(v: unknown): readonly TokensFound[] {
   return v.map((f: unknown, i): TokensFound => {
     const at = `outcome.tokens[${String(i)}]`;
     if (!isRecord(f)) return contract(at + " must be an object");
-    const hash = str(f.hash, at + ".hash");
-    if (!/^[0-9a-f]{64}$/.test(hash))
-      return contract(at + ".hash must be SHA-256 hex");
-    return {
-      account: size(f.account, at + ".account"),
-      hash,
-      object: str(f.object, at + ".object"),
-      ...(f.commit === undefined
-        ? {}
-        : { commit: str(f.commit, at + ".commit") }),
-      ...(f.path === undefined ? {} : { path: str(f.path, at + ".path") }),
-      ...(f.line === undefined ? {} : { line: size(f.line, at + ".line") }),
-    };
+    return { account: size(f.account, at + ".account"), ...placedOf(f, at) };
   });
+}
+
+/** `outcome.outsideKeys`: the other services' keys a refused push held (hashes, never a key); absent is none. */
+function outsideKeysOf(v: unknown): readonly OutsideFound[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v)) return contract("outcome.outsideKeys must be a list");
+  return v.map((f: unknown, i): OutsideFound => {
+    const at = `outcome.outsideKeys[${String(i)}]`;
+    if (!isRecord(f)) return contract(at + " must be an object");
+    return { type: str(f.type, at + ".type"), ...placedOf(f, at) };
+  });
+}
+
+/** A credential's hash and where it is. */
+function placedOf(
+  f: Record<string, unknown>,
+  at: string,
+): Omit<TokensFound, "account"> {
+  const hash = str(f.hash, at + ".hash");
+  if (!/^[0-9a-f]{64}$/.test(hash))
+    return contract(at + ".hash must be SHA-256 hex");
+  return {
+    hash,
+    object: str(f.object, at + ".object"),
+    ...(f.commit === undefined
+      ? {}
+      : { commit: str(f.commit, at + ".commit") }),
+    ...(f.path === undefined ? {} : { path: str(f.path, at + ".path") }),
+    ...(f.line === undefined ? {} : { line: size(f.line, at + ".line") }),
+  };
 }
 
 /** `outcome.carriedBy`: null, or one integer ≥ -1 per commit. */
@@ -402,6 +429,7 @@ function parseReceiveCommit(body: unknown): ReceiveCommit {
     commands: commands(body.commands),
     refused: refReports(body.refused, "refused"),
     bypass: strings(body.bypass, "bypass"),
+    bypassers: strings(body.bypassers, "bypassers"),
     scopes: scopes(body.scopes),
     admin: bool(body.admin, "admin"),
     choosesDefault: bool(body.choosesDefault, "choosesDefault"),
@@ -413,6 +441,10 @@ function parseReceiveCommit(body: unknown): ReceiveCommit {
     propose: proposeOptions(body.propose),
     repoPath: nullableStr(body.repoPath, "repoPath"),
     staged: bool(body.staged, "staged"),
+    check:
+      body.check === undefined
+        ? undefined
+        : (count(body.check, "check") ?? contract("check must be a count")),
   };
 }
 

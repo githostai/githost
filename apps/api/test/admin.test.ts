@@ -1,13 +1,11 @@
 // An administrator's sign-in links (src/admin): the caller authenticated once at auth, then auth's
 // `/service/signin/links` routes with S(api, admin) acting for the caller, where auth decides who's
 // a site administrator. api refuses on sight what can't be one's own full credential.
-import type * as Agents from "@githost/auth/agents";
 import { describe, expect, it } from "vitest";
 import {
   CHECKED,
   claimAt,
   fakeWorld,
-  SETTINGS,
   field,
   newToken,
   RECLAIM_STATE,
@@ -57,7 +55,7 @@ describe("POST /api/admin/signin/links", () => {
     expect(w.sent[1]?.body).toEqual({ login: "hubot", hours: 24 });
   });
 
-  it("a second request with the same credential uses the cached seal: no verify, its own bucket, the account charged", async () => {
+  it("a second request with the same credential uses the cached seal: no verify and no limiter, the account charged", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
     await call(w, "POST", LINKS, { auth, body: { login: "hubot" } });
@@ -68,7 +66,7 @@ describe("POST /api/admin/signin/links", () => {
       "/rate/charge",
       "/service/signin/links",
     ]);
-    expect(w.credentials.keys).toHaveLength(1);
+    expect(w.credentials.keys).toHaveLength(0);
   });
 
   it("answers auth's 403 for a person who isn't a site administrator", async () => {
@@ -350,80 +348,6 @@ describe("an administrator's instance lists (GET /api/admin/repos, /export/accou
       ).status,
     ).toBe(405);
   });
-
-  it("makes an empty private repository under any owner for a restore, on S(api, admin); no one else may", async () => {
-    const w = fakeWorld();
-    const make = async (who: "admin" | "person" | "agent", body: unknown) =>
-      await call(w, "POST", "/api/admin/repos", {
-        auth: "Bearer " + w.accounts[who].token,
-        body,
-      });
-    const made = await make("admin", { owner: "mona", name: "notes" });
-    expect(made).toMatchObject({
-      status: 201,
-      body: { name: "notes", full_name: "mona/notes" },
-    });
-    const [sent, ...more] = w.sent.filter((s) => s.to === "repo-service");
-    if (sent === undefined) throw new Error("no create");
-    expect(more).toEqual([]);
-    expect(sent.body).toEqual({
-      owner: { id: 101 },
-      name: "notes",
-      visibility: "private",
-    });
-    expect(await claimAt(sent, "repo")).toEqual({
-      iss: "api",
-      purpose: "admin",
-      acting: "for",
-    });
-    const before = w.sent.filter((s) => s.to === "repo-service").length;
-    for (const [who, body, status] of [
-      ["person", { owner: "mona", name: "notes" }, 403],
-      ["agent", { owner: "mona", name: "notes" }, 403],
-      ["admin", { owner: "nobody-here", name: "notes" }, 404],
-      ["admin", { name: "notes" }, 400],
-      ["admin", { owner: "mona", name: "notes", visibility: "public" }, 400],
-    ] as const)
-      expect([who, (await make(who, body)).status]).toEqual([who, status]);
-    expect(w.sent.filter((s) => s.to === "repo-service")).toHaveLength(before);
-  });
-
-  it("makes <repository>.wiki in the repository it's the wiki of, on S(api, admin); no one else may, and never without it (program#395)", async () => {
-    const w = fakeWorld();
-    const make = async (
-      who: "admin" | "person" | "agent",
-      name: string,
-      wiki: boolean | undefined = true,
-    ) =>
-      await call(w, "POST", "/api/admin/repos", {
-        auth: "Bearer " + w.accounts[who].token,
-        body: { owner: "acceptance", name, wiki },
-      });
-    expect(await make("admin", "pin.wiki")).toMatchObject({
-      status: 201,
-      body: { name: "pin.wiki", full_name: "acceptance/pin.wiki", id: 7777 },
-    });
-    const sent = w.sent.filter((s) => s.to === "repo");
-    expect(sent.map((s) => [s.method, s.path])).toEqual([["POST", "/wiki"]]);
-    const [wiki] = sent;
-    if (wiki === undefined) throw new Error("no call");
-    expect(await claimAt(wiki, "repo")).toEqual({
-      iss: "api",
-      purpose: "admin",
-      acting: "for",
-    });
-    for (const [who, name, status] of [
-      ["person", "pin.wiki", 403],
-      ["agent", "pin.wiki", 403],
-      ["admin", "not-here.wiki", 404],
-    ] as const)
-      expect([who, (await make(who, name)).status]).toEqual([who, status]);
-    // Not said to be one: an ordinary repository named so before wikis never becomes pin's wiki.
-    expect((await make("admin", "pin.wiki", false)).status).toBe(422);
-    expect((await make("admin", "pin")).status).toBe(400);
-    expect(w.sent.filter((s) => s.to === "repo")).toHaveLength(1);
-    expect(w.sent.some((s) => s.to === "repo-service")).toBe(false);
-  });
 });
 
 describe("an administrator's expiry of kept tips (POST /api/admin/repos/:repo/kept/expire)", () => {
@@ -573,6 +497,53 @@ describe("an administrator's ask for reclaim's next scan (POST /api/admin/repos/
   });
 });
 
+describe("an administrator's ask for a repository to tell search all of itself again (POST /api/admin/repos/:repo/retell)", () => {
+  const RETELL = "/api/admin/repos/pin/retell";
+
+  it("asks repo with S(api, retell) for the caller, once auth says they're a site administrator", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "POST", RETELL, {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect(r.status).toBe(202);
+    expect(r.body).toEqual({ telling: true });
+    expect(w.sent.map((s) => [s.to, s.method, s.path])).toEqual([
+      ["auth", "POST", "/service/credentials/verify"],
+      ["auth", "GET", "/service/site-admin"],
+      ["directory", expect.any(String), expect.any(String)],
+      ["repo", "POST", "/retell"],
+    ]);
+    const asked = w.sent[3];
+    if (asked === undefined) throw new Error("no call");
+    expect(await claimAt(asked, "repo")).toEqual({
+      iss: "api",
+      purpose: "retell",
+      acting: "for",
+    });
+  });
+
+  it("says whether search is still being told", async () => {
+    const w = fakeWorld();
+    const r = await call(w, "GET", RETELL, {
+      auth: "Bearer " + w.accounts.admin.token,
+    });
+    expect([r.status, r.body]).toEqual([200, { telling: false }]);
+    expect(w.sent.at(-1)).toMatchObject({ method: "GET", path: "/retell" });
+  });
+
+  it("refuses anyone but a site administrator, before asking repo", async () => {
+    const w = fakeWorld();
+    expect((await call(w, "POST", RETELL)).status).toBe(401);
+    for (const who of ["person", "agent", "connector"] as const) {
+      const r = await call(w, "POST", RETELL, {
+        auth: "Bearer " + w.accounts[who].token,
+      });
+      expect([who, r.status]).toEqual([who, 403]);
+    }
+    expect(w.sent.some((s) => s.to === "repo")).toBe(false);
+  });
+});
+
 describe("an administrator's connectivity check (GET /api/admin/repos/:repo/check)", () => {
   const CHECK = "/api/admin/repos/pin/check";
 
@@ -628,11 +599,11 @@ describe("an administrator's connectivity check (GET /api/admin/repos/:repo/chec
   });
 });
 
-describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:login)", () => {
+describe("an administrator's grant (PUT /api/admin/repos/:r/grants/:login)", () => {
   const PIN = "/api/admin/repos/" + encodeURIComponent("acceptance/pin");
   const grant = { role: "write", refs: ["main"], paths: ["docs"] };
 
-  it("restores a person's and an agent's grant with no invitation, on the Tenant's restore route", async () => {
+  it("gives a person and an agent a grant with no invitation, on the Tenant's by-admin route", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
     const person = await call(w, "PUT", PIN + "/grants/Acceptance-Agents", {
@@ -645,24 +616,23 @@ describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:log
       role: "write",
       refs: ["refs/heads/main"],
       paths: ["docs"],
-      restore: true,
     });
     expect(w.sent.map((s) => [s.to, s.method, s.path])).toEqual([
       ["auth", "POST", "/service/credentials/verify"],
       ["auth", "GET", "/service/site-admin"],
       ["directory", expect.any(String), expect.any(String)],
       ["directory", expect.any(String), expect.any(String)],
-      ["tenant", "PUT", "/reach/restore/501/2"],
+      ["tenant", "PUT", "/reach/by-admin/access/501/2"],
     ]);
-    const restore = w.sent[4];
-    if (restore === undefined) throw new Error("no call");
-    expect(restore.name).toBe("t1");
-    expect(restore.body).toEqual({
+    const put = w.sent[4];
+    if (put === undefined) throw new Error("no call");
+    expect(put.name).toBe("t1");
+    expect(put.body).toEqual({
       role: "write",
       refs: ["refs/heads/main"],
       paths: ["docs"],
     });
-    expect(await claimAt(restore, "repo")).toEqual({
+    expect(await claimAt(put, "repo")).toEqual({
       iss: "api",
       purpose: "admin",
       acting: "for",
@@ -680,189 +650,13 @@ describe("an administrator's restored grant (PUT /api/admin/repos/:r/grants/:log
       role: "maintain",
       refs: null,
       paths: null,
-      restore: true,
     });
     expect(w.sent.at(-1)?.path).toBe(
-      "/reach/restore/501/" + String(2 ** 40 + 1),
+      "/reach/by-admin/access/501/" + String(2 ** 40 + 1),
     );
   });
 
-  it("shuts an agent out again with a null role, and no person", async () => {
-    const w = fakeWorld();
-    const auth = "Bearer " + w.accounts.admin.token;
-    const put = (who: string, body: object) =>
-      call(w, "PUT", PIN + "/grants/" + encodeURIComponent(who), {
-        auth,
-        body,
-      });
-    expect(await put("acceptance-agents/w", { role: null })).toMatchObject({
-      status: 200,
-      body: { name: "acceptance-agents/w", role: null, restore: true },
-    });
-    expect(w.sent.at(-1)).toMatchObject({
-      to: "tenant",
-      path: "/reach/restore/501/" + String(2 ** 40 + 1),
-      body: { role: null },
-    });
-    const sent = w.sent.filter((s) => s.to === "tenant").length;
-    expect((await put("mona", { role: null })).status).toBe(400);
-    expect(
-      (await put("acceptance-agents/w", { role: null, refs: ["main"] })).status,
-    ).toBe(400);
-    expect(w.sent.filter((s) => s.to === "tenant")).toHaveLength(sent);
-  });
-
-  it("gives an agent's grant back with the first agent of its own tree as its giver, and no other", async () => {
-    const w = fakeWorld();
-    const auth = "Bearer " + w.accounts.admin.token;
-    const put = (who: string, body: object) =>
-      call(w, "PUT", PIN + "/grants/" + encodeURIComponent(who), {
-        auth,
-        body,
-      });
-    // Its own tree: the agent itself, the first of a tree no agent made.
-    expect(
-      (
-        await put("acceptance-agents/w", {
-          role: "write",
-          giverRoot: "acceptance-agents/w",
-        })
-      ).status,
-    ).toBe(200);
-    expect(w.sent.at(-1)).toMatchObject({
-      to: "tenant",
-      path: "/reach/restore/501/" + String(2 ** 40 + 1),
-      body: { role: "write", refs: null, paths: null, giverRoot: 2 ** 40 + 1 },
-    });
-    const sent = w.sent.filter((s) => s.to === "tenant").length;
-    // Another tree's agent would make it count as that one: refused, and nothing written.
-    expect(
-      (
-        await put("acceptance-agents/w", {
-          role: "write",
-          giverRoot: "acceptance-agents/r",
-        })
-      ).status,
-    ).toBe(422);
-    // No such agent, and a person's grant, which no agent's tree gives.
-    expect(
-      (
-        await put("acceptance-agents/w", {
-          role: "write",
-          giverRoot: "acceptance-agents/nope",
-        })
-      ).status,
-    ).toBe(422);
-    expect(
-      (await put("mona", { role: "write", giverRoot: "acceptance-agents/w" }))
-        .status,
-    ).toBe(422);
-    expect(
-      (
-        await put("acceptance-agents/w", {
-          role: null,
-          giverRoot: "acceptance-agents/w",
-        })
-      ).status,
-    ).toBe(400);
-    expect(
-      (await put("acceptance-agents/w", { role: "write", giverRoot: "w" }))
-        .status,
-    ).toBe(400);
-    expect(w.sent.filter((s) => s.to === "tenant")).toHaveLength(sent);
-  });
-
-  it("reads an owner's agents holding all of its repositories by login, and gives one back with its own tree's giver only", async () => {
-    const w = fakeWorld();
-    const auth = "Bearer " + w.accounts.admin.token;
-    const read = await call(w, "GET", "/api/admin/accounts/mona/agents-all", {
-      auth,
-    });
-    expect(read.status).toBe(200);
-    // The retired agent is left out; the one with no name is said.
-    expect(read.body).toEqual({
-      agents: [{ login: "mona/scout", role: "write", giverRoot: "mona/scout" }],
-      unnamed: [2 ** 40 + 999_999],
-      next: null,
-    });
-    expect(
-      (
-        await call(w, "GET", "/api/admin/accounts/mona/agents-all?after=x", {
-          auth,
-        })
-      ).status,
-    ).toBe(400);
-    expect(
-      (await call(w, "GET", "/api/admin/accounts/nobody/agents-all", { auth }))
-        .status,
-    ).toBe(404);
-
-    const put = (agent: string, body: object) =>
-      call(
-        w,
-        "PUT",
-        "/api/admin/accounts/acceptance-agents/agents/" +
-          encodeURIComponent(agent) +
-          "/all",
-        { auth, body },
-      );
-    expect(
-      (
-        await put("acceptance-agents/w", {
-          role: "write",
-          giverRoot: "acceptance-agents/w",
-        })
-      ).status,
-    ).toBe(200);
-    expect(w.sent.at(-1)).toMatchObject({
-      to: "tenant",
-      path: "/reach/restore/agents/" + String(2 ** 40 + 1) + "/all",
-      body: { role: "write", giverRoot: 2 ** 40 + 1 },
-    });
-    expect((await put("acceptance-agents/r", { role: "read" })).status).toBe(
-      200,
-    );
-    expect(w.sent.at(-1)).toMatchObject({ body: { role: "read" } });
-    const sent = w.sent.filter((s) => s.to === "tenant").length;
-    // Another tree's agent, no such agent, a malformed giver or role, and no such agent to give it.
-    expect(
-      (
-        await put("acceptance-agents/w", {
-          role: "write",
-          giverRoot: "acceptance-agents/r",
-        })
-      ).status,
-    ).toBe(422);
-    expect(
-      (
-        await put("acceptance-agents/w", {
-          role: "write",
-          giverRoot: "acceptance-agents/nope",
-        })
-      ).status,
-    ).toBe(422);
-    expect(
-      (await put("acceptance-agents/w", { role: "write", giverRoot: "w" }))
-        .status,
-    ).toBe(400);
-    expect((await put("acceptance-agents/w", { role: "owner" })).status).toBe(
-      400,
-    );
-    expect((await put("acceptance-agents/nope", { role: "read" })).status).toBe(
-      404,
-    );
-    expect(w.sent.filter((s) => s.to === "tenant")).toHaveLength(sent);
-    // Not a site administrator: refused before anything is read or written.
-    expect(
-      (
-        await call(w, "GET", "/api/admin/accounts/mona/agents-all", {
-          auth: "Bearer " + w.accounts.person.token,
-        })
-      ).status,
-    ).toBe(403);
-  });
-
-  it("refuses the old role names, which no backup made since the fold holds", async () => {
+  it("refuses the old role names", async () => {
     const w = fakeWorld();
     for (const role of ["reader", "writer"]) {
       const r = await call(w, "PUT", PIN + "/grants/mona", {
@@ -1018,7 +812,7 @@ describe("an administrator's point-in-time recovery (POST /api/admin/pitr)", () 
     });
     expect(r.status).toBe(500);
     expect(JSON.stringify(r.body)).toContain(
-      "pnpm backup pitr repo acceptance/pin --bookmark gone",
+      "pnpm data back repo acceptance/pin --bookmark gone",
     );
     expect(
       w.sent.filter((s) => s.to === "repo").map((s) => [s.path, s.body]),
@@ -1211,147 +1005,6 @@ describe("the sign-in settings", () => {
     const sent = w.sent.find((s) => s.path === "/service/signin/settings");
     expect(sent?.body).toEqual({ join: "open", domains: [] });
   });
-
-  it("restores an invite with its people resolved here, a login nobody has as 0", async () => {
-    const w = fakeWorld();
-    const r = await call(w, "POST", "/api/admin/signin/invites", {
-      auth: "Bearer " + w.accounts.admin.token,
-      body: {
-        email: "used@example.com",
-        invitedBy: "mona",
-        createdAt: 1000,
-        usedBy: "gone",
-        usedAt: 2000,
-      },
-    });
-    expect(r.status).toBe(201);
-    expect(w.sent.at(-1)?.body).toEqual({
-      email: "used@example.com",
-      restored: { invitedBy: 101, createdAt: 1000, usedBy: 0, usedAt: 2000 },
-    });
-    // A new invitation: just the email, the caller inviting now.
-    await call(w, "POST", "/api/admin/signin/invites", {
-      auth: "Bearer " + w.accounts.admin.token,
-      body: { email: "new@example.com" },
-    });
-    expect(w.sent.at(-1)?.body).toEqual({ email: "new@example.com" });
-  });
-});
-
-describe("an administrator's restored sign-in identity (POST /api/admin/accounts/:login/identities)", () => {
-  const PATH = "/api/admin/accounts/mona/identities";
-  const IDENTITY = {
-    provider: "github",
-    issuer: "https://github.com",
-    subject: "583231",
-    email: " Mona@Example.com ",
-    createdAt: 1_700_000_000_000,
-    lastUsedAt: 1_700_000_100_000,
-  };
-
-  it("checks the body, then asks auth to link it acting for the caller: 201 linked", async () => {
-    const w = fakeWorld();
-    const r = await call(w, "POST", PATH, {
-      auth: "Bearer " + w.accounts.admin.token,
-      body: IDENTITY,
-    });
-    expect([r.status, r.body]).toEqual([
-      201,
-      { provider: "github", subject: "583231", status: "linked" },
-    ]);
-    expect(w.sent.map((s) => [s.method, s.path])).toEqual([
-      ["POST", "/service/credentials/verify"],
-      ["POST", "/service/signin/accounts/mona/identities"],
-    ]);
-    const sent = w.sent[1];
-    if (sent === undefined) throw new Error("no call");
-    expect(sent.body).toEqual({ ...IDENTITY, email: "mona@example.com" });
-    expect(await claimAt(sent, "auth")).toEqual({
-      iss: "api",
-      purpose: "admin",
-      acting: "for",
-    });
-  });
-
-  it("answers 200 already for an identity that's theirs, 404 for no person, 409 for another's", async () => {
-    const w = fakeWorld();
-    const auth = "Bearer " + w.accounts.admin.token;
-    const again = await call(w, "POST", PATH, {
-      auth,
-      body: { ...IDENTITY, subject: "again" },
-    });
-    expect([again.status, field(again.body, "status")]).toEqual([
-      200,
-      "already",
-    ]);
-    const nobody = await call(
-      w,
-      "POST",
-      "/api/admin/accounts/nobody/identities",
-      { auth, body: IDENTITY },
-    );
-    expect(nobody.status).toBe(404);
-    const taken = await call(w, "POST", PATH, {
-      auth,
-      body: { ...IDENTITY, subject: "taken" },
-    });
-    expect(taken.status).toBe(409);
-  });
-
-  it("is for site administrators only: auth's 403 for a person, 403 on sight for an agent or a connector, 401 for none", async () => {
-    const w = fakeWorld();
-    const person = await call(w, "POST", PATH, {
-      auth: "Bearer " + w.accounts.person.token,
-      body: IDENTITY,
-    });
-    expect([person.status, person.body]).toEqual([
-      403,
-      { message: "Must be a site administrator" },
-    ]);
-    const before = w.sent.length;
-    for (const who of ["agent", "connector"] as const) {
-      const r = await call(w, "POST", PATH, {
-        auth: "Bearer " + w.accounts[who].token,
-        body: IDENTITY,
-      });
-      expect(r.status, who).toBe(403);
-    }
-    expect(
-      w.sent
-        .slice(before)
-        .every((s) => s.path === "/service/credentials/verify"),
-    ).toBe(true);
-    const none = await call(w, "POST", PATH, { body: IDENTITY });
-    expect(none.status).toBe(401);
-  });
-
-  it("answers 400 for a malformed identity without asking auth", async () => {
-    const w = fakeWorld();
-    const auth = "Bearer " + w.accounts.admin.token;
-    for (const body of [
-      [],
-      { ...IDENTITY, provider: "myspace" },
-      { ...IDENTITY, issuer: "" },
-      { ...IDENTITY, subject: "x".repeat(256) },
-      { ...IDENTITY, email: "nobody" },
-      { ...IDENTITY, createdAt: -1 },
-      { ...IDENTITY, lastUsedAt: 1.5 },
-    ]) {
-      const r = await call(w, "POST", PATH, { auth, body });
-      expect(r.status, JSON.stringify(body)).toBe(400);
-    }
-    expect(
-      w.sent.some((s) => s.path.startsWith("/service/signin/accounts")),
-    ).toBe(false);
-  });
-
-  it("answers 405 for another method", async () => {
-    const w = fakeWorld();
-    const r = await call(w, "GET", PATH, {
-      auth: "Bearer " + w.accounts.admin.token,
-    });
-    expect(r.status).toBe(405);
-  });
 });
 
 describe("organizations with no owner who can act", () => {
@@ -1488,267 +1141,7 @@ describe("an administrator's revoke of an account (POST /api/admin/accounts/:nam
   });
 });
 
-describe("an administrator's restored agent grant (PUT /api/admin/accounts/:login/grant)", () => {
-  const W =
-    "/api/admin/accounts/" +
-    encodeURIComponent("acceptance-agents/w") +
-    "/grant";
-  const GRANT = {
-    permissions: { contents: "write", issues: "read" },
-    repositories: ["Acceptance/Pin"],
-    refs: ["main"],
-    paths: ["docs/"],
-    expires_at: "2099-01-01T00:00:00.000Z",
-  };
-
-  it("resolves its repositories here, then the agent's Account sets it with S(api, admin)", async () => {
-    const w = fakeWorld();
-    const r = await call(w, "PUT", W, {
-      auth: "Bearer " + w.accounts.admin.token,
-      body: { grant: GRANT },
-    });
-    expect([r.status, r.body]).toEqual([
-      200,
-      {
-        login: "acceptance-agents/w",
-        grant: {
-          permissions: { contents: "write", issues: "read" },
-          repositories: ["acceptance/pin"],
-          refs: ["refs/heads/main"],
-          paths: ["docs/"],
-          expires_at: "2099-01-01T00:00:00.000Z",
-          make_repositories: false,
-          models: null,
-          max_effort: null,
-        },
-        chosen: null,
-      },
-    ]);
-    expect(w.sent.map((s) => [s.to, s.method, s.path])).toEqual([
-      ["auth", "POST", "/service/credentials/verify"],
-      ["auth", "GET", "/service/site-admin"],
-      ["directory", expect.any(String), expect.any(String)],
-      ["directory", expect.any(String), expect.any(String)],
-      ["account", "PUT", "/grant"],
-    ]);
-    const set = w.sent[4];
-    if (set === undefined) throw new Error("no call");
-    expect(set.name).toBe("a" + String(2 ** 40 + 1));
-    expect(set.body).toEqual({
-      grant: {
-        scopes: { contents: "write", issues: "read" },
-        repos: [501],
-        refs: ["refs/heads/main"],
-        paths: ["docs/"],
-        expiresAt: Date.parse("2099-01-01T00:00:00.000Z"),
-        makesRepos: false,
-      },
-      version: null,
-      chosen: null,
-    });
-    expect(await claimAt(set, "auth")).toEqual({
-      iss: "api",
-      purpose: "admin",
-      acting: "for",
-    });
-  });
-
-  /** What the Account was sent as `chosen`, and what the answer said of it. */
-  const restoreChosen = async (agent: string, chosen: unknown) => {
-    const w = fakeWorld();
-    const r = await call(
-      w,
-      "PUT",
-      "/api/admin/accounts/" + encodeURIComponent(agent) + "/grant",
-      {
-        auth: "Bearer " + w.accounts.admin.token,
-        body: { grant: { permissions: {}, repositories: "all" }, chosen },
-      },
-    );
-    const set = w.sent.find((s) => s.to === "account" && s.method === "PUT");
-    const tree = w.sent.find((s) => s.path === "/tree");
-    return {
-      status: r.status,
-      answered: field(r.body, "chosen"),
-      sent: set === undefined ? undefined : field(set.body, "chosen"),
-      directory: w.sent.filter((s) => s.to === "directory").length,
-      trees: w.sent.filter((s) => s.path === "/tree").length,
-      // The seal its GET /tree went with: auth's takes a front's `tree`, never S(api, admin).
-      treeSeal: tree === undefined ? undefined : await claimAt(tree, "auth"),
-    };
-  };
-  const KEPT = {
-    permissions: { contents: "read" },
-    repositories: ["acceptance/pin"],
-    // A kept choice's end may have passed since.
-    expires_at: "2001-01-01T00:00:00.000Z",
-  };
-  const KEPT_AUTH = {
-    scopes: { contents: "read" },
-    repos: [501],
-    refs: null,
-    paths: null,
-    expiresAt: Date.parse("2001-01-01T00:00:00.000Z"),
-    makesRepos: false,
-  };
-  const AT = "2026-12-01T00:00:00.000Z";
-
-  it("puts back a person's choice with it: by its chooser, a person in its chain, by id; its repositories resolved", async () => {
-    expect(
-      await restoreChosen("acceptance-agents/w", {
-        by: "Mona",
-        at: AT,
-        grant: KEPT,
-      }),
-    ).toEqual({
-      status: 200,
-      answered: { by: "mona", at: AT },
-      sent: { by: 101, at: Date.parse(AT), grant: KEPT_AUTH },
-      // The chooser with the agent, the repositories in one batch, and its chain once.
-      directory: 2,
-      trees: 1,
-      treeSeal: { iss: "api", purpose: "tree", acting: "for" },
-    });
-  });
-
-  it("gives a choice whose chooser is gone to the agent's owner if a person, else the administrator restoring it", async () => {
-    // A null `by` (gone before the backup) on a person's agent: the owner.
-    expect(
-      await restoreChosen("acceptance-agents/w", {
-        by: null,
-        at: AT,
-        grant: KEPT,
-      }),
-    ).toMatchObject({
-      status: 200,
-      answered: { by: "acceptance-agents", at: AT },
-      sent: { by: 2 },
-    });
-    // A login that's no person here (an organization) on an organization's agent: the administrator.
-    expect(
-      await restoreChosen("acceptance/deployer", {
-        by: "octo-org",
-        at: AT,
-        grant: KEPT,
-      }),
-    ).toMatchObject({
-      status: 200,
-      answered: { by: "mona" },
-      sent: { by: 101 },
-    });
-    // A person by that login who is neither its owner nor in its chain (another instance's, or a name
-    // taken again) has no standing over it: the administrator, for an organization's agent.
-    expect(
-      await restoreChosen("acceptance/deployer", {
-        by: "acceptance-agents",
-        at: AT,
-        grant: KEPT,
-      }),
-    ).toMatchObject({
-      status: 200,
-      answered: { by: "mona" },
-      sent: { by: 101 },
-      trees: 1,
-    });
-    // A login that's no account at all: the owner, never no ceiling, and no chain to read.
-    expect(
-      await restoreChosen("acceptance-agents/w", {
-        by: "nobody",
-        at: AT,
-        grant: KEPT,
-      }),
-    ).toMatchObject({
-      status: 200,
-      sent: { by: 2, grant: KEPT_AUTH },
-      trees: 0,
-    });
-  });
-
-  it("refuses a malformed choice (422) and sends the Account nothing", async () => {
-    for (const chosen of [
-      "mona",
-      { by: "mona", at: AT },
-      { by: "mona", at: "2999-01-01T00:00:00.000Z", grant: KEPT },
-      { by: "mona", at: "yesterday", grant: KEPT },
-      { by: "acceptance-agents/w", at: AT, grant: KEPT },
-      { by: 101, at: AT, grant: KEPT },
-      { by: "mona", at: AT, grant: KEPT, why: "x" },
-      {
-        by: "mona",
-        at: AT,
-        grant: { ...KEPT, repositories: ["acceptance/gone"] },
-      },
-    ])
-      expect(
-        await restoreChosen("acceptance-agents/w", chosen),
-        JSON.stringify(chosen),
-      ).toMatchObject({ status: 422, sent: undefined });
-  });
-
-  it("takes repositories all with no repository lookup", async () => {
-    const w = fakeWorld();
-    const r = await call(w, "PUT", W, {
-      auth: "Bearer " + w.accounts.admin.token,
-      body: { grant: { permissions: {}, repositories: "all" } },
-    });
-    expect(r.status).toBe(200);
-    expect(w.sent.filter((s) => s.to === "directory")).toHaveLength(1);
-  });
-
-  it("answers the Account's 409 for a grant set already, 404 for no such agent, 422 for none or a repository not here", async () => {
-    const w = fakeWorld();
-    const auth = "Bearer " + w.accounts.admin.token;
-    const r = encodeURIComponent("acceptance-agents/r");
-    expect(
-      (
-        await call(w, "PUT", "/api/admin/accounts/" + r + "/grant", {
-          auth,
-          body: { grant: GRANT },
-        })
-      ).status,
-    ).toBe(409);
-    for (const login of ["mona", encodeURIComponent("acceptance-agents/gone")])
-      expect(
-        (
-          await call(w, "PUT", "/api/admin/accounts/" + login + "/grant", {
-            auth,
-            body: { grant: GRANT },
-          })
-        ).status,
-        login,
-      ).toBe(404);
-    for (const body of [
-      {},
-      { grant: null },
-      { grant: { permissions: "all" } },
-      { grant: { permissions: { contents: "admin" } } },
-      { grant: { permissions: {}, repositories: ["nope"] } },
-      { grant: { permissions: {}, refs: [] } },
-      { grant: { permissions: {}, paths: ["../x"] } },
-      { grant: { permissions: {}, expires_at: "2000-01-01" } },
-      { grant: { ...GRANT, repositories: ["acceptance/gone"] } },
-      { grant: { ...GRANT, ref_patterns: ["main"] } },
-    ])
-      expect(
-        (await call(w, "PUT", W, { auth, body })).status,
-        JSON.stringify(body),
-      ).toBe(422);
-  });
-
-  it("is for site administrators on a full credential: 403 for a person, an agent or a fine-grained token", async () => {
-    const w = fakeWorld();
-    for (const who of ["person", "agent", "connector"] as const) {
-      const r = await call(w, "PUT", W, {
-        auth: "Bearer " + w.accounts[who].token,
-        body: { grant: GRANT },
-      });
-      expect(r.status, who).toBe(403);
-    }
-    expect(w.sent.some((s) => s.path === "/grant")).toBe(false);
-  });
-});
-
-describe("an account as a backup carries it", () => {
+describe("an administrator's read of an account (GET /api/admin/accounts/:name)", () => {
   it("reads a person whole: profile, rate caps and sign-in identities", async () => {
     const w = fakeWorld();
     const r = await call(w, "GET", "/api/admin/accounts/mona", {
@@ -1764,8 +1157,6 @@ describe("an account as a backup carries it", () => {
       siteAdmin: true,
       revoked: false,
       createdAt: 1,
-      formerIds: [],
-      baseRole: null,
       owner: null,
       rateLimit: {
         core: 9000,
@@ -1783,36 +1174,10 @@ describe("an account as a backup carries it", () => {
           lastUsedAt: 2,
         },
       ],
-      // What an administrator set for her: no cap, and jobs at once.
-      limits: { caps: {}, jobs: 40, sessions: null, machineMicros: null },
-      issueTypes: null,
     });
   });
 
-  it("reads an organization with the access every member has, as its Tenant answers it, and none as none", async () => {
-    for (const [base, baseRole] of [
-      ["write", "write"],
-      [null, "none"],
-    ] as const) {
-      const w = fakeWorld({
-        tenant: (s) =>
-          s.path === "/settings/backup"
-            ? { status: 200, body: { ...SETTINGS, base } }
-            : undefined,
-      });
-      const r = await call(w, "GET", "/api/admin/accounts/octo-org", {
-        auth: "Bearer " + w.accounts.admin.token,
-      });
-      expect(r.status).toBe(200);
-      expect(r.body).toMatchObject({
-        login: "octo-org",
-        type: "Organization",
-        baseRole,
-      });
-    }
-  });
-
-  it("reads an agent with its owner, creator and grant by repository name, a repository gone left out", async () => {
+  it("reads an agent with its owner by login", async () => {
     const w = fakeWorld();
     const r = await call(w, "GET", "/api/admin/accounts/mona%2Fscout", {
       auth: "Bearer " + w.accounts.admin.token,
@@ -1822,116 +1187,7 @@ describe("an account as a backup carries it", () => {
       login: "mona/scout",
       type: "Bot",
       owner: "mona",
-      creator: "mona",
-      grant: {
-        permissions: { contents: "write" },
-        repositories: ["acceptance/pin"],
-      },
-      // The ceiling mona chose, by her login, in the grant's own names (#105).
-      chosen: {
-        by: "mona",
-        at: "2026-12-16T09:00:00.000Z",
-        grant: {
-          permissions: { contents: "read" },
-          repositories: ["acceptance/pin"],
-          refs: null,
-          paths: null,
-          expires_at: "2027-01-01T00:00:00.000Z",
-          make_repositories: false,
-        },
-      },
-    });
-    // What the export carries, its restore takes as it is, the choice with it.
-    const { grant, chosen } = r.body as { grant: unknown; chosen: unknown };
-    const back = await call(
-      w,
-      "PUT",
-      "/api/admin/accounts/" +
-        encodeURIComponent("acceptance-agents/w") +
-        "/grant",
-      { auth: "Bearer " + w.accounts.admin.token, body: { grant, chosen } },
-    );
-    expect([back.status, back.body]).toEqual([
-      200,
-      {
-        login: "acceptance-agents/w",
-        grant,
-        chosen: { by: "mona", at: "2026-12-16T09:00:00.000Z" },
-      },
-    ]);
-  });
-
-  it("reads when an agent's access last ended from its home, and leaves it out where the home can't say (#188)", async () => {
-    const endedIn = async (answer: { status: number; body: unknown }) => {
-      const w = fakeWorld({
-        tenant: (s) =>
-          s.method === "GET" && /^\/reach\/grants\/\d+\/backup$/.test(s.path)
-            ? answer
-            : undefined,
-      });
-      const r = await call(w, "GET", "/api/admin/accounts/mona%2Fscout", {
-        auth: "Bearer " + w.accounts.admin.token,
-      });
-      expect(r.status).toBe(200);
-      const asked = w.sent.filter((s) => s.path.endsWith("/backup"));
-      expect(asked.map((s) => [s.to, s.name])).toEqual([["tenant", "t101"]]);
-      return r.body as Record<string, unknown>;
-    };
-    expect(
-      (await endedIn({ status: 200, body: { endedAt: 1_765_000_000_000 } }))[
-        "endedAt"
-      ],
-    ).toBe(new Date(1_765_000_000_000).toISOString());
-    expect(
-      (await endedIn({ status: 200, body: { endedAt: null } }))["endedAt"],
-    ).toBeNull();
-    // No grant at its home: the backup can't say, and its restore takes the restore as the end.
-    expect(
-      await endedIn({
-        status: 404,
-        body: { type: "not-found", message: "No such agent here" },
-      }),
-    ).not.toHaveProperty("endedAt");
-  });
-
-  it("reads the stop on an agent whose creator left its organization, as any other stop", async () => {
-    const tree = {
-      accountId: 2 ** 40 + 1,
-      creatorId: 101,
-      chain: [101],
-      ownerId: 101,
-      retired: null,
-      cascade: null,
-    };
-    const stop = {
-      at: Date.parse("2026-12-19T09:00:00.000Z"),
-      by: "acme",
-      rank: "owner",
-      why: "the person it worked for left the organization",
-    } as const;
-    const stoppedIn = async (stopped: Agents.Tree["stopped"]) => {
-      const w = fakeWorld({
-        account: (s) =>
-          s.method === "GET" && s.path === "/tree"
-            ? { status: 200, body: { ...tree, stopped } }
-            : undefined,
-      });
-      const r = await call(w, "GET", "/api/admin/accounts/mona%2Fscout", {
-        auth: "Bearer " + w.accounts.admin.token,
-      });
-      expect(r.status).toBe(200);
-      return (r.body as { stopped: unknown }).stopped;
-    };
-    expect(
-      await stoppedIn({ reason: "creator_left", orgId: 104, stop }),
-    ).toEqual({ ...stop, at: "2026-12-19T09:00:00.000Z" });
-    // Its organization hasn't put the stop yet: there's none to carry.
-    expect(
-      await stoppedIn({ reason: "creator_left", orgId: 104, stop: null }),
-    ).toBeNull();
-    expect(await stoppedIn({ reason: "stopped", ...stop })).toEqual({
-      ...stop,
-      at: "2026-12-19T09:00:00.000Z",
+      identities: [],
     });
   });
 
@@ -1962,6 +1218,7 @@ describe("an account as a backup carries it", () => {
         .map((r) => r.method + " " + r.path)
         .sort(),
     ).toEqual([
+      "DELETE /api/v3/admin/users/:username",
       "POST /api/v3/admin/organizations",
       "POST /api/v3/admin/users",
       "POST /api/v3/admin/users/:username/authorizations",
@@ -2052,7 +1309,7 @@ describe("an account as a backup carries it", () => {
     ).toBe(404);
   });
 
-  it("reads and sets a plan; a restored one is an administrator's, keeping its reason and time", async () => {
+  it("reads and sets a plan, set by an administrator with its reason", async () => {
     const w = fakeWorld();
     const auth = "Bearer " + w.accounts.admin.token;
     const got = await call(w, "GET", "/api/admin/accounts/mona/plan", {
@@ -2071,19 +1328,13 @@ describe("an account as a backup carries it", () => {
     });
     const set = await call(w, "PUT", "/api/admin/accounts/mona/plan", {
       auth,
-      body: {
-        plan: "team",
-        source: "stripe",
-        reason: "bought",
-        changed_at: "2026-01-01T00:00:00.000Z",
-      },
+      body: { plan: "team", reason: "bought" },
     });
     expect(set.body).toEqual({ account: "mona", plan: "team" });
-    expect(w.sent.at(-1)?.body).toEqual({
+    expect(w.sent.at(-1)?.body).toMatchObject({
       plan: "team",
       source: "admin",
       reason: "bought",
-      at: Date.parse("2026-01-01T00:00:00.000Z"),
     });
   });
 
@@ -2143,6 +1394,7 @@ describe("an account as a backup carries it", () => {
       month: "2026-12",
       month_ends_at: "2027-01-01T00:00:00.000Z",
       limit_usd: 50,
+      own_limit_usd: 20,
       used_usd: 12.34,
       running: 2,
       usd_per_hour: {
@@ -2192,7 +1444,7 @@ describe("an account as a backup carries it", () => {
         writes_per_hour: null,
       },
     });
-    // Main's names (docs/api/rate-limits.md) reach auth; the backup's camelCase does too.
+    // Main's names (docs/api/rate-limits.md) reach auth.
     const lifted = await call(w, "PATCH", "/api/admin/users/mona/rate_limit", {
       auth,
       body: {
@@ -2206,24 +1458,6 @@ describe("an account as a backup carries it", () => {
         graphql: null,
         writesPerMinute: 1000,
         writesPerHour: 5000,
-      },
-    });
-    const restored = await call(
-      w,
-      "PATCH",
-      "/api/admin/users/mona/rate_limit",
-      {
-        auth,
-        body: { rate_limit: { writesPerHour: 700 } },
-      },
-    );
-    expect(restored.status).toBe(200);
-    expect(w.sent.at(-1)?.body).toEqual({
-      caps: {
-        core: null,
-        graphql: null,
-        writesPerMinute: null,
-        writesPerHour: 700,
       },
     });
     // A misspelled cap is refused, never the default without a word.

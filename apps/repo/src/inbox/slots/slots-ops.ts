@@ -73,6 +73,7 @@ import * as AsksSql from "../asks/asks-sql.ts";
 import * as ChainSql from "../chain/chain-sql.ts";
 import * as TimelineOps from "../timeline/timeline-ops.ts";
 import * as WakeOps from "../wake/wake-ops.ts";
+import * as WakeSql from "../wake/wake-sql.ts";
 import * as Asks from "./asks.ts";
 import * as Handed from "./handed.ts";
 import * as SlotsSql from "./slots-sql.ts";
@@ -159,6 +160,9 @@ const INVITATION_TYPES: ReadonlySet<string> = new Set([
   "RepositoryInvitation",
   "OrganizationInvitation",
 ]);
+
+/** The subjects an agent's own role line is told as: a notice, whose words are the Tenant's own. */
+const ROLE_TYPES: ReadonlySet<string> = new Set(["AccountNotice"]);
 
 /** The facets that are what's said or done on a subject, not what's asked of whoever hears. */
 const FACET_KIND: Readonly<Record<string, SettleKind>> = {
@@ -374,13 +378,15 @@ function addressedBy(
   // and starts none, its owner's included.
   if (d.reach === "send") return before;
   const by = d.actor.accountId;
+  // Who it answers to; before its first call, only its home, when the line names it.
   const chain = ChainSql.select(context.sql);
-  if (
-    chain === undefined ||
-    by === self ||
-    !ChainSql.linksOf(chain).includes(by)
-  )
-    return before;
+  const above =
+    chain !== undefined
+      ? ChainSql.linksOf(chain)
+      : d.home === undefined
+        ? []
+        : [d.home];
+  if (by === self || !above.includes(by)) return before;
   return before !== null && before.at >= d.at ? before : { by, at: d.at };
 }
 
@@ -1053,6 +1059,8 @@ function changeFor(
       return { kind: "mentioned" };
     case "referenced":
       return referencedOf(to);
+    case "unblocked":
+      return unblockedOf(to);
     case "title":
     case "body":
     case "labels":
@@ -1124,6 +1132,17 @@ function referencedOf(value: string): Inbox.Change | undefined {
   return ref?.kind === "referenced" ? ref : undefined;
 }
 
+/** An unblocked facet's value, written by notify-state.ts from the issues.unblocked event's payload. */
+function unblockedOf(value: string): Inbox.Change | undefined {
+  if (value === "") return undefined;
+  const v: unknown = JSON.parse(value);
+  const c =
+    typeof v === "object" && v !== null
+      ? changeOf({ ...v, kind: "unblocked" })
+      : undefined;
+  return c?.kind === "unblocked" ? c : undefined;
+}
+
 /** A `said:<hook>` facet's value: what set the hook off, a line, then its words. */
 function saidOf(hook: string, value: string): Inbox.Change {
   const i = value.indexOf("\n");
@@ -1174,6 +1193,13 @@ function say(c: Inbox.Change): string {
         c.title +
         '"' +
         (c.words === "" ? "" : ": " + flatWords(c.words))
+      );
+    case "unblocked":
+      return (
+        "Nothing blocks this now: #" +
+        String(c.number) +
+        (c.title === "" ? "" : ' "' + c.title + '"') +
+        (c.how === "closed" ? " closed" : " no longer blocks it")
       );
     case "edited":
       return c.field + " edited";
@@ -1355,9 +1381,16 @@ async function settle(access: Queue.ReceiveAccess<Ctx.Context>): Promise<void> {
   // repository they don't read yet, and only the inviting Tenant sends one (/deliver is repo's and
   // auth's): it's what lets them in, so it never waits for access. Only the invitation itself, so
   // nothing richer that comes to carry the reason skips the hold.
-  const invitation = (r: SlotsSql.DueRow): boolean =>
-    r.reason === "invitation" &&
-    INVITATION_TYPES.has(r.key.split("|")[1] ?? "");
+  // An agent's own role there is about its access too: taken away, it no longer reads the repository,
+  // and it held the role, so the name is nothing new to it (githost#686). Only the notice the Tenant
+  // writes of it (reach-agent-told-ops.ts), so nothing else that carries the reason skips the hold.
+  const invitation = (r: SlotsSql.DueRow): boolean => {
+    const type = r.key.split("|")[1] ?? "";
+    return (
+      (r.reason === "invitation" && INVITATION_TYPES.has(type)) ||
+      (r.reason === "role" && ROLE_TYPES.has(type))
+    );
+  };
   const checked = (r: SlotsSql.DueRow): Inbox.RepoRef | undefined => {
     const repo = stored(r.repo, repoRefOf);
     return repo !== undefined &&
@@ -1735,6 +1768,11 @@ function hand(
     const threads: Inbox.Thread[] = [];
     // The id names only what's said: an acknowledgment of it hears nothing else.
     const told: SlotsSql.ReadyRow[] = [];
+    // Put back from a session that ended: said, so this session can check what was done (githost#279).
+    const putBack = WakeSql.selectPutBack(
+      sql,
+      rows.map((r) => r.key),
+    );
     for (const r of rows) {
       const held = ThreadsSql.getByKey(sql, r.key);
       if (held === undefined) continue;
@@ -1752,7 +1790,13 @@ function hand(
         since: t,
         said: { id: saidId(facets), facets },
       });
-      threads.push(placed(context, chain, thread));
+      const endedAt = putBack.get(r.key);
+      const shown = placed(context, chain, thread);
+      threads.push(
+        endedAt === undefined
+          ? shown
+          : { ...shown, handedToEnded: { endedAt } },
+      );
     }
     if (threads.length === 0) return null;
     return { deliveryId: deliveryIdOf(told), threads, more, leaseUntil };
@@ -1788,6 +1832,41 @@ function placed(
 
 /** A message's slot key, before its id: subjectKey's for a Message subject with no repository. */
 const MESSAGE_KEY = "0|Message|";
+
+/**
+ * A session's end was heard (githost#279): what it acknowledged at or after it ended goes back to
+ * waiting, so the next session is handed it and, while none runs, a wake is judged. Only a slot that
+ * nothing has heard since: its `delivered` still the ring that session heard. Its next delivery says
+ * it was handed to a session that ended first. The session's kept acknowledgments go. Returns how
+ * many were put back. In a transaction.
+ */
+function putBackEnded(
+  context: Ctx.Context,
+  session: string,
+  endedAt: number,
+  t: number,
+): number {
+  const { sql } = context;
+  let back = 0;
+  for (const ack of WakeSql.takeAcks(sql, session, endedAt)) {
+    const r = SlotsSql.selectHeard(sql, ack.key, null);
+    if (r === undefined || r.fired === null || r.delivered !== ack.fired)
+      continue;
+    const b = ack.before;
+    SlotsSql.hear(sql, ack.key, {
+      ...b,
+      ask: rowAsk(r, SlotsSql.heldOf(b.seen), SlotsSql.heldOf(r.now)),
+      t,
+    });
+    // A goal or message it heard was marked read (ack): unread again, so it's ready.
+    ThreadsSql.unreadKey(sql, ack.key);
+    WakeSql.putBack(sql, ack.key, endedAt);
+    back++;
+  }
+  countItems(back);
+  if (back > 0) settleAt(sql, t);
+  return back;
+}
 
 /** `POST /deliveries/take`: what's ready now within the token's scope; no wait. `turn`: one is starting. */
 async function take(
@@ -1995,6 +2074,21 @@ function ack(
         // only counted it (githost#287).
         if (agent) ThreadsSql.readKeys(sql, [key], t);
       }
+      // Kept for its session, so an end heard after this can put it back (githost#279).
+      if (agent && session !== null)
+        WakeSql.insertAck(sql, session, {
+          key,
+          at: t,
+          fired: r.fired,
+          before: {
+            delivered: r.delivered,
+            seen: r.seen,
+            by: r.by,
+            reach: r.reach,
+            due: r.due,
+            firstAt: r.firstAt,
+          },
+        });
       SlotsSql.hear(sql, key, {
         delivered: r.fired,
         seen,
@@ -2019,6 +2113,7 @@ function ack(
         });
     }
     if (again) settleAt(sql, t);
+    if (agent) WakeSql.clearPutBack(sql, [...done]);
     if (taken > 0) {
       PushSql.count(sql, { takes: 1, taken }, t);
     }
@@ -2129,6 +2224,7 @@ function messageState(
 }
 
 export {
+  putBackEnded,
   LEASE_MS,
   SETTLE_CEILING_MS,
   SETTLE_MS,

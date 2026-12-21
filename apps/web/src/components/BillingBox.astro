@@ -13,7 +13,8 @@ import Button from "./Button.astro";
 import Flash from "./Flash.astro";
 import Time from "./Time.astro";
 import type { BillingView } from "../lib/api";
-import { ENTITLED } from "../lib/billing";
+import { endedWords, isFailing, isLapsed, isPaying, offersOf } from "../lib/billing";
+import { limitsPhrase } from "../lib/plans";
 
 interface Props {
   billing: BillingView;
@@ -23,36 +24,56 @@ interface Props {
   level?: 2 | 3;
   /** An organization's billing (its owners see it): the text speaks of the organization, not "you". */
   org?: boolean;
+  /** Back from paying, with Stripe still to confirm it: nothing is offered (lib/billing.ts isConfirming). */
+  confirming?: boolean;
 }
-const { billing: b, action, level = 2, org = false } = Astro.props;
+const { billing: b, action, level = 2, org = false, confirming = false } = Astro.props;
 const [Who, who, pays, is] = org ? ["This organization", "it", "pays", "it's"] : ["You", "you", "pay", "you're"];
 const labelOf = (name: string | null) => b.plans.find((p) => p.name === name)?.label ?? name ?? "a paid plan";
 const s = b.subscription;
-const entitled = !!s && ENTITLED.has(s.status);
+const entitled = isPaying(b);
 const ends = s?.currentPeriodEnd ? s.currentPeriodEnd * 1000 : null;
-const offers = entitled ? [] : b.plans.filter((p) => p.purchasable);
+const offers = confirming ? [] : offersOf(b);
+/** What this part is for, as it stands: buying a plan, or the one being paid for. */
+const heading = entitled || confirming ? "Subscription" : offers.length > 0 ? "Change plan" : "Billing";
+const failing = isFailing(b);
+const lapsed = !confirming && isLapsed(b);
+/** What losing the paid plan leaves them with. */
+const kept = `Nothing was deleted: what's over ${labelOf(b.plan)}'s limits stays, and adding more is refused until there's room or ${who} upgrade${org ? "s" : ""}.`;
+/** What Stripe's page is for, as it stands: a plan already ending can be kept there. */
+const foot = entitled && s!.cancelAtPeriodEnd ? "Opens Stripe, where you can keep the plan, change the card or see invoices." : "Opens Stripe, where you can change the card or plan, see invoices, or cancel.";
+const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 /** The plan a lapse falls back to: the first one that isn't sold. */
 const free = b.plans.find((p) => !p.purchasable)?.name ?? null;
 const H = `h${level}` as "h2" | "h3";
 ---
 <section class="set-sec" id="billing" aria-labelledby="billing-h">
-  <H id="billing-h">Billing</H>
+  <H id="billing-h">{heading}</H>
   <div class="set-sheet">
     <div class="set-body">
-      {entitled && s!.status === "past_due" && (
+      {failing && (
         <Flash variant="attention" title="The last payment failed." live={false}>
-          Stripe tries the card again over the next few days. Update it under Manage billing to keep {labelOf(s!.plan)}; if every try fails, {is} back on {labelOf(free)}, and nothing is deleted.
+          {labelOf(s!.plan)} keeps working while Stripe tries the card again. If Stripe gives up, {is} back on {labelOf(free)}, and nothing is deleted.
+          <form method="post" action={action} slot="actions">
+            <Button type="submit" variant="primary" name="action" value="billing-portal" icon="link-external">Update card</Button>
+          </form>
         </Flash>
       )}
-      {entitled ? (
+      {lapsed ? (
+        <Flash variant="attention" title={`${org ? "This organization's" : "Your"} plan ended after a payment failed.`} live={false}>
+          {org ? "It's" : "You're"} on {labelOf(b.plan)}. {kept}
+        </Flash>
+      ) : entitled ? (
         <p>
           {Who} {pays} for <strong>{labelOf(s!.plan)}</strong> through Stripe.
-          {ends && (s!.cancelAtPeriodEnd ? <> It ends on <Time at={ends} format="long" />, and then {is} back on {labelOf(free)}.</> : <> It renews on <Time at={ends} format="long" />.</>)}
+          {ends && !(failing && !s!.cancelAtPeriodEnd) && (s!.cancelAtPeriodEnd ? <> It ends on <Time at={ends} format="long" />, and then {is} back on {labelOf(free)}.</> : <> It renews on <Time at={ends} format="long" />.</>)}
         </p>
+      ) : confirming ? (
+        <p data-billing-wait>Waiting for Stripe to confirm the payment. If this hasn't changed in a few minutes, Manage billing shows what Stripe has.</p>
       ) : s ? (
-        <p>The subscription has ended ({s.status.replace(/_/g, " ")}), so {is} on {labelOf(b.plan)}. Nothing was deleted: over a limit, what's over waits until usage is back under it or {who} upgrade{org ? "s" : ""}.</p>
+        <p>{endedWords(s.status)}, so {is} on {labelOf(b.plan)}. {kept}</p>
       ) : (
-        <p>{org ? "This organization is" : "You're"} on <strong>{labelOf(b.plan)}</strong>. Upgrading takes you to Stripe to pay; you come back here after.</p>
+        <p>{org ? "This organization is" : "You're"} on <strong>{labelOf(b.plan)}</strong>.{offers.length > 0 && " Upgrading takes you to Stripe to pay; you come back here after."}</p>
       )}
     </div>
     {offers.length > 0 && (
@@ -64,6 +85,7 @@ const H = `h${level}` as "h2" | "h3";
               <div class="set-row-main">
                 <p class="set-row-h">{p.label}{p.price && <span class="billing-price"> · {p.price}</span>}</p>
                 {p.description && <p class="set-row-d">{p.description}</p>}
+                <p class="set-row-d">{sentence(limitsPhrase(p))}</p>
               </div>
               <div class="set-row-side">
                 {/* The price is stated before the button: nobody should learn it only on Stripe's page. One primary per view: with a single offer it's the action; with several, none is pushed. */}
@@ -76,12 +98,33 @@ const H = `h${level}` as "h2" | "h3";
     )}
     {b.hasCustomer && (
       <form method="post" action={action} class="set-foot">
-        <p class="set-foot-note">Opens Stripe, where {who} can change the card or plan, see invoices, or cancel.</p>
+        <p class="set-foot-note">{foot}</p>
         <Button type="submit" name="action" value="billing-portal" icon="link-external">Manage billing</Button>
       </form>
     )}
   </div>
 </section>
+<script>
+  // Back from paying: look again every few seconds, and load the page once Stripe has confirmed.
+  const WAIT = "[data-billing-wait]";
+  if (document.querySelector(WAIT) !== null) {
+    const until = Date.now() + 60_000;
+    const look = async (): Promise<void> => {
+      try {
+        const r = await fetch(location.href, { credentials: "same-origin" });
+        const read = new DOMParser().parseFromString(await r.text(), "text/html");
+        if (r.ok && read.querySelector("#billing") !== null && read.querySelector(WAIT) === null) {
+          location.reload();
+          return;
+        }
+      } catch {
+        // The next look catches it.
+      }
+      if (Date.now() < until) setTimeout(() => void look(), 3_000);
+    };
+    setTimeout(() => void look(), 3_000);
+  }
+</script>
 <style>
   .billing-offers {
     border-top: 1px solid var(--border-muted);

@@ -27,13 +27,15 @@ import { isRefName, ZERO_OID } from "../refs/refs.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as ForksSql from "../forks/forks-sql.ts";
 import { callerOf, can, sameCaller } from "../repo/can.ts";
+import type { Answer as EngineAnswer } from "../repo/engine-port.ts";
 import { overLimit } from "../repo/over-limit.ts";
 import type * as Repo from "../repo/repo.ts";
 import type * as Objects from "./objects.ts";
 import { MAX_UNUSED_BYTES, MAX_UNUSED_OBJECTS } from "./objects.ts";
-import { isOwn, reachOf, tipsOf } from "./objects-own.ts";
+import { isOwn, mainTip, reachOf, tipsOf } from "./objects-own.ts";
 import * as ObjectsSql from "./objects-sql.ts";
 import * as Leaked from "../repo/leaked.ts";
+import * as SecretScanningSql from "../secret-scanning/secret-scanning-sql.ts";
 
 /** Tries before giving up on storage being rewritten, or a ref that keeps moving, under a call. */
 const TRIES = 2;
@@ -49,6 +51,27 @@ const FOR = "refs/for/";
 const MAX_LENDERS = 4;
 /** A pack key's owner: the repository whose prefix it's under (git-fetch.ts storageKey). */
 const OWNER_PREFIX = /^r(\d+)\//;
+
+/** The engine's refusal's `outside` and `outsideMore` (outside.rs Found: type, hash, line), when that's what it is. */
+function outsideIn(
+  detail: Readonly<Record<string, unknown>> | undefined,
+): { found: Leaked.OutsideFound[]; more: boolean } | null {
+  const listed = detail?.["outside"];
+  if (!Array.isArray(listed)) return null;
+  const found = listed.flatMap((k: unknown): Leaked.OutsideFound[] => {
+    if (typeof k !== "object" || k === null) return [];
+    const type: unknown = Reflect.get(k, "type");
+    const hash: unknown = Reflect.get(k, "hash");
+    const line: unknown = Reflect.get(k, "line");
+    return typeof type === "string" &&
+      typeof hash === "string" &&
+      /^[0-9a-f]{64}$/.test(hash) &&
+      typeof line === "number"
+      ? [{ type, hash, path: "the object", line }]
+      : [];
+  });
+  return { found, more: detail?.["outsideMore"] === true };
+}
 
 function fail(status: number, type: string, message: string): never {
   throw new HttpError({ status, type, message });
@@ -246,7 +269,6 @@ async function make(
     object,
     PacksSql.select(sql),
   );
-  const tips = strangers.length === 0 ? [] : tipsOf(context);
 
   const repo = context.entity;
   const held = await context.ports.tenant.reserve(repo.tenantId, {
@@ -263,35 +285,66 @@ async function make(
       receive = hold(context, receive, held.reservationId, key, now);
       const packs = PacksSql.select(sql);
       const listed = packs.map((p) => p.key);
-      const r = await context.ports.engine.code<CodeActions["make"]["answer"]>(
-        await codeGrant(context, id, "push"),
-        "make",
-        {
-          key,
-          api: req.api,
-          object: completed(
-            object,
-            gitIdentity(login, id, context.env.PUBLIC_ORIGIN),
-            now,
-          ),
-          tips,
-          strangers,
-          unreadable: unreadableOf(context, packs),
-          ...(lent.length === 0
-            ? {}
-            : {
-                lent: lent.filter((k) => listed.includes(k)),
-                // The fork's own history in them stays nameable: what its last scan reached.
-                reach: PacksSql.selectReach(sql)?.key ?? null,
-              }),
-        },
-      );
+      const reach = PacksSql.selectReach(sql);
+      const ask = async (
+        tips: readonly Repo.Oid[],
+      ): Promise<EngineAnswer<CodeActions["make"]["answer"]>> =>
+        context.ports.engine.code<CodeActions["make"]["answer"]>(
+          await codeGrant(context, id, "push"),
+          "make",
+          {
+            key,
+            api: req.api,
+            object: completed(
+              object,
+              gitIdentity(login, id, context.env.PUBLIC_ORIGIN),
+              now,
+            ),
+            tips,
+            strangers,
+            unreadable: unreadableOf(context, packs),
+            ...(repo.settings.secretScanningPushProtection
+              ? { outside: SecretScanningSql.allowedFor(sql, id, now) }
+              : {}),
+            ...(lent.length === 0
+              ? {}
+              : {
+                  lent: lent.filter((k) => listed.includes(k)),
+                  // The fork's own history in them stays nameable: what its last scan reached.
+                  reach: reach?.key ?? null,
+                  ...(reach?.sha256 === undefined
+                    ? {}
+                    : { reachSha256: reach.sha256 }),
+                }),
+          },
+        );
+      let r = await ask(strangers.length === 0 ? [] : mainTip(context));
+      // What it names may be on another branch than the default one, which nearly every commit named is.
+      if (
+        !r.ok &&
+        strangers.length > 0 &&
+        Leaked.foundIn(r.detail) === null &&
+        outsideIn(r.detail) === null
+      )
+        r = await ask(tipsOf(context));
       if (!r.ok) {
         // Secret scanning: githost's own tokens in what the engine made refuse it, nothing stored, and
         // their holders' Accounts end them (repo/leaked.ts: 2 subrequests).
         const leaked = Leaked.foundIn(r.detail);
         if (leaked !== null)
           throw await Leaked.refusal(access, leaked, "a git object");
+        // Another service's key, which its writer took no bypass for: nothing stored (≤1 call).
+        const outside = outsideIn(r.detail);
+        if (outside !== null) {
+          const refusal = await Leaked.outsideRefusal(
+            access,
+            outside,
+            id,
+            now,
+            "this object",
+          );
+          if (refusal !== null) throw refusal;
+        }
         return fail(422, "validation", r.message);
       }
       const { oid, kind, pack, names, value } = r.value;
@@ -330,7 +383,7 @@ async function make(
             JobsOps.noteInsert(sql, at);
           }
           PacksSql.nameStray(sql, names, oid);
-          PacksActor.enqueueSettle(context, taken, pack?.bytes ?? 0);
+          PacksActor.enqueueSettle(context, taken);
           ObjectsSql.keep(
             sql,
             {
@@ -472,6 +525,7 @@ async function push(
         commands: s.engine.commands,
         refused: s.refused,
         bypass: s.bypass,
+        bypassers: s.bypassers,
         scopes: s.scopes,
         admin: s.admin,
         choosesDefault: s.choosesDefault,

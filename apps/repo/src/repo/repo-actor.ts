@@ -9,6 +9,7 @@
 //   answers not-found on the tombstone, so nothing writes. After: the job row is re-read before the
 //   next step.
 // - The wipe (deleteAll) is last, after every external resource is gone (backend-domain).
+import * as ImagesActor from "../images/images-actor.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as KeysTold from "../keys/keys-told.ts";
@@ -24,6 +25,7 @@ import { BEACON_MAX_AGE_S } from "./beacon-port.ts";
 import * as PitrOps from "./pitr-ops.ts";
 import type * as Repo from "./repo.ts";
 import * as RepoOps from "./repo-ops.ts";
+import * as StoredSql from "../stored/stored-sql.ts";
 import * as RepoSql from "./repo-sql.ts";
 import * as WikiTell from "../wiki/wiki-tell.ts";
 
@@ -228,7 +230,6 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
       await context.ports.tenant.settle(repo.tenantId, {
         repoId: job.repoId,
         id: `delete:${String(job.repoId)}:${String(job.startedAt)}`,
-        bytes: 0,
         repos: -1,
       });
       RepoSql.markDeletionPart(context.sql, "uncounted");
@@ -251,8 +252,6 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
       // Its storage stops counting here, with the purge and not the 15 minutes later its packs go.
       await context.ports.tenant.settle(repo.tenantId, {
         repoId: job.repoId,
-        id: `purge:${String(job.repoId)}:${String(job.startedAt)}`,
-        bytes: 0,
         gone: true,
       });
       if (!(await KeysTold.tellPurged(context, job.cause))) {
@@ -272,6 +271,11 @@ async function receiveRepoDelete(context: Repo.Context): Promise<void> {
     // Open imports (≤ MAX_OPEN_IMPORTS): their uploads aborted, their objects deleted. Idempotent:
     // each ends with its row, so a retried step ends only what's left.
     await ImportsOps.purgeAll(context);
+    // Its images, uncounted from their uploaders' storage, a page of payers a step.
+    if (!(await ImagesActor.uncountStep(context))) {
+      again(0);
+      return;
+    }
     // Images, release assets and CI's objects, a page a step (2 subrequests), each step its own
     // run so it never adds to the packs' page below.
     if (!(await ObjectPurgeOps.purgeStep(context))) {
@@ -352,9 +356,8 @@ async function receiveRepoRestore(context: Repo.Context): Promise<void> {
     if (!job.settled) {
       await context.ports.tenant.settle(repo.tenantId, {
         repoId: repo.repoId,
-        id: `restore:${job.reservationId}`,
         reservationId: job.reservationId,
-        bytes: 0,
+        stored: RepoSql.selectStored(context.sql),
         repos: 1,
       });
       RepoSql.markRestorePart(context.sql, "settled");
@@ -411,14 +414,14 @@ async function receiveRepoTransfer(
     RepoSql.markTransferPart(context.sql, message.generation, part);
   };
   try {
-    await KeysTold.tellMoved(context, job.cause);
+    await KeysTold.tellMoved(context, job.fromTenant, job.cause);
     if (!job.uncounted) {
       await context.ports.tenant.settle(job.fromTenant, {
         repoId,
         id: `transfer-out:${String(repoId)}:${String(message.generation)}`,
-        bytes: -job.bytes,
         repos: -1,
-        gone: true,
+        // Back with that payer since, and it's told the total: it counts it still.
+        ...(job.fromTenant === context.entity.tenantId ? {} : { gone: true }),
       });
       mark("uncounted");
     }
@@ -444,9 +447,12 @@ async function receiveRepoTransfer(
     if (!job.settled) {
       await context.ports.tenant.settle(job.toTenant, {
         repoId,
-        id: `transfer-in:${String(repoId)}:${String(message.generation)}`,
         reservationId: job.reservationId,
-        bytes: job.bytes,
+        // Moved on since: a payer that isn't its own now counts none of it.
+        stored:
+          job.toTenant === context.entity.tenantId
+            ? StoredSql.selectTold(context.sql)
+            : undefined,
         repos: 1,
       });
       mark("settled");
@@ -533,7 +539,7 @@ const repoPolicies: Queue.Policies<RepoMessage> = {
   },
   "repo/delete": {
     kind: "must-not-be-lost",
-    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is the purge's last parts in one go: its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), then a pack page's list, the network ledger's release and the delete (3); a step emptying its images', release assets' and CI's objects is its own run, a page's list and delete (2). One that waited a day reads who the site administrators are (1).",
+    why: "A tombstoned repository whose wipe is lost leaves rows and R2 objects nobody can reach. Scheduled: it waits on the stream's ack between parts. Its costliest step is the purge's last parts in one go: its usage, its keys, unlist, its wiki found, its wiki told and release (1 each), then a pack page's list, the network ledger's release and the delete (3); a step uncounting its images from two of their uploaders' payers is its own run (2), and so is one emptying its images', release assets' and CI's objects, a page's list and delete (2). One that waited a day reads who the site administrators are (1).",
     cost: 10,
     // Measured in the package's own tests (GITHOST_ROW_METER=1, tests/system/rows-from-units.ts).
     rows: { read: 40, written: 20 },

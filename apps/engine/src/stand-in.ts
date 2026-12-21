@@ -1,5 +1,5 @@
-// A stand-in: what a program finds where it expects a key (the wiki's
-// How-an-agent-uses-a-key-it-never-sees). It's made here from a secret only the engine has, the caller
+// A stand-in: what a program finds where it expects a key
+// (docs/contributing/secrets.md). It's made here from a secret only the engine has, the caller
 // and the key's id, so nothing stores one, the same caller finds the same one each time it starts, and
 // it means nothing from any other caller.
 //

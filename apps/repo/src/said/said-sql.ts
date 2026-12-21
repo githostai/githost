@@ -3,14 +3,16 @@ import type { SqlStorage, SqlStorageValue } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0005 from "../../migrations/said/0005-tables.sql";
 import migration0006 from "../../migrations/said/0006-no-path.sql";
+import migration0007 from "../../migrations/said/0007-when-said.sql";
 import type * as Repo from "../repo/repo.ts";
 import type { Issue, Removed } from "../tenant/status/status.ts";
 import type { Names } from "./said-names-ops.ts";
-import * as Said from "./said.ts";
+import type * as Said from "./said.ts";
 
 const migrations: readonly Migration[] = [
   { aspect: "said", version: 5, name: "tables", sql: migration0005 },
   { aspect: "said", version: 6, name: "no-path", sql: migration0006 },
+  { aspect: "said", version: 7, name: "when-said", sql: migration0007 },
 ];
 
 type SaidRow = {
@@ -28,7 +30,10 @@ type SaidRow = {
   readonly first: string | null;
 };
 
-/** A copy with what its words name, and who could read the repository then: undefined for one kept before either was. */
+/**
+ * A copy with what its words name, and who could read all of it when it was said: undefined where that
+ * isn't known.
+ */
 interface Kept {
   readonly seq: number;
   readonly said: Said.Val;
@@ -84,7 +89,7 @@ function insert(
   {
     names,
     visibility,
-  }: { readonly names: Names; readonly visibility: Repo.Visibility },
+  }: { readonly names: Names; readonly visibility: Repo.Visibility | null },
 ): void {
   if (select(sql, def) !== undefined) return;
   sql.exec(
@@ -138,62 +143,6 @@ function remove(
     removed.at,
     removed.by,
     removed.at,
-  );
-}
-
-/**
- * The same of a copy a restore brought back, which has a number of its own (Said.RESTORED): the one
- * its agent said then. One range of said_agent.
- */
-function removeRestored(
-  sql: SqlStorage,
-  said: {
-    readonly homeId: number;
-    readonly agentId: number;
-    readonly at: number;
-  },
-  removed: Removed,
-): void {
-  sql.exec(
-    "UPDATE said SET text = '', removed_by = ?, removed_at = ? WHERE agent_id = ? AND at = ? " +
-      "AND home_id = ? AND status_id >= ? AND removed_at IS NULL",
-    removed.by,
-    removed.at,
-    said.agentId,
-    said.at,
-    said.homeId,
-    Said.RESTORED,
-  );
-}
-
-/** The repositories a status names, and the issue it names first in another, as a restore changes them. */
-interface SaidNaming {
-  readonly names: readonly number[];
-  readonly first: Issue | null;
-}
-
-/** By its row; undefined for one that isn't here, or whose names aren't a list. */
-function selectNames(sql: SqlStorage, seq: number): SaidNaming | undefined {
-  const row = sql
-    .exec<SaidRow>("SELECT " + COLUMNS + " FROM said WHERE seq = ?", seq)
-    .toArray()[0];
-  if (row === undefined) return undefined;
-  const { names, said } = keptOf(row);
-  return names === undefined || names === "hidden"
-    ? undefined
-    : { names, first: said.first };
-}
-
-function updateNames(
-  sql: SqlStorage,
-  seq: number,
-  { names, first }: SaidNaming,
-): void {
-  sql.exec(
-    "UPDATE said SET names = ?, first = ? WHERE seq = ?",
-    JSON.stringify(names),
-    first === null ? null : JSON.stringify(first),
-    seq,
   );
 }
 
@@ -270,15 +219,4 @@ function beforeOf(
 }
 
 export type { Kept };
-export {
-  beforeOf,
-  insert,
-  list,
-  migrations,
-  newestSince,
-  remove,
-  removeRestored,
-  select,
-  selectNames,
-  updateNames,
-};
+export { beforeOf, insert, list, migrations, newestSince, remove, select };

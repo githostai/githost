@@ -242,6 +242,7 @@ pub struct Sshd {
 impl Drop for Sshd {
     fn drop(&mut self) {
         let _ = self.child.start_kill();
+        crate::ports::sshd(self.port, false);
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
@@ -314,6 +315,7 @@ pub async fn start(
         };
         let pid = child.id();
         let mut sshd = Sshd { child, dir, port };
+        crate::ports::sshd(port, true);
         let deadline = tokio::time::Instant::now() + LISTENING;
         loop {
             if tokio::net::TcpStream::connect(("127.0.0.1", port))

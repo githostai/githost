@@ -44,6 +44,7 @@ import { MAX_OTHER_REPOS, readable } from "@githost/rest/issues";
 import * as RestPulls from "@githost/rest/pulls";
 import * as RestRepos from "@githost/rest/repos";
 import { narrowOf } from "@githost/rest/search";
+import { LINKED_LIMIT, linkedIssues } from "@githost/rest/search-linked";
 import { readOrder, type IssueQuery } from "@githost/rest/search-query";
 import type * as Releases from "@githost/repo/releases";
 import * as ReleasesClient from "@githost/repo/releases-client";
@@ -1180,6 +1181,35 @@ class GraphqlData {
       (login) => this.searched.get(login.toLowerCase()) ?? null,
     );
     if (repo === undefined || narrow === undefined) return none;
+    // One the caller can't read, or that isn't there, matches nothing, as a repository does.
+    let among: Awaited<ReturnType<typeof linkedIssues>>;
+    try {
+      among = await linkedIssues(ask.q, async (issue, side) => {
+        const [owner = "", name = ""] = issue.repo.split("/");
+        const of = scopes.byName.get(nameKey(owner, name));
+        if (of === undefined)
+          throw new HttpError({
+            status: 404,
+            type: "not-found",
+            message: "Not Found",
+          });
+        const repoId = of.dir.id;
+        return {
+          repoId,
+          found: await IssuesClient.listDependencies(
+            this.deps.collab,
+            repoId,
+            issue.number,
+            side,
+            { limit: LINKED_LIMIT },
+          ),
+        };
+      });
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return none;
+      throw error;
+    }
+    if (among?.length === 0) return none;
     const at = searchCursor(ask.after);
     const got = await readReviews(this.deps.reads, {
       filter: ask.q.filter,
@@ -1187,7 +1217,11 @@ class GraphqlData {
       kind: ask.pulls && ask.issues ? null : ask.pulls ? "pull" : "issue",
       q: ask.q.words,
       repoId: repo.dir.id,
-      narrow: { ...narrow, order: readOrder(ask.q.sort, true) ?? undefined },
+      narrow: {
+        ...narrow,
+        among,
+        order: readOrder(ask.q.sort, true) ?? undefined,
+      },
       cursor: at.from,
       limit: Math.max(1, ask.first),
     });

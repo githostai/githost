@@ -20,7 +20,6 @@ const MAX_VIEWS: typeof Projects.MAX_VIEWS = 50;
 const MAX_PASTE: typeof Projects.MAX_PASTE = 50;
 const MAX_PASTE_REPOS: typeof Projects.MAX_PASTE_REPOS = 5;
 const MAX_COLLABORATORS: typeof Projects.MAX_COLLABORATORS = 100;
-const MAX_TEAM_COLLABORATORS: typeof Projects.MAX_TEAM_COLLABORATORS = 100;
 const MAX_OPTIONS: typeof Projects.MAX_OPTIONS = 50;
 const MAX_ITERATIONS_SAVED: typeof Projects.MAX_ITERATIONS_SAVED = 100;
 const MAX_COPIED_DRAFTS: typeof Projects.MAX_COPIED_DRAFTS = 100;
@@ -47,18 +46,9 @@ function underMcp(opened: OpenedClaims | undefined) {
   return purpose === "projects" && acting.kind === "on" ? acting : undefined;
 }
 
-/** api for a site administrator, or for the instance's backup acting as one: a Project's export and restore. */
-const ADMIN = service(["api"], "admin");
-/** api for the instance's own restore (export.ts API_RESTORE): nothing else restores a Project. */
-const RESTORE = service(["api"], "instance-restore");
-
-// A Project's export and restore touch the whole Project, so their rows are bounded by its limits,
-// not by a page: what backing a Project up costs. Written here for the same reason as MAX_TEXT_REPOS.
+// The whole Project, which its export reads, bounded by its limits. Written here for the same reason as MAX_TEXT_REPOS.
 const MAX_ITEMS: typeof Projects.MAX_ITEMS = 50_000;
 const MAX_FIELDS: typeof Projects.MAX_FIELDS = 50;
-const MAX_STANDING_REPOS: typeof Projects.MAX_STANDING_REPOS = 1000;
-/** export.ts's PAGE_ROWS: a table's page, and twice it a restore's staged page. */
-const PAGE_ROWS = 5000;
 /**
  * The rows a Project holds at its limits: each item with a value in every field, its kept-from-archive
  * row and its number, four rows of its burn-up history (added, closed, reopened, closed: an allowance,
@@ -68,12 +58,6 @@ const PAGE_ROWS = 5000;
 const PROJECT_ROWS = MAX_ITEMS * (MAX_FIELDS + 7) + 10_000;
 /** Rows one written row costs at most, its indexes' entries counted: an item and its three indexes. */
 const PER_ROW = 4;
-/** The accounts its rows can name: each item's creator, author and at most 10 assignees. */
-const PROJECT_PEOPLE = MAX_ITEMS * 12;
-/** The repositories they can name: each item's, and those it's linked to. */
-const PROJECT_REPOS = MAX_ITEMS + MAX_STANDING_REPOS;
-/** Schema rows an export or a restore makes or drops: a table, its index and triggers, per table. */
-const SCHEMA_ROWS = 500;
 
 /**
  * What a board or a table reads at most once its open items are kept (projects-ops.ts grid): a page
@@ -244,10 +228,12 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/items",
     accepts: READ,
-    subrequests: 4,
+    subrequests: 5,
     summary:
-      "A page of items in order (?first ≤ 100, ?after the last page's cursor, ?archived=no|yes|all): Projects.Page<ItemVal>. With ?texts=1 the page ends before its items come from more than MAX_TEXT_REPOS repositories. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 (the API's and MCP's) it ends before the first item whose owner wasn't asked.",
-    rows: { read: 100, written: 0 },
+      "A page of items in order (?first ≤ 100, ?after the last page's cursor, ?archived=no|yes|all): Projects.Page<ItemVal>. With ?texts=1 the page ends before its items come from more than MAX_TEXT_REPOS repositories. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2). With ?whole=1 (the API's and MCP's) it ends before the first item whose owner wasn't asked. With ?query= (GitHub's items(query:) and REST's q) it's the open items that filter keeps, as a view's filter keeps them, cut from the copy a filtered view reads (archived=no only; a 422 past MAX_COPIED_ITEMS), and with ?whole=1 three more owners asked (3), as a filtered view's items.",
+    // A page, and with ?query= a filter's iteration offsets past the kept window, as a filtered
+    // view's items (projects-sql.ts fieldsTitled): at most 212 more.
+    rows: { read: 100 + 212, written: 0 },
   },
   {
     aspect: "projects",
@@ -289,7 +275,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     subrequests: 6,
     summary:
       "Check the next owners of this Project's items' repositories for the caller (a reader's) → Projects.OwnersChecked {left}: the Tenant (1) for the caller's role, then the directory (1), the Project's owner's Tenant again (1) and up to three other owners' Tenants that have no answer remembered for the caller (3), whose answers are remembered for Projects.OWNER_ANSWER_MS on the caller's credential, in memory, so the next page shows what of theirs the caller reads. Nothing in the request picks whom to ask.",
-    // The Project's repositories, one index entry each (at most MAX_STANDING_REPOS + 1), and its row and the caller's role.
+    // The Project's repositories, one index entry each (at most Projects.MAX_STANDING_REPOS + 1), and its row and the caller's role.
     rows: { read: 1100, written: 0 },
   },
   {
@@ -312,7 +298,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 7,
     summary:
-      "Projects.ItemsAdd {repoId, owner, repo, numbers ≤ MAX_BATCH_ADD, values} (a writer's): GitHub's Add item from repository, each taking `values` → 201 Projects.FramedItemsAdded: those added, those already here, and those not there or the caller can't read, together. A value that doesn't fit, or more items than the Project holds, refuses all of them (422). The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the Repo's POST /project-items/batch, which reads them and records their memberships with their Status (1), the directory's logins (1), its counts (1).",
+      "Projects.ItemsAdd {repoId, owner, repo, numbers ≤ MAX_BATCH_ADD, values, named} (a writer's): GitHub's Add item from repository, each taking `values`, and `named` by the field's and option's names → 201 Projects.FramedItemsAdded: those added, those already here, and those not there or the caller can't read, together. A value that doesn't fit, or more items than the Project holds, refuses all of them (422). The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), the Repo's POST /project-items/batch, which reads them and records their memberships with their Status (1), the directory's logins (1), its counts (1).",
     // Three issues measured 333 read (the fields' and options' reads, the same for any batch) and 16
     // written, about 5 an issue: so for MAX_BATCH_ADD, 50.
     rows: { read: 600, written: 400 },
@@ -432,7 +418,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: READ,
     subrequests: 4,
     summary:
-      "Projects.Burnup: GitHub's burn-up, the items open, completed, not planned and closed at the end of each day (a week past BURNUP_DAILY_DAYS) over `range` (2w, 1m, 3m, max, or custom with `from` and `to`), through `filter`, counted or `sumField` summed; or a saved `chart` over time with those changes; with where the kept history starts and how many items the caller can't read. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
+      "Projects.Burnup: GitHub's burn-up, the items open, completed, not planned and closed at the end of each day in `zone` (the reader's; UTC without one), the last one so far (a week past BURNUP_DAILY_DAYS), over `range` (2w, 1m, 3m, max, or custom with `from` and `to`), through `filter`, counted or `sumField` summed; or a saved `chart` over time with those changes; with where the kept history starts and how many items the caller can't read. Redacted before filtering. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), whatever the items.",
     // The changes in range, MAX_STATE_ROWS at most, one entry each of the covering item_states_at;
     // the Project, its fields and the caller's role. A chart the log serves (#483) reads, for each
     // point, the log's row and at most 166 of removed_tree's, only those its archived and deleted
@@ -564,14 +550,17 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: WRITE,
     subrequests: 4 + MAX_PASTE_REPOS,
     summary:
-      "Projects.ValuesSet {fieldId, sets ≤ MAX_PASTE of {itemId, value, was, reopen}} (a writer's; githost's web, a table's paste, clear and their Undo): one field's value on many items in one write → Projects.FramedValuesSet: the items that hold it and what each held before, those left because they no longer held `was`, and those waiting. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2); with Status, at most MAX_PASTE_REPOS of the issues' Repos, one call each, told all of theirs, to close them when Auto-close issue says so or take that close back. Items of the repositories past those wait, unset.",
+      "Projects.ValuesSet {fieldId, sets ≤ MAX_PASTE of {itemId, value, was, reopen, after}} (a writer's; githost's web, a table's paste and clear, several cards dragged together, and their Undo): one field's value on many items in one write, each with an `after` placed just after that item (null: the top) → Projects.FramedValuesSet: the items that hold it and what each held before, those left because they no longer held `was`, and those waiting. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2); with Status, at most MAX_PASTE_REPOS of the issues' Repos, one call each, told all of theirs, to close them when Auto-close issue says so or take that close back. Items of the repositories past those wait, unset.",
     // Each item read with its values, before and after (2 × MAX_PASTE × (1 + MAX_FIELDS)), the field
     // and the Project with the caller's role (≈ 20); written: each item's value and its own row, with
     // their indexes (2 × PER_ROW each), and with Status an issue closed: its row again and its
     // burn-up history (2 × PER_ROW). When it moved (movedAt) is its row once more, and no index's.
+    // Placed too, each item's neighbors (10 read) and its row and place in the index (2 × PER_ROW).
+    // MAX_PASTE in one gap halve it past what it holds, so the items around it are respread at most
+    // twice, RESPREAD_ITEMS each (300 read and written, as PUT /items/:id/position allows for one).
     rows: {
-      read: 2 * MAX_PASTE * (1 + MAX_FIELDS) + 20,
-      written: MAX_PASTE * 4 * PER_ROW + 10,
+      read: 2 * MAX_PASTE * (1 + MAX_FIELDS) + 20 + MAX_PASTE * 10 + 600,
+      written: MAX_PASTE * 6 * PER_ROW + 10 + 600,
     },
   },
   {
@@ -757,21 +746,33 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/access",
     accepts: READ,
+    subrequests: 5,
+    // Every collaborator, twice: which are agents, then as they stand once the directory has said
+    // which of those are gone (projects-rows.test.ts).
+    rows: { read: 50 + 2 * MAX_COLLABORATORS, written: 0 },
+    summary:
+      "Projects.FramedAccess (an admin's): every collaborator with their role, but agents retired or revoked, and the base role on the Project. The Tenant (1), the directory for its agents (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+  },
+  {
+    aspect: "projects",
+    method: "GET",
+    path: "/assignable",
+    accepts: READ,
     subrequests: 4,
-    // Every collaborator: 106 read beside 100 (projects-rows.test.ts).
+    // Its collaborators once (projects-rows.test.ts).
     rows: { read: 50 + MAX_COLLABORATORS, written: 0 },
     summary:
-      "Projects.FramedAccess (an admin's): every collaborator with their role, and the base role on the Project. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "Projects.AssignableAnswer (a writer's): whom a draft may be assigned to, by id: a person's Project's owner, and the people and agents with a role on it. An organization's members come from its Tenant, and the directory names them all. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
   {
     aspect: "projects",
     method: "PUT",
     path: "/base-role",
     accepts: WRITE,
-    subrequests: 4,
-    rows: { read: 50 + MAX_COLLABORATORS, written: 20 },
+    subrequests: 5,
+    rows: { read: 50 + 2 * MAX_COLLABORATORS, written: 20 },
     summary:
-      "{role: none | read | write | admin} (an admin's, an organization's Project): what every member may do here, recorded in the audit log → Projects.FramedAccess. 422 on a person's Project. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "{role: none | read | write | admin} (an admin's, an organization's Project): what every member may do here, recorded in the audit log → Projects.FramedAccess. 422 on a person's Project. The Tenant (1), the directory for its agents (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
   {
     aspect: "projects",
@@ -793,9 +794,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/collaborators/teams",
     accepts: WRITE,
-    subrequests: 5,
+    subrequests: 6,
     summary:
-      "{teams: [{teamId, role}]} (an admin's, an organization's Project): each of its organization's teams given a role here, or none to take it away; a member of the team holds at least that role, as a person, never an agent → Projects.FramedCollaborators. At most MAX_TEAM_COLLABORATORS teams (422). 422 on a person's Project. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory's copy for the team's page (1).",
+      "{teams: [{teamId, role}]} (an admin's, an organization's Project): each of its organization's teams given a role here, or none to take it away; a member of the team holds at least that role, as a person, never an agent → Projects.FramedCollaborators. At most MAX_TEAM_COLLABORATORS teams (422). 422 on a person's Project. The Tenant (1), the directory for its agents (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory's copy for the team's page (1).",
     // The Project, its fields, collaborators (≤ 100) and teams (≤ 100, read three times); written:
     // each team changed (≤ 100) and its audit entry.
     rows: { read: 600, written: 250 },
@@ -835,138 +836,6 @@ const PROJECTS_ROUTES: readonly Route[] = [
     // And a filter's iteration offsets past the kept window: at most 212 rows (projects-sql.ts fieldsTitled).
     rows: { read: 100 + 212, written: 0 },
   },
-  {
-    aspect: "projects",
-    method: "POST",
-    path: "/export",
-    accepts: [ADMIN],
-    subrequests: 2,
-    summary:
-      "A snapshot of the Project started for the instance's backup, any open one replaced (projects-export.ts). 201 its manifest. The directory: the repositories it's linked to (1), its owner's login (1).",
-    rows: {
-      read: PROJECT_ROWS + 4 * MAX_ITEMS + 100,
-      written: PROJECT_PEOPLE + PROJECT_REPOS + SCHEMA_ROWS,
-    },
-  },
-  {
-    aspect: "projects",
-    method: "GET",
-    path: "/export/:export",
-    accepts: [ADMIN],
-    subrequests: 0,
-    summary: "The open snapshot's manifest, held longer. 404 once it's gone.",
-    rows: { read: 2, written: 2 },
-  },
-  {
-    aspect: "projects",
-    method: "GET",
-    path: "/export/:export/tables/:table",
-    accepts: [ADMIN],
-    subrequests: 1,
-    summary:
-      "?after=: a page of a table at the snapshot's moment {columns, rows, next}; `people` and `repositories` name the accounts and repositories its rows hold, from the directory (1), and `teams` its organization's teams, from its owner's Tenant (1).",
-    rows: { read: 2 * PAGE_ROWS + 10, written: 2 },
-  },
-  {
-    aspect: "projects",
-    method: "DELETE",
-    path: "/export/:export",
-    accepts: [ADMIN],
-    subrequests: 0,
-    summary: "The snapshot ended. 204.",
-    rows: {
-      read: 2 * PROJECT_ROWS + PROJECT_PEOPLE + PROJECT_REPOS + SCHEMA_ROWS,
-      written: 2 * PROJECT_ROWS + PROJECT_PEOPLE + PROJECT_REPOS + SCHEMA_ROWS,
-    },
-  },
-  {
-    aspect: "projects",
-    method: "POST",
-    path: "/restore",
-    accepts: [RESTORE],
-    subrequests: 0,
-    summary:
-      "{id, owner, manifest}, from RepoService once the directory has numbered it (projects-service.ts): a restore begun in this new object (projects-restore.ts). 201 {id}; 409 for a Project that's made already, or an export this githost can't restore.",
-    rows: { read: 10, written: 20 },
-  },
-  {
-    aspect: "projects",
-    method: "POST",
-    path: "/restore/:restore/tables/:table",
-    accepts: [RESTORE],
-    subrequests: 3,
-    summary:
-      "{columns, rows}: a page staged, its ids made this instance's → {staged}. The directory, for a page of `people` (3) or of `repositories` (1); the owner's Tenant, for a page of `teams` (1).",
-    rows: {
-      read:
-        PROJECT_PEOPLE +
-        PROJECT_REPOS +
-        MAX_TEAM_COLLABORATORS +
-        2 * PAGE_ROWS +
-        20,
-      written: 2 * PAGE_ROWS + 10,
-    },
-  },
-  {
-    aspect: "projects",
-    method: "POST",
-    path: "/restore/:restore/commit",
-    accepts: [RESTORE],
-    subrequests: 4,
-    summary:
-      "The staged rows made the Project, private → {rows, repositories}. The directory's row (1), counts (1), status (1) and teams (1).",
-    rows: {
-      read:
-        2 * PROJECT_ROWS +
-        PROJECT_PEOPLE +
-        PROJECT_REPOS +
-        2 * MAX_TEAM_COLLABORATORS +
-        100,
-      written:
-        PROJECT_ROWS * (PER_ROW + 1) +
-        PROJECT_PEOPLE +
-        PROJECT_REPOS +
-        SCHEMA_ROWS,
-    },
-  },
-  {
-    aspect: "projects",
-    method: "POST",
-    path: "/restore/:restore/repositories/:repoId(\\d+)",
-    accepts: [RESTORE],
-    subrequests: 2,
-    summary:
-      "One repository restored with it told its issues that are items here (1), and linked again if it was (the directory, 1). 204.",
-    rows: { read: 4 * MAX_ITEMS + 50, written: 0 },
-  },
-  {
-    aspect: "projects",
-    method: "DELETE",
-    path: "/restore/:restore",
-    accepts: [RESTORE],
-    subrequests: 1,
-    summary:
-      "The restore over. One not committed gives its number back (the directory, 1) and the object is emptied. 204.",
-    rows: {
-      read:
-        PROJECT_ROWS * PER_ROW + PROJECT_PEOPLE + PROJECT_REPOS + SCHEMA_ROWS,
-      written:
-        PROJECT_ROWS * PER_ROW + PROJECT_PEOPLE + PROJECT_REPOS + SCHEMA_ROWS,
-    },
-  },
 ];
 
-/** RepoService's, before a restored Project has an object (projects-service.ts). */
-const PROJECTS_SERVICE_ROUTES: readonly Route[] = [
-  {
-    aspect: "projects",
-    method: "POST",
-    path: "/projects/restore",
-    accepts: [RESTORE],
-    subrequests: 4,
-    summary:
-      "{manifest}: a backup's Project numbered in the directory as it was, under the owner's login (2), and its restore begun in its new object (1); the number given back if that refuses (1). 201 {id, restore}; 404 no such owner; 409 the number is taken.",
-  },
-];
-
-export { CONSTRUCT, PROJECTS_ROUTES, PROJECTS_SERVICE_ROUTES, underMcp };
+export { CONSTRUCT, PROJECTS_ROUTES, underMcp };

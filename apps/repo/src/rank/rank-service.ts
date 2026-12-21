@@ -23,7 +23,6 @@ import {
 import type { DomainStub } from "@githost/lib/domain-fetch";
 import { HttpError } from "@githost/lib/http-error";
 import { nextPathSegment, type Routing } from "@githost/lib/routing";
-import { whileStopped } from "../while-stopped.ts";
 import * as DirectoryNarrow from "../tenant/directory/directory-narrow.ts";
 import type { Env } from "../cloudflare.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
@@ -192,13 +191,10 @@ async function routeRankService(
     env.PRINCIPAL_PUBLIC_KEYS,
     env.SERVICE_PUBLIC_KEYS,
   );
-  requireService(
-    await getAuthClaims(request, { keys, self: "repo", whileStopped }),
-    {
-      iss: ["repo"],
-      purpose: "rank",
-    },
-  );
+  requireService(await getAuthClaims(request, { keys, self: "repo" }), {
+    iss: ["repo"],
+    purpose: "rank",
+  });
   let body: unknown;
   try {
     body = await request.json();

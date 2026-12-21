@@ -6,7 +6,11 @@
 //
 // Each call is a fixed number of subrequests, whatever the Project holds: the directory (one read,
 // or a batch), and one or two calls to the Project. A view's items come a page at a time.
-import { accountByLogin } from "@githost/directory/read";
+import {
+  accountByLogin,
+  accountsByLogins,
+  agentsByLogins,
+} from "@githost/directory/read";
 import {
   listAfter,
   listCursor,
@@ -103,6 +107,47 @@ const isNames = (v: unknown): v is readonly string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string");
 
 const isResult = (x: unknown): x is ToolResult => isObject(x) && "content" in x;
+
+/** A draft's assignees, by login: people and agents (owner/name). */
+const ASSIGNEES = {
+  type: "array",
+  items: { type: "string" },
+  maxItems: 10,
+  description:
+    "A draft's assignees, by login (an agent's as owner/name), the whole set: [] takes everyone off.",
+} as const;
+
+/**
+ * A draft's assignees by login, as a Project names them: the directory's people and agents, one read
+ * each (2, together). A login that's no one, or an organization, is the caller's to fix.
+ */
+async function assigneesNamed(
+  ctx: Parameters<Tool["handler"]>[1],
+  logins: readonly string[],
+): Promise<Projects.ProjectPerson[] | ToolResult> {
+  if (logins.length === 0) return [];
+  const [people, agents] = await Promise.all([
+    accountsByLogins(
+      ctx.directory,
+      logins.filter((l) => !l.includes("/")),
+    ),
+    agentsByLogins(
+      ctx.directory,
+      logins.filter((l) => l.includes("/")),
+    ),
+  ]);
+  const named: Projects.ProjectPerson[] = [];
+  for (const login of logins) {
+    const agent = agents.get(login.toLowerCase());
+    const account = people.get(login.toLowerCase());
+    if (agent !== undefined)
+      named.push({ id: agent.id, login: agent.login, type: "Bot" });
+    else if (account !== undefined && account.type === "User")
+      named.push({ id: account.id, login: account.login, type: "User" });
+    else return badArguments(login + " isn't a person or an agent here");
+  }
+  return named;
+}
 
 /** A Project's page, under its owner. */
 const projectPage = (
@@ -569,7 +614,7 @@ const projectAddItem: Tool = {
   name: "project_add_item",
   title: "Add to a Project",
   description:
-    "Add an issue or pull request (`repo` and `issue`, its number) to a Project, or up to 50 of one repository's at once (`repo` and `issues`), or a draft (`title`, and `body`). Answers the item, whose `item` project_set_item takes to set its fields; an issue already in the Project answers the item it is. With `issues`, the items added, the numbers already there, and those that aren't there or you can't read.",
+    "Add an issue or pull request (`repo` and `issue`, its number) to a Project, or up to 50 of one repository's at once (`repo` and `issues`), or a draft (`title`, and `body` and `assignees`). Answers the item, whose `item` project_set_item takes to set its fields; an issue already in the Project answers the item it is. With `issues`, the items added, the numbers already there, and those that aren't there or you can't read.",
   inputSchema: object(
     {
       owner: S.owner,
@@ -592,14 +637,16 @@ const projectAddItem: Tool = {
       },
       title: { type: "string", description: "A draft's title." },
       body: { type: "string", description: "A draft's text, in Markdown." },
+      assignees: ASSIGNEES,
     },
     ["owner", "number"],
   ),
   annotations: { title: "Add to a Project", ...WRITE_ONCE },
   purpose: PROJECTS_PURPOSE,
   otherPurposes: [COLLAB_PURPOSE],
-  // The directory: the issue's repository (1) and the Project (1); the Project's add (1).
-  bound: 3,
+  // The directory: the issue's repository (1), or a draft's assignees (2), and the Project (1); the
+  // Project's add (1).
+  bound: 4,
   write: true,
   async handler(a, ctx) {
     const title = str(a, "title");
@@ -648,6 +695,7 @@ const projectAddItem: Tool = {
           repo: repo.name,
           numbers: many,
           values: [],
+          named: [],
         }),
       );
       return toolResult(
@@ -674,10 +722,15 @@ const projectAddItem: Tool = {
     }
     let got: Projects.FramedItem;
     if (names === undefined) {
+      const asked = a["assignees"] ?? [];
+      if (!isNames(asked)) return badArguments("assignees is a list of logins");
+      const assignees = await assigneesNamed(ctx, asked);
+      if (isResult(assignees)) return assignees;
       got = await ctx.call("repo", (token) =>
         ProjectsClient.addDraft(access(ctx, token), found.id, {
           title: title ?? "",
           body: str(a, "body") ?? "",
+          assignees,
         }),
       );
     } else {
@@ -706,7 +759,7 @@ const projectSetItem: Tool = {
   name: "project_set_item",
   title: "Set a Project item",
   description:
-    'Set an item\'s fields on a Project: `values` maps a field\'s name to its value (an option\'s or iteration\'s name, a list of option names for a multi-select, a date YYYY-MM-DD, text or a number), null to clear it, e.g. {"Status": "In Progress", "Points": 3}. `archived` archives or restores it; `after` moves it after another item (0: to the top). A draft\'s `title` and `body` change it.',
+    'Set an item\'s fields on a Project: `values` maps a field\'s name to its value (an option\'s or iteration\'s name, a list of option names for a multi-select, a date YYYY-MM-DD, text or a number), null to clear it, e.g. {"Status": "In Progress", "Points": 3}. `archived` archives or restores it; `after` moves it after another item (0: to the top). A draft\'s `title`, `body` and `assignees` change it.',
   inputSchema: object(
     {
       owner: S.owner,
@@ -728,13 +781,14 @@ const projectSetItem: Tool = {
       },
       title: { type: "string", description: "A draft's new title." },
       body: { type: "string", description: "A draft's new text." },
+      assignees: ASSIGNEES,
     },
     ["owner", "number", "item"],
   ),
   annotations: { title: "Set a Project item", ...EDIT },
   purpose: PROJECTS_PURPOSE,
-  // The directory (1), the Project's write, which reads the names itself (1).
-  bound: 2,
+  // The directory (1), a draft's assignees (2), the Project's write, which reads the names itself (1).
+  bound: 4,
   write: true,
   async handler(a, ctx) {
     const itemId = int(a, "item", 1, Number.MAX_SAFE_INTEGER);
@@ -750,8 +804,14 @@ const projectSetItem: Tool = {
       return badArguments("archived is true or false");
     const title = str(a, "title");
     const body = typeof a["body"] === "string" ? a["body"] : undefined;
+    const asked = a["assignees"];
+    if (asked !== undefined && !isNames(asked))
+      return badArguments("assignees is a list of logins");
     const found = await located(ctx, a);
     if (isResult(found)) return found;
+    const assignees =
+      asked === undefined ? null : await assigneesNamed(ctx, asked);
+    if (isResult(assignees)) return assignees;
     const named: Projects.NamedSet[] = [];
     for (const [field, value] of Object.entries(given)) {
       if (
@@ -771,9 +831,9 @@ const projectSetItem: Tool = {
         named,
         archived: archived ?? null,
         draft:
-          title === undefined && body === undefined
+          title === undefined && body === undefined && assignees === null
             ? null
-            : { title: title ?? null, body: body ?? null },
+            : { title: title ?? null, body: body ?? null, assignees },
         position:
           after === undefined ? null : { after: after === 0 ? null : after },
         expect: null,

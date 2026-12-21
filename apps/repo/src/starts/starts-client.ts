@@ -34,23 +34,34 @@ async function readGuide(
 
 /**
  * `GET /starts/devcontainer`: what a codespace's start takes from the repository's devcontainer.json,
- * or null (auth's, acting for the starter as a guide's read does). `agent` is the one that starts.
+ * or null (auth's, acting for the agent that starts, with its owner and its chain as auth records them).
  */
 async function readDevcontainer(
   access: CollabAccess,
   repoId: number,
   path: string | null,
-  owner: number | null,
-  agent: { readonly accountId: number; readonly ownerId: number },
+  agent: { readonly ownerId: number; readonly chain: readonly number[] },
 ): Promise<DevcontainerStart | null> {
   const q: Record<string, string> = {
-    agent: String(agent.accountId),
-    agentOwner: String(agent.ownerId),
+    owner: String(agent.ownerId),
+    chain: agent.chain.join(","),
   };
   if (path !== null) q["path"] = path;
-  if (owner !== null) q["owner"] = String(owner);
   return (
     await callRepo(access, repoId, "GET", "/starts/devcontainer" + query(q))
+  ).json<DevcontainerStart | null>();
+}
+
+/** `GET /starts/setup`: the setup at a commit, or null, as whoever's seal this is may read it. */
+async function readSetup(
+  access: CollabAccess,
+  repoId: number,
+  of: { readonly commit: string; readonly path: string | null },
+): Promise<DevcontainerStart | null> {
+  const q: Record<string, string> = { commit: of.commit };
+  if (of.path !== null) q["path"] = of.path;
+  return (
+    await callRepo(access, repoId, "GET", "/starts/setup" + query(q))
   ).json<DevcontainerStart | null>();
 }
 
@@ -78,4 +89,11 @@ async function listRoles(
   ).json<Starts.Roles>();
 }
 
-export { readTranscripts, readGuide, readDevcontainer, checkGuide, listRoles };
+export {
+  readTranscripts,
+  readGuide,
+  readDevcontainer,
+  readSetup,
+  checkGuide,
+  listRoles,
+};

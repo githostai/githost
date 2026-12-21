@@ -33,9 +33,9 @@ import {
 } from "@githost/lib/page-skip";
 import { FRONTS } from "@githost/lib/route-table";
 import { nextPathSegment, type Routing } from "@githost/lib/routing";
-import { whileStopped } from "../while-stopped.ts";
 import type { Env } from "../cloudflare.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
+import { isModCall } from "../route-guard.ts";
 import type * as Directory from "../tenant/directory/directory.ts";
 import * as Feed from "../tenant/feed/feed.ts";
 import type * as Reviews from "../tenant/reviews/reviews.ts";
@@ -125,8 +125,7 @@ function readerOf(
     throw new HttpError({
       status: 401,
       type: "unauthenticated",
-      message:
-        "The merged reads are a reader's: on a person's, an agent's or a connector's seal",
+      message: "Requires authentication",
     });
   const p = acting.claims;
   return {
@@ -138,16 +137,23 @@ function readerOf(
 
 /**
  * The reader of a read a stranger may make too: the reader, or null for one a Tenant ranks as public:
- * a front's claim on no seal (a stranger), or on a CI job's, whose token is no account's and whose own
- * repository its own object answers for.
+ * a front's claim on no seal (a stranger), or on a CI job's or a mod's, whose seal is no account's and
+ * whose own repository its own object answers for.
  */
 function readerOrStranger(
   opened: OpenedClaims | undefined,
   iss: readonly IssuerName[],
   purpose: string,
 ): Reader | null {
-  const claims = requireService(opened, { iss, purpose });
-  const { acting } = claims;
+  // Before requireService, which refuses a mod: here it's a stranger, who sees what's public.
+  if (
+    isModCall(opened) &&
+    opened?.claims.kind === "service" &&
+    iss.includes(opened.iss) &&
+    opened.claims.purpose === purpose
+  )
+    return null;
+  const { acting } = requireService(opened, { iss, purpose });
   return acting.kind === "anonymous" ||
     (acting.kind === "on" && acting.claims.kind === "job")
     ? null
@@ -1472,7 +1478,7 @@ const candidateOf = (r: Directory.RepoEntry): RankCandidate => ({
   local: r.pushedAt ?? 0,
 });
 
-/** A fact store's public candidate as a search result; null for a row stored before its entry was. */
+/** A fact store's public candidate as a search result; null for a row its Tenant hasn't written as public yet. */
 function entryOf(c: RankCandidate): Directory.RepoEntry | null {
   if (c.entry === null) return null;
   return {
@@ -1560,8 +1566,8 @@ async function rankedSearch(
   const repos: Directory.RepoEntry[] = [];
   let unwritten = false;
   for (const c of page) {
-    // A row stored before the stores kept entries has none until its Tenant's backfill rewrites it
-    // (tenant-facts 0002, queued at the Tenant's next wake): left out meanwhile, and said (capped).
+    // A row with no entry yet (its Tenant's rebuild hasn't reached it) is left out meanwhile, and
+    // said (capped).
     const r = own.get(c.id) ?? entryOf(c);
     if (r === null) unwritten = true;
     else repos.push(r);
@@ -1761,7 +1767,6 @@ async function routeReadsService(
   const opened = await getAuthClaims(request, {
     keys,
     self: "repo",
-    whileStopped,
   });
   const method = request.method;
   if (segment === "readable" && method === "POST") {

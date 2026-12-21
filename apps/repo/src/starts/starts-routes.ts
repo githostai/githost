@@ -49,10 +49,21 @@ const STARTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/starts/devcontainer",
     accepts: [service(["auth"], "session")],
-    subrequests: 5,
+    subrequests: 4,
     summary:
-      "?agent=&agentOwner=&path=: what a codespace's start takes from the repository's devcontainer.json at the default branch's tip, as the caller it acts for and the agent that starts may both read it (contents:read, 1 each): .devcontainer/devcontainer.json, else .devcontainer.json, else the first .devcontainer/<name>/devcontainer.json by name, or `path` (the engine's blobs and tree ≤ 3). lib's DevcontainerStart: the job's `devcontainer`, the size its hostRequirements ask, and the image; a broken file answers a recovery config saying why, and so does any file where the agent's owner doesn't own the repository or it's a fork, since its commands would run with the agent's access. null when there's none. 422 when `path` isn't one Codespaces reads, or isn't there.",
+      "?owner=&chain=&path=: what a codespace's start takes from the repository's devcontainer.json at the default branch's tip, for the agent the claim acts for, as it may read it now with its owner and its chain as auth records them (contents:read, 1): .devcontainer/devcontainer.json, else .devcontainer.json, else the first .devcontainer/<name>/devcontainer.json by name, or `path` (the engine's blobs and tree ≤ 3). lib's DevcontainerStart: the job's `devcontainer`, the size its hostRequirements ask, and the image; a broken file answers a recovery config saying why, and so does any file where the agent's owner doesn't own the repository or it's a fork, since its commands would run with the agent's access. null when there's none. 422 when `path` isn't one Codespaces reads, or isn't there.",
     // Rows: 1 R / 0 W beside one branch and beside 300, and at most 4 for a named config's three engine calls (each grant reads the live packs, which pack upkeep bounds) (starts.test.ts), with room.
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "starts",
+    method: "GET",
+    path: "/starts/setup",
+    // auth's, as the person whose codespace it is.
+    accepts: [principal],
+    subrequests: 4,
+    summary:
+      "?commit=&path=: the setup in the repository's devcontainer.json at that commit, for whoever may read the code (contents:read, 1), found and read as GET /starts/devcontainer does (the engine's blobs and tree ≤ 3), with nothing withheld: a person who makes a codespace of their own says whether to run it. null when there's none. 422 for what isn't a commit's id, or a `path` that isn't there.",
     rows: { read: 10, written: 0 },
   },
   {

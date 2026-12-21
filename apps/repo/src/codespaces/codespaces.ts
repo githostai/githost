@@ -5,17 +5,17 @@
 // A value goes in and never comes out of any API: it's kept as a box sealed to the engine's keys ring, and
 // only the engine opens it, as an agent's container starts. `place` ("where it may go") is githost's one
 // addition: with one, the value never goes in the environment, only through the key door toward its hosts.
+import type * as Audit from "@githost/lib/audit";
 import type * as KeyPlace from "@githost/lib/key-place";
 import type * as KnownKeys from "@githost/lib/known-keys";
 import { UNKNOWN_SHAPE } from "@githost/lib/known-keys";
 import * as SecretNames from "@githost/lib/secret-names";
+import type * as Keys from "../keys/keys.ts";
 
 /** Most secrets one level keeps (GitHub's 100). */
 const MAX_SECRETS = 100;
 /** Most bytes of one value (GitHub's 48 KB). */
 const MAX_SECRET_BYTES = 48 * 1024;
-/** Secrets a page of an export or a restore: with the largest values, about 2.6 MB, under an export's 4 MB page. */
-const EXPORT_PAGE = 40;
 /** Most repositories one account-level secret is selected for. */
 const MAX_SELECTED = 1000;
 /** Most agents one person's secret is selected for: as many as repositories. */
@@ -126,8 +126,16 @@ interface PutBody {
   readonly agents?: Agents;
   /** A person's own secret only: exactly these agents selected; giving it sets `agents` to "selected" unless it says otherwise. */
   readonly selectedAgents?: readonly number[];
-  /** Who sets it: the account the deciding claim acted for. */
-  readonly by: number;
+}
+
+/**
+ * What every write says, for the entry written with it (migrations/codespaces 0005): who makes it, as whoever
+ * decided saw them (auth for an account's, Repo for a repository's), and, at a repository's level only, whose the
+ * repository is now, as with a key's.
+ */
+interface Write {
+  readonly actor: Audit.Actor;
+  readonly home: Keys.Owner | null;
 }
 
 interface PutAnswer {
@@ -181,6 +189,8 @@ interface AgentSecrets {
 interface SelectedAgents {
   readonly totalCount: number;
   readonly agentIds: readonly number[];
+  /** Whether an agent passed it on to one it made, which keeps it in a list saved without that maker (githost#159). */
+  readonly passedOn: boolean;
 }
 
 /** One secret as a start gets it: its box, or (with a place) no value at all. */
@@ -199,45 +209,11 @@ type StartSecret = {
     }
 );
 
-/** A repository's secret as its export carries it, its box still sealed. `Who`: an account's id, or its login. */
-interface ExportedSecret<Who> {
-  readonly name: string;
-  readonly box: string;
-  readonly version: number;
-  readonly place: KeyPlace.Place | null;
-  readonly shape: StandInShape;
-  readonly createdAt: number;
-  readonly updatedAt: number;
-  readonly updatedBy: Who;
-  /** The level its box was sealed for (scopeName), when a restore brought it from another; null: the exported one. */
-  readonly sealedAs: string | null;
-}
-
-/** GET /codespaces/export: a page, and where the next starts; null after the last. */
-interface ExportedSecrets<Who> {
-  readonly rows: readonly ExportedSecret<Who>[];
-  readonly next: string | null;
-}
-
-/** POST /codespaces/restore: secrets of the export of repository `source`, which the restore's manifest names. */
-interface RestoreSecretsBody {
-  readonly source: number;
-  readonly secrets: readonly ExportedSecret<number>[];
-}
-
-interface RestoredSecrets {
-  readonly restored: number;
-}
-
 interface StartAnswer {
   readonly secrets: readonly StartSecret[];
 }
 
 export type {
-  ExportedSecret,
-  ExportedSecrets,
-  RestoreSecretsBody,
-  RestoredSecrets,
   AgentSecret,
   AgentSecrets,
   Agents,
@@ -257,9 +233,9 @@ export type {
   StartSecret,
   ValueIn,
   Visibility,
+  Write,
 };
 export {
-  EXPORT_PAGE,
   ACTIONS_USE,
   LOGIN_NAME,
   MAX_SECRETS,

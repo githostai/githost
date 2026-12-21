@@ -1,0 +1,78 @@
+---
+// Stop all of my agents, from the "…" on /agents (githost#428): asks first, saying how many, then says how
+// it stands and starts them again. A person's alone, whoever started each and whichever organization it's in.
+//
+// Calls: how it stands (2), and before it's pressed how many there are and how many are working (2), plus
+// the shell's 2; an act is one and a redirect.
+import BackLink from "../../components/BackLink.astro";
+import { isAgentId } from "@githost/directory/read";
+import { HttpError } from "@githost/lib/http-error";
+import Blankslate from "../../components/Blankslate.astro";
+import Confirm from "../../components/Confirm.astro";
+import Flash from "../../components/Flash.astro";
+import PageHeader from "../../components/PageHeader.astro";
+import StoppedTogether from "../../components/agents/StoppedTogether.astro";
+import Layout from "../../layouts/Layout.astro";
+import { startTogether, stoppedTogether, stopTogether, wouldStop } from "../../lib/account/stopped-together";
+import { flash } from "../../lib/page";
+
+const { services, me } = Astro.locals;
+const here = "/agents/stop-all";
+if (me === null || services.viewerId === null) return Astro.redirect(`/signin?${new URLSearchParams({ next: here })}`, 303);
+const id = services.viewerId;
+// An agent stops those it started from its own tools, or by name.
+if (isAgentId(id)) return Astro.redirect("/agents", 303);
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const stop = form.get("action") === "stop";
+  if (!stop && form.get("action") !== "start") return Astro.redirect(here, 303);
+  try {
+    if (stop) await stopTogether(services, id, String(form.get("why") ?? "").trim() || null);
+    else await startTogether(services, id);
+  } catch (e) {
+    if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    return Astro.redirect(`${here}?${new URLSearchParams({ failed: `They weren't ${stop ? "stopped" : "started again"}: ${e.message}.` })}`, 303);
+  }
+  return Astro.redirect(here, 303);
+}
+const q = Astro.url.searchParams;
+const all = q.get("all") === "1";
+const after = /^\d{1,9}$/.test(q.get("after") ?? "") ? Number(q.get("after")) : 0;
+const at = await stoppedTogether(services, id, { all, after });
+// Started again and done, it's asked afresh, below how that went.
+const ask = at === null || (at.going === "unsuspending" && at.done);
+const would = ask ? await wouldStop(services, { id, ownerId: id }) : null;
+const next = at === null || at.next === null ? null : `${here}?${new URLSearchParams({ ...(all ? { all: "1" } : {}), after: String(at.next) })}`;
+const note = flash(Astro.url);
+const agents = (n: number) => `${String(n)} ${n === 1 ? "agent" : "agents"}`;
+---
+<Layout title="All of your agents" section="agents" narrow>
+  <BackLink href="/agents" to="Agents" />
+  <div class="tg" data-live-page data-live={at === null || at.done ? undefined : ""}>
+    <PageHeader title="All of your agents" />
+    <p class="sr-only" role="status" data-live-say></p>
+    {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    {at !== null && <StoppedTogether at={at} top={null} viewer={me.name} here={here} all={all} next={next} />}
+    {would !== null && (would.under === 0 ? (
+      <Blankslate icon="cpu" title="You have no agents to stop" level={2}>The agents you start are listed on <a href="/agents">Agents</a>.</Blankslate>
+    ) : (
+      <Confirm id="stop" level={2} neutral focus={at === null && !note} title={`Stop all ${agents(would.under)}?`} action={here} value="stop" confirm={`Stop ${agents(would.under)}`} cancel="/agents">
+        <Fragment slot="fields">
+          <div class="field">
+            <label for="stop-why">Why? <span class="hint">(optional)</span></label>
+            <textarea id="stop-why" name="why" rows="2" maxlength="500" aria-describedby="stop-why-hint"></textarea>
+            <span class="hint" id="stop-why-hint">Kept with the stop, for whoever finds them stopped.</span>
+          </div>
+        </Fragment>
+        {would.working !== null && would.working > 0 && `${agents(would.working)} ${would.working === 1 ? "is" : "are"} working now. `}Every agent you started, and every agent those started, does nothing on githost until you start them again, and those working save their work first. What each remembers, may reach and has left to spend stays. Any working outside githost are named once you've stopped the rest.
+      </Confirm>
+    ))}
+  </div>
+</Layout>
+<script>
+  import { keepAsking } from "../../lib/live-ask";
+  keepAsking((state) => `${state}.`);
+</script>
+<style>
+  .tg { display: grid; gap: var(--gap-rows); }
+</style>

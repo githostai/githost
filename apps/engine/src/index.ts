@@ -9,31 +9,17 @@ import {
   importIssuerKeys,
   requireService,
 } from "@githost/lib/claims";
-import {
-  BACKUP_PURPOSE,
-  type InstanceStatus,
-  NEWEST_BACKUP_PURPOSE,
-  type NewestBackup,
-} from "@githost/lib/backup-run";
 import { codeVersionOf } from "@githost/lib/code-version";
 import {
-  INSTANCE_RESTORE,
-  RESTORE_PURPOSE,
-  parseStart,
-} from "@githost/lib/restore-run";
+  INSTANCE_STATUS_PURPOSE,
+  type InstanceStatus,
+} from "@githost/lib/instance-status";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
-import { CLAIMS_MS } from "@githost/lib/claims";
-import { importSigningKey, signClaims } from "@githost/lib/claims-sign";
-import { agentEgress } from "./agent-egress.ts";
+import { agentEgress, codespaceEgress } from "./agent-egress.ts";
 import * as AgentKeys from "./agent-keys.ts";
 import type * as AgentGithost from "./agent-githost.ts";
 import type { EngineEnv } from "./cloudflare.ts";
-import { BACKUP_OBJECT } from "./backup-domain.ts";
-import { backupEgress } from "./backup-egress.ts";
-import { backupBucket } from "./backup-r2.ts";
-import { RESTORE_OBJECT } from "./restore-domain.ts";
-import { restoreEgress } from "./restore-egress.ts";
 import { STAND_IN_EGRESS, githostOf } from "./container-domain.ts";
 import { SECRET_HEADER } from "./agent-container-stand-in.ts";
 import { egress, type EgressProps } from "./egress.ts";
@@ -55,8 +41,6 @@ export { EngineDomain } from "./engine-domain.ts";
 export { EngineReader } from "./engine-reader.ts";
 export { ContainerDomain } from "./container-domain.ts";
 export { JobDomain } from "./job-domain.ts";
-export { BackupDomain } from "./backup-domain.ts";
-export { RestoreDomain } from "./restore-domain.ts";
 
 /** The Container's egress (egress.ts): at most three calls per request, under the call's egress token. */
 export class EngineEgress extends WorkerEntrypoint<EngineEnv, EgressProps> {
@@ -102,12 +86,12 @@ export class JobEgress extends WorkerEntrypoint<EngineEnv, JobEgressProps> {
 
 /** What ContainerDomain gives each Container start: whose it is. */
 interface ContainerEgressProps {
-  readonly of?: AgentGithost.Of | undefined;
+  readonly of?: AgentGithost.MachineOf | undefined;
   /** This start of the container (ContainerDomain's), which the sign-in is given to once (agent-login.ts). */
   readonly boot?: string | undefined;
 }
 
-/** An agent's Container's calls to gateway.internal (agent-egress.ts). */
+/** An agent's Container's calls to gateway.internal, or a codespace's (agent-egress.ts). */
 export class ContainerEgress extends WorkerEntrypoint<
   EngineEnv,
   ContainerEgressProps
@@ -123,6 +107,15 @@ export class ContainerEgress extends WorkerEntrypoint<
         throw new HttpError({
           status: 403,
           message: "No container calls this",
+        });
+      if (!("agentId" in of))
+        return await codespaceEgress(req, {
+          of,
+          githost: githostOf(this.env),
+          folders: this.env.folders,
+          saveDisk: () =>
+            this.env.ContainerDomain.getByName(of.runnerId).saveDisk(),
+          sleep: () => this.env.ContainerDomain.getByName(of.runnerId).kept(),
         });
       return await agentEgress(req, {
         of,
@@ -167,128 +160,12 @@ export class AgentContainerDoor extends WorkerEntrypoint<EngineEnv> {
   }
 }
 
-/** What BackupDomain gives its Container's start: that it's the backup's. */
-interface BackupEgressProps {
-  readonly run?: true | undefined;
-}
-
-/**
- * The instance-export seal on one of the backup's calls (backup-egress.ts): the engine's, for api,
- * anonymous, good for a minute. api acts on it as the instance's first site administrator, on the
- * routes a backup reads and no others (apps/api/src/admin/instance-export.ts).
- */
-async function instanceExportSeal(serviceKeys: string): Promise<string> {
-  const key = await importSigningKey(serviceKeys, {
-    iss: "engine",
-    ring: "service",
-  });
-  const now = Date.now();
-  return await signClaims(
-    key,
-    {
-      sub: { kind: "service", purpose: "instance-export", anonymous: true },
-      aud: ["api"],
-      exp: now + CLAIMS_MS,
-      rid: crypto.randomUUID(),
-    },
-    now,
-  );
-}
-
-/** The backup Container's calls to githost.internal (backup-egress.ts): per request, the call or the bucket's, and telling BackupDomain. */
-export class BackupEgress extends WorkerEntrypoint<
-  EngineEnv,
-  BackupEgressProps
-> {
-  override fetch(req: Request): Promise<Response> {
-    return backupEgress(req, {
-      run: this.ctx.props.run === true,
-      api: {
-        ApiService: this.env.ApiService,
-        origin: this.env.RUNNER_GATEWAY,
-        seal: () => instanceExportSeal(this.env.SERVICE_KEYS),
-      },
-      // As backupStart names the instance to the Container (BACKUP_HOST).
-      host: new URL(this.env.RUNNER_GATEWAY).host,
-      bucket: backupBucket(this.env.backups),
-      heard: () => this.env.BackupDomain.getByName(BACKUP_OBJECT).heard(),
-      report: (body) =>
-        this.env.BackupDomain.getByName(BACKUP_OBJECT).report(body),
-    });
-  }
-}
-
-/** What RestoreDomain gives its Container's start: that it's the restore's. */
-interface RestoreEgressProps {
-  readonly restore?: true | undefined;
-}
-
-/**
- * The instance-restore claim on one of the restore's calls (restore-egress.ts): the engine's, for api,
- * acting for the administrator who started run `id`, which its purpose names
- * (`instance-restore/<id>`), good for a minute. api takes it only on the restore's own requests, only
- * while that run is going and was theirs (apps/api/src/admin/instance-restore.ts).
- */
-async function instanceRestoreSeal(
-  serviceKeys: string,
-  id: string,
-  by: number,
-): Promise<string> {
-  const key = await importSigningKey(serviceKeys, {
-    iss: "engine",
-    ring: "service",
-  });
-  const now = Date.now();
-  return await signClaims(
-    key,
-    {
-      sub: { kind: "service", purpose: `${INSTANCE_RESTORE}/${id}`, for: by },
-      aud: ["api"],
-      exp: now + CLAIMS_MS,
-      rid: crypto.randomUUID(),
-    },
-    now,
-  );
-}
-
-/** The restore Container's calls to githost.internal (restore-egress.ts). */
-export class RestoreEgress extends WorkerEntrypoint<
-  EngineEnv,
-  RestoreEgressProps
-> {
-  override fetch(req: Request): Promise<Response> {
-    const domain = this.env.RestoreDomain.getByName(RESTORE_OBJECT);
-    return restoreEgress(req, {
-      restore: this.ctx.props.restore === true,
-      api: {
-        ApiService: this.env.ApiService,
-        origin: this.env.RUNNER_GATEWAY,
-      },
-      seal: (id, by) => instanceRestoreSeal(this.env.SERVICE_KEYS, id, by),
-      bucket: backupBucket(this.env.backups),
-      domain: {
-        sealFor: () => domain.sealFor(),
-        resume: () => domain.resume(),
-        progress: (body) => domain.progress(body),
-        heard: () => domain.heard(),
-      },
-    });
-  }
-}
-
-/** api's claim for a site administrator's restore calls: api asked auth first. */
-const RESTORE_ADMIN = { iss: ["api"], purpose: RESTORE_PURPOSE } as const;
-/** The most an administrator's start may be. */
-const START_MAX_BYTES = 1024;
-
 /** repo's seal on a planning call (routes.ts). */
 const PLAN = { iss: ["repo"], purpose: "ci.plan" } as const;
-/** api's claim for a site administrator's backup calls (lib's backup-run.ts): api asked auth first. */
-const BACKUP_ADMIN = { iss: ["api"], purpose: BACKUP_PURPOSE } as const;
-/** api's claim for when the newest good backup was made, which anyone may ask of api. */
-const BACKUP_NEWEST = {
+/** api's claim for the instance's line (lib's instance-status.ts): api asked auth first. */
+const INSTANCE_STATUS = {
   iss: ["api"],
-  purpose: NEWEST_BACKUP_PURPOSE,
+  purpose: INSTANCE_STATUS_PURPOSE,
 } as const;
 
 /**
@@ -352,19 +229,11 @@ export class KeyDoor extends WorkerEntrypoint<
 
 /** EngineService: planning for repo (plan-route.ts), and streams and storage (service.ts: concat, tmp, delete, list, put; logs.ts: a CI log's put, range and get, and expired logs' delete. Imports' uploads are repo's, read back through EngineEgress). */
 export default class EngineService extends WorkerEntrypoint<EngineEnv> {
-  /** The backup (resources.ts crons): hourly, one call, to BackupDomain, which starts one when it's due. */
-  override async scheduled(): Promise<void> {
-    const r = await this.env.BackupDomain.getByName(BACKUP_OBJECT).run();
-    if (!r.started) console.log(`backup: not started: ${r.why}`);
-  }
-
   override async fetch(req: Request): Promise<Response> {
     try {
       const url = new URL(req.url);
       const [, first, route] = url.pathname.split("/");
-      if (first === "backup") return await this.backup(req, url, route);
       if (first === "instance") return await this.instance(req, route);
-      if (first === "restore") return await this.restore(req, route);
       if (
         (first !== "packs" && first !== "logs" && first !== "plan") ||
         route === undefined
@@ -427,115 +296,8 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
   }
 
   /**
-   * A site administrator's backup calls, on api's S(api, backup): `GET /backup`, the latest run and its
-   * report (BackupDomain.status); `POST /backup/run`, start one (`?force=1` passes over the schedule,
-   * never over a run that's going). And `GET /backup/newest`, for anyone, on S(api, backup.newest): when
-   * the newest run that read back whole ended. One call to BackupDomain.
-   */
-  private async backup(
-    req: Request,
-    url: URL,
-    route: string | undefined,
-  ): Promise<Response> {
-    const get = route === undefined && req.method === "GET";
-    const run = route === "run" && req.method === "POST";
-    const newest = route === "newest" && req.method === "GET";
-    if (!get && !run && !newest) {
-      await req.body?.cancel();
-      throw new HttpError({ status: 404, message: "Not found" });
-    }
-    const keys = await importIssuerKeys(
-      this.env.PRINCIPAL_PUBLIC_KEYS,
-      this.env.SERVICE_PUBLIC_KEYS,
-    );
-    requireService(
-      await getAuthClaims(req, { keys, self: "engine" }),
-      newest ? BACKUP_NEWEST : BACKUP_ADMIN,
-    );
-    const domain = this.env.BackupDomain.getByName(BACKUP_OBJECT);
-    if (newest) {
-      const { backup } = await domain.instance();
-      return Response.json({ at: backup?.at ?? null } satisfies NewestBackup);
-    }
-    const answer = get
-      ? await domain.status()
-      : await domain.run(url.searchParams.get("force") === "1");
-    return Response.json(answer);
-  }
-
-  /**
-   * A site administrator's restore, on api's S(api, restore) acting for them: `GET /restore`, the latest
-   * run (RestoreDomain.status); `POST /restore/start?login=<their login>` with {host?, dir?}, start one
-   * from a backup in the bucket (this instance's own host and its newest verified backup by default).
-   * `GET /restore/running?id=&by=`: whether that run is going and theirs, which api asks before it acts
-   * on the restore's claim (on S(api, instance-restore)). One call to RestoreDomain.
-   */
-  private async restore(
-    req: Request,
-    route: string | undefined,
-  ): Promise<Response> {
-    const url = new URL(req.url);
-    const get = route === undefined && req.method === "GET";
-    const start = route === "start" && req.method === "POST";
-    const running = route === "running" && req.method === "GET";
-    if (!get && !start && !running) {
-      await req.body?.cancel();
-      throw new HttpError({ status: 404, message: "Not found" });
-    }
-    const keys = await importIssuerKeys(
-      this.env.PRINCIPAL_PUBLIC_KEYS,
-      this.env.SERVICE_PUBLIC_KEYS,
-    );
-    const claims = requireService(
-      await getAuthClaims(req, { keys, self: "engine" }),
-      running ? { iss: ["api"], purpose: INSTANCE_RESTORE } : RESTORE_ADMIN,
-    );
-    const domain = this.env.RestoreDomain.getByName(RESTORE_OBJECT);
-    if (running) {
-      const id = url.searchParams.get("id") ?? "";
-      const by = Number(url.searchParams.get("by"));
-      return Response.json({ running: await domain.running(id, by) });
-    }
-    if (get) return Response.json(await domain.status());
-    if (claims.acting.kind !== "for")
-      throw new HttpError({
-        status: 403,
-        message: "A restore is started for a site administrator",
-      });
-    const login = url.searchParams.get("login") ?? "";
-    const text = await req.text();
-    if (text.length > START_MAX_BYTES)
-      throw new HttpError({
-        status: 413,
-        type: "contract",
-        message: `a restore's start is at most ${String(START_MAX_BYTES)} bytes`,
-      });
-    let parsed: unknown;
-    try {
-      parsed = text === "" ? {} : JSON.parse(text);
-    } catch {
-      parsed = undefined;
-    }
-    const body = parseStart(parsed);
-    if (body === undefined || login === "")
-      throw new HttpError({
-        status: 400,
-        type: "contract",
-        message:
-          "a restore's start is {host?, dir?}: a host's name, and its backup's folder (backups/<stamp>-<sha12>)",
-      });
-    const host = body.host ?? new URL(this.env.RUNNER_GATEWAY).host;
-    return Response.json(
-      await domain.start(
-        { host, dir: body.dir },
-        { id: claims.acting.id, login },
-      ),
-    );
-  }
-
-  /**
-   * The instance's line for a site administrator, on api's S(api, backup) (program#393): `GET /instance`,
-   * this engine's version beside BackupDomain's newest verified run and whether one runs. One call to BackupDomain.
+   * The instance's line for a site administrator, on api's S(api, instance-status) (program#393):
+   * `GET /instance`, this engine's version and when it was uploaded. No subrequest.
    */
   private async instance(
     req: Request,
@@ -551,18 +313,14 @@ export default class EngineService extends WorkerEntrypoint<EngineEnv> {
     );
     requireService(
       await getAuthClaims(req, { keys, self: "engine" }),
-      BACKUP_ADMIN,
+      INSTANCE_STATUS,
     );
-    const domain = this.env.BackupDomain.getByName(BACKUP_OBJECT);
-    const held = await domain.instance();
     const version = this.env.VERSION;
     const uploaded =
       version === undefined ? Number.NaN : Date.parse(version.timestamp);
     return Response.json({
       version: codeVersionOf(version, this.env.GITHOST_COMMIT).tag,
       deployed_at: Number.isFinite(uploaded) ? uploaded : null,
-      backup: held.backup,
-      backup_running: held.running,
     } satisfies InstanceStatus);
   }
 }

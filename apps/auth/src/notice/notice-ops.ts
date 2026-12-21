@@ -14,6 +14,7 @@ import * as AccountOps from "../account/account-ops.ts";
 import type * as Account from "../account/account.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as Budget from "../budget/budget.ts";
+import type * as Codespace from "../codespace/codespace.ts";
 import * as PlanConfig from "../plan/plan-config.ts";
 import type * as Plan from "../plan/plan.ts";
 import { signService } from "../sign.ts";
@@ -86,20 +87,15 @@ const MONTHS = [
 /** " Using the most: ada/scout ($20.10) and ada/planner ($11.00)."; "" when none is known here. */
 function usingMost(
   context: Account.Context,
-  agents: readonly Inbound.UsageAgent[],
+  used: readonly Inbound.UsageBy[],
 ): string {
-  const named = agents.flatMap((a) => {
-    const name = AgentsSql.selectOwned(context.sql, a.id)?.name;
+  const named = used.flatMap((u) => {
+    const spent = " (" + Budget.usdDown(u.micros) + ")";
+    if ("codespace" in u) return ["codespace " + u.codespace + spent];
+    const name = AgentsSql.selectOwned(context.sql, u.id)?.name;
     return name === undefined
       ? []
-      : [
-          context.entity.login +
-            "/" +
-            name +
-            " (" +
-            Budget.usdDown(a.micros) +
-            ")",
-        ];
+      : [context.entity.login + "/" + name + spent];
   });
   const last = named.pop();
   if (last === undefined) return "";
@@ -187,6 +183,57 @@ function usage(
           : " New CI runs are refused once the account is past its grace; running jobs finish."
         : ""),
     null,
+    now,
+  );
+}
+
+const DAY_MS = 24 * 3600_000;
+
+/** "in about 3 days", "in about a day". */
+function inDays(at: number, now: number): string {
+  const days = Math.max(1, Math.round((at - now) / DAY_MS));
+  return "in about " + (days === 1 ? "a day" : String(days) + " days");
+}
+
+/**
+ * At a repository's owner: a codespace on one of its repositories, whose person's access ended, couldn't
+ * have its unpushed work saved there (codespace-keep-ops.ts). Its people are told as it first couldn't,
+ * soon before the codespace goes, and as it goes, once each for that save; an organization's owners can
+ * act while it's there: let the save through, or give the person access back. Its link is the owners'
+ * list of codespaces, or for a person's own repository, their profile.
+ */
+function codespaceSave(
+  context: Account.Context,
+  n: Codespace.SaveNotice,
+  now: number,
+): void {
+  const { entity } = context;
+  const branch = n.ref.slice("refs/heads/".length);
+  const lead =
+    n.login +
+    "'s access to a repository of " +
+    entity.login +
+    " ended, and the work they hadn't pushed from a codespace on it ";
+  record(
+    context,
+    "codespace-save:" + n.ref + ":" + n.kind,
+    n.kind === "deleted"
+      ? lead +
+          "couldn't be saved to it at " +
+          branch +
+          ". The codespace was deleted with it."
+      : lead +
+          (n.kind === "soon" ? "still can't" : "couldn't") +
+          " be saved to it at " +
+          branch +
+          ". githost tries again until the codespace is deleted with that work, " +
+          inDays(n.at, now) +
+          ". Letting the push through, or giving " +
+          n.login +
+          " access again, keeps it.",
+    entity.type === "Organization"
+      ? "/orgs/" + encodeURIComponent(entity.login) + "/settings/codespaces"
+      : "/" + encodeURIComponent(entity.login),
     now,
   );
 }
@@ -374,6 +421,7 @@ export {
   list,
   peoplePage,
   planPage,
+  codespaceSave,
   record,
   usage,
 };

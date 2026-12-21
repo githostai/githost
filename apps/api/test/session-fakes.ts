@@ -25,6 +25,7 @@ const VIEW: Session.View = {
   workdir: "/w",
   endedAt: null,
   endedWhy: null,
+  stopCause: null,
   unheardAt: null,
   wakeRefused: null,
   waitsUntil: null,
@@ -144,6 +145,11 @@ function sessionAccount(s: Sent): Answer | undefined {
         "x-githost-transcript-to": "37",
         "x-githost-transcript-complete": "true",
       },
+    };
+  if (path === "/transcripts/" + SESSION + "/changes")
+    return {
+      status: 200,
+      body: { at: null, clones: [] } satisfies Session.Changes,
     };
   if (path === "/transcripts/" + SESSION)
     return {

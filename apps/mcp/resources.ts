@@ -1,8 +1,5 @@
 // The mcp Worker's resources (config/resources.ts).
 import {
-  anonLimiter,
-  credentialLimiter,
-  verifyLimiter,
   NONE,
   VERIFY_VARS,
   type ResourcesOf,
@@ -10,16 +7,14 @@ import {
 } from "../../config/resources.ts";
 import { mcpMaxSubrequests } from "./src/routes.ts";
 
-export const resources: ResourcesOf = (mode) => ({
+export const resources: ResourcesOf = () => ({
   ...NONE,
   uses: [
     { owner: "repo", kind: "d1", binding: "directory" },
     { owner: "repo", kind: "d1", binding: "facts" },
   ],
-  ratelimits: [anonLimiter(mode), credentialLimiter(mode), verifyLimiter(mode)],
-  // IMAGE_PROXY_KEYS: api and mcp sign image-proxy URLs in what they render; web alone verifies.
-  secrets: ["SERVICE_KEYS", "IMAGE_PROXY_KEYS"],
-  required: ["SERVICE_KEYS", "IMAGE_PROXY_KEYS"],
+  secrets: ["SERVICE_KEYS"],
+  required: ["SERVICE_KEYS"],
   // Its route table's largest bound (src/routes.ts): POST /mcp's fixed calls and a tool's bound.
   subrequests: mcpMaxSubrequests(),
   // PUBLIC_ORIGIN is the apex: people's pages and auth's authorization server. MCP_ORIGIN is mcp's

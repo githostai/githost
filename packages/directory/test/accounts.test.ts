@@ -15,7 +15,7 @@ import {
   joinKeyByLoginQuery,
   takeJoinClaim,
   releaseJoinClaims,
-  raiseIds,
+  removeUnusedPerson,
 } from "../src/accounts.ts";
 import { Conflict, primary, reads, type Writer } from "../src/d1.ts";
 import {
@@ -55,58 +55,6 @@ const count = (d1: SqliteD1, sql: string): number => {
   const [row] = d1.db.prepare(sql).all();
   return Number(row?.n);
 };
-
-void describe("former ids and ids above a backup's (githost#197)", () => {
-  void it("raises the next account id and agent block past a backup's, once, and never lowers them", async () => {
-    const { d1, w } = fresh();
-    const first = await createAccount(w, { login: "claimer", type: "User" });
-    const agentAt = AGENT_IDS + 7 * BLOCK_SIZE + 3;
-    await raiseIds(w, { account: 500, agent: agentAt });
-    // Asked again, or for less, it changes nothing.
-    await raiseIds(w, { account: 500, agent: agentAt });
-    await raiseIds(w, { account: 20, agent: AGENT_IDS });
-    const next = await createAccount(w, { login: "newcomer", type: "User" });
-    assert.ok(first.id < 500);
-    assert.equal(next.id, 501);
-    const block = await takeIdBlock(w, next.id);
-    assert.equal(block?.block, 8);
-    // Nothing of it is left: no account, no block of nobody's.
-    assert.equal(
-      count(d1, "SELECT COUNT(*) AS n FROM accounts WHERE login_lc LIKE ' %'"),
-      0,
-    );
-    assert.equal(
-      count(d1, "SELECT COUNT(*) AS n FROM id_blocks WHERE owner_id = 0"),
-      0,
-    );
-  });
-
-  void it("keeps the former ids a restore gives a person and an agent, and reads them back by login", async () => {
-    const { w } = fresh();
-    const { id } = await createAccount(w, {
-      login: "hal",
-      type: "User",
-      formerIds: [7, 42],
-    });
-    const plain = await createAccount(w, { login: "ada", type: "User" });
-    const block = await takeIdBlock(w, id);
-    if (block === undefined) throw new Error("no block");
-    await putAgent(w, {
-      id: block.first,
-      ownerId: id,
-      name: "scout",
-      formerIds: [AGENT_IDS + 9],
-    });
-    // A later write of its name keeps them.
-    await putAgent(w, { id: block.first, ownerId: id, name: "scout" });
-    const r = w.reads;
-    assert.deepEqual((await accountByLogin(r, "hal"))?.formerIds, [7, 42]);
-    assert.deepEqual((await accountByLogin(r, "ada"))?.formerIds, []);
-    assert.equal(plain.id > 0, true);
-    const agents = await agentsByLogins(r, ["hal/scout"], "retired-too");
-    assert.deepEqual(agents.get("hal/scout")?.formerIds, [AGENT_IDS + 9]);
-  });
-});
 
 void describe("accounts' writes", () => {
   void it("claims an account with its own tenant, and refuses a taken login whole", async () => {
@@ -775,5 +723,83 @@ void describe("join keys", () => {
     assert.equal(await takeJoinClaim(w, "late", "l"), undefined);
     const [rows] = await primary(w.reads, [joinKeyByLoginQuery("late")]);
     assert.deepEqual(rows, []);
+  });
+});
+
+void describe("removing a person nobody ever used", () => {
+  void it("frees the login, takes the tenant and old logins with it, and answers the same again", async () => {
+    const { d1, w } = fresh();
+    const gone = await createAccount(w, { login: "Typo", type: "User" });
+    const kept = await createAccount(w, { login: "kept", type: "User" });
+    d1.db
+      .prepare(
+        "INSERT INTO owner_redirects (login_lc, account_id, at) VALUES ('old', ?, 1), ('other', ?, 1)",
+      )
+      .run(gone.id, kept.id);
+    assert.equal(await removeUnusedPerson(w, gone.id), undefined);
+    assert.equal(await removeUnusedPerson(w, gone.id), undefined);
+    for (const [table, column] of [
+      ["accounts", "id"],
+      ["tenants", "id"],
+      ["account_tenants", "id"],
+      ["owner_redirects", "account_id"],
+    ] as const)
+      for (const [id, left] of [
+        [gone.id, 0],
+        [kept.id, 1],
+      ])
+        assert.equal(
+          count(
+            d1,
+            `SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ${String(id)}`,
+          ),
+          left,
+          table,
+        );
+    const again = await createAccount(w, { login: "typo", type: "User" });
+    assert.ok(again.id > gone.id, "an id is never given twice");
+  });
+
+  // Each thing an account can hold, put there alone.
+  const HOLDS = {
+    repos:
+      "INSERT INTO repos (owner_id, name, name_lc, created_at, state, at) VALUES (?, 'r', 'r', 1, 'deleted', 1)",
+    agents: "INSERT INTO id_blocks (owner_id) VALUES (?)",
+    projects: "INSERT INTO project_numbers (owner_id, last) VALUES (?, 1)",
+    organizations: "INSERT INTO org_owners (account_id, org_id) VALUES (?, 9)",
+    siteAdmin: "UPDATE accounts SET site_admin = 1 WHERE id = ?",
+  } as const;
+  for (const [held, sql] of Object.entries(HOLDS))
+    void it("leaves everything of one that holds " + held, async () => {
+      const { d1, w } = fresh();
+      const { id } = await createAccount(w, { login: "mona", type: "User" });
+      d1.db.prepare(sql).run(id);
+      assert.deepEqual(await removeUnusedPerson(w, id), {
+        repos: false,
+        agents: false,
+        projects: false,
+        organizations: false,
+        siteAdmin: false,
+        [held]: true,
+      });
+      for (const table of ["accounts", "tenants", "account_tenants"])
+        assert.equal(
+          count(
+            d1,
+            `SELECT COUNT(*) AS n FROM ${table} WHERE id = ${String(id)}`,
+          ),
+          1,
+          table,
+        );
+    });
+
+  void it("never takes an organization", async () => {
+    const { d1, w } = fresh();
+    const org = await createAccount(w, { login: "org", type: "Organization" });
+    assert.notEqual(await removeUnusedPerson(w, org.id), undefined);
+    assert.equal(
+      count(d1, "SELECT COUNT(*) AS n FROM accounts WHERE login_lc = 'org'"),
+      1,
+    );
   });
 });

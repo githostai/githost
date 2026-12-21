@@ -3,6 +3,8 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import queued0001 from "../../migrations/runner-queue/runner-queued/0001-state.sql";
 import migration0008 from "../../migrations/runner-queue/runner/0008-tables.sql";
 import versions0001 from "../../migrations/runner-queue/runner-versions/0001-columns.sql";
+import workflows0001 from "../../migrations/runner-queue/workflows/0001-tables.sql";
+import said0001 from "../../migrations/runner-queue/runner-said/0001-columns.sql";
 import lost0001 from "../../migrations/runner-queue/runner-lost/0001-agents.sql";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
@@ -18,8 +20,12 @@ const runnerMigrations: readonly Migration[] = [
   { aspect: "runner-queued", version: 1, name: "state", sql: queued0001 },
   // What a self-hosted runner runs, as it reports it: an aspect of its own for the same reason.
   { aspect: "runner-versions", version: 1, name: "columns", sql: versions0001 },
+  // What it does with workflow jobs (githost#463): its columns here, and its table, workflows-sql.ts's.
+  { aspect: "workflows", version: 1, name: "tables", sql: workflows0001 },
   // The agents a computer's going stopped (link-actor.ts): an aspect of its own for the same reason.
   { aspect: "runner-lost", version: 1, name: "agents", sql: lost0001 },
+  // What it says of itself for its owner's list (said-actor.ts): an aspect of its own for the same reason.
+  { aspect: "runner-said", version: 1, name: "columns", sql: said0001 },
 ];
 
 type RunnerRow = {
@@ -46,6 +52,11 @@ type RunnerRow = {
   readonly runnerVersion: string | null;
   readonly runnerInstalledVersion: string | null;
   readonly claudeCodeVersion: string | null;
+  readonly os: RunnerQueue.WorkflowOs | null;
+  readonly arch: RunnerQueue.WorkflowArch | null;
+  readonly workflowsRefused: string | null;
+  readonly claudeSignedIn: number | null;
+  readonly saidTold: string | null;
 };
 
 const COLUMNS =
@@ -53,7 +64,9 @@ const COLUMNS =
   "agent_id AS agentId, " +
   "created_at AS createdAt, revoked_at AS revokedAt, seen_at AS seenAt, asked_at AS askedAt, disk_free AS diskFree, budgets, size, image, left_at AS leftAt, left_how AS leftHow, " +
   "machine_state AS machineState, machine_idle_minutes AS machineIdleMinutes, conditions, " +
-  "runner_version AS runnerVersion, runner_installed_version AS runnerInstalledVersion, claude_code_version AS claudeCodeVersion";
+  "runner_version AS runnerVersion, runner_installed_version AS runnerInstalledVersion, claude_code_version AS claudeCodeVersion, " +
+  "os, arch, workflows_refused AS workflowsRefused, " +
+  "claude_signed_in AS claudeSignedIn, said_told AS saidTold";
 
 const valOf = (row: RunnerRow | undefined): RunnerQueue.Val | undefined =>
   row === undefined
@@ -62,6 +75,8 @@ const valOf = (row: RunnerRow | undefined): RunnerQueue.Val | undefined =>
         ...row,
         budgets: row.budgets === null ? null : row.budgets === 1,
         conditions: conditionsOf(row.conditions),
+        claudeSignedIn:
+          row.claudeSignedIn === null ? null : row.claudeSignedIn === 1,
       };
 
 /** The stored conditions; anything unreadable is none. */
@@ -153,30 +168,47 @@ function setImage(sql: SqlStorage, image: AgentImage): void {
   sql.exec("UPDATE runner SET image = ? WHERE k = 1", image);
 }
 
+/** What a report says of the runner beyond its sessions and folders, as `seen` writes it. */
+interface Said {
+  readonly diskFree: number | null;
+  readonly budgets: boolean;
+  readonly conditions: readonly string[];
+  readonly versions: RunnerVersions;
+  /** Left out: neither is known. */
+  readonly platform: RunnerQueue.ReportPlatform | undefined;
+  /** Why it takes no workflow jobs, or null when it said it does. */
+  readonly workflowsRefused: string | null;
+  /** Whether Claude Code is signed in there, or null where it isn't said. */
+  readonly claudeSignedIn: boolean | null;
+}
+
 /**
- * The runner reported in: when, its free disk, whether it can keep a budget, what stands on it and what
- * it runs.
+ * The runner reported in: when, its free disk, whether it can keep a budget, what stands on it, what
+ * it runs, whether Claude Code is signed in there, and what it is and does with workflow jobs.
  */
 function seen(
   sql: SqlStorage,
   now: number,
-  diskFree: number | null,
-  budgets: boolean,
-  conditions: readonly string[],
-  versions: RunnerVersions,
+  said: Said,
 ): RunnerQueue.Val | undefined {
+  const { versions, platform } = said;
   const rows = sql
     .exec<RunnerRow>(
       "UPDATE runner SET seen_at = ?, disk_free = ?, budgets = ?, conditions = ?, " +
-        "runner_version = ?, runner_installed_version = ?, claude_code_version = ? WHERE k = 1 RETURNING " +
+        "runner_version = ?, runner_installed_version = ?, claude_code_version = ?, claude_signed_in = ?, " +
+        "os = ?, arch = ?, workflows_refused = ? WHERE k = 1 RETURNING " +
         COLUMNS,
       now,
-      diskFree,
-      budgets ? 1 : 0,
-      JSON.stringify(conditions),
+      said.diskFree,
+      said.budgets ? 1 : 0,
+      JSON.stringify(said.conditions),
       versions.running ?? null,
       versions.installed ?? null,
       versions.claude ?? null,
+      said.claudeSignedIn === null ? null : said.claudeSignedIn ? 1 : 0,
+      platform?.os ?? null,
+      platform?.arch ?? null,
+      said.workflowsRefused,
     )
     .toArray();
   return valOf(rows[0]);
@@ -253,6 +285,20 @@ function setMachine(
   );
 }
 
+/** What its owner's Account was last told it says of itself (said-actor.ts). */
+function setSaidTold(
+  sql: SqlStorage,
+  told: string,
+): RunnerQueue.Val | undefined {
+  const rows = sql
+    .exec<RunnerRow>(
+      "UPDATE runner SET said_told = ? WHERE k = 1 RETURNING " + COLUMNS,
+      told,
+    )
+    .toArray();
+  return valOf(rows[0]);
+}
+
 /** Whether its owner's Account was last told it's online; undefined: never told. */
 function selectLinkTold(sql: SqlStorage): boolean | undefined {
   const told = sql
@@ -267,6 +313,7 @@ function setLinkTold(sql: SqlStorage, online: boolean): void {
   sql.exec("UPDATE runner SET link_told = ? WHERE k = 1", online ? 1 : 0);
 }
 
+export type { Said };
 /** In the caller's transaction: `agentId` was stopped by the computer's leaving at `leftAt` (1 W). */
 function insertLost(sql: SqlStorage, leftAt: number, agentId: number): void {
   sql.exec(
@@ -289,6 +336,45 @@ function selectLost(
     .toArray();
 }
 
+/**
+ * The agents one leaving stopped, as its computer's person hears them: how many, the first
+ * `limit` of them, and that leaving's time; the newest leaving with any when `leftAt` is undefined.
+ */
+function selectLostAt(
+  sql: SqlStorage,
+  leftAt: number | undefined,
+  limit: number,
+):
+  | {
+      readonly leftAt: number;
+      readonly count: number;
+      readonly agents: readonly number[];
+    }
+  | undefined {
+  const at =
+    leftAt ??
+    sql
+      .exec<{ at: number | null }>("SELECT max(left_at) AS at FROM link_lost")
+      .one().at;
+  if (at === null) return undefined;
+  const count = sql
+    .exec<{ n: number }>(
+      "SELECT count(*) AS n FROM link_lost WHERE left_at = ?",
+      at,
+    )
+    .one().n;
+  if (count === 0) return undefined;
+  const agents = sql
+    .exec<{ agentId: number }>(
+      "SELECT agent_id AS agentId FROM link_lost WHERE left_at = ? ORDER BY agent_id LIMIT ?",
+      at,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.agentId);
+  return { leftAt: at, count, agents };
+}
+
 /** Those told it's back: each row up to and including `last`, in selectLost's order. */
 function deleteLostThrough(
   sql: SqlStorage,
@@ -306,6 +392,7 @@ export {
   deleteLostThrough,
   insertLost,
   selectLost,
+  selectLostAt,
   runnerMigrations as migrations,
   asked,
   endedFirst,
@@ -313,6 +400,7 @@ export {
   selectDiskTold,
   selectLinkTold,
   setLinkTold,
+  setSaidTold,
   setDiskTold,
   insertRunner as insert,
   revokeRunner as revoke,

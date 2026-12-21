@@ -1,6 +1,7 @@
 // The shapes web's pages hold their data in: who's signed in, repositories, code, checks, releases
 // and what happened. The reads that fill them go through each service's typed client
 // (lib/services/request.ts).
+import type * as Service from "@githost/auth/service";
 import { ApiError } from "./api-error";
 import type { CommitProvenance } from "./collab";
 
@@ -366,6 +367,8 @@ export type GitEvent = EventBase &
         reason: LogEntry["reason"];
         /** It rewrote history: the tip it replaced isn't in the new one's (absent: not known). */
         forced?: boolean;
+        /** A push its branch's rule would have refused, let through for a bypasser; absent otherwise. */
+        bypassed?: true;
       } & Provenance)
     | (ConversationBase & {
         type: "pull_request";
@@ -634,6 +637,8 @@ export interface BillingView {
     label: string;
     price: string | null;
     description: string | null;
+    /** What it includes; null is unlimited. */
+    limits: Service.PublicPlan["limits"];
     purchasable: boolean;
   }[];
   hasCustomer: boolean;

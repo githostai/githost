@@ -18,6 +18,7 @@ import {
 } from "@githost/repo/releases-service-client";
 import type { Deps } from "@githost/rest/deps";
 import { serviceClaim } from "../claims/service-claims.ts";
+import { generateNotes } from "@githost/rest/release-notes";
 import * as Releases from "@githost/rest/releases";
 import { repoByName } from "@githost/directory/read";
 import { json, pageQueryOf, pageResponse, bodyMediaOf } from "./rest-http.ts";
@@ -113,6 +114,18 @@ async function postRelease(
     await bodyOf(call.request),
   );
   return json(made, 201, { Location: made.url });
+}
+
+/** @route POST /api/v3/repos/:owner/:repo/releases/generate-notes */
+async function postReleaseNotes(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const deps = await writing(call);
+  return json(
+    await generateNotes(deps, owner, name, await bodyOf(call.request)),
+  );
 }
 
 /** @route PATCH /api/v3/repos/:owner/:repo/releases/:release_id */
@@ -401,5 +414,6 @@ export {
   postAssetComplete,
   postAssetUpload,
   postRelease,
+  postReleaseNotes,
   putAssetPart,
 };

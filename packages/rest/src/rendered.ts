@@ -19,13 +19,16 @@ export interface BodyRepo {
   readonly name: string;
 }
 
-/** `bodies`, each rendered as HTML, in order; undefined where rendering left one out. */
+/**
+ * `bodies`, each rendered as HTML, in order, its images' addresses whole and signed; undefined where
+ * rendering left one out.
+ */
 export async function renderedIn(
   deps: Deps,
   d: BodyRepo,
   bodies: readonly (string | null | undefined)[],
 ): Promise<(string | undefined)[]> {
-  return await bodiesHtml(
+  const rendered = await bodiesHtml(
     {
       directory: deps.directory,
       linkFacts: (numbers) => linkFacts(deps.collab, d.id, numbers),
@@ -40,6 +43,11 @@ export async function renderedIn(
     },
     { full: d.owner + "/" + d.name },
     bodies,
+  );
+  return await Promise.all(
+    rendered.map(async (html) =>
+      html === undefined ? undefined : await deps.wholeImages(html),
+    ),
   );
 }
 

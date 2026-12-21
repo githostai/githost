@@ -15,6 +15,7 @@ import {
   samePlace,
   typedOf,
 } from "../src/lib/keys-form.ts";
+import { dateValue, longDate, setZoneSource } from "../src/lib/format.ts";
 
 const form = (fields: Record<string, string>): FormData => {
   const f = new FormData();
@@ -160,6 +161,32 @@ void test("names, dates, and which problem comes first", () => {
   strictEqual(firstProblem({}), undefined);
   strictEqual(firstProblem({ key: PASTE_AGAIN, requests: "x" }), "requests");
   strictEqual(firstProblem({ key: PASTE_AGAIN }), "key");
+});
+
+void test("a key until a day ends with that day in the giver's zone, east and west of UTC, and reads back as it", () => {
+  const now = Date.parse("2026-12-15T12:00:00Z");
+  for (const [zone, day, ends] of [
+    ["America/Los_Angeles", "2026-12-15", "2026-12-16T07:59:59.999Z"],
+    ["Asia/Tokyo", "2026-12-15", "2026-12-15T14:59:59.999Z"],
+    // On daylight time by then, as it isn't now.
+    ["America/Los_Angeles", "2027-07-01", "2027-07-02T06:59:59.999Z"],
+  ] as const) {
+    setZoneSource(() => zone);
+    const until = Date.parse(ends);
+    deepStrictEqual(readUntil(day, now), { until }, zone);
+    strictEqual(dateValue(until), day);
+  }
+  setZoneSource(() => "America/Los_Angeles");
+  strictEqual(
+    longDate(Date.parse("2026-12-16T07:59:59.999Z")),
+    "December 15, 2026",
+  );
+  // Evening in Los Angeles, the next day in UTC: today can still be chosen, and yesterday can't.
+  const evening = Date.parse("2026-12-16T04:00:00Z");
+  strictEqual(dateValue(evening), "2026-12-15");
+  ok("until" in readUntil("2026-12-15", evening));
+  ok("problem" in readUntil("2026-12-14", evening));
+  setZoneSource(() => undefined);
 });
 
 void test("each refusal lands on its field; one with no words here is said as repo says it", () => {

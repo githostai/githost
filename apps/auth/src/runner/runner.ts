@@ -5,10 +5,11 @@
 // and it speaks the same protocol, signed for by the engine Worker.
 
 import * as Caps from "../caps/caps.ts";
+import type * as Codespace from "../codespace/codespace.ts";
 import type * as Place from "../place/place.ts";
 
 /** What a runner is: a computer someone registered, or the container githost runs an agent in. */
-const RUNNER_KINDS = ["local", "container"] as const;
+const RUNNER_KINDS = ["local", "container", "codespace"] as const;
 type RunnerKind = (typeof RUNNER_KINDS)[number];
 
 /** A runner's name, at most, in characters. */
@@ -25,6 +26,8 @@ const MAX_RUNNERS = Caps.CEILINGS.runners;
 const REMOVED_SHOWN_MS = 30 * 24 * 60 * 60 * 1000;
 /** Accounts on one computer's list, besides whoever registered it. */
 const MAX_ALLOWED = 100;
+/** Computers one step ends when whoever added them may no longer add one (RunnerOps.endAddedBy). */
+const ENDED_PAGE = 20;
 /** Most sessions a runner runs at once. */
 const MAX_CAPACITY = 64;
 /** A runner's capacity when its owner doesn't say. */
@@ -57,10 +60,12 @@ function removedRetryMs(attempt: number): number {
 }
 
 /**
- * Who removed a runner: its owner (DELETE /runners/:id, the person or an org owner), or the computer
- * itself, on its own credential (POST /runner/leave, githostd's `leave`).
+ * Who removed a runner: its owner (DELETE /runners/:id, the person or an org owner), the computer
+ * itself, on its own credential (POST /runner/leave, githost-runner's `leave`), the end of the token it was
+ * added with (`token`), or whoever added it no longer being able to add one there (`adder`: they left
+ * the organization, aren't its owner, or their account ended; githost#549).
  */
-const REVOKED_BY = ["owner", "self"] as const;
+const REVOKED_BY = ["owner", "self", "token", "adder"] as const;
 type RunnerRevokedBy = (typeof REVOKED_BY)[number];
 
 /** A runner as its owner sees it. */
@@ -75,8 +80,14 @@ interface RunnerView {
   /** Whether githost can reach it now (`isOnline`). */
   readonly online: boolean;
   readonly revokedAt: number | null;
-  /** Who removed it, its owner or itself; null while it isn't removed. */
+  /** Who removed it; null while it isn't removed. */
   readonly revokedBy: RunnerRevokedBy | null;
+  /** When it ends without anyone removing it: the token it was added with ends then. Null: never. */
+  readonly endsAt: number | null;
+  /** Whether Claude Code is signed in there, as it last said; null: it hasn't. */
+  readonly claudeSignedIn: boolean | null;
+  /** What stands on it, as it last said, a sentence each. */
+  readonly conditions: readonly string[];
 }
 
 /** Where a computer's credential was last found leaked: it still works, and its owner ends it. */
@@ -91,6 +102,16 @@ interface RunnerKeyFound {
 /** GET /runners/:id: one runner; and to an owner, who can end it, where its credential was found. */
 interface RunnerDetail extends RunnerView {
   readonly keyFound: RunnerKeyFound | null;
+}
+
+/**
+ * POST /runners/ended's body, a runners-end delivery from the person's object (githost#549): the token
+ * `tokenId` that computer `runnerId` was added with ends at `endsAt` (ms; now, for a revoke).
+ */
+interface RunnerEndBody {
+  readonly runnerId: string;
+  readonly tokenId: string;
+  readonly endsAt: number;
 }
 
 /** A runner's address: its owner's account and its id (its RunnerQueue is `r<id>`). */
@@ -120,6 +141,15 @@ interface RunnerVal extends RunnerDef {
   readonly revokedBy: RunnerRevokedBy | null;
   /** Whether its socket is open, as its queue last said, and since when; null: it never had one. */
   readonly link: { readonly open: boolean; readonly at: number } | null;
+  /**
+   * The person's own full-access token it was added with, by its id at the person's (createdBy's)
+   * object, and when it ends: no later than that token. Null for one added signed in, and a container.
+   */
+  readonly madeWith: string | null;
+  readonly endsAt: number | null;
+  /** What it says of itself, as its queue last told it: null and none before it has. */
+  readonly claudeSignedIn: boolean | null;
+  readonly conditions: readonly string[];
 }
 
 /** The SQL row: its kind as text, checked on the way out. */
@@ -138,6 +168,10 @@ type RunnerRow = {
   readonly revokedBy: string | null;
   readonly linked: number | null;
   readonly linkedAt: number | null;
+  readonly madeWith: string | null;
+  readonly endsAt: number | null;
+  readonly claudeSignedIn: number | null;
+  readonly conditions: string | null;
 };
 
 function isRunnerKind(value: unknown): value is RunnerKind {
@@ -146,6 +180,15 @@ function isRunnerKind(value: unknown): value is RunnerKind {
 
 function isRevokedBy(value: unknown): value is RunnerRevokedBy {
   return REVOKED_BY.some((by) => by === value);
+}
+
+/** The conditions as kept: a JSON list of sentences. */
+function conditionsOf(text: string | null): readonly string[] {
+  if (text === null) return [];
+  const kept: unknown = JSON.parse(text);
+  if (!Array.isArray(kept) || !kept.every((c) => typeof c === "string"))
+    throw new Error("runner row: malformed conditions");
+  return kept;
 }
 
 /** A row as a runner; a row that doesn't decode throws rather than pass for one. */
@@ -170,6 +213,11 @@ function fromRunnerRow(row: RunnerRow): RunnerVal {
       row.linked === null || row.linkedAt === null
         ? null
         : { open: row.linked === 1, at: row.linkedAt },
+    madeWith: row.madeWith,
+    endsAt: row.endsAt,
+    claudeSignedIn:
+      row.claudeSignedIn === null ? null : row.claudeSignedIn === 1,
+    conditions: conditionsOf(row.conditions),
   };
 }
 
@@ -178,12 +226,12 @@ function fromRunnerRow(row: RunnerRow): RunnerVal {
  * called within ONLINE_MS, and since its socket closed if it ever had one.
  */
 function isOnline(
-  runner: Pick<RunnerVal, "lastUsedAt" | "link" | "revokedAt">,
+  runner: Pick<RunnerVal, "lastUsedAt" | "link" | "revokedAt" | "endsAt">,
   now: number,
 ): boolean {
-  const { lastUsedAt, link, revokedAt } = runner;
-  // Removed, its credential is refused, though its socket may take a moment to close.
-  if (revokedAt !== null) return false;
+  const { lastUsedAt, link, revokedAt, endsAt } = runner;
+  // Removed or ended, its credential is refused, though its socket may take a moment to close.
+  if (revokedAt !== null || (endsAt !== null && endsAt <= now)) return false;
   if (link?.open === true) return true;
   return (
     lastUsedAt !== null &&
@@ -205,6 +253,9 @@ function viewOfRunner(runner: RunnerVal, now: number): RunnerView {
     online: isOnline(runner, now),
     revokedAt: runner.revokedAt,
     revokedBy: runner.revokedBy,
+    endsAt: runner.endsAt,
+    claudeSignedIn: runner.claudeSignedIn,
+    conditions: runner.conditions,
   };
 }
 
@@ -232,11 +283,27 @@ interface RunnerList {
   readonly runners: readonly RunnerView[];
   /** Removed in the last REMOVED_SHOWN_MS, newest first. */
   readonly removed: readonly RunnerView[];
+  /** Its person's own codespaces, a start can go to (program#474), by name: only to that person, else none. */
+  readonly codespaces: readonly RunnerCodespace[];
 }
 
-/** PUT /runners/:id/capacity. */
-interface RunnerCapacity {
+/** A person's own codespace, as a place a start can go: what the start form and an agent's place choice say of it. */
+interface RunnerCodespace {
+  readonly id: string;
+  /** Its runner's name, which a start names it by. */
+  readonly name: string;
+  readonly displayName: string;
+  /** How many agents it takes at once, as githost-runner there last said. */
   readonly capacity: number;
+  /** The person's agents with a live session there. */
+  readonly live: number;
+  /** Whether its person said agents may work there, and githost-runner stands by. */
+  readonly standingBy: boolean;
+  readonly state: Codespace.Val["state"];
+  /** Whether Claude is signed in there, as it last said; null: it hasn't said. */
+  readonly signedIn: boolean | null;
+  /** Why Claude Code's sandbox can't start there, as it last said; null: it can. */
+  readonly sandboxRefused: string | null;
 }
 
 /** POST /runner/verify's answer: runner claims for its RunnerQueue, and whose it is. */
@@ -288,7 +355,8 @@ interface RunnerAllowedChange {
  * Whether `by` may start agents on a computer: whoever registered it, someone on its list, or an agent
  * of the owner's whose own session runs there (`beside`, its runner), starting helpers beside itself.
  * Being chosen for a computer is the owner's choice, and its helpers live with it; an agent anywhere
- * else, the owner's own in a container included, needs the list.
+ * else, the owner's own in a container included, needs the list. A person's own codespace has no list
+ * (program#474): only its person, and the agents at work in it, start agents there.
  */
 function mayStartOn(
   runner: RunnerVal,
@@ -296,7 +364,19 @@ function mayStartOn(
   listed: (runnerId: string) => boolean,
   beside: string | undefined,
 ): boolean {
-  return runner.createdBy === by || listed(runner.id) || runner.id === beside;
+  return (
+    runner.createdBy === by ||
+    runner.id === beside ||
+    (runner.kind !== "codespace" && listed(runner.id))
+  );
+}
+
+/**
+ * POST /runners/adder-gone, at an organization: the person auth acts for may no longer add a computer
+ * there, as of `at` (ms), so those they added by then end (RunnerOps.endAddedBy).
+ */
+interface RunnerAdderGoneBody {
+  readonly at: number;
 }
 
 /** POST /runners/pick. */
@@ -316,6 +396,11 @@ interface RunnerPickBody {
   readonly resumes?: string | null;
   /** Where the agent last ran, as its own record says; null: never, or only in somebody's own Claude Code. */
   readonly ran?: LastRan | null;
+  /**
+   * The start is `by`'s own act just now, not githost starting it again in their name: only such a start by
+   * a codespace's person brings it up (program#474). Absent: not.
+   */
+  readonly asked?: boolean;
 }
 
 /** The runner an agent's last session ran on, and what kind (null: from before sessions kept it). */
@@ -347,10 +432,11 @@ type RunnerPick =
       /** A computer, for an agent that goes to githost when it's offline or full, and can. */
       readonly overflows?: boolean;
       /**
-       * Another computer than the one its conversation is on, because that one is offline (githost#237):
-       * the start begins a new conversation here, and says why.
+       * Another computer than the one its conversation is on, because that one is offline; or githost,
+       * because the computer it ran on was removed with none left and nobody chose where it runs
+       * (githost#237): the start begins a new conversation here, and says why.
        */
-      readonly moved?: "offline";
+      readonly moved?: "offline" | "removed";
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
   | {
@@ -453,6 +539,7 @@ function chooseRunner(loads: readonly RunnerLoad[], now: number): RunnerPick {
 
 export type {
   RunnerRef as Ref,
+  RunnerEndBody as EndBody,
   RunnerDef as Def,
   RunnerVal as Val,
   RunnerRow as Row,
@@ -464,11 +551,12 @@ export type {
   RunnerKeyFound as KeyFound,
   RunnerDetail as Detail,
   RunnerList as List,
-  RunnerCapacity as Capacity,
+  RunnerCodespace as CodespaceEntry,
   RunnerStartSecrets as StartSecrets,
   RunnerVerified as Verified,
   RunnerContainer as Container,
   RunnerPickBody as PickBody,
+  RunnerAdderGoneBody as AdderGoneBody,
   LastRan,
   RunnerPick as Pick,
   RunnerAllowed as Allowed,
@@ -477,6 +565,7 @@ export type {
 };
 export {
   REMOVED_SHOWN_MS,
+  ENDED_PAGE,
   MAX_ALLOWED,
   mayStartOn,
   CONTAINER_NAME,

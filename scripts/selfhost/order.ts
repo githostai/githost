@@ -2,12 +2,12 @@
 //
 // Cloudflare refuses a binding to a Worker that doesn't exist ([10143]), so each Worker goes up after every
 // Worker it binds: the graph's edges, leaves first. One edge runs against that order (config/workers.ts
-// Edge.against): engine binds api, which binds engine. Where both are live, the order leaves that edge out, and
-// engine goes up before api as api's binding needs. On a fresh instance api doesn't exist yet, so engine goes
-// up once without the edge first (`first`), and again with it after api (`afterFirst`).
+// Edge.against): hooks binds api, which binds repo, which binds hooks. Where all are live, the order leaves
+// that edge out, and hooks goes up before api. On a fresh instance api doesn't exist yet, so hooks goes up once
+// without the edge first (`first`), and again with it after api (`afterFirst`).
 import {
   orderedEdges,
-  WORKERS,
+  DEPLOYED,
   type Role,
   type WorkerSpec,
 } from "../../config/workers.ts";
@@ -16,7 +16,7 @@ import {
 export const WITHOUT_AGAINST_ENV = "GITHOST_WITHOUT_AGAINST";
 
 /** Every Worker, each after the Workers it binds but by an edge against the order. */
-export function deployOrder(workers: readonly WorkerSpec[] = WORKERS): Role[] {
+export function deployOrder(workers: readonly WorkerSpec[] = DEPLOYED): Role[] {
   const order: Role[] = [];
   const visit = (role: Role, path: readonly Role[]) => {
     if (order.includes(role)) return;
@@ -36,7 +36,7 @@ export function deployOrder(workers: readonly WorkerSpec[] = WORKERS): Role[] {
 export function afterFirst(
   order: readonly Role[],
   firsts: readonly Role[],
-  workers: readonly WorkerSpec[] = WORKERS,
+  workers: readonly WorkerSpec[] = DEPLOYED,
 ): Role[] {
   const out = [...order];
   for (const { role, to } of against(workers)) {
@@ -51,7 +51,7 @@ export function afterFirst(
 
 /** The edges against the order: `role` binds `to`, which deploys after it on a fresh instance. */
 export function against(
-  workers: readonly WorkerSpec[] = WORKERS,
+  workers: readonly WorkerSpec[] = DEPLOYED,
 ): { role: Role; to: Role }[] {
   return workers.flatMap((w) =>
     w.binds
@@ -71,7 +71,7 @@ export function against(
 export function first(
   scope: readonly Role[],
   isLive: (role: Role) => boolean,
-  workers: readonly WorkerSpec[] = WORKERS,
+  workers: readonly WorkerSpec[] = DEPLOYED,
 ): Role[] {
   return against(workers)
     .filter(({ role, to }) => scope.includes(role) && !isLive(to))

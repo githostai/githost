@@ -24,6 +24,9 @@ async function callProject(
     method,
     headers: {
       ...formatAuthorization(access.token),
+      ...(access.zone === undefined
+        ? {}
+        : { [Projects.ZONE_HEADER]: access.zone }),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -52,6 +55,9 @@ async function writeItem(
     method,
     headers: {
       ...formatAuthorization(access.token),
+      ...(access.zone === undefined
+        ? {}
+        : { [Projects.ZONE_HEADER]: access.zone }),
       "Content-Type": "application/json",
     },
     body: JSON.stringify(body),
@@ -219,6 +225,7 @@ async function listItems(
   if (q.after !== undefined) params.set("after", q.after);
   if (q.texts) params.set("texts", "1");
   if (q.whole) params.set("whole", "1");
+  if (q.query !== "") params.set("query", q.query);
   return (
     await callProject(access, projectId, "GET", "/items?" + params.toString())
   ).json<Projects.FramedItems>();
@@ -490,6 +497,7 @@ function insightsParams(q: Projects.InsightsQuery): URLSearchParams {
     );
   if (q.measure !== null) p.set("measure", q.measure);
   if (q.filter !== null) p.set("filter", q.filter);
+  if (q.zone !== null) p.set("zone", q.zone);
   return p;
 }
 
@@ -526,6 +534,7 @@ async function burnup(
   if (q.from !== null) p.set("from", String(q.from));
   if (q.to !== null) p.set("to", String(q.to));
   if (q.filter !== null) p.set("filter", q.filter);
+  if (q.zone !== null) p.set("zone", q.zone);
   return (
     await callProject(
       access,
@@ -806,6 +815,16 @@ async function accessOf(
   ).json<Projects.FramedAccess>();
 }
 
+/** GET /assignable: whom a draft may be assigned to, by id (a writer's). */
+async function assignableOf(
+  access: Projects.ProjectAccess,
+  projectId: number,
+): Promise<Projects.AssignableAnswer> {
+  return (
+    await callProject(access, projectId, "GET", "/assignable")
+  ).json<Projects.AssignableAnswer>();
+}
+
 /** PUT /base-role: what every member of the organization may do here. */
 async function setBaseRole(
   access: Projects.ProjectAccess,
@@ -995,6 +1014,7 @@ export {
   deleteStatusUpdate,
   pageOf as page,
   accessOf as access,
+  assignableOf as assignable,
   setBaseRole,
   updateCollaborators,
   updateTeamCollaborators,

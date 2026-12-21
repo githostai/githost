@@ -1,6 +1,6 @@
 ---
 /**
- * A moment, relative ("2 h ago") with the moment, as people read it in their own zone, in its
+ * A moment, relative ("2 hours ago") with the moment, as people read it in their own zone, in its
  * title; `datetime` keeps ISO for machines. The server writes it in the reader's zone where it
  * knows it; `data-f` lets the browser write it again in its own (Layout's script), so a render
  * that couldn't know (a stranger's cached page) or guessed wrong still reads right.
@@ -8,23 +8,25 @@
  *
  * @example <Time at={c.author.at} />
  */
-import { clock, iso, lasting, longDate, moment, momentDay, relative, relativeWords } from "../lib/format";
+import { clock, iso, lasting, longDate, moment, momentDay, relative, relativeWords, timeOfDay } from "../lib/format";
 interface Props {
   /** Milliseconds since the epoch. */
   at: number;
   verb?: string | undefined;
   /** "long": the day, written out ("December 3, 2026"), for facts that are dates, not events. */
-  /** "words": relative, spelled out ("10 days ago"), for beside a long date. */
+  /** "words": relative, and past a month the day written out ("on December 3, 2026"), for beside a long date. */
   /** "date": the day, short ("Mar 14", with the year when it isn't this one), for a deadline. */
   /** "moment": the moment written out ("Dec 15, 2026, 10:02 AM PST"), where it's the page's subject. */
   /** "clock": the time of day ("10:02 AM PST"), for a moment within the hour or so. */
-  /** "lasting": how long it has gone on ("for 14 h"), for a state that still holds. */
-  format?: "relative" | "lasting" | "long" | "words" | "date" | "moment" | "clock";
+  /** "time": the time of day alone ("10:02 AM"), under a heading that says its day; the zone is in its title. */
+  /** "lasting": how long it has gone on ("for 14 hours"), for a state that still holds. */
+  format?: "relative" | "lasting" | "long" | "words" | "date" | "moment" | "clock" | "time";
 }
 const { at, verb, format = "relative" } = Astro.props;
 const text =
   format === "moment" ? moment(at)
   : format === "clock" ? clock(at)
+  : format === "time" ? timeOfDay(at)
   : format === "long" ? longDate(at)
   : format === "lasting" ? lasting(at)
   : format === "words" ? relativeWords(at)

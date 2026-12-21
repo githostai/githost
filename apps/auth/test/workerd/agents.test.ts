@@ -10,9 +10,7 @@ import { describe, expect, it } from "vitest";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as Account from "../../src/account/account.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
-import * as CapsSql from "../../src/caps/caps-sql.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
-import * as StopSql from "../../src/stop/stop-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import {
@@ -97,6 +95,36 @@ describe("making an agent", () => {
     expect(await placed("org", "ours")).toBeNull();
   });
 
+  it("makes it with no token where the caller asks for none, and answers none", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    const made = await asPerson("POST", "/agents", {
+      name: "lead",
+      displayName: null,
+      budget: 20_000_000,
+      grant: null,
+      firstToken: false,
+    });
+    expect(made.status).toBe(201);
+    expect(field(made.body, "agent")).toBeDefined();
+    expect(field(made.body, "chain")).toBeDefined();
+    expect(made.body).not.toHaveProperty("token");
+    const id = Number(field(made.body, "agent", "accountId"));
+    const tokens = await runInDurableObject(
+      env.AccountDomain.get(
+        env.AccountDomain.idFromName(Account.objectName({ accountId: id })),
+      ),
+      (_i, state) =>
+        state.storage.sql
+          .exec<{ n: number }>("SELECT count(*) AS n FROM Token")
+          .one().n,
+    );
+    expect(tokens).toBe(0);
+    // Left out, it's made with one, as before.
+    expect(field((await create("other")).body, "token", "token")).toEqual(
+      expect.any(String),
+    );
+  });
+
   it("numbers it from the owner's block and makes it whole: row, grant, a first token that verifies", async () => {
     await makeWorld(AGENTS_FIXTURES.create);
     const grant = {
@@ -142,6 +170,8 @@ describe("making an agent", () => {
       body: JSON.stringify({ aud: ["repo"], rid: "test", meter: null }),
     });
     expect(verified.status).toBe(200);
+    // Beside its seal, what its grant lets it do.
+    expect(field(await verified.json(), "grantScopes")).toEqual(grant.scopes);
   });
 
   it("holds a name in any case, and the next agent takes the next id", async () => {
@@ -453,506 +483,6 @@ describe("the acceptance interface's agents", () => {
       caller: { ...acceptanceAgent.caller, iss: "web" },
     });
     expect(asWeb.status).toBe(403);
-  });
-});
-
-describe("a site administrator's restore of an agent from a backup", () => {
-  async function rebuild(
-    owner: "person" | "org",
-    body: Record<string, unknown>,
-    token?: string,
-  ): Promise<{ status: number; body: unknown }> {
-    const response = await stubOf(owner).fetch("https://auth/agents/restore", {
-      method: "POST",
-      headers: {
-        Authorization:
-          "Bearer " +
-          (token ??
-            (await serviceSeal("api", "admin", { for: ACCOUNTS.admin }))),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        displayName: null,
-        creator: null,
-        grant: null,
-        token: false,
-        mayStart: true,
-        ...body,
-      }),
-    });
-    return { status: response.status, body: await response.json<unknown>() };
-  }
-
-  async function treeOf(id: unknown) {
-    if (typeof id !== "number") throw new Error("no id");
-    return await runInDurableObject(
-      env.AccountDomain.getByName(Account.objectName({ accountId: id })),
-      (_instance, state) => ({
-        tree: AgentsSql.selectTree(state.storage.sql, id),
-        grant: AgentsSql.selectGrant(state.storage.sql, id)?.grant,
-      }),
-    );
-  }
-
-  const EMPTY = {
-    scopes: {},
-    repos: [],
-    refs: null,
-    paths: null,
-    expiresAt: null,
-    makesRepos: false,
-  };
-
-  it("makes it by its creator, its grant to come empty, and no token", async () => {
-    await makeWorld(AGENTS_FIXTURES.rebuild);
-    const made = await rebuild("person", {
-      name: "builder",
-      creator: "Mona",
-      grant: "pending",
-    });
-    expect(made.status).toBe(201);
-    expect(field(made.body, "token")).toBeNull();
-    expect(field(made.body, "report")).toEqual({
-      creator: "ok",
-      grant: "pending",
-    });
-    expect(await treeOf(field(made.body, "agent", "accountId"))).toEqual({
-      tree: { creatorId: ACCOUNTS.person, chain: [ACCOUNTS.person] },
-      grant: EMPTY,
-    });
-  });
-
-  it("makes it with its switch as the backup kept it, and refuses a body that doesn't say (#530)", async () => {
-    await makeWorld(AGENTS_FIXTURES.rebuild);
-    const switchOf = async (made: { body: unknown }) => {
-      const id = field(made.body, "agent", "accountId");
-      if (typeof id !== "number") throw new Error("no id");
-      return await runInDurableObject(
-        env.AccountDomain.getByName(Account.objectName({ accountId: id })),
-        (_instance, state) => AgentsSql.selectMayStart(state.storage.sql, id),
-      );
-    };
-    const off = await rebuild("person", { name: "quiet", mayStart: false });
-    expect(off.status).toBe(201);
-    expect(await switchOf(off)).toBe(false);
-    // With no grant at all, which no regrant reaches after.
-    expect(await switchOf(await rebuild("person", { name: "loud" }))).toBe(
-      true,
-    );
-    expect(
-      (await rebuild("person", { name: "unsaid", mayStart: undefined })).status,
-    ).toBe(422);
-  });
-
-  it("chains an agent made by another of the owner's agents through it", async () => {
-    await makeWorld(AGENTS_FIXTURES.rebuild);
-    expect((await construct("agent")).status).toBe(201);
-    const made = await rebuild("person", {
-      name: "child",
-      creator: "mona/scout",
-    });
-    expect(field(made.body, "report")).toEqual({
-      creator: "ok",
-      grant: "none",
-    });
-    expect(await treeOf(field(made.body, "agent", "accountId"))).toEqual({
-      tree: {
-        creatorId: ACCOUNTS.agent,
-        chain: [ACCOUNTS.agent, ACCOUNTS.person],
-      },
-      grant: null,
-    });
-  });
-
-  it("fails closed for a creator who isn't here or couldn't have made it: its person owner's, no access", async () => {
-    await makeWorld(AGENTS_FIXTURES.rebuild);
-    for (const [name, creator] of [
-      ["a", "nobody"],
-      ["b", "hubot"],
-      ["c", "octo-org/scout"],
-      ["d", "mona/none"],
-    ] as const) {
-      const made = await rebuild("person", { name, creator });
-      expect(field(made.body, "report"), creator).toEqual({
-        creator: "unresolved",
-        grant: "empty",
-      });
-      expect(await treeOf(field(made.body, "agent", "accountId"))).toEqual({
-        tree: { creatorId: ACCOUNTS.person, chain: [ACCOUNTS.person] },
-        grant: EMPTY,
-      });
-    }
-  });
-
-  it("makes an organization's by a person here, or with none the organization as its root", async () => {
-    await makeWorld(AGENTS_FIXTURES.rebuild);
-    for (const who of ["org", "stranger"] as const)
-      expect((await construct(who)).status).toBe(201);
-    const byPerson = await rebuild("org", { name: "ci", creator: "hubot" });
-    expect(byPerson.status).toBe(201);
-    expect(
-      (await treeOf(field(byPerson.body, "agent", "accountId"))).tree,
-    ).toEqual({ creatorId: ACCOUNTS.stranger, chain: [ACCOUNTS.stranger] });
-    const rooted = await rebuild("org", { name: "old", grant: "empty" });
-    expect(field(rooted.body, "report")).toEqual({
-      creator: "none",
-      grant: "empty",
-    });
-    expect(await treeOf(field(rooted.body, "agent", "accountId"))).toEqual({
-      tree: { creatorId: ACCOUNTS.org, chain: [ACCOUNTS.org] },
-      grant: EMPTY,
-    });
-  });
-
-  it("makes a stopped agent stopped, as it was, and only whoever could have lifted it lifts it (#197)", async () => {
-    await makeWorld(AGENTS_FIXTURES.rebuild);
-    expect((await construct("agent")).status).toBe(201);
-    const markOf = async (id: unknown) => {
-      if (typeof id !== "number") throw new Error("no id");
-      return await runInDurableObject(
-        env.AccountDomain.getByName(Account.objectName({ accountId: id })),
-        (_instance, state) => ({
-          mark: StopSql.selectMark(state.storage.sql, id),
-          // Its first grant, as its home is told it, carries the stop.
-          version: AgentsSql.selectGrant(state.storage.sql, id)?.version,
-        }),
-      );
-    };
-    // A person's stop: by their login then; the id behind it is the restoring administrator's,
-    // never a namesake's here.
-    const byPerson = await rebuild("person", {
-      name: "held",
-      creator: "mona",
-      stopped: { by: "mona", at: 1_000, rank: "person", why: "too costly" },
-    });
-    expect(byPerson.status).toBe(201);
-    const heldId = field(byPerson.body, "agent", "accountId");
-    expect(await markOf(heldId)).toEqual({
-      mark: {
-        at: 1_000,
-        by: { id: ACCOUNTS.admin, login: "mona", rank: "person" },
-        why: "too costly",
-      },
-      version: 0,
-    });
-    // An agent's stop, by one above it in its restored chain: that agent, so the chain still ranks it.
-    const byAgent = await rebuild("person", {
-      name: "below",
-      creator: "mona/scout",
-      stopped: { by: "mona/scout", at: 2_000, rank: "agent", why: "" },
-    });
-    expect(
-      (await markOf(field(byAgent.body, "agent", "accountId"))).mark,
-    ).toEqual({
-      at: 2_000,
-      by: { id: ACCOUNTS.agent, login: "mona/scout", rank: "agent" },
-      why: "",
-    });
-    // Its page says so, and its person owner may lift it, as before.
-    const person = await principalSeal("person", "session");
-    if (typeof heldId !== "number") throw new Error("no id");
-    const agent = env.AccountDomain.getByName(
-      Account.objectName({ accountId: heldId }),
-    );
-    const tree = await agent.fetch("https://auth/tree", {
-      headers: { Authorization: "Bearer " + person },
-    });
-    expect(field(await tree.json<unknown>(), "stopped")).toEqual({
-      reason: "stopped",
-      at: 1_000,
-      by: "mona",
-      rank: "person",
-      why: "too costly",
-    });
-    const lifted = await agent.fetch("https://auth/stop", {
-      method: "DELETE",
-      headers: { Authorization: "Bearer " + person },
-    });
-    await lifted.body?.cancel();
-    expect(lifted.status).toBe(204);
-    // A malformed stop is refused, and nothing is made.
-    expect(
-      (
-        await rebuild("person", {
-          name: "bad",
-          stopped: { by: "mona", at: 1, rank: "admin", why: "" },
-        })
-      ).status,
-    ).toBe(422);
-  });
-
-  it("makes every agent the owner had, past a cap set below them since, and no new one (#197)", async () => {
-    await makeWorld(AGENTS_FIXTURES.rebuild);
-    await runInDurableObject(stubOf("person"), (_instance, state) => {
-      CapsSql.insertChange(state.storage.sql, ACCOUNTS.person, {
-        name: "agents",
-        cap: 2,
-        byId: ACCOUNTS.admin,
-        byLogin: "ada",
-        reason: null,
-        at: 1_000,
-      });
-    });
-    for (const name of ["one", "two", "three"])
-      expect((await rebuild("person", { name })).status, name).toBe(201);
-    const fourth = await create("four");
-    expect(fourth.status).toBe(422);
-    expect(field(fourth.body, "type")).toBe("too_many_agents");
-  });
-
-  it("makes its token when asked, and refuses any caller but api's administrator claim", async () => {
-    await makeWorld(AGENTS_FIXTURES.rebuild);
-    const tokened = await rebuild("person", { name: "t", token: true });
-    expect(typeof field(tokened.body, "token", "token")).toBe("string");
-    for (const token of [
-      await principalSeal("person", "full"),
-      await serviceSeal("api", "agents", { for: ACCOUNTS.admin }),
-      await serviceSeal("web", "admin", { for: ACCOUNTS.admin }),
-    ])
-      expect(
-        (await rebuild("person", { name: "x" }, token)).status,
-      ).toBeGreaterThanOrEqual(401);
-    expect((await rebuild("person", { name: "x", grant: "all" })).status).toBe(
-      422,
-    );
-  });
-});
-
-describe("a site administrator sets a restored agent's grant once", () => {
-  async function at(
-    id: number,
-    method: string,
-    path: string,
-    body: unknown,
-    token?: string,
-  ): Promise<{ status: number; body: unknown }> {
-    const response = await env.AccountDomain.getByName(
-      Account.objectName({ accountId: id }),
-    ).fetch("https://auth" + path, {
-      method,
-      headers: {
-        Authorization:
-          "Bearer " +
-          (token ??
-            (await serviceSeal("api", "admin", { for: ACCOUNTS.admin }))),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-    });
-    return { status: response.status, body: await response.json<unknown>() };
-  }
-
-  async function restored(name: string, creator: string): Promise<number> {
-    const made = await at(ACCOUNTS.person, "POST", "/agents/restore", {
-      name,
-      displayName: null,
-      creator,
-      grant: "pending",
-      token: false,
-      mayStart: true,
-    });
-    const id = field(made.body, "agent", "accountId");
-    if (typeof id !== "number") throw new Error("not made");
-    return id;
-  }
-
-  const grant = (repos: number[], level: "read" | "write" = "read") => ({
-    grant: {
-      scopes: { contents: level },
-      repos,
-      refs: null,
-      paths: null,
-      expiresAt: null,
-      makesRepos: false,
-    },
-    version: null,
-  });
-
-  it("tells its home the end the backup carried, with its first grant, from the instance's restore alone, and refuses one that isn't a time (#188)", async () => {
-    await makeWorld(AGENTS_FIXTURES.rebuild);
-    // The instance's restore, as api seals it (admin/instance-restore.ts).
-    const restoring = await serviceSeal("api", "admin", {
-      on: await principalSeal("admin", "restore"),
-    });
-    const firstGrant = async (
-      name: string,
-      endedAt?: unknown,
-      token = restoring,
-    ) => {
-      const made = await at(
-        ACCOUNTS.person,
-        "POST",
-        "/agents/restore",
-        {
-          name,
-          displayName: null,
-          creator: "mona",
-          grant: "pending",
-          token: false,
-          mayStart: true,
-          ...(endedAt === undefined ? {} : { endedAt }),
-        },
-        token,
-      );
-      const id = field(made.body, "agent", "accountId");
-      if (typeof id !== "number") return made.status;
-      // What its home was told: the delivery to the owner's Tenant (worker.ts's fake records it).
-      const sent = await sentTo(
-        env.TenantDomain,
-        "t" + String(ACCOUNTS.person),
-      );
-      return sent
-        .filter((x) => x.path === "/replication/deliver")
-        .flatMap((x): unknown[] => {
-          const events: unknown = field(x.body, "events");
-          return field(x.body, "stream", "id") === id && Array.isArray(events)
-            ? events
-            : [];
-        })
-        .find((e) => field(e, "type") === "account/grant");
-    };
-    expect(await firstGrant("ended", 1_500)).toMatchObject({
-      version: 0,
-      restoredEnd: 1_500,
-    });
-    expect(await firstGrant("never", null)).toMatchObject({
-      version: 0,
-      restoredEnd: null,
-    });
-    // A backup that can't say tells its home nothing: the empty grant is the end there.
-    expect(await firstGrant("unsaid")).not.toHaveProperty("restoredEnd");
-    expect(await firstGrant("garbled", "yesterday")).toBe(422);
-    // A site administrator's own seal sets no end: only the restore's does.
-    expect(
-      await firstGrant(
-        "admin-said",
-        1_500,
-        await serviceSeal("api", "admin", { for: ACCOUNTS.admin }),
-      ),
-    ).toBe(403);
-  });
-
-  it("sets it while it's the restore's empty grant, then refuses (409)", async () => {
-    await makeWorld(AGENTS_FIXTURES.rebuild);
-    const id = await restored("builder", "mona");
-    const set = await at(id, "PUT", "/grant", grant([7]));
-    expect([set.status, set.body]).toEqual([
-      200,
-      { version: 1, grant: grant([7]).grant },
-    ]);
-    const again = await at(id, "PUT", "/grant", grant([8]));
-    expect([again.status, field(again.body, "type")]).toEqual([
-      409,
-      "grant-set",
-    ]);
-    // Another caller's claim isn't an administrator's restore.
-    const web = await at(
-      id,
-      "PUT",
-      "/grant",
-      grant([7]),
-      await serviceSeal("web", "admin", { for: ACCOUNTS.admin }),
-    );
-    expect(web.status).toBe(403);
-  });
-
-  it("puts back the person's choice the backup kept, theirs still; no one else writes one (#105)", async () => {
-    await makeWorld(AGENTS_FIXTURES.rebuild);
-    const id = await restored("builder", "mona");
-    const kept = { by: ACCOUNTS.person, at: 1_000, grant: grant([7]).grant };
-    // An agent's id is no person's choice.
-    const byAgent = await at(id, "PUT", "/grant", {
-      ...grant([7]),
-      chosen: { ...kept, by: ACCOUNTS.agent },
-    });
-    expect(byAgent.status).toBe(422);
-    const set = await at(id, "PUT", "/grant", { ...grant([7]), chosen: kept });
-    expect(set.status).toBe(200);
-    const read = await at(
-      id,
-      "GET",
-      "/grant",
-      undefined,
-      await principalSeal("person", "session"),
-    );
-    expect(field(read.body, "chosen")).toEqual(kept);
-    // Only while the restore's empty grant stands: after that, a site admin can't put a wider one
-    // over the person's, since only a person lifts it.
-    const again = await at(id, "PUT", "/grant", {
-      ...grant([7, 8]),
-      chosen: { ...kept, grant: grant([7, 8]).grant },
-    });
-    expect([again.status, field(again.body, "type")]).toEqual([
-      409,
-      "grant-set",
-    ]);
-    expect(
-      field(
-        (
-          await at(
-            id,
-            "GET",
-            "/grant",
-            undefined,
-            await principalSeal("person", "session"),
-          )
-        ).body,
-        "chosen",
-      ),
-    ).toEqual(kept);
-    // The person's own PUT /grant can't write a choice as such: setting the grant is the choice.
-    const own = await at(
-      id,
-      "PUT",
-      "/grant",
-      { ...grant([7]), version: 1, chosen: kept },
-      await principalSeal("person", "session"),
-    );
-    expect([own.status, field(own.body, "message")]).toEqual([
-      422,
-      "chosen: only a restore puts back a person's choice",
-    ]);
-  });
-
-  it("refuses a retired agent, though it holds the restore's empty grant (409)", async () => {
-    await makeWorld(AGENTS_FIXTURES.rebuild);
-    const id = await restored("builder", "mona");
-    const retired = await env.AccountDomain.getByName(
-      Account.objectName({ accountId: id }),
-    ).fetch("https://auth/retire", {
-      method: "POST",
-      headers: {
-        Authorization: "Bearer " + (await principalSeal("person", "session")),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ reason: null }),
-    });
-    expect(retired.status).toBe(202);
-    const set = await at(id, "PUT", "/grant", grant([7]));
-    expect([set.status, field(set.body, "type")]).toEqual([409, "retired"]);
-  });
-
-  it("doesn't nest it in its creator's when its creator is an agent (#105)", async () => {
-    await makeWorld(AGENTS_FIXTURES.rebuild);
-    expect((await construct("agent")).status).toBe(201);
-    await runInDurableObject(stubOf("agent"), (_instance, state) => {
-      AgentsSql.upsertGrant(state.storage.sql, ACCOUNTS.agent, {
-        version: 0,
-        grant: grant([7]).grant,
-      });
-    });
-    const id = await restored("child", "mona/scout");
-    // Wider than its creator's in repositories and in level: grants don't nest.
-    const wider = await at(id, "PUT", "/grant", grant([7, 8], "write"));
-    expect([wider.status, wider.body]).toEqual([
-      200,
-      { version: 1, grant: grant([7, 8], "write").grant },
-    ]);
-    const again = await at(id, "PUT", "/grant", grant([7]));
-    expect([again.status, field(again.body, "type")]).toEqual([
-      409,
-      "grant-set",
-    ]);
   });
 });
 

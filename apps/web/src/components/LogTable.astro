@@ -95,7 +95,7 @@ const anyKept = entries.some((l) => keptOf(l) !== null);
   .kept-in { display: inline-flex; align-items: center; gap: var(--space-inline); }
   /* As a phone's card, each update reads in three lines of fixed parts: who, the ref, then the
      change, how and when. Flowed, the ref and change broke wherever they ran out, so one card
-     said "push · 3 d ago" on a line of its own and the next didn't. */
+     said "push · 3 days ago" on a line of its own and the next didn't. */
   /* Who never breaks letter by letter: its name keeps a readable width and truncates past it. */
   :global(.log-table table.data td.clip) { min-width: 8rem; }
   /* A tablet (an iPad's 820, up to a narrow desktop): the row number and How give their width to

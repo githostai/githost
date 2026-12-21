@@ -77,10 +77,12 @@ const shown = mine ? (you === "within" ? "you" : "You") : named.shown;
 const forWhom = agent ? named.forWhom : undefined;
 // One line that ends in an ellipsis keeps its plain text; a name that wraps breaks at its "/" first.
 const wraps = agent && !truncate;
+// Path draws each part as a box of its own, and a browser puts a space between boxes in a name it
+// reads out ("rhea/ docs-writer"), so the link says its name whole.
 ---
 <span class:list={["who", agent && "who-agent", truncate && "who-truncate"]}>
   {mark && <IdentityMark name={name} kind={kind} size={size} />}
-  {link ? <a class="who-name" href={accountPath(name, imported ? "agent" : kind)} title={name}>{wraps ? <Login name={shown} /> : shown}</a> : <span class="who-name" title={shown === name ? undefined : name}>{wraps ? <Login name={shown} /> : shown}</span>}
+  {link ? <a class="who-name" href={accountPath(name, imported ? "agent" : kind)} title={name} aria-label={wraps && shown.includes("/") ? shown : undefined}>{wraps ? <Login name={shown} /> : shown}</a> : <span class="who-name" title={shown === name ? undefined : name}>{wraps ? <Login name={shown} /> : shown}</span>}
   {imported && <Label size="sm" class="kind-label" title="Wrote this before githost, brought in with the record.">imported</Label>}
   {agent && (showKind ? <Label size="sm" class="kind-label">agent</Label> : <span class="sr-only"> (agent)</span>)}
   {forWhom !== undefined && <span class="who-for">for {link ? <a href={profilePath(forWhom)}>{forWhom}</a> : forWhom}</span>}

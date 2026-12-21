@@ -1,0 +1,515 @@
+// What a person does to codespaces they have (githost/program#474), and what each one's machine says of
+// itself, at the person's object. An act is written here and asked of the codespace's queue after
+// (hear), so it's never lost, and what a page reads is so whether or not that queue answers now.
+import type { SqlStorage } from "@cloudflare/workers-types";
+import { AGENT_SIZE_ROOM } from "@githost/lib/agent-size";
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
+import { codespaceStopOf } from "@githost/lib/codespace-stop";
+import { HttpError } from "@githost/lib/http-error";
+import * as RunnerQueueClient from "@githost/repo/runner-queue";
+import type * as Account from "../account/account.ts";
+import * as AuditActs from "../audit/audit-acts.ts";
+import * as NoticeOps from "../notice/notice-ops.ts";
+import * as RunnerOps from "../runner/runner-ops.ts";
+import { signService } from "../sign.ts";
+import * as CodespaceActor from "./codespace-actor.ts";
+import * as CodespaceKeepOps from "./codespace-keep-ops.ts";
+import * as CodespaceMakeOps from "./codespace-make-ops.ts";
+import * as CodespaceOps from "./codespace-ops.ts";
+import * as CodespaceSql from "./codespace-sql.ts";
+import * as Codespace from "./codespace.ts";
+
+const isDown = (c: Codespace.Val): boolean =>
+  c.state === "Shutdown" || c.state === "Failed";
+
+/** Its state as githost has just made it: nobody else's doing, and no reason but `why`. */
+const stateNow = (
+  state: Codespace.Val["state"],
+  at: number,
+  why: string | null = null,
+) => ({ state, at, why, stoppedBy: null, limited: false });
+
+/** Each of this person's by name, once, in the order named; what `act` does to one that's there. */
+function each(
+  access: Account.ContextAccess,
+  names: readonly string[],
+  act: (c: Codespace.Val) => void,
+): readonly Codespace.Acted[] {
+  const { sql } = access.context;
+  return [...new Set(names)].map((name): Codespace.Acted => {
+    const c = Codespace.isName(name)
+      ? CodespaceSql.select(sql, name)
+      : undefined;
+    if (c === undefined) return { name, done: false, why: "not-found" };
+    act(c);
+    return { name, done: true };
+  });
+}
+
+/**
+ * Its queue asked to bring it up (and what else `of` asks with it), shown as queued if it was down. Every way
+ * a codespace is brought up goes through here: its person's Start, and their naming it for a start
+ * (runner-ops `offer`). In the caller's transaction.
+ */
+function askUp(
+  sql: SqlStorage,
+  c: Codespace.Val,
+  of: { readonly standing?: boolean },
+  now: number,
+): void {
+  if (isDown(c)) CodespaceSql.setState(sql, c.id, stateNow("Queued", now));
+  CodespaceActor.ask(sql, c.id, { ...of, up: true }, now);
+}
+
+/** POST /codespaces/start: up, each that isn't. 403 `machine-limit` for all of them (1 call). */
+async function start(
+  access: Account.ContextAccess,
+  names: readonly string[],
+): Promise<readonly Codespace.Acted[]> {
+  const { context, rid } = access;
+  CodespaceOps.requirePerson(access);
+  await CodespaceMakeOps.requireMachineTime(context, rid);
+  const now = Date.now();
+  return context.storage.transactionSync(() =>
+    each(access, names, (c) => {
+      askUp(context.sql, c, {}, now);
+    }),
+  );
+}
+
+/**
+ * One that's up saves and shuts, as its page says at once: `stoppedBy` an organization's owner who did it,
+ * null for its person. In the caller's transaction.
+ */
+function stopOne(
+  context: Account.Context,
+  c: Codespace.Val,
+  stoppedBy: number | null,
+  now: number,
+): void {
+  // One they've just asked for is on its way up, whatever its last machine's end says.
+  if (
+    isDown(c) &&
+    !(c.state === "Shutdown" && CodespaceSql.isWanted(context.sql, c.id, now))
+  )
+    return;
+  CodespaceSql.setState(context.sql, c.id, {
+    ...stateNow("ShuttingDown", now),
+    stoppedBy,
+  });
+  CodespaceActor.ask(context.sql, c.id, { up: false }, now);
+}
+
+/** POST /codespaces/stop: each that's up saves and shuts. */
+function stop(
+  access: Account.ContextAccess,
+  names: readonly string[],
+): readonly Codespace.Acted[] {
+  const { context } = access;
+  CodespaceOps.requirePerson(access);
+  const now = Date.now();
+  return context.storage.transactionSync(() =>
+    each(access, names, (c) => {
+      stopOne(context, c, null, now);
+    }),
+  );
+}
+
+/** One that isn't there, or that the claim's organization has no say over: the same to whoever asked. */
+const noSuch = (): HttpError =>
+  new HttpError({
+    status: 404,
+    type: "not-found",
+    message: "No such codespace",
+  });
+
+/**
+ * POST /codespaces/owner-stop: an organization's owner stops one. The claim is all it goes by: which
+ * organization, which codespace, and whoever pressed Stop, which the person's log keeps.
+ */
+function ownerStop(access: Account.ContextAccess): Codespace.Stopped {
+  const { caller, context } = access;
+  const claims = caller.kind === "claims" ? caller.opened.claims : undefined;
+  if (claims?.kind !== "service" || claims.acting.kind !== "for")
+    throw noSuch();
+  const { id: by } = claims.acting;
+  const stop = codespaceStopOf(claims.purpose);
+  if (stop === undefined) throw noSuch();
+  const { sql } = context;
+  const now = Date.now();
+  const c = CodespaceSql.selectById(sql, stop.codespaceId);
+  if (c?.on?.ownerId !== stop.orgId) throw noSuch();
+  // One that's down, or that its person is stopping, is left as it is, so there's nothing for the log;
+  // but not one they've asked for again since.
+  const stopping =
+    c.state === "ShuttingDown" &&
+    CodespaceSql.selectAsk(sql, c.id)?.up !== true;
+  if (isDown(c) || stopping) return { state: c.state, stateAt: c.stateAt };
+  return AuditActs.byCaller(access, now, () => {
+    AuditSql.entry(sql, {
+      what: "codespace",
+      who: { kind: "account", id: context.entity.accountId },
+      on: { kind: "computer", id: c.id },
+      before: null,
+      after: { op: "stop", org: stop.orgId },
+    });
+    stopOne(context, c, by, now);
+    return { state: "ShuttingDown", stateAt: now };
+  });
+}
+
+/** POST /codespaces/standing: whether their agents may work there, as they pressed. */
+function stand(
+  access: Account.ContextAccess,
+  names: readonly string[],
+  on: boolean,
+): readonly Codespace.Acted[] {
+  const { context } = access;
+  CodespaceOps.requirePerson(access);
+  const now = Date.now();
+  return context.storage.transactionSync(() =>
+    each(access, names, (c) => {
+      CodespaceActor.ask(context.sql, c.id, { standing: on }, now);
+    }),
+  );
+}
+
+/**
+ * One is gone, with its disk and its place on its repository's owner's list: its row, and its runner's,
+ * whose queue hears of it and lets its machine and its saved copies go. In the caller's act.
+ */
+function removeOne(
+  context: Account.Context,
+  c: Codespace.Val,
+  now: number,
+): void {
+  CodespaceSql.remove(context.sql, c.id);
+  RunnerOps.revokeRow(
+    context,
+    { accountId: context.entity.accountId, id: c.id },
+    now,
+    "owner",
+  );
+}
+
+/** POST /codespaces/delete: each is deleted, with everything on its disk. */
+function remove(
+  access: Account.ContextAccess,
+  names: readonly string[],
+): readonly Codespace.Acted[] {
+  const { context } = access;
+  CodespaceOps.requirePerson(access);
+  const now = Date.now();
+  return AuditActs.byCaller(access, now, () =>
+    each(access, names, (c) => {
+      removeOne(context, c, now);
+    }),
+  );
+}
+
+/**
+ * PATCH /codespaces/:name. Its size is its next start's; its name and idle time reach its queue at once. Kept for less time, one that's
+ * asleep may be past it already: 409 `deletes-now`, unless they said that's what they want.
+ */
+function change(
+  access: Account.ContextAccess,
+  name: string,
+  body: Codespace.Change,
+): Codespace.Val {
+  const { context } = access;
+  const now = Date.now();
+  return context.storage.transactionSync(() => {
+    const before = CodespaceOps.requireOwn(access, name);
+    CodespaceSql.setSettings(context.sql, before.id, {
+      displayName: body.displayName ?? before.displayName,
+      size: body.size ?? before.size,
+      idleMinutes: body.idleMinutes ?? before.idleMinutes,
+      retentionMinutes: body.retentionMinutes ?? before.retentionMinutes,
+    });
+    const after = CodespaceOps.requireOwn(access, name);
+    if (
+      after.expiresAt !== null &&
+      after.expiresAt <= now &&
+      after.expiresAt !== before.expiresAt &&
+      !body.evenIfDue
+    )
+      // Thrown inside the transaction, so nothing of it is kept.
+      throw new HttpError({
+        status: 409,
+        type: "deletes-now",
+        message:
+          "It has been asleep longer than that, so it would be deleted now, with everything on its disk",
+      });
+    // What its queue keeps of it (the name a held start's ask shows, how long it waits idle) is told now,
+    // with nothing asked of it: up and standing stay as they are (`hear`, start false, no press).
+    if (
+      after.displayName !== before.displayName ||
+      after.idleMinutes !== before.idleMinutes
+    )
+      CodespaceActor.ask(context.sql, before.id, {}, now);
+    CodespaceActor.queueExpiry(context.sql);
+    return after;
+  });
+}
+
+/** Its machine's word of itself, or its queue's: an older one than what's kept changes nothing. */
+function told(context: Account.Context, said: Codespace.Told): void {
+  const { sql } = context;
+  context.storage.transactionSync(() => {
+    // The newest by the queue's clock, never by what the machine counts: one back with an empty disk is newer.
+    if (CodespaceSql.setState(sql, said.runner, { ...said, stoppedBy: null })) {
+      if (said.signedIn !== null)
+        CodespaceSql.setSignedIn(sql, said.runner, said.signedIn);
+      if (said.setup !== null)
+        CodespaceSql.setSetup(sql, said.runner, said.setup);
+      CodespaceSql.setSandboxRefused(sql, said.runner, said.sandbox);
+    }
+    CodespaceSql.setStandingBy(sql, said.runner, {
+      standingBy: said.standing.on,
+      choice: said.standing.choice,
+    });
+    CodespaceActor.queueExpiry(sql);
+  });
+}
+
+/** Its queue is told how it is now, and what they pressed; answers its choice as it then stands. */
+async function put(
+  context: Account.Context,
+  c: Codespace.Val,
+  asked: { readonly start: boolean; readonly press: boolean | null },
+): Promise<void> {
+  const { env, entity, sql } = context;
+  const standing = await RunnerQueueClient.putCodespace(
+    {
+      RunnerQueueDomain: env.RunnerQueueDomain,
+      token: await signService({
+        keys: env.SERVICE_KEYS,
+        purpose: "codespace",
+        aud: ["repo"],
+        acting: { for: entity.accountId },
+        rid: crypto.randomUUID(),
+      }),
+    },
+    {
+      runnerId: c.id,
+      ownerId: entity.accountId,
+      name: c.name,
+      displayName: c.displayName,
+      capacity: AGENT_SIZE_ROOM[c.size],
+      size: c.size,
+      idleMinutes: c.idleMinutes,
+      start: asked.start,
+      standing: { on: c.standingBy, choice: c.choice },
+      ...(asked.press === null ? {} : { press: asked.press }),
+    },
+  );
+  CodespaceSql.setStandingBy(sql, c.id, {
+    standingBy: standing.on,
+    choice: standing.choice,
+  });
+}
+
+/** Its machine is asked to save and stop. False: it has none, so it's shut already. */
+async function down(
+  context: Account.Context,
+  c: Codespace.Val,
+): Promise<boolean> {
+  const { env, entity } = context;
+  const answer = await RunnerQueueClient.machine(
+    {
+      RunnerQueueDomain: env.RunnerQueueDomain,
+      token: await signService({
+        keys: env.SERVICE_KEYS,
+        purpose: "machine",
+        aud: ["repo"],
+        acting: { for: entity.accountId },
+        rid: crypto.randomUUID(),
+      }),
+    },
+    { runnerId: c.id },
+    "down",
+    new Request("https://runner-queue.local/", { method: "POST" }),
+    entity.accountId,
+  );
+  if (answer.status === 404) return false;
+  if (!answer.ok)
+    throw new HttpError({
+      status: answer.status,
+      message: "Its machine didn't take the stop",
+    });
+  const said: unknown = await answer.json();
+  return Reflect.get(Object(said), "stopping") !== false;
+}
+
+/**
+ * Ask a codespace's queue what's still to be asked of it (2 calls at most). True when that's done, or
+ * nothing is left to ask; false when it's to be tried again, and then all that was asked still waits.
+ */
+async function hear(context: Account.Context, id: string): Promise<boolean> {
+  const { sql } = context;
+  const asked = CodespaceSql.selectAsk(sql, id);
+  const c = CodespaceSql.selectById(sql, id);
+  if (asked === undefined || c === undefined) return true;
+  try {
+    if (asked.up !== false || asked.standing !== null)
+      await putOrFail(context, c, asked);
+    if (asked.up === false && !(await down(context, c)))
+      settle(context, id, asked, stateNow("Shutdown", Date.now()));
+  } catch (error) {
+    // Deleted while it was asked: nothing is left to ask.
+    if (error instanceof HttpError && error.type === "revoked") return true;
+    console.error("codespace/ask: failed", error);
+    return false;
+  }
+  if (!CodespaceSql.heard(sql, id, asked))
+    CodespaceActor.queueAsk(sql, id, Date.now());
+  return true;
+}
+
+/** A start its month's limit refuses fails with the reason; what they pressed stands all the same. */
+async function putOrFail(
+  context: Account.Context,
+  c: Codespace.Val,
+  asked: Codespace.Ask,
+): Promise<void> {
+  const start = asked.up === true;
+  try {
+    await put(context, c, { start, press: asked.standing });
+  } catch (error) {
+    if (!(error instanceof HttpError && error.type === "over-limit"))
+      throw error;
+    settle(context, c.id, asked, stateNow("Failed", Date.now(), error.message));
+    // The queue took the press before it refused the start, so it isn't pressed twice.
+    await put(context, c, { start: false, press: null });
+  }
+}
+
+/** Its state as its queue's answer has it, unless somebody has asked for something else since. */
+function settle(
+  context: Account.Context,
+  id: string,
+  asked: Codespace.Ask,
+  state: ReturnType<typeof stateNow>,
+): void {
+  context.storage.transactionSync(() => {
+    if (CodespaceSql.selectAsk(context.sql, id)?.asks !== asked.asks) return;
+    CodespaceSql.setState(context.sql, id, state);
+    CodespaceActor.queueExpiry(context.sql);
+  });
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/** What goes with it, as far as its machine last said. */
+function unpushed(c: Codespace.Val): string {
+  if (c.on === null) return "";
+  if (c.git === null) return " It may have work that was never pushed.";
+  return c.git.ahead > 0 || c.git.uncommitted
+    ? " It has work that was never pushed."
+    : "";
+}
+
+/**
+ * Deleting `c` once its person's access ended and its work couldn't be kept in all that time
+ * (codespace-keep-ops.ts): its person and its repository's owners are told it wasn't, since nothing
+ * else will.
+ */
+function unkept(context: Account.Context, c: Codespace.Val, now: number): void {
+  if (c.accessEndedAt === null) return;
+  const keep = CodespaceSql.selectKeepOf(context.sql, c.id);
+  if (keep !== undefined && keep.keptAt !== null) return;
+  NoticeOps.record(
+    context,
+    "codespace-unkept:" + c.id,
+    "Your access to the repository of your codespace " +
+      c.displayName +
+      " ended, and what you hadn't pushed couldn't be saved to the repository. " +
+      "The codespace is deleted now, with everything on its disk.",
+    "/codespaces",
+    now,
+  );
+  if (keep !== undefined)
+    CodespaceKeepOps.tellOwners(context, c, keep, "deleted", now, now);
+}
+
+/**
+ * The next whose person is to hear that it's deleted soon is told of, and the next asleep past the time
+ * it's kept is deleted, if one is: its person's setting, and nobody's act.
+ */
+function expire(context: Account.Context, now: number): void {
+  const [c] = CodespaceSql.listExpired(context.sql, now, 1);
+  if (c !== undefined)
+    AuditActs.act(
+      context,
+      {
+        actor: Audit.NOBODY,
+        now,
+        from: { act: null, why: "codespace-kept" },
+      },
+      () => {
+        unkept(context, c, now);
+        removeOne(context, c, now);
+      },
+    );
+  context.storage.transactionSync(() => {
+    const soon = CodespaceSql.takeWarned(context.sql, now);
+    if (soon !== undefined && soon.expiresAt !== null) {
+      const days = Math.max(1, Math.round((soon.expiresAt - now) / DAY_MS));
+      const inDays =
+        " will be deleted in about " +
+        (days === 1 ? "a day" : String(days) + " days") +
+        ", with everything on its disk";
+      // Its person's access ended and its work isn't kept: they hear it, and so do the repository's owners.
+      const keep =
+        soon.accessEndedAt === null
+          ? undefined
+          : CodespaceSql.selectKeepOf(context.sql, soon.id);
+      const unsaved = keep !== undefined && keep.keptAt === null;
+      NoticeOps.record(
+        context,
+        "codespace-ends:" + soon.id + ":" + String(soon.stateAt),
+        soon.accessEndedAt === null
+          ? "Your codespace " +
+              soon.displayName +
+              inDays +
+              "." +
+              unpushed(soon) +
+              " Open it to keep it, if your account has cloud machine time left this month."
+          : "Your access to the repository of your codespace " +
+              soon.displayName +
+              " ended, and it" +
+              inDays +
+              (unsaved
+                ? ". What you hadn't pushed still couldn't be saved to the repository, and githost tries again until then."
+                : ", unless your access comes back before then."),
+        "/codespaces/" + soon.name,
+        now,
+      );
+      if (unsaved)
+        CodespaceKeepOps.tellOwners(
+          context,
+          soon,
+          keep,
+          "soon",
+          soon.expiresAt,
+          now,
+        );
+    }
+    CodespaceActor.queueExpiry(context.sql);
+  });
+}
+
+export {
+  askUp,
+  change,
+  expire,
+  hear,
+  ownerStop,
+  remove,
+  stand,
+  start,
+  stop,
+  stopOne,
+  told,
+};

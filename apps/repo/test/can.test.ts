@@ -96,11 +96,11 @@ const person = (id: number, token: ClaimsToken | null = null): Claims => ({
 });
 
 /** Each agent seal's grant, as its home Tenant holds it: decide() answers it in RoleAnswer.grant. */
-const homeGrants = new WeakMap<Claims, Reach.AgentGrant>();
+const homeGrants = new WeakMap<Claims, Reach.ServedGrant>();
 
 /** An agent's seal: its grant version only; the grant itself is its home Tenant's (homeGrants). */
 const agent = (
-  grant: Reach.AgentGrant | null = null,
+  grant: Reach.ServedGrant | null = null,
   owner: number = AGENT_OWNER,
   grantVersion: number | null = 1,
 ): ClaimsPrincipal => {
@@ -244,6 +244,7 @@ async function decideCounted(
             };
           },
           reserve: async () => ({ ok: true, reservationId: "r" }),
+          countImages: () => Promise.resolve(),
           chargeCi: () => Promise.resolve(),
           places: () => Promise.reject(new Error("no places here")),
           admitCi: () => Promise.resolve({ ok: true as const }),
@@ -702,6 +703,113 @@ describe("can: ref scopes", () => {
   });
 });
 
+describe("can: a codespace's keep, once its person's access ended", () => {
+  const REF = "refs/heads/ended/u22/harbor-3/20261221T000000Z";
+  /** The seal auth's keep credential gets through git's front (credential-ops.ts verifyKeepToken). */
+  const keep = (
+    repos: readonly number[] | "all" = "all",
+    /** Its codespace's repository: this one (1), or another. */
+    repo = 1,
+  ): ClaimsPrincipal => ({
+    kind: "user",
+    id: PERSON,
+    login: "u" + String(PERSON),
+    owner: null,
+    chain: [],
+    token: {
+      id: "keep:k-1",
+      scopes: { contents: "write" },
+      repos,
+      refs: [REF, REF + "-*"],
+      paths: null,
+      expiresAt: null,
+      agentsOrg: null,
+    },
+    grantVersion: null,
+    credential: { kind: "keep", codespace: "cs-1", repo },
+    session: null,
+  });
+  const at = (
+    action: Action,
+    params: Params,
+    claims: Claims = keep(),
+    reach?: Partial<Reach.RoleAnswer>,
+  ): Promise<Outcome> =>
+    decideCounted(
+      { claims, action, params, ...(reach === undefined ? {} : { reach }) },
+      "can",
+      "private",
+    ).then((c) => c.outcome);
+
+  it("creates refs under its one ref in its repository, with no role there", async () => {
+    expect(await at("contents:write", push(REF, { create: true }))).toEqual({
+      ok: true,
+      role: "write",
+      bypass: null,
+    });
+    expect(
+      await at("contents:write", push(REF + "-agent-a", { create: true })),
+    ).toMatchObject({ ok: true });
+    // receive-pack's coarse check, which names each ref next.
+    expect(await at("contents:write", {})).toMatchObject({ ok: true });
+  });
+
+  it("does nothing else: no update or delete, no other ref, no read, nothing elsewhere", async () => {
+    for (const params of [
+      push(REF),
+      push(REF, { create: true, delete: true }),
+      push(REF, { force: true }),
+      push("refs/heads/ended/u22/harbor-3/20261221T000001Z", { create: true }),
+      push("refs/heads/ended/u22/20261221T0000Z", { create: true }),
+      push("refs/heads/main", { create: true }),
+      push(REF + "x", { create: true }),
+    ])
+      expect(
+        await at("contents:write", params),
+        JSON.stringify(params),
+      ).toMatchObject({ ok: false });
+    for (const action of [
+      "contents:read",
+      "issues:write",
+      "pulls:write",
+      "metadata:read",
+    ] as const)
+      expect(await at(action, {}), action).toMatchObject({ ok: false });
+    // A token held to another repository, whatever the ref.
+    expect(
+      await at("contents:write", push(REF, { create: true }), keep([999])),
+    ).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it("creates them in another repository a clone of which its codespace held, only where its person may still write", async () => {
+    const other = keep("all", 2);
+    expect(
+      await at("contents:write", push(REF, { create: true }), other, writer),
+    ).toMatchObject({ ok: true, role: "write" });
+    expect(await at("contents:write", {}, other, writer)).toMatchObject({
+      ok: true,
+    });
+    // Reading it, or only reading: nothing.
+    expect(
+      await at("contents:write", push(REF, { create: true }), other, {
+        role: "read",
+      }),
+    ).toMatchObject({ ok: false });
+    expect(
+      await at("contents:write", push(REF, { create: true }), other),
+    ).toMatchObject({ ok: false });
+    // Even writing there, no more than in its own.
+    for (const params of [push(REF), push("refs/heads/main", { create: true })])
+      expect(
+        await at("contents:write", params, other, writer),
+        JSON.stringify(params),
+      ).toMatchObject({ ok: false });
+    expect(await at("contents:read", {}, other, writer)).toMatchObject({
+      ok: false,
+    });
+  });
+});
+
 describe("can: an agent's ended work", () => {
   const scoped = grant({ refs: ["refs/heads/b7/*"] });
   const reach = { ...writer, grantVersion: 1 };
@@ -840,8 +948,12 @@ describe("can: a stopped agent", () => {
   it("reads nothing, and saves its work to its own new ended/ branch", async () => {
     expect(await ask("contents:read")).toEqual(refused(403, "agent-stopped"));
     expect(await ask("issues:read")).toEqual(refused(403, "agent-stopped"));
-    // Asked with no ref, as receive-pack's advertisement is: the push names each ref next.
-    expect(await ask("contents:write")).toMatchObject({ ok: true });
+    // Receive-pack's advertisement and a push's start name no ref yet, and each ref is asked next.
+    expect(await ask("contents:write", { namesRefs: true })).toMatchObject({
+      ok: true,
+    });
+    // Anything else that names none isn't a save: the kept tips, a wiki, an import.
+    expect(await ask("contents:write")).toEqual(refused(403, "agent-stopped"));
     expect(
       await ask(
         "contents:write",
@@ -1535,6 +1647,88 @@ describe("can: an agent's grant", () => {
   });
 });
 
+describe("can: an organization's own agent works where it has a role (githost#609)", () => {
+  /** Its grant, as its home answers it: no list. */
+  const roles: Reach.ServedGrant = {
+    ...grant({ scopes: { contents: "write", issues: "write" } }),
+    repos: "roles",
+  };
+  const none: Partial<Reach.RoleAnswer> = { grantVersion: 1 };
+  const holds: Partial<Reach.RoleAnswer> = {
+    ...writer,
+    inside: true,
+    grantVersion: 1,
+  };
+  const act = (
+    action: Action,
+    reach: Partial<Reach.RoleAnswer>,
+    visibility: "public" | "private" | "internal",
+    by: "can" | "allows" = "can",
+  ): Promise<Counted> =>
+    decideCounted(
+      {
+        claims: agent(roles),
+        action,
+        reach,
+        ...(action === "contents:write" ? { params: push("topic") } : {}),
+      },
+      by,
+      visibility,
+    );
+
+  it("works where it has one, whatever the repository's visibility", async () => {
+    for (const visibility of ["public", "internal", "private"] as const) {
+      const { outcome } = await act("contents:write", holds, visibility);
+      expect(outcome).toMatchObject({ ok: true, role: "write" });
+    }
+  });
+
+  it("with none, reads what's public, and changes nothing there that any account may", async () => {
+    for (const by of ["can", "allows"] as const) {
+      const read = await act("contents:read", none, "public", by);
+      expect(read.outcome).toMatchObject({ ok: true });
+      const opened = await act("issues:write", none, "public", by);
+      expect(opened.outcome).toEqual(refused(403, "forbidden"));
+    }
+  });
+
+  it("with none, finds no internal or private repository", async () => {
+    for (const by of ["can", "allows"] as const)
+      for (const visibility of ["internal", "private"] as const) {
+        const { outcome } = await act("contents:read", none, visibility, by);
+        expect(outcome).toEqual(refused(404, "not-found"));
+      }
+  });
+
+  it("asks its home alone for a public read, and the owner's Tenant too for the rest", async () => {
+    expect(await act("contents:read", holds, "public", "allows")).toMatchObject(
+      { role: 0, grants: [AGENT_OWNER] },
+    );
+    expect(
+      await act("contents:read", holds, "internal", "allows"),
+    ).toMatchObject({ outcome: { ok: true }, role: 1, grants: [AGENT_OWNER] });
+  });
+
+  it("names who caps it only where it was given a role by name", async () => {
+    const cappedBy: Reach.CappedBy = {
+      accountId: 9,
+      login: "hubot",
+      role: null,
+    };
+    const by = async (named: boolean | undefined): Promise<Outcome> =>
+      (
+        await act(
+          "contents:read",
+          { ...none, cappedBy, ...(named === undefined ? {} : { named }) },
+          "private",
+        )
+      ).outcome;
+    expect(await by(true)).toEqual(refused(403, "forbidden"));
+    expect(await by(false)).toEqual(refused(404, "not-found"));
+    expect(await by(undefined)).toEqual(refused(404, "not-found"));
+  });
+});
+
 describe("can: an agent its chain caps", () => {
   // product-head: one answer everywhere, and a refusal that names the cap.
   const capped = async (
@@ -1676,6 +1870,7 @@ describe("can: path grants", () => {
             roles: () => Promise.reject(new Error("no roles batch here")),
             grant: () => Promise.reject(new Error("no grant reads here")),
             reserve: async () => ({ ok: true, reservationId: "r" }),
+            countImages: () => Promise.resolve(),
             chargeCi: () => Promise.resolve(),
             places: () => Promise.reject(new Error("no places here")),
             admitCi: () => Promise.resolve({ ok: true as const }),

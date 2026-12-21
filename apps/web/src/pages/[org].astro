@@ -8,7 +8,7 @@
 // a page of its repositories from its Tenant (1). To a member, the team too (journey 9: an org's page
 // is where a person sees their team): its members and their names (2) and its agents (1), each one
 // page, so the count stays fixed however large the team. A name that's no account reads the
-// acceptance repository (2).
+// acceptance repository (2), after asking, for someone signed in, whether it's a deleted organization (1).
 import { HttpError } from "@githost/lib/http-error";
 import AccountRepos from "../components/AccountRepos.astro";
 import Box from "../components/Box.astro";
@@ -19,6 +19,7 @@ import ProfileLayout from "../layouts/ProfileLayout.astro";
 import { accountPath, agentPath, agentsPath, loginParam, orgAgentsPath, orgPeoplePath, orgSettingsPath, plural, profilePath, repoPath } from "../lib/format";
 import { orgTabs } from "../lib/nav";
 import { orgMembers, orgRepos, readLogin } from "../lib/account/orgs";
+import { isDeletedOrg } from "../lib/account/org-deletion";
 import { listOwned } from "../lib/account/agents";
 import { alreadyFound } from "../lib/already-found";
 import { flash, load } from "../lib/page";
@@ -66,6 +67,8 @@ async function readable(name: string): Promise<boolean> {
 }
 
 if (named === undefined) {
+  // A deleted organization, while it can be restored: its own page, for its members (pages/-/deleted-org).
+  if (await isDeletedOrg(s, login)) return Astro.rewrite(`/-/deleted-org/${login}${Astro.url.search}`);
   // No account: an acceptance repository's handle is its bare name, so its readers go to its page;
   // anyone else gets the not-found page, as for a name that's nothing.
   if (/^[A-Za-z0-9._-]+$/.test(login) && (await readable(login))) return Astro.redirect(repoPath(`acceptance/${login}`), 302);
@@ -93,6 +96,8 @@ const repos = found.repoPage;
 // A stranger (signed out) sees the org's public face: Overview, and its public Projects.
 // Just made on /organizations/new, the base role asked for refused: success, one thing left to do.
 const madeBaseRead = Astro.url.searchParams.get("made") === "base-read" && o.viewerRole === "owner";
+// Just restored from its deleted page (pages/-/deleted-org): what's left to do is there.
+const restored = Astro.url.searchParams.has("restored") && o.viewerRole === "owner";
 const tabs = orgTabs(o.login, o.viewerRole).filter((t) => Astro.locals.me !== null || t.key === "overview" || t.key === "projects").map((t) => ({ label: t.label, href: t.href, icon: t.icon, current: t.key === "overview" }));
 // The Tenant's count, where it's every repository the viewer reaches: a public count can be smaller
 // than what someone with outside grants lists.
@@ -128,9 +133,10 @@ const repoPage: Paged<AccountRepo> | null =
 <ProfileLayout login={o.login} name={o.name} kind="Organization" bio={o.description} tabs={tabs}>
   <OrgFacts slot="facts" org={o} />
   {o.viewerRole === "owner" && !o.description && <p slot="aside" class="org-describe ink-links"><a href={`${orgSettingsPath(o.login)}#org-description`}>Say what {o.login} is</a></p>}
-  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
-  {madeBaseRead && <Flash variant="success" title={`${o.name ?? o.login} is made.`} focus>Its base permissions are still Read; change them in <a href={`${orgSettingsPath(o.login)}/member-privileges`}>Member privileges</a>.</Flash>}
   <div class="stack-lg">
+  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+  {restored && <Flash variant="success" title="Done." focus>{o.login} is restored. Its agents stay stopped until someone starts them, each from its page under <a href={orgAgentsPath(o.login)}>Agents</a>.</Flash>}
+  {madeBaseRead && <Flash variant="success" title={`${o.name ?? o.login} is made.`} focus>Its base permissions are still Read; change them in <a href={`${orgSettingsPath(o.login)}/member-privileges`}>Member privileges</a>.</Flash>}
   {team !== null && (
     <section aria-labelledby="org-team-h" class="stack-sm">
       <div class="sec-head"><h2 id="org-team-h">Team</h2></div>

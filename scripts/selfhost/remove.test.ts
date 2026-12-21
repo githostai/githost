@@ -6,8 +6,8 @@ import { instanceNames, removeInstance } from "./remove.ts";
 void test("an instance's names are its prefix's, one of each, and never another prefix's", () => {
   const n = instanceNames("walk");
   assert.ok(n.Worker.includes("walk-web") && n.Worker.includes("walk-engine"));
-  // The eight a deploy makes, and a trial's sign-in provider.
-  assert.equal(n.Worker.length, 9);
+  // Every Worker, the one for people's apps included, since what isn't there is passed over; and a trial's sign-in provider.
+  assert.equal(n.Worker.length, 10);
   assert.ok(n.Worker.includes("walk-signin"));
   assert.ok(n.bucket.includes("walk-packs"));
   assert.ok(n.queue.includes("walk-dead"));
@@ -105,7 +105,7 @@ void test("removing deletes the instance's names, and lists and leaves every oth
   assert.ok(!deleted.includes("walk-test-dead"));
 });
 
-void test("removing an instance never touches the account's backups, even under the prefix `githost`", async () => {
+void test("removing an instance leaves the bucket of old backups alone, even under the prefix `githost`", async () => {
   assert.ok(!instanceNames("githost").bucket.includes("githost-backups"));
   assert.ok(!instanceNames("walk").bucket.includes("walk-backups"));
   const a = account({

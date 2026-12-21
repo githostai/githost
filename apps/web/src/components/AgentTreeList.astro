@@ -11,11 +11,20 @@
  * the list is narrower than 18rem (its own width, so a sidebar and a phone alike) the figures go
  * under the row, so a deep name keeps its width.
  *
+ * A resting agent that waits on someone says so first, with who and where, so a team's holdups read
+ * down the tree without opening each agent ("Waiting for hooks-lead on harbor/host#142, for 40 m").
+ *
  * `full` (the /agents/tree page) shows the words whole, when they were said and the issue they
  * name. Where the page doesn't hold those an agent started, "started N" under it leads to them.
  *
+ * There, agents that aren't running and have nobody running below them fold into one line at the end
+ * of their siblings ("18 agents not running · $27.54", with what they spent), where there are at least three: on a real team most have
+ * finished, and listed one by one they push the few at work, or stopped, screens apart. Idle, waiting,
+ * stopped and out-of-budget agents never fold, nor one whose agents the page doesn't hold.
+ *
  * @example <AgentTreeList nodes={nestTeam(team.agents)} owner="ada" top />
  */
+import StateLabel from "./StateLabel.astro";
 import StatusText from "./StatusText.astro";
 import { statusWords } from "../lib/status-html";
 import Time from "./Time.astro";
@@ -36,8 +45,10 @@ interface Props {
   teams?: boolean;
   /** The outermost list. */
   top?: boolean;
+  /** Fold the agents that aren't running (with `full`); false inside a fold. */
+  fold?: boolean;
 }
-const { nodes, owner, landed = new Map<number, number>(), full = false, teams = false, top = false } = Astro.props;
+const { nodes, owner, landed = new Map<number, number>(), full = false, teams = false, top = false, fold = full } = Astro.props;
 
 type Mark = "working" | "idle" | "unheard" | "stopped" | "chosen" | "revoked";
 /** The mark's shape and the state in words, where it isn't simply working. */
@@ -48,9 +59,11 @@ function look(a: TeamAgent): { mark: Mark; word: string | null; alarm: boolean |
   switch (s.state) {
     case "running": return { mark: "working", word: null, alarm: false };
     case "starting": return { mark: "working", word: "starting", alarm: false };
+    case "waiting": return { mark: "idle", word: "waiting for a place", alarm: false };
     case "asleep": return { mark: "idle", word: "idle", alarm: false };
     case "stopping": return { mark: "idle", word: "stopping", alarm: false };
     case "none": return { mark: s.why !== null ? "stopped" : "idle", word: s.why !== null ? "stopped" : "not running", alarm: s.why !== null };
+    case "unavailable": return { mark: "chosen", word: "not available", alarm: false };
     case "exhausted": return { mark: "stopped", word: "budget spent", alarm: true };
     // Running, but nothing takes what's sent to it: attention, not a stop (agent-state.ts's word).
     case "unheard": return { mark: "unheard", word: UNHEARD.toLowerCase(), alarm: "attention" };
@@ -67,9 +80,22 @@ const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const underHref = (login: string) => `/agents/tree?${new URLSearchParams({ under: login }).toString()}`;
 /** The part of the tree below one agent. */
 const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under: login }).toString()}`;
+/** Not running, nor anyone below it: finished, never started, or revoked. One whose agents aren't on the page might have some at work. */
+const quiet = ({ agent: a, below: b }: TeamNode): boolean =>
+  (a.revoked || (a.condition.state === "none" && a.condition.why === null)) && (b.length > 0 || a.started === 0) && b.every(quiet);
+const count = (ns: readonly TeamNode[]): number => ns.reduce((n, x) => n + 1 + count(x.below), 0);
+/** Fewer than this many, and a fold would hide no more than it says. */
+const FOLD_AT = 3;
+const still = fold ? nodes.filter(quiet) : [];
+const folded = still.length >= FOLD_AT ? still : [];
+const shown = folded.length > 0 ? nodes.filter((x) => !quiet(x)) : nodes;
+const under = count(folded) - folded.length;
+/** What the folded agents and those below them spent, as far as the reader may see it: the page's total counts it too. */
+const spentIn = (ns: readonly TeamNode[]): number => ns.reduce((n, x) => n + (x.agent.spent ?? 0) + spentIn(x.below), 0);
+const foldSpent = spentIn(folded);
 ---
 <ul class:list={["at", { "at-top": top, "at-full": full }]}>
-  {nodes.map(({ agent: a, below }) => {
+  {shown.map(({ agent: a, below }) => {
     const l = look(a);
     const n = landed.get(a.id) ?? 0;
     // Its issue, where its words don't name it already (linked in them).
@@ -81,7 +107,10 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
           <span class:list={["at-mark", "dot", `at-${l.mark}`]} aria-hidden="true"></span>
           <p class="at-who">
             <a class:list={["at-name", { "at-gone": a.revoked }]} href={accountPath(a.login, "agent")} title={a.login}>{agentShown(a.login, owner)}</a>
-            {l.word !== null ? <span class:list={["at-state", { "at-alarm": l.alarm === true, "at-attention": l.alarm === "attention" }]}>{l.word}</span> : <span class="sr-only">working</span>}
+            {/* Waiting on the reader: the pill every list and the agent's page show, in place of its idle word. */}
+            {why(a) === null && a.waits !== null && a.waits.you ? (
+              <span class="at-pill"><StateLabel kind="session" state="asking" size="sm" /></span>
+            ) : l.word !== null ? <span class:list={["at-state", { "at-alarm": l.alarm === true, "at-attention": l.alarm === "attention" }]}>{l.word}</span> : <span class="sr-only">working</span>}
           </p>
           <p class="at-fig">
             {n > 0 && <span class="at-landed">{n} merged</span>}
@@ -89,6 +118,13 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
             {teams && a.started > 0 && <a class="at-team" href={teamHref(a.login)}>Its team<span class="sr-only">: {agentShown(a.login, owner)}'s</span></a>}
           </p>
           <div class="at-on">
+            {why(a) === null && a.waits !== null && (() => {
+              const w = a.waits;
+              const who = w.you ? <strong>you</strong> : w.who !== null ? <a href={accountPath(w.who, w.who.includes("/") ? "agent" : null)}>{agentShown(w.who, owner)}</a> : null;
+              return (
+                <p class="at-wait">Waiting{w.message ? <> for an answer{who !== null && <> from {who}</>}</> : <>{who !== null && <> for {who}</>}{w.on !== null && <> on <a href={w.on.href}>{w.on.text}</a></>}</>}, <Time at={w.since} format="lasting" /></p>
+              );
+            })()}
             {why(a) !== null ? (
               <>
                 <span class:list={["at-why", { "at-chosen": a.condition.chosen }]}>{capital(why(a)!)}{a.condition.chosen && a.condition.since !== null && <> · <Time at={a.condition.since} format="words" /></>}</span>
@@ -100,7 +136,7 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
               // Not working: its words are its last, said with their age, so they don't read as now.
               <span class="at-old"><span class="at-age">Last said <Time at={a.said.at} format="words" />:</span> {full ? <StatusText text={a.said.text} home={a.said.issue?.repo} run /> : statusWords(a.said.text)}</span>
             ) : (
-              <span class="at-old">{a.withheld ? "You can't read its statuses or what it spends" : full ? "It hasn't said anything yet." : "No status yet"}</span>
+              <span class="at-old">{a.wordsWithheld ? "You can't read what it last said" : full ? "It hasn't said anything yet." : "No status yet"}</span>
             )}{/* Its dot is held to the word before it, with no space between, so a line never begins with one. */
             full && a.said !== null && live(a) && why(a) === null && <span class="at-old">&nbsp;· <Time at={a.said.at} /></span>}{issue !== null && (
               <span class="at-old">&nbsp;· on <a href={issuePath(issue.repo, issue.number)}>{`${issue.repo}#${String(issue.number)}`}</a></span>
@@ -117,6 +153,14 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
       </li>
     );
   })}
+  {folded.length > 0 && (
+    <li class="at-item at-fold">
+      <details>
+        <summary>{plural(folded.length, "agent")} not running{under > 0 && <>, and the {plural(under, "agent")} they started</>}{foldSpent > 0 && <> · <span class="sr-only">spent </span>{usdDown(foldSpent)}</>}</summary>
+        <Astro.self nodes={folded} owner={owner} landed={landed} full={full} teams={teams} fold={false} />
+      </details>
+    </li>
+  )}
 </ul>
 <style>
   .at {
@@ -252,11 +296,23 @@ const teamHref = (login: string) => `/agents/tree?${new URLSearchParams({ under:
   .at-on a { color: inherit; }
   .at-old { color: var(--fg-subtle); }
   .at-why { color: var(--fg-danger); }
+  /* Whom it waits on leads its words, in the attention color: it's what holds the work. */
+  .at-wait { margin: 0; color: var(--fg-attention); }
+  .at-wait a { color: inherit; font-weight: var(--fw-semibold); }
   .at-why.at-chosen { color: inherit; }
   .at-full .at-on { display: block; overflow: visible; font-size: var(--text-sm); }
   /* "started N": where the page doesn't hold the agents one started, a last branch leads to them. */
   .at-more { padding: var(--row-top) 0 var(--space-inline); line-height: var(--line1); font-size: var(--text-meta); } /* spacing: computed from what it's drawn beside */
   .at-more a { color: var(--fg-accent); }
+  /* The folded agents: a last branch that opens in place, its agents siblings of those above it. */
+  .at-fold summary { padding: var(--row-top) 0 var(--space-inline); line-height: var(--line1); font-size: var(--text-meta); color: var(--fg-accent); cursor: pointer; width: fit-content; border-radius: 2px; } /* spacing: computed from what it's drawn beside */
+  .at-fold summary:hover { text-decoration: underline; }
+  .at .at-fold > details > .at { padding-left: 0; }
+  /* Open, its own guide runs past the summary to its first agent, and they draw their own from there. */
+  .at .at > .at-fold:has(> details[open])::before { bottom: auto; height: calc(var(--row-top) + var(--line1) + var(--space-inline)); }
+  /* At the top there's no guide to join. */
+  .at-top > .at-fold > details > .at > .at-item::before,
+  .at-top > .at-fold > details > .at > .at-item::after { display: none; }
   @container (max-width: 18rem) {
     .at-row {
       grid-template-columns: var(--mark) minmax(0, 1fr);

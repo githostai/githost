@@ -1,0 +1,35 @@
+---
+// A codespace of the viewer's own (program#474, #489): its files, what changed, terminals and commits, in the same
+// workspace as an agent's machine (islands/Machine.tsx). Every call goes through `/-/machine/<op>?codespace=`,
+// which auth lets through only for its person; this page is a 404 to anyone else, as the codespace is.
+// Commit is there and push waits: while agents in a codespace aren't walled off from its person, nothing of the
+// person's that a push needs is kept on the machine (program#474, 1282 and 1283).
+//
+// Calls: 1 (lib/own-codespace.ts), beyond the page's own.
+import Machine from "../../islands/Machine.tsx";
+import Layout from "../../layouts/Layout.astro";
+import { critter, critterId } from "../../lib/critters";
+import { backNameOf } from "../../lib/back-name";
+import { TOP_LEVEL } from "../../lib/nav";
+import { safeNext } from "../../lib/next";
+import { ownCodespace } from "../../lib/own-codespace";
+import "../../styles/components/machine.css";
+import "../../styles/components/workspace.css";
+
+const name = Astro.params.name ?? "";
+const { me, services } = Astro.locals;
+if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
+const codespace = await ownCodespace(services, name);
+if (codespace === undefined) return Astro.rewrite("/404");
+const short = codespace.name;
+// Made on the way to something (starting a program, an agent waiting for a place): back goes there.
+const asked = Astro.url.searchParams.get("next");
+const next = asked === null ? "/" : safeNext(asked);
+const back = next === "/" ? "/codespaces" : next;
+const backTo = next === "/" ? undefined : (backNameOf(next, new Set(TOP_LEVEL)) ?? "where you were");
+const mark = critter(codespace.name, false, 64, critterId());
+---
+<Layout title={`Codespace ${short}`} section={null} bare>
+  <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes={false} />
+  <noscript><p class="mc-noscript">A codespace opens in the browser, with JavaScript on. <a href={back}>Your codespaces</a></p></noscript>
+</Layout>

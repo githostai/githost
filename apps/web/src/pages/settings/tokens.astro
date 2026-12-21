@@ -22,7 +22,7 @@ import Who from "../../components/Who.astro";
 import SettingsLayout from "../../layouts/SettingsLayout.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { myOrgs } from "../../lib/account/orgs";
-import { AGENTS_PICKED, changeToken, createBackupToken, createFullToken, createToken, renewToken, revokeToken, revokeTokenAgents, tokenAgents, tokenOwner, tokenRepositories, tokensOf } from "../../lib/account/tokens";
+import { AGENTS_PICKED, changeToken, createFullToken, createToken, renewToken, revokeToken, revokeTokenAgents, tokenAgents, tokenOwner, tokenRepositories, tokensOf } from "../../lib/account/tokens";
 import { agentPath, settingsPath, whoDid } from "../../lib/format";
 import { flash } from "../../lib/page";
 import { TOKEN_PERMISSIONS, expiresSoon, permitted, reach, type Access, type TokenPermission } from "../../lib/tokens";
@@ -35,8 +35,6 @@ const withQ = (q: Record<string, string>) => `${settingsPath("tokens")}?${new UR
 const whose = agent ?? "your account";
 // A full-access token is a person's own: an agent's tokens, and an agent signed in, have no choice.
 const mayFull = agent === null && Astro.locals.me?.kind === "user";
-// A backup job's token (program#375) is a site administrator's own (auth refuses anyone else, 403).
-const mayBackup = mayFull && Astro.locals.me?.admin === true;
 // Their own tokens are made only by a person signed in themselves (auth refuses any token, 403).
 const mayMake = !mayFull || Astro.locals.me?.signedIn === true;
 // An agent's browser was opened by a token, and a session a token opened makes no token (auth's
@@ -57,10 +55,10 @@ try {
   throw e;
 }
 
-let created: { name: string; secret: string; full: boolean; backup: boolean; renewed: boolean } | null = null;
+let created: { name: string; secret: string; full: boolean; renewed: boolean } | null = null;
 let formError: string | null = null;
 // The form as it was sent, so an error or a change of mind loses nothing.
-let typed = { name: "", expires: "90", full: false, backup: false, scope: "all", repos: "", permissions: { metadata: "read" } as Partial<Record<TokenPermission, Access>>, org: "" };
+let typed = { name: "", expires: "90", full: false, scope: "all", repos: "", permissions: { metadata: "read" } as Partial<Record<TokenPermission, Access>>, org: "" };
 let orgs: { id: number; org: string }[] = [];
 let reviewing = false;
 let editing = false;
@@ -86,7 +84,6 @@ if (Astro.request.method === "POST") {
     if (action === "create" || action === "edit") {
       const name = String(form.get("name") ?? "").trim();
       const wantsFull = mayFull && form.get("access") === "full";
-      const wantsBackup = mayBackup && form.get("access") === "backup";
       const permissions: Partial<Record<TokenPermission, Access>> = {};
       for (const p of TOKEN_PERMISSIONS) {
         const v = String(form.get(`perm-${p.key}`) ?? "");
@@ -96,18 +93,15 @@ if (Astro.request.method === "POST") {
       const repos = String(form.get("repos") ?? "").split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
       const exp = String(form.get("expires") ?? "90");
       const days = exp === NEVER ? null : (DAYS.find((d) => String(d) === exp) ?? 90);
-      const orgName = wantsFull || wantsBackup ? "" : String(form.get("org") ?? "");
-      typed = { name, expires: days === null ? NEVER : String(days), full: wantsFull, backup: wantsBackup, scope, repos: repos.join("\n"), permissions, org: orgName };
+      const orgName = wantsFull ? "" : String(form.get("org") ?? "");
+      typed = { name, expires: days === null ? NEVER : String(days), full: wantsFull, scope, repos: repos.join("\n"), permissions, org: orgName };
       if (orgName !== "") orgs = await ownedOrgs();
       const org = orgs.find((o) => o.org === orgName);
       if (action === "edit") editing = true;
       else if (!name) formError = "Give the token a name, so you can tell it apart later.";
       else if (wantsFull) {
         if (days === null) formError = "A full-access token always ends: choose when, or make a fine-grained one.";
-        else created = { ...(await createFullToken(services, Astro.locals.session, { name, days })), full: true, backup: false, renewed: false };
-      } else if (wantsBackup) {
-        if (days === null) formError = "A backup token always ends: choose when. Make its replacement before it does.";
-        else created = { ...(await createBackupToken(services, owner, { name, days })), full: false, backup: true, renewed: false };
+        else created = { ...(await createFullToken(services, Astro.locals.session, { name, days })), full: true, renewed: false };
       } else if (orgName !== "" && org === undefined) formError = `You don't own an organization named ${orgName}.`;
       else if (!Object.keys(permissions).length) formError = "Choose at least one permission.";
       else if (scope === "selected" && !repos.length) formError = "List the repositories it may reach, as owner/name.";
@@ -119,7 +113,7 @@ if (Astro.request.method === "POST") {
       } else {
         const r = await createToken(services, owner, { name, permissions, repositories: scope === "selected" ? repos : "all", days, agentsOrg: org?.id ?? null });
         if ("formError" in r) formError = r.formError;
-        else created = { ...r, full: false, backup: false, renewed: false };
+        else created = { ...r, full: false, renewed: false };
       }
     } else if (action === "change") {
       // Only what was changed is sent: a list the page couldn't show whole is never cut by a save.
@@ -158,7 +152,7 @@ if (Astro.request.method === "POST") {
       const id = String(form.get("id") ?? "");
       const exp = String(form.get("expires") ?? "90");
       const days = exp === NEVER ? null : (DAYS.find((d) => String(d) === exp) ?? 90);
-      created = { ...(await renewToken(services, owner, id, days)), full: false, backup: false, renewed: true };
+      created = { ...(await renewToken(services, owner, id, days)), full: false, renewed: true };
     } else if (action === "revoke") {
       const id = String(form.get("id") ?? "");
       await revokeToken(services, owner, id);
@@ -217,7 +211,7 @@ const mayChange = mayMake && !agentBrowser;
 const changeId = mayChange && !showForm && created === null ? (changeTyped?.id ?? Astro.url.searchParams.get("change")) : null;
 const changing = changeId !== null ? tokens.find((t) => t.id === changeId && !t.revokedAt && !(t.expiresAt !== null && t.expiresAt <= now)) : undefined;
 // Its repositories and permissions are a person's fine-grained token's to change; an agent's access is its role on each repository.
-const changingReach = changing !== undefined && agent === null && !changing.fullAccess && !changing.instanceExport;
+const changingReach = changing !== undefined && agent === null && !changing.fullAccess;
 const shownChange = changing === undefined ? undefined : (changeTyped ?? { id: changing.id, name: changing.name, expires: "keep", scope: changing.repositories === "all" ? "all" : "selected", repos: changing.repositories === "all" ? "" : changing.repositories.join("\n"), permissions: changing.permissions });
 const renewId = mayChange && Astro.url.searchParams.get("confirm") === "renew" ? Astro.url.searchParams.get("id") : null;
 const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.revokedAt && !t.fullAccess) : undefined;
@@ -244,7 +238,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
 
     {created && (
       <Flash variant="success" title={created.renewed ? `Token “${created.name}” renewed.` : `Token “${created.name}” created.`} focus>
-        <span class="token-once">Copy it now: it's shown only this once.{created.renewed && " The old value stopped working just now, so put this one wherever the old one was kept."} {created.backup ? <>Give it to your backup job as <code>GITHOST_TOKEN</code> for <code>pnpm backup backup</code>.</> : <>Use it as the password for git over HTTPS, or as <code>Authorization: Bearer</code> for the API.</>}{created.full && " It has full access: whoever holds it can do everything you can, so keep it like your password."}{created.backup && " It reads this githost's whole export, every account, repository and Project, private ones included, so keep it as carefully as the backups themselves."}</span>
+        <span class="token-once">Copy it now: it's shown only this once.{created.renewed && " The old value stopped working just now, so put this one wherever the old one was kept."} Use it as the password for git over HTTPS, or as <code>Authorization: Bearer</code> for the API.{created.full && " It has full access: whoever holds it can do everything you can, so keep it like your password."}</span>
         <CloneUrl id="new-token" url={created.secret} label="New token" labelHidden copyLabel="Copy token" class="token-secret" />
       </Flash>
     )}
@@ -355,14 +349,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
                   <input type="radio" name="access" value="full" checked={typed.full} aria-describedby="token-full-note" />
                   <span>Full access <span class="token-perm-hint">Everything you can do, including managing organizations and agents.</span></span>
                 </label>
-                {mayBackup && (
-                  <label class="token-choice token-kind">
-                    <input type="radio" name="access" value="backup" checked={typed.backup} aria-describedby="token-backup-note" />
-                    <span>Instance backup <span class="token-perm-hint">For a backup job: reads this githost's whole export and nothing else. Only site administrators make one.</span></span>
-                  </label>
-                )}
                 <p class="token-full-note" id="token-full-note"><Icon name="alert" /> <span>Anyone who holds this token can act as you everywhere: every repository, your organizations and your agents. Use it only where a fine-grained token can't do the job, and revoke it when you're done. It always expires.</span></p>
-                {mayBackup && <p class="token-full-note token-backup-note" id="token-backup-note"><Icon name="alert" /> <span>It reads every account, repository and Project on this githost, private ones and drafts included, as you, for <code>pnpm backup backup</code>, and is refused everywhere else: no other API, git or MCP. It stops working if you stop being a site administrator. It always expires, so make its replacement before it does.</span></p>}
                 <div class="token-ends token-ends-full" role="status">{DAYS.map((d) => <p data-days={String(d)}>The agents it makes stay. Tokens it gives them end on <Time at={endAfter(d)} format="long" />, when it does.</p>)}</div>
               </fieldset>
             )}
@@ -498,7 +485,7 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
                     <div class="set-who">
                       <span class="set-icon" aria-hidden="true"><Icon name="key" /></span>
                       <div class="set-row-main">
-                        <p class="set-row-h"><span class="token-name">{t.name}</span>{t.fullAccess && <> <Label size="sm" variant={dead ? "default" : "attention"}>Full access</Label></>}{t.instanceExport && <> <Label size="sm" variant={dead ? "default" : "attention"}>Instance backup</Label></>} {t.revokedAt ? <Label size="sm" variant="danger">Revoked</Label> : expired ? <Label size="sm" variant="attention">Expired</Label> : null}</p>
+                        <p class="set-row-h"><span class="token-name">{t.name}</span>{t.fullAccess && <> <Label size="sm" variant={dead ? "default" : "attention"}>Full access</Label></>} {t.revokedAt ? <Label size="sm" variant="danger">Revoked</Label> : expired ? <Label size="sm" variant="attention">Expired</Label> : null}</p>
                         <dl class="set-facts">
                           {t.revokedAt ? <div><dt>Revoked</dt><dd><Time at={t.revokedAt} format="words" /></dd></div>
                             : t.expiresAt === null ? <div><dt>Expires</dt><dd>Never</dd></div>
@@ -507,13 +494,13 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
                           <div><dt>Last used</dt><dd>{t.lastUsedAt ? <Time at={t.lastUsedAt} format="words" /> : "Never"}</dd></div>
                         </dl>
                         {!dead && t.lastUsedAt !== null && t.createdAt !== null && t.lastUsedAt < t.createdAt && <p class="set-row-d">New value not used yet</p>}
-                        {t.instanceExport ? <p class="token-can">Can read this githost's whole export, for a backup, and nothing else</p> : t.fullAccess ? <p class="token-can">{agent !== null ? `Can do everything ${agent} may do` : "Can do everything you can, with your organizations and agents too"}</p> : (
+                        {t.fullAccess ? <p class="token-can">{agent !== null ? `Can do everything ${agent} may do` : "Can do everything you can, with your organizations and agents too"}</p> : (
                           <details class="token-can">
                             <summary>{reach(t)}</summary>
                             <dl class="set-facts">
                               {(permitted(t, "write") !== "" || t.agentsOrg !== null) && <div><dt>Can write</dt><dd>{[permitted(t, "write"), t.agentsOrg !== null ? `Agents of ${t.agentsOrg}` : ""].filter((x) => x !== "").join(", ")}</dd></div>}
                               {permitted(t, "read") !== "" && <div><dt>Can read</dt><dd>{permitted(t, "read")}</dd></div>}
-                              <div><dt>Where</dt><dd>{t.repositories === "all" ? "All repositories" : [...t.repositories, ...(t.deleted > 0 ? [t.deleted === 1 ? "a deleted repository" : `${t.deleted} deleted repositories`] : []), ...(t.unread > 0 ? [`and ${t.unread} more`] : [])].join(", ")}</dd></div>
+                              <div><dt>Where</dt><dd>{t.repositories === "all" ? "All repositories" : [...t.repositories, ...(t.closed > 0 ? [t.closed === 1 ? "a repository you can't open" : `${t.closed} repositories you can't open`] : []), ...(t.unread > 0 ? [`and ${t.unread} more`] : [])].join(", ")}</dd></div>
                               {t.refs?.length ? <div><dt>Branches</dt><dd>{t.refs.join(", ")}</dd></div> : null}
                             </dl>
                           </details>
@@ -584,8 +571,6 @@ const renewing = renewId !== null ? tokens.find((t) => t.id === renewId && !t.re
   .token-set:not(:has(input[name="repositories"][value="selected"]:checked)) .token-repos { display: none; }
   /* Full access has no repositories or permissions to choose, and says what it means instead. */
   form:has(input[name="access"][value="full"]:checked) .token-fine,
-  form:has(input[name="access"][value="backup"]:checked) .token-fine,
-  form:not(:has(input[name="access"][value="backup"]:checked)) .token-backup-note,
   form:not(:has(input[name="access"][value="full"]:checked)) .token-set #token-full-note,
   form:not(:has(#token-expires option[value="never"]:checked)) .token-never { display: none; }
   /* Once it can make agents (full access, or Agents chosen), what its end means for them, by the end

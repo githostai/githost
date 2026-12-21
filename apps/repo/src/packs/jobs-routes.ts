@@ -6,6 +6,8 @@
 //   `reclaim-state` seal, made once auth has said they're a site administrator.
 // - `POST /packs/reclaim`: reclaim due now, for an administrator through api's `reclaim-due` seal.
 //   Nothing else changes: the scan it brings is the one a deletion would have.
+// - `POST /packs/reach-changed`: the engine found the reachable set in force changed (engine.ts's
+//   ReachChanged), from the same consumer under the same claim. A scan is due, once a set.
 // - `POST /packs/check` and `GET /packs/check/:id`: an administrator's connectivity check, started
 //   and read through api's `check` seal (check-ops.ts).
 import type { PackJobReport, RootsRead } from "@githost/engine/contract";
@@ -68,6 +70,28 @@ async function routePacks(
       });
     requireService(opened(access), RECLAIM_STATE);
     return Response.json(ReclaimOps.state(context.sql, context.entity.repoId));
+  }
+  if (segment === "reach-changed" && isPathEnd(rest)) {
+    if (routing.request.method !== "POST")
+      throw new HttpError({
+        status: 405,
+        type: "method",
+        message: "Method not allowed",
+      });
+    requireService(opened(access), PACK_JOBS);
+    const body = await readJson(routing.request);
+    const key: unknown = Reflect.get(Object(body), "reach_changed");
+    if (typeof key !== "string")
+      throw new HttpError({
+        status: 400,
+        type: "contract",
+        message: "reach_changed must be a string",
+      });
+    const { context } = access;
+    const scans = context.storage.transactionSync(() =>
+      ReclaimOps.noteReachChanged(context.sql, key, Date.now()),
+    );
+    return Response.json({ scans });
   }
   if (segment === "check") return routeCheck(access, routing, rest);
   const [jobId, end] = nextPathSegment(rest);

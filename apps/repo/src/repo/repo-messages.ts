@@ -295,7 +295,7 @@ interface RepoConstruct {
   readonly makers: readonly number[];
   /** The act that makes it, for the audit log. */
   readonly cause: Audit.Cause | null;
-  /** The site administrator who made it to restore a backup into (creator.ts); null otherwise. */
+  /** The site administrator who made it under its owner (creator.ts); null otherwise. */
   readonly restorer: number | null;
 }
 

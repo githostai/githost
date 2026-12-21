@@ -21,6 +21,7 @@ import { routeGitService } from "./git/git-service.ts";
 import { engineFromEnv, type EnginePort } from "./packs/engine-port.ts";
 import * as Dead from "./dead/dead-queue.ts";
 import * as PackJobs from "./packs/jobs-queue.ts";
+import * as ModRuns from "./pushhooks/pushhooks-queue.ts";
 import * as HookDeliveries from "./webhooks/webhooks-queue.ts";
 import { routeReadsService } from "./reads/reads-service.ts";
 import { routeRankService } from "./rank/rank-service.ts";
@@ -28,13 +29,11 @@ import { factStoresOf, type FactStores } from "./fact-stores.ts";
 import { forksPort, tenantPort } from "./repo/ports.ts";
 import { routeForksService } from "./forks/forks-service.ts";
 import { routeExportService } from "./export/export-service.ts";
-import { routeRestoreService } from "./export/restore-service.ts";
-import { routeProjectsService } from "./projects/projects-service.ts";
 import { routeImportsService } from "./imports/imports-service.ts";
 import type * as ForksPort from "./forks/forks-port.ts";
 import { routeReposService } from "./repo/repo-service.ts";
 import { answerBeacon, BEACON_PATH } from "./repo/beacon.ts";
-import { primaryReads, reads, type Reads } from "@githost/directory/d1";
+import { reads, type Reads } from "@githost/directory/d1";
 import type * as Tenant from "./repo/tenant-port.ts";
 import { hooksService, type HooksService } from "@githost/hooks/client";
 
@@ -102,14 +101,6 @@ async function routeService(
       );
     case "export":
       return await routeExportService({ ...routing, path }, directory);
-    case "restore":
-      // A restore resolves what its earlier requests made, which a replica may not have yet: the primary (#475).
-      return await routeRestoreService(
-        { ...routing, path },
-        primaryReads(routing.env.directory),
-      );
-    case "projects":
-      return await routeProjectsService({ ...routing, path }, directory);
     case "-":
       // `/-/vis/:owner/:name`, the beacon: answered by its cached entrypoint, as it came.
       if (
@@ -202,6 +193,7 @@ async function handleRepoService(
 const CONSUMED = [
   "githost-pack-jobs",
   "githost-hook-deliveries",
+  "githost-mod-runs",
   "githost-dead",
 ] as const;
 
@@ -237,8 +229,10 @@ class RepoService extends WorkerEntrypoint<Env> {
         return await PackJobs.processBatch(this.env, batch);
       case "githost-hook-deliveries":
         return await HookDeliveries.processBatch(this.env, batch);
+      case "githost-mod-runs":
+        return await ModRuns.processBatch(this.env, batch);
       case "githost-dead":
-        return Dead.processBatch(batch);
+        return await Dead.processBatch(batch, Dead.lostWakesPort(this.env));
       default:
         // Retried, so nothing is lost, and dead-lettered past the limit; returning would ack it.
         console.error("repo: no consumer for queue " + batch.queue);

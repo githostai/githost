@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { agentAccount, messageInbox } from "./agent-fakes.ts";
 import * as Orgs from "@githost/rest/orgs";
 import * as CodespacesRest from "@githost/rest/codespaces";
+import * as OwnCodespacesRest from "@githost/rest/own-codespaces";
 import * as TunnelsRest from "@githost/rest/tunnels";
 import * as Archived from "@githost/rest/archived";
 import * as Actions from "@githost/rest/actions";
@@ -22,6 +23,7 @@ import * as Protection from "@githost/rest/protection";
 import * as Webhooks from "@githost/rest/webhooks";
 import * as Pulls from "@githost/rest/pulls";
 import * as Reviews from "@githost/rest/reviews";
+import * as ReleaseNotes from "@githost/rest/release-notes";
 import * as Releases from "@githost/rest/releases";
 import * as Deployments from "@githost/rest/deployments";
 import * as CommitsRest from "@githost/rest/commits";
@@ -49,7 +51,10 @@ import * as Collaborator from "../src/rest/collaborator-ops.ts";
 import * as Reach from "../src/rest/reach-ops.ts";
 import * as OrgPeople from "../src/rest/org-people-ops.ts";
 import * as AdminOwners from "../src/admin/admin-owners.ts";
+import * as OrgCodespacesList from "../src/rest/org-codespaces-list-ops.ts";
+import * as OrgCodespaces from "../src/rest/org-codespaces-ops.ts";
 import * as OrgV3 from "../src/rest/org-v3-ops.ts";
+import * as MachineTimeOps from "../src/rest/machine-time-ops.ts";
 import * as ProjectsOps from "../src/rest/projects-ops.ts";
 import * as AdminOrgs from "../src/admin/admin-orgs.ts";
 import * as Credential from "@githost/auth/credential";
@@ -59,6 +64,7 @@ import {
   CALLER_CALLS,
   GRAPHQL_SUBREQUESTS,
   REST_ROUTES,
+  REFUSAL_CALLS,
   apiMaxSubrequests,
 } from "../src/routes.ts";
 import {
@@ -67,17 +73,16 @@ import {
   SCOUT_ID,
   reportSeal,
   fakeWorld,
-  instanceExportSeal,
   keyUseSeal,
   update,
   type FakeWorld,
 } from "./fakes.ts";
-import { ADMIN_AUTH, ORIGIN, call } from "./http.ts";
+import { ADMIN_AUTH, ORIGIN, call, lastStatus } from "./http.ts";
 import { SESSION, sessionAccount } from "./session-fakes.ts";
 import { TOKEN_ID, tokenAccount } from "./token-fakes.ts";
 
-/** An authenticated caller's fixed calls (routes.ts CALLER_CALLS): the limiter and auth (3), and found()'s retry. */
-const CALLER = 3 + FOUND_RETRIES;
+/** An authenticated caller's fixed calls (routes.ts CALLER_CALLS): a limiter or auth's charge, and auth's verify (2), and found()'s retry. */
+const CALLER = 2 + FOUND_RETRIES;
 
 function boundOf(method: string, path: string): number {
   const route = API_ROUTES.find((r) => r.method === method && r.path === path);
@@ -114,11 +119,21 @@ function runnerWorld(): FakeWorld {
         ? { status: 200, body: { seal: "seal", runner: "rn-1", ownerId: 9 } }
         : s.path.startsWith("/session/token")
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
-          : s.path.startsWith("/transcripts/")
-            ? { status: 200, body: { bytes: 1, final: false } }
-            : s.path === "/session/ends"
-              ? { status: 200, body: {} }
-              : undefined,
+          : s.path === "/transcripts/s-1/changes"
+            ? { status: 200, body: { at: 1 } }
+            : s.path.startsWith("/transcripts/")
+              ? { status: 200, body: { bytes: 1, final: false } }
+              : s.path === "/session/ends"
+                ? { status: 200, body: {} }
+                : s.path === "/codespaces/credential"
+                  ? // Its worst: refused, with who decided named (the directory, 1).
+                    {
+                      status: 200,
+                      body: { token: null, why: "not-allowed", by: 9 },
+                    }
+                  : s.path === "/codespaces/keep/k-1"
+                    ? { status: 204, body: null }
+                    : undefined,
     runnerQueue: (s) =>
       s.path === "/"
         ? {
@@ -139,6 +154,7 @@ function runnerWorld(): FakeWorld {
               openJobs: 0,
               limitedAt: null,
               jobsPrunedBefore: null,
+              workflowRepos: [],
             },
           }
         : s.path === "/jobs/take"
@@ -203,6 +219,14 @@ const RUNNER_CALLS: readonly (readonly [
     true,
   ],
   ["POST", "/api/runner/report", "/api/runner/report", {}, true],
+  ["POST", "/api/runner/credential", "/api/runner/credential", undefined, true],
+  [
+    "POST",
+    "/api/runner/keep/:id",
+    "/api/runner/keep/k-1",
+    { clones: [{ path: "/workspaces/harbor", nothing: true }] },
+    true,
+  ],
   [
     "POST",
     "/api/runner/sessions/:id/token",
@@ -215,6 +239,13 @@ const RUNNER_CALLS: readonly (readonly [
     "/api/runner/sessions/:id/transcript",
     "/api/runner/sessions/s-1/transcript?offset=0",
     "x",
+    true,
+  ],
+  [
+    "PUT",
+    "/api/runner/sessions/:id/changes",
+    "/api/runner/sessions/s-1/changes",
+    '{"clones":[]}',
     true,
   ],
 ];
@@ -234,8 +265,6 @@ const issuesRoute = (path: string): boolean =>
   /\/repos\/:owner\/:repo\/(issues|labels|milestones|assignees)/.test(path);
 
 const PIN_ = "/api/v3/repos/acceptance/pin";
-/** An export or a restore of a Project, as the admin routes take its id. */
-const PROJECT_HANDLE = "00000000-0000-4000-8000-000000000002";
 const R_ = "/api/v3/repos/:owner/:repo";
 
 /** A route of the pulls area: pull requests, their reviews and comments, the merge queue. */
@@ -290,6 +319,12 @@ const HOOK_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ["GET", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", undefined],
   ["PATCH", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", { active: false }],
   ["DELETE", R_ + "/hooks/:hook_id", PIN_ + "/hooks/1", undefined],
+  [
+    "DELETE",
+    "/api/v3/admin/users/:username",
+    "/api/v3/admin/users/mona",
+    undefined,
+  ],
   ["GET", R_ + "/hooks/:hook_id/config", PIN_ + "/hooks/1/config", undefined],
   [
     "PATCH",
@@ -407,6 +442,24 @@ const CODESPACES_CALLS: readonly (readonly [
   ],
   [
     "POST",
+    "/api/v3/user/codespaces",
+    "/api/v3/user/codespaces",
+    { repository_id: 501 },
+  ],
+  [
+    "POST",
+    "/api/v3/repos/:owner/:repo/codespaces",
+    "/api/v3/repos/acceptance/pin/codespaces",
+    {},
+  ],
+  [
+    "DELETE",
+    "/api/v3/user/codespaces/:codespace_name",
+    "/api/v3/user/codespaces/harbor-abcdefgh23456789",
+    undefined,
+  ],
+  [
+    "POST",
     "/api/v3/user/codespaces/:codespace_name/stop",
     "/api/v3/user/codespaces/mona-scout-1/stop",
     undefined,
@@ -481,9 +534,11 @@ const DELETED_CALLS: typeof USER_AGENTS_CALLS = [
     undefined,
   ],
   ["DELETE", "/api/v3/deleted-repos/:id", "/api/v3/deleted-repos/7", undefined],
+  ["POST", R_ + "/restore", PIN_ + "/restore", undefined],
 ];
 
-const deletedRoute = (path: string): boolean => path.includes("deleted-repos");
+const deletedRoute = (path: string): boolean =>
+  path.includes("deleted-repos") || path === R_ + "/restore";
 
 /** A route of the caller's own agents, but creating one (principals-ops.ts). */
 const userAgentsRoute = (key: string): boolean =>
@@ -821,7 +876,18 @@ const DEPLOYMENT_CALLS: readonly (readonly [
 /** Releases and their assets (an upload's bytes are a JSON body here: its bound is the same). */
 const RELEASE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
   ["GET", R_ + "/releases", PIN_ + "/releases", undefined],
-  ["POST", R_ + "/releases", PIN_ + "/releases", { tag_name: "v1" }],
+  [
+    "POST",
+    R_ + "/releases",
+    PIN_ + "/releases",
+    { tag_name: "v1", generate_release_notes: true },
+  ],
+  [
+    "POST",
+    R_ + "/releases/generate-notes",
+    PIN_ + "/releases/generate-notes",
+    { tag_name: "v1" },
+  ],
   ["GET", R_ + "/releases/latest", PIN_ + "/releases/latest", undefined],
   ["GET", R_ + "/releases/tags/:tag", PIN_ + "/releases/tags/v1", undefined],
   ["GET", R_ + "/releases/:release_id", PIN_ + "/releases/1", undefined],
@@ -845,6 +911,7 @@ const RELEASE_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     { bytes: "x" },
   ],
   ["POST", R_ + "/images", PIN_ + "/images?alt=A+shot", { bytes: "x" }],
+  ["DELETE", R_ + "/images/:id", PIN_ + "/images/img1", undefined],
   [
     "POST",
     R_ + "/releases/:release_id/assets/uploads",
@@ -1842,12 +1909,6 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
     ],
     [
       "GET",
-      "/api/admin/orgs/:org/invitations",
-      "/api/admin/orgs/acceptance/invitations?after=0",
-      undefined,
-    ],
-    [
-      "GET",
       "/api/admin/orgs/:org/teams",
       "/api/admin/orgs/acceptance/teams?after=1",
       undefined,
@@ -1896,24 +1957,6 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
     ],
     [
       "GET",
-      "/api/admin/accounts/:login/statuses",
-      "/api/admin/accounts/mona/statuses?after=0",
-      undefined,
-    ],
-    [
-      "GET",
-      "/api/admin/accounts/:login/audit",
-      "/api/admin/accounts/mona/audit",
-      undefined,
-    ],
-    [
-      "GET",
-      "/api/admin/accounts/:login/audit/names",
-      "/api/admin/accounts/mona/audit/names?after=0",
-      undefined,
-    ],
-    [
-      "GET",
       "/api/v3/orgs/:org/audit-log",
       "/api/v3/orgs/acceptance/audit-log?what=role&why=repository-made",
       undefined,
@@ -1934,111 +1977,6 @@ const ORG_PEOPLE_CASES: readonly Case[] = (
   },
 }));
 
-/** One invitation, as a backup has it. */
-const WAITING = {
-  invitations: [
-    {
-      login: "mona",
-      role: "member",
-      refs: null,
-      paths: null,
-      by: "mona",
-      createdAt: 1,
-      expiresAt: 2,
-    },
-  ],
-};
-
-/** What the instance's restore alone may write, asked as it asks: anyone else is refused before the calls these count. */
-const RESTORE_CASES: readonly Case[] = (
-  [
-    ["/ids-above", "/ids-above", { account: 500, agent: 4100 }],
-    ["/accounts/:login/statuses", "/accounts/mona/statuses", { statuses: [] }],
-    [
-      "/accounts/:login/audit",
-      "/accounts/mona/audit",
-      {
-        top: 0,
-        entries: [],
-        names: [],
-        named: { account: {}, repository: {}, team: {}, project: {} },
-      },
-    ],
-    [
-      "/accounts/:login/settings",
-      "/accounts/mona/settings",
-      {
-        limits: {
-          caps: { agents: 900 },
-          jobs: null,
-          sessions: null,
-          machineMicros: null,
-        },
-        issueTypes: null,
-      },
-    ],
-    ["/orgs/:org/invitations", "/orgs/acceptance/invitations", WAITING],
-    [
-      "/repos/:repo/invitations",
-      "/repos/acceptance%2Fpin/invitations",
-      WAITING,
-    ],
-    [
-      "/repos/:repo/makers",
-      "/repos/acceptance%2Fpin/makers",
-      { agents: ["mona/scout"] },
-    ],
-  ] as const
-).map(([route, path, body]): Case => ({
-  method: "POST",
-  route: "/api/admin" + route,
-  name: "the instance's restore",
-  // auth confirmed the administrator as it made the restore's seal, so that call isn't made again.
-  exact: false,
-  async run() {
-    const w = fakeWorld({
-      engine: (s) =>
-        s.path.startsWith("/restore/running")
-          ? { status: 200, body: { running: true } }
-          : undefined,
-    });
-    const seal = await instanceExportSeal({
-      purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d10",
-      forId: 101,
-    });
-    await call(w, "POST", "/api/admin" + path, {
-      auth: "Bearer " + seal,
-      body,
-    });
-    return w;
-  },
-}));
-
-/** A restored agent's home, set last by the instance's restore (#188): the agent, its owner and a repository. */
-const RESTORE_HOME: Case = {
-  method: "PUT",
-  route: "/api/admin/accounts/:login/home",
-  name: "the instance's restore, with a repository that gave the agent keys",
-  exact: false,
-  async run() {
-    const w = fakeWorld({
-      engine: (s) =>
-        s.path.startsWith("/restore/running")
-          ? { status: 200, body: { running: true } }
-          : undefined,
-    });
-    const seal = await instanceExportSeal({
-      purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d10",
-      forId: 101,
-    });
-    await call(w, "PUT", "/api/admin/accounts/mona%2Fscout/home", {
-      auth: "Bearer " + seal,
-      body: { endedAt: null, keyRepos: ["acceptance/pin"] },
-    });
-    return w;
-  },
-};
-
 /** GitHub's org writes and owner reads (rest/org-v3-ops.ts): each route, a path, a body, its bound. */
 const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
   [
@@ -2050,11 +1988,53 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       OrgV3.BOUNDS.patchOrg,
     ],
     [
+      "DELETE",
+      "/api/v3/orgs/:org",
+      "/api/v3/orgs/acceptance",
+      undefined,
+      OrgV3.BOUNDS.deleteOrg,
+    ],
+    [
+      "POST",
+      "/api/v3/orgs/:org/restore",
+      "/api/v3/orgs/gone/restore",
+      undefined,
+      OrgV3.BOUNDS.restoreOrg,
+    ],
+    [
       "GET",
       "/api/v3/orgs/:org/plan",
       "/api/v3/orgs/acceptance/plan",
       undefined,
       OrgV3.BOUNDS.orgPlan,
+    ],
+    [
+      "GET",
+      "/api/v3/user/machine-time",
+      "/api/v3/user/machine-time",
+      undefined,
+      MachineTimeOps.BOUNDS.user,
+    ],
+    [
+      "PUT",
+      "/api/v3/user/machine-time",
+      "/api/v3/user/machine-time",
+      { limit_usd: 20 },
+      MachineTimeOps.BOUNDS.user,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/machine-time",
+      "/api/v3/orgs/acceptance/machine-time",
+      undefined,
+      MachineTimeOps.BOUNDS.org,
+    ],
+    [
+      "PUT",
+      "/api/v3/orgs/:org/machine-time",
+      "/api/v3/orgs/acceptance/machine-time",
+      { limit_usd: null },
+      MachineTimeOps.BOUNDS.org,
     ],
     [
       "GET",
@@ -2083,6 +2063,55 @@ const ORG_V3: readonly (readonly [string, string, string, unknown, number])[] =
       "/api/v3/orgs/acceptance/issue-types/1",
       undefined,
       OrgV3.BOUNDS.deleteIssueType,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/codespaces",
+      "/api/v3/orgs/acceptance/codespaces",
+      undefined,
+      OrgCodespacesList.BOUNDS.list,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/members/:username/codespaces",
+      "/api/v3/orgs/acceptance/members/mona/codespaces",
+      undefined,
+      OrgCodespacesList.BOUNDS.list,
+    ],
+    [
+      "POST",
+      "/api/v3/orgs/:org/members/:username/codespaces/:codespace_name/stop",
+      "/api/v3/orgs/acceptance/members/mona/codespaces/codespace-12/stop",
+      undefined,
+      OrgCodespacesList.BOUNDS.stop,
+    ],
+    [
+      "GET",
+      "/api/v3/orgs/:org/codespaces/access",
+      "/api/v3/orgs/acceptance/codespaces/access",
+      undefined,
+      OrgCodespaces.BOUNDS.getAccess,
+    ],
+    [
+      "PUT",
+      "/api/v3/orgs/:org/codespaces/access",
+      "/api/v3/orgs/acceptance/codespaces/access",
+      { visibility: "selected_members", selected_usernames: ["mona"] },
+      OrgCodespaces.BOUNDS.putAccess,
+    ],
+    [
+      "POST",
+      "/api/v3/orgs/:org/codespaces/access/selected_users",
+      "/api/v3/orgs/acceptance/codespaces/access/selected_users",
+      { selected_usernames: ["mona"] },
+      OrgCodespaces.BOUNDS.changeUsers,
+    ],
+    [
+      "DELETE",
+      "/api/v3/orgs/:org/codespaces/access/selected_users",
+      "/api/v3/orgs/acceptance/codespaces/access/selected_users",
+      { selected_usernames: ["mona"] },
+      OrgCodespaces.BOUNDS.changeUsers,
     ],
     [
       "PUT",
@@ -2448,8 +2477,6 @@ const TUNNEL_CASES: readonly Case[] = (
 
 const CASES: readonly Case[] = [
   ...ORG_PEOPLE_CASES,
-  ...RESTORE_CASES,
-  RESTORE_HOME,
   ...TUNNEL_CASES,
   ...PROJECTS.map(([method, route, path, body]): Case => ({
     method,
@@ -2488,7 +2515,6 @@ const CASES: readonly Case[] = [
         ["GET", "/:id"],
         ["DELETE", "/:id"],
         ["GET", "/:id/tables/:table"],
-        ["GET", "/:id/keys/:part"],
         ["GET", "/:id/collaborators"],
         ["GET", "/:id/teams"],
         ["GET", "/:id/shut-out"],
@@ -2508,10 +2534,7 @@ const CASES: readonly Case[] = [
           w,
           method,
           base +
-            suffix
-              .replace(":id", EXPORT_ID)
-              .replace(":table", "refs")
-              .replace(":part", "keys") +
+            suffix.replace(":id", EXPORT_ID).replace(":table", "refs") +
             (suffix.endsWith("/object")
               ? "?path=packs%2F%7Bkey%7D%2F1.pack"
               : ""),
@@ -2521,60 +2544,6 @@ const CASES: readonly Case[] = [
       },
     })),
   ),
-  ...(
-    [
-      ["/api/repos/:owner/:repo/restore", "/api/repos/acme/pin/restore"],
-    ] as const
-  ).flatMap(([route, base]): Case[] =>
-    (
-      [
-        ["POST", ""],
-        ["DELETE", "/:id"],
-        ["POST", "/:id/tables/:table"],
-        ["POST", "/:id/keys/:part"],
-        ["POST", "/:id/commit"],
-        ["POST", "/:id/deleted"],
-        ["PUT", "/:id/object"],
-        ["POST", "/:id/uploads"],
-        ["PUT", "/:id/uploads/:upload/parts/:n"],
-        ["POST", "/:id/uploads/:upload/complete"],
-      ] as const
-    ).map(([method, suffix]): Case => ({
-      method,
-      route: route + suffix,
-      name: "an admin's restore call",
-      exact: false,
-      async run() {
-        const w = fakeWorld();
-        await call(
-          w,
-          method,
-          base +
-            suffix
-              .replace(":id", EXPORT_ID)
-              .replace(":table", "refs")
-              .replace(":part", "keys")
-              .replace(":upload", EXPORT_ID)
-              .replace(":n", "1"),
-          { auth: "Bearer " + w.accounts.person.token },
-        );
-        return w;
-      },
-    })),
-  ),
-  {
-    method: "POST",
-    route: "/api/repos/:owner/:repo/restore/publish",
-    name: "an admin makes a restored repository public",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "POST", "/api/repos/acme/pin/restore/publish", {
-        auth: "Bearer " + w.accounts.person.token,
-      });
-      return w;
-    },
-  },
   ...(
     [
       ["/api/repos/:owner/:repo/imports", "/api/repos/acceptance/pin/imports"],
@@ -2800,81 +2769,6 @@ const CASES: readonly Case[] = [
       return w;
     },
   },
-  ...(
-    [
-      ["GET", "/api/admin/projects", "/api/admin/projects?limit=500"],
-      [
-        "POST",
-        "/api/admin/projects/:id/export",
-        "/api/admin/projects/7/export",
-      ],
-      [
-        "GET",
-        "/api/admin/projects/:id/export/:export",
-        `/api/admin/projects/7/export/${PROJECT_HANDLE}`,
-      ],
-      [
-        "GET",
-        "/api/admin/projects/:id/export/:export/tables/:table",
-        `/api/admin/projects/7/export/${PROJECT_HANDLE}/tables/fields?after=0`,
-      ],
-      [
-        "DELETE",
-        "/api/admin/projects/:id/export/:export",
-        `/api/admin/projects/7/export/${PROJECT_HANDLE}`,
-      ],
-      ["POST", "/api/admin/projects/restore", "/api/admin/projects/restore"],
-      [
-        "POST",
-        "/api/admin/projects/:id/restore/:restore/tables/:table",
-        `/api/admin/projects/7/restore/${PROJECT_HANDLE}/tables/fields`,
-      ],
-      [
-        "POST",
-        "/api/admin/projects/:id/restore/:restore/commit",
-        `/api/admin/projects/7/restore/${PROJECT_HANDLE}/commit`,
-      ],
-      [
-        "POST",
-        "/api/admin/projects/:id/restore/:restore/repositories/:repo",
-        `/api/admin/projects/7/restore/${PROJECT_HANDLE}/repositories/501`,
-      ],
-      [
-        "DELETE",
-        "/api/admin/projects/:id/restore/:restore",
-        `/api/admin/projects/7/restore/${PROJECT_HANDLE}`,
-      ],
-    ] as const
-  ).map(([method, route, path]): Case => ({
-    method,
-    route,
-    name: "a site administrator not yet verified, on the instance's Projects",
-    exact: false,
-    async run() {
-      // Every call to the Project or RepoService answers, so the route goes as far as it can.
-      const ok = () => ({
-        status: 200,
-        body: {
-          id: PROJECT_HANDLE,
-          tables: [],
-          restore: PROJECT_HANDLE,
-          staged: 0,
-          rows: 0,
-          repositories: [],
-          columns: [],
-          next: null,
-        },
-      });
-      const w = fakeWorld({ project: ok, service: ok });
-      await call(w, method, path, {
-        auth: "Bearer " + w.accounts.admin.token,
-        ...(method === "POST"
-          ? { body: { manifest: {}, columns: [], rows: [] } }
-          : {}),
-      });
-      return w;
-    },
-  })),
   ...(["/api/admin/repos", "/api/admin/export/accounts"] as const).map(
     (route) => ({
       method: "GET",
@@ -2906,79 +2800,6 @@ const CASES: readonly Case[] = [
   },
   {
     method: "GET",
-    route: "/api/admin/backup",
-    name: "a site administrator not yet verified reads the scheduled backup",
-    exact: false,
-    async run() {
-      const w = fakeWorld({
-        engine: () => ({
-          status: 200,
-          body: { running: false, last: null, report: null },
-        }),
-      });
-      await call(w, "GET", "/api/admin/backup", {
-        auth: "Bearer " + w.accounts.admin.token,
-      });
-      return w;
-    },
-  },
-  {
-    method: "POST",
-    route: "/api/admin/backup",
-    name: "a site administrator not yet verified starts the scheduled backup",
-    exact: false,
-    async run() {
-      const w = fakeWorld({
-        engine: () => ({ status: 200, body: { started: true, sha: "abc" } }),
-      });
-      await call(w, "POST", "/api/admin/backup?force=1", {
-        auth: "Bearer " + w.accounts.admin.token,
-      });
-      return w;
-    },
-  },
-  {
-    method: "GET",
-    route: "/api/admin/restore",
-    name: "a site administrator not yet verified reads how the instance's restore goes",
-    exact: false,
-    async run() {
-      const w = fakeWorld({
-        engine: () => ({
-          status: 200,
-          body: {
-            running: null,
-            last: null,
-            failed: [],
-            wasPublic: [],
-            joinWas: null,
-          },
-        }),
-      });
-      await call(w, "GET", "/api/admin/restore", {
-        auth: "Bearer " + w.accounts.admin.token,
-      });
-      return w;
-    },
-  },
-  {
-    method: "POST",
-    route: "/api/admin/restore",
-    name: "a site administrator not yet verified starts the instance's restore",
-    exact: false,
-    async run() {
-      const w = fakeWorld({
-        engine: () => ({ status: 201, body: { started: true, id: "r" } }),
-      });
-      await call(w, "POST", "/api/admin/restore", {
-        auth: "Bearer " + w.accounts.admin.token,
-        body: {},
-      });
-      return w;
-    },
-  },
-  {
-    method: "GET",
     route: "/api/admin/instance",
     name: "a site administrator not yet verified reads the instance's line",
     exact: false,
@@ -2989,8 +2810,6 @@ const CASES: readonly Case[] = [
           body: {
             version: null,
             deployed_at: null,
-            backup: null,
-            backup_running: false,
             deploy: null,
           },
         }),
@@ -3012,67 +2831,6 @@ const CASES: readonly Case[] = [
         auth: "Bearer " + w.accounts.admin.token,
         body: { object: "repo", name: "acceptance/pin", bookmark: "b" },
       });
-      return w;
-    },
-  },
-  {
-    method: "GET",
-    route: "/api/admin/accounts/:login/agents-all",
-    name: "a site administrator reads an owner's agents holding all of its repositories, a giver named",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "GET", "/api/admin/accounts/mona/agents-all", {
-        auth: "Bearer " + w.accounts.admin.token,
-      });
-      return w;
-    },
-  },
-  {
-    method: "PUT",
-    route: "/api/admin/accounts/:login/agents/:agent/all",
-    name: "a site administrator gives an agent all of its owner's repositories back, with its giver",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(
-        w,
-        "PUT",
-        "/api/admin/accounts/acceptance-agents/agents/acceptance-agents%2Fw/all",
-        {
-          auth: "Bearer " + w.accounts.admin.token,
-          body: { role: "write", giverRoot: "acceptance-agents/w" },
-        },
-      );
-      return w;
-    },
-  },
-  {
-    method: "POST",
-    route: "/api/admin/repos/:repo/statuses/names",
-    name: "the instance's restore says what a repository's statuses name",
-    exact: false,
-    async run() {
-      const w = fakeWorld({
-        engine: () => ({ status: 200, body: { running: true } }),
-      });
-      await call(
-        w,
-        "POST",
-        "/api/admin/repos/acceptance%2Fpin/statuses/names",
-        {
-          auth:
-            "Bearer " +
-            (await instanceExportSeal({
-              purpose: `instance-restore/${PROJECT_HANDLE}`,
-              forId: 101,
-            })),
-          body: {
-            seqs: [4],
-            repositories: [{ was: 9, name: "acceptance/pin" }],
-          },
-        },
-      );
       return w;
     },
   },
@@ -3100,6 +2858,32 @@ const CASES: readonly Case[] = [
     async run() {
       const w = fakeWorld();
       await call(w, "POST", "/api/admin/repos/pin/kept/expire", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "POST",
+    route: "/api/admin/repos/:repo/retell",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/admin/repos/pin/retell", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/admin/repos/:repo/retell",
+    name: "a site administrator not yet verified",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "GET", "/api/admin/repos/pin/retell", {
         auth: "Bearer " + w.accounts.admin.token,
       });
       return w;
@@ -3163,6 +2947,20 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "POST",
+    route: "/api/v3/agents/:owner/:name/grant/repositories",
+    name: "an owner names one owner's repositories for an agent that's made",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/v3/agents/acceptance/w/grant/repositories", {
+        auth: "Bearer " + w.accounts.person.token,
+        body: { repositories: ["acceptance/pin"] },
+      });
+      return w;
+    },
+  },
+  {
     method: "PUT",
     route: "/api/v3/agents/:owner/:name/may_start",
     name: "an owner turns an agent's switch off",
@@ -3173,34 +2971,6 @@ const CASES: readonly Case[] = [
         auth: "Bearer " + w.accounts.person.token,
         body: { may_start: false },
       });
-      return w;
-    },
-  },
-  {
-    method: "PUT",
-    route: "/api/admin/accounts/:login/grant",
-    name: "a site administrator's grant naming a repository, with a choice whose chooser's chain is read",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(
-        w,
-        "PUT",
-        "/api/admin/accounts/" +
-          encodeURIComponent("acceptance-agents/w") +
-          "/grant",
-        {
-          auth: "Bearer " + w.accounts.admin.token,
-          body: {
-            grant: { permissions: {}, repositories: ["acceptance/pin"] },
-            chosen: {
-              by: "mona",
-              at: "2026-12-01T00:00:00.000Z",
-              grant: { permissions: {}, repositories: ["acceptance/pin"] },
-            },
-          },
-        },
-      );
       return w;
     },
   },
@@ -3227,24 +2997,6 @@ const CASES: readonly Case[] = [
       const w = fakeWorld();
       await call(w, "POST", "/api/admin/accounts/mona/revoke", {
         auth: "Bearer " + w.accounts.admin.token,
-      });
-      return w;
-    },
-  },
-  {
-    method: "POST",
-    route: "/api/admin/accounts/:login/identities",
-    name: "a caller not yet verified",
-    exact: false,
-    async run() {
-      const w = fakeWorld();
-      await call(w, "POST", "/api/admin/accounts/mona/identities", {
-        auth: "Bearer " + w.accounts.admin.token,
-        body: {
-          provider: "github",
-          issuer: "https://github.com",
-          subject: "1",
-        },
       });
       return w;
     },
@@ -3344,19 +3096,6 @@ const CASES: readonly Case[] = [
     async run() {
       const w = fakeWorld();
       await call(w, "GET", "/api/instance");
-      return w;
-    },
-  },
-  {
-    method: "GET",
-    route: "/api/instance/backup",
-    name: "a stranger",
-    exact: true,
-    async run() {
-      const w = fakeWorld({
-        engine: () => ({ status: 200, body: { at: null } }),
-      });
-      await call(w, "GET", "/api/instance/backup");
       return w;
     },
   },
@@ -3874,15 +3613,14 @@ const CASES: readonly Case[] = [
   },
   ...(
     [
-      ["GET", "", undefined],
-      ["GET", "/:runner_id", undefined],
-      ["PATCH", "/:runner_id", { capacity: 2 }],
-      ["DELETE", "/:runner_id", undefined],
-      ["GET", "/:runner_id/allowed", undefined],
-      ["PUT", "/:runner_id/allowed/:login", undefined],
-      ["DELETE", "/:runner_id/allowed/:login", undefined],
+      ["GET", ""],
+      ["GET", "/:runner_id"],
+      ["DELETE", "/:runner_id"],
+      ["GET", "/:runner_id/allowed"],
+      ["PUT", "/:runner_id/allowed/:login"],
+      ["DELETE", "/:runner_id/allowed/:login"],
     ] as const
-  ).flatMap(([method, suffix, body]) =>
+  ).flatMap(([method, suffix]) =>
     (
       [
         ["/api/v3/user/runners", "/api/v3/user/runners"],
@@ -3905,6 +3643,40 @@ const CASES: readonly Case[] = [
                 suffix
                   .replace("/:runner_id", "")
                   .replace(":login", "mona/scout")),
+          { auth: "Bearer " + w.accounts.person.token },
+        );
+        return w;
+      },
+    })),
+  ),
+  // Adding a computer with a code, on a person's own token (runners-ops.ts joinsRoute).
+  ...(
+    [
+      ["POST", "", undefined],
+      ["GET", "/:join_id", undefined],
+      ["POST", "/:join_id/add", { words: "apple river stone" }],
+      ["POST", "/:join_id/refuse", undefined],
+    ] as const
+  ).flatMap(([method, suffix, body]) =>
+    (
+      [
+        ["/api/v3/user/runners/joins", "/api/v3/user/runners/joins"],
+        [
+          "/api/v3/orgs/:org/runners/joins",
+          "/api/v3/orgs/acceptance/runners/joins",
+        ],
+      ] as const
+    ).map(([base, path]): Case => ({
+      method,
+      route: base + suffix,
+      name: "a join on a person's own token",
+      exact: false,
+      async run() {
+        const w = fakeWorld();
+        await call(
+          w,
+          method,
+          path + suffix.replace(":join_id", "101-" + "ab".repeat(16)),
           {
             auth: "Bearer " + w.accounts.person.token,
             ...(body === undefined ? {} : { body }),
@@ -4083,7 +3855,11 @@ const CASES: readonly Case[] = [
           s.method === "GET"
             ? {
                 status: 200,
-                body: { totalCount: 1, agentIds: [2 ** 40 + 1] },
+                body: {
+                  totalCount: 1,
+                  agentIds: [2 ** 40 + 1],
+                  passedOn: false,
+                },
               }
             : { status: 204, body: null },
       });
@@ -4248,6 +4024,33 @@ const CASES: readonly Case[] = [
     },
   },
   {
+    method: "POST",
+    route: "/api/runner/ci/take",
+    name: "a computer takes a workflow job, which its repository hands over",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runner/verify"
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+              }
+            : undefined,
+        repo: (s) =>
+          s.path === "/ci/computer-jobs/7/take"
+            ? { status: 200, body: { jobId: 7 } }
+            : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/ci/take", {
+        auth: "Bearer " + RUNNER_CREDENTIAL,
+        body: { repoId: "501", jobId: 7 },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return w;
+    },
+  },
+  {
     method: "GET",
     route: "/api/runner/channel",
     // The fakes hand over no socket. Its queue is asked once, and the socket is in that answer.
@@ -4260,6 +4063,62 @@ const CASES: readonly Case[] = [
         headers: { Upgrade: "websocket" },
       });
       expect(r.status, JSON.stringify(r.body)).toBe(409);
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/runner/codespace",
+    name: "what a codespace is opened on: verify, its person's Account, the repository's name",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runner/verify"
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+              }
+            : s.path === "/codespaces/opened"
+              ? {
+                  status: 200,
+                  body: {
+                    name: "harbor",
+                    git: { name: "Mara", email: "9+mara@noreply.example" },
+                    on: { repoId: 501, ref: "main" },
+                    refused: null,
+                    devcontainer: null,
+                  },
+                }
+              : undefined,
+      });
+      const r = await call(w, "GET", "/api/runner/codespace", {
+        auth: "Bearer " + RUNNER_CREDENTIAL,
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      return w;
+    },
+  },
+  {
+    method: "POST",
+    route: "/api/runner/devcontainer",
+    name: "a devcontainer.json as it is on the machine: verify, and nothing more",
+    exact: true,
+    async run() {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/runner/verify"
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-1", ownerId: 9 },
+              }
+            : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/devcontainer", {
+        auth: "Bearer " + RUNNER_CREDENTIAL,
+        body: { path: ".devcontainer.json", text: "{}" },
+      });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
       return w;
     },
   },
@@ -4363,7 +4222,8 @@ const CASES: readonly Case[] = [
         auth: "Bearer " + RUNNER_CREDENTIAL,
         ...(typeof body === "string" ? { raw: body } : { body }),
       });
-      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      // 200, or 204 for an answer that has no body (a keep's).
+      expect([200, 204], JSON.stringify(r.body)).toContain(r.status);
       return w;
     },
   })),
@@ -4477,6 +4337,13 @@ const CASES: readonly Case[] = [
         "GET",
         "/:session_id/transcript",
         "/" + SESSION + "/transcript",
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
+        "/:session_id/changes",
+        "/" + SESSION + "/changes",
         undefined,
         "person",
       ],
@@ -4756,6 +4623,45 @@ const CASES: readonly Case[] = [
       expect(w.sent.some((s) => s.path === "/statuses?number=7&limit=30")).toBe(
         true,
       );
+      return w;
+    },
+  },
+  {
+    method: "GET",
+    route: "/api/v3/orgs/:org/agents/now",
+    name: "what an organization's agents are doing, one copy for a stranger and someone signed in",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      const get = (auth?: string) =>
+        call(
+          w,
+          "GET",
+          "/api/v3/orgs/acceptance/agents/now",
+          auth === undefined ? {} : { auth },
+        );
+      const r = await get();
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(r.body).toEqual([
+        {
+          id: 4,
+          at: "2026-12-03T00:00:00.000Z",
+          agent: { id: 2 ** 40 + 1025, login: "mona/scout" },
+          text: "On the carriers",
+          issue: { repository_id: 501, repo: "acceptance/pin", number: 7 },
+        },
+      ]);
+      expect(r.headers.get("cache-control")).toBe("private, no-cache");
+      expect(w.now.keys.length).toBe(1);
+      expect(w.anon.keys).toEqual([]);
+      expect((await get("Bearer " + w.accounts.person.token)).body).toEqual(
+        r.body,
+      );
+      expect(w.sent.filter((s) => s.path === "/statuses/shown").length).toBe(1);
+      // A person has no such list.
+      expect(
+        (await call(w, "GET", "/api/v3/orgs/mona/agents/now")).status,
+      ).toBe(404);
       return w;
     },
   },
@@ -5044,6 +4950,30 @@ const CASES: readonly Case[] = [
       ],
       [
         "PUT",
+        "/api/v3/user/suspended_agents",
+        "/api/v3/user/suspended_agents",
+        undefined,
+      ],
+      [
+        "GET",
+        "/api/v3/user/suspended_agents",
+        "/api/v3/user/suspended_agents",
+        undefined,
+      ],
+      [
+        "DELETE",
+        "/api/v3/user/suspended_agents",
+        "/api/v3/user/suspended_agents",
+        undefined,
+      ],
+      [
+        "GET",
+        "/api/v3/users/:agent/suspended",
+        "/api/v3/users/mona/scout/suspended",
+        undefined,
+      ],
+      [
+        "PUT",
         "/api/v3/users/:agent/suspended",
         "/api/v3/users/mona/scout/suspended",
         undefined,
@@ -5153,7 +5083,11 @@ describe("each route's subrequest bound", () => {
   for (const c of CASES)
     it(c.method + " " + c.route + ": " + c.name, async () => {
       const w = await c.run();
-      const bound = boundOf(c.method, c.route);
+      // A refusal under a repository's path is checked once more on its way out.
+      const refused =
+        /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(c.route) &&
+        lastStatus(w) >= 400;
+      const bound = boundOf(c.method, c.route) + (refused ? REFUSAL_CALLS : 0);
       if (c.exact) expect(w.subrequests()).toBe(bound);
       else expect(w.subrequests()).toBeLessThanOrEqual(bound);
     });
@@ -5164,7 +5098,7 @@ describe("each route's subrequest bound", () => {
       expect(covered.has(r.method + " " + r.path), r.path).toBe(true);
   });
 
-  it("the notifications area's bounds are the caller's 3 and rest's own BOUNDS", () => {
+  it("the notifications area's bounds are the caller's 2 and rest's own BOUNDS", () => {
     const B = NotificationsRest.BOUNDS;
     expect(
       Object.fromEntries(
@@ -5195,7 +5129,7 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("deleted repositories: the caller's 3 and rest's deleted BOUNDS", () => {
+  it("deleted repositories: the caller's 2 and rest's deleted BOUNDS", () => {
     const B = DeletedRest.BOUNDS;
     expect(
       Object.fromEntries(
@@ -5209,10 +5143,11 @@ describe("each route's subrequest bound", () => {
       "GET /api/v3/orgs/:org/deleted-repos": CALLER + B.deletedRepos,
       "POST /api/v3/deleted-repos/:id/restore": CALLER + B.restoreDeletedRepo,
       "DELETE /api/v3/deleted-repos/:id": CALLER + B.purgeDeletedRepo,
+      "POST /api/v3/repos/:owner/:repo/restore": CALLER + B.restoreRepoNamed,
     });
   });
 
-  it("the caller's own agents: the caller's 3 and rest's agents BOUNDS", () => {
+  it("the caller's own agents: the caller's 2 and rest's agents BOUNDS", () => {
     expect(
       Object.fromEntries(
         REST_ROUTES.filter((r) => userAgentsRoute(r.method + " " + r.path)).map(
@@ -5238,8 +5173,9 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("codespaces: the caller's 3 and rest's codespaces BOUNDS", () => {
+  it("codespaces: the caller's 2 and rest's codespaces BOUNDS", () => {
     const B = CodespacesRest.BOUNDS;
+    const O = OwnCodespacesRest.OWN_BOUNDS;
     expect(
       Object.fromEntries(
         REST_ROUTES.filter((r) => codespacesRoute(r.path)).map((r) => [
@@ -5249,20 +5185,26 @@ describe("each route's subrequest bound", () => {
       ),
     ).toEqual({
       "GET /api/v3/user/codespaces": CALLER + B.listOwnCodespaces,
+      "POST /api/v3/user/codespaces": CALLER + O.createOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces": CALLER + B.listOwnCodespaces,
+      "POST /api/v3/repos/:owner/:repo/codespaces":
+        CALLER + O.createOwnCodespace,
+      "DELETE /api/v3/user/codespaces/:codespace_name":
+        CALLER + O.deleteOwnCodespace,
       "GET /api/v3/repos/:owner/:repo/codespaces/machines":
         CALLER + B.repoMachines,
-      "GET /api/v3/user/codespaces/:codespace_name": CALLER + B.getOwnCodespace,
+      "GET /api/v3/user/codespaces/:codespace_name":
+        CALLER + Math.max(B.getOwnCodespace, O.getOwnCodespace),
       "POST /api/v3/user/codespaces/:codespace_name/start":
-        CALLER + B.actOnCodespace,
+        CALLER + Math.max(B.actOnCodespace, O.actOnOwnCodespace),
       "POST /api/v3/user/codespaces/:codespace_name/stop":
-        CALLER + B.actOnCodespace,
+        CALLER + Math.max(B.actOnCodespace, O.actOnOwnCodespace),
       "GET /api/v3/user/codespaces/:codespace_name/machines":
         CALLER + B.codespaceMachines,
     });
   });
 
-  it("the caller's own Inbox: the caller's 3 and rest's push and watches BOUNDS", () => {
+  it("the caller's own Inbox: the caller's 2 and rest's push and watches BOUNDS", () => {
     expect(
       Object.fromEntries(
         REST_ROUTES.filter((r) => userInboxRoute(r.path)).map((r) => [
@@ -5287,12 +5229,12 @@ describe("each route's subrequest bound", () => {
     });
   });
 
-  it("GitHub's org writes are the caller's 3 and org-v3's own BOUNDS", () => {
+  it("GitHub's org writes are the caller's 2 and org-v3's own BOUNDS", () => {
     for (const [method, route, , , bound] of ORG_V3)
       expect(boundOf(method, route), method + " " + route).toBe(CALLER + bound);
   });
 
-  it("Projects' bounds are the caller's 3 and projects-ops' BOUNDS", () => {
+  it("Projects' bounds are the caller's 2 and projects-ops' BOUNDS", () => {
     const B = ProjectsOps.BOUNDS;
     for (const r of REST_ROUTES.filter((x) => projectsRoute(x.path)))
       expect(r.subrequests, r.method + " " + r.path).toBe(
@@ -5313,7 +5255,7 @@ describe("each route's subrequest bound", () => {
       );
   });
 
-  it("REST's bounds are the caller's 3 and rest's own BOUNDS", () => {
+  it("REST's bounds are the caller's 2 and rest's own BOUNDS", () => {
     expect(
       Object.fromEntries(
         REST_ROUTES.filter(
@@ -5339,6 +5281,9 @@ describe("each route's subrequest bound", () => {
     ).toEqual({
       "/api/v3": CALLER,
       "/api/v3/orgs/:org/audit-log": CALLER + OrgPeople.ROUTE_CALLS.auditLog,
+      // The organization, the shared copy, and on a miss its Tenant, the names and keeping it; and a
+      // stranger's NowLimiter, past the caller's.
+      "/api/v3/orgs/:org/agents/now": CALLER + 6,
       "/api/v3/user": CALLER + Users.BOUNDS.getViewer,
       "/api/v3/user/plan": CALLER + Plans.BOUNDS.viewerPlan,
       "/api/v3/users/:username": CALLER + Users.BOUNDS.getUser,
@@ -5360,6 +5305,8 @@ describe("each route's subrequest bound", () => {
         CALLER + Overlaps.BOUNDS.listOverlaps,
       // The repository by name, then RepoService's upload stream (images-ops.ts).
       "/api/v3/repos/:owner/:repo/images": CALLER + 2,
+      // The repository by name, then its object.
+      "/api/v3/repos/:owner/:repo/images/:id": CALLER + 2,
       "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":
         CALLER + SecretScanning.BOUNDS.createPushProtectionBypass,
       "/api/v3/repos/:owner/:repo/watches": CALLER + Watches.BOUNDS.repoWatches,
@@ -5602,6 +5549,8 @@ describe("each route's subrequest bound", () => {
     ).toEqual({
       "GET /releases": CALLER + Releases.BOUNDS.listReleases,
       "POST /releases": CALLER + Releases.BOUNDS.createRelease,
+      "POST /releases/generate-notes":
+        CALLER + ReleaseNotes.BOUNDS.generateNotes,
       "GET /releases/latest": CALLER + Releases.BOUNDS.getRelease,
       "GET /releases/tags/:tag": CALLER + Releases.BOUNDS.getRelease,
       "GET /releases/:release_id": CALLER + Releases.BOUNDS.getRelease,
@@ -5885,32 +5834,30 @@ describe("each route's subrequest bound", () => {
       "PUT /tunnels/:tunnel_id/ports/:port": 1,
       "DELETE /tunnels/:tunnel_id/ports/:port": 1,
       "GET /acceptance/repos/:name/log": 2,
-      "GET /api/admin/repos": 5 + FOUND_RETRIES,
-      "POST /api/admin/repos": 6 + FOUND_RETRIES,
-      "GET /api/admin/export/accounts": 6 + FOUND_RETRIES,
-      "POST /api/admin/repos/:repo/kept/expire": 6 + FOUND_RETRIES,
-      "GET /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
-      "POST /api/admin/repos/:repo/reclaim": 6 + FOUND_RETRIES,
-      "GET /api/admin/repos/:repo/check": 6 + FOUND_RETRIES,
-      "PUT /api/admin/repos/:repo/grants/:login": 7 + FOUND_RETRIES,
-      // The owner, its Tenant, the names and the givers' trees.
-      "GET /api/admin/accounts/:login/agents-all": CALLER + 5,
-      "PUT /api/admin/accounts/:login/agents/:agent/all": 7 + FOUND_RETRIES,
-      "POST /api/admin/repos/:repo/statuses/names": 6 + FOUND_RETRIES,
+      "GET /api/admin/repos": 4 + FOUND_RETRIES,
+      "POST /api/admin/repos": 5 + FOUND_RETRIES,
+      "GET /api/admin/export/accounts": 4 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/kept/expire": 5 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/retell": 5 + FOUND_RETRIES,
+      "GET /api/admin/repos/:repo/retell": 5 + FOUND_RETRIES,
+      "GET /api/admin/repos/:repo/reclaim": 5 + FOUND_RETRIES,
+      "POST /api/admin/repos/:repo/reclaim": 5 + FOUND_RETRIES,
+      "GET /api/admin/repos/:repo/check": 5 + FOUND_RETRIES,
+      "PUT /api/admin/repos/:repo/grants/:login": 6 + FOUND_RETRIES,
       // An account's administration: the caller, the site-admin check, the directory and one call,
       // the places' PUT once for each number it sets.
-      "GET /api/admin/accounts/:login/refused": 6 + FOUND_RETRIES,
-      "POST /api/admin/accounts/:login/refused/replay": 6 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/caps": 6 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/caps": 6 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/plan": 6 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/plan": 6 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/places": 6 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/places": 7 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/machines": 6 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/machines": 6 + FOUND_RETRIES,
-      "PATCH /api/admin/users/:login/rate_limit": 6 + FOUND_RETRIES,
-      "GET /api/admin/users/:login/notification-stats": 6 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/refused": 5 + FOUND_RETRIES,
+      "POST /api/admin/accounts/:login/refused/replay": 5 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/caps": 5 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/caps": 5 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/plan": 5 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/plan": 5 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/places": 5 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/places": 6 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:login/machines": 5 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:login/machines": 5 + FOUND_RETRIES,
+      "PATCH /api/admin/users/:login/rate_limit": 5 + FOUND_RETRIES,
+      "GET /api/admin/users/:login/notification-stats": 5 + FOUND_RETRIES,
       "POST /api/admin/orgs": CALLER + AdminOrgs.ROUTE_CALLS.create,
       "GET /api/admin/orgs/:org/members":
         CALLER + AdminOrgs.ROUTE_CALLS.members,
@@ -5924,61 +5871,27 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/orgs/:org/teams/:slug/repos/:repo":
         CALLER + AdminOrgs.ROUTE_CALLS.grantTeam,
       "PUT /api/admin/orgs/:org/members/:login":
-        CALLER + AdminOrgs.ROUTE_CALLS.restoreMember,
-      "POST /api/admin/accounts/:login/identities": 4 + FOUND_RETRIES,
-      "POST /api/admin/accounts/:name/revoke": 6 + FOUND_RETRIES,
+        CALLER + AdminOrgs.ROUTE_CALLS.addMember,
+      "POST /api/admin/accounts/:name/revoke": 5 + FOUND_RETRIES,
       "GET /api/admin/orgs/without-owner":
-        4 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
+        3 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
       "GET /api/admin/accounts/:login/owns-alone":
-        5 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
+        4 + FOUND_RETRIES + AdminOwners.BOUNDS.settled,
       // The caller's, auth's site-admin, the directory, the Tenant.
-      "GET /api/admin/accounts/:login/statuses": 6 + FOUND_RETRIES,
-      "POST /api/admin/accounts/:login/statuses": 6 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/audit": 6 + FOUND_RETRIES,
-      "GET /api/admin/accounts/:login/audit/names": 6 + FOUND_RETRIES,
-      "POST /api/admin/accounts/:login/audit": 6 + FOUND_RETRIES,
-      "POST /api/admin/accounts/:login/settings": 6 + FOUND_RETRIES,
-      // The caller's, auth's site-admin, the directory three times (the agent, its owner, the repositories), its home.
-      "PUT /api/admin/accounts/:login/home": 8 + FOUND_RETRIES,
-      // The caller's and auth's ids-above.
-      "POST /api/admin/ids-above": 4 + FOUND_RETRIES,
-      "GET /api/admin/orgs/:org/invitations": 7 + FOUND_RETRIES,
-      "POST /api/admin/orgs/:org/invitations": 6 + FOUND_RETRIES,
-      "POST /api/admin/repos/:repo/invitations": 7 + FOUND_RETRIES,
-      "POST /api/admin/repos/:repo/makers": 6 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:login/grant": 8 + FOUND_RETRIES,
-      "PUT /api/admin/accounts/:name": 6 + FOUND_RETRIES,
-      "POST /api/admin/pitr": 12 + FOUND_RETRIES,
-      "GET /api/admin/backup": 5 + FOUND_RETRIES,
-      "GET /api/admin/projects": 5 + FOUND_RETRIES,
-      "POST /api/admin/projects/:id/export": 6 + FOUND_RETRIES,
-      "GET /api/admin/projects/:id/export/:export": 5 + FOUND_RETRIES,
-      "GET /api/admin/projects/:id/export/:export/tables/:table":
-        5 + FOUND_RETRIES,
-      "DELETE /api/admin/projects/:id/export/:export": 5 + FOUND_RETRIES,
-      "POST /api/admin/projects/restore": 5 + FOUND_RETRIES,
-      "POST /api/admin/projects/:id/restore/:restore/tables/:table":
-        5 + FOUND_RETRIES,
-      "POST /api/admin/projects/:id/restore/:restore/commit": 5 + FOUND_RETRIES,
-      "POST /api/admin/projects/:id/restore/:restore/repositories/:repo":
-        5 + FOUND_RETRIES,
-      "DELETE /api/admin/projects/:id/restore/:restore": 5 + FOUND_RETRIES,
-      "POST /api/admin/backup": 5 + FOUND_RETRIES,
-      "GET /api/admin/restore": 5 + FOUND_RETRIES,
-      "POST /api/admin/restore": 5 + FOUND_RETRIES,
-      "GET /api/admin/instance": 5 + FOUND_RETRIES,
-      "POST /api/admin/signin/links": 4 + FOUND_RETRIES,
-      "DELETE /api/admin/signin/links/:login": 4 + FOUND_RETRIES,
-      "GET /api/admin/signin": 5 + FOUND_RETRIES,
-      "PUT /api/admin/signin": 4 + FOUND_RETRIES,
-      "POST /api/admin/signin/invites": 5 + FOUND_RETRIES,
+      "PUT /api/admin/accounts/:name": 5 + FOUND_RETRIES,
+      "POST /api/admin/pitr": 11 + FOUND_RETRIES,
+      "GET /api/admin/instance": 4 + FOUND_RETRIES,
+      "POST /api/admin/signin/links": 3 + FOUND_RETRIES,
+      "DELETE /api/admin/signin/links/:login": 3 + FOUND_RETRIES,
+      "GET /api/admin/signin": 4 + FOUND_RETRIES,
+      "PUT /api/admin/signin": 3 + FOUND_RETRIES,
+      "POST /api/admin/signin/invites": 3 + FOUND_RETRIES,
       "GET /api/instance": 2,
-      "GET /api/instance/backup": 2,
       "GET /api/v3": CALLER,
       "GET /api/me": CALLER + Me.BOUNDS.viewerMe,
-      "PUT /api/admin/instance": 4 + FOUND_RETRIES,
+      "PUT /api/admin/instance": 3 + FOUND_RETRIES,
       "GET /api/events": CALLER + Events.BOUNDS.feed,
-      "GET /api/admin/accounts/:name": 11 + FOUND_RETRIES,
+      "GET /api/admin/accounts/:name": 7 + FOUND_RETRIES,
       "GET /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "PUT /api/repos/:owner/:repo/keys/:name": CALLER + 2,
       "DELETE /api/repos/:owner/:repo/keys/:name": CALLER + 2,
@@ -5999,6 +5912,8 @@ describe("each route's subrequest bound", () => {
       "POST /api/repos/:owner/:repo/mirror/push": CALLER + 2,
       "GET /api/runner": 4,
       "GET /api/runner/channel": 2,
+      "POST /api/runner/ci/take": 2,
+      "GET /api/runner/codespace": 3,
       "POST /api/runner/claude": 2,
       "POST /api/runner/claude/used": 2,
       "POST /api/runner/claude-login": 3,
@@ -6015,6 +5930,9 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/jobs/:id/ack": 2,
       "POST /api/runner/sessions/:id/state": 2,
       "POST /api/runner/report": 2,
+      "POST /api/runner/credential": 3,
+      "POST /api/runner/keep/:id": 2,
+      "POST /api/runner/devcontainer": 1,
       "POST /api/runner/ended": 2,
       "POST /api/runner/ran": 2,
       "POST /api/runner/limited": 3,
@@ -6022,6 +5940,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
+      "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [
           "POST ",
@@ -6054,15 +5973,14 @@ describe("each route's subrequest bound", () => {
           ["POST " + p + "/:id/complete", CALLER + 1],
         ]),
       ),
-      // Export and restore: the caller, auth's site-admin (a site administrator's backup goes on
-      // S(api, admin)), then RepoService; a backup token's start is recorded at auth (1).
+      // Export: the caller, auth's site-admin (a site administrator's export goes on S(api, admin)),
+      // then RepoService.
       ...Object.fromEntries(
         ["/api/repos/:owner/:repo/export"].flatMap((p) => [
-          ["POST " + p, CALLER + 3],
+          ["POST " + p, CALLER + 2],
           ["GET " + p + "/:id", CALLER + 2],
           ["DELETE " + p + "/:id", CALLER + 2],
           ["GET " + p + "/:id/tables/:table", CALLER + 2],
-          ["GET " + p + "/:id/keys/:part", CALLER + 2],
           // The names, and whose givers are of the agent's own tree (1).
           ["GET " + p + "/:id/collaborators", CALLER + 5],
           ["GET " + p + "/:id/teams", CALLER + 3],
@@ -6073,26 +5991,6 @@ describe("each route's subrequest bound", () => {
           ["GET " + p + "/:id/object", CALLER + 2],
         ]),
       ),
-      ...Object.fromEntries(
-        ["/api/repos/:owner/:repo/restore"].flatMap((p) =>
-          [
-            "POST ",
-            "DELETE /:id",
-            "POST /:id/tables/:table",
-            "POST /:id/keys/:part",
-            "POST /:id/commit",
-            "POST /:id/deleted",
-            "PUT /:id/object",
-            "POST /:id/uploads",
-            "PUT /:id/uploads/:upload/parts/:n",
-            "POST /:id/uploads/:upload/complete",
-          ].map((r) => {
-            const [m = "", suffix = ""] = r.split(" ");
-            return [m + " " + p + suffix, CALLER + 2];
-          }),
-        ),
-      ),
-      "POST /api/repos/:owner/:repo/restore/publish": CALLER + 2,
     });
     // GET /pulls/:number with Accept: …html+json: the merge gate's reads and one body's render.
     expect(CALLER_CALLS + Pulls.BOUNDS.getPull).toBeLessThan(

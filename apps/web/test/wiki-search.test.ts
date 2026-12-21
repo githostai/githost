@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  leftOutWhy,
   pagesFound,
   pagesQuery,
   passage,
@@ -258,4 +259,24 @@ void test("a repo: in a search across wikis is that wiki's own search, with the 
   });
   assert.equal(wikiNamed("deploy user:geo"), null);
   assert.equal(wikiNamed("norepo:geo/atlas"), null);
+});
+
+void test("what a search across wikis leaves out is said with why, one reason once", () => {
+  assert.deepEqual(
+    leftOutWhy(["label:bug", "is:open", "-label:docs", "author:mara"]),
+    [
+      {
+        tokens: ["label:bug", "-label:docs"],
+        why: "wiki pages have no labels",
+      },
+      {
+        tokens: ["is:open", "author:mara"],
+        why: "wiki pages aren't issues or pull requests",
+      },
+    ],
+  );
+  assert.equal(
+    leftOutWhy(["zebra:x"])[0]?.why,
+    "wiki search has no such qualifier",
+  );
 });

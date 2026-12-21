@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `node scripts/ui-shots.ts --shoot [--views light.1440,dark.390,dark.2000] [--as name:token] [--states | --rows [ids] [--scales 1,2]] [--executable PATH] [--out DIR] [--only id,id] [--base URL --seed FILE]`
-// `node scripts/ui-shots.ts --changelog [--base URL --seed FILE]`
+// `node scripts/ui-shots.ts --cuts [--only id,id] [--base URL --seed FILE]`
 // `node scripts/ui-shots.ts --check [...]`
 //
 // --shoot: every page of the web UI, in light and dark, at 1440 and 390 wide, full page, into
@@ -11,9 +11,8 @@
 // moment the seed ended, with the serve's port as githost.example (tests/ui/settle.ts), and its
 // first screen fingerprinted into <out>/fingerprints.json, keyed "<id>.<theme>.<width>" (what was
 // hashed beside each PNG, as <id>.<theme>.<width>.fp.txt).
-// --changelog: the changelog's pictures (CHANGELOG_SHOTS), light and dark at 2x, each cut to the box
-// around its elements, so it ends on their edges, into apps/web/public/changelog/ as WebP; their
-// sizes are printed for the entries' front matter. No caption band; times read at the seed's end.
+// --cuts: the public pages' pictures that come from atlas (CUTS): one part of a page for a desktop and a phone, light
+// and dark, into apps/web/src/assets/cuts/ (scripts/cuts.ts says how they're cut). Times read at the seed's end.
 //
 // It serves the demo (scripts/demo-served.ts: githost, seeded with scripts/seed-system.ts), takes the session of the
 // story's first administrator from the seed file, and drives Chrome through playwright-core: the platform browser at
@@ -42,6 +41,15 @@ import type { Browser, Page } from "playwright-core";
 import { freePort, serveDemo, signIn } from "./demo-served.ts";
 import { findCommits, shots } from "./ui-pages.ts";
 import type { Seed, Shot } from "./ui-pages.ts";
+import {
+  fileOf,
+  logged,
+  type Part,
+  SCALE,
+  takePart,
+  webpOf,
+  windowsOf,
+} from "./cuts.ts";
 import { env } from "./env.ts";
 import { FLASH_COOKIE, carried, stamp } from "../apps/web/src/lib/flash.ts";
 
@@ -140,7 +148,6 @@ declare const document: {
   createElement(tag: "canvas"): PageCanvas;
 };
 declare const Image: { new (): PageImage };
-declare const scrollTo: (x: number, y: number) => void;
 declare const requestAnimationFrame: (cb: () => void) => number;
 declare const getComputedStyle: (el: PageElement) => { position: string };
 
@@ -175,12 +182,12 @@ const WEBKIT = flag("--webkit");
 // --states: the interaction-state crops (STATE_TARGETS); alone, or with --only, those pages too.
 const STATES_ONLY = flag("--states");
 const DOCS = flag("--docs");
-// --changelog: the changelog's pictures alone (CHANGELOG_SHOTS), written to apps/web/public/changelog/.
-const CHANGELOG = flag("--changelog");
-// --docs and --changelog read every page at one moment, the seed's end (tests/ui/settle.ts),
+// --cuts: the public pages' pictures alone (CUTS), written to apps/web/src/assets/cuts/.
+const CUTTING = flag("--cuts");
+// --docs and --cuts read every page at one moment, the seed's end (tests/ui/settle.ts),
 // so day and night say the same times.
 const docsPage =
-  DOCS || CHANGELOG ? ((await import(settleModule)) as Settle) : undefined;
+  DOCS || CUTTING ? ((await import(settleModule)) as Settle) : undefined;
 /** --docs: each shot's first-screen fingerprint. */
 const prints: Record<string, string> = {};
 // Shots taken at once (each in its own browser context and window).
@@ -268,8 +275,25 @@ const viewWidths = [
     (opt("--views")?.split(",") ?? []).map((v) => Number(v.split(".")[1])),
   ),
 ].filter((w) => w > 0);
-const WIDTHS = CHANGELOG
-  ? [1440, 1024]
+// The public pages' pictures from atlas: a page by its id, and the part of it that <name> shows (scripts/cuts.ts).
+// The rest are taken in mara's team, by walks (scripts/look.ts).
+const CUTS: (Part & { id: string; name: string })[] = [
+  {
+    id: "job-failed",
+    name: "run",
+    // The step that failed and the one before it: the made-up run's first step says it took half an hour.
+    el: ".job-log > .step:nth-last-child(-n+2)",
+    window: 780,
+  },
+  {
+    id: "pull-branch",
+    name: "pull",
+    // What it opened with, then the timeline to its first review (a suggestion and its reply).
+    el: "#issue-body, .conv-list > li:nth-child(-n+3)",
+  },
+];
+const WIDTHS = CUTTING
+  ? [...new Set(CUTS.flatMap(windowsOf))]
   : viewWidths.length > 0
     ? viewWidths
     : [1440, 390];
@@ -428,45 +452,16 @@ const STATE_TARGETS = [
 ];
 const STATES = ["rest", "hover", "focus", "active"];
 
-// The changelog's pictures: a shot at a width, cut to the box around every element `el` matches
-// (with `pad` of the page's ground around it, at most the viewport's width), both themes at 2x, and
-// the WebP it becomes (public/changelog/<to>.<theme>.webp). An entry names it in its front matter.
-const CHANGELOG_SCALE = 2;
-const CHANGELOG_SHOTS: {
-  id: string;
-  width: number;
-  el: string;
-  to: string;
-  pad?: number | undefined;
-  /** At most this tall (css px) from the box's top: a long page's head. */
-  maxH?: number | undefined;
-}[] = [
-  {
-    id: "job-failed",
-    width: 1024,
-    el: "section[aria-labelledby=log-h]",
-    to: "run",
-    pad: 24,
-  },
-  {
-    id: "pull-branch",
-    width: 1440,
-    // What it opened with, then the timeline to its first review (a suggestion and its reply).
-    el: "#issue-body, .conv-list > li:nth-child(-n+3)",
-    to: "pull",
-    pad: 12,
-  },
-];
 // --views light.1440,dark.390: only those theme and width pairs (all four when absent).
 const VIEWS = opt("--views")?.split(",");
 const wanted = (id: string, theme: string, width: number) =>
-  CHANGELOG
-    ? CHANGELOG_SHOTS.some((c) => c.id === id && c.width === width)
+  CUTTING
+    ? CUTS.some((c) => c.id === id && windowsOf(c).includes(width))
     : VIEWS === undefined || VIEWS.includes(`${theme}.${width}`);
 
-if (!CHECK && !SHOOT && !CHANGELOG) {
+if (!CHECK && !SHOOT && !CUTTING) {
   console.log(
-    "Pass --shoot to shoot, --changelog for the changelog's, or --check to check. The shot list (review ids come from the seed):\n",
+    "Pass --shoot to shoot, --cuts for the public pages', or --check to check. The shot list (review ids come from the seed):\n",
   );
   for (const s of shots({
     human: "<human>",
@@ -508,9 +503,7 @@ const onMain =
   }).stdout.trim() === sha;
 const out = resolve(
   opt("--out") ??
-    (CHANGELOG
-      ? mkdtempSync(join(tmpdir(), "githost-pictures-"))
-      : undefined) ??
+    (CUTTING ? join(root, "apps/web/src/assets/cuts") : undefined) ??
     join(
       process.env.PROGRAM_DIR ?? join(root, "..", "program"),
       "ui-review",
@@ -540,8 +533,6 @@ const removeWork = () => {
 process.on("exit", () => {
   server?.kill("SIGTERM");
   removeWork();
-  if (CHANGELOG && opt("--out") === undefined)
-    rmSync(out, { recursive: true, force: true });
 });
 // On a signal the browser is closed first (at most 5 s), so no Chrome outlives the run.
 for (const [sig, code] of [
@@ -591,12 +582,10 @@ try {
       ? seed.session
       : await signIn(BASE, as[0] ?? "", as.slice(1).join(":"));
   const viewerCookie = `githost_session=${viewer}`;
-  // --only narrows --changelog too: retake one page's pictures, keep the rest.
+  // --only narrows --cuts too: retake one page's pictures, keep the rest.
   const only = (s: Shot) => ONLY === undefined || ONLY.includes(s.id);
-  const list = CHANGELOG
-    ? shots(seed).filter(
-        (s) => CHANGELOG_SHOTS.some((c) => c.id === s.id) && only(s),
-      )
+  const list = CUTTING
+    ? shots(seed).filter((s) => CUTS.some((c) => c.id === s.id) && only(s))
     : (STATES_ONLY || ROWS_ONLY) && !SHOOT && ONLY === undefined
       ? []
       : shots(seed).filter((s) => ONLY === undefined || ONLY.includes(s.id));
@@ -664,8 +653,7 @@ try {
     const shoot = async ({ s, theme, width }: (typeof jobs)[number]) => {
       const ctx = await browser!.newContext({
         viewport: { width, height: width < 600 ? 844 : 900 },
-        // The changelog's pictures at 2x, sharp where they're shown smaller.
-        deviceScaleFactor: CHANGELOG ? CHANGELOG_SCALE : 1,
+        deviceScaleFactor: CUTTING ? SCALE : 1,
         colorScheme: theme,
         reducedMotion: "reduce",
       });
@@ -741,55 +729,17 @@ try {
             );
           }
         }
-        if (CHANGELOG) {
-          for (const c of CHANGELOG_SHOTS.filter(
-            (c) => c.id === s.id && c.width === width,
+        if (CUTTING) {
+          for (const c of CUTS.filter(
+            (c) => c.id === s.id && windowsOf(c).includes(width),
           )) {
-            const clip = await page.evaluate(
-              ({ el, pad, width, maxH }) => {
-                scrollTo(0, 0);
-                const boxes = [...document.querySelectorAll(el)].map((e) =>
-                  e.getBoundingClientRect(),
-                );
-                if (boxes.length === 0) return undefined;
-                const x = Math.max(
-                  0,
-                  Math.min(...boxes.map((b) => b.left)) - pad,
-                );
-                const y = Math.max(
-                  0,
-                  Math.min(...boxes.map((b) => b.top)) - pad,
-                );
-                const right = Math.min(
-                  width,
-                  Math.max(...boxes.map((b) => b.right)) + pad,
-                );
-                const bottom = Math.max(...boxes.map((b) => b.bottom)) + pad;
-                return {
-                  x: Math.floor(x),
-                  y: Math.floor(y),
-                  width: Math.ceil(right - x),
-                  height: Math.ceil(Math.min(bottom - y, maxH)),
-                };
-              },
-              {
-                el: c.el,
-                pad: c.pad ?? 0,
-                width,
-                maxH: c.maxH ?? Number.POSITIVE_INFINITY,
-              },
-            );
-            if (clip === undefined) {
-              bad++;
-              console.error(
-                `FAIL ${s.id} ${theme} ${width}: nothing matches ${c.el}`,
-              );
-              continue;
-            }
-            writeFileSync(
-              join(out, `${c.to}.${theme}.png`),
-              await capture(page, { full: true, clip }),
-            );
+            const blank = await ctx.newPage();
+            const file = fileOf(c.name, theme, width);
+            const webp = await webpOf(blank, await takePart(page, c, width));
+            writeFileSync(join(out, file), webp);
+            // On GitHub the log is the only way out, as for look.ts's.
+            if (env("GITHUB_ACTIONS") === "true")
+              for (const l of logged(file, webp)) console.log(l);
             taken++;
           }
           return;
@@ -831,8 +781,7 @@ try {
         join(out, "fingerprints.json"),
         `${JSON.stringify(prints, null, 2)}\n`,
       );
-    if (CHANGELOG) await changelogImages(out);
-    else if (taken > 0) {
+    if (taken > 0 && !CUTTING) {
       writeReadme(out, list, sha, dirty);
       console.error(
         `${taken} shots in ${out}, ${((Date.now() - started) / 1000).toFixed(0)} s${bad > 0 ? `, ${bad} failed` : ""}`,
@@ -1139,37 +1088,6 @@ async function rowShots(
     `${done.length} row crops in ${rdir}${bad > 0 ? `, ${bad} failed` : ""}`,
   );
   return bad;
-}
-
-/** The changelog's pictures, as WebP, and their sizes for the entries' front matter. */
-async function changelogImages(dir: string) {
-  const page = await browser!.newPage();
-  for (const c of CHANGELOG_SHOTS)
-    for (const theme of THEMES) {
-      const from = join(dir, `${c.to}.${theme}.png`);
-      if (!existsSync(from)) continue;
-      const b64 = readFileSync(from).toString("base64");
-      const { url, w, h } = await page.evaluate(async (b64: string) => {
-        const img = new Image();
-        img.src = `data:image/png;base64,${b64}`;
-        await img.decode();
-        const cv = document.createElement("canvas");
-        cv.width = img.width;
-        cv.height = img.height;
-        cv.getContext("2d")!.drawImage(img, 0, 0);
-        return {
-          url: cv.toDataURL("image/webp", 0.85),
-          w: img.width,
-          h: img.height,
-        };
-      }, b64);
-      writeFileSync(
-        join(root, "apps/web/public/changelog", `${c.to}.${theme}.webp`),
-        Buffer.from(url.slice(url.indexOf(",") + 1), "base64"),
-      );
-      console.error(`changelog/${c.to}.${theme}.webp: width ${w}, height ${h}`);
-    }
-  await page.close();
 }
 
 /**

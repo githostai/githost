@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import type { Listing } from "@githost/repo/tenant";
 import { HttpError } from "@githost/lib/http-error";
 import {
   BOUNDS,
@@ -11,7 +12,18 @@ import {
   listOwnCodespaces,
   stateOf,
 } from "../src/codespaces.ts";
-import { AGENT, ORIGIN, mona, stranger, total, world } from "./fakes.ts";
+import {
+  ACME,
+  AGENT,
+  LISTED_ROW,
+  MONA,
+  ORG,
+  ORIGIN,
+  mona,
+  stranger,
+  total,
+  world,
+} from "./fakes.ts";
 
 const status = (e: unknown): number | undefined =>
   e instanceof HttpError ? e.status : undefined;
@@ -54,7 +66,7 @@ void describe("a codespace's state", () => {
 void describe("listOwnCodespaces", () => {
   void it("lists the person's agents' machines in GitHub's envelope, within its bound", async () => {
     const { deps, counts } = world(mona);
-    const page = await listOwnCodespaces(deps, {}, null);
+    const page = await listOwnCodespaces(deps, {}, null, false);
     // The one on someone else's Claude login is left out: only they may open it.
     assert.equal(page.body.total_count, 1);
     assert.equal(page.next, null);
@@ -72,8 +84,68 @@ void describe("listOwnCodespaces", () => {
     assert.equal(c.idle_timeout_minutes, 10);
     assert.equal(c.url, ORIGIN + "/api/v3/user/codespaces/" + NAME);
     assert.equal(c.start_url, c.url + "/start");
-    assert.equal(c.web_url, ORIGIN + "/agents/mona/helper/machine");
+    assert.equal(c.web_url, ORIGIN + "/agents/mona/helper/codespace");
     assert.ok(total(counts) <= BOUNDS.listOwnCodespaces);
+  });
+
+  void it("lists an organization's agents whose chain the person heads, and only those, in id order", async () => {
+    const machine = {
+      size: "standard-2",
+      repoId: null,
+      state: "Shutdown",
+      since: 1_700_000_150_000,
+      idleMinutes: 10,
+      mayOpen: true,
+    } as const;
+    const row = (accountId: number, login: string, headId: number) =>
+      ({
+        ...LISTED_ROW,
+        accountId,
+        login,
+        headId,
+        machine,
+      }) satisfies Listing.Listed;
+    const asked: number[] = [];
+    const { deps, counts } = world(mona, {
+      listing: (owner) => {
+        asked.push(owner);
+        const agents =
+          owner === MONA
+            ? [row(AGENT + 20, "own", MONA)]
+            : owner === ORG
+              ? [row(AGENT + 10, "hers", MONA), row(AGENT + 11, "theirs", 1)]
+              : [];
+        return { agents, next: null, total: null };
+      },
+    });
+    const page = await listOwnCodespaces(deps, {}, null, false);
+    assert.deepEqual(
+      page.body.codespaces.map((c) => c.owner.login),
+      ["octo-org/hers", "mona/own"],
+    );
+    assert.equal(page.body.codespaces[0]?.billable_owner.login, "octo-org");
+    // Her own Tenant, and each organization she belongs to; one she only collaborates with isn't asked.
+    assert.deepEqual(
+      asked.toSorted((a, b) => a - b),
+      [MONA, ACME, ORG].toSorted((a, b) => a - b),
+    );
+    assert.ok(total(counts) <= BOUNDS.listOwnCodespaces);
+    // An organization that doesn't answer is left out; her own not answering fails the list.
+    const orgDown = world(mona, {
+      listing: (owner) => {
+        if (owner !== MONA)
+          throw new HttpError({ status: 500, type: "x", message: "x" });
+        return {
+          agents: [row(AGENT + 20, "own", MONA)],
+          next: null,
+          total: null,
+        };
+      },
+    });
+    assert.equal(
+      (await listOwnCodespaces(orgDown.deps, {}, null, false)).body.total_count,
+      1,
+    );
   });
 
   void it("narrows to a repository, and has none for an agent", async () => {
@@ -82,10 +154,11 @@ void describe("listOwnCodespaces", () => {
       deps,
       {},
       { owner: "hubber", name: "web" },
+      false,
     );
     assert.equal(other.body.total_count, 0);
     const agent = world({ accountId: AGENT, ownerId: mona.accountId });
-    const none = await listOwnCodespaces(agent.deps, {}, null);
+    const none = await listOwnCodespaces(agent.deps, {}, null, false);
     assert.deepEqual(none.body, { total_count: 0, codespaces: [] });
   });
 });

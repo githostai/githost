@@ -216,6 +216,7 @@ function entryOf(
     state: r.state,
     title: r.title,
     authorId: r.authorId,
+    authorRelation: Reviews.relationOf(r.authorRelation),
     involved: Array.isArray(involved)
       ? involved.filter((x): x is number => typeof x === "number")
       : [],
@@ -281,7 +282,7 @@ function list(
       DirectorySql.selectRepo(context.sql, q.repoId)?.visibility === "public")
       ? {}
       : { withheld: closed.map(EventPermissions.neededForEntry) };
-  const rank = DirectoryOps.readerRank(reader);
+  const rank = DirectoryOps.readerRank(reader, q.repoId !== null);
   const granted = DirectoryOps.readerGrants(reader, now);
   let after = q.cursor === null ? null : keysetOf(q.cursor, order);
   const narrow = q.narrow ?? {};

@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as Place from "@githost/auth/place";
 import {
+  didntStartWords,
+  heldWords,
+  neverTaken,
   choiceOf,
   heldIn,
   markedIn,
@@ -21,6 +24,7 @@ const runner = (id: string, name: string, online: boolean): WhereRunner => ({
   capacity: 2,
   online,
   conditions: [],
+  claudeSignedIn: null,
 });
 const studio = runner("r1", "studio", false);
 const laptop = runner("r2", "laptop", true);
@@ -43,21 +47,41 @@ const offered = (
   });
 
 void describe("what a form offers", () => {
-  void it("says of a computer whose agents run without Claude Code's sandbox what that means, before anyone starts one there", () => {
+  void it("says which computers are standing by, and that an offline one starts it later", () => {
+    const by = offered([laptop], kept).find((c) => c.value === "r2");
+    assert.match(by?.detail ?? "", /Standing by, up to \d+ at once\./);
+    const off = offered([{ ...laptop, online: false }], kept).find(
+      (c) => c.value === "r2",
+    );
+    assert.match(off?.detail ?? "", /^Offline/);
+    assert.doesNotMatch(off?.detail ?? "", /Standing by/);
+  });
+  void it("says that a computer's agents run without Claude Code's sandbox, before anyone starts one there", () => {
     const bare: WhereRunner = {
       ...laptop,
       conditions: [
-        "Agents here run without Claude Code's sandbox, which can't start on this computer, so they can change any file the person who joined it can, and reach any host. They said yes to that when it joined.",
+        "Agents here run without Claude Code's sandbox, which can't start on this computer.",
       ],
     };
     const line = offered([bare], kept).find((c) => c.value === "r2");
     assert.match(
       line?.detail ?? "",
-      /Without Claude Code's sandbox.*change any file the person who joined it can/,
+      /Without Claude Code's sandbox, which can't start there\.$/,
     );
     assert.doesNotMatch(
       offered([laptop], kept).find((c) => c.value === "r2")?.detail ?? "",
       /sandbox/,
+    );
+  });
+  void it("never says Claude Code is signed in on a connected computer where no sign-in was found", () => {
+    const out: WhereRunner = { ...laptop, claudeSignedIn: false };
+    const line =
+      offered([out], kept).find((c) => c.value === "r2")?.detail ?? "";
+    assert.match(line, /couldn't find a Claude Code sign-in there/);
+    assert.doesNotMatch(line, /With the Claude Code signed in there/);
+    assert.match(
+      offered([laptop], kept).find((c) => c.value === "r2")?.detail ?? "",
+      /With the Claude Code signed in there/,
     );
   });
   void it("is any of several, githost, the one and then the other, then each computer, one that's on first", () => {
@@ -183,5 +207,87 @@ void describe("a choice", () => {
       "on studio, or on githost when it's off or full",
     );
     assert.equal(overflowWords("full"), "because its computer was full");
+  });
+});
+
+void describe("heldWords", () => {
+  const cs = {
+    on: "codespace",
+    name: "wren",
+    waking: false,
+    standingBy: true,
+    sandboxRefused: null,
+    signedIn: true,
+  } as const;
+  void it("says what a held start waits for, and that it starts by itself", () => {
+    assert.equal(
+      heldWords({
+        on: "computer",
+        name: "studio",
+        waits: "offline",
+        mine: true,
+      }).head,
+      "Waiting for you to start studio",
+    );
+    assert.deepEqual(
+      heldWords({ on: "computer", name: "studio", waits: "offline" }),
+      {
+        head: "Waiting for studio",
+        line: "Waiting for studio to come back. It starts by itself if studio connects within 15 minutes.",
+      },
+    );
+    assert.equal(
+      heldWords({
+        on: "computer",
+        name: "studio",
+        waits: "full",
+        running: 4,
+        capacity: 4,
+      }).line,
+      "Waiting for room on studio: 4 of 4 are running. It starts by itself when one finishes.",
+    );
+    assert.equal(
+      heldWords({ on: "computer", name: "studio", waits: "full" }).line,
+      "Waiting for room on studio. It starts by itself when one finishes.",
+    );
+    assert.equal(
+      heldWords({ ...cs, waking: true, standingBy: false }).head,
+      "Waking wren",
+    );
+    assert.match(
+      heldWords({ ...cs, standingBy: false, signedIn: false }).line,
+      /^Waiting for you to run githost-runner in wren\. Type githost-runner in its terminal/,
+    );
+    assert.equal(
+      heldWords({
+        ...cs,
+        sandboxRefused: "bubblewrap isn't installed.",
+        signedIn: false,
+      }).line,
+      "Waiting in wren: Claude Code's sandbox can't start there (bubblewrap isn't installed). It starts by itself once it can.",
+    );
+    assert.equal(
+      heldWords({ ...cs, signedIn: false }).head,
+      "Waiting for you to sign in to Claude in wren",
+    );
+  });
+});
+
+void describe("didntStartWords", () => {
+  void it("says a held start that gave up didn't start, and what to do, for its owner and anyone else", () => {
+    assert.equal(
+      didntStartWords("studio", true).line,
+      "It didn't start: studio wasn't on within 15 minutes. Start it again once you've turned studio on.",
+    );
+    assert.match(
+      didntStartWords("studio", false).line,
+      /once studio is back\.$/,
+    );
+    assert.equal(
+      neverTaken("never started: no runner took it, and studio was offline"),
+      true,
+    );
+    assert.equal(neverTaken("disk full"), false);
+    assert.equal(neverTaken(null), false);
   });
 });

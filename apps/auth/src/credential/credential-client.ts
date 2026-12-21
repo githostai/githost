@@ -200,6 +200,26 @@ async function createFullToken(
 }
 
 /**
+ * `POST /tokens/:tokenId/runners`: whether the person's token still stands to add computer `runnerId`
+ * of the owner the seal acts for (`S(auth, token-runner)`), kept if so; its end. 404 otherwise.
+ */
+async function holdRunner(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  tokenId: string,
+  body: Credential.TokenRunnerBody,
+): Promise<Credential.TokenRunnerHeld> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/tokens/" + segment(tokenId) + "/runners",
+    { json: body },
+  );
+  return response.json<Credential.TokenRunnerHeld>();
+}
+
+/**
  * `POST /tokens/made-by` for someone who left the organization, or `/tokens/owner-demoted` for a former
  * owner of it: end the tokens `memberId` made here by `at` (`S(auth, member-left)`). {more} while there may
  * be others, so it's to be asked again; undefined: there are none.
@@ -217,25 +237,6 @@ async function revokeTokensMadeBy(
   return response.status === 204
     ? undefined
     : await response.json<Credential.MadeByMore>();
-}
-
-/**
- * `POST /tokens/:tokenId/exported`: an export a backup token started (`repository`, null for the
- * accounts), in its account's audit log (api's `S(api, instance-export)` acting for the account).
- */
-async function recordTokenExport(
-  access: Client.AccountAccess,
-  ref: Account.Ref,
-  tokenId: string,
-  what: Credential.ExportedByToken,
-): Promise<void> {
-  await Client.callAccount(
-    access,
-    ref,
-    "POST",
-    "/tokens/" + segment(tokenId) + "/exported",
-    { json: what },
-  );
 }
 
 /** `POST /tokens/ending`: tell the person an agent answers to that its tokens end (auth `tree`). */
@@ -273,6 +274,22 @@ async function carryListed(
   await Client.callAccount(access, ref, "PUT", "/tokens/ending", {
     json: body,
   });
+}
+
+/** `POST /tokens/made-with`: whether an owner's tokens that made these agents ended since (auth `tree`). */
+async function madeWith(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Credential.MadeWithBody,
+): Promise<Credential.MadeWithAnswer> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/tokens/made-with",
+    { json: body },
+  );
+  return response.json<Credential.MadeWithAnswer>();
 }
 
 /** `GET /tokens/ending`: the person's agents whose tokens end within a week, or have ended. */
@@ -400,6 +417,7 @@ async function endCredentials(
 }
 
 export {
+  holdRunner,
   postLeaked,
   verifyCredential,
   verifyForFront,
@@ -415,6 +433,7 @@ export {
   tellEnding,
   forgetEnding,
   carryListed,
+  madeWith,
   listEnding,
   carryOn,
   createToken,
@@ -422,7 +441,6 @@ export {
   createFullToken,
   revokeToken,
   changeToken,
-  recordTokenExport,
   revokeTokensMadeBy,
   rotateToken,
   endCredentials,

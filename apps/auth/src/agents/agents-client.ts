@@ -53,6 +53,44 @@ async function setGrant(
   return response.json<Agents.GrantView>();
 }
 
+/**
+ * `POST /grant/repositories`: one repository more in the list the agent's grant keeps it to, on the seal of
+ * whoever may set its grant; as it stands where it needs nothing. Its other limits, and the agents below, stay.
+ */
+async function addGrantRepository(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  repoId: number,
+): Promise<Agents.GrantView> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/grant/repositories",
+    { json: { repoId } },
+  );
+  return response.json<Agents.GrantView>();
+}
+
+/**
+ * `POST /grant/named`: one owner's repositories named for an agent that's made, checked, added to its grant and
+ * given, on the seal of whoever may set its grant (githost#648).
+ */
+async function nameRepositories(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  repos: readonly number[],
+): Promise<Agents.NamedView> {
+  const response = await Client.callAccount(
+    access,
+    ref,
+    "POST",
+    "/grant/named",
+    { json: { repos } },
+  );
+  return response.json<Agents.NamedView>();
+}
+
 /** `PUT /may-start`: whether the agent may make and start agents (githost#530). */
 async function setMayStart(
   access: Client.AccountAccess,
@@ -75,6 +113,18 @@ async function createAgent(
     json: body,
   });
   return response.json<Agents.Created>();
+}
+
+/** `POST /agents` with no first token: for a caller that starts the agent and shows nobody one. */
+async function createAgentWithoutToken(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  body: Omit<Agents.CreateBody, "firstToken">,
+): Promise<Agents.CreatedWithoutToken> {
+  const response = await Client.callAccount(access, ref, "POST", "/agents", {
+    json: { ...body, firstToken: false },
+  });
+  return response.json<Agents.CreatedWithoutToken>();
 }
 
 /**
@@ -171,20 +221,20 @@ async function revokeAccount(
   return response.json<Agents.Revoked>();
 }
 
-/** `POST /agents/restore`: at the owner, an agent rebuilt from a backup (S(api, admin)). */
-async function restoreOwnedAgent(
+/** `POST /agents/by-admin`: at the owner, an agent a site administrator makes for them (S(api, admin)). */
+async function makeAgentByAdmin(
   access: Client.AccountAccess,
   ref: Account.Ref,
-  body: Agents.RebuildBody,
-): Promise<Agents.Rebuilt> {
+  body: Agents.AdminCreateBody,
+): Promise<Agents.AdminMade> {
   const response = await Client.callAccount(
     access,
     ref,
     "POST",
-    "/agents/restore",
+    "/agents/by-admin",
     { json: body },
   );
-  return response.json<Agents.Rebuilt>();
+  return response.json<Agents.AdminMade>();
 }
 
 /** `POST /restore`: restore a revoked agent, with a new token shown once. */
@@ -217,13 +267,16 @@ async function replaceAgentTokens(
   return response.json<Agents.Replaced>();
 }
 
-/** `POST /retire`: retire an agent; the hand-back runs after. */
+/** `POST /retire`: retire an agent, and whether it was already; the hand-back runs after. */
 async function retireAgent(
   access: Client.AccountAccess,
   ref: Account.Ref,
   body: Agents.RetireBody,
-): Promise<void> {
-  await Client.callAccount(access, ref, "POST", "/retire", { json: body });
+): Promise<Agents.RetireAnswer> {
+  const response = await Client.callAccount(access, ref, "POST", "/retire", {
+    json: body,
+  });
+  return response.json<Agents.RetireAnswer>();
 }
 
 /** `PUT /creator`: adopt an agent; its new creator and chain. */
@@ -367,15 +420,18 @@ async function memberLeft(
 
 export {
   reassignAgent,
-  restoreOwnedAgent,
+  makeAgentByAdmin,
   memberLeft,
   getTree,
   resolveAgent,
   getGrant,
+  addGrantRepository,
+  nameRepositories,
   setGrant,
   setMayStart,
   createAcceptanceAgent,
   createAgent,
+  createAgentWithoutToken,
   agentTree,
   listAgents,
   revokeAccount,

@@ -2,16 +2,22 @@
 // runs inside the caller's transaction and makes no subrequest.
 import type { AgentSize } from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";
+import type { Cause } from "@githost/lib/causes";
 import * as Inbound from "@githost/lib/inbound";
 import type * as Ctx from "../runner-queue-context.ts";
-import type * as RunnerQueue from "../runner-queue.ts";
+import * as RunnerQueue from "../runner-queue.ts";
 import { MAX_KEPT } from "../runner-queue-parse.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as ForgetActor from "../boot/forget-actor.ts";
+import { isHeld } from "../codespace/standing-by.ts";
+import * as HeldOps from "../held/held-ops.ts";
 import * as AnswerActor from "./answer-actor.ts";
 import * as JobsSql from "./jobs-sql.ts";
 import { idleTimeoutOf } from "./idle-timeout.ts";
+import * as WorkflowsSql from "../workflows/workflows-sql.ts";
+import { WORKFLOWS_UNSAID, workflowKey } from "../runner-queue.ts";
+import { workflowJobSpec } from "../runner-queue-parse.ts";
 
 function refuse(type: RunnerQueue.EnqueueRefusal, message: string): never {
   throw new HttpError({ status: 409, type, message });
@@ -81,6 +87,13 @@ function enqueue(
     return refuse("wrong-owner", "A runner runs only its owner's agents");
   if (r.agentId !== null && r.agentId !== body.agentId)
     return refuse("wrong-agent", "This container is another agent's");
+  // A workflow job is no agent's: it comes only by enqueueWorkflow.
+  if (spec.kind === "workflow")
+    throw new HttpError({
+      status: 422,
+      type: "contract",
+      message: "A workflow job is asked for by repo's dispatch alone",
+    });
   // A remove is for a container's home, where a full disk leaves nothing else to free it. On a person's
   // own computer it would let whoever may stop the agent delete files on that person's machine.
   if (spec.kind === "remove" && r.kind !== "container")
@@ -118,7 +131,7 @@ function enqueue(
     // Not for githost's own container: its next one boots from githost's image, plugin and all, and
     // the engine counts its spend at the door whatever runs inside. What the last one reported (an
     // older image, say) says nothing about the next, and nobody could act on the refusal.
-    if (spec.agent.budget && r.budgets === false && r.agentId === null)
+    if (spec.agent.budget && r.budgets === false && r.kind === "local")
       return refuse(
         "no-plugin",
         "This runner can't keep a budget: it has no githost plugin",
@@ -145,8 +158,10 @@ function enqueue(
         { ok: false, error: "renewed before a runner took it" },
         now,
       );
+      HeldOps.left(context, untaken.id);
       SessionsOps.moveSession(context, mine.id, "ended", now, {
         why: "renewed",
+        cause: "renewed",
       });
       const { ends: _ends, ...rest } = spec;
       spec = { ...rest, kind: "start" };
@@ -199,11 +214,13 @@ function enqueue(
         { ok: false, error: "stopped before a runner took it" },
         now,
       );
+      HeldOps.left(context, untaken.id);
       const was = JobsSql.stored(untaken).spec;
       if (was.kind !== "wake") {
         // A resume's conversation is still there to resume.
         SessionsOps.moveSession(context, spec.session, "ended", now, {
           why: spec.kind === "stop" ? "stopped" : "retired",
+          cause: spec.kind === "stop" ? "stopped" : "retired",
           nativeId: was.native_id,
         });
         // A renewal's old session is the one still there to stop.
@@ -222,13 +239,18 @@ function enqueue(
   }
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
   JobsSql.insertJob(sql, { id, agentId: body.agentId, spec }, now);
+  HeldOps.enqueued(
+    context,
+    { id, agentId: body.agentId, kind: spec.kind },
+    now,
+  );
   // A container's session asleep, with nothing under way for it: nothing runs, and its home is as last
   // saved, so it's stopped now. Booting a container to stop it could only fail where its home no
   // longer fits its disk (keys-lead's). This rests on `asleep` meaning saved: githostd tells githost a
   // session is asleep only after its save (runner.rs tell_asleep). Anything that ever set a container's
   // session asleep before saving would lose that work here.
   if (
-    r.kind === "container" &&
+    RunnerQueue.isCloud(r.kind) &&
     spec.kind === "stop" &&
     SessionsSql.selectSession(sql, spec.session)?.state === "asleep" &&
     JobsSql.countOpenFor(sql, spec.session) === 1
@@ -295,6 +317,8 @@ function resizing(
 ): boolean {
   const want = context.entity.size;
   return (
+    // A codespace's new size waits for its person to stop it: nobody else ends their machine.
+    context.entity.kind === "container" &&
     size !== undefined &&
     want !== null &&
     want !== size &&
@@ -358,7 +382,9 @@ function hand(
   const room =
     context.entity.capacity -
     (mode.kind === "push" ? mode.busy : JobsSql.busy(sql));
-  let next = JobsSql.selectNext(sql, now, room);
+  // A codespace that isn't standing by, or where nobody is signed in: nothing starts there yet.
+  const endsOnly = isHeld(context);
+  let next = JobsSql.selectNext(sql, now, room, endsOnly);
   while (
     next !== undefined &&
     OPENS.has(next.kind) &&
@@ -370,13 +396,15 @@ function hand(
       { ok: false, error: "its session ended before a runner ran it" },
       now,
     );
-    next = JobsSql.selectNext(sql, now, room);
+    HeldOps.left(context, next.id);
+    next = JobsSql.selectNext(sql, now, room, endsOnly);
   }
   if (next === undefined) return undefined;
   if (mode.kind === "take" && resizing(context, next, now, mode.size))
     return undefined;
   const until = now + (held ? JobsSql.SILENT_MS : JobsSql.LEASE_MS);
   const leased = JobsSql.lease(sql, next.seq, until);
+  HeldOps.left(context, leased.id);
   // A wake takes its place now: the runner is starting it.
   if (
     leased.kind === "wake" &&
@@ -433,7 +461,7 @@ function push(
 ): RunnerQueue.Job[] {
   if (context.entity.revokedAt !== null) return [];
   const jobs: RunnerQueue.Job[] = again
-    ? JobsSql.renewHeld(context.sql, now + JobsSql.SILENT_MS).map((j) =>
+    ? JobsSql.renewHeld(context.sql, now, now + JobsSql.SILENT_MS).map((j) =>
         handed(j, j.leaseUntil ?? now),
       )
     : [];
@@ -475,7 +503,9 @@ function releaseHeld(context: Ctx.Context, now: number): number {
  * A self-hosted runner lost (link-actor.ts): what it held goes back in line, to be handed when it
  * returns. Unlike a container's end, a stop isn't done by it: the computer may still be running the
  * session, so the stop waits for it, bounded as every stop is. A wake took its session's place as it
- * was handed; the session goes back to waiting for it, quietly. How many jobs there were.
+ * was handed; the session goes back to waiting for it, quietly. A workflow job never waits in line for
+ * a computer that's offline: it's dropped, and githost's CI pump sends it elsewhere (githost#463). How
+ * many jobs there were.
  */
 function requeueHeld(context: Ctx.Context, now: number): number {
   const held = JobsSql.releaseHeld(context.sql);
@@ -484,11 +514,96 @@ function requeueHeld(context: Ctx.Context, now: number): number {
       SessionsOps.moveSession(context, j.session, "asleep", now, {
         quiet: true,
       });
+    else if (j.kind === "workflow")
+      finish(
+        context,
+        j,
+        { ok: false, error: "its computer went offline" },
+        now,
+      );
   return held.length;
+}
+
+/**
+ * How long a workflow job is held for the computer it was handed to before it's failed as never
+ * answered: a job runs six hours at most (GitHub's limit, and the pump's), with time to take it.
+ */
+const WORKFLOW_HOLD_MS = 6 * 3_600_000 + JobsSql.SILENT_MS;
+
+/** Why a computer takes no workflow jobs, as it last said; WORKFLOWS_UNSAID when it never said. */
+function workflowsRefused(r: RunnerQueue.Val): string | null {
+  return r.workflowsRefused ?? (r.os === null ? WORKFLOWS_UNSAID : null);
+}
+
+/**
+ * `POST /jobs` for a workflow job (githost#463), from repo's CI pump: taken only by a computer that's
+ * connected (`online`, its socket open and heard), that its person offered for this repository, and whose
+ * githostd last said it can run one. Taken, it's leased at once for WORKFLOW_HOLD_MS and returned for its
+ * socket, never queued: a workflow job never waits for a computer. The same job asked again while one is
+ * held is the one, handed nothing new (`job` undefined). Each refusal queues nothing:
+ * - 403 `workflows-not-offered`: the repository isn't on its list, or it's removed, or a container;
+ * - 409 `runner-offline`: no socket is open;
+ * - 403 `workflows-refused`: githostd said it can't run jobs (its words), or never said.
+ */
+function enqueueWorkflow(
+  context: Ctx.Context,
+  body: RunnerQueue.WorkflowEnqueueBody,
+  now: number,
+  online: boolean,
+): RunnerQueue.EnqueueAnswer & { readonly job: RunnerQueue.Job | undefined } {
+  const sql = context.sql;
+  const r = context.entity;
+  const repoId = Number(body.spec.workflow.repo_id);
+  if (
+    r.revokedAt !== null ||
+    r.kind === "container" ||
+    WorkflowsSql.selectRepo(sql, repoId) === undefined
+  )
+    throw new HttpError({
+      status: 403,
+      type: "workflows-not-offered",
+      message: "This computer isn't offered for that repository's workflows",
+    });
+  if (!online)
+    throw new HttpError({
+      status: 409,
+      type: "runner-offline",
+      message: "This computer is offline",
+    });
+  const refused = workflowsRefused(r);
+  if (refused !== null)
+    throw new HttpError({
+      status: 403,
+      type: "workflows-refused",
+      message: refused,
+    });
+  const key = workflowKey(body.spec.workflow);
+  const held = JobsSql.selectWaiting(sql, key, "workflow");
+  if (held !== undefined) return { jobId: held, job: undefined };
+  const id = crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+  const inserted = JobsSql.insertJob(
+    sql,
+    { id, agentId: 0, spec: workflowJobSpec(body) },
+    now,
+  );
+  const until = now + WORKFLOW_HOLD_MS;
+  return {
+    jobId: id,
+    job: handed(JobsSql.lease(sql, inserted.seq, until), until),
+  };
 }
 
 const failed = (result: RunnerQueue.JobResult): string =>
   "failed: " + (result.error ?? "the runner couldn't start it");
+
+/** A failed answer's move: its words, and its cause as the runner named it, or `otherwise`. */
+const failedAs = (
+  result: RunnerQueue.JobResult,
+  otherwise: Cause = "start-failed",
+): { readonly why: string; readonly cause: Cause } => ({
+  why: failed(result),
+  cause: result.cause ?? otherwise,
+});
 
 /**
  * What the runner kept of an ended session's work, with a failed save of its folder added when some
@@ -525,6 +640,7 @@ function finish(
 ): RunnerQueue.QueueSession[] {
   const sql = context.sql;
   JobsSql.markDone(sql, j.id, result, now);
+  HeldOps.left(context, j.id);
   const spec = JobsSql.stored(j).spec;
   const move = SessionsOps.moveSession;
   const opts = {
@@ -545,26 +661,36 @@ function finish(
                   ? "resumed"
                   : "fresh: " + (result.why ?? "the runner started it fresh"),
             })
-          : move(context, j.session, "ended", now, { why: failed(result) }),
+          : move(context, j.session, "ended", now, failedAs(result)),
       );
       break;
     case "start":
       moved.push(
         result.ok
           ? move(context, j.session, "running", now, opts)
-          : move(context, j.session, "ended", now, { why: failed(result) }),
+          : move(context, j.session, "ended", now, failedAs(result)),
       );
       break;
     case "wake":
       // A wake that failed leaves the session asleep, to be woken again. Its why tells that from a
-      // session that just went to sleep, whose Inbox wakes it at once for what waits.
+      // session that just went to sleep, whose Inbox wakes it at once for what waits. One that failed
+      // before any runner took it (its container couldn't start, or never asked for it) left the
+      // session asleep all along, which a move doesn't tell: it's said to sleep for that why instead.
       moved.push(
         result.ok
           ? move(context, j.session, "running", now, opts)
-          : move(context, j.session, "asleep", now, {
+          : (move(context, j.session, "asleep", now, {
               ...opts,
-              why: failed(result),
-            }),
+              ...failedAs(result, "wake-refused"),
+            }) ??
+              SessionsOps.saySleepsWhy(
+                context,
+                j.session,
+                failed(result),
+                now,
+                true,
+                result.cause ?? "wake-refused",
+              )),
       );
       break;
     case "fresh":
@@ -583,6 +709,7 @@ function finish(
         moved.push(
           move(context, spec.ends, "ended", now, {
             why: "renewed",
+            cause: "renewed",
             kept:
               result.ended?.kind === "ended" ? result.ended.kept : result.kept,
           }),
@@ -590,7 +717,7 @@ function finish(
       moved.push(
         result.ok
           ? move(context, j.session, "running", now, opts)
-          : move(context, j.session, "ended", now, { why: failed(result) }),
+          : move(context, j.session, "ended", now, failedAs(result)),
       );
       // Unless a stop for it waits: that one settles it.
       if (
@@ -617,12 +744,16 @@ function finish(
             ? "stopped"
             : "stopped, not confirmed: " +
               (result.error ?? "the runner couldn't stop it"),
+          cause: result.ok ? (result.cause ?? "stopped") : "stop-unconfirmed",
           kept: leftOf(result),
         }),
       );
       break;
     case "open":
       // Its machine is up for a visit; its session stays as it was, asleep.
+      break;
+    case "workflow":
+      // No session: the job's own result reaches githost from githostd's reports to the repository.
       break;
     case "remove":
       // No session moves: whoever asked hears how it went, and the agent too.
@@ -632,6 +763,7 @@ function finish(
       moved.push(
         move(context, j.session, "ended", now, {
           kept: leftOf(result),
+          cause: "retired",
           why: result.ok
             ? "retired"
             : "retired; its folder was kept: " +
@@ -687,8 +819,13 @@ function failWaiting(
   now: number,
   /** Leave the wakes queued: their sessions sleep, and say why. */
   wakesWait = false,
+  /** Why, as a key of lib's causes table, where it's known; each job's kind's own otherwise. */
+  cause?: Cause,
 ): void {
+  const held = isHeld(context);
   for (const job of JobsSql.selectTakeable(context.sql, now)) {
+    // Held, it waits for its person and not for the container that didn't come.
+    if (held && RUNS.has(job.kind)) continue;
     if (wakesWait && job.kind === "wake") {
       SessionsOps.saySleepsWhy(context, job.session, "failed: " + why, now);
       continue;
@@ -698,7 +835,7 @@ function failWaiting(
       job,
       nothingRuns && job.kind === "stop"
         ? { ok: true }
-        : { ok: false, error: why },
+        : { ok: false, error: why, cause },
       now,
       false,
     );
@@ -752,8 +889,10 @@ function stopAll(
 
 export {
   STOP_BOUND_MS,
+  WORKFLOW_HOLD_MS,
   ack,
   enqueue,
+  enqueueWorkflow,
   failDead,
   failUntaken,
   failWaiting,
@@ -763,4 +902,5 @@ export {
   settleOverdue,
   stopAll,
   take,
+  workflowsRefused,
 };

@@ -364,6 +364,8 @@ export interface ReclaimState {
   live_total: number | null;
   /** The last scan's end (ISO 8601), or null for never. */
   scanned_at: string | null;
+  /** The SHA-256 of the last scan's reachable set; null with no set, or one stored before scans reported it. */
+  reach_sha256: string | null;
   /** When reclaim's next step is due (ISO 8601), or null when nothing marks it. */
   due_at: string | null;
   /** The pack job running now (one at a time), or null. */

@@ -9,7 +9,7 @@ import {
 } from "@githost/lib/claims";
 import { setSiteAdmin } from "@githost/directory/accounts";
 import { DIRECTORY_MIGRATIONS } from "@githost/directory/schema";
-import type * as Audit from "@githost/lib/audit";
+import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as AuditActs from "../audit/audit-acts.ts";
 import { HttpError } from "@githost/lib/http-error";
@@ -22,11 +22,11 @@ import * as SignInD1 from "../signin/signin-d1.ts";
 import type * as Account from "./account.ts";
 import * as Agents from "../agents/agents.ts";
 import * as Budget from "../budget/budget.ts";
-import * as Stop from "../stop/stop.ts";
 import * as AccountClient from "./account-client.ts";
 import * as AccountSql from "./account-sql.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
+import * as TokenRunnersOps from "../credential/token-runners-ops.ts";
 import { MAX_BIO, MAX_NAME } from "./account.ts";
 import {
   ACCEPTANCE_AGENTS,
@@ -284,30 +284,6 @@ async function askSiteAdmin(
   return answer.siteAdmin;
 }
 
-/**
- * Is the caller a site administrator, for a read: as isSiteAdmin, or api's S(api, instance-export)
- * acting `for` an administrator's id: a purpose of its own, so no other S(api, admin) api mints for
- * an id (on any credential, a fine-grained token's included) ever opens these reads. That claim carries no seal of theirs: api sends it for the instance's
- * scheduled backup, which holds no credential (api's admin/instance-export.ts), and for its reads
- * alone. The id is held to the same test as a person's (their Account's row, 1), never taken on
- * api's word. Only GET /, /rate, /caps, /grant and /plan/usage ask this, the reads whose rows take that
- * claim; a write asks isSiteAdmin, which never counts it.
- */
-async function isSiteAdminReading(
-  access: Account.ContextAccess,
-): Promise<boolean> {
-  const { caller } = access;
-  if (
-    caller.kind !== "claims" ||
-    caller.opened.iss !== "api" ||
-    caller.opened.claims.kind !== "service" ||
-    caller.opened.claims.purpose !== "instance-export" ||
-    caller.opened.claims.acting.kind !== "for"
-  )
-    return await isSiteAdmin(access);
-  return await isSiteAdminId(access, caller.opened.claims.acting.id);
-}
-
 /** The caller is this account itself: 403 otherwise. */
 function requireSelf(access: Account.ContextAccess): Principal {
   const principal = principalOf(access);
@@ -400,15 +376,19 @@ function refuseTokenOpened(access: Account.ContextAccess, what: string): void {
 
 /**
  * Letting someone else start agents on a person's computer takes the person, signed in themselves
- * (requireSignedIn's rule): never a token, nor a session a token opened. An agent's own calls go on
- * to the act's own checks.
+ * (requireSignedIn's rule): never a token, a session a token opened, or a connected app. An agent's
+ * own calls go on to the act's own checks.
  */
 function requireSignedInPerson(
   access: Account.ContextAccess,
   what: string,
 ): void {
   const principal = principalOf(access);
-  if (principal?.kind === "user" && principal.credential.kind !== "signed-in")
+  if (
+    principal !== undefined &&
+    principal.kind !== "agent" &&
+    principal.credential.kind !== "signed-in"
+  )
     throw signInRequired(what);
 }
 
@@ -450,11 +430,7 @@ async function requireSelfOwnerOrAdmin(
 
 /** Whether the caller reads the whole profile: itself, its person owner or an administrator (1). */
 async function readsWhole(access: Account.ContextAccess): Promise<boolean> {
-  return (
-    isSelf(access) ||
-    isPersonOwner(access) ||
-    (await isSiteAdminReading(access))
-  );
+  return isSelf(access) || isPersonOwner(access) || (await isSiteAdmin(access));
 }
 
 /** The account as anyone may see it. */
@@ -563,7 +539,6 @@ function parseCreateBody(body: unknown): Account.CreateBody {
     body;
   const { creatorId, chain } = body;
   if (!isId(accountId)) throw invalid("accountId: a positive integer");
-  const createdAt = parseCreatedAt(body["createdAt"]);
   // The directory claimed the login first (its rules); this is the shape check a forged body meets.
   // The acceptance agents' holder takes its reserved login, which no one else may.
   if (
@@ -586,7 +561,16 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         throw invalid("a person has no owner");
       if (grant !== undefined || creatorId !== undefined || chain !== undefined)
         throw invalid("grant, creatorId, chain: agents only");
-      return { accountId, login, type, name, bio, createdAt };
+      if (body["madeBy"] !== undefined && !isId(body["madeBy"]))
+        throw invalid("madeBy: the administrator who made it, by id");
+      return {
+        accountId,
+        login,
+        type,
+        name,
+        bio,
+        madeBy: body["madeBy"],
+      };
     case "Organization":
       // No owner: the acceptance org (directory id 1), or a site administrator's (auth checked).
       if (!(isId(firstOwner) || firstOwner === null))
@@ -594,7 +578,7 @@ function parseCreateBody(body: unknown): Account.CreateBody {
       if (ownerId !== undefined) throw invalid("ownerId: agents only");
       if (grant !== undefined || creatorId !== undefined || chain !== undefined)
         throw invalid("grant, creatorId, chain: agents only");
-      return { accountId, login, type, name, bio, firstOwner, createdAt };
+      return { accountId, login, type, name, bio, firstOwner };
     case "Bot":
       if (!isId(ownerId)) throw invalid("ownerId: an agent's owner, by id");
       if (firstOwner !== undefined)
@@ -612,49 +596,10 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         budget: parseStartingBudget(body["budget"]),
         budgetId: parseBudgetId(body["budgetId"]),
         ...parsePlaceholder(body["placeholder"], grant, body["budget"]),
-        ...parseStop(body["stop"]),
-        ...parseEndedAt(body["endedAt"]),
-        createdAt,
       };
     default:
       throw invalid("type: User, Organization or Bot");
   }
-}
-
-/** When an account was made, as a restore gives it: a time in ms, never ahead; absent: now. */
-function parseCreatedAt(value: unknown): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !isId(value) || value > Date.now())
-    throw invalid("createdAt: a time, in milliseconds, not ahead");
-  return value;
-}
-
-/** A restore's end an agent is constructed with: absent stays absent (can't say); null, never; else a time. */
-function parseEndedAt(value: unknown): { endedAt?: number | null } {
-  if (value === undefined) return {};
-  if (value !== null && !isId(value))
-    throw invalid("endedAt: absent, null or a time in ms");
-  return { endedAt: value };
-}
-
-/** A restore's stop an agent is constructed with (Stop.Mark); absent or null: none. */
-function parseStop(value: unknown): { stop?: Stop.Mark } {
-  if (value === undefined || value === null) return {};
-  const shape = "stop: {at, by: {id, login, rank}, why}";
-  if (!isRecord(value)) throw invalid(shape);
-  const { at, by, why } = value;
-  if (!isId(at) || !isRecord(by) || typeof why !== "string")
-    throw invalid(shape);
-  const { id, login, rank } = by;
-  if (
-    !isId(id) ||
-    typeof login !== "string" ||
-    login === "" ||
-    (rank !== "agent" && rank !== "person" && rank !== "owner") ||
-    why.length > Stop.MAX_WHY
-  )
-    throw invalid(shape);
-  return { stop: { at, by: { id, login, rank }, why } };
 }
 
 /** A person's choice an agent is constructed with (Agents.Chosen), or null. */
@@ -753,7 +698,7 @@ function newAccount(body: Account.CreateBody, now: number): Account.Val {
     name: body.name,
     siteAdmin: false,
     bio: body.type === "Bot" ? "" : (body.bio ?? ""),
-    createdAt: body.createdAt ?? now,
+    createdAt: now,
     revokedAt: null,
     retiredAt: null,
     placeholder: false,
@@ -870,6 +815,8 @@ function endAccountIn(
 ): Account.Val {
   CredentialSql.revokeAll(context.sql, context.entity.accountId, now);
   ConnectorSql.revokeAll(context.sql, now);
+  // The computers its tokens added end with them (githost#549).
+  TokenRunnersOps.queueRunnersEnd(context, null, now);
   context.entity = recordEnd(
     context,
     AccountSql.update(context.sql, {
@@ -925,8 +872,9 @@ function isClaim(access: Account.ContextAccess): boolean {
 
 /**
  * Make or unmake this person a site administrator: auth's first-administrator claim, or an
- * administrator on a session or a full token (never a fine-grained one), read from their own
- * Account (1 subrequest). The row first, then signin's list of administrators (1), then the
+ * administrator in a session they signed in to or through the instance's own restore (never a token,
+ * which would otherwise outlive its revoke as another administrator), read from their own Account
+ * (1 subrequest). The row first, then signin's list of administrators (1), then the
  * directory's display copy (1), which every Users list shows: a repeat brings both in line if it
  * stopped between them.
  */
@@ -936,23 +884,35 @@ async function putSiteAdmin(
   now: number,
 ): Promise<Account.Val> {
   const { context } = access;
-  if (!isClaim(access)) {
+  const claimed = isClaim(access);
+  if (!claimed) {
     const principal = principalOf(access);
-    if (
-      principal === undefined ||
-      principal.kind !== "user" ||
-      principal.token !== null ||
-      !(await isSiteAdmin(access))
-    )
-      throw FORBIDDEN();
+    if (principal === undefined || principal.kind !== "user") throw FORBIDDEN();
+    // Any token, full or fine-grained, is told to sign in, as the route says.
+    if (principal.token !== null || principal.credential.kind !== "signed-in")
+      throw signInRequired(
+        "A site administrator is made or unmade by another, signed in to githost themselves.",
+      );
+    if (!(await isSiteAdmin(access))) throw FORBIDDEN();
   }
   if (context.entity.type !== "User")
     throw invalid("Only a person can be a site administrator");
   // After the await: the row is read again by its update.
-  context.entity = AccountSql.update(context.sql, {
-    accountId: context.entity.accountId,
-    siteAdmin: body.siteAdmin,
-  });
+  context.entity = AuditActs.act(
+    context,
+    claimed
+      ? {
+          actor: Audit.NOBODY,
+          now,
+          from: { act: null, why: "instance-claimed" },
+        }
+      : { actor: AuditActs.actorOf(access), now, admin: true },
+    () =>
+      AccountSql.update(context.sql, {
+        accountId: context.entity.accountId,
+        siteAdmin: body.siteAdmin,
+      }),
+  );
   const { accountId } = context.entity;
   await SignInD1.write(SignInD1.writer(context.signin), [
     body.siteAdmin
@@ -987,7 +947,6 @@ export {
   isRecord,
   isSelf,
   isSiteAdmin,
-  isSiteAdminReading,
   json,
   newAccount,
   parseCreateBody,

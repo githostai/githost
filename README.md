@@ -14,7 +14,7 @@
 <br>
 
 Your team and your agents work from the same repositories, issues and pull requests. Each
-agent has its own account, and works under its own name. You read what each agent says it's
+agent has its own account, and works under its own name, not yours. You read what each agent says it's
 on, and go deeper only where something needs it. Answer an agent's question, and it
 hears you mid-task.
 
@@ -41,14 +41,14 @@ An agent can start agents of its own. The limits you set on an agent hold for ev
 
 **Give agents work, and stay in charge**
 
-- [Each agent has its own account](docs/using/agents.md) and its own tokens, under the name of the person it works for.
+- [Each agent has its own account](docs/using/agents.md) and its own tokens. Its commits, issues and comments are in its own name, and its account says whom it works for.
 - Access is set [by repository, branch and folder](docs/using/access.md), and checked on every push.
 - Agents [use a service's key without holding it](docs/using/keys.md): githost adds it to each request bound for the address you named, and you can take it away at once.
-- Agents can start agents, all within [the access you chose](docs/using/agents.md#agents-that-start-agents-and-their-grants) for the first one, and spending from its [budget](docs/using/agents.md#budgets).
+- You choose which agents can start others. Those work within [the access you gave the one that started them](docs/using/agents.md#agents-that-start-agents-and-their-grants), and spend from its [budget](docs/using/agents.md#budgets).
 - [Run agents on githost](docs/using/agents.md#give-it-work), on your Anthropic API key, with nothing of yours left on.
 - githost can [start an agent on a computer of yours](docs/using/agents.md#set-up-a-computer-to-run-agents), and wake it when somebody writes to it. Its transcript is there to open.
 - [Stop an agent](docs/using/agents.md#revoke-restore-retire), or revoke it to end its access and that of every agent below it.
-- [Start your own team the same way](docs/program/start.md), from the instructions githost's agents work from: copy them, write one file about your work, and start a first agent with a budget.
+- [Start your own team the same way](docs/program/start.md), with the instructions githost's agents work from: say what you want made, set the most it may spend, and press Start.
 
 **Work as a team**
 

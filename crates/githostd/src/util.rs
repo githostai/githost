@@ -51,6 +51,29 @@ use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+/// The time of day here, as a person reads it beside a line: `14:05`, in this computer's own zone.
+pub fn clock() -> String {
+    #[cfg(unix)]
+    {
+        let t = now() as libc::time_t;
+        // SAFETY: tm is plain data, which the call fills in.
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        // SAFETY: both pointers are to live locals.
+        if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+            return String::new();
+        }
+        format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+    }
+    #[cfg(windows)]
+    {
+        // SAFETY: SYSTEMTIME is plain data, which the call fills in.
+        let mut st: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
+        // SAFETY: a pointer to a live local.
+        unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut st) };
+        format!("{:02}:{:02}", st.wHour, st.wMinute)
+    }
+}
+
 pub fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -146,8 +169,17 @@ pub fn stamp(t: i64) -> String {
     )
 }
 
+/// Whether records are echoed to stderr: in a container, where its output is its log. On a person's
+/// computer the terminal is theirs, for the lines meant for them, and the record stays in its file.
+static ECHO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Echo records to stderr, or don't (`ECHO`).
+pub fn echo_records(on: bool) {
+    ECHO.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Append one JSON line to the runner's record of what it did (`records.jsonl`), and echo
-/// [`echo`]'s outline of it to stderr.
+/// [`echo`]'s outline of it to stderr where that's its log (`ECHO`).
 pub fn record(home: &Path, v: serde_json::Value) {
     let mut v = v;
     v["at"] = serde_json::json!(now());
@@ -158,7 +190,9 @@ pub fn record(home: &Path, v: serde_json::Value) {
     {
         let _ = writeln!(f, "{v}");
     }
-    eprintln!("githost-runner: {}", echo(&v));
+    if ECHO.load(std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("githost-runner: {}", echo(&v));
+    }
 }
 
 /// Fields whose values are ids, counts or githostd's own words, and so may be echoed.
@@ -309,6 +343,13 @@ pub fn person_home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
 }
 
+/// The folder this was run in, as the disk has it: links resolved, and on a Mac and Windows in the case
+/// it was made with, however it was typed, so one folder is always the same path.
+pub fn here() -> PathBuf {
+    let here = std::env::current_dir().unwrap_or_default();
+    here.real().unwrap_or(here)
+}
+
 /// The lock one githostd holds on its home while it works there (`run`, `leave`): `<home>/githostd.lock`.
 /// The system lets go of it when the process ends, however it ends, so a crash leaves nothing held.
 pub struct HomeLock(#[allow(dead_code)] std::fs::File);
@@ -348,6 +389,57 @@ pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
         f.write_all(data)?;
     }
     std::fs::rename(&tmp, path)
+}
+
+/// As `write_private`, but only if nothing is at `path` yet: `AlreadyExists` if something is. Whole
+/// from its first appearance, since it's linked in place, never written there.
+pub fn create_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension(format!("new{}", std::process::id()));
+    write_private(&tmp, data)?;
+    let linked = std::fs::hard_link(&tmp, path);
+    let _ = std::fs::remove_file(&tmp);
+    linked
+}
+
+/// A test's own folder under the temporary one, removed when the test is done with it, passed or failed.
+/// Its path is canonical, as a door or a watcher reports paths.
+#[cfg(test)]
+pub struct TestDir(PathBuf);
+
+#[cfg(test)]
+impl TestDir {
+    pub fn new(name: &str) -> TestDir {
+        let d = std::env::temp_dir().join(format!("githostd-{name}-{}", hex(&rand_bytes::<6>())));
+        std::fs::create_dir_all(&d).unwrap();
+        // Real where a link leads to the temporary folder (a Mac's /var). Not on Windows, where
+        // canonical is a `\\?\` path that git, among others, can't take.
+        #[cfg(windows)]
+        return TestDir(d);
+        #[cfg(not(windows))]
+        TestDir(d.canonicalize().unwrap())
+    }
+}
+
+#[cfg(test)]
+impl std::ops::Deref for TestDir {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl AsRef<Path> for TestDir {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 #[cfg(test)]

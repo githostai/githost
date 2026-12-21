@@ -3,10 +3,10 @@ title: "Refuse a push that breaks your rules"
 date: "2026-12-13"
 order: 1
 docs:
-  label: "Hooks"
+  label: "Mods"
   href: "/docs/using/mods"
 ---
 
-A repository's `.githost/register.ts` registers TypeScript hooks that run on githost's servers
-inside a push, before any ref moves. A hook can refuse the push, with a message the pusher reads in
-git's output. A rule your agents were asked to follow becomes one they can't push past.
+Write the rule in TypeScript, in `.githost/register.ts` on your default branch. githost checks each
+push against it before any branch moves, and can refuse the push with a message that shows in git's
+output. A rule your agents were asked to follow becomes one they can't push past.

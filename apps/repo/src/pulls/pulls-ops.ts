@@ -407,6 +407,23 @@ function tipOf(
   return { ref: asked.ref, oid: asked.oid, repoId: asked.repoId };
 }
 
+/**
+ * Whether `base` is known to hold `head` already, so a pull request would carry nothing: it's the
+ * base's tip, or was once and the base has only moved forward since (a branch with no commits of its
+ * own, or one fast-forwarded into the base). Read from the refs' log, so opening never waits on the
+ * engine; a fork's head is found the same way, by its commit. Any other head behind its base opens,
+ * and its compute finds no commits.
+ */
+function carriesNothing(
+  sql: SqlStorage,
+  base: Pulls.Branch,
+  head: Repo.Oid,
+): boolean {
+  return (
+    head === base.oid || RefsSql.hasHeld(sql, "refs/heads/" + base.ref, head)
+  );
+}
+
 /** POST /pulls: the issue part (its number from the one sequence), the pull, its first revision. */
 function openPull(
   access: Repo.ContextAccess,
@@ -427,8 +444,8 @@ function openPull(
     const { sql } = context;
     const head = tipOf(sql, here, create.head, "head");
     const base = tipOf(sql, here, create.base, "base");
-    if (head.oid === base.oid)
-      invalid("no commits between " + base.ref + " and " + head.ref);
+    if (carriesNothing(sql, base, head.oid))
+      invalid("No commits between " + base.ref + " and " + head.ref);
     const tracking = PullsSql.selectOpenPullsWithHead(
       sql,
       head.repoId,
@@ -568,7 +585,7 @@ function openProposal(
       { ref: proposal.base, repoId: here },
       "base",
     );
-    if (base.oid === proposal.head)
+    if (carriesNothing(context.sql, base, proposal.head))
       invalid("no commits between " + base.ref + " and " + proposal.head);
     return insertOpened(
       access,
@@ -1560,7 +1577,7 @@ function settleReview(
   now: number,
 ): void {
   const { sql } = access.context;
-  // can() gives every act a role; one without would read as given when only writers could (COUNTS).
+  // can() gives every act a role, and a verdict without one would count for nothing (COUNTS).
   if (state !== "COMMENTED" && acting.act.role === null)
     forbidden("a verdict needs a role on this repository");
   const tell = asked.tell ?? reviewTell();

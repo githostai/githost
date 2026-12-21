@@ -275,6 +275,7 @@ function parseItemsQuery(url: URL): Projects.ItemsQuery {
     after: url.searchParams.get("after") ?? undefined,
     texts: url.searchParams.get("texts") === "1",
     whole: url.searchParams.get("whole") === "1",
+    query: url.searchParams.get("query") ?? "",
   };
 }
 
@@ -358,6 +359,12 @@ function parseValuesSet(b: Json): Projects.ValuesSet {
       value: value(v["value"]),
       was: value(v["was"]),
       reopen: reopenOf(v["reopen"]) ?? null,
+      after:
+        v["after"] === undefined
+          ? undefined
+          : v["after"] === null
+            ? null
+            : id(v["after"], "after"),
     };
   });
   if (new Set(parsed.map((x) => x.itemId)).size !== parsed.length)
@@ -387,6 +394,7 @@ function parseItemsAdd(b: Json): Projects.ItemsAdd {
       if (!isObject(v)) return contract("each value must be an object");
       return { fieldId: id(v["fieldId"], "fieldId"), value: value(v["value"]) };
     }),
+    named: namedOf(b["named"]),
   };
 }
 
@@ -464,6 +472,7 @@ function parseFactsTold(b: Json): Projects.FactsTold {
   return {
     repoId: id(b["repoId"], "repoId"),
     repo: str(b["repo"], "repo"),
+    ownerId: id(b["ownerId"], "ownerId"),
     issue,
     extras: extrasOf(b["extras"]),
   };
@@ -510,10 +519,26 @@ function parseItemConvert(b: Json): Projects.ItemConvert {
   };
 }
 
+/** A draft's assignees: people as the front named them, at most MAX_DRAFT_ASSIGNEES. */
+function draftAssignees(v: unknown): Projects.ProjectPerson[] {
+  const all = list(v, "assignees");
+  if (all.length > Projects.MAX_DRAFT_ASSIGNEES)
+    return contract(
+      "a draft has at most " +
+        String(Projects.MAX_DRAFT_ASSIGNEES) +
+        " assignees",
+    );
+  return all.map(person);
+}
+
 function parseDraftAdd(b: Json): Projects.DraftAdd {
   return {
     title: str(b["title"], "title"),
     body: strOrNull(b["body"], "body") ?? "",
+    assignees:
+      b["assignees"] === undefined || b["assignees"] === null
+        ? []
+        : draftAssignees(b["assignees"]),
   };
 }
 
@@ -580,6 +605,10 @@ function parseItemPatch(b: Json): Projects.ItemPatch {
         : {
             title: strOrNull(draft["title"], "draft title"),
             body: strOrNull(draft["body"], "draft body"),
+            assignees:
+              draft["assignees"] === undefined || draft["assignees"] === null
+                ? null
+                : draftAssignees(draft["assignees"]),
           },
     named: namedOf(b["named"]),
     position: positionOf(b["position"]),
@@ -1064,6 +1093,18 @@ const rangeOf = (v: unknown): Projects.BurnupRange =>
   Projects.BURNUP_RANGES.find((r) => r === v) ??
   contract("range must be " + Projects.BURNUP_RANGES.join(", "));
 
+/** The reader's time zone, one this runtime knows; null when none is named. */
+function zoneOf(v: string | null): string | null {
+  if (v === null) return null;
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: v,
+    }).resolvedOptions().timeZone;
+  } catch {
+    return contract("zone must be a time zone's name");
+  }
+}
+
 /** What a chart draws, every part: by `kind`, a field across X or Time. The rest but these may be null. */
 function chartDrawnOf(b: Json): Projects.ChartDrawn {
   const sumField = idOrNull(b["sumField"], "sumField");
@@ -1143,12 +1184,14 @@ function parseInsightsQuery(url: URL): Projects.InsightsQuery {
     sumField: clearable("sumField"),
     measure: measure === null ? null : measureOf(measure),
     filter: filter === null ? null : (filterOf(filter) ?? ""),
+    zone: zoneOf(p.get("zone")),
   };
 }
 
 /**
  * GET /insights/burnup: `chart` (a saved chart's number; absent, the Project's Burn up), and unsaved
- * changes: `range` (with a custom one's `from` and `to`), `sumField` and `filter` (empty: none).
+ * changes: `range` (with a custom one's `from` and `to`), `sumField` and `filter` (empty: none); and
+ * `zone`, the reader's, whose days it draws.
  */
 function parseBurnupQuery(url: URL): Projects.BurnupQuery {
   const p = url.searchParams;
@@ -1173,6 +1216,7 @@ function parseBurnupQuery(url: URL): Projects.BurnupQuery {
         ? null
         : { field: sum === "" ? null : id(Number(sum), "sumField") },
     filter: filter === null ? null : (filterOf(filter) ?? ""),
+    zone: zoneOf(p.get("zone")),
   };
 }
 

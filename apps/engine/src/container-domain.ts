@@ -4,25 +4,41 @@
 // gateway.internal; a CI job could be another, which is why nothing here outside `agentStart` says
 // agent.
 //
-//   POST /boot {kind, runnerId, ownerId, agentId, size?, image?}   have it up (repo's RunnerQueue,
+//   POST /boot {kind: agent, runnerId, ownerId, agentId, size?, image?}   have it up (repo's RunnerQueue,
 //                  `container.boot`); `size` and `image` are kept, and the container's next start is them
+//        {kind: codespace, runnerId, ownerId, codespace, idleMinutes, pressed?, size?, image?}   a person's
+//                  own codespace (githost/program#474), sealed for its person; `pressed`: they wait for it,
+//                  so a stop they asked for before is called off if it can be
 //     200 {failed}   it's up or starting; how the one before it failed, or null
 //     422            it can't be started, and asking again won't help: why
 //     501            this githost runs no containers
 //     503            not now: why
-//   POST /forget, the same body    the agent is retired: end it for good and delete its saved folder
+//   POST /forget, the same body    the agent is retired, or the codespace deleted: end it for good and
+//                  delete its saved folder
 //     202            taken; the alarm does it, a page of the folder at a time
 //   GET|PUT /machine/<op>?…        a person in the agent's machine (machine-door.ts), under repo's seal
-//                  `container.machine` for the agent, who decided they may: carried to githostd's door
+//                  `container.machine` for the agent, who decided they may: carried to githostd's door.
+//                  A codespace's is sealed for its person, and opens only to them, named beside it
 //     101 | 2xx     the door's answer (a shell is a WebSocket)
 //     409            the machine isn't running
 //   POST /machine/down             {stopping}: a person's codespace stop, asked of githostd as an idle
-//                  container's is (SIGTERM: it saves and exits); auth sends it only for an asleep agent
+//                  container's is (SIGTERM: it saves and exits); auth sends it only for an asleep agent. A
+//                  codespace stops whatever runs in it
 //
 //   owe(of, used)   ContainerEgress, by RPC: what one of the agent's calls to Claude used, kept here until
 //                  githost has counted it (spend-outbox.ts)
 //
-// Its one alarm is the container's life's, the forgetting's and the reports': the earliest any of them asks.
+//   saveDisk()     ContainerEgress, by RPC: githostd in a codespace asks for its disk to be saved now, as
+//                  when its setup is done or its person has signed in to Claude (saved-disk.ts)
+//
+//   kept()         ContainerEgress, by RPC: githost has kept a closed codespace's work (program#474), so it goes
+//                  to sleep now, as its person's stop would put it
+//
+//   makeTools()    ContainerDomain, by RPC, to the one named for it: githost's own programs read out of this
+//                  deploy's machine image, for codespaces woken from an older disk (machine-tools.ts)
+//
+// Its one alarm is the container's life's, the forgetting's, the reports' and the forgotten disks': the
+// earliest any of them asks.
 //
 // The container is on the internet, as its agent would be on a person's computer, and holds no
 // lasting secret: what needs one goes through ContainerEgress (agent-egress.ts).
@@ -44,6 +60,7 @@ import {
   isAgentSize,
   type AgentSize,
 } from "@githost/lib/agent-size";
+import { openPortGrant } from "@githost/lib/port-grant";
 import { HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { prefixOf } from "./agent-egress.ts";
@@ -52,10 +69,20 @@ import * as AgentKeys from "./agent-keys.ts";
 import * as AgentLogin from "./agent-login.ts";
 import * as CodespaceSecrets from "./codespace-secrets.ts";
 import type { EngineEnv } from "./cloudflare.ts";
-import { GATEWAY_HOST, agentStart, imageOf } from "./agent-start.ts";
+import {
+  GATEWAY_HOST,
+  agentStart,
+  codespaceStart,
+  imageOf,
+  isMissing,
+} from "./agent-start.ts";
+import type { ContainerStartupOptions } from "@cloudflare/workers-types";
 import { StartOnce } from "./container-start.ts";
 import * as ContainerLife from "./container-life.ts";
+import * as ForgottenDisks from "./forgotten-disks.ts";
 import * as MachineDoor from "./machine-door.ts";
+import * as MachineTools from "./machine-tools.ts";
+import { SavedDisk, type SavedAt } from "./saved-disk.ts";
 import {
   ASKED_HEADER,
   type AgentContainerStandIn,
@@ -88,6 +115,16 @@ const RECORD = "container";
 const SIZE = "size";
 /** The image its next start runs, as the last boot that said one asked (lib's agent-image.ts). */
 const IMAGE = "image";
+/** The image a codespace was asked for and couldn't be made on, kept for its life: its disk stays on what it got. */
+const MISSING = "image-missing";
+/** The MAKER's: which image's tools failed to be read out, and when. */
+const TOOLS_FAILED = "machine-tools-failed";
+/** How long after that before they're tried again. */
+const TOOLS_AGAIN_MS = 30 * 60_000;
+/** A codespace's idle minutes before it sleeps, as the last boot said. */
+const IDLE = "idle-minutes";
+/** The same for one whose boot was before it said any: auth's own default. */
+const IDLE_MINUTES = 30;
 /**
  * Whose user-level codespace secrets the running container holds (CodespaceSecrets.forStart's userOf), set at
  * every start and deleted when it holds none: a machine call by anyone else is refused.
@@ -142,6 +179,10 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   /** Local development's Container, where one is configured (agent-container-stand-in.ts). */
   private readonly standIn: AgentContainerStandIn | undefined;
   private readonly outbox: SpendOutbox;
+  /** A codespace's saved disk; undefined where no Container is bound. An agent's container never saves one. */
+  private readonly disk: SavedDisk | undefined;
+  /** The machine tools being read out (makeTools). */
+  private making: Promise<void> | undefined;
   /**
    * When the life's next check is due; null for none. Undefined in an object that started since it was
    * set: the alarm it finds may be that one, so it checks.
@@ -173,75 +214,42 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     });
     const container: ContainerOf | undefined = ctx.container ?? this.standIn;
     if (container === undefined) return;
+    this.disk = new SavedDisk({
+      container,
+      kv,
+      now: () => Date.now(),
+      list: (ids) => ForgottenDisks.add(env.folders, ids),
+      listSoon: () => {
+        ctx.waitUntil(this.alarmBy(Date.now()));
+      },
+      wait: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+    });
     const life = new ContainerLife.ContainerLife({
       container,
-      start: (of, claude) =>
+      start: (what) =>
         this.starts.ready(container, {
           name: "ContainerDomain",
           out: {
-            hosts: [GATEWAY_HOST, AgentLogin.LOGIN_HOST],
+            // The owner's sign-in is given to an agent's container alone (agent-login.ts).
+            hosts:
+              "claude" in what
+                ? [GATEWAY_HOST, AgentLogin.LOGIN_HOST]
+                : [GATEWAY_HOST],
             // A fresh boot id for each start of the Container, made only when it starts (startContainer makes the
             // egress then, and never for one already running): the sign-in is given once per start
             // (agent-login.ts), and a rebuilt object keeps the running Container's.
-            egress: () => this.egress(of, crypto.randomUUID()),
+            egress: () => this.egress(what.of, crypto.randomUUID()),
           },
           internet: true,
-          options: async () => {
-            // Before the start, so no call goes out before its host is the key door's.
-            const saved = await AgentKeys.agentKeys(
-              githostOf(env),
-              of,
-              env.KEYS_PRIVATE_KEYS,
-              AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
-            );
-            const secrets = await CodespaceSecrets.forStart(
-              githostOf(env),
-              of,
-              env.KEYS_PRIVATE_KEYS,
-            );
-            // Held-back codespace secrets (the wiki's How-an-agent-uses-a-key-it-never-sees): a stand-in each, their hosts on the same door. Only
-            // githost's own hosts (all of them: githostHosts) are kept from them: a person may hold their model login back toward
-            // Anthropic's API, which the agent's commands call directly (Claude Code's own calls go to the
-            // gateway, never there).
-            const heldBack =
-              secrets.held.length === 0 || env.KEYS_PRIVATE_KEYS === undefined
-                ? { env: {}, hosts: new Map() }
-                : await AgentKeys.keysFor(
-                    env.KEYS_PRIVATE_KEYS,
-                    { kind: "agent", of },
-                    secrets.held,
-                    AgentKeys.githostHosts(env),
-                  ).catch((error: unknown) => {
-                    console.error("held-back secrets: left out", error);
-                    return { env: {}, hosts: new Map() };
-                  });
-            const keys = AgentKeys.together(saved, heldBack);
-            for (const [host, standIns] of keys.hosts)
-              await container.interceptOutboundHttps(
-                host,
-                AgentKeys.keyDoor(this.ctx.exports, {
-                  caller: { kind: "agent", of },
-                  host,
-                  standIns,
-                }),
-              );
-            if (secrets.userOf === null) kv.delete(SECRETS_OF);
-            else kv.put(SECRETS_OF, secrets.userOf);
-            const door = MachineDoor.newDoorKey();
-            kv.put(DOOR_KEY, door);
-            return agentStart(
-              imageOf(
-                container.images,
-                kv.get<AgentImage>(IMAGE) ?? DEFAULT_AGENT_IMAGE,
-              ),
-              env.RUNNER_GATEWAY,
-              claude,
-              keys.env,
-              kv.get<AgentSize>(SIZE) ?? DEFAULT_AGENT_SIZE,
-              CodespaceSecrets.besides(secrets, keys.env),
-              door,
-            );
-          },
+          options: () =>
+            "claude" in what
+              ? this.agentOptions(
+                  container,
+                  what.of,
+                  what.claude,
+                  what.finishing,
+                )
+              : this.codespaceOptions(container),
           idleMs: ContainerLife.INACTIVE_MS,
           healthy: null,
           waitsMs: [],
@@ -257,7 +265,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       alarmAt: async (ms) => {
         if (kv.get(FORGOTTEN) !== undefined) return;
         this.checkAt = ms;
-        if (this.outbox.waits()) await this.alarmBy(ms ?? Date.now() + OWED_MS);
+        if (this.outbox.waits() || this.disk?.owes() === true)
+          await this.alarmBy(ms ?? Date.now() + OWED_MS);
         else if (ms === null) await ctx.storage.deleteAlarm();
         else await ctx.storage.setAlarm(ms);
       },
@@ -265,6 +274,14 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       maxMs: maxMsOf(env.AGENT_MAX_MINUTES),
       githost: githostOf(env),
       visiting: () => this.visits.under(Date.now()),
+      codespace: {
+        idleMs: () => (kv.get<number>(IDLE) ?? IDLE_MINUTES) * 60_000,
+        used: () => MachineDoor.used(this.doorPort(container), Date.now),
+        rest: () => MachineDoor.rest(this.doorPort(container)),
+        rise: () => MachineDoor.rise(this.doorPort(container)),
+        save: () => this.savedDisk().save(),
+        saved: () => this.disk?.newest(),
+      },
     });
     this.life = life;
     // Cloudflare stops a container shortly after its object goes idle unless told otherwise, and a
@@ -283,8 +300,198 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     });
   }
 
+  private savedDisk(): SavedDisk {
+    if (this.disk === undefined)
+      throw new Error("ContainerDomain: no Container, so no disk");
+    return this.disk;
+  }
+
+  /** The machine door of the container running now, and its key. */
+  private doorPort(container: ContainerOf): MachineDoor.Door {
+    return {
+      port: container.getTcpPort(MachineDoor.DOOR_PORT),
+      key: this.ctx.storage.kv.get<string>(DOOR_KEY) ?? "",
+    };
+  }
+
+  /** A fresh key for the machine door, kept for this start (machine-door.ts). */
+  private newDoor(): string {
+    const door = MachineDoor.newDoorKey();
+    this.ctx.storage.kv.put(DOOR_KEY, door);
+    return door;
+  }
+
+  /** The image its next start runs, as this deploy has it. */
+  private nextImage(container: ContainerOf): string | undefined {
+    return imageOf(
+      container.images,
+      this.ctx.storage.kv.get<AgentImage>(IMAGE) ?? DEFAULT_AGENT_IMAGE,
+    );
+  }
+
+  private nextSize(): AgentSize {
+    return this.ctx.storage.kv.get<AgentSize>(SIZE) ?? DEFAULT_AGENT_SIZE;
+  }
+
+  /**
+   * What a person's own codespace starts with: nothing of an agent's, and no secret. From its saved disk,
+   * once it has one, and never from its image again: a start from the disk that fails is tried again, since
+   * the next save would put an empty disk in the place of theirs. Cloudflare takes a disk or an image, not both.
+   */
+  private async codespaceOptions(
+    container: ContainerOf,
+  ): Promise<ContainerStartupOptions> {
+    // First, as the disk is asked for only as the container starts.
+    const tools =
+      this.disk?.newest() === undefined
+        ? undefined
+        : await this.currentTools(container);
+    const disk = await this.disk?.startFrom();
+    const { kv } = this.ctx.storage;
+    if (disk === undefined) {
+      const asked = kv.get<AgentImage>(IMAGE) ?? DEFAULT_AGENT_IMAGE;
+      if (isMissing(container.images, asked)) kv.put(MISSING, asked);
+      else kv.delete(MISSING);
+    }
+    return codespaceStart(
+      disk === undefined
+        ? { image: this.nextImage(container) }
+        : { ...disk, tools },
+      this.env.RUNNER_GATEWAY,
+      this.nextSize(),
+      this.newDoor(),
+      kv.get<AgentImage>(MISSING),
+    );
+  }
+
+  /**
+   * githost's own programs as this deploy's machine image has them, for a disk that may hold older ones
+   * (machine-tools.ts). Undefined until they've been read out: that's asked for in the background, and the
+   * codespace runs what it has this time, as it would have before the deploy. A wake never waits for it.
+   */
+  private async currentTools(
+    container: ContainerOf,
+  ): Promise<MachineTools.MachineTools | undefined> {
+    const { folders, ContainerDomain: machines } = this.env;
+    const digest = MachineTools.digestOf(
+      imageOf(container.images, DEFAULT_AGENT_IMAGE),
+    );
+    if (digest === undefined) return undefined;
+    try {
+      const kept = await MachineTools.toolsOf(folders, digest);
+      if (kept === undefined)
+        this.ctx.waitUntil(
+          machines
+            .getByName(MachineTools.MAKER)
+            .makeTools()
+            .catch((error: unknown) => {
+              console.error("machine tools: making", this.ctx.id.name, error);
+            }),
+        );
+      return kept;
+    } catch (error) {
+      console.error("machine tools", this.ctx.id.name, error);
+      return undefined;
+    }
+  }
+
+  /**
+   * Read githost's own programs out of this deploy's machine image, once however many ask. The MAKER's alone.
+   * One that failed isn't tried again for TOOLS_AGAIN_MS: every wake after a deploy asks.
+   */
+  async makeTools(): Promise<void> {
+    const { container } = this.ctx;
+    if (this.ctx.id.name !== MachineTools.MAKER || container === undefined)
+      throw new Error("ContainerDomain: not the machine tools' own container");
+    const image = imageOf(container.images, DEFAULT_AGENT_IMAGE);
+    const digest = MachineTools.digestOf(image);
+    if (image === undefined || digest === undefined)
+      throw new Error("ContainerDomain: no machine image pinned by digest");
+    const { kv } = this.ctx.storage;
+    const failed = kv.get<{ digest: string; at: number }>(TOOLS_FAILED);
+    if (failed?.digest === digest && Date.now() - failed.at < TOOLS_AGAIN_MS)
+      throw new Error("ContainerDomain: machine tools failed a moment ago");
+    this.making ??= MachineTools.makeTools(
+      container,
+      this.env.folders,
+      image,
+      digest,
+    )
+      .catch((error: unknown) => {
+        kv.put(TOOLS_FAILED, { digest, at: Date.now() });
+        throw error;
+      })
+      .finally(() => {
+        this.making = undefined;
+      });
+    await this.making;
+  }
+
+  /** What an agent's container starts with, its saved keys and its secrets on the key door first. */
+  private async agentOptions(
+    container: ContainerOf,
+    of: AgentGithost.Of,
+    claude: "key" | "token",
+    /** Only keeping a stopping or retiring agent's work: no secrets are asked for (githost#712). */
+    finishing: boolean,
+  ): Promise<ContainerStartupOptions> {
+    const { env } = this;
+    const { kv } = this.ctx.storage;
+    // Before the start, so no call goes out before its host is the key door's.
+    const saved = await AgentKeys.agentKeys(
+      githostOf(env),
+      of,
+      env.KEYS_PRIVATE_KEYS,
+      AgentKeys.answeredElsewhere(env, env.CLAUDE_API),
+    );
+    const secrets = finishing
+      ? CodespaceSecrets.NONE
+      : await CodespaceSecrets.forStart(
+          githostOf(env),
+          of,
+          env.KEYS_PRIVATE_KEYS,
+        );
+    // Held-back codespace secrets (the wiki's How-an-agent-uses-a-key-it-never-sees): a stand-in each, their hosts on the same door. Only
+    // githost's own hosts (all of them: githostHosts) are kept from them: a person may hold their model login back toward
+    // Anthropic's API, which the agent's commands call directly (Claude Code's own calls go to the
+    // gateway, never there).
+    const heldBack =
+      secrets.held.length === 0 || env.KEYS_PRIVATE_KEYS === undefined
+        ? { env: {}, hosts: new Map() }
+        : await AgentKeys.keysFor(
+            env.KEYS_PRIVATE_KEYS,
+            { kind: "agent", of },
+            secrets.held,
+            AgentKeys.githostHosts(env),
+          ).catch((error: unknown) => {
+            console.error("held-back secrets: left out", error);
+            return { env: {}, hosts: new Map() };
+          });
+    const keys = AgentKeys.together(saved, heldBack);
+    for (const [host, standIns] of keys.hosts)
+      await container.interceptOutboundHttps(
+        host,
+        AgentKeys.keyDoor(this.ctx.exports, {
+          caller: { kind: "agent", of },
+          host,
+          standIns,
+        }),
+      );
+    if (secrets.userOf === null) kv.delete(SECRETS_OF);
+    else kv.put(SECRETS_OF, secrets.userOf);
+    return agentStart(
+      this.nextImage(container),
+      env.RUNNER_GATEWAY,
+      claude,
+      keys.env,
+      this.nextSize(),
+      CodespaceSecrets.besides(secrets, keys.env),
+      this.newDoor(),
+    );
+  }
+
   /** ContainerEgress, knowing whose container calls it. */
-  private egress(of: AgentGithost.Of, boot: string): Fetcher {
+  private egress(of: AgentGithost.MachineOf, boot: string): Fetcher {
     const egress: unknown = Reflect.get(this.ctx.exports, "ContainerEgress");
     const fetcher: unknown =
       typeof egress === "function"
@@ -302,6 +509,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         return await this.standInEgress(request, pathname);
       if (pathname.startsWith("/machine/"))
         return await this.machine(request, pathname.slice("/machine/".length));
+      if (pathname.startsWith(MachineDoor.APP))
+        return await this.app(request).catch(MachineDoor.appRefusal);
       if (pathname !== "/boot" && pathname !== "/forget")
         throw new HttpError({ status: 404, message: "Not found" });
       if (request.method !== "POST")
@@ -315,6 +524,26 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   override async alarm(): Promise<void> {
+    try {
+      await this.turn();
+    } finally {
+      await this.listDisks();
+    }
+  }
+
+  /** Put the next few forgotten disks on the instance's list, and come back until it has them all. */
+  private async listDisks(): Promise<void> {
+    if (this.disk?.owes() !== true) return;
+    try {
+      if (await this.disk.listNext()) await this.alarmBy(Date.now());
+    } catch (error) {
+      console.error("forgotten disks: not listed", this.ctx.id.name, error);
+      await this.alarmBy(Date.now() + FORGET_AGAIN_MS);
+    }
+  }
+
+  /** What the alarm is for but the forgotten disks. */
+  private async turn(): Promise<void> {
     const { kv } = this.ctx.storage;
     if (kv.get(FORGOTTEN) === "due")
       await this.forgetPage().catch(async (error: unknown) => {
@@ -358,7 +587,23 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     this.ctx.waitUntil(this.outbox.drain());
   }
 
-  /** End the container, then delete its folder a page at a time, until a list finds nothing. */
+  /** Save a codespace's disk now, and answer once it is: what's on it then is what a wake brings back. */
+  async saveDisk(): Promise<SavedAt> {
+    const of = this.ctx.storage.kv.get<ContainerLife.Record>(RECORD)?.of;
+    if (of === undefined || "agentId" in of)
+      throw new Error("ContainerDomain: no codespace's disk to save");
+    return await this.savedDisk().save();
+  }
+
+  /** githost has kept a closed codespace's work: put it to sleep, without waiting for its disk to be saved. */
+  async kept(): Promise<void> {
+    const of = this.ctx.storage.kv.get<ContainerLife.Record>(RECORD)?.of;
+    if (of === undefined || "agentId" in of)
+      throw new Error("ContainerDomain: no codespace to put to sleep");
+    await this.life?.askStop("kept");
+  }
+
+  /** End the container, forget its saved disk, then delete its folder a page at a time, until a list finds nothing. */
   private async forgetPage(): Promise<void> {
     const { ctx, env, container } = this;
     if (container?.running === true) {
@@ -366,6 +611,8 @@ class ContainerDomain extends DurableObject<EngineEnv> {
       await ctx.storage.setAlarm(Date.now() + FORGET_AFTER_MS);
       return;
     }
+    // Only once it's stopped: from here nothing starts it, and its id goes on the list to remove.
+    this.disk?.forget();
     const name =
       ctx.id.name ??
       ctx.storage.kv.get<ContainerLife.Record>(RECORD)?.of.runnerId;
@@ -395,6 +642,9 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   /**
    * A person in the agent's machine: repo decided they may, and sealed the call for the agent. Carried to
    * the door while the container runs; an asleep agent's machine is woken by repo, never here.
+   *
+   * A codespace opens to its person alone, checked here whoever sealed the call: the seal acts for them, and
+   * whoever asked, which auth names beside it, is them. Nobody named is refused.
    */
   private async machine(request: Request, op: string): Promise<Response> {
     const own = op === "down";
@@ -414,11 +664,19 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     );
     const { kv } = this.ctx.storage;
     const of = kv.get<ContainerLife.Record>(RECORD)?.of;
-    if (of === undefined || acting.kind !== "for" || acting.id !== of.agentId)
+    if (
+      of === undefined ||
+      acting.kind !== "for" ||
+      !MachineDoor.isFor(
+        of,
+        acting.id,
+        request.headers.get(MachineDoor.BY_HEADER),
+      )
+    )
       throw new HttpError({
         status: 403,
         type: "service-refused",
-        message: "A machine call is for the agent whose container this is",
+        message: "A machine call is for whose container this is",
       });
     const { container } = this;
     const key = kv.get<string>(DOOR_KEY);
@@ -467,6 +725,68 @@ class ContainerDomain extends DurableObject<EngineEnv> {
   }
 
   /**
+   * A browser's request for an app listening in the machine (program#474), from the ports Worker, whose
+   * only word is auth's grant: this machine, this port, this person, for a minute. The same person-only
+   * rule as a shell's for a machine that holds someone's own secrets.
+   */
+  private async app(request: Request): Promise<Response> {
+    const keys = await importIssuerKeys(
+      this.env.PRINCIPAL_PUBLIC_KEYS,
+      this.env.SERVICE_PUBLIC_KEYS,
+    );
+    const signers = keys.service.get("auth");
+    const grant =
+      signers === undefined
+        ? undefined
+        : await openPortGrant(
+            signers,
+            request.headers.get(MachineDoor.GRANT_HEADER) ?? "",
+            Date.now(),
+          );
+    const { kv } = this.ctx.storage;
+    const of = kv.get<ContainerLife.Record>(RECORD)?.of;
+    if (
+      grant === undefined ||
+      of === undefined ||
+      // A grant names an agent's machine; a person's own codespace opens no app on one.
+      !("agentId" in of) ||
+      grant.agentId !== of.agentId ||
+      grant.runnerId !== of.runnerId
+    )
+      throw new HttpError({
+        status: 403,
+        type: "service-refused",
+        message: "An app is opened on a grant for this machine",
+      });
+    if (
+      !MachineDoor.mayOpenHolding(kv.get<unknown>(SECRETS_OF), String(grant.by))
+    )
+      throw new HttpError({
+        status: 403,
+        type: "machine-secrets-person-only",
+        message:
+          "It holds someone's own codespace secrets, so only they can open its codespace",
+      });
+    const { container } = this;
+    const key = kv.get<string>(DOOR_KEY);
+    if (container?.running !== true || key === undefined)
+      throw new HttpError({
+        status: 409,
+        type: "not-running",
+        message: "its machine isn't running",
+      });
+    return await MachineDoor.relayApp(
+      container.getTcpPort(MachineDoor.DOOR_PORT),
+      key,
+      grant.port,
+      request,
+      this.visits,
+      Date.now,
+      pipeShell,
+    );
+  }
+
+  /**
    * One of the stand-in Container's calls out (local development only): AgentContainerDoor checked the
    * host's secret, and the host, the path and the query follow STAND_IN_EGRESS.
    */
@@ -504,11 +824,14 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     return await standIn.egress(scheme + host, out);
   }
 
-  /** Whose container the call is about, its seal checked for this call and that agent, and the body. */
+  /** Whose container the call is about, its seal checked for this call and whose it is, and the body. */
   private async sealed(
     request: Request,
     call: typeof BOOT | typeof FORGET,
-  ): Promise<{ readonly of: AgentGithost.Of; readonly body: unknown }> {
+  ): Promise<{
+    readonly of: AgentGithost.MachineOf;
+    readonly body: unknown;
+  }> {
     const keys = await importIssuerKeys(
       this.env.PRINCIPAL_PUBLIC_KEYS,
       this.env.SERVICE_PUBLIC_KEYS,
@@ -519,11 +842,11 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     );
     const body: unknown = await request.json();
     const of = this.bootOf(body);
-    if (acting.kind !== "for" || acting.id !== of.agentId)
+    if (acting.kind !== "for" || acting.id !== AgentGithost.accountOf(of))
       throw new HttpError({
         status: 403,
         type: "service-refused",
-        message: "A boot is for the agent its seal acts for",
+        message: "A boot is for whom its seal acts for",
       });
     return { of, body };
   }
@@ -544,11 +867,32 @@ class ContainerDomain extends DurableObject<EngineEnv> {
         type: "contract",
         message: "A boot's image is one of lib's agent images",
       });
+    const idle: unknown = Reflect.get(Object(body), "idleMinutes");
+    if ("agentId" in of ? idle !== undefined : !isId(idle))
+      throw new HttpError({
+        status: 400,
+        type: "contract",
+        message: "A codespace's boot says its idleMinutes, 1 or more",
+      });
+    const pressed: unknown = Reflect.get(Object(body), "pressed");
+    if (
+      pressed !== undefined &&
+      ("agentId" in of || typeof pressed !== "boolean")
+    )
+      throw new HttpError({
+        status: 400,
+        type: "contract",
+        message:
+          "Only a codespace's boot says whether its person pressed start",
+      });
     if (this.ctx.storage.kv.get(FORGOTTEN) !== undefined)
       throw new HttpError({
         status: 422,
         type: "retired",
-        message: "this agent is retired, and its saved folder deleted",
+        message:
+          "agentId" in of
+            ? "this agent is retired, and its saved folder deleted"
+            : "this codespace was deleted",
       });
     if (this.life === undefined)
       throw new HttpError({
@@ -559,55 +903,81 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     // Taken at the container's next start: one running now keeps its size until it sleeps.
     if (size !== undefined) this.ctx.storage.kv.put(SIZE, size);
     if (image !== undefined) this.ctx.storage.kv.put(IMAGE, image);
-    const booted = await this.life.boot(of);
+    // Taken at once: the next check goes by it.
+    if (idle !== undefined) this.ctx.storage.kv.put(IDLE, idle);
+    const booted = await this.life.boot(of, pressed === true);
     switch (booted.kind) {
       case "up":
         return Response.json({ failed: booted.failed });
       case "refused":
       case "retry":
         return Response.json(
-          { message: booted.message },
+          {
+            message: booted.message,
+            ...(booted.cause === undefined ? {} : { cause: booted.cause }),
+          },
           { status: booted.kind === "refused" ? 422 : 503 },
         );
     }
   }
 
   /** The body, for this object's own name and whoever it was first booted for. */
-  private bootOf(body: unknown): AgentGithost.Of {
+  private bootOf(body: unknown): AgentGithost.MachineOf {
+    const of = this.namedOf(body);
+    const before = this.ctx.storage.kv.get<ContainerLife.Record>(RECORD)?.of;
+    if (before !== undefined && !sameMachine(before, of))
+      throw new HttpError({
+        status: 400,
+        type: "contract",
+        message: "This container is another's",
+      });
+    return of;
+  }
+
+  private namedOf(body: unknown): AgentGithost.MachineOf {
     const part = (name: string): unknown => Reflect.get(Object(body), name);
-    const [runnerId, ownerId, agentId] = [
+    const [kind, runnerId, ownerId, agentId, codespace] = [
+      part("kind"),
       part("runnerId"),
       part("ownerId"),
       part("agentId"),
+      part("codespace"),
     ];
     if (
-      part("kind") !== "agent" ||
-      typeof runnerId !== "string" ||
-      !isNamed(this.env.ContainerDomain, this.ctx.id, runnerId) ||
-      !isId(ownerId) ||
-      !isId(agentId)
-    )
-      throw new HttpError({
-        status: 400,
-        type: "contract",
-        message:
-          "A boot is {kind: agent, runnerId, ownerId, agentId}, for this container",
-      });
-    const before = this.ctx.storage.kv.get<ContainerLife.Record>(RECORD)?.of;
-    if (
-      before !== undefined &&
-      (before.agentId !== agentId || before.ownerId !== ownerId)
-    )
-      throw new HttpError({
-        status: 400,
-        type: "contract",
-        message: "This container is another agent's",
-      });
-    return { runnerId, ownerId, agentId };
+      typeof runnerId === "string" &&
+      isNamed(this.env.ContainerDomain, this.ctx.id, runnerId) &&
+      isId(ownerId)
+    ) {
+      if (kind === "agent" && isId(agentId) && codespace === undefined)
+        return { runnerId, ownerId, agentId };
+      if (
+        kind === "codespace" &&
+        typeof codespace === "string" &&
+        codespace !== "" &&
+        agentId === undefined
+      )
+        return { runnerId, ownerId, codespace };
+    }
+    throw new HttpError({
+      status: 400,
+      type: "contract",
+      message:
+        "A boot is {kind: agent, runnerId, ownerId, agentId} or {kind: codespace, runnerId, ownerId, codespace}, for this container",
+    });
   }
 }
 
+/** Whether both name one agent's container, or one person's codespace. */
+const sameMachine = (
+  a: AgentGithost.MachineOf,
+  b: AgentGithost.MachineOf,
+): boolean =>
+  a.ownerId === b.ownerId &&
+  ("agentId" in a
+    ? "agentId" in b && a.agentId === b.agentId
+    : !("agentId" in b) && a.codespace === b.codespace);
+
 // Rows read and written per invocation, on a counting serve (lib/row-meter.ts).
-meterRows(ContainerDomain, ["owe"]);
+meterRows(ContainerDomain, ["owe", "saveDisk", "kept", "makeTools"]);
 
 export { ContainerDomain, STAND_IN_EGRESS, githostOf };

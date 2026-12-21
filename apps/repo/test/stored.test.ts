@@ -1,5 +1,5 @@
 // The stored aspect: aspects add bytes inside their own transactions, and the payer's Tenant hears
-// them coalesced, as one idempotent settle per drain, resent unchanged after a failure.
+// the total, whole, once for an hour's changes.
 import { runInDurableObject } from "cloudflare:test";
 import { unusedForks } from "./fixtures/forks-port.ts";
 import { env } from "cloudflare:workers";
@@ -11,6 +11,8 @@ import { describe, expect, it } from "vitest";
 import type * as Usage from "../src/tenant/usage/usage.ts";
 import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
+import * as RepoSql from "../src/repo/repo-sql.ts";
+import * as PacksSql from "../src/packs/packs-sql.ts";
 import * as StoredSql from "../src/stored/stored-sql.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -57,6 +59,7 @@ async function repo(failures = 0): Promise<{
       }),
       grant: () => Promise.reject(new Error("no grant reads here")),
       reserve: async () => ({ ok: true, reservationId: "res-1" }),
+      countImages: () => Promise.resolve(),
       chargeCi: () => Promise.resolve(),
       places: () => Promise.reject(new Error("no places here")),
       admitCi: () => Promise.resolve({ ok: true as const }),
@@ -173,6 +176,9 @@ const queued = (state: DurableObjectState): number =>
     )
     .one().n;
 
+const told = (settles: readonly Usage.SettleBody[]) =>
+  settles.map((s) => s.stored?.bytes);
+
 describe("stored bytes", () => {
   it("coalesces writes into one settle, and queues one message for them", async () => {
     const { stub, settles } = await repo();
@@ -186,30 +192,20 @@ describe("stored bytes", () => {
       });
       expect(queued(state)).toBe(1);
     });
-    expect(settles.map((s) => [s.id, s.bytes])).toEqual([["stored-1", 250]]);
-    await runInDurableObject(
-      stub,
-      (_i: RepoDomain, state: DurableObjectState) => {
-        expect(StoredSql.select(state.storage.sql)).toEqual({
-          bytes: 250,
-          unsettled: 0,
-        });
-        expect(queued(state)).toBe(0);
-      },
-    );
-    // The next change is a new settle.
+    expect(told(settles)).toEqual([250]);
+    // The next change tells the total again, whole.
     await thenDrain(stub, (state) => {
+      expect(queued(state)).toBe(0);
       state.storage.transactionSync(() => {
         StoredSql.addStoredBytes(state.storage.sql, 7);
       });
     });
-    expect(settles.map((s) => [s.id, s.bytes])).toEqual([
-      ["stored-1", 250],
-      ["stored-2", 7],
-    ]);
+    expect(told(settles)).toEqual([250, 257]);
+    const [first, second] = settles.map((s) => s.stored?.at ?? 0);
+    expect(second).toBeGreaterThan(first ?? 0);
   });
 
-  it("resends the same id and amount after a failure, with later writes in the next settle", async () => {
+  it("tells the total as it is by then after a failure", async () => {
     const { stub, settles } = await repo(1);
     await thenDrain(stub, (state) => {
       state.storage.transactionSync(() => {
@@ -222,18 +218,10 @@ describe("stored bytes", () => {
         StoredSql.addStoredBytes(state.storage.sql, 2);
       });
     });
-    expect(settles.map((s) => [s.id, s.bytes])).toEqual([["stored-1", 40]]);
-    await thenDrain(stub, (state) => {
-      // The later write waits its own hour.
-      expect(queued(state)).toBe(1);
-    });
-    expect(settles.map((s) => [s.id, s.bytes])).toEqual([
-      ["stored-1", 40],
-      ["stored-2", 2],
-    ]);
+    expect(told(settles)).toEqual([42]);
   });
 
-  it("waits an hour for more to tell with it, and tells a large change now", async () => {
+  it("waits an hour for more to tell with it, and tells a large growth or anything freed now", async () => {
     const { stub } = await repo();
     const inMs = await runInDurableObject(
       stub,
@@ -254,14 +242,64 @@ describe("stored bytes", () => {
         return {
           first: add(300),
           more: add(300),
-          // Together they pass it, though neither does.
-          large: add(StoredSql.SETTLE_NOW_BYTES - 600),
+          freed: add(-300),
+          large: add(StoredSql.SETTLE_NOW_BYTES),
         };
       },
     );
     expect(inMs.first).toBeGreaterThan(StoredSql.SETTLE_WAIT_MS - 60_000);
     expect(inMs.more).toBeGreaterThan(StoredSql.SETTLE_WAIT_MS - 60_000);
+    // Whoever deleted something waits for the room it frees, so even a small one is told now.
+    expect(inMs.freed).toBeLessThanOrEqual(0);
     expect(inMs.large).toBeLessThanOrEqual(0);
+  });
+
+  it("tells the payer now when a pack goes, as a repack's or a reclaim's does", async () => {
+    const { stub } = await repo();
+    const out = await runInDurableObject(
+      stub,
+      (_i: RepoDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const id = sql
+          .exec<{ id: number }>("SELECT repo_id AS id FROM repo")
+          .one().id;
+        const key = `r${String(id)}/old.pack`;
+        state.storage.transactionSync(() => {
+          PacksSql.insert(
+            sql,
+            {
+              key,
+              objects: 1,
+              bytes: 300,
+              agent: "octo",
+              cut: null,
+              merged: null,
+              stray: [],
+              hidden: false,
+            },
+            PacksSql.UNCOUNTED,
+            0,
+          );
+        });
+        sql.exec("DELETE FROM actor_queue WHERE type = 'stored/settle'");
+        const before = RepoSql.selectStored(sql).bytes;
+        state.storage.transactionSync(() => {
+          PacksSql.deletePack(sql, key);
+        });
+        return {
+          freed: before - RepoSql.selectStored(sql).bytes,
+          inMs: sql
+            .exec<{ scheduled: number }>(
+              "SELECT scheduled FROM actor_queue WHERE type = 'stored/settle'",
+            )
+            .toArray()
+            .map((r) => r.scheduled - Date.now()),
+        };
+      },
+    );
+    expect(out.freed).toBe(300);
+    expect(out.inMs).toHaveLength(1);
+    expect(out.inMs[0]).toBeLessThanOrEqual(0);
   });
 
   it("tells a payer nothing once the repository's purge began, which drops all it counted", async () => {
@@ -300,10 +338,7 @@ describe("stored bytes", () => {
             throw new Error("the write failed");
           }),
         ).toThrow("the write failed");
-        expect(StoredSql.select(state.storage.sql)).toEqual({
-          bytes: 0,
-          unsettled: 0,
-        });
+        expect(RepoSql.selectStored(state.storage.sql).bytes).toBe(0);
         expect(queued(state)).toBe(0);
       },
     );

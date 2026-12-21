@@ -53,7 +53,18 @@ interface ReserveBody {
    */
   readonly deletes?: boolean | undefined;
   /**
-   * What's stored will reach the Tenant in the repository's count of pushed bytes, so there's
+   * A push of unknown length (sent chunked): `bytes` is a guess, not its size. Past what's left, it
+   * holds what's left rather than being refused for the guess; the commit asks for the rest with the
+   * size it stored, and that is refused in its true numbers.
+   */
+  readonly guess?: boolean | undefined;
+  /**
+   * What the same push already holds (its start's guess), when its commit asks for the rest: a
+   * refusal then names the push's whole size and what's stored without it.
+   */
+  readonly along?: number | undefined;
+  /**
+   * What's stored will reach the Tenant in the total the repository's facts tell, so there's
    * nothing to settle: room is held only when this takes the payer past 80% of its storage.
    */
   readonly counted?: boolean | undefined;
@@ -86,24 +97,49 @@ interface MakingAgent {
 interface ReserveAnswer {
   /** Empty: nothing is held, and nothing is to be settled (only with ReserveBody.counted). */
   readonly reservationId: string;
+  /** What's held: `bytes`, or for a guess, what was left. */
+  readonly bytes: number;
   readonly warnings: readonly Warning[];
   /** What a push says while the payer's stored bytes are past 80% of its plan, whole. */
   readonly notice?: string | undefined;
 }
 
-/** A change to the counters, idempotent by `id`: a reservation settled, a repack, a create, a delete (uncount). */
+/**
+ * What a repository stores that its payer pays for, whole, and when that last changed at the
+ * repository: a total told late, older than the last one heard, changes nothing.
+ */
+interface Stored {
+  readonly bytes: number;
+  readonly at: number;
+}
+
+/**
+ * What a repository tells its payer's counters: its stored total, a reservation settled, a slot
+ * counted or released, or that it's gone from here.
+ */
 interface SettleBody {
   readonly repoId: number;
-  /** The change's own name: a repeat of it is a no-op. */
-  readonly id: string;
+  /** Names a change of `repos` that no reservation holds: a repeat of it is a no-op. */
+  readonly id?: string | undefined;
   /** The reservation it settles, which no other settle names: gone already, this is a repeat. */
   readonly reservationId?: string | undefined;
-  /** The repository's size change (negative: an uncount). */
-  readonly bytes: number;
+  /** All it stores now. Absent: unchanged. */
+  readonly stored?: Stored | undefined;
   /** -1 releases the repository's slot (a delete, a transfer out). Its bytes still count. */
   readonly repos?: -1 | 0 | 1 | undefined;
   /** The repository is gone from here (a purge, a transfer out): all it still counts goes too. */
   readonly gone?: true | undefined;
+}
+
+/**
+ * The images the payer or its agents have in the comments of someone else's public repository: their
+ * total now, so a repeat is a no-op. 0 once they're deleted or the repository is purged.
+ */
+interface ImagesBody {
+  readonly repoId: number;
+  readonly bytes: number;
+  /** The upload's reservation this counts, released with it. */
+  readonly reservationId?: string | undefined;
 }
 
 /** May a new CI dispatch start? A running one is never stopped. 403 `over-limit` refuses. */
@@ -140,6 +176,23 @@ interface Counters {
   readonly engineSeconds: number;
 }
 
+/**
+ * `GET /usage/deletion`: what deleting an organization stops, for its owners' confirmation
+ * (githost/githost#362). Every number is exact.
+ */
+interface DeletionFacts {
+  readonly repositories: number;
+  /** Its live agents, and those with a session open. */
+  readonly agents: number;
+  readonly working: number;
+  /** Those stopping now, their work being pushed. */
+  readonly stopping: number;
+  /** Its agents' budget not yet spent, micro-dollars. */
+  readonly budgetLeft: number;
+  /** A paid plan's name for people, which deleting ends; null on a free plan or none. */
+  readonly paidPlan: string | null;
+}
+
 interface UsageAnswer {
   readonly limits: Limits;
   readonly usage: Counters;
@@ -147,6 +200,7 @@ interface UsageAnswer {
 }
 
 export type {
+  Stored,
   Limits,
   Use,
   Warning,
@@ -154,9 +208,11 @@ export type {
   MakingAgent,
   ReserveAnswer,
   SettleBody,
+  ImagesBody,
   CiAdmitBody,
   CiAdmitAnswer,
   CiChargeBody,
+  DeletionFacts,
   EngineBody,
   Counters,
   UsageAnswer,

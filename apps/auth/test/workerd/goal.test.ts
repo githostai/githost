@@ -542,6 +542,8 @@ describe("an agent's goal", () => {
         reason: "goal",
         subject: { title: "Goal: " + WORDS.sentence },
         state: { v: lookAt },
+        // githost's own nudge: whoever set the goal didn't wake it.
+        actor: null,
       });
       expect((await wakes()) - before[1], state).toBe(
         state === "asleep" ? 1 : 0,
@@ -578,6 +580,102 @@ describe("an agent's goal", () => {
     expect((await call("person", "GET", "/goal")).body).toMatchObject({
       rest: null,
     });
+  });
+
+  it("with no goal, says whom it asked until it says it waits on nothing, and never a settled goal's rest (githost#653)", async () => {
+    await start(null);
+    const asked = {
+      version: null,
+      as: "waiting",
+      on: ["message"],
+      what: [
+        {
+          on: "message",
+          account: ACCOUNTS.person,
+          repoId: null,
+          thing: null,
+          asks: true,
+        },
+      ],
+      personOnly: true,
+    };
+    const shown = async (): Promise<unknown> =>
+      Reflect.get(
+        Object((await call("person", "GET", "/goal")).body),
+        "rest",
+      ) as unknown;
+    // Nothing waited on, and nothing said before: no row.
+    await rest({ ...asked, on: [], what: [] });
+    expect(await lastRest()).toBeNull();
+    // Idle and stalled are said of a goal.
+    expect((await rest({ version: null })).status).toBe(422);
+    await rest({ ...asked, lookAt: Date.now() + 3_600_000 });
+    expect(await shown()).toMatchObject({
+      as: "waiting",
+      on: ["message"],
+      what: asked.what,
+      personOnly: true,
+      lookAt: null,
+    });
+    await rest({ ...asked, on: [], what: [], personOnly: false });
+    expect(await shown()).toMatchObject({ on: [], what: [] });
+    // With a goal, the goal's version is what a rest names: one naming none changes nothing.
+    await set();
+    await rest(asked);
+    expect(await lastRest()).toMatchObject({ on: [] });
+    const { goal } = (await turn(null)).body as { goal: { version: number } };
+    await rest({ ...asked, version: goal.version });
+    expect(await shown()).toMatchObject({ on: ["message"] });
+    await inAgent((c) => {
+      const live = SessionSql.selectLive(c.sql, AGENT);
+      const was = live === undefined ? null : GoalSql.selectRest(c.sql, live);
+      if (live === undefined || was === null) throw new Error("no rest");
+      GoalSql.setRest(c.sql, live, { ...was, at: was.at - 1000 });
+    });
+    await set(null);
+    expect(await shown()).toBeNull();
+    // Still unanswered at its next turn's end, the same is said again and shows.
+    await rest(asked);
+    expect(await shown()).toMatchObject({ on: ["message"], what: asked.what });
+  });
+
+  it("keeps when it first asked while the same ask stands, whatever else its rest says beside it (githost#684)", async () => {
+    await start(null);
+    const what = [
+      {
+        on: "message",
+        account: ACCOUNTS.person,
+        repoId: null,
+        thing: null,
+        asks: true,
+      },
+    ];
+    const asked = { version: null, as: "waiting", on: ["message"], what };
+    await rest(asked);
+    const first = await lastRest();
+    if (first === null) throw new Error("no rest");
+    await inAgent((c) => {
+      const live = SessionSql.selectLive(c.sql, AGENT);
+      if (live === undefined) throw new Error("no session");
+      GoalSql.setRest(c.sql, live, { ...first, at: first.at - 420_000 });
+    });
+    // Its next turn's end says it waits on a check too: the ask is the same one, asked 7 minutes ago.
+    await rest({ ...asked, on: ["message", "check"] });
+    expect(await lastRest()).toMatchObject({
+      on: ["message", "check"],
+      at: first.at - 420_000,
+    });
+    // A goal set and taken back since: the same ask, said again, is said anew, so it isn't hidden as the
+    // old goal's rest (restFor).
+    await set();
+    await set(null);
+    await rest({ ...asked, on: ["message"] });
+    expect((await lastRest())?.at).toBeGreaterThanOrEqual(first.at);
+    // Another ask is asked now.
+    const other = [{ ...what[0], on: "mention", thing: null }];
+    await rest({ ...asked, on: ["mention"], what: other });
+    const now = await lastRest();
+    expect(now?.at).toBeGreaterThanOrEqual(first.at);
   });
 
   it("asks nothing of an agent that has rested on something else since, is idle, or has no goal", async () => {
@@ -733,11 +831,13 @@ describe("an agent's goal", () => {
       plain: [0, 0],
       rest: [2, 1],
       again: [2, 0],
-      // When to look again, queued, and the one before it taken back.
-      look: [4, 3],
-      relook: [6, 4],
-      // Its state, its rest, the look taken back, its home told, and the word to whoever set the goal.
-      idle: [17, 8],
+      // When to look again, queued, and the one before it taken back; and the rest it had, read so that its
+      // home hears only when whom it asks changes (githost#653).
+      look: [5, 3],
+      relook: [7, 4],
+      // Its state, its rest (the one before it read, as above), the look taken back, its home told, and the
+      // word to whoever set the goal.
+      idle: [18, 8],
     });
   });
 });

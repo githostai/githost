@@ -2,16 +2,48 @@
 // the grants, codes and tokens githost issues as mcp's OAuth authorization server. Plain synchronous
 // statements; connector-ops.ts runs each exchange in one transaction, so two refreshes of one token
 // can't both see it unused.
-import type { SqlStorage } from "@cloudflare/workers-types";
+import type {
+  DurableObjectStorage,
+  SqlStorage,
+} from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import migration0001 from "../../migrations/connector/0001-initial.sql";
+import migration0002 from "../../migrations/connector/0002-audit.sql";
+import migration0004 from "../../migrations/connector/0004-acts.sql";
+import * as AuditStart from "../audit/audit-start.ts";
 
 /** The connector aspect's migrations, spread into the Domain's list. Append only. */
 const connectorMigrations: readonly Migration[] = [
   { aspect: "connector", version: 1, name: "initial", sql: migration0001 },
+  { aspect: "connector", version: 2, name: "audit", sql: migration0002 },
+  { aspect: "connector", version: 3, name: "audit-start", run: startApps },
+  { aspect: "connector", version: 4, name: "acts", sql: migration0004 },
 ];
+
+/** The apps connected before connecting one was recorded, those that haven't run out. */
+function startApps(storage: DurableObjectStorage): void {
+  const { sql } = storage;
+  const now = Date.now();
+  const [account] = sql
+    .exec<{ accountId: number }>(
+      "SELECT accountId FROM Account WHERE EXISTS " +
+        "(SELECT 1 FROM ConnectorGrant WHERE revokedAt IS NULL AND endsAt > ?)",
+      now,
+    )
+    .toArray();
+  if (account === undefined) return;
+  const { accountId } = account;
+  AuditStart.alreadyThere(storage, accountId, now, () => {
+    sql.exec(
+      "INSERT INTO audit_entry SELECT 'app', 'account', a.accountId, 'account', a.accountId, NULL, " +
+        "json_object('app', g.id, 'client', g.clientId, 'scope', g.scope, 'resource', g.resource, 'endsAt', g.endsAt) " +
+        "FROM Account a, ConnectorGrant g WHERE g.revokedAt IS NULL AND g.endsAt > ? ORDER BY g.createdAt",
+      now,
+    );
+  });
+}
 
 type GrantRow = {
   id: string;
@@ -20,6 +52,7 @@ type GrantRow = {
   redirectUri: string;
   resource: string;
   scope: string;
+  acts: string;
   createdAt: number;
   endsAt: number;
   lastUsedAt: number;
@@ -33,6 +66,7 @@ type CodeRow = {
   redirectUri: string;
   resource: string;
   scope: string;
+  acts: string;
   challenge: string;
   expiresAt: number;
   grantId: string | null;
@@ -52,9 +86,9 @@ type TokenRow = {
 };
 
 const GRANT_COLUMNS =
-  "id, clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, revokedAt";
+  "id, clientId, clientName, redirectUri, resource, scope, acts, createdAt, endsAt, lastUsedAt, revokedAt";
 const CODE_COLUMNS =
-  "hash, clientId, clientName, redirectUri, resource, scope, challenge, expiresAt, grantId";
+  "hash, clientId, clientName, redirectUri, resource, scope, acts, challenge, expiresAt, grantId";
 const TOKEN_COLUMNS =
   "hash, grantId, kind, pair, expiresAt, rotatedAt, successor, graceUsed, revokedAt, createdAt";
 
@@ -110,7 +144,7 @@ function insertGrant(sql: SqlStorage, grant: GrantRow): GrantRow {
     .exec<GrantRow>(
       "INSERT INTO ConnectorGrant (" +
         GRANT_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         GRANT_COLUMNS,
       grant.id,
       grant.clientId,
@@ -118,6 +152,7 @@ function insertGrant(sql: SqlStorage, grant: GrantRow): GrantRow {
       grant.redirectUri,
       grant.resource,
       grant.scope,
+      grant.acts,
       grant.createdAt,
       grant.endsAt,
       grant.lastUsedAt,
@@ -185,13 +220,14 @@ function insertCode(sql: SqlStorage, code: CodeRow, stale: number): void {
     .exec(
       "INSERT INTO ConnectorCode (" +
         CODE_COLUMNS +
-        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING hash",
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING hash",
       code.hash,
       code.clientId,
       code.clientName,
       code.redirectUri,
       code.resource,
       code.scope,
+      code.acts,
       code.challenge,
       code.expiresAt,
       code.grantId,
