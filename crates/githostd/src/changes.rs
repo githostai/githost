@@ -544,17 +544,14 @@ pub(crate) fn unified(a: &str, b: &str) -> (String, bool) {
 }
 
 /// A clone followed while its agent works (follow.rs): which of its files count, and what git has of them.
-#[cfg(target_os = "linux")]
 pub(crate) struct Watched {
     dir: std::path::PathBuf,
     clone: Clone,
 }
 
 /// Of a file whose lines are followed, at most.
-#[cfg(target_os = "linux")]
 const MAX_FOLLOWED: u64 = 1 << 20;
 
-#[cfg(target_os = "linux")]
 impl Watched {
     /// The clones in the agent's folder.
     pub fn all(folder: &Path) -> Vec<Watched> {
@@ -607,6 +604,7 @@ impl Watched {
 
     /// The folder `at` and those in it that git isn't told to ignore, each ending in `/` (none for the clone's own).
     /// An ignored folder that holds something git has is left out.
+    #[cfg(target_os = "linux")]
     pub fn folders(&self, at: &str) -> Vec<String> {
         self.walk(at).0
     }

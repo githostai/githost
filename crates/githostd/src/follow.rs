@@ -3,7 +3,8 @@
 //! when it happened, in ms:
 //! - `{"step": id, "whole", "kind", …}`: something the agent did. One that takes time comes as `whole: false` when
 //!   it begins and again, by the same id, once it's over. By `kind`: `told`, what somebody wrote to it, and `said`,
-//!   its own words, with `text`; `command`, with `command` and `why`; `edit`, with `path`; `tool`, with `name` and
+//!   its own words, with `text`; `command`, with `command` and `why`; `edit`, with `path`; `read`, with `path`, and the
+//!   line it starts `from` and how many `lines` where it asked for some; `tool`, with `name` and
 //!   `input`, and each of these has `began`, by this machine's clock. Over, they have `result` and `failed`. `past`
 //!   marks what happened before the page came: the last thing that was over, and what has begun since.
 //! - `{"changed": path, "diff", "gone", "during"}`: a file in one of its clones holds something else, whatever wrote
@@ -100,6 +101,12 @@ fn call(id: &str, tool: &str, input: &Value, folder: &Path) -> Value {
             step["kind"] = "edit".into();
             step["path"] = path.into();
         }
+        ("Read", Some(path)) => {
+            step["kind"] = "read".into();
+            step["path"] = path.into();
+            step["from"] = input["offset"].clone();
+            step["lines"] = input["limit"].clone();
+        }
         _ => {
             step["kind"] = "tool".into();
             step["name"] = tool.into();
@@ -120,6 +127,16 @@ fn words(content: &Value) -> String {
             .join("\n"),
         _ => String::new(),
     }
+}
+
+/// What somebody wrote, without the tags Claude Code puts around what was pasted.
+fn unwrapped(said: &str) -> String {
+    said.lines()
+        .filter(|l| !l.starts_with("<pasted_content id=") && *l != "</pasted_content>")
+        .collect::<Vec<_>>()
+        .join("\n")
+        .trim()
+        .to_string()
 }
 
 /// Claude Code's file of the session, read on from where it was.
@@ -201,7 +218,7 @@ impl Record {
             }
         };
         match (kind, content) {
-            ("user", Value::String(s)) if line["isMeta"] != true => say("told", 0, s),
+            ("user", Value::String(s)) if line["isMeta"] != true => say("told", 0, &unwrapped(s)),
             ("assistant" | "user", Value::Array(blocks)) => {
                 for (i, b) in blocks.iter().enumerate() {
                     match b["type"].as_str().unwrap_or_default() {
@@ -209,7 +226,11 @@ impl Record {
                             say("said", i, b["text"].as_str().unwrap_or_default());
                         }
                         "text" if line["isMeta"] != true => {
-                            say("told", i, b["text"].as_str().unwrap_or_default());
+                            say(
+                                "told",
+                                i,
+                                &unwrapped(b["text"].as_str().unwrap_or_default()),
+                            );
                         }
                         _ => {}
                     }
@@ -442,13 +463,9 @@ pub fn run(
 }
 
 /// The agent's clones, watched for what's written in them.
-#[cfg(target_os = "linux")]
 mod files {
     use super::*;
     use crate::changes::Watched;
-    use std::ffi::CString;
-    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-    use std::os::unix::ffi::OsStrExt;
 
     /// A file is told of once it's been left alone this long, so a page seldom sees half a write,
     const QUIET: Duration = Duration::from_millis(120);
@@ -456,21 +473,20 @@ mod files {
     const UNSETTLED: Duration = Duration::from_secs(1);
     /// More than this many at once are a checkout's or an install's, and are only counted.
     const MANY: usize = 40;
-    /// Folders watched, in all.
-    const MAX_FOLDERS: usize = 8_000;
     /// What files held, kept to compare with, in all. Past it, a file's lines aren't known the next time.
     const MAX_KEPT: usize = 64 << 20;
 
     pub struct Files {
         root: PathBuf,
-        fd: OwnedFd,
         clones: Vec<Watched>,
-        /// Which clone, and which folder in it (with its `/`), each watch is on.
-        on: HashMap<i32, (usize, String)>,
+        notices: notices::Notices,
         /// What files held when they were last told of, or when the following began, for those git doesn't have.
         held: HashMap<(usize, String), Option<String>>,
         size: usize,
+        /// Changed and not told of yet: when that began, and when it was last seen.
         changed: HashMap<(usize, String), (Instant, Instant)>,
+        /// While a great many change: when that began, and how many so far.
+        many: Option<(Instant, usize)>,
     }
 
     impl Files {
@@ -478,60 +494,26 @@ mod files {
             &self.root
         }
 
-        /// None when the kernel has no watches left to give: the steps are followed without the files.
+        /// None when the system can't watch them: the steps are followed without the files.
         pub fn of(root: &Path) -> Option<Files> {
-            // SAFETY: a new descriptor, owned from here on.
-            let fd = unsafe {
-                let fd = libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC);
-                if fd < 0 {
-                    return None;
-                }
-                OwnedFd::from_raw_fd(fd)
-            };
+            let clones = Watched::all(root);
+            // Watched first, so nothing written while the rest is read goes unseen.
+            let notices = notices::Notices::of(&clones)?;
             let mut w = Files {
                 root: root.to_path_buf(),
-                fd,
-                clones: Watched::all(root),
-                on: HashMap::new(),
+                clones,
+                notices,
                 held: HashMap::new(),
                 size: 0,
                 changed: HashMap::new(),
+                many: None,
             };
             for i in 0..w.clones.len() {
-                // Watched first, so nothing written while the rest is read goes unseen.
-                w.add(i, "");
                 for (path, text) in w.clones[i].differing() {
                     w.keep((i, path), text);
                 }
             }
             Some(w)
-        }
-
-        /// Watch the folder `at` in clone `i` and those in it that git isn't told to ignore.
-        fn add(&mut self, i: usize, at: &str) {
-            for folder in self.clones[i].folders(at) {
-                if self.on.len() >= MAX_FOLDERS {
-                    return;
-                }
-                let path = self.clones[i].dir().join(&folder);
-                let Ok(c) = CString::new(path.as_os_str().as_bytes()) else {
-                    continue;
-                };
-                let events = libc::IN_CLOSE_WRITE
-                    | libc::IN_MODIFY
-                    | libc::IN_CREATE
-                    | libc::IN_MOVED_TO
-                    | libc::IN_MOVED_FROM
-                    | libc::IN_DELETE
-                    | libc::IN_ONLYDIR
-                    | libc::IN_DONT_FOLLOW;
-                // SAFETY: `c` is a NUL-ended path that outlives the call.
-                let wd =
-                    unsafe { libc::inotify_add_watch(self.fd.as_raw_fd(), c.as_ptr(), events) };
-                if wd >= 0 {
-                    self.on.insert(wd, (i, folder));
-                }
-            }
         }
 
         fn keep(&mut self, at: (usize, String), text: Option<String>) {
@@ -549,9 +531,16 @@ mod files {
             }
         }
 
-        /// What was written, waiting up to `most` for something to be.
+        /// What was written and when, waiting up to `most` for something to be.
         pub fn look(&mut self, most: Duration) -> Vec<(Instant, Value)> {
-            self.hear(most);
+            let heard = self.notices.hear(&self.clones, most);
+            let now = Instant::now();
+            for at in heard {
+                self.changed.entry(at).or_insert((now, now)).1 = now;
+            }
+            if self.many.is_none() && self.changed.len() > MANY {
+                self.many = Some((now, 0));
+            }
             let due: Vec<_> = self
                 .changed
                 .iter()
@@ -561,18 +550,31 @@ mod files {
             for (at, _) in &due {
                 self.changed.remove(at);
             }
-            if due.len() > MANY {
-                // What git has is the nearest to what they hold now.
-                for (at, _) in &due {
-                    if let Some(Some(t)) = self.held.remove(at) {
-                        self.size -= t.len();
-                    }
+            let Some((since, mut n)) = self.many else {
+                return due
+                    .into_iter()
+                    .filter_map(|(at, since)| Some((since, self.told(at)?)))
+                    .collect();
+            };
+            for (at, _) in &due {
+                if self.clones[at.0].counts(&at.1) {
+                    n += 1;
                 }
-                return vec![(due[0].1, json!({ "changed_many": due.len() }))];
+                // What git has is the nearest to what they hold now.
+                if let Some(Some(t)) = self.held.remove(at) {
+                    self.size -= t.len();
+                }
             }
-            due.into_iter()
-                .filter_map(|(at, since)| Some((since, self.told(at)?)))
-                .collect()
+            // Over, or going on so long that the page should hear of it meanwhile.
+            if self.changed.is_empty() || since.elapsed() > UNSETTLED {
+                self.many = (!self.changed.is_empty()).then(|| (Instant::now(), 0));
+                if n > 0 {
+                    return vec![(since, json!({ "changed_many": n }))];
+                }
+            } else {
+                self.many = Some((since, n));
+            }
+            vec![]
         }
 
         fn told(&mut self, at: (usize, String)) -> Option<Value> {
@@ -599,9 +601,75 @@ mod files {
             self.keep(at, text);
             Some(json!({ "changed": path, "diff": diff, "gone": gone }))
         }
+    }
+}
 
-        /// Take the kernel's notices.
-        fn hear(&mut self, most: Duration) {
+/// Which files are written, as the kernel says (inotify).
+#[cfg(target_os = "linux")]
+mod notices {
+    use super::*;
+    use crate::changes::Watched;
+    use std::ffi::CString;
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+
+    /// Folders watched, in all.
+    const MAX_FOLDERS: usize = 8_000;
+
+    pub struct Notices {
+        fd: OwnedFd,
+        /// Which clone, and which folder in it (with its `/`), each watch is on.
+        on: HashMap<i32, (usize, String)>,
+    }
+
+    impl Notices {
+        pub fn of(clones: &[Watched]) -> Option<Notices> {
+            // SAFETY: a new descriptor, owned from here on.
+            let fd = unsafe {
+                let fd = libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC);
+                if fd < 0 {
+                    return None;
+                }
+                OwnedFd::from_raw_fd(fd)
+            };
+            let on = HashMap::new();
+            let mut n = Notices { fd, on };
+            for i in 0..clones.len() {
+                n.add(clones, i, "");
+            }
+            Some(n)
+        }
+
+        /// Watch the folder `at` in clone `i` and those in it that git isn't told to ignore.
+        fn add(&mut self, clones: &[Watched], i: usize, at: &str) {
+            for folder in clones[i].folders(at) {
+                if self.on.len() >= MAX_FOLDERS {
+                    return;
+                }
+                let path = clones[i].dir().join(&folder);
+                let Ok(c) = CString::new(path.as_os_str().as_bytes()) else {
+                    continue;
+                };
+                let events = libc::IN_CLOSE_WRITE
+                    | libc::IN_MODIFY
+                    | libc::IN_CREATE
+                    | libc::IN_MOVED_TO
+                    | libc::IN_MOVED_FROM
+                    | libc::IN_DELETE
+                    | libc::IN_ONLYDIR
+                    | libc::IN_DONT_FOLLOW;
+                // SAFETY: `c` is a NUL-ended path that outlives the call.
+                let wd =
+                    unsafe { libc::inotify_add_watch(self.fd.as_raw_fd(), c.as_ptr(), events) };
+                if wd >= 0 {
+                    self.on.insert(wd, (i, folder));
+                }
+            }
+        }
+
+        /// The files written since the last time, by clone, waiting up to `most` for one to be.
+        pub fn hear(&mut self, clones: &[Watched], most: Duration) -> Vec<(usize, String)> {
+            let mut out = Vec::new();
             let mut p = libc::pollfd {
                 fd: self.fd.as_raw_fd(),
                 events: libc::POLLIN,
@@ -609,14 +677,14 @@ mod files {
             };
             // SAFETY: one pollfd, for the length of the call.
             if unsafe { libc::poll(&mut p, 1, most.as_millis() as i32) } <= 0 {
-                return;
+                return out;
             }
             let mut b = vec![0u8; 64 << 10];
             loop {
                 // SAFETY: the buffer is `b.len()` bytes long.
                 let n = unsafe { libc::read(self.fd.as_raw_fd(), b.as_mut_ptr().cast(), b.len()) };
                 if n <= 0 {
-                    return;
+                    return out;
                 }
                 let mut rest = &b[..n as usize];
                 const HEAD: usize = std::mem::size_of::<libc::inotify_event>();
@@ -632,12 +700,19 @@ mod files {
                     let name = name.split(|b| *b == 0).next().unwrap_or_default();
                     let name = String::from_utf8_lossy(name).into_owned();
                     rest = rest.get(HEAD + len..).unwrap_or_default();
-                    self.noticed(wd, mask, &name);
+                    self.noticed(clones, wd, mask, &name, &mut out);
                 }
             }
         }
 
-        fn noticed(&mut self, wd: i32, mask: u32, name: &str) {
+        fn noticed(
+            &mut self,
+            clones: &[Watched],
+            wd: i32,
+            mask: u32,
+            name: &str,
+            out: &mut Vec<(usize, String)>,
+        ) {
             if mask & libc::IN_IGNORED != 0 {
                 self.on.remove(&wd);
                 return;
@@ -648,43 +723,63 @@ mod files {
             let path = format!("{folder}{name}");
             if mask & libc::IN_ISDIR != 0 {
                 if mask & (libc::IN_CREATE | libc::IN_MOVED_TO) != 0 && name != ".git" {
-                    self.add(i, &format!("{path}/"));
+                    self.add(clones, i, &format!("{path}/"));
                     // What was put in it before it was watched.
-                    for f in self.clones[i].files_under(&format!("{path}/")) {
-                        self.mark((i, f));
+                    for f in clones[i].files_under(&format!("{path}/")) {
+                        out.push((i, f));
                     }
                 }
                 return;
             }
             // Made, and not yet written: its write is told of.
             if mask & libc::IN_CREATE == 0 && !name.is_empty() {
-                self.mark((i, path));
+                out.push((i, path));
             }
-        }
-
-        fn mark(&mut self, at: (usize, String)) {
-            let now = Instant::now();
-            self.changed.entry(at).or_insert((now, now)).1 = now;
         }
     }
 }
 
-/// Only a machine of githost's is followed, and those are Linux.
+/// Which files are written, by looking at them all each time. githost's machines are Linux: this is for trying
+/// it on a Mac, in a small repository (examples/follow.rs).
 #[cfg(not(target_os = "linux"))]
-mod files {
+mod notices {
     use super::*;
+    use crate::changes::Watched;
 
-    pub enum Files {}
+    type Seen = HashMap<(usize, String), (SystemTime, u64)>;
 
-    impl Files {
-        pub fn root(&self) -> &Path {
-            match *self {}
+    pub struct Notices {
+        seen: Seen,
+    }
+
+    fn all(clones: &[Watched]) -> Seen {
+        let mut out = HashMap::new();
+        for (i, c) in clones.iter().enumerate() {
+            for path in c.files_under("") {
+                if let Ok(m) = std::fs::symlink_metadata(c.dir().join(&path))
+                    && let Ok(at) = m.modified()
+                {
+                    out.insert((i, path), (at, m.len()));
+                }
+            }
         }
-        pub fn of(_: &Path) -> Option<Files> {
-            None
+        out
+    }
+
+    impl Notices {
+        pub fn of(clones: &[Watched]) -> Option<Notices> {
+            let seen = all(clones);
+            Some(Notices { seen })
         }
-        pub fn look(&mut self, _: Duration) -> Vec<(Instant, Value)> {
-            match *self {}
+
+        /// The files written since the last time, by clone.
+        pub fn hear(&mut self, clones: &[Watched], most: Duration) -> Vec<(usize, String)> {
+            std::thread::sleep(most);
+            let is = all(clones);
+            let was = std::mem::replace(&mut self.seen, is);
+            let new = self.seen.iter().filter(|(at, m)| was.get(*at) != Some(*m));
+            let gone = was.keys().filter(|at| !self.seen.contains_key(*at));
+            new.map(|(at, _)| at).chain(gone).cloned().collect()
         }
     }
 }
@@ -702,7 +797,6 @@ mod tests {
     }
 
     /// An agent runs a command that writes a file, in a clone with a folder git ignores, and a page follows.
-    #[cfg(target_os = "linux")]
     #[test]
     fn a_page_sees_a_command_begin_a_file_change_and_the_command_end() {
         use std::io::Write;
@@ -810,6 +904,16 @@ mod tests {
                 (&v["changed"], &v["gone"]),
                 (&json!("app/a.txt"), &json!(true))
             );
+
+            // As a checkout does: only counted, however long the files take to come.
+            for i in 0..500 {
+                std::fs::write(clone.join(format!("many-{i}")), "x\n").unwrap();
+            }
+            let mut n = 0;
+            while n < 500 {
+                n += next()["changed_many"].as_u64().unwrap();
+            }
+            assert_eq!(n, 500);
         });
         let _ = std::fs::remove_dir_all(&d);
     }
