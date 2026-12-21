@@ -13,7 +13,7 @@
 import { getCollection, render } from "astro:content";
 import Cut from "../components/Cut.astro";
 import Layout from "../layouts/Layout.astro";
-import { BEGAN, byDay, FIRST_COMMIT, madeAt, totals } from "../lib/changelog";
+import { BEGAN, byDay, FIRST_COMMIT, totals } from "../lib/changelog";
 import { inline } from "../lib/markdown";
 
 export const prerender = true;
@@ -45,7 +45,7 @@ const first = days[0]?.entries[0]?.e.id;
           </h2>
           <div class="cl-entries">
             {day.entries.map(({ e, shot, Content }) => (
-              <article class="cl-entry" id={e.id} aria-labelledby={`t-${e.id}`} data-at={madeAt(e.data.date, e.data.order)}>
+              <article class="cl-entry" id={e.id} aria-labelledby={`t-${e.id}`} data-at={Date.parse(e.data.added)}>
                 <h3 class="cl-title" id={`t-${e.id}`}>{inline(e.data.title).map((p) => (p.k === "code" ? <code>{p.text}</code> : p.text))}</h3>
                 <div class="cl-body"><Content /></div>
                 {e.data.docs !== undefined && (

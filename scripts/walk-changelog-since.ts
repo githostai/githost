@@ -22,7 +22,7 @@ export default async function walk(w: Walk): Promise<void> {
   const back = await mark(1);
   check("an older read doesn't move it back", back === 2, String(back));
 
-  // Three entries unread: the mark just below the fourth newest.
+  // A few entries unread: the mark at the fourth newest. Some share a moment, so the count is worked out.
   await page.goto(`${base}/changelog`);
   // Strings, as walk-changelog.ts does: scripts are checked without the DOM's types.
   const stamps: unknown = await page.evaluate(
@@ -31,6 +31,7 @@ export default async function walk(w: Walk): Promise<void> {
   if (!Array.isArray(stamps)) throw new Error("no entries");
   const fourth: unknown = stamps.map(Number).sort((a, b) => b - a)[3];
   if (typeof fourth !== "number") throw new Error("fewer than four entries");
+  const unread = stamps.filter((s) => Number(s) > fourth).length;
   const earlier = async (p: Page) => {
     await p.route("**/-/read/changelog", (route) =>
       route.fulfill({ json: { previous: fourth } }),
@@ -39,8 +40,8 @@ export default async function walk(w: Walk): Promise<void> {
     await p.locator(".cl-since:not([hidden])").waitFor();
     const said = await p.locator(".cl-since").textContent();
     check(
-      "it says three are new",
-      said?.startsWith("3 new since you last looked") === true,
+      "it says how many are new",
+      said?.startsWith(`${String(unread)} new since you last looked`) === true,
       said ?? "",
     );
   };

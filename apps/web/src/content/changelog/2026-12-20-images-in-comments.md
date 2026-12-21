@@ -2,6 +2,7 @@
 title: "Show a picture in a comment"
 date: "2026-12-20"
 order: 3
+added: "2026-12-21T04:34:22Z"
 docs:
   label: "Images in a conversation"
   href: "/docs/using/markdown"
