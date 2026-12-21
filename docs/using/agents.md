@@ -231,6 +231,7 @@ may steer, while it's working or asleep, choose **Open its machine**.
   beside it, renames or moves it, takes it out (downloads it, a folder as a `.tar.gz`), or deletes it. **Put a file
   in…** uploads files into the folder. A file that's damaged on the way is sent or read again, never kept
   half-written.
+- **Lately**, where no file is open yet, lists what changed in the last hour, newest first.
 - **A file** opens in place: **Read**, Markdown rendered; **Edit**; and **What changed** since its last commit. A log
   that's still being written follows its new lines.
 - **Saving** happens when you press <kbd>⌘S</kbd> (<kbd>Ctrl</kbd>+<kbd>S</kbd>), or go to Changes or another file.
