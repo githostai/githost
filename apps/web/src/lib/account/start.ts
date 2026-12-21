@@ -19,7 +19,13 @@ import {
   type RolesHere,
 } from "../roles";
 import { parseGoal, type Goal } from "../sessions";
-import { choiceOf, heldWords, ON_GITHOST, overflowWords, type ClaudeHere } from "../where";
+import {
+  choiceOf,
+  heldWords,
+  ON_GITHOST,
+  overflowWords,
+  type ClaudeHere,
+} from "../where";
 import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
 import { rolesIn } from "./roles";
@@ -138,7 +144,8 @@ export function startedWords(
   if (r.overflowed !== null)
     return `Started on another of your computers, ${overflowWords(r.overflowed, true)}. ${agent} keeps its goal and role but not what it was saying, and starts in a few seconds.`;
   if (r.waits !== null)
-    return heldWords({ on: "computer", name: "its computer", waits: r.waits }).line;
+    return heldWords({ on: "computer", name: "its computer", waits: r.waits })
+      .line;
   return `Started. ${agent} starts when its computer takes it, in a few seconds.`;
 }
 
