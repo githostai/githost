@@ -247,7 +247,12 @@ export async function projectActions({
     },
     {
       name: "projects: MCP project_view, a filtered view's first page",
-      rows: LIST,
+      // A page of the items looked at, MCP's 30, each with its values: by the last round a draft
+      // has four, so about 150 rows, whatever the Project holds (156 for the Project's use, 170
+      // whole, GitHub, 2026-12-21); what matches is cut from those. What it cost and a fifth, with
+      // §4's list figure as its design. It grows only with the page and the values an item has.
+      rows: { read: 160, written: 0 },
+      design: LIST,
       act: () => tool(me, "project_view", { ...at, view: 3 }),
     },
     {
