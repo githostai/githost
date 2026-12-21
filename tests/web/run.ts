@@ -11453,7 +11453,7 @@ jobs:
           refused.html.includes('value="Nowhere"'),
         `a repository that can't be given: ${refused.status} ${pathsAsText(refused.html).split("<main").slice(1).join(" ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 1500)}`,
       );
-      v = await audit("New agent, refused", refused.html);
+      v = await audit(page, refused.html);
       expect(v.length === 0, v.join("\n    "));
       expect(
         !(await b.get(page)).html.includes("ada-nowhere"),
