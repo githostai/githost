@@ -401,6 +401,7 @@ function message(
         state: { v: 1, now: { message: m.text }, was: { message: "" } },
         look: false,
         admin: false,
+        home: how.home,
         at,
       },
       at,

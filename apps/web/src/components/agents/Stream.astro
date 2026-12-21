@@ -90,7 +90,9 @@ const moment = (e: Session): { icon: IconName; words: string; tone: "quiet" | "a
       return e.why === "start"
         ? { icon: "alert", words: "Its session couldn't start", tone: "attention" }
         : e.why === "wake-refused"
-          ? { icon: "alert", words: "Its computer wouldn't wake it", tone: "attention" }
+          ? endingOf(e)?.cause === "harness-failed"
+            ? { icon: "alert", words: "Claude Code kept crashing, so it wasn't started again", tone: "attention" }
+            : { icon: "alert", words: "Its computer wouldn't wake it", tone: "attention" }
           : { icon: "alert", words: "A turn failed, so its session can't go on", tone: "danger" };
     case "ended":
       return e.why === "stopped"

@@ -142,6 +142,15 @@ class FakeRepoDomainBase extends DurableObject<Env> {
       await this.ctx.storage.put(key, last);
       return Response.json({ acked: last, refused: [] });
     }
+    // A codespace told, or gone, while a test has it down (`toldDown`).
+    if (
+      url.pathname.startsWith("/codespaces/list/") &&
+      (await this.ctx.storage.get<boolean>("toldDown")) === true
+    )
+      return Response.json(
+        { type: "unavailable", message: "The Tenant is down" },
+        { status: 503 },
+      );
     // What the person whose home this is holds at other Tenants (GET /views/held): what a test stored
     // (`held`), else nothing; 503 while `heldFails`.
     if (request.method === "GET" && url.pathname === "/views/held") {
@@ -489,6 +498,19 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           )
         : Response.json(view);
     }
+    // Whether somebody may use codespaces on a repository, as its owner's Tenant says it (`mayUse`; yes), or
+    // that it can't be reached (`useDown`).
+    if (request.method === "GET" && url.pathname === "/codespaces/use")
+      return (await this.ctx.storage.get<boolean>("useDown")) === true
+        ? Response.json(
+            { type: "unavailable", message: "The Tenant is down" },
+            { status: 503 },
+          )
+        : Response.json(
+            (await this.ctx.storage.get<boolean>("mayUse")) === false
+              ? { may: false, why: "off", canChange: false }
+              : { may: true },
+          );
     // Whether a computer can take a start now, as a test set (`placement`; connected, with room).
     if (request.method === "GET" && url.pathname === "/placement")
       return Response.json(

@@ -95,6 +95,10 @@ interface CodespaceVal extends CodespaceSettings {
   readonly agents: number;
   /** Counts its changes, so the owner of its repository never takes an older word for a newer one. */
   readonly seq: number;
+  /** Since when its person may not use codespaces on its repository; null while they may. */
+  readonly accessEndedAt: number | null;
+  /** The names of the repository's organization's secrets it has been given. */
+  readonly orgSecrets: readonly string[];
   /** Null: nobody has looked, so there may be work that was never pushed. */
   readonly git: CodespaceGit | null;
 }
@@ -169,6 +173,8 @@ type CodespaceRow = {
   readonly gitUncommitted: number | null;
   readonly gitAt: number | null;
   readonly seq: number;
+  readonly accessEndedAt: number | null;
+  readonly orgSecrets: string;
 };
 
 function onOfRow(row: CodespaceRow): CodespaceOn | null {
@@ -211,6 +217,8 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     choice: row.choice,
     agents: row.agents,
     seq: row.seq,
+    accessEndedAt: row.accessEndedAt,
+    orgSecrets: JSON.parse(row.orgSecrets) as string[],
     git:
       row.gitAt === null
         ? null
