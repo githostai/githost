@@ -52,6 +52,7 @@ function look(a: TeamAgent): { mark: Mark; word: string | null; alarm: boolean |
     case "asleep": return { mark: "idle", word: "idle", alarm: false };
     case "stopping": return { mark: "idle", word: "stopping", alarm: false };
     case "none": return { mark: s.why !== null ? "stopped" : "idle", word: s.why !== null ? "stopped" : "not running", alarm: s.why !== null };
+    case "unavailable": return { mark: "chosen", word: "not available", alarm: false };
     case "exhausted": return { mark: "stopped", word: "budget spent", alarm: true };
     // Running, but nothing takes what's sent to it: attention, not a stop (agent-state.ts's word).
     case "unheard": return { mark: "unheard", word: UNHEARD.toLowerCase(), alarm: "attention" };

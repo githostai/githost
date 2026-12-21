@@ -1533,7 +1533,7 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 1,
     summary:
-      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status only for a reader of the agent's statuses (statusWithheld otherwise).",
+      "The owner's listing rows (docs/contributing/agents.md#the-row-every-list-reads), ?sort=tree|changed|status|incident|machine&below=<id or name>&ready=1&creator=<id or name>&cause=&about=&repo=<id>&after=&limit≤100: one index range of at most limit + 1 rows, and below's or creator's own (status: the live agents, the one that spoke last first; with creator, those it made, and their total; machine: those with a machine by id, or one repository's, docs/contributing/runners.md). Whoever reads the Tenant's people; each row's status, and who or what stopped it, only for a reader of the agent's statuses (statusWithheld otherwise, and unavailable where it can't run); sort=incident is the Tenant's owners'.",
     // One index range of the page (≤ 100): at most 110 rows read for a page of 100, the same at 1,000
     // agents and at 3,000 (listing.test.ts, "reads a page in one index range"), and below's or
     // creator's own row. 50 read and 15 written in repo's suite, where a first read fills the rows.
@@ -1550,7 +1550,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // incident stopped a single agent, which it names.
     rows: { read: 90, written: 0 },
     summary:
-      "Home's reads 1 and 2 in one call: {incidents, spend}, as GET /agents/incidents and GET /agents/spend?at= answer them, at the two's rows together. Whoever reads the Tenant's people.",
+      "Home's reads 1 and 2 in one call: {incidents, spend}, as GET /agents/incidents and GET /agents/spend?at= answer them, at the two's rows together. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -1574,7 +1574,7 @@ const TENANT_ROUTES: readonly Route[] = [
     // incident stopped a single agent, which it names.
     rows: { read: 70, written: 0 },
     summary:
-      "What stopped the owner's agents that nobody chose, by cause and what it's about (the wiki's What-the-main-pages-read, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each, 3 for one that stopped a single agent (named), and 2 more, whatever the team's size. Whoever reads the Tenant's people.",
+      "What stopped the owner's agents that nobody chose, by cause and what it's about (the wiki's What-the-main-pages-read, Home, read 1): the 20 with most agents, how many there are and how many agents they stopped. 2 rows each, 3 for one that stopped a single agent (named), and 2 more, whatever the team's size. The Tenant's owners.",
   },
   {
     aspect: "listing",
@@ -1692,8 +1692,9 @@ const TENANT_ROUTES: readonly Route[] = [
     path: "/stops/:accountId",
     accepts: [principal],
     subrequests: 20,
-    // Measured in repo's own tests (rows-from-units.ts): at most 1 read and 0 written past the floor.
-    rows: { read: 20, written: 0 },
+    // 4 read for each repository it worked in, at most MAX_LOOKED (100) of them, however much it did in
+    // each: 400 (tenant-domain.test.ts, "finds the repositories an agent worked in").
+    rows: { read: 420, written: 0 },
     summary:
       "What an agent had going, at its home, while it's stopped, revoked or retired: {done, merging, pulls, running, runs}: how many pull requests it had set to merge by themselves, none of which will, and how many CI runs it had started haven't ended yet (at most 20 of each named), from the 20 repositories it last worked in, each asked (GET /agent-work/:agentId). `done` is false when it worked in more, or one didn't answer. For the agent, anyone in the chain the home keeps, or the Tenant's owners; the reader re-checks that it reads the repositories named. 404 for an agent that isn't stopped.",
   },

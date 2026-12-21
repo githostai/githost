@@ -99,7 +99,7 @@ const facts = linked || reviewed || r.parent !== null || values.length > 0 || pr
   {steer !== undefined && (
     <>
       <p class="pj-saving small muted" hidden>Saving…</p>
-      <MoveMenu steer={steer} class="pj-card-move" />
+      <MoveMenu steer={steer} class="pj-card-move" pick={steer.field !== undefined} />
     </>
   )}
 </li>

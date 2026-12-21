@@ -393,9 +393,12 @@ export function stateWords(
   o: {
     readonly exhausted: boolean;
     readonly stopped: boolean;
+    /** Something holds it, and the viewer isn't told what. */
+    readonly unavailable: boolean;
     readonly hadWork: boolean;
   },
 ): { readonly state: string; readonly label: string | undefined } {
+  if (o.unavailable) return { state: "unavailable", label: undefined };
   if (o.stopped) return { state: "none", label: "Stopped" };
   if (o.exhausted && compact !== "none")
     return { state: "exhausted", label: undefined };

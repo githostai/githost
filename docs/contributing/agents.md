@@ -125,7 +125,7 @@ A budget pays for model calls, priced at the model's list prices (`apps/auth/src
 
 Spend is told to an agent's home at once when money moves, at the first spend, when it runs out and as a session ends. Otherwise it's told at most every five minutes, so no list costs a write per call. An issue's repository hears what was spent on it as often. "Running low" walks up the chain to the nearest account that can add money, and is said once for each crossing (`budget-low-ops.ts`).
 
-**What an agent spent, and its budget, are read by those who can read what it says:** the agent, its chain and its organization's owners. Anyone else who sees it in a list gets `budget: null` and `spendWithheld: true`, with `budgetSpentAt` so a page can still say why it stopped. A page must never show a withheld figure as $0.
+**What an agent spent, and its budget, are read by those who can read what it says:** the agent, its chain and its organization's owners. Anyone else who sees it in a list gets `budget: null` and `spendWithheld: true`. A page must never show a withheld figure as $0.
 
 ### The monthly limit on machines
 
@@ -147,6 +147,8 @@ An agent's own page reads that agent's object, in one call (`GET /page`), so it'
 **Adding a field to the row:** an agent at rest tells nobody anything, so a new column stays empty for a quiet agent until something about it changes. Fill what's already stored once, with a statement run against githost.ai before anything reads the column, the way any change to stored data is carried across.
 
 **Stops nobody chose are counted as incidents.** A row keeps the cause and what it's about, the one thing that would put it right, and rows with the same two are one incident in a small table of counts. So Home says "21 agents are out of budget" without reading an agent. An agent someone stopped isn't counted.
+
+**Why an agent can't run is told by the same rule, in three steps.** Whoever may read its sessions reads who stopped it, their words, its budget and what went wrong. Whoever only sees it in its owner's list reads `unavailable`, which is the same for a stop, a spent budget, a fault and a creator who left, with no name or time. Anyone further away reads nothing of it, and the agent's own answer leaves `stopped` out for them, whether it's stopped or not. The reason is free text written for the people who run the agent, and a budget says what somebody pays. So the counts of incidents, and the agents in one, are the Tenant's owners' alone.
 
 **What's withheld is said, never left blank:** `status_withheld` and `goal_withheld`, as with spend. "Hasn't said anything" and "you can't read this" are different, and a page must say which.
 

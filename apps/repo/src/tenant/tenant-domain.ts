@@ -2424,7 +2424,11 @@ class TenantDomain extends DurableObject<Env> {
       case "GET /feed/agents":
         // Read-only, so whoever reads the Tenant's people reads it: an org's members too.
         TenantAuth.requireInside(access);
-        return json(FeedOps.agents(context, agentIdsOf(url)));
+        return json(
+          FeedOps.agents(context, agentIdsOf(url), (id) =>
+            ListingOps.readsStatus(access, id),
+          ),
+        );
       default:
         return notYet();
     }

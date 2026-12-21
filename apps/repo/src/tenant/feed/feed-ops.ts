@@ -276,10 +276,12 @@ function head(context: Tenant.Context): Feed.Head {
  * (≤ MAX_AGENTS; any other account is left out), each with its latest event's and latest push's
  * times at any Tenant (its home's actor_feed, a row each), and how many repositories it holds a
  * grant on, here and at other Tenants, counted to REPOS_COUNTED: a fixed number of rows an agent.
+ * Where its newest session stands only for one whose statuses the caller `reads`.
  */
 function agents(
   context: Tenant.Context,
   ids: readonly number[] | null,
+  reads: (agentId: number) => boolean,
 ): Feed.AgentsAnswer {
   const owner = context.entity.tenantId;
   const rows =
@@ -302,7 +304,9 @@ function agents(
           here +
             ViewsSql.countGrants(context.sql, from, only, REPOS_COUNTED - here),
         ),
-        now: TimelineSql.selectAgentNow(context.sql, a.accountId),
+        now: reads(a.accountId)
+          ? TimelineSql.selectAgentNow(context.sql, a.accountId)
+          : null,
       };
     }),
   };
