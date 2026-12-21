@@ -227,6 +227,17 @@ function personOf(deps: Deps): number {
   return viewer.accountId;
 }
 
+/** The repository a create names: by the path's owner and name, or by the body's repository_id. */
+async function createdOn(
+  deps: Deps,
+  at: { readonly owner: string; readonly name: string } | undefined,
+  raw: unknown,
+): Promise<Awaited<ReturnType<typeof repoByName>>> {
+  if (at !== undefined) return repoByName(deps.directory, at.owner, at.name);
+  const id = repositoryIdOf(raw);
+  return (await reposByIds(deps.directory, [id])).get(id);
+}
+
 /**
  * `POST /user/codespaces` or `POST /repos/{owner}/{repo}/codespaces`: one made on `repo`, which the caller
  * reads (404 otherwise), as their Account makes it and refuses it (auth's POST /codespaces). 201 and the
@@ -234,16 +245,14 @@ function personOf(deps: Deps): number {
  */
 export async function createOwnCodespace(
   deps: Deps,
-  repo:
-    | { readonly id: number }
-    | { readonly owner: string; readonly name: string },
-  body: OwnCreate,
+  // By name from the path, or by the body's repository_id where the path names none.
+  at: { readonly owner: string; readonly name: string } | undefined,
+  raw: unknown,
 ): Promise<OwnCodespaceShape> {
+  // Who's asking comes first: signed out is 401 whatever the body says, as on GitHub.
   const person = personOf(deps);
-  const found =
-    "id" in repo
-      ? (await reposByIds(deps.directory, [repo.id])).get(repo.id)
-      : await repoByName(deps.directory, repo.owner, repo.name);
+  const body = ownCreateOf(raw);
+  const found = await createdOn(deps, at, raw);
   if (found === undefined) throw notFound();
   const view = await deps.repo.get({ repoId: found.id });
   if (view.visitor === true) throw notFound();
@@ -315,6 +324,13 @@ async function act(
     what,
     [name],
   );
+  if (acted !== undefined && !acted.done && acted.why === "access-ended")
+    throw new HttpError({
+      status: 403,
+      type: "forbidden",
+      message:
+        "Your access to this codespace's repository has ended, so it can't be started",
+    });
   if (acted === undefined || !acted.done) throw notFound();
 }
 

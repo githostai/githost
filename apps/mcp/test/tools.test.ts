@@ -178,6 +178,11 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       machine_id: "0b5e2a4c-6f1d-4e8a",
       machine_name: "laptop",
     },
+    come_back: {
+      native_id: "5f0c7a52-1e2b-4c3d-8e9f-0a1b2c3d4e5f",
+      machine_id: "0b5e2a4c-6f1d-4e8a",
+      machine_name: "laptop",
+    },
     end_session: { session: "0123456789abcdef0123", how: "away" },
     append_transcript: { session: "0123456789abcdef0123", offset: 0, text: "" },
     status_since: {},
@@ -193,6 +198,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     comment: { repo: "mona/kiosk", number: 7, markdown: "on it" },
     edit_comment: { repo: "mona/kiosk", comment: 9, markdown: "done" },
     delete_comment: { repo: "mona/kiosk", comment: 9 },
+    history: { repo: "mona/kiosk", thing: "comment/9" },
     pull_request: { repo: "mona/kiosk", number: 7 },
     open_pull_request: {
       repo: "mona/kiosk",
@@ -709,6 +715,15 @@ function accountAnswer(s: Sent): Answer {
         again: false,
       },
     };
+  // Held elsewhere: the window stays left (githost#725).
+  if (s.path === "/session/machine/back")
+    return {
+      status: 200,
+      body: {
+        back: false,
+        held: { place: "computer", state: "working", since: 0 },
+      },
+    };
   if (s.method === "PUT" && s.path.startsWith("/transcripts/"))
     return { status: 200, body: { ok: true } };
   if (s.path === "/session/machine/end") return { status: 204, body: null };
@@ -1091,6 +1106,23 @@ function repoAnswer(s: Sent): Answer {
             status: 200,
             body: { statuses: [], next: null } satisfies Said.List,
           };
+  // A comment's history (the history tool): one version, by the caller.
+  if (s.path.startsWith("/issues/versions") && s.method === "GET")
+    return {
+      status: 200,
+      body: {
+        items: [
+          {
+            version: 1,
+            actor: 101,
+            reason: "edit",
+            at: 1_700_000_000_000,
+            bytes: 9,
+            prior: JSON.stringify("first try"),
+          },
+        ],
+      },
+    };
   if (s.path === "/issues/7/promote")
     return {
       status: 201,
@@ -5130,6 +5162,8 @@ describe("the supervisor tools", () => {
                       activity,
                       activitySince: 0,
                       activityAt: 0,
+                      waits: null,
+                      wakeAt: null,
                       models: [],
                     },
                     renewedBy: null,
@@ -6815,6 +6849,7 @@ describe("turn_end and turn_rest", () => {
         mentions: [
           { by: 101, passages: ["@mona/scout is this the right one?"] },
         ],
+        heard: [],
       },
     ],
     more: false,

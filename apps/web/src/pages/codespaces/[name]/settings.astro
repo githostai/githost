@@ -18,7 +18,7 @@ import Flash from "../../../components/Flash.astro";
 import PageHeader from "../../../components/PageHeader.astro";
 import StateLabel from "../../../components/StateLabel.astro";
 import Layout from "../../../layouts/Layout.astro";
-import { actOnOwn, changeOwn, ownCodespace } from "../../../lib/account/codespaces";
+import { actOnOwn, changeOwn, onlyHere, ownCodespace } from "../../../lib/account/codespaces";
 import { formText } from "../../../lib/form";
 import { codespaceSettingsPath, codespacesPath, ownCodespacePath } from "../../../lib/format";
 import { flash, load } from "../../../lib/page";
@@ -29,6 +29,8 @@ if (me.kind !== "user") return Astro.rewrite("/404");
 const c = await load(Astro, () => ownCodespace(services, Astro.params.name ?? ""));
 if (c instanceof Response) return c;
 const here = codespaceSettingsPath(c.name);
+/** Once access ended, what's on this disk and nowhere else: Delete says so, plainly. */
+const only = onlyHere(c);
 const asking = Astro.url.searchParams.get("confirm") === "delete";
 const DAY = 24 * 60;
 const days = Math.round(c.retentionMinutes / DAY);
@@ -85,6 +87,8 @@ const note = flash(Astro.url);
         </Fragment>
       </Confirm>
     )}
+    {/* Once access ended it won't open, so nothing here would mean anything: what happened, and Delete. */}
+    {c.accessEnded === null && (
     <section class="set-sec" aria-labelledby="cst-h">
       <h2 id="cst-h">Settings</h2>
       <form method="post" action={here} class="set-sheet">
@@ -114,12 +118,13 @@ const note = flash(Astro.url);
         <div class="set-foot"><Button type="submit" name="action" value="save">Save</Button></div>
       </form>
     </section>
+    )}
     {!asking && (
       <section class="set-sec" aria-labelledby="cst-del-h">
         <h2 id="cst-del-h">Delete this codespace</h2>
         <div class="set-sheet danger">
           <div class="set-row">
-            <div class="set-row-main"><p class="set-row-d">Its disk goes with it: work that was never pushed, the tools installed there, and its Claude sign-in.</p></div>
+            <div class="set-row-main"><p class="set-row-d">{only === null ? "Its disk goes with it: work that was never pushed, the tools installed there, and its Claude sign-in." : <><strong>Only this disk has {only}.</strong> Deleting it loses that for good, along with the tools installed there and its Claude sign-in.</>}</p></div>
             <Button href={`${here}?confirm=delete`} variant="outline-danger">Delete…</Button>
           </div>
         </div>

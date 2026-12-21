@@ -138,6 +138,9 @@ type CollabEventType =
   | "issues.comment_edited"
   | "issues.comment_deleted"
   | "issues.comment_restored"
+  // A version taken out of a thing's history (…/versions/delete): who, which thing, which version; never its text.
+  | "issues.revision_deleted"
+  | "pulls.revision_deleted"
   | "issues.reaction_created"
   | "issues.reaction_deleted"
   | "issues.label_created"

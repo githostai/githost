@@ -7,9 +7,10 @@ import migration0014 from "../../../migrations/reviews/0014-milestones.sql";
 import migration0015 from "../../../migrations/reviews/0015-author.sql";
 import migration0016 from "../../../migrations/reviews/0016-author-relation.sql";
 import migration0017 from "../../../migrations/reviews/0017-blocked.sql";
+import migration0018 from "../../../migrations/reviews/0018-words.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as ReachSql from "../reach/reach-sql.ts";
-import type * as Reviews from "./reviews.ts";
+import * as Reviews from "./reviews.ts";
 
 const reviewsMigrations: readonly Migration[] = [
   { aspect: "reviews", version: 11, name: "tables", sql: migration0011 },
@@ -29,6 +30,7 @@ const reviewsMigrations: readonly Migration[] = [
     sql: migration0016,
   },
   { aspect: "reviews", version: 17, name: "blocked", sql: migration0017 },
+  { aspect: "reviews", version: 18, name: "words", sql: migration0018 },
 ];
 
 /** An entry's waiting key as its people's rows hold it: its own while an open pull, else null. */
@@ -297,14 +299,14 @@ function putAsked(sql: SqlStorage, e: Reviews.Entry): void {
 
 /**
  * Write an entry unless a newer one is already here (deliveries may arrive late), and index its
- * title and `text` (its body and comments) for search. Only what differs is written: SQLite writes an
+ * title, body and comments for search (reviews_words). Only what differs is written: SQLite writes an
  * index again for every column an UPDATE names, changed or not, and a push to a pull request sends its
  * entry twice with the same title, text and people.
  */
 function upsertReview(
   sql: SqlStorage,
   e: Reviews.Entry,
-  text: string,
+  text: Reviews.Text,
   at: number,
 ): void {
   // A pull's wait restarts at `at` (the event's time) when whom it waits on changes.
@@ -351,18 +353,24 @@ function upsertReview(
       e.queue.enqueuedAt,
     );
   const indexed = sql
-    .exec<{ readonly title: string; readonly text: string }>(
-      "SELECT title, text FROM reviews_fts WHERE rowid = ?",
-      row,
-    )
+    .exec<{
+      readonly title: string;
+      readonly body: string;
+      readonly comments: string;
+    }>("SELECT title, body, comments FROM reviews_words WHERE rowid = ?", row)
     .toArray()[0];
-  if (indexed?.title !== e.title || indexed.text !== text) {
-    sql.exec("DELETE FROM reviews_fts WHERE rowid = ?", row);
+  if (
+    indexed?.title !== e.title ||
+    indexed.body !== text.body ||
+    indexed.comments !== text.comments
+  ) {
+    sql.exec("DELETE FROM reviews_words WHERE rowid = ?", row);
     sql.exec(
-      "INSERT INTO reviews_fts (rowid, title, text) VALUES (?, ?, ?)",
+      "INSERT INTO reviews_words (rowid, title, body, comments) VALUES (?, ?, ?, ?)",
       row,
       e.title,
-      text,
+      text.body,
+      text.comments,
     );
   }
   // The verdicts that changed most recently; the rest are held from earlier entries.
@@ -393,7 +401,7 @@ function removeReview(sql: SqlStorage, repoId: number, number: number): void {
   );
   // The index entry first: its subquery reads the row about to go.
   sql.exec(
-    "DELETE FROM reviews_fts WHERE rowid IN (SELECT rowid FROM reviews WHERE repo_id = ? AND number = ?)",
+    "DELETE FROM reviews_words WHERE rowid IN (SELECT rowid FROM reviews WHERE repo_id = ? AND number = ?)",
     repoId,
     number,
   );
@@ -417,7 +425,7 @@ function removeRepoReviews(sql: SqlStorage, repoId: number): void {
     sql.exec("DELETE FROM " + table + " WHERE repo_id = ?", repoId);
   sql.exec("DELETE FROM review_verdicts WHERE repo_id = ?", repoId);
   sql.exec(
-    "DELETE FROM reviews_fts WHERE rowid IN (SELECT rowid FROM reviews WHERE repo_id = ?)",
+    "DELETE FROM reviews_words WHERE rowid IN (SELECT rowid FROM reviews WHERE repo_id = ?)",
     repoId,
   );
   sql
@@ -533,7 +541,7 @@ function reviewsWhere(q: ReviewFilters): {
     // Asked of each entry the page reads: a search with more words found than namedKeys reads walks
     // its order (#489), so the index is looked into a row at a time, never read whole.
     where.push(
-      "EXISTS (SELECT 1 FROM reviews_fts WHERE reviews_fts MATCH ? AND rowid = v.rowid)",
+      "EXISTS (SELECT 1 FROM reviews_words WHERE reviews_words MATCH ? AND rowid = v.rowid)",
     );
     args.push(q.match);
   }
@@ -861,7 +869,7 @@ const FEW = 1000;
 
 /**
  * The entries a search's own index names, where it has one its order's walk can't use: its words
- * (reviews_fts), a parent's or a repository's sub-issues, an author's open pull requests, a person's
+ * (reviews_words), a parent's or a repository's sub-issues, an author's open pull requests, a person's
  * own entries for author: or involves: (#580), or a type across repositories (reviews_type).
  * Undefined where it has none.
  */
@@ -882,13 +890,14 @@ function namedBy(
     return q.match === null
       ? { select, args: [among] }
       : {
-          select: `SELECT rowid AS id FROM reviews_fts WHERE reviews_fts MATCH ? AND rowid IN (${select})`,
+          select: `SELECT rowid AS id FROM reviews_words WHERE reviews_words MATCH ? AND rowid IN (${select})`,
           args: [q.match, among],
         };
   }
   if (q.match !== null)
     return {
-      select: "SELECT rowid AS id FROM reviews_fts WHERE reviews_fts MATCH ?",
+      select:
+        "SELECT rowid AS id FROM reviews_words WHERE reviews_words MATCH ?",
       args: [q.match],
     };
   // A parent's sub-issues, or a repository's sub-issues (reviews_parent).
@@ -1353,9 +1362,14 @@ function reviewsCount(
 /**
  * A search's words for MATCH, each quoted so FTS5's syntax in them is only text (at most
  * MAX_WORDS), the last one a prefix when `prefix` ("tid" finds "tide"); null when there are none,
- * so the list doesn't search. `inTitle`: in the title column alone (in:title).
+ * so the list doesn't search. `within`: in those columns alone (in:title, in:body, in:comments);
+ * empty, all three.
  */
-function matchOf(q: string, prefix = false, inTitle = false): string | null {
+function matchOf(
+  q: string,
+  prefix = false,
+  within: readonly Reviews.TextIn[] = [],
+): string | null {
   const words = q
     .split(/\s+/)
     .filter((w) => w !== "")
@@ -1363,7 +1377,10 @@ function matchOf(q: string, prefix = false, inTitle = false): string | null {
     .map((w) => '"' + w.replace(/"/g, '""') + '"');
   if (words.length === 0) return null;
   const all = words.join(" ") + (prefix ? "*" : "");
-  return inTitle ? "title : (" + all + ")" : all;
+  const columns = new Set(within);
+  return columns.size === 0 || columns.size === Reviews.TEXT_IN.length
+    ? all
+    : "{" + [...columns].sort().join(" ") + "} : (" + all + ")";
 }
 
 const MAX_WORDS = 16;
@@ -1430,7 +1447,7 @@ function pruneClosed(
     const ids = JSON.stringify(gone.map((r) => r.id));
     const keys = JSON.stringify(gone.map((r) => [r.repoId, r.number]));
     sql.exec(
-      "DELETE FROM reviews_fts WHERE rowid IN (SELECT value FROM json_each(?))",
+      "DELETE FROM reviews_words WHERE rowid IN (SELECT value FROM json_each(?))",
       ids,
     );
     for (const table of [

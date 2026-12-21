@@ -443,6 +443,17 @@ async function startMoments(): Promise<unknown[]> {
     }));
 }
 
+/** What the agent's queue holds to tell its Inbox of why a message waits (githost#200), oldest first. */
+const waitsTold = (): Promise<unknown[]> =>
+  inAccount(AGENT, (c) =>
+    c.sql
+      .exec<{ payload: string }>(
+        "SELECT payload FROM actor_queue WHERE type = 'session/waits' ORDER BY messageId",
+      )
+      .toArray()
+      .map((r) => (JSON.parse(r.payload) as { waits: unknown }).waits),
+  );
+
 describe("an agent's own seal at its Account", () => {
   it("is refused once its grant version moved past it, as at its home", async () => {
     await world();
@@ -5777,7 +5788,12 @@ describe("the wake check", () => {
     await inAccount(AGENT, (c) => {
       Money.spent(c, 1);
     });
+    expect(await waitsTold()).toEqual([]);
     expect(await wakeCheck({})).toEqual({ wake: false, why: "budget" });
+    // Held for its budget: its Inbox is told once why a message waits (githost#200), not again.
+    expect(await waitsTold()).toEqual(["budget"]);
+    expect(await wakeCheck({})).toEqual({ wake: false, why: "budget" });
+    expect(await waitsTold()).toEqual(["budget"]);
   });
 
   it("marks a session unheard when its runner sends a turn its plugin never reported, until the plugin reports", async () => {
@@ -8617,7 +8633,7 @@ describe("an agent's machine (program#394)", () => {
     await onRunner(ACCOUNTS.person);
     expect(await said()).toEqual({
       name: wren.name,
-      displayName: "wren",
+      displayName: "wren-1",
       held: "not-standing-by",
     });
     // Someone else's computer: whoever opens it doesn't learn its name or why.
@@ -8924,6 +8940,35 @@ describe("an agent's machine (program#394)", () => {
     // Asleep, its machine may be up for a visit: the door answers whether it is.
     expect((await open("person")).status).toBe(204);
   });
+
+  it("says there's no machine where there's no session, and lets a start that's on its way be (program#474, 1452)", async () => {
+    await world();
+    // No session at all: nothing to wake, so not "asleep", which a page would offer to wake.
+    expect(await open("person")).toMatchObject({
+      status: 409,
+      type: "no-machine",
+    });
+    const id = await started();
+    // Starting (opening its page may have woken it): Wake leaves it be, and the page says it's starting.
+    expect(
+      (await call(AGENT, await seal("person"), "POST", "/machine/wake", null))
+        .status,
+    ).toBe(202);
+    expect(
+      (await jobs()).filter((j) => JSON.stringify(j).includes('"kind":"open"')),
+    ).toHaveLength(0);
+    expect(await open("person")).toMatchObject({
+      status: 409,
+      type: "starting",
+    });
+    // Ended: no machine again.
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "ended", { why: "stopped" }));
+    expect(await open("person")).toMatchObject({
+      status: 409,
+      type: "no-machine",
+    });
+  });
 });
 
 describe("a session on a person's own machine, beside the runners' (its plugin began it)", () => {
@@ -8962,6 +9007,20 @@ describe("a session on a person's own machine, beside the runners' (its plugin b
     expect(r.status, JSON.stringify(r.body)).toBe(204);
   };
   const plain = { why: null, detail: null };
+
+  it("has no machine to open, and says so rather than seeming asleep (program#474, 1452)", async () => {
+    await world();
+    await begin();
+    const answer = await call(
+      AGENT,
+      await seal("person"),
+      "GET",
+      "/machine/ls?path=",
+      null,
+    );
+    expect(answer.status).toBe(409);
+    expect(field(answer.body, "type")).toBe("in-claude-code");
+  });
 
   it("tells its home it started, came back and ended, and not its plain sleep", async () => {
     await world();

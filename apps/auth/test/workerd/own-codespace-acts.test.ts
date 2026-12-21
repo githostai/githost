@@ -452,6 +452,30 @@ describe("starting and stopping", () => {
     expect(await lastPut(c.id)).toMatchObject({ start: true });
   });
 
+  it("doesn't come up once its person's access to its repository has ended, as it doesn't open", async () => {
+    await world();
+    const c = await makeOne();
+    await settle();
+    await machineSays(c.id, { state: "Available" });
+    await send("POST", "/codespaces/stop", { names: [c.name] });
+    await settle();
+    await machineSays(c.id, { state: "Shutdown" });
+    const heardBefore = await heard(c.id);
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET accessEndedAt = 5 WHERE id = ?", c.id);
+    });
+    expect(
+      await send("POST", "/codespaces/start", { names: [c.name] }),
+    ).toMatchObject({
+      status: 200,
+      body: [{ name: c.name, done: false, why: "access-ended" }],
+    });
+    await settle();
+    expect((await read(c.id))?.state).toBe("Shutdown");
+    expect(await heard(c.id)).toEqual(heardBefore);
+    expect(await sql((s) => CodespaceSql.selectAsk(s, c.id))).toBeUndefined();
+  });
+
   it("is shut at once when it has no machine to stop", async () => {
     await world();
     const c = await makeOne();
@@ -1163,7 +1187,7 @@ describe("deleting one", () => {
     expect(await notices()).toEqual([
       {
         title:
-          "Your codespace harbor will be deleted in about 2 days, with everything on its disk. It may have work that was never pushed. Open it to keep it, if your account has cloud machine time left this month.",
+          "Your codespace harbor-1 will be deleted in about 2 days, with everything on its disk. It may have work that was never pushed. Open it to keep it, if your account has cloud machine time left this month.",
         url: "/codespaces/" + long.name,
       },
     ]);
@@ -1241,7 +1265,7 @@ describe("why an agent's start waits in it", () => {
       status: 200,
       body: {
         name: c.name,
-        displayName: "harbor",
+        displayName: "harbor-1",
         held: "not-standing-by",
       },
     });
@@ -1294,7 +1318,7 @@ describe("what a codespace's machine makes ready", () => {
     const on = { repoId: REPO, ref: "main" };
     expect(await asked(c.id, "person")).toEqual({
       status: 200,
-      body: { name: "harbor", git, on, refused: null, ...setup },
+      body: { name: "harbor-1", git, on, refused: null, ...setup },
     });
     expect(
       await runInDurableObject(repo(), (_i, state) =>
@@ -1308,7 +1332,7 @@ describe("what a codespace's machine makes ready", () => {
       devcontainer: null,
     });
     expect((await asked((await makeOne()).id, "person")).body).toEqual({
-      name: "harbor",
+      name: "harbor-3",
       git,
       on: null,
       refused: null,

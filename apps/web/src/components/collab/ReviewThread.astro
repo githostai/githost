@@ -64,8 +64,9 @@ interface Props {
   /** The viewer's pending review's id, when they have one. */
   pending?: number | null | undefined;
   /** Posted comments the viewer may edit and delete: whose (`may`), the page they post to, and the
-   *  comment being edited or deleted now (the page's `edit-line` or `delete-line`), if any. */
-  change?: { may: (login: string) => boolean; here: string; editing: string | null; deleting: string | null } | undefined;
+   *  comment being edited or deleted now (the page's `edit-line` or `delete-line`), if any, and where
+   *  each one's history is (its History item). */
+  change?: { may: (login: string) => boolean; here: string; editing: string | null; deleting: string | null; history?: ((id: number) => string) | undefined } | undefined;
   /** Where a thread cut short (`thread.more`) is read further; absent, it only says it's cut. */
   moreHref?: string | undefined;
   /** What the `moreHref` link says: where the rest is read. */
@@ -139,6 +140,7 @@ const Fold = t.resolved !== undefined ? "details" : "div";
               <Menu label={`Actions on ${c.user.login}'s comment`} icon="kebab-horizontal" align="end" summaryClass="btn btn-sm btn-invisible" class="tc-menu">
                 <ul class="menu-list">
                   <li><a href={`${at("edit-line", c.id)}#discussion_r${c.id}`}>Edit</a></li>
+                  {change?.history !== undefined && <li><a href={change.history(c.id)}>History</a></li>}
                   <li><a class="menu-danger" href={`${at("delete-line", c.id)}#discussion_r${c.id}-delete`}>Delete</a></li>
                 </ul>
               </Menu>
@@ -193,7 +195,7 @@ const Fold = t.resolved !== undefined ? "details" : "div";
             <span class="hint">Commits the change to the pull request's branch, as you.</span>
           </form>
         ) : Astro.locals.me !== null && <p class="hint">{t.outdated ? "The suggestion is on an earlier head; it can't be applied." : canApply.why}</p>)}
-        <Reactions reactions={c.reactions} target={`review-comment:${c.id}`} can={canReply.ok} anchor={`discussion_r${c.id}`} />
+        {!(mayChange(c) && change !== undefined && change.editing === String(c.id)) && <Reactions reactions={c.reactions} target={`review-comment:${c.id}`} can={canReply.ok} anchor={`discussion_r${c.id}`} />}
         </>}
       </li>
     ))}

@@ -343,6 +343,8 @@ interface CodespaceStopped {
 type CodespaceActed = { readonly name: string } & (
   | { readonly done: true }
   | { readonly done: false; readonly why: "not-found" }
+  // Its person's access to its repository ended: it doesn't come up again, as it doesn't open.
+  | { readonly done: false; readonly why: "access-ended" }
 );
 
 /**
@@ -569,13 +571,23 @@ function newNumber(): number {
   return FIRST_NUMBER + (high % 2 ** 19) * 2 ** 32 + low;
 }
 
-/** The display names of `count` made at once: "harbor" alone, or "harbor-1" to "harbor-10". */
-function displayNames(base: string, count: number): readonly string[] {
-  if (count === 1) return [base];
-  return Array.from({ length: count }, (_, i) => {
-    const end = "-" + String(i + 1);
-    return base.slice(0, MAX_DISPLAY_NAME - end.length) + end;
-  });
+/**
+ * The display names of `count` made at once: the base with a number, always, from 1 ("harbor-1"), past every
+ * name in `taken` (the person's own codespaces'), so no two of theirs share one and each says its repository.
+ * Bounded by `taken`'s size and `count`: an account keeps at most its cap of codespaces.
+ */
+function displayNames(
+  base: string,
+  count: number,
+  taken: ReadonlySet<string>,
+): readonly string[] {
+  const names: string[] = [];
+  for (let n = 1; names.length < count; n++) {
+    const end = "-" + String(n);
+    const name = base.slice(0, MAX_DISPLAY_NAME - end.length) + end;
+    if (!taken.has(name)) names.push(name);
+  }
+  return names;
 }
 
 /** A page's cursor: past this one. */

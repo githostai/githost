@@ -235,10 +235,30 @@ async function readyInbox(
   if (q.times === true) p.set("times", "1");
   if (q.kinds !== undefined) p.set("kinds", q.kinds.join(","));
   const query = p.size === 0 ? "" : "?" + p.toString();
-  return (
+  const answer = await (
     await callInbox(access, ref, "GET", "/ready" + query)
-  ).json<Inbox.ReadyAnswer>();
+  ).json<ReadyWire>();
+  return {
+    ...answer,
+    groups: answer.groups.map((g) => ({
+      ...g,
+      asks: g.asks.map((a) => ({ ...a, heard: a.heard ?? [] })),
+    })),
+  };
 }
+
+/**
+ * GET /ready as an Inbox running the code before `heard` answers it: a busy object keeps its old code for
+ * minutes after a deploy, while its callers change within seconds. Absent reads as none. This can go once
+ * no Inbox runs that code, a deploy after `heard` came (githost#681).
+ */
+type ReadyWire = Omit<Inbox.ReadyAnswer, "groups"> & {
+  readonly groups: readonly (Omit<Inbox.ReadyGroup, "asks"> & {
+    readonly asks: readonly (Omit<Inbox.ReadyAsk, "heard"> & {
+      readonly heard?: readonly Inbox.ReadyMention[] | undefined;
+    })[];
+  })[];
+};
 
 /** The client's end of the channel, as far as it's used: Workers' WebSocket has it. */
 interface ChannelSocket {
@@ -355,6 +375,15 @@ async function inboxAsleep(
   body: Inbox.AsleepBody,
 ): Promise<void> {
   await callInbox(access, ref, "POST", "/asleep", body);
+}
+
+/** `POST /waits` (auth `waits`): why a message to the agent would wait now (githost#200). */
+async function inboxWaits(
+  access: Inbox.DomainAccess,
+  ref: Inbox.Ref,
+  body: Inbox.WaitsBody,
+): Promise<void> {
+  await callInbox(access, ref, "POST", "/waits", body);
 }
 
 /** `POST /lost` (repo `wake-lost`): a wake for the agent was lost in the queue (githost#668). */
@@ -730,6 +759,7 @@ export {
   getInboxMute as getMute,
   getInboxThread as thread,
   inboxAsleep as asleep,
+  inboxWaits as waits,
   inboxLetIn as letIn,
   inboxWakeLost as wakeLost,
   inboxStats as stats,

@@ -2,8 +2,11 @@
 //! "Open its machine"): its files, and a shell in it.
 //!
 //! githost's ContainerDomain reaches it on the container's port `PORT` and nothing else does from
-//! outside. Inside the container, the agent itself and the pages its browser opens can reach
-//! loopback too, so the door asks for two things no page can give it:
+//! outside. In a container it listens on every address: Cloudflare's `getTcpPort` comes in on the
+//! container's own interface and can't reach a listener on 127.0.0.1 alone, and a container takes no
+//! connection from anywhere but its Durable Object. Anywhere else, such as a person's own computer, it
+//! listens on loopback only, off the network around it. Inside the machine, the agent itself and the
+//! pages its browser opens can reach the door too, so it asks for two things no page can give it:
 //! - `x-githost-door: <key>`, the key githost set for this container's start in `GITHOSTD_DOOR_KEY`
 //!   (a page can't set a custom header on a cross-origin request, a WebSocket's included). With
 //!   no key set the door doesn't open.
@@ -126,12 +129,20 @@ pub fn take_key() {
     let key = std::env::var(KEY_ENV).unwrap_or_default();
     // SAFETY: called at the top of `main`, while githostd is still one thread.
     unsafe { std::env::remove_var(KEY_ENV) };
-    let _ = KEY.set(key);
+    if !key.is_empty() {
+        let _ = KEY.set(key);
+    }
 }
 
 /// The key `take_key` read: empty when none was set.
 pub fn key() -> &'static str {
     KEY.get().map_or("", String::as_str)
+}
+
+/// A person's own computer's key: githost-runner's own, made once, random, and never written anywhere. Only
+/// its own bridge to githost sends it (door_bridge.rs): nothing starts there for githost to hand one to.
+pub fn own_key() -> &'static str {
+    KEY.get_or_init(|| crate::util::hex(&crate::util::rand_bytes::<32>()))
 }
 
 /// Connections the door answers at once (shells included).
@@ -441,9 +452,20 @@ impl Drop for Held {
     }
 }
 
-/// Serve the door on 127.0.0.1:`port` until the process ends; the port bound (0 picks one).
-pub fn serve(door: Arc<Door>, port: u16) -> std::io::Result<u16> {
-    let l = TcpListener::bind(("127.0.0.1", port))?;
+/// Where the door listens: in a container every address, since Cloudflare's `getTcpPort` can't reach
+/// a listener on loopback alone; anywhere else loopback, so a person's network can't reach it.
+pub fn address(container: bool) -> std::net::IpAddr {
+    if container {
+        std::net::Ipv4Addr::UNSPECIFIED.into()
+    } else {
+        std::net::Ipv4Addr::LOCALHOST.into()
+    }
+}
+
+/// Serve the door on `addr`:`port` (`address` says which) until the process ends; the port bound
+/// (0 picks one).
+pub fn serve(door: Arc<Door>, addr: std::net::IpAddr, port: u16) -> std::io::Result<u16> {
+    let l = TcpListener::bind((addr, port))?;
     let bound = l.local_addr()?.port();
     std::thread::spawn(move || {
         for mut s in l.incoming().flatten() {
@@ -2534,9 +2556,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_door_is_on_every_address_only_in_a_container() {
+        // Cloudflare's getTcpPort can't reach loopback alone; a person's own computer keeps it off its network.
+        assert_eq!(
+            address(true),
+            std::net::IpAddr::from(std::net::Ipv4Addr::UNSPECIFIED)
+        );
+        assert_eq!(
+            address(false),
+            std::net::IpAddr::from(std::net::Ipv4Addr::LOCALHOST)
+        );
+        let d = tmp("address");
+        let (_, port) = door_on(&d);
+        assert_eq!(get(port, "/health").0, 200);
+    }
+
     fn door_on(folder: &Path) -> (Arc<Door>, u16) {
         let door = Door::new("k3y", Here(folder.to_path_buf())).unwrap();
-        let port = serve(door.clone(), 0).unwrap();
+        let port = serve(door.clone(), address(false), 0).unwrap();
         (door, port)
     }
 
@@ -2602,7 +2640,7 @@ mod tests {
         let (_, agents) = door_on(&d);
         assert_eq!(get(agents, "/machine").0, 404);
         let door = Door::new("k3y", Busy(d.to_path_buf())).unwrap();
-        let port = serve(door.clone(), 0).unwrap();
+        let port = serve(door.clone(), address(false), 0).unwrap();
         let before = door.last_activity();
         let (status, _, body) = get(port, "/machine");
         assert_eq!((status, &body[..]), (200, &br#"{"resting":false}"#[..]));
@@ -3063,7 +3101,7 @@ mod tests {
         std::fs::create_dir(d.join("work")).unwrap();
         std::fs::write(d.join("work/a.txt"), "one").unwrap();
         let door = Door::new("k3y", Keeping(d.to_path_buf())).unwrap();
-        let port = serve(door.clone(), 0).unwrap();
+        let port = serve(door.clone(), address(false), 0).unwrap();
         let call = |method: &str, target: &str, by: &str, extra: &str, body: &str| {
             let (s, _, b) = ask(
                 port,

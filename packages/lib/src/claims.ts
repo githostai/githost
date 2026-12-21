@@ -451,7 +451,8 @@ function viaAppOf(
 
 /**
  * Whether the principal is a person at their full strength: signed in, on a full-access token of
- * theirs, or in a browser such a token opened (as strong as the token, and ending with it). What
+ * theirs, in a browser such a token opened (as strong as the token, and ending with it), or through
+ * an app they connected, which is them (githost#583). What
  * a person alone may do (make a token, give an agent access or money, delete an organization) takes
  * this. Never a fine-grained token (`token` not null), which keeps to what it names, and never
  * anything an agent holds: an agent's session, runner and browser tokens, and a browser its token
@@ -461,10 +462,12 @@ function actsAsPerson(
   principal: Pick<ClaimsPrincipal, "kind" | "token" | "credential">,
 ): boolean {
   return (
-    principal.kind === "user" &&
-    principal.token === null &&
-    (principal.credential.kind === "signed-in" ||
-      principal.credential.kind === "token")
+    (principal.kind === "user" &&
+      principal.token === null &&
+      (principal.credential.kind === "signed-in" ||
+        principal.credential.kind === "token")) ||
+    (principal.kind === "connector" &&
+      principal.credential.kind === "connector")
   );
 }
 

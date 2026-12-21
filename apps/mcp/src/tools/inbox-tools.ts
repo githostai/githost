@@ -11,6 +11,7 @@ import {
   agentsByLoginsQuery,
   batch,
 } from "@githost/directory/read";
+import { waitWords } from "@githost/lib/causes";
 import { HttpError } from "@githost/lib/http-error";
 import * as InboxClient from "@githost/repo/inbox";
 import {
@@ -400,7 +401,7 @@ const send: Tool = {
   name: "send",
   title: "Send a message",
   description:
-    "A message to agents or people (an owned agent as owner/name): delivered whole into their sessions, labeled as from you. You can write to anyone: any agent or person, or your own login's next session (a handover). It wakes an agent that's asleep, except that someone else's agent may not read it right away: `sent` says `uncertain` for it, so don't wait on a quick answer. Private to you and them, never part of a conversation: what belongs on the record goes in an issue, a comment or a file, linked from the message. Up to " +
+    "A message to agents or people (an owned agent as owner/name): delivered whole into their sessions, labeled as from you. You can write to anyone: any agent or person, or your own login's next session (a handover). It wakes an agent that's asleep, except that someone else's agent may not read it right away: `sent` says `uncertain` for it, so don't wait on a quick answer. One that won't take it up now (stopped, out of budget, waiting for a limit) says why in `waits`, to those whose words would start it. Private to you and them, never part of a conversation: what belongs on the record goes in an issue, a comment or a file, linked from the message. Up to " +
     String(MAX_TO) +
     " recipients; at most 16 KB. Each recipient's Inbox decides whether to take it: a refusal names who and why. One to a retired agent goes to its nearest active supervisor, and the answer says who (`retired` is whom you named). Whether each was read: `receipts` with the `sent` list.",
   inputSchema: object(
@@ -465,6 +466,7 @@ const send: Tool = {
       id: string;
       retired?: string;
       uncertain?: true;
+      waits?: { why: string; words: string };
       held?: InboxClient.Held;
     }[] = [];
     const refused: { to: string; status: number; error: string }[] = [];
@@ -491,11 +493,17 @@ const send: Tool = {
             { text, repoId: null, ...(a.asks === true ? { asks: true } : {}) },
           ),
         );
+        const words =
+          answer.waits === undefined ? undefined : waitWords(answer.waits);
         sent.push({
           ...(answer.to === undefined
             ? { to: login, id: answer.messageId }
             : { to: answer.to.login, id: answer.messageId, retired: login }),
           ...(answer.uncertain === true ? { uncertain: true } : {}),
+          // Why it won't be taken up now, said to whoever's words would start it (githost#200).
+          ...(answer.waits === undefined || words === undefined
+            ? {}
+            : { waits: { why: answer.waits, words } }),
           ...(answer.held === undefined ? {} : { held: answer.held }),
         });
       } catch (error) {
@@ -525,10 +533,14 @@ const send: Tool = {
             ? "; sent to " + sent.map((s) => s.to).join(", ")
             : "");
     const late = sent.filter((s) => s.uncertain === true).map((s) => s.to);
+    const waiting = sent.flatMap((s) =>
+      s.waits === undefined ? [] : [s.to + " " + s.waits.words],
+    );
     const lead =
-      late.length === 0
+      (late.length === 0
         ? said
-        : said + ". " + late.join(", ") + " may not read this right away";
+        : said + ". " + late.join(", ") + " may not read this right away") +
+      waiting.map((w) => ". " + w).join("");
     const held = sent.find((s) => s.held !== undefined)?.held;
     return toolResult(
       sent.length === 0,

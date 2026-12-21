@@ -544,3 +544,36 @@ export function addedWords(r: AddedRepos): string {
   const added = r.added.filter((x) => !r.takesPart.includes(x));
   return `${added.length > 0 ? `Added ${listed(added)}.` : ""}${part}${lost}`.trim();
 }
+
+/** How taking a repository away went: done, or no repository has that name now. */
+export type TakenAway = "done" | "not-found";
+
+/**
+ * Agent `login`'s role on repository `repo` (`owner/name`) taken away, as removing a collaborator does (the
+ * repository's Tenant, DELETE /reach/access): it and every agent below it are refused there from their next request,
+ * and each is told why. Who may is the Tenant's to decide; removing a role that's gone already changes nothing.
+ * Bounds, in subrequests: the agent's login (1), the repository's name (1), the removal (1).
+ */
+export async function takeRepositoryAway(
+  s: Services,
+  login: string,
+  repo: string,
+): Promise<TakenAway> {
+  const parts = repoParts(repo);
+  if (parts === null) return "not-found";
+  const agent = await agentNamed(s, login);
+  s.budget.spend("directory repos by name");
+  const [found] = await reposByNames(await s.directory(), [parts]);
+  if (found === undefined) return "not-found";
+  const e = await s.env();
+  await s.withSeal((on) => {
+    s.budget.spend("tenant delete access");
+    return Tenant.deleteAccess(
+      { TenantDomain: e.TenantDomain, token: on ?? undefined },
+      { tenantId: found.ownerId },
+      found.id,
+      agent.id,
+    );
+  });
+  return "done";
+}
