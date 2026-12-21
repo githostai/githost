@@ -330,6 +330,7 @@ function asleepOf(body: Json): Inbox.AsleepBody {
     sessionId: body.sessionId,
     at: body.at,
     ...(body["again"] === true ? { again: true } : {}),
+    ...(body["ended"] === true ? { ended: true } : {}),
   };
 }
 
