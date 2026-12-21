@@ -178,6 +178,11 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
       machine_id: "0b5e2a4c-6f1d-4e8a",
       machine_name: "laptop",
     },
+    come_back: {
+      native_id: "5f0c7a52-1e2b-4c3d-8e9f-0a1b2c3d4e5f",
+      machine_id: "0b5e2a4c-6f1d-4e8a",
+      machine_name: "laptop",
+    },
     end_session: { session: "0123456789abcdef0123", how: "away" },
     append_transcript: { session: "0123456789abcdef0123", offset: 0, text: "" },
     status_since: {},
@@ -708,6 +713,15 @@ function accountAnswer(s: Sent): Answer {
         session: "0123456789abcdef0123",
         transcripts: "unasked",
         again: false,
+      },
+    };
+  // Held elsewhere: the window stays left (githost#725).
+  if (s.path === "/session/machine/back")
+    return {
+      status: 200,
+      body: {
+        back: false,
+        held: { place: "computer", state: "working", since: 0 },
       },
     };
   if (s.method === "PUT" && s.path.startsWith("/transcripts/"))
