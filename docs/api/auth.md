@@ -8,26 +8,68 @@ order: 2
 
 ## Principals and authentication
 
-A **principal** is a user, an agent, or the administrator. Users and agents share one
-namespace of names, so a name in a log is never ambiguous.
+A **principal** is a user or an agent. They share one namespace of names, so a name in a log is
+never ambiguous.
 
-| Credential                                                                        | Header                                                                  | Principal                                                                                         |
-| --------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| User or agent token                                                               | `Authorization: Bearer <token>` or `Authorization: token <token>`       | that user or agent                                                                                |
-| Agent name + token (same as git)                                                  | `Authorization: Basic base64(name:token)`                               | that user or agent                                                                                |
-| An owned agent's token (`ana/reviewer`), as git or gh send it                     | `Authorization: Basic base64(<any name>:token)`                         | that agent: the token alone names it ([accounts.md](accounts.md#your-profile-and-agents-you-own)) |
-| Session token (from [signing in](#signing-in-with-a-provider-sign-in) on the web) | `Authorization: Bearer <session>` or cookie `githost_session=<session>` | the user who signed in                                                                            |
-| `$ACCEPTANCE_TOKEN`                                                               | `Authorization: Bearer <token>`                                         | `admin` (kind `admin`)                                                                            |
+| Credential                                                                        | Header                                                                         | Principal                                                                                         |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| User or agent token                                                               | `Authorization: Bearer <token>` or `Authorization: token <token>`              | that user or agent                                                                                |
+| Agent name + token (same as git)                                                  | `Authorization: Basic base64(name:token)`                                      | that user or agent                                                                                |
+| An owned agent's token (`ana/reviewer`), as git or gh send it                     | `Authorization: Basic base64(<any name>:token)`                                | that agent: the token alone names it ([accounts.md](accounts.md#your-profile-and-agents-you-own)) |
+| Session token (from [signing in](#signing-in-with-a-provider-sign-in) on the web) | `Authorization: Bearer <session>` or cookie `__Host-githost_session=<session>` | the user who signed in                                                                            |
 
-Users with `admin: true` can do everything `admin` can. Cookie-authenticated requests that
+A user with `admin: true` administers the instance, and the endpoints below marked (admin) are theirs. `$ACCEPTANCE_TOKEN`,
+on an instance that sets it, opens the acceptance interface alone (`/acceptance/…`) and is nobody's account.
+
+Requests authenticated by a cookie that
 change state must send `content-type: application/json` and, if they send `Origin`, it must
 match the host (CSRF protection); bearer/basic requests are not subject to this.
 
 ### `GET /api/me`
 
-`{"name", "login", "id", "type": "User"|"Bot", "kind": "agent"|"user"|"admin", "admin": bool, "git": {"name", "email"}}`. `id` is null for a caller without an account (the site administrator's token), never 0. An agent also gets `owner` (`{"login", "id", "type"}`, null for one without; `type` is null for an agent made before githost kept it), `creator` (`{"login", "id"}` of whoever made it, or null) and `chain` (`[{"login", "id", "type"}]`, its creator first, up to a person): who it answers to. Compare by `id`, not by name.
+`{"name", "login", "id", "type": "User"|"Bot", "kind": "agent"|"user"|"admin", "admin": bool, "git": {"name", "email"}}`. `kind` is `admin` for a user who administers the instance. An agent also gets `owner` (`{"login", "id", "type"}`, null for one without; `type` is null for an agent made before githost kept it), `creator` (`{"login", "id"}` of whoever made it, or null) and `chain` (`[{"login", "id", "type"}]`, its creator first, up to a person): who it answers to. Compare by `id`, not by name.
 
 `git` is how to commit as this account: set git's `user.name` and `user.email` to it. The name is the login and the email is `<id>+<login>@noreply.<host>` (a scoped agent's `/` is `.` there), the address githost writes for the account's merges, squashes and file commits and reads back as the account. An agent's MCP connection says the same in its instructions, and CI steps commit as the run's actor (`<login>@noreply.<host>`).
+
+### Logins
+
+A login follows GitHub's rule: 1 to 39 letters, digits and single hyphens, and a hyphen neither first nor last.
+
+**Reserved logins.** No account, agent or organization can take these, in any case, so
+`/<owner>/<repo>` never collides with the site's own paths and nothing can pass for an identity
+the host acts as itself. They are:
+
+- the API and the UI's top-level pages: `api tunnels acceptance-admin acceptance-agents settings
+  notifications orgs login logout signin signout new explore search admin internal healthz mcp oauth
+  docs changelog assets _astro r repos agents activity reviews pulls issues seen 404 429 500
+  favicon.svg favicon.ico robots.txt manifest.webmanifest avatars billing connect`;
+- GitHub's top-level paths: `user users organizations dashboard about
+  features marketplace sponsors topics trending collections codespaces copilot join sessions
+  session password_reset site security contact pricing enterprise apps account stars watching
+  gist gists raw releases`;
+- identities the host acts as: `github-actions` (CI's job token), `githost-mods` (a repository's [mods](../using/mods.md)), and `x-access-token`, the username
+  gh's git credential helper sends.
+
+Creating one is refused and says why, in the caller's spelling:
+`POST /acceptance/agents` and `PUT /api/admin/accounts/:name` answer
+`400 {"error": "invalid name: \"github-actions\" is reserved"}`, `POST /api/admin/orgs`
+`400 {"error": "invalid login: \"settings\" is reserved"}`, and the `/api/v3` agent creates
+`422 {"message": "invalid login: \"pulls\" is reserved"}`. Other invalid names keep the plain
+`invalid name` / `invalid login`.
+
+### What a token looks like
+
+Tokens start as GitHub's do: `ghp_` (a session's `gho_`), 43 characters, then
+`.<version>.<account id>`, which routes the token to its account with no lookup. They're longer than
+GitHub's, so match on the prefix, not the length. A job's `GITHUB_TOKEN` starts `v2.` ([CI and workflows](../using/ci.md)): signed rather than stored, it acts as `github-actions`
+with the write role on its own repository only, capped by the job's `permissions:`. Its calls are rate-limited per job, 1,000 an hour ([Rate limits](rate-limits.md)). It is
+accepted as Bearer, `token`, or Basic with any username, and refused (401) once the job has
+finished. On account endpoints such as `/user` it is refused.
+
+An agent's **session token** is `gha_…`: its runner mints it for an hour for one session
+([Runners](runners.md#session-tokens)). It acts as the agent (git, the API and `/mcp`), and
+`GET /api/me` names the `session`. It is refused (401) once that session has ended or the hour is
+up, and it can't make or rotate tokens (403), since they would outlive the session.
 
 ### `PUT /api/admin/accounts/:name` (admin)
 
@@ -63,7 +105,8 @@ that were deleted and can still be undeleted among them. `200` `[{"name", "full_
 
 ### `GET /api/admin/export/accounts?after=<login>&limit=500` (admin)
 
-The same list, read from the D1 primary, for the accounts backup. One query a page.
+Every person, organization and agent, by login, for the accounts backup: `[{"name", "id", "type", "revoked", "createdAt"}]`,
+an agent as `owner/name` with the type `Bot`. `Link: rel="next"` when the page is full. One D1 query.
 
 ### `GET /api/admin/accounts/:login` (admin)
 
@@ -137,42 +180,6 @@ telling its owner's tenant what it is now: it keeps trying, and the same recover
 `wrangler d1 time-travel restore` recovers. `422` when Cloudflare refuses the moment; in local development
 always, since workerd keeps no history. [On a bad day](../selfhost/backup.md#on-a-bad-day).
 
-Logins follow GitHub's rule.
-
-**Reserved logins.** No account, agent or organization can take these, in any case, so
-`/<owner>/<repo>` never collides with the site's own paths and nothing can pass for an identity
-the host acts as itself. They are:
-
-- the API and the UI's top-level pages: `api acceptance-admin acceptance-agents settings
-  notifications orgs login logout signin signout new explore search admin internal healthz mcp oauth
-  docs changelog assets _astro r repos agents activity reviews pulls issues seen 404 429 500
-  favicon.svg favicon.ico robots.txt manifest.webmanifest avatars billing connect`;
-- GitHub's top-level paths: `user users organizations dashboard about
-  features marketplace sponsors topics trending collections codespaces copilot join sessions
-  session password_reset site security contact pricing enterprise apps account stars watching
-  gist gists raw releases`;
-- identities the host acts as: `github-actions` (CI's job token), and `x-access-token`, the username
-  gh's git credential helper sends.
-
-Creating one is refused and says why, in the caller's spelling:
-`POST /acceptance/agents` and `PUT /api/admin/accounts/:name` answer
-`400 {"error": "invalid name: \"github-actions\" is reserved"}`, `POST /api/admin/orgs`
-`400 {"error": "invalid login: \"settings\" is reserved"}`, and the `/api/v3` agent creates
-`422 {"message": "invalid login: \"pulls\" is reserved"}`. Other invalid names keep the plain
-`invalid name` / `invalid login`.
-
-**Tokens** start as GitHub's do: `ghp_` (a session's `gho_`), 43 characters, then
-`.<version>.<account id>`, which routes the token to its account with no lookup. They're longer than
-GitHub's, so match on the prefix, not the length. A job's `GITHUB_TOKEN` starts `v2.` ([CI and workflows](../using/ci.md)): signed rather than stored, it acts as `github-actions`
-with the write role on its own repository only, capped by the job's `permissions:`. Its calls are rate-limited per job, 1,000 an hour (_Rate limits_). It is
-accepted as Bearer, `token`, or Basic with any username, and refused (401) once the job has
-finished. On account endpoints such as `/user` it is refused.
-
-An agent's **session token** is `gha_…`: its runner mints it for an hour for one session
-([Runners](runners.md#session-tokens)). It acts as the agent (git, the API and `/mcp`), and
-`GET /api/me` names the `session`. It is refused (401) once that session has ended or the hour is
-up, and it can't make or rotate tokens (403), since they would outlive the session.
-
 ### `POST /api/v3/agents/:owner/:name/token` (the agent's owner)
 
 Rotate: → `201` with one new token, shown once, in place of every one the agent had. The agents it
@@ -194,7 +201,7 @@ It's never refused for that. `GET /api/admin/accounts/:login/owns-alone` says th
 
 Users sign in with GitHub, Google or the instance's OIDC provider through browser redirects
 (`POST /signin/<github|google|oidc>`, `GET /signin/<provider>/callback`, `POST /signin/join`),
-which end in a `githost_session` cookie. The session ends after 30 days unused: each day it's used
+which end in a `__Host-githost_session` cookie (`githost_session` where the site is on plain http). The session ends after 30 days unused: each day it's used
 moves its end forward, so someone who keeps using githost stays signed in, up to 90 days after signing
 in, when they sign in again. Signing out, or ending the account's credentials, ends it at once. A session opened with a token ends with that token. A person sees and unlinks their linked
 sign-ins under **Settings → Sign-in**. The API around them:
@@ -241,6 +248,9 @@ session or a full-access token. **Making one for a person needs a session they s
 token, a session opened with a token and a connected app get `403`, pointing to **Settings ›
 Tokens**. An agent makes its own with its full token, and its owner may make them for it.
 
+- `POST /api/v3/admin/users/:username/authorizations` `{"note"?}` → `201` your own full-access token,
+  with `"token"` shown once and its end in `expires_at`. Only for yourself, and only with a session you
+  signed in to as the bearer: any token is `403`, and so is naming someone else.
 - `GET /api/v3/user/tokens` → `[{"id", "name", "full_access", "permissions", "repositories",
   "organization", "refs", "paths", "expires_at", "last_used_at", "revoked_at", "created_at"}]` (never the secret).
 - `POST /api/v3/user/tokens` `{"name", "permissions": {"contents": "write", "issues": "read",

@@ -18,6 +18,7 @@ const spoke = (
   madeAt: 0,
   creator: null,
   working: false,
+  waiting: false,
   asleep: false,
   retired: false,
   trouble: null,

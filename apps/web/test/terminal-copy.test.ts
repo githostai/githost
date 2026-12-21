@@ -5,7 +5,7 @@ import { copyOf, linkOf } from "../src/lib/terminal-copy.ts";
 
 const b64 = (s: string) => Buffer.from(s, "utf8").toString("base64");
 
-test("a program's copy is its text, whatever the selection it names", () => {
+void test("a program's copy is its text, whatever the selection it names", () => {
   assert.equal(
     copyOf(`c;${b64("https://claude.ai/x?a=1")}`),
     "https://claude.ai/x?a=1",
@@ -13,7 +13,7 @@ test("a program's copy is its text, whatever the selection it names", () => {
   assert.equal(copyOf(`;${b64("héllo · ✓")}`), "héllo · ✓");
 });
 
-test("a program never reads the clipboard, and what isn't text copies nothing", () => {
+void test("a program never reads the clipboard, and what isn't text copies nothing", () => {
   for (const p of [
     "c;?",
     "c;",
@@ -26,7 +26,7 @@ test("a program never reads the clipboard, and what isn't text copies nothing", 
   assert.equal(copyOf(`c;${"QUJD".repeat(250_001)}`), null);
 });
 
-test("only a web address opens", () => {
+void test("only a web address opens", () => {
   assert.equal(
     linkOf("https://claude.ai/oauth/authorize?z-1"),
     "https://claude.ai/oauth/authorize?z-1",

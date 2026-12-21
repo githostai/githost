@@ -7441,7 +7441,8 @@ mod fill_tests {
             std::fs::copy(pack.with_extension("pack"), remote.join(format!("r_p{i}.pack"))).unwrap();
             std::fs::copy(pack.with_extension("idx"), remote.join(format!("r_p{i}.idx"))).unwrap();
         }
-        let rtt = std::time::Duration::from_millis(200);
+        // Long enough that a loaded machine starts the packs' threads within one.
+        let rtt = std::time::Duration::from_secs(1);
         let (url, peak) = crate::upload_bench::gateway_peak(remote, Net { rtt, mbps: None });
         let cfg = Cfg { data: root.join("data"), ..crate::upload_tests::cfg(&url) };
         let keys: Vec<String> = (0..n).map(|i| format!("r/p{i}.pack")).collect();
@@ -7450,9 +7451,8 @@ mod fill_tests {
         assert_eq!(filled.fetched, n, "{filled}");
         // Every pack at once, its index beside its first range: up to 2n. Four packs at a time,
         // index then range, was 4. The ranges share the process's FILL_STREAMS with whatever else
-        // runs, so only the indexes are sure to be in flight together, and not all n of them: on
-        // CI's one loaded core the packs' threads start more than a round trip apart (12 of 16,
-        // run 674). Half of them is still twice what the waves allowed.
+        // runs, so only the indexes are sure to be in flight together, and not all n of them where the
+        // machine is slow to start their threads. Half of them is still twice what the waves allowed.
         let most = peak.1.load(std::sync::atomic::Ordering::SeqCst);
         assert!(n / 2 > 4, "too few packs for half of them to tell a wide fill from waves of 4");
         assert!(most >= n / 2, "{most} gets in flight at once for {n} packs");
