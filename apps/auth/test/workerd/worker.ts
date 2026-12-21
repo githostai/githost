@@ -482,7 +482,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
           )
         : Response.json(
             (await this.ctx.storage.get<boolean>("mayUse")) === false
-              ? { may: false, why: "off", canChange: false }
+              ? { may: false, why: "off", by: 7, owner: false }
               : { may: true },
           );
     // Whether a computer can take a start now, as a test set (`placement`; connected, with room).

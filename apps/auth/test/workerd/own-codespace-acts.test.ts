@@ -255,6 +255,27 @@ describe("making codespaces", () => {
     });
   });
 
+  it("says whether its person may before they press, and never takes no answer for one", async () => {
+    await world();
+    const use = (bearer?: string): Promise<Answer> =>
+      send("GET", "/codespaces/use?repo=" + String(REPO), undefined, bearer);
+    expect((await use()).body).toEqual({ may: true });
+    await set(tenant(ACCOUNTS.org), { mayUse: false });
+    expect((await use()).body).toMatchObject({ may: false, why: "off" });
+    await set(tenant(ACCOUNTS.org), { mayUse: true, useDown: true });
+    expect((await use()).status).toBe(503);
+    await set(tenant(ACCOUNTS.org), { useDown: false });
+    await set(repo(), { repoView: undefined });
+    expect((await use()).body).toEqual({ may: false, why: "no-access" });
+    for (const seal of [
+      await principalSeal("stranger", "full"),
+      await principalSeal("agent", "session"),
+      await principalSeal("person", "fine-grained"),
+    ])
+      expect([401, 403, 404]).toContain((await use(seal)).status);
+    expect((await send("GET", "/codespaces/use", undefined)).status).toBe(422);
+  });
+
   it("makes none past the month's machine time, or past how many a person keeps", async () => {
     await world();
     await set(tenant(ACCOUNTS.person), { used: 10_000_000 });

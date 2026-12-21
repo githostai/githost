@@ -683,6 +683,8 @@ const CALLS = {
       after: null,
       limit: 30,
     }),
+  "GET /codespaces/use": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.mayUse(account(f, sent), refOf(f), 31),
   "GET /codespaces/:name": (f: AnyFixture, sent: Sent[]) =>
     CodespaceClient.get(account(f, sent), refOf(f), arg(f, 0)),
   "POST /codespaces": (f: Fixture<Codespace.Make, unknown>, sent: Sent[]) =>

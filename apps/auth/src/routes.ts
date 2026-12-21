@@ -1086,6 +1086,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "codespace",
     method: "GET",
+    path: "/codespaces/use",
+    accepts: [principal],
+    subrequests: 2,
+    summary:
+      "?repo=: whether this person may make a codespace on a repository now, as POST /codespaces asks it: the repository as them (1), then its owner's GET /codespaces/use (1), whose answer this is, or `no-access`. 404 to anyone but the person.",
+    rows: { read: 10, written: 0 },
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
     path: "/codespaces/:name",
     accepts: [principal],
     subrequests: 0,

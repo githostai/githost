@@ -105,6 +105,36 @@ async function commitOf(
   }
 }
 
+/** The repository as this person reads it now, and whether they may use codespaces on it (2 calls). */
+async function askUse(
+  context: Account.Context,
+  repoId: number,
+  rid: string,
+): Promise<{
+  readonly repo: Repo.Val | undefined;
+  readonly use: OrgCodespaces.Use;
+}> {
+  const repo = await CodespaceOps.askRepo({ context, rid }, repoId);
+  if (repo === undefined)
+    return { repo, use: { may: false, why: "no-access" } };
+  const use = await TenantClient.codespacesUse(
+    await CodespaceToldOps.tenantAs(context, "codespace-use", rid),
+    { tenantId: repo.tenantId },
+    repoId,
+  );
+  return { repo, use };
+}
+
+/** GET /codespaces/use: what making one on `repoId` would answer this person, before they press. */
+async function mayUse(
+  access: Account.ContextAccess,
+  repoId: number,
+): Promise<OrgCodespaces.Use> {
+  CodespaceOps.requirePerson(access);
+  const { use } = await askUse(access.context, repoId, access.rid);
+  return use;
+}
+
 /**
  * What they're opened on, where it's a repository this person may use codespaces on now (3 calls): the
  * branch by name, and the commit whose setup they said to run.
@@ -115,17 +145,9 @@ async function openedOn(
   body: Codespace.Make,
   rid: string,
 ): Promise<Codespace.On> {
-  const repo: Repo.Val | undefined = await CodespaceOps.askRepo(
-    { context, rid },
-    repoId,
-  );
-  if (repo === undefined) throw notAllowed({ may: false, why: "no-access" });
-  const use = await TenantClient.codespacesUse(
-    await CodespaceToldOps.tenantAs(context, "codespace-use", rid),
-    { tenantId: repo.tenantId },
-    repoId,
-  );
+  const { repo, use } = await askUse(context, repoId, rid);
   if (!use.may) throw notAllowed(use);
+  if (repo === undefined) throw notAllowed({ may: false, why: "no-access" });
   const ref = body.ref ?? repo.defaultBranch;
   const commit = await commitOf(context, repoId, ref, rid);
   // An empty repository has a default branch by name with no commit yet: it opens as an empty clone.
@@ -217,4 +239,4 @@ async function make(
   });
 }
 
-export { make, requireMachineTime };
+export { make, mayUse, requireMachineTime };
