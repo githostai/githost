@@ -18,6 +18,39 @@ export interface PushHooksShaped {
 
 const named = (login: string | null) => (login === null ? null : { login });
 
+type Listed = Awaited<ReturnType<typeof PushHooksClient.listPushHooks>>;
+
+const shapeRun = (r: Listed["runs"][number]) => ({
+  id: r.seq,
+  // A run no ref update set off has a cause instead.
+  ref: r.ref === "" ? null : r.ref,
+  before: r.old === "" ? null : r.old,
+  after: r.new === "" ? null : r.new,
+  cause:
+    r.cause === undefined
+      ? null
+      : {
+          event: r.cause.event,
+          // What it was about: {type: "issue", id: "12"}, {type: "release", id: "v1.0"}.
+          subject: r.cause.subject,
+          by: { login: r.cause.by.login },
+        },
+  hook: r.hook,
+  event: r.event,
+  outcome: r.outcome,
+  message: r.message,
+  duration_ms: r.ms,
+  register_sha: r.bundle,
+  // Null, as ref and cause are, for a reader who can't write here.
+  pusher: r.agent === "" ? null : { login: r.agent },
+  created_at: iso(r.at),
+  // It called githost for something other than a read, so it may have changed something.
+  wrote: r.wrote,
+  // A named agent's start was refused; why, only to a reader who could start that agent by hand.
+  start_refused: r.startRefused,
+  start_refusal: r.refusal === null ? null : r.refusal.why,
+});
+
 /**
  * `GET /repos/:owner/:repo/push-hooks?per_page=&before=` (≤ 100, default 30): the runs older than
  * run `before` when given. 2 calls: the repository, the Repo's GET /push-hooks.
@@ -86,34 +119,9 @@ export async function listPushHooks(
                 outcome: x.last.outcome,
               },
       })),
-      runs: runs.map((r) => ({
-        id: r.seq,
-        // A run no ref update set off has a cause instead.
-        ref: r.ref === "" ? null : r.ref,
-        before: r.old === "" ? null : r.old,
-        after: r.new === "" ? null : r.new,
-        cause:
-          r.cause === undefined
-            ? null
-            : {
-                event: r.cause.event,
-                // What it was about: {type: "issue", id: "12"}, {type: "release", id: "v1.0"}.
-                subject: r.cause.subject,
-                by: { login: r.cause.by.login },
-              },
-        hook: r.hook,
-        event: r.event,
-        outcome: r.outcome,
-        message: r.message,
-        duration_ms: r.ms,
-        register_sha: r.bundle,
-        // Null, as ref and cause are, for a reader who can't write here.
-        pusher: r.agent === "" ? null : { login: r.agent },
-        created_at: iso(r.at),
-        // A named agent's start was refused; why, only to a reader who could start that agent by hand.
-        start_refused: r.startRefused,
-        start_refusal: r.refusal === null ? null : r.refusal.why,
-      })),
+      runs: runs.map(shapeRun),
+      // Each hook's latest run that stopped partway, however old: someone has to look at what it did.
+      stopped: got.stopped.map(shapeRun),
     },
     next:
       got.runs.length > got.limit && last !== undefined

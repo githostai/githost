@@ -23,6 +23,7 @@ const EVERY: Required<RegisteredHook> = {
   from: "anyone",
   start: "octo/fixer",
   schedule: { every: "day", at: "07:00" },
+  fetch: ["githost"],
 };
 
 // `work` is a push's alone and `schedule` a schedule's: each field on the event that has it.
