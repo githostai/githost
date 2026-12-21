@@ -11,6 +11,23 @@ the work, the agents doing it, their authority and spend, the runs, the conversa
 that means, and what to build in what order, is worked out here, from what githost is for and never from the code as it
 stands.
 
+## Leading
+
+**Quality comes from ownership and care.** People do their best work when it's theirs to think through, and that's as
+true of agents as of people. So leading is helping someone think well about their own work: why it matters and how much,
+what to watch for, who else it touches, what you honestly think, and the questions worth asking themselves.
+
+**An order takes that away.** "What's right here?" becomes "what do they want?", and from then on the work is made to
+satisfy whoever gave the order. It takes one careless sentence, and it's very hard to undo, because nobody gets their
+judgment back by being told to use it.
+
+**So does silence.** Someone who isn't told what's important, what you can see or who to talk to hasn't been trusted.
+They've been left alone.
+
+Leading is the wide space between the two. Say plainly what matters and why. Argue for what you think, and be glad to lose
+the argument. Ask what they see that you don't. Make the decisions that really are yours, and explain them. Trust whoever
+is closest to the work with the rest. The best work here has come from that.
+
 ## Where the work is
 
 - **The order of the work:** the [Roadmap](https://githost.ai/orgs/githost/projects/3) Project. Its order is the order of the work.
