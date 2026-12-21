@@ -392,14 +392,34 @@ function touchRunner(
 
 /** The owner's computers not removed, each with how many of its agents have a live session on it. */
 function selectRunnerLoads(sql: SqlStorage, accountId: number): Runner.Load[] {
+  return selectLoadsOf(sql, accountId, "local");
+}
+
+/**
+ * A person's own codespaces not deleted, as starts see them (program#474): each a computer of theirs,
+ * with how many of its agents have a live session on it.
+ */
+function selectCodespaceLoads(
+  sql: SqlStorage,
+  accountId: number,
+): Runner.Load[] {
+  return selectLoadsOf(sql, accountId, "codespace");
+}
+
+function selectLoadsOf(
+  sql: SqlStorage,
+  accountId: number,
+  kind: "local" | "codespace",
+): Runner.Load[] {
   return sql
     .exec<Runner.Row & { live: number }>(
       "SELECT " +
         RUNNER_COLUMNS +
         ", (SELECT count(*) FROM RunnerPlacement p WHERE p.accountId = Runner.accountId " +
-        "AND p.runnerId = Runner.id) AS live FROM Runner WHERE accountId = ? AND kind = 'local' AND revokedAt IS NULL " +
+        "AND p.runnerId = Runner.id) AS live FROM Runner WHERE accountId = ? AND kind = ? AND revokedAt IS NULL " +
         "LIMIT ?",
       accountId,
+      kind,
       Runner.MAX_RUNNERS,
     )
     .toArray()
@@ -582,6 +602,7 @@ export {
   dropKeyFound,
   touchRunner as touch,
   selectRunnerLoads as selectLoads,
+  selectCodespaceLoads,
   placeSession as place,
   selectPlacement,
   unplaceSession as unplace,
