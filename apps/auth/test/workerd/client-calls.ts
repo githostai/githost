@@ -251,6 +251,14 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.addTokenAgent(access, ref, arg(f, 0), f.body);
   },
+  "POST /tokens/:tokenId/runners": (
+    f: Fixture<Credential.TokenRunnerBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return CredentialClient.holdRunner(access, ref, arg(f, 0), f.body);
+  },
   "POST /tokens/replace": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
     const ref = refOf(f);
@@ -631,6 +639,22 @@ const CALLS = {
     const access = account(f, sent);
     const ref = refOf(f);
     return RunnerClient.removeRunner(access, ref, arg(f, 0));
+  },
+  "POST /runners/ended": (
+    f: Fixture<Runner.EndBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return RunnerClient.ended(access, ref, f.body);
+  },
+  "POST /runners/adder-gone": (
+    f: Fixture<Runner.AdderGoneBody, unknown>,
+    sent: Sent[],
+  ) => {
+    const access = account(f, sent);
+    const ref = refOf(f);
+    return RunnerClient.adderGone(access, ref, f.body);
   },
   "POST /runner/verify": (f: AnyFixture, sent: Sent[]) => {
     const access = account(f, sent);
