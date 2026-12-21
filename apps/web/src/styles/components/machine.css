@@ -662,7 +662,6 @@ tr.ch-del {
   background: var(--diff-hunk-bg);
 }
 
-
 /* The terminals, folded along the foot, beside the files, or filling the page. */
 .mc-dockbar {
   position: sticky;
@@ -894,7 +893,9 @@ tr.ch-del {
 @media (max-width: 40rem) {
   /* The strip sits right under the header. */
   .mc {
-    margin-top: calc(-1 * var(--space-5)); /* spacing: the machine's dense controls, a scale of their own */
+    margin-top: calc(
+      -1 * var(--space-5)
+    ); /* spacing: the machine's dense controls, a scale of their own */
   }
   .mc-strip {
     flex-wrap: wrap;

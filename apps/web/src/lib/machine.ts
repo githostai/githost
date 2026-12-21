@@ -33,6 +33,13 @@
 //   with the file's bytes now and their `ETag` (past 1 MiB, JSON and the `ETag`), or 410 when it's gone.
 // - PUT `file?path&act`, no body: `folder` makes it, `move` renames `from` to it (412 `exists` when something's
 //   there), and `remove` deletes it, folders whole, by the same `If-Match` where it's given (412 `changed`).
+// - `draft`: words typed and not saved, the viewer's own, each `tab`'s apart (a name the page makes up). PUT
+//   `draft?path&tab` with `{etag, base?, text}` keeps them, `base` being the text they started from: sent the first
+//   time, and again on a 409 `base`. 413 `too-many` or `too-large`. `draft` lists `{drafts:[{path,tab,etag,at}]}`,
+//   `draft?path&tab` answers one, both texts as they were sent, and PUT with `act=remove` lets it go. A PUT of `file`
+//   with that `tab` does too, once it's kept. `draft?path&saved=1`: the viewer's last save, `{etag, over, text, at}`.
+//   Not on the agent's stream. It counts as being there, being all that says somebody is typing, unless `auto=1`
+//   says it was sent only because somebody else's change came in.
 // - `auto=1` on `file` or `ls`: the page asks by itself, on news, so nobody counts as being there.
 // Each answer carries `x-limited-at` (ms) where the account's month of machine time has a limit that is
 // reached, or will be this month as it's going: the machine stops ten minutes after.
@@ -58,6 +65,7 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   watch: ["GET"],
   names: ["GET"],
   search: ["GET"],
+  draft: ["GET", "PUT"],
 };
 
 /** Whether `op` is one of the door's, called with a method it takes. */

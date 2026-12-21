@@ -1393,11 +1393,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "PUT",
-    path: "/machine/file",
+    path: "/machine/:op",
     accepts: [principal, service(FRONTS, "machine")],
     subrequests: 4,
     summary:
-      "A file put into the agent's machine, by the same rule: its body streamed through its runner's queue (1).",
+      "A file put into the agent's machine, or words a person hasn't put in one yet, by the same rule: its body streamed through its runner's queue (1).",
     // mayRun's check and the session it reaches, fixed; measured over auth's tests (rows-from-units).
     rows: { read: 20, written: 16 },
   },

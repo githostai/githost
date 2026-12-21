@@ -156,14 +156,15 @@ void describe("machine door", () => {
   void it("counts no visit for what a page left open asks by itself", async () => {
     const visits = new Visits();
     const ask = async (
-      op: "lately" | "ports" | "names" | "ls",
+      op: "lately" | "ports" | "names" | "ls" | "draft",
       query = "",
+      method = "GET",
     ): Promise<void> => {
       const res = await relay(
         { fetch: async () => new Response("{}") },
         "k",
         op,
-        new Request("https://container/machine/" + op + query),
+        new Request("https://container/machine/" + op + query, { method }),
         visits,
         () => VISIT_IDLE_MS,
         () => new Response(null, { status: 500 }),
@@ -174,8 +175,10 @@ void describe("machine door", () => {
     await ask("ports");
     await ask("names");
     await ask("ls", "?auto=1");
+    await ask("draft", "?auto=1", "PUT");
     assert.ok(!visits.under(VISIT_IDLE_MS));
-    await ask("ls");
+    // Words sent after typing are what says somebody is writing there.
+    await ask("draft", "", "PUT");
     assert.ok(visits.under(VISIT_IDLE_MS));
   });
 

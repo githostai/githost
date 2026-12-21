@@ -1,5 +1,6 @@
 // What the workspace asks of the machine for its files (lib/machine.ts says what each call answers): read one, save one
 // only if it's still what was opened, and hear when one changes. Every call is the page's own, to `/-/machine/<op>`.
+import { thisWindow } from "./drafts.ts";
 import { machineUrl, SHOW_BYTES, contentDigest } from "../machine-view.ts";
 import { readText, toBytes, type Ends } from "./shared-file.ts";
 
@@ -89,7 +90,9 @@ export async function saveFile(
   etag: string | null,
 ): Promise<Saved> {
   const body = toBytes(text, ends);
-  const res = await fetch(machineUrl(agent, "file", { path }), {
+  // Named, so that what's kept of its unsaved words goes in the same step (drafts.ts).
+  const at = machineUrl(agent, "file", { path, tab: thisWindow() });
+  const res = await fetch(at, {
     method: "PUT",
     credentials: "same-origin",
     headers: {

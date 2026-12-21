@@ -1107,6 +1107,9 @@ const LEFT_TO_NEXT: &str = "this githost-runner was stopped before the agent's c
 struct OnDoor(Arc<Runner>);
 
 impl crate::machine_door::Machine for OnDoor {
+    fn keeps(&self) -> Option<PathBuf> {
+        Some(self.0.home.join("unsaved"))
+    }
     fn folder(&self) -> Res<PathBuf> {
         self.0.door_folder()
     }
