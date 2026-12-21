@@ -53,6 +53,7 @@ A pull request's `commits(last: 1)` is its head commit, from the view, as `gh pr
 **Also served:** `Repository.rulesets`, the repository's own, as REST lists them (a ruleset's `databaseId` is REST's
 `id`, a number that can pass 32 bits); `Repository.labels` (by name) and `milestones`, a page
 each in one call, with `totalCount` from one more call only when the page isn't the whole list;
+`Repository.refs`, a repository's branches (`refPrefix: "refs/heads/"`) or tags (`"refs/tags/"`) by name either way up, `query` keeping those whose name past the prefix holds it, ignoring case, the same way: each ref's `target` is its commit, or an annotated tag's `Tag`, whose `target` is the commit it tags (`orderBy: {field: TAG_COMMIT_DATE}` is refused);
 `assignedActors` on issues and pull requests; `Issue.parent`, `subIssues`, `subIssuesSummary`, `blockedBy` and
 `blocking`, from one read of the issue's links (each issue's number, title and state; more of one loads it). Those in
 other repositories are read there as the caller, together for the whole request: at most 4 other repositories in

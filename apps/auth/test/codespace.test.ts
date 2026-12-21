@@ -155,7 +155,6 @@ void describe("why a start waits in a codespace", () => {
   ): Parameters<typeof Codespace.heldOf>[0] => ({
     name: "wren-x1",
     displayName: "wren",
-    sandboxRefused: null,
     standingBy: true,
     signedIn: true,
     ...over,
@@ -169,17 +168,10 @@ void describe("why a start waits in a codespace", () => {
       Codespace.heldOf(val({ standingBy: false, signedIn: false })).held,
       "not-standing-by",
     );
-    deepStrictEqual(
-      Codespace.heldOf(
-        val({ sandboxRefused: "no namespaces", standingBy: false }),
-      ),
-      {
-        name: "wren-x1",
-        displayName: "wren",
-        held: "sandbox",
-        why: "no namespaces",
-      },
-    );
-    strictEqual(Codespace.heldOf(val({ signedIn: false })).why, null);
+    deepStrictEqual(Codespace.heldOf(val({ standingBy: false })), {
+      name: "wren-x1",
+      displayName: "wren",
+      held: "not-standing-by",
+    });
   });
 });

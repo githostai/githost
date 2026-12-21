@@ -63,6 +63,34 @@ void test("one asked awake and waiting for a place to run in is queued, and one 
   assert.equal(statusOf({ ...run, state: "running" }, QUEUED), "in_progress");
 });
 
+void test("one waiting for a place says so as its cause, and a start that's only booting names none (#452)", () => {
+  const run = {
+    since: 10,
+    session: "s1",
+    resting: null,
+    cause: null,
+    last: null,
+  } as const;
+  const causeOf = (
+    r: Listing.Run,
+    machine: Listing.Listed["machine"],
+  ): unknown =>
+    listedShape(
+      ORIGIN,
+      { login: "mona", type: "User" },
+      { ...LISTED_ROW, accountId: AGENT, login: "helper", run: r, machine },
+      undefined,
+      { accounts: new Map(), agents: new Map() },
+    ).run?.cause;
+  assert.equal(causeOf({ ...run, state: "starting" }, QUEUED), "no-place");
+  assert.equal(
+    causeOf({ ...run, state: "asleep", cause: "budget" }, QUEUED),
+    "no-place",
+  );
+  assert.equal(causeOf({ ...run, state: "starting" }, null), null);
+  assert.equal(causeOf({ ...run, state: "running" }, QUEUED), null);
+});
+
 void test("with no live session, its run is the newest that ended, completed with its cause's conclusion (#209)", () => {
   const ended = {
     state: "none",

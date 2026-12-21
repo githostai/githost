@@ -301,11 +301,11 @@ interface CodespaceChange extends Partial<CodespaceSettings> {
 }
 
 /**
- * Why an agent's start waits in a person's codespace, most pressing first: its sandbox can't start, which
- * nothing typed on a page fixes; nobody is signed in to Claude there; or its person hasn't let agents work
- * there. Null: nothing holds it, so it's only starting.
+ * Why an agent's start waits in a person's codespace, most pressing first: its person hasn't let agents work
+ * there, or nobody is signed in to Claude there. Null: nothing holds it, so it's only starting. Claude Code's
+ * sandbox holds nothing: where it can't run, agents run without it, as on a laptop.
  */
-type CodespaceHeldWhy = "sandbox" | "sign-in" | "not-standing-by";
+type CodespaceHeldWhy = "sign-in" | "not-standing-by";
 
 /** GET /codespaces/held/:id: which codespace an agent's start waits in, and why, for its page. */
 interface CodespaceHeld {
@@ -313,30 +313,20 @@ interface CodespaceHeld {
   readonly name: string;
   readonly displayName: string;
   readonly held: CodespaceHeldWhy | null;
-  /** The sandbox's own reason, with `held: "sandbox"`; null otherwise. */
-  readonly why: string | null;
 }
 
 /** Why a start waits there, from what its record says now. */
 function heldOf(
-  c: Pick<
-    CodespaceVal,
-    "name" | "displayName" | "sandboxRefused" | "standingBy" | "signedIn"
-  >,
+  c: Pick<CodespaceVal, "name" | "displayName" | "standingBy" | "signedIn">,
 ): CodespaceHeld {
-  const held: CodespaceHeldWhy | null =
-    c.sandboxRefused !== null
-      ? "sandbox"
-      : !c.standingBy
-        ? "not-standing-by"
-        : c.signedIn === false
-          ? "sign-in"
-          : null;
   return {
     name: c.name,
     displayName: c.displayName,
-    held,
-    why: held === "sandbox" ? c.sandboxRefused : null,
+    held: !c.standingBy
+      ? "not-standing-by"
+      : c.signedIn === false
+        ? "sign-in"
+        : null,
   };
 }
 

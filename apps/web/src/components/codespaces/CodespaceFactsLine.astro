@@ -5,6 +5,7 @@
  * repository ended, or when it goes for age, once that's near).
  *
  * @example <CodespaceFactsLine c={codespace} />
+ * @example <CodespaceFactsLine c={codespace} why={false} />  where the reason it couldn't start is said above it, once for several
  */
 import { machineOf } from "@githost/lib/codespace-machines";
 import Icon from "../Icon.astro";
@@ -14,8 +15,10 @@ import { plural, repoPath } from "../../lib/format";
 
 interface Props {
   c: OwnCodespace;
+  /** Whether to say why it couldn't start; false where that's said once for several. */
+  why?: boolean | undefined;
 }
-const { c } = Astro.props;
+const { c, why = true } = Astro.props;
 const DAY = 24 * 3_600_000;
 /** When it goes once access ended: its own expiry (later while saving its work fails), else the week's grace. */
 const ended = c.accessEnded === null ? null : (c.expiresAt ?? c.accessEnded + ACCESS_GRACE_MS);
@@ -46,7 +49,7 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
     {c.unkept.length > 0 && <p class="cs-note">What's in {listed(c.unkept)} isn't saved, because githost can't push there for you.</p>}
   </div>
 )}
-{c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
+{why === true && c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
 {soon !== null && <p class="cs-note">It's deleted <Time at={soon} format="moment" /> unless you use it before then.</p>}
 <style>
   .cs-facts { display: flex; flex-wrap: wrap; gap: var(--space-line) var(--gap-rows); margin: 0; font-size: var(--text-sm); color: var(--fg-muted); }
