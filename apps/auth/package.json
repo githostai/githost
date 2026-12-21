@@ -40,6 +40,7 @@
     "./deletion-client": "./src/deletion/deletion-client.ts",
     "./removal-client": "./src/removal/removal-client.ts",
     "./agents-client": "./src/agents/agents-client.ts",
+    "./port-client": "./src/port/port-client.ts",
     "./codespace": "./src/codespace/codespace.ts",
     "./codespace-client": "./src/codespace/codespace-client.ts",
     "./place": "./src/place/place.ts",
