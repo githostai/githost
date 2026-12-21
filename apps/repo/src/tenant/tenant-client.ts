@@ -908,6 +908,25 @@ async function putTenantAccess(
   ).json<Reach.GrantPut>();
 }
 
+/** The same, S(auth, program): a program's start gives its lead write here, for the person who pressed it. */
+async function putTenantAccessByProgram(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  repoId: number,
+  accountId: number,
+  cause: Audit.Cause,
+): Promise<Reach.GrantPut> {
+  return (
+    await callTenant(
+      access,
+      ref,
+      "PUT",
+      "/reach/access/" + seg(repoId) + "/" + seg(accountId),
+      { cause },
+    )
+  ).json<Reach.GrantPut>();
+}
+
 /**
  * `POST /reach/named` (auth `named`, on the maker's seal): the repositories here a new agent's grant names,
  * given to it, or with no agent yet, which couldn't be.
@@ -2504,6 +2523,7 @@ export {
   pullTenantFeed as pull,
   putTenantAccess as putAccess,
   putAccessByAdmin,
+  putTenantAccessByProgram as putAccessByProgram,
   putBaseByAdmin,
   putMemberByAdmin,
   nameTenantOwner as nameOwner,

@@ -7,6 +7,7 @@ import type { LimitNamespace } from "@githost/lib/limits";
 import type {
   D1Database,
   DurableObjectNamespace,
+  Fetcher,
   R2Bucket,
   WorkerVersionMetadata,
 } from "@cloudflare/workers-types";
@@ -21,6 +22,8 @@ interface AuthEnv {
   readonly AccountDomain: DurableObjectNamespace;
   /** Each address's, credential's or account's limits, on its own object (limit/limit-domain.ts): auth's own and the fronts'. */
   readonly LimitDomain: LimitNamespace;
+  /** repo's service scope: a program's start makes its repository there (proposal-steps.ts). */
+  readonly RepoService: Fetcher;
   /** repo's Domains (auth → repo): an account's Tenant and Inbox, the agents' RunnerQueue. */
   readonly RepoDomain: DurableObjectNamespace;
   readonly TenantDomain: DurableObjectNamespace;

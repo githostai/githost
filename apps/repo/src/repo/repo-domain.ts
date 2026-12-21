@@ -699,6 +699,19 @@ class RepoDomain extends DurableObject<Env> {
         const body = Messages.parseHandBack(await readJson(routing.request));
         return json(await AgentWorkOps.handBack(access, body, Date.now()));
       }
+      case "made": {
+        requireAccepted(
+          matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
+            .route,
+          opened,
+        );
+        const entry = AuditSql.ofAct(
+          access.context.sql,
+          routing.url.searchParams.get("act") ?? "",
+          "repository",
+        );
+        return json({ made: entry !== undefined && entry.before === null });
+      }
       case "transfer":
         return this.routeTransfer(access, next, opened);
       case "events":

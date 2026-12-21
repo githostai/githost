@@ -3236,6 +3236,31 @@ function selectAuthorHistory(
     .one();
 }
 
+/**
+ * The issue `author` opened since a moment with this very title and body, the newest: what a program's
+ * start whose answer was lost made. Looks through at most their newest 20 here.
+ */
+function selectOpenedSince(
+  sql: SqlStorage,
+  asked: {
+    readonly author: Repo.AccountId;
+    readonly title: string;
+    readonly body: string;
+    readonly since: number;
+  },
+): number | undefined {
+  return sql
+    .exec<{ number: number }>(
+      "SELECT number FROM (SELECT number, is_pull, title, body, created_at FROM issues WHERE author_id = ? " +
+        "ORDER BY number DESC LIMIT 20) WHERE is_pull = 0 AND created_at >= ? AND title = ? AND body = ? LIMIT 1",
+      asked.author,
+      asked.since,
+      asked.title,
+      asked.body,
+    )
+    .toArray()[0]?.number;
+}
+
 // ---- reactions ----
 
 function selectReactionCounts(
@@ -4703,6 +4728,7 @@ export {
   purgeReactions,
   selectLastCommentAt,
   selectAuthorHistory,
+  selectOpenedSince,
   selectCommenters,
   selectLabelIdsAfter,
   selectMilestoneNumbersAfter,
