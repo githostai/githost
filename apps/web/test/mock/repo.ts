@@ -2921,6 +2921,12 @@ export class RepoDomain {
               ]
             : [],
       });
+    // Discarding the viewer's pending review: kept in its history, as pending/<id> (githost#416).
+    if (
+      request.method === "DELETE" &&
+      /^\/pulls\/\d+\/reviews\/pending$/.test(url.pathname)
+    )
+      return new Response(null, { status: 204 });
     if (
       request.method === "POST" &&
       (url.pathname === "/issues/versions/delete" ||

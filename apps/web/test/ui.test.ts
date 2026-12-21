@@ -672,6 +672,34 @@ void describe("server rendering", () => {
     assert.doesNotMatch(after, /Rows with quotes break\./);
   });
 
+  void test("a discarded review's notice links its history, to restore it (githost#416)", async () => {
+    const at = `${base}/acceptance/atlas/pull/2`;
+    const done = await fetch(at, {
+      method: "POST",
+      body: new URLSearchParams({ action: "discard-review", pending: "9" }),
+      headers: {
+        cookie: `githost_session=${SESSION}`,
+        origin: base,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      redirect: "manual",
+    });
+    assert.equal(done.status, 303);
+    const flashed =
+      /githost_flash=[^;]*/.exec(done.headers.get("set-cookie") ?? "")?.[0] ??
+      "";
+    const page = await (
+      await fetch(new URL(done.headers.get("location") ?? "", base), {
+        headers: { cookie: `githost_session=${SESSION}; ${flashed}` },
+      })
+    ).text();
+    assert.match(page, /Review discarded, and nobody saw it\./);
+    assert.match(
+      page,
+      /href="[^"]*\/history\?thing=pending%2F9[^"]*"[^>]*>Restore it</,
+    );
+  });
+
   void test("/issues lists your issues across repositories, by whose they are (githost#359)", async () => {
     const get = async (path: string) =>
       (
