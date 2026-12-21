@@ -285,6 +285,12 @@ page. Either way the choice is kept:
   move the agent afterwards. If that computer doesn't take agents from whoever starts it, the start is refused
   and stays off githost. A start on githost spends your Claude credential, so this needs one, and
   each start asks for the most the agent may spend.
+- **On your own codespace,** for your own agents, with the Claude signed in there. A start you make, or an issue
+  you assign, brings it up and runs githost-runner there if it isn't standing by. Any other start, such as a
+  message waking the agent or another agent starting it, waits until you let agents work there. A start also
+  waits while nobody is signed in to Claude there, and the agent's page says so. Agents there work under their
+  own names. Otherwise it's as your own computer is: where Claude Code's sandbox can't start, they run without
+  it.
 
 The choice holds from the agent's next start, and for the agents it starts: those run only where it may.
 An agent can't choose another place, for itself or for one it starts.

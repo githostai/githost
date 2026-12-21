@@ -1470,11 +1470,10 @@ const COMPACT_STATES: readonly SessionCompact["state"][] = [
 const isCompactState = (value: unknown): value is SessionCompact["state"] =>
   COMPACT_STATES.some((s) => s === value);
 
-/** Why a start is held on its person: their codespace's sandbox, githost-runner, a sign-in, or their computer offline. */
-type MachineAskReason = "sandbox" | "runner" | "sign-in" | "offline";
+/** Why a start is held on its person: githost-runner, a sign-in, or their computer offline. */
+type MachineAskReason = "runner" | "sign-in" | "offline";
 
 const MACHINE_ASK_REASONS: readonly MachineAskReason[] = [
-  "sandbox",
   "runner",
   "sign-in",
   "offline",
