@@ -5134,6 +5134,8 @@ describe("the supervisor tools", () => {
                       activity,
                       activitySince: 0,
                       activityAt: 0,
+                      waits: null,
+                      wakeAt: null,
                       models: [],
                     },
                     renewedBy: null,
