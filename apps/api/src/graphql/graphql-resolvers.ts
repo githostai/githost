@@ -34,7 +34,7 @@ import type * as Pulls from "@githost/repo/pulls";
 import type * as Releases from "@githost/repo/releases";
 import type * as Repo from "@githost/repo/repo";
 import type * as Refs from "@githost/repo/refs";
-import type { Directory } from "@githost/repo/tenant";
+import type { Directory, IssueTypes } from "@githost/repo/tenant";
 import type { Names } from "@githost/rest/names";
 import type { RepoCreate } from "@githost/rest/repos";
 import {
@@ -345,6 +345,48 @@ function assigneeIdOf(id: string): number {
   return Number(n);
 }
 
+/** An issue type of `owner`'s. */
+function issueTypeOf(
+  owner: string,
+  t: Omit<IssueTypes.Val, "color" | "createdAt" | "updatedAt"> & {
+    readonly color: string | null;
+  },
+) {
+  return {
+    id: issueTypeNodeId(owner, t.typeId),
+    name: t.name,
+    description: t.description,
+    // GitHub's IssueTypeColor: one of its eight, upper case.
+    color: (t.color ?? "gray").toUpperCase(),
+    isEnabled: t.isEnabled,
+  };
+}
+
+interface IssueTypesArgs extends PageArgs {
+  readonly orderBy: {
+    readonly field: "CREATED_AT" | "NAME";
+    readonly direction: "ASC" | "DESC";
+  } | null;
+}
+
+/** A page of `owner`'s issue types (`issueTypeList`), oldest first unless `orderBy` says. */
+async function issueTypesOf(
+  ctx: GraphqlContext,
+  ownerId: number,
+  owner: string,
+  a: IssueTypesArgs,
+) {
+  // The Tenant answers them oldest first.
+  const types = [...(await ctx.data.issueTypes(ownerId))];
+  if (a.orderBy?.field === "NAME")
+    types.sort((x, y) => x.name.localeCompare(y.name, "en"));
+  if (a.orderBy?.direction === "DESC") types.reverse();
+  return sliceConnection(
+    types.map((t) => issueTypeOf(owner, t)),
+    a,
+  );
+}
+
 // ---- accounts ----
 
 /** An Actor (User, Bot or Organization) as the directory names it. */
@@ -373,6 +415,10 @@ class ActorNode {
    */
   rulesets(a: PageArgs): Connection<never> {
     return sliceConnection([], a);
+  }
+  /** An organization's issue types (`issueTypeList`). */
+  issueTypes(a: IssueTypesArgs) {
+    return issueTypesOf(this.ctx, this.a.id, this.a.login, a);
   }
   name(): string | null {
     const n = this.a.name;
@@ -1254,6 +1300,11 @@ class RepositoryNode {
       a,
     );
   }
+  /** Its owner's issue types, which its issues may carry (`issueTypeList`): gh issue create --type. */
+  issueTypes(a: IssueTypesArgs) {
+    const { ownerId, owner } = this.opened().dir;
+    return issueTypesOf(this.ctx, ownerId, owner, a);
+  }
   /** The repository's milestones in `states` (both when none or both): a page (`milestoneList`). */
   async milestones(a: MilestonesArgs) {
     const r = this.opened();
@@ -1907,16 +1958,7 @@ class IssueNode extends Conversation {
   /** Its issue type, as this repository holds its owner's types (issues-types.ts). */
   async issueType() {
     const t = (await this.shared()).value.type;
-    return t === null
-      ? null
-      : {
-          id: issueTypeNodeId(this.scope.dir.owner, t.typeId),
-          name: t.name,
-          description: t.description,
-          // GitHub's IssueTypeColor: one of its eight, upper case.
-          color: (t.color ?? "gray").toUpperCase(),
-          isEnabled: t.isEnabled,
-        };
+    return t === null ? null : issueTypeOf(this.scope.dir.owner, t);
   }
   /** This issue, as a link to it from another repository names it. */
   private key(): Issues.Elsewhere {
