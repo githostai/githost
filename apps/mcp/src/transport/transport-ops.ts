@@ -67,6 +67,7 @@ import {
 import { leftOutNotice } from "@githost/rest/bodies";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { noteCaller } from "../request-log.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** The header a 2025 client sends its session id back in. */
 const SESSION_HEADER = "mcp-session-id";
@@ -608,7 +609,7 @@ async function postMcp(
   const credential = bearerOf(request.headers.get("authorization"));
   if (credential === undefined) {
     // No credential is one that hasn't verified: the address is charged (the limiter, one call).
-    if (!(await chargeAddress(env.AnonLimiter, ip)))
+    if (!(await chargeAddress(limitOn(env.LimitDomain, "AnonLimiter"), ip)))
       return limited(null, ANON_PERIOD_S);
     return unauthorized(
       env,

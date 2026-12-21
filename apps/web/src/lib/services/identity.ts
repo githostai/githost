@@ -26,37 +26,24 @@ import { HttpError } from "@githost/lib/http-error";
 import { isChangeover } from "../changeover.ts";
 import type * as Rate from "@githost/lib/ratelimit";
 import {
-  PERIOD_MS,
-  type AddressLimiter,
-  type AddressNamespace,
-} from "@githost/auth/address";
+  LIMITS,
+  limitOn,
+  type Limiter,
+  type LimitName,
+} from "@githost/lib/limits";
 
 /** Whether auth's 401 says the credential itself is no good, which is all that drops a cookie. */
 const endsCookie = (e: HttpError): boolean =>
   e.type === BAD_CREDENTIALS.type || endedAgentMessage(e) !== undefined;
 
-/** One of an address's limits as web charges it (addressLimiter): whether `key` is still under. */
-export interface AnonLimiter {
-  limit(options: { key: string }): Promise<{ success: boolean }>;
-}
+/** One of an address's limits as web charges it: whether `key` is still under (@githost/lib/limits). */
+export type AnonLimiter = Limiter;
 
-/** The address limits' period, seconds: how long an address that went over is refused (@githost/auth/address). */
-export const ANON_PERIOD_S = PERIOD_MS / 1000;
+/** The anonymous limit's period, seconds: how long an address that went over is refused. */
+export const ANON_PERIOD_S = LIMITS.AnonLimiter.periodMs / 1000;
 
-/**
- * `limiter`, counted on the address's own object in auth (AddressDomain): one call per charged
- * request, and every request of one address reaches the one object, wherever it's served.
- */
-export function addressLimiter(
-  addresses: AddressNamespace,
-  limiter: AddressLimiter,
-): AnonLimiter {
-  return {
-    limit: async ({ key }) => ({
-      success: await addresses.getByName(key).charge(limiter),
-    }),
-  };
-}
+/** A limit counted on each address's own object in auth (LimitDomain): one call per charged request. */
+export const addressLimiter = limitOn;
 
 export type ViewerKind = "agent" | "user";
 
@@ -110,8 +97,8 @@ function isOver(over: Map<string, number>, key: string, now: number): boolean {
   return false;
 }
 
-/** Which of an address's limits a charge is on (@githost/auth/address). */
-export type { AddressLimiter };
+/** Which of an address's limits a charge is on (@githost/lib/limits). */
+export type AddressLimiter = LimitName;
 
 /**
  * Charge `key` one request on `limiter` (addressLimiter): whether it's still under. A limiter that

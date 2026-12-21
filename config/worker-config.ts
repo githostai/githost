@@ -171,16 +171,6 @@ export function workerConfig(
   }
   for (const q of own.queues.producers)
     env[q.binding] = bindings.queue({ name: q.queue });
-  for (const l of own.ratelimits) {
-    if (production && l.namespaceId === "")
-      throw new Error(
-        `${role}: ${l.binding} has no namespace id; an instance's config sets it (selfhost), since ids are per account`,
-      );
-    env[l.binding] = bindings.rateLimit({
-      namespace: l.namespaceId,
-      simple: { limit: l.limit, period: l.period },
-    });
-  }
   // Push hooks run in the hooks Worker's Loader, on every instance (lead's call: no switch).
   if (role === "hooks") env.HookLoader = bindings.workerLoader();
   // Which upload it runs, in both modes (Miniflare binds one locally, untagged).
