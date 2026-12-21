@@ -4413,6 +4413,47 @@ describe("a computer that went offline with agents on it, to its person", () => 
     });
   });
 
+  it("tells a person their own codespace went offline with their agent on it, where their maker's line is skipped", async () => {
+    await world();
+    await inAccount(ACCOUNTS.person, (context) => {
+      RunnerSql.insert(context.sql, {
+        accountId: ACCOUNTS.person,
+        id: "cs1",
+        name: "harbor",
+        kind: "codespace",
+        capacity: 2,
+        hash: null,
+        agentId: null,
+        createdBy: ACCOUNTS.person,
+      });
+    });
+    const linked = await call(
+      ACCOUNTS.person,
+      await serviceSeal("auth", "runner-queue/moved", { for: ACCOUNTS.person }),
+      "POST",
+      "/runner/link",
+      {
+        kind: "runner/link",
+        ownerId: ACCOUNTS.person,
+        runner: "cs1",
+        online: false,
+        at: 10,
+        stopped: { leftAt: 10, count: 1, agents: [AGENT] },
+      },
+    );
+    expect(linked.status).toBe(204);
+    expect(
+      (await sentTo(env.InboxDomain, "i" + String(ACCOUNTS.person)))
+        .filter((m) => m.path === "/deliver")
+        .map((m) => JSON.stringify(m.body))
+        .filter((b) => b.includes("computer-offline:cs1:10")),
+    ).toEqual([
+      expect.stringContaining(
+        "harbor went offline, and 1 agent stopped with it",
+      ),
+    ]);
+  });
+
   it("names on an organization's computer only the agents its person sees there, and counts the rest", () => {
     const agents = new Map([
       [1, { login: "acme/round-44", ownerId: 100 }],

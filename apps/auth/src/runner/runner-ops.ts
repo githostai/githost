@@ -298,7 +298,8 @@ async function linkRunner(
   const { stopped } = message;
   if (!kept || stopped === undefined) return;
   const runner = RunnerSql.select(context.sql, ref);
-  if (runner === undefined || runner.kind !== "local") return;
+  // A person's computer or their own codespace: a container is its agent's, and never goes this way.
+  if (runner === undefined || runner.kind === "container") return;
   try {
     await tellComputersPerson(access, runner, message.online, stopped);
   } catch (error) {
@@ -308,8 +309,9 @@ async function linkRunner(
 
 /**
  * A computer's person, told that it went offline with agents on it, or that it's back (3 calls at
- * most): for a person's own computer, that person; for an organization's, whoever added it, while
- * they're still among its members, who can read its computers (1). An agent is named only where its
+ * most): for a person's own computer or codespace, that person; for an organization's computer,
+ * whoever added it, while they're still among its members, who can read its computers (1), the rule
+ * runnerBack's page link follows (session-ops.ts): if that page narrows to owners, this moves with it. An agent is named only where its
  * person sees it on the computer's page: always on their own computer; on an organization's, the
  * organization's agents and their own. The rest are counted. The logins from the directory (1), and one
  * delivery (1), one line for the leaving, which its coming back settles. Its agents' makers hear
