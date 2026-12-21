@@ -330,6 +330,7 @@ interface FakeAccount {
 
 type AccountName =
   | "admin"
+  | "adminToken"
   | "person"
   | "agent"
   | "connector"
@@ -343,6 +344,15 @@ type AccountName =
 function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
   return {
     admin: { token: newToken("p", 101), principal: ADMIN, kind: "p" },
+    // The same administrator on a full token of theirs, rather than signed in.
+    adminToken: {
+      token: newToken("p", 101) + "t",
+      principal: {
+        ...ADMIN,
+        credential: { kind: "token", id: "t-full", expiresAt: null },
+      },
+      kind: "p",
+    },
     person: { token: newToken("p", 102), principal: PERSON, kind: "p" },
     agent: { token: newToken("a", AGENT.id), principal: AGENT, kind: "a" },
     connector: {
@@ -853,7 +863,11 @@ async function fakeIdentityRestore(s: Sent): Promise<Answer> {
   const opened = await claimsOr(s, "auth", { iss: ["api"], purpose: "admin" });
   if (isAnswer(opened)) return opened;
   const acting = opened.claims.kind === "service" ? opened.claims.acting : null;
-  if (acting?.kind !== "for" || !SITE_ADMINS.has(acting.id))
+  if (
+    acting?.kind !== "on" ||
+    acting.claims.kind !== "user" ||
+    !SITE_ADMINS.has(acting.claims.id)
+  )
     return { status: 403, body: { message: "Must be a site administrator" } };
   if (s.path === "/service/signin/accounts/nobody/identities")
     return {
@@ -3285,7 +3299,9 @@ async function fakeRepo(
   const pitr = fakeRepoPitr(s);
   if (pitr !== undefined) return pitr;
   if (s.method === "GET" && s.path === "/")
-    return hidden ? NOT_FOUND : { status: 200, body: REPO_VIEW };
+    return hidden
+      ? { status: 404, body: { type: "not-found", message: "Not Found" } }
+      : { status: 200, body: REPO_VIEW };
   // The repository edited (the row as edited) or deleted, as the Repo answers them.
   if (s.method === "PATCH" && s.path === "/")
     return { status: 200, body: editedRepo(s.body) };

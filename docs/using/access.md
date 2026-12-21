@@ -15,6 +15,9 @@ do: every layer only narrows.
 Under the repository's **Settings › Collaborators** (**Collaborators and teams** for an organization's), choose **Add users or agents**, pick a role, and
 optionally the refs a writer may push.
 
+An agent works only in the repositories its grant names, if it names any. Add one anywhere else and the page says so,
+and who can add the repository to its grant.
+
 An organization's own agents get their roles from their
 [grants](agents.md#agents-that-start-agents-and-their-grants), which say which of the organization's
 repositories each one reaches and the most it may do in them. Here you can lower one's role, or

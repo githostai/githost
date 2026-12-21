@@ -61,6 +61,7 @@ import {
   CALLER_CALLS,
   GRAPHQL_SUBREQUESTS,
   REST_ROUTES,
+  REFUSAL_CALLS,
   apiMaxSubrequests,
 } from "../src/routes.ts";
 import {
@@ -74,7 +75,7 @@ import {
   update,
   type FakeWorld,
 } from "./fakes.ts";
-import { ADMIN_AUTH, ORIGIN, call } from "./http.ts";
+import { ADMIN_AUTH, ORIGIN, call, lastStatus } from "./http.ts";
 import { SESSION, sessionAccount } from "./session-fakes.ts";
 import { TOKEN_ID, tokenAccount } from "./token-fakes.ts";
 
@@ -116,11 +117,13 @@ function runnerWorld(): FakeWorld {
         ? { status: 200, body: { seal: "seal", runner: "rn-1", ownerId: 9 } }
         : s.path.startsWith("/session/token")
           ? { status: 200, body: { token: "t", expiresAt: 1000 } }
-          : s.path.startsWith("/transcripts/")
-            ? { status: 200, body: { bytes: 1, final: false } }
-            : s.path === "/session/ends"
-              ? { status: 200, body: {} }
-              : undefined,
+          : s.path === "/transcripts/s-1/changes"
+            ? { status: 200, body: { at: 1 } }
+            : s.path.startsWith("/transcripts/")
+              ? { status: 200, body: { bytes: 1, final: false } }
+              : s.path === "/session/ends"
+                ? { status: 200, body: {} }
+                : undefined,
     runnerQueue: (s) =>
       s.path === "/"
         ? {
@@ -217,6 +220,13 @@ const RUNNER_CALLS: readonly (readonly [
     "/api/runner/sessions/:id/transcript",
     "/api/runner/sessions/s-1/transcript?offset=0",
     "x",
+    true,
+  ],
+  [
+    "PUT",
+    "/api/runner/sessions/:id/changes",
+    "/api/runner/sessions/s-1/changes",
+    '{"clones":[]}',
     true,
   ],
 ];
@@ -4585,6 +4595,13 @@ const CASES: readonly Case[] = [
       ],
       [
         "GET",
+        "/:session_id/changes",
+        "/" + SESSION + "/changes",
+        undefined,
+        "person",
+      ],
+      [
+        "GET",
         "/:session_id/transcript.jsonl",
         "/" + SESSION + "/transcript.jsonl",
         undefined,
@@ -5280,7 +5297,11 @@ describe("each route's subrequest bound", () => {
   for (const c of CASES)
     it(c.method + " " + c.route + ": " + c.name, async () => {
       const w = await c.run();
-      const bound = boundOf(c.method, c.route);
+      // A refusal under a repository's path is checked once more on its way out.
+      const refused =
+        /^\/api\/(v3\/)?repos\/:owner\/:repo(\/|$)/.test(c.route) &&
+        lastStatus(w) >= 400;
+      const bound = boundOf(c.method, c.route) + (refused ? REFUSAL_CALLS : 0);
       if (c.exact) expect(w.subrequests()).toBe(bound);
       else expect(w.subrequests()).toBeLessThanOrEqual(bound);
     });
@@ -6153,6 +6174,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/keys/use": 2,
       "POST /api/runner/sessions/:id/token": 3,
       "PUT /api/runner/sessions/:id/transcript": 3,
+      "PUT /api/runner/sessions/:id/changes": 3,
       ...Object.fromEntries(
         [
           "POST ",
