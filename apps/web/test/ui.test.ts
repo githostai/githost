@@ -4739,7 +4739,7 @@ void describe("server rendering", () => {
     // How many at once is set on the computer, and the page says where.
     assert.match(
       one,
-      /<dt>Agents at once<\/dt><dd>\d+\. To change it, edit <code>capacity<\/code>/,
+      /<dt[^>]*>Agents at once<\/dt><dd[^>]*>\d+\. To change it, edit <code[^>]*>capacity<\/code>/,
     );
     assert.doesNotMatch(one, /value="capacity"/);
     // Who may start agents on it: whoever registered it adds and takes off, by name and by id.

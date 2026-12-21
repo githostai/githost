@@ -4004,7 +4004,6 @@ const CASES: readonly Case[] = [
     [
       ["GET", "", undefined],
       ["GET", "/:runner_id", undefined],
-      ["PATCH", "/:runner_id", { capacity: 2 }],
       ["DELETE", "/:runner_id", undefined],
       ["GET", "/:runner_id/allowed", undefined],
       ["PUT", "/:runner_id/allowed/:login", undefined],
