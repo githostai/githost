@@ -46,6 +46,8 @@ function describe(body: unknown): string {
       return `an owner made a member: organization ${id("orgId")}, member ${id("memberId")}`;
     case "mod-run":
       return `a mod's run: repository ${id("repoId")}, run ${id("run")}`;
+    case "codespace-look":
+      return `word to ask again who may use a codespace: account ${id("accountId")}, codespace ${name("codespaceId")}`;
     case "usage-notice":
       return `a usage notice: account ${id("tenantId")}, ${name("metric")} ${id("level")}%`;
     case "credential-leaked": {

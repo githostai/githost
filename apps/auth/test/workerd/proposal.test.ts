@@ -101,6 +101,33 @@ describe("a proposal", () => {
     });
   });
 
+  it("names a repository they have, or one to make when it doesn't say, and nothing else", async () => {
+    await makeWorld(SESSION_FIXTURES.start);
+    const theirs = { owner: "ada", name: "street-names", visibility: null };
+    const had = await call(await chat(), "POST", "/proposals", {
+      ...ASK,
+      repository: { ...theirs, exists: true },
+    });
+    expect(had.status).toBe(201);
+    expect(at(had.body, "repository", "exists")).toBe(true);
+    const made = await call(await chat(), "POST", "/proposals", {
+      ...ASK,
+      repository: theirs,
+    });
+    expect(at(made.body, "repository", "exists")).toBe(false);
+    const read = await call(
+      await signedIn(),
+      "GET",
+      `/proposals/${String(at(had.body, "id"))}`,
+    );
+    expect(at(read.body, "repository", "exists")).toBe(true);
+    const odd = await call(await chat(), "POST", "/proposals", {
+      ...ASK,
+      repository: { ...theirs, exists: "yes" },
+    });
+    expect(odd.status).toBe(422);
+  });
+
   it("changes only at the version it was read at, and not once it's pressed", async () => {
     await makeWorld(SESSION_FIXTURES.start);
     const { body } = await call(await chat(), "POST", "/proposals", ASK);
