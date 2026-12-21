@@ -1361,6 +1361,11 @@ export interface CodeActions {
        */
       lent?: readonly string[] | undefined;
       reach?: string | null | undefined;
+      /**
+       * With push protection on, the hashes of the keys its writer took a bypass for: another service's key in what
+       * it makes refuses it otherwise (422 with `outside`, OutsideFound's). Absent, nobody looks for one.
+       */
+      outside?: readonly string[] | undefined;
     };
     answer: {
       oid: string;

@@ -35,6 +35,7 @@ import { MAX_UNUSED_BYTES, MAX_UNUSED_OBJECTS } from "./objects.ts";
 import { isOwn, mainTip, reachOf, tipsOf } from "./objects-own.ts";
 import * as ObjectsSql from "./objects-sql.ts";
 import * as Leaked from "../repo/leaked.ts";
+import * as SecretScanningSql from "../secret-scanning/secret-scanning-sql.ts";
 
 /** Tries before giving up on storage being rewritten, or a ref that keeps moving, under a call. */
 const TRIES = 2;
@@ -50,6 +51,27 @@ const FOR = "refs/for/";
 const MAX_LENDERS = 4;
 /** A pack key's owner: the repository whose prefix it's under (git-fetch.ts storageKey). */
 const OWNER_PREFIX = /^r(\d+)\//;
+
+/** The engine's refusal's `outside` and `outsideMore` (outside.rs Found: type, hash, line), when that's what it is. */
+function outsideIn(
+  detail: Readonly<Record<string, unknown>> | undefined,
+): { found: Leaked.OutsideFound[]; more: boolean } | null {
+  const listed = detail?.["outside"];
+  if (!Array.isArray(listed)) return null;
+  const found = listed.flatMap((k: unknown): Leaked.OutsideFound[] => {
+    if (typeof k !== "object" || k === null) return [];
+    const type: unknown = Reflect.get(k, "type");
+    const hash: unknown = Reflect.get(k, "hash");
+    const line: unknown = Reflect.get(k, "line");
+    return typeof type === "string" &&
+      typeof hash === "string" &&
+      /^[0-9a-f]{64}$/.test(hash) &&
+      typeof line === "number"
+      ? [{ type, hash, path: "the object", line }]
+      : [];
+  });
+  return { found, more: detail?.["outsideMore"] === true };
+}
 
 function fail(status: number, type: string, message: string): never {
   throw new HttpError({ status, type, message });
@@ -281,6 +303,9 @@ async function make(
             tips,
             strangers,
             unreadable: unreadableOf(context, packs),
+            ...(repo.settings.secretScanningPushProtection
+              ? { outside: SecretScanningSql.allowedFor(sql, id, now) }
+              : {}),
             ...(lent.length === 0
               ? {}
               : {
@@ -295,7 +320,12 @@ async function make(
         );
       let r = await ask(strangers.length === 0 ? [] : mainTip(context));
       // What it names may be on another branch than the default one, which nearly every commit named is.
-      if (!r.ok && strangers.length > 0 && Leaked.foundIn(r.detail) === null)
+      if (
+        !r.ok &&
+        strangers.length > 0 &&
+        Leaked.foundIn(r.detail) === null &&
+        outsideIn(r.detail) === null
+      )
         r = await ask(tipsOf(context));
       if (!r.ok) {
         // Secret scanning: githost's own tokens in what the engine made refuse it, nothing stored, and
@@ -303,6 +333,18 @@ async function make(
         const leaked = Leaked.foundIn(r.detail);
         if (leaked !== null)
           throw await Leaked.refusal(access, leaked, "a git object");
+        // Another service's key, which its writer took no bypass for: nothing stored (≤1 call).
+        const outside = outsideIn(r.detail);
+        if (outside !== null) {
+          const refusal = await Leaked.outsideRefusal(
+            access,
+            outside,
+            id,
+            now,
+            "this object",
+          );
+          if (refusal !== null) throw refusal;
+        }
         return fail(422, "validation", r.message);
       }
       const { oid, kind, pack, names, value } = r.value;

@@ -876,7 +876,10 @@ pub(crate) fn refused_for_tokens(made: Res<Out>) -> Res<Out> {
     match made {
         Err(e) => match e.downcast::<super::leaked::TokensFound>() {
             Ok(t) => Ok(Out::Json(422, json!({"error": t.to_string(), "tokens": t.found, "tokensMore": t.more}))),
-            Err(e) => Err(e),
+            Err(e) => match e.downcast::<super::outside::KeysFound>() {
+                Ok(k) => Ok(Out::Json(422, json!({"error": k.to_string(), "outside": k.found, "outsideMore": k.more}))),
+                Err(e) => Err(e),
+            },
         },
         ok => ok,
     }
@@ -903,7 +906,11 @@ fn store(cfg: &Cfg, repo: &str, o: &Value, write: impl FnOnce(&mut dyn std::io::
     // Clean, it's uploaded, then moved into the repository's cache as the same pass indexed it.
     let look = tmp.join(format!("look-{}", key.replace('/', "_")));
     let into = super::objects_dir(cfg, repo).join("pack");
-    let indexed = super::look_made(&look, &path, &into, || super::upload(cfg, key, &path))?;
+    // `outside`, from an object made over the git database API with push protection on: the hashes of the keys its
+    // writer took a bypass for. A merge's carries none.
+    let allow: Option<Vec<String>> =
+        o.get("outside").and_then(Value::as_array).map(|a| a.iter().filter_map(|h| h.as_str().map(String::from)).collect());
+    let indexed = super::look_made(&look, &path, &into, allow.as_deref(), || super::upload(cfg, key, &path))?;
     // Stored with its index, or not at all (the delete takes both).
     if let Some(i) = &indexed.index_path
         && let Err(e) = super::ranged::store_index(cfg, key, i)
@@ -1517,6 +1524,22 @@ mod carry_tests {
         let (status, v) = made("3-make.pack", "nothing here\n");
         assert_eq!(status, 200, "{v}");
         assert!(sent("3-make.pack"));
+        // Another service's key, looked for only when the request says which its writer may put there.
+        let key = format!("sk_live_{}", "aB3dE5fG7hJ9kLmNpQrStUvW");
+        let made_with = |name: &str, allow: Value| {
+            let o = json!({"write": repo, "key": format!("{repo}/{name}"), "outside": allow,
+                "object": {"kind": "blob", "content": format!("a\nSTRIPE={key}\n"), "encoding": "utf-8"}});
+            json_of(refused_for_tokens(super::super::make::make(&cfg, repo, &g(), None, None, &o)).unwrap())
+        };
+        let (status, v) = made_with("6-make.pack", json!([]));
+        assert_eq!((status, v["outside"][0]["type"].as_str(), v["outside"][0]["line"].as_u64()), (422, Some("stripe_api_key"), Some(2)), "{v}");
+        assert!(!v.to_string().contains(&key[8..]), "never the key: {v}");
+        assert!(!sent("6-make.pack"));
+        let allowed = super::super::leaked::hash(&key.as_bytes()[8..]);
+        assert_eq!(v["outside"][0]["hash"].as_str(), Some(allowed.as_str()));
+        let (status, v) = made_with("7-make.pack", json!([allowed]));
+        assert_eq!(status, 200, "a key its writer took a bypass for: {v}");
+        assert!(sent("7-make.pack"));
 
         let merge_with = |key: &str, message: &str| {
             let o = json!({"key": format!("{repo}/{key}"), "ours": ours.to_string(), "theirs": theirs.to_string(), "method": "merge",
