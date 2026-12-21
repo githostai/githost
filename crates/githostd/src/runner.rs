@@ -3552,6 +3552,7 @@ impl Runner {
     /// Make a person's codespace ready to work in (own_codespace.rs), and then let agents start. It asks
     /// githost what the codespace is opened on until it answers. Where githost doesn't say, there's nothing
     /// to do.
+    #[cfg(any(unix, test))]
     fn open_codespace(&self) {
         let Some(own) = &self.own else { return };
         let live = || !self.stopping.load(Ordering::Relaxed);
@@ -3646,6 +3647,7 @@ impl Runner {
     }
 
     /// Whose the person's commits here are, in their own git config, where they haven't said.
+    #[cfg(any(unix, test))]
     fn name_commits(&self, git: &crate::own_codespace::Git) {
         let Ok(env) = self.door_env(None) else { return };
         let config = |args: &[&str]| {
