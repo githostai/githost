@@ -98,7 +98,7 @@ async function authorize(
 }
 
 /** Authorize, then the person approves: the code on the client's redirect. */
-async function approvedCode(): Promise<string> {
+async function approvedCode(acts?: readonly string[]): Promise<string> {
   const asked = await authorize();
   expect(asked.status).toBe(303);
   const req = new URL(asked.location, ORIGIN).searchParams.get("req") ?? "";
@@ -106,6 +106,7 @@ async function approvedCode(): Promise<string> {
     asPerson("POST", "/service/oauth/consent", "consent", {
       request: req,
       approve: true,
+      ...(acts === undefined ? {} : { acts }),
     }),
   );
   expect(consented.status).toBe(200);
@@ -303,6 +304,7 @@ describe("a connected app in its person's audit log", () => {
     });
     // Its own name for itself is free text, so the entry leaves it out.
     expect(Object.keys(made?.after ?? {}).sort()).toEqual([
+      "acts",
       "app",
       "client",
       "endsAt",
@@ -348,7 +350,7 @@ describe("a connected app in its person's audit log", () => {
       );
       expect(() =>
         sql.exec(
-          "INSERT INTO ConnectorGrant SELECT 'x', clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, NULL FROM ConnectorGrant",
+          "INSERT INTO ConnectorGrant SELECT 'x', clientId, clientName, redirectUri, resource, scope, createdAt, endsAt, lastUsedAt, NULL, acts FROM ConnectorGrant",
         ),
       ).toThrow(/NOT NULL/);
     });
@@ -360,7 +362,7 @@ describe("a connected app in its person's audit log", () => {
       const { storage } = state;
       storage.sql.exec("DROP TRIGGER audit_app_ai");
       storage.sql.exec(
-        "INSERT INTO ConnectorGrant SELECT 'over', clientId, clientName, redirectUri, resource, scope, 1, 2, 1, NULL FROM ConnectorGrant",
+        "INSERT INTO ConnectorGrant SELECT 'over', clientId, clientName, redirectUri, resource, scope, 1, 2, 1, NULL, acts FROM ConnectorGrant",
       );
       const start = ConnectorSql.migrations.find(
         (m) => m.name === "audit-start",
@@ -371,12 +373,15 @@ describe("a connected app in its person's audit log", () => {
     const { entries } = await appEntries();
     const [made, started] = entries;
     expect(entries).toHaveLength(2);
+    // Recorded before a connection named its acts (connector/0004-acts), so the start has none.
+    const { acts: _acts, ...before } = made?.after ?? {};
     expect(started).toMatchObject({
       by: null,
       from: { act: null, why: "already-there" },
       before: null,
-      after: made?.after,
+      after: before,
     });
+    expect(started?.after).not.toHaveProperty("acts");
   });
 });
 
@@ -496,6 +501,36 @@ describe("connecting an OAuth client to mcp", () => {
     expect(field(shown, "endsAt")).toBe(
       Number(field(shown, "lastUsedAt")) + 30 * 24 * 60 * 60 * 1000,
     );
+  });
+
+  it("carries what its person approved by name to the seal and the connections list, and nothing githost doesn't know", async () => {
+    const pair = await exchangeCode(await approvedCode(["stop", "goals"]));
+    const verified = await verify(String(field(pair.body, "access_token")));
+    const opened = await openedAtRepo(String(verified.seal));
+    expect(JSON.stringify(opened?.claims)).toContain(
+      JSON.stringify({ acts: ["goals", "stop"] }).slice(1, -1),
+    );
+    const list = await send(
+      asPerson("GET", "/service/connections", "connections", null),
+    );
+    const [newest] = field(list.body, "connections") as readonly unknown[];
+    expect(field(newest, "acts")).toEqual(["goals", "stop"]);
+    // One approved for nothing by name has the seal every connection had before there was any.
+    const plain = await exchangeCode(await approvedCode());
+    const before = await verify(String(field(plain.body, "access_token")));
+    expect(
+      JSON.stringify((await openedAtRepo(String(before.seal)))?.claims),
+    ).not.toContain("acts");
+    // A name githost doesn't have is refused, not dropped: the page would have said it.
+    const asked = await authorize();
+    const wrong = await send(
+      asPerson("POST", "/service/oauth/consent", "consent", {
+        request: new URL(asked.location, ORIGIN).searchParams.get("req") ?? "",
+        approve: true,
+        acts: ["goals", "money"],
+      }),
+    );
+    expect(wrong.status).toBe(422);
   });
 
   it("makes none of its person's tokens: the seal it verifies to is a connector's", async () => {

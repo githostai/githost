@@ -161,6 +161,7 @@ const TENANT_TABLES: OwnerTables = {
       "which of its repositories' wikis the fact store holds, and how far each is sent",
     wiki_out: "wiki pages in flight to the fact store",
     agent_listing: "derived: what each agent's account and its statuses say",
+    agent_listing_counts: "derived, with agent_listing",
     agent_retired:
       "derived: the retired agents by when each last spoke, from their statuses",
     agent_incident: "derived: the agents stopped now, by cause",
@@ -213,6 +214,7 @@ const TENANT_TABLES: OwnerTables = {
     usage_periods: "the time the source spent for it each month",
     usage_applied: "which changes to usage are counted: with usage",
     reservations: "bytes held for pushes in flight",
+    reserved_totals: "what those hold: with reservations",
     ci_charges: "which CI charges are counted: with usage_periods",
     machine_months: "what its cloud machines cost each month on the source",
     machine_spend: "the same for each agent",
