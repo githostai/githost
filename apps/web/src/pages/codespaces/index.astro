@@ -152,7 +152,7 @@ const idle = whole && waiting < 2 && !page.rows.some((c) => c.agents > 0) ? page
                         <form method="post" action={here}>
                           <input type="hidden" name="name" value={c.name} />
                           <input type="hidden" name="said" value={c.displayName} />
-                          <Button type="submit" size="sm" variant="invisible" name="action" value="stand-by" aria-label={`Let agents work in ${c.displayName}`}>Let agents work here</Button>
+                          <Button type="submit" size="sm" name="action" value="stand-by" aria-label={`Let agents work in ${c.displayName}`}>Let agents work here</Button>
                         </form>
                       )}
                       {c.state !== "Failed" && <Button href={ownCodespacePath(c.name)} size="sm" aria-label={`${c.standing === "sign_in" ? "Sign in to Claude in" : "Open"} ${c.displayName}`}>{c.standing === "sign_in" ? "Sign in" : "Open"}</Button>}

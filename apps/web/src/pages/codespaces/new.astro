@@ -26,7 +26,7 @@ import { makeOwn, mayUseOn, type MayUse } from "../../lib/account/codespaces";
 import { myRepos } from "../../lib/account/repos";
 import { viewerRef } from "../../lib/account/read";
 import { formText } from "../../lib/form";
-import { codespacesPath, newCodespacePath, orgSettingsPath, ownCodespacePath, terminalsPath } from "../../lib/format";
+import { codespacesPath, newCodespacePath, orgPeoplePath, orgSettingsPath, ownCodespacePath, terminalsPath } from "../../lib/format";
 import { usdDown, usdExact } from "../../lib/money";
 import { safeNext } from "../../lib/next";
 import { readRepo, type RepoRead } from "../../lib/repo/read";
@@ -105,13 +105,15 @@ const [time, mine, use] = await Promise.all([machineTimeOf(services, viewerRef(s
 async function useOf(): Promise<MayUse | null> {
   if (repo === "") return null;
   const on = await named(repo);
-  if (typeof on === "string") return { may: false, said: on, mine: null };
+  if (typeof on === "string") return { may: false, said: on, mine: null, ask: null };
   setupFor = on.detail.name;
   setup = !strange(on);
   return mayUseOn(services, on.repoId);
 }
 /** To the cent, as a price is read. */
 const hour = (micros: number): string => usdExact(Math.round(micros / 1e4) / 100);
+/** What several are named after, as auth names them. */
+const base = name !== "" ? name : (repo.split("/")[1] ?? "") !== "" ? (repo.split("/")[1] ?? "") : "codespace";
 const left = time === null || time.limitMicros === null ? null : Math.max(0, time.limitMicros - time.usedMicros);
 const over = left === 0;
 ---
@@ -120,7 +122,7 @@ const over = left === 0;
     <Fragment slot="description">A computer of yours on githost, for you and your agents. Only you can open it.</Fragment>
   </PageHeader>
   {refused !== null && <Flash variant="danger" title="Not made." focus>{refused}</Flash>}
-  {use?.may === false && <Flash variant="attention" live={false}>{use.said}{use.mine !== null && <>{" "}<a href={`${orgSettingsPath(use.mine)}/codespaces`}>Change it</a></>}</Flash>}
+  {use?.may === false && <Flash variant="attention" live={false}>{use.said}{use.mine !== null && <>{" "}<a href={`${orgSettingsPath(use.mine)}/codespaces`}>Change it</a></>}{use.ask !== null && <>{" "}One of its <a href={orgPeoplePath(use.ask)}>owners</a> can change that.</>}</Flash>}
   <div class="cn">
     <form method="post" action={newCodespacePath()} class="cn-sheet" data-cn>
       <input type="hidden" name="next" value={next} />
@@ -159,7 +161,8 @@ const over = left === 0;
       <div class="cn-two">
         <div class="field">
           <label for="cn-name">Name <span class="hint">(optional)</span></label>
-          <input id="cn-name" name="name" type="text" maxlength={MAX_DISPLAY_NAME} value={name} autocomplete="off" placeholder="The repository's name" />
+          <input id="cn-name" name="name" type="text" maxlength={MAX_DISPLAY_NAME} value={name} autocomplete="off" placeholder="The repository's name" aria-describedby="cn-name-hint" />
+          <span class="hint" id="cn-name-hint" data-cn-names>{count > 1 ? `Each gets a number after it: ${base}-1 to ${base}-${String(count)}.` : ""}</span>
         </div>
         <div class="field">
           <label for="cn-count">How many</label>
@@ -173,7 +176,7 @@ const over = left === 0;
       </label>
       <div class="cn-foot">
         {time !== null && (
-          <p class="cn-cost" data-cn-cost aria-live="polite">
+          <p class="cn-cost" data-cn-cost data-left={left === null ? undefined : String(left)} aria-live="polite">
             <strong><span data-cn-hour>{hour(time.rates[size])}</span> for each hour it's awake.</strong> Nothing while it sleeps.
             {left !== null && time.limitMicros !== null ? <>{" "}It comes out of your monthly machine time, not your card: {usdDown(left / 1e6)} of {usdExact(time.limitMicros / 1e6)} is left.</> : <>{" "}It counts as machine time, and nobody charges you for it.</>}
           </p>
@@ -204,8 +207,16 @@ const over = left === 0;
     const count = Math.max(1, Number(form.querySelector<HTMLInputElement>("[name=count]")?.value ?? "1") || 1);
     const micros = Number(form.querySelector<HTMLInputElement>("[name=size]:checked")?.dataset["micros"] ?? "");
     make.textContent = count === 1 ? "Create codespace" : `Create ${String(count)} codespaces`;
+    const names = form.querySelector("[data-cn-names]");
+    const typed = form.querySelector<HTMLInputElement>("[name=name]")?.value.trim() ?? "";
+    const repo = form.querySelector<HTMLInputElement>("[name=repo]")?.value.split("/")[1]?.trim() ?? "";
+    const base = typed !== "" ? typed : repo !== "" ? repo : "codespace";
+    if (names) names.textContent = count === 1 ? "" : `Each gets a number after it: ${base}-1 to ${base}-${String(count)}.`;
     if (!cost || !hour || !(micros > 0)) return;
-    cost.textContent = count === 1 ? `${usd(micros)} for each hour it's awake.` : `${usd(micros)} for each hour one is awake, ${usd(micros * count)} with all ${String(count)}.`;
+    const left = Number(form.querySelector<HTMLElement>("[data-cn-cost]")?.dataset["left"] ?? "");
+    const hours = left > 0 ? Math.floor(left / (micros * count)) : null;
+    const lasts = hours === null ? "" : ` This month's machine time lasts about ${String(hours)} ${hours === 1 ? "hour" : "hours"} with ${count === 1 ? "it" : `all ${String(count)}`} awake.`;
+    cost.textContent = (count === 1 ? `${usd(micros)} for each hour it's awake.` : `${usd(micros)} for each hour one is awake, ${usd(micros * count)} with all ${String(count)}.`) + lasts;
   };
   form?.addEventListener("input", say);
   say();

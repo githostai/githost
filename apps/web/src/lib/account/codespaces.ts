@@ -206,6 +206,8 @@ export type MayUse =
       readonly said: string;
       /** The organization whose owners decided it, when the viewer is one and so can change it. */
       readonly mine: string | null;
+      /** The organization whose owners decided it, when the viewer isn't one: whom to ask. */
+      readonly ask: string | null;
     };
 
 /** Asked before they press, so nobody fills a form in for a no (1 call at auth, and 1 for the name in a no). */
@@ -223,6 +225,7 @@ export async function mayUseOn(s: Services, repoId: number): Promise<MayUse> {
           ? "This is a private fork of a repository you can't open any more, so you can't use a codespace on it."
           : "You can't open this repository.",
       mine: null,
+      ask: null,
     };
   s.budget.spend("directory accounts by id");
   const org = (await accountsByIds(await s.directory(), [use.by])).get(use.by);
@@ -233,8 +236,9 @@ export async function mayUseOn(s: Services, repoId: number): Promise<MayUse> {
       : `${who} chooses who may use codespaces on its private repositories, and you aren't on the list.`;
   return {
     may: false,
-    said: use.owner ? said : `${said} An owner can change that.`,
+    said,
     mine: use.owner ? (org?.login ?? null) : null,
+    ask: use.owner ? null : (org?.login ?? null),
   };
 }
 

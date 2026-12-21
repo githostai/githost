@@ -22,7 +22,14 @@ const { of, action, cancel } = Astro.props;
 const clean = ({ unpushed: u }: OwnCodespace): boolean => u !== null && u.commits === 0 && !u.uncommitted;
 const kept = of.filter((c) => c.repo !== null && !clean(c));
 const one = of.length === 1 ? of[0] : undefined;
-const title = one?.displayName ?? plural(of.length, "codespace");
+/** Each by name, up to four: nothing brings them back, so the question says which. */
+const names = of.map((c) => c.displayName);
+const title =
+  names.length <= 4
+    ? names.length === 1
+      ? names.join("")
+      : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`
+    : plural(of.length, "codespace");
 /** What was never pushed from one, in words; null when nobody has looked. */
 const lost = ({ unpushed: u }: OwnCodespace): string | null => {
   if (u === null) return null;
@@ -31,11 +38,11 @@ const lost = ({ unpushed: u }: OwnCodespace): string | null => {
 };
 const [it, its, it2] = one === undefined ? ["They", "their", "them"] : ["It", "its", "it"];
 ---
-<Confirm id="delete-codespace" title={`Delete ${title}?`} action={action} value="delete" confirm={`Delete ${title}`} cancel={cancel}>
+<Confirm id="delete-codespace" title={`Delete ${title}?`} action={action} value="delete" confirm={one === undefined ? `Delete ${plural(of.length, "codespace")}` : `Delete ${title}`} cancel={cancel}>
   {one !== undefined && kept.length > 0 && (
     <form slot="first" method="get" action={ownCodespacePath(one.name)}><button class="btn btn-primary">{one.repo === "lost" ? "Open it to save something first" : "Open it to push first"}</button></form>
   )}
-  {it} can't be brought back. Nobody can open {it2} from then on, you included, and githost then erases {its} saved disk{one === undefined && "s"}.
+  {names.length > 4 && <>{names.join(", ")}.{" "}</>}{it} can't be brought back. Nobody can open {it2} from then on, you included, and githost then erases {its} saved disk{one === undefined && "s"}.
   <Fragment slot="fields">
     {of.map((c) => <input type="hidden" name="name" value={c.name} />)}
     {one !== undefined && <input type="hidden" name="said" value={one.displayName} />}

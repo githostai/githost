@@ -10,7 +10,7 @@
 import Icon from "../../../../components/Icon.astro";
 import StateLabel from "../../../../components/StateLabel.astro";
 import { codespacesOn, mayUseOn } from "../../../../lib/account/codespaces";
-import { codespacesPath, orgSettingsPath, ownCodespacePath, repoParam } from "../../../../lib/format";
+import { codespacesPath, orgPeoplePath, orgSettingsPath, ownCodespacePath, repoParam } from "../../../../lib/format";
 import { readRepo } from "../../../../lib/repo/read";
 
 export const partial = true;
@@ -24,7 +24,7 @@ if (repo.moved) return nothing(404);
 const [{ rows, more }, use] = await Promise.all([codespacesOn(services, repo.repoId), mayUseOn(services, repo.repoId)]);
 Astro.response.headers.set("cache-control", "private, no-store");
 ---
-{!use.may && <p class="code-space-no" data-codespaces-no>{use.said}{use.mine !== null && <>{" "}<a href={`${orgSettingsPath(use.mine)}/codespaces`}>Change it</a></>}</p>}
+{!use.may && <p class="code-space-no" data-codespaces-no>{use.said}{use.mine !== null && <>{" "}<a href={`${orgSettingsPath(use.mine)}/codespaces`}>Change it</a></>}{use.ask !== null && <>{" "}One of its <a href={orgPeoplePath(use.ask)}>owners</a> can change that.</>}</p>}
 {rows.length > 0 && (
   <ul class="menu-list" aria-label="Your codespaces here">
     {rows.map((c) => (

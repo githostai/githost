@@ -7648,7 +7648,8 @@ void describe("server rendering", () => {
     const both = await text(
       send(`${C}?ask=delete&name=${WEEKS}&name=${HARBOR}`),
     );
-    assert.match(both, /Delete 2 codespaces\?/);
+    assert.match(both, /Delete week-numbers and harbor\?/);
+    assert.match(both, />Delete 2 codespaces</);
     assert.match(
       both,
       /3 commits on week-numbers, and changes that aren't committed/,
