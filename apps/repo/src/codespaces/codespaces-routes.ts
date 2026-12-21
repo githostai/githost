@@ -12,9 +12,6 @@ const MANAGE = [
   service(["auth"], "codespaces-user"),
 ];
 const NAME = ":name";
-/** Repo's export and restore of its own repository, for the administrator doing it (export/export-keys.ts). */
-const EXPORT = service(["repo"], "keys-export");
-const RESTORE = service(["repo"], "keys-restore");
 
 const CODESPACES_ROUTES: readonly Route[] = [
   {
@@ -137,32 +134,6 @@ const CODESPACES_ROUTES: readonly Route[] = [
     summary: "Remove one repository. 204.",
     // Rows: 16 R / 11 W at either size, with its audit entry and the copy for the owner (codespaces-rows.test.ts), and a quarter more.
     rows: { read: 20, written: 14 },
-  },
-  {
-    aspect: "codespaces",
-    method: "GET",
-    path: "/codespaces/export",
-    accepts: [EXPORT],
-    subrequests: 0,
-    summary:
-      "A repository's level only: a page of its secrets for its export, by name (?after= the last page's next), each box still sealed: Codespaces.ExportedSecrets.",
-    // Rows: 2 R / 0 W beside a few, 40 R / 0 W for a page of EXPORT_PAGE (codespaces-rows.test.ts), and a quarter more.
-    rows: { read: 50, written: 0 },
-  },
-  {
-    aspect: "codespaces",
-    method: "POST",
-    path: "/codespaces/restore",
-    accepts: [RESTORE],
-    subrequests: 0,
-    summary:
-      "A repository's level only, Codespaces.RestoreSecretsBody: a page of an export's secrets, each kept as sealed for the exported repository. Codespaces.RestoredSecrets; 409 secrets-here for a name this repository has set itself.",
-    // Rows: 24 R / 22 W for 2, 387 R / 402 W for a page of EXPORT_PAGE into a level then at MAX_SECRETS: the count once, and each secret's own row and audit entry (codespaces-rows.test.ts), and a quarter more.
-    rows: {
-      read: 130,
-      written: 10,
-      each: { read: 10, written: 13, most: 40 /* EXPORT_PAGE */ },
-    },
   },
   {
     aspect: "codespaces",

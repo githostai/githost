@@ -323,14 +323,6 @@ const CALLS = {
     const ref = refOf(f);
     return CredentialClient.changeToken(access, ref, arg(f, 0), f.body);
   },
-  "POST /tokens/:tokenId/exported": (
-    f: Fixture<Credential.ExportedByToken, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = account(f, sent);
-    const ref = refOf(f);
-    return CredentialClient.recordTokenExport(access, ref, arg(f, 0), f.body);
-  },
   "POST /credential/leaked": (
     f: Fixture<Credential.LeakedBody, unknown>,
     sent: Sent[],
@@ -512,13 +504,13 @@ const CALLS = {
     const ref = refOf(f);
     return AgentsClient.makePlaceholder(access, ref, f.body);
   },
-  "POST /agents/restore": (
-    f: Fixture<Agents.RebuildBody, unknown>,
+  "POST /agents/by-admin": (
+    f: Fixture<Agents.AdminCreateBody, unknown>,
     sent: Sent[],
   ) => {
     const access = account(f, sent);
     const ref = refOf(f);
-    return AgentsClient.restoreOwnedAgent(access, ref, f.body);
+    return AgentsClient.makeAgentByAdmin(access, ref, f.body);
   },
   "POST /acceptance/agents": (
     f: Fixture<{ readonly name: string }, unknown>,
@@ -1409,13 +1401,6 @@ const CALLS = {
     const access = service(f, sent);
     return ServiceClient.endLeaked(access, f.body);
   },
-  "POST /service/restore-seal": (
-    f: Fixture<{ readonly restore: string }, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = service(f, sent);
-    return ServiceClient.restoreSeal(access, f.body);
-  },
   "POST /service/credentials/verify": (
     f: Fixture<Credential.ServiceVerifyBody, unknown>,
     sent: Sent[],
@@ -1496,13 +1481,6 @@ const CALLS = {
     const access = service(f, sent);
     return ServiceClient.listIdentitiesOf(access, arg(f, 0));
   },
-  "POST /service/signin/accounts/:login/identities": (
-    f: Fixture<Service.IdentityRestoreBody, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = service(f, sent);
-    return ServiceClient.restoreIdentity(access, arg(f, 0), f.body);
-  },
   "GET /service/signin/identities": (f: AnyFixture, sent: Sent[]) => {
     const access = service(f, sent);
     return ServiceClient.listIdentities(access);
@@ -1520,13 +1498,6 @@ const CALLS = {
   ) => {
     const access = service(f, sent);
     return ServiceClient.registerAccount(access, f.body);
-  },
-  "POST /service/accounts/ids-above": (
-    f: Fixture<{ account: number; agent: number }, unknown>,
-    sent: Sent[],
-  ) => {
-    const access = service(f, sent);
-    return ServiceClient.raiseIdsAbove(access, f.body);
   },
   "GET /service/oauth/request": (f: AnyFixture, sent: Sent[]) => {
     const access = service(f, sent);

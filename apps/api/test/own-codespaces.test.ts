@@ -431,6 +431,83 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     expect(hidden.status).toBe(404);
   });
 
+  it("is nobody's but its person's: not a site administrator's who owns its repository's organization, nor an agent's, by any path", async () => {
+    // hubot's (102), on acceptance/pin; mona (101) is a site administrator and acceptance's owner.
+    const none = { count: 0, more: false };
+    const page = (codespaces: readonly unknown[]) => ({
+      status: 200,
+      body: { codespaces, next: null, all: none, waiting: none, up: none },
+    });
+    const w = fakeWorld({
+      account: (s: Sent): Answer | undefined => {
+        const theirs = s.name === "a102";
+        if (s.method === "GET" && s.path.startsWith("/codespaces?"))
+          return page(theirs ? [VAL] : []);
+        if (s.method === "GET" && s.path.startsWith("/codespaces/"))
+          return theirs
+            ? { status: 200, body: VAL }
+            : { status: 404, body: { message: "Not Found" } };
+        if (
+          s.method === "POST" &&
+          /^\/codespaces\/(start|stop|delete)$/.test(s.path)
+        )
+          return {
+            status: 200,
+            body: [
+              theirs
+                ? { name: NAME, done: true }
+                : { name: NAME, done: false, why: "not-found" },
+            ],
+          };
+        return undefined;
+      },
+    });
+    for (const who of [
+      "admin",
+      "adminToken",
+      "adminNarrow",
+      "agent",
+    ] as const) {
+      const auth = "Bearer " + w.accounts[who].token;
+      for (const path of [
+        "/api/v3/user/codespaces/" + NAME,
+        "/api/v3/user/codespaces/" + NAME + "?internal=true",
+      ])
+        expect(
+          (await call(w, "GET", path, { auth })).status,
+          who + " " + path,
+        ).toBe(404);
+      for (const path of [
+        "/api/v3/user/codespaces",
+        "/api/v3/repos/acceptance/pin/codespaces",
+      ]) {
+        const listed = await call(w, "GET", path, { auth });
+        expect(JSON.stringify(listed.body), who + " " + path).not.toContain(
+          NAME,
+        );
+      }
+      for (const act of ["start", "stop"])
+        expect([403, 404], who + " " + act).toContain(
+          (
+            await call(
+              w,
+              "POST",
+              "/api/v3/user/codespaces/" + NAME + "/" + act,
+              {
+                auth,
+              },
+            )
+          ).status,
+        );
+      expect([403, 404], who + " delete").toContain(
+        (await call(w, "DELETE", "/api/v3/user/codespaces/" + NAME, { auth }))
+          .status,
+      );
+    }
+    // Each asked its own Account, never hubot's.
+    expect(codespaceCalls(w).filter((s) => s.name === "a102")).toEqual([]);
+  });
+
   it("is made only signed in or on a full-access token, never a fine-grained one, by either path", async () => {
     for (const path of [
       "/api/v3/user/codespaces",
