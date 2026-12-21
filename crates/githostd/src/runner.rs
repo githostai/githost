@@ -2026,10 +2026,6 @@ const UNSANDBOXED: &str = "Agents here run without Claude Code's sandbox, which 
 const NO_SANDBOX_HERE: &str = "No agent can start in this codespace: Claude Code's sandbox, which keeps \
                                agents from your sign-ins here, can't start";
 
-/// On a person's computer, Claude Code's tools that write files: off, so that every write goes
-/// through the shell, which the sandbox holds to the agent's folder.
-const WALLED_DENY: [&str; 4] = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
-
 /// A job under way, counted (`Runner::at_work`) until it's dropped.
 struct AtWork(Arc<Runner>);
 
@@ -2099,10 +2095,9 @@ impl Runner {
             cfg_secrets.retain(|(k, _)| !CLAUDE_SIGN_IN.contains(&k.as_str()));
         }
         // On a person's computer every session is walled (walls.rs), and runs in `acceptEdits`
-        // whatever the config asked, with Claude Code's own file-writing tools off (WALLED_DENY),
-        // so every write goes through the sandboxed shell. githostd says so at startup when it
-        // changed the mode. (`default` and `dontAsk` are no use with nobody there to answer, and
-        // the others let a session do what the walls are there to stop.)
+        // whatever the config asked. githostd says so at startup when it changed the mode.
+        // (`default` and `dontAsk` are no use with nobody there to answer, and the others let a
+        // session do what the walls are there to stop.)
         let (permission_mode, mode_changed_from) =
             match (cfg.walled(), cfg.permission_mode.as_deref()) {
                 (true, None | Some("acceptEdits")) => (Some("acceptEdits".to_string()), None),
@@ -3284,10 +3279,9 @@ impl Runner {
             // It would make a folder the session can write the one whose settings, and hooks,
             // Claude Code takes. git's own worktrees work from its shell.
             deny.push("EnterWorktree".into());
-            // Claude Code's tools that write files run outside the sandbox, so nothing at the system's
-            // level keeps where they write. Off, every write goes through the shell, which the sandbox
-            // holds to the agent's folder. The first prompt says so (`prompt`).
-            deny.extend(WALLED_DENY.iter().map(|t| t.to_string()));
+            // Claude Code's tools that write files are on, as Claude Code has them: they run outside
+            // the sandbox, and the Read rules above (which hold every file tool) and the guard keep
+            // them from githostd's folder and other agents'.
             // Linux shows every process's environment under /proc, other sessions' too: a rule, as
             // well as the guard.
             if cfg!(target_os = "linux") {
@@ -4708,13 +4702,6 @@ impl Runner {
              may type into it. When you need something from a person, ask on githost (a comment on \
              your goal, or a mention), then end your turn: their answer wakes you."
         };
-        // On a person's computer the file tools don't write (WALLED_DENY), and an agent that
-        // isn't told tries them and is refused again and again.
-        if self.cfg.walled() {
-            p += "\nOn this computer Claude Code's Write, Edit and NotebookEdit tools are turned off: \
-                  write and edit files with your shell (a heredoc, \
-                  sed, a script), inside your own folder. Reading and searching work as usual.";
-        }
         // Nobody answers a prompt here, so a tool the session isn't allowed is refused at once
         // (`denyInsteadOfPrompting`). The person can allow it only if they hear which one.
         p += "\nIf a tool you need is refused, say in your githost status which one and what it was \

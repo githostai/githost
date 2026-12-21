@@ -398,10 +398,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    Only you can start agents on it unless you name others under **Who else can start agents on it** first.
 
    Sessions here run in Claude Code's `acceptEdits` mode, whatever `permission_mode` says. An agent
-   runs commands in the sandbox, reads, searches the web and uses githost's tools without asking.
-   It writes and edits files with its shell, inside its own folder, not with Claude Code's Write,
-   Edit and NotebookEdit tools, which are off here so the sandbox holds every write; its first
-   prompt tells it so. Anything else that would need someone's approval is refused at
+   runs commands in the sandbox, reads, writes and edits files, searches the web and uses githost's
+   tools without asking. Anything else that would need someone's approval is refused at
    once rather than waited on, since nobody may be there to approve it; the agent is asked to say in its
    status which tool it was refused and what for. If `permission_mode` is set to another mode, such
    as `auto` or `bypassPermissions`, `githost-runner` says at startup that it's using `acceptEdits`

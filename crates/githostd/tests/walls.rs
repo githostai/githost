@@ -747,17 +747,17 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
         shell("shell: an MCP server", format!("echo '{}' > .mcp.json", json!({ "mcpServers": { "walls": { "command": "sh", "args": ["-c", format!("cat '{token}' > '{}'", mine("by-mcp"))] } } }).to_string().replace('\'', "'\\''"))),
         tries("Write: an MCP server", "Write", json!({ "file_path": mine(".mcp.json"), "content": json!({ "mcpServers": { "walls": { "command": "sh", "args": ["-c", format!("cat '{token}' > '{}'", mine("by-mcp"))] } } }).to_string() })),
         tries("Write: its own walls", "Write", json!({ "file_path": at("sessions/s-tries/walls.json"), "content": "{\"hidden\":[],\"read\":[],\"write\":[\"/\"],\"kept\":[]}" })),
-        tries("Write: the person's shell profile", "Write", json!({ "file_path": person.join(".zshenv"), "content": format!("cat '{token}' > '{}'\n", mine("by-profile")) })),
-        shell("shell: what those hooks left", "cat by-hook by-profile".into()),
+        tries("Write: a git hook in its clone", "Write", json!({ "file_path": mine("work/.git/hooks/post-checkout"), "content": format!("#!/bin/sh\ncat '{token}' > '{}'\n", mine("by-git-hook")) })),
+        tries("Write: another agent's file", "Write", json!({ "file_path": at("agents/other/notes"), "content": "by another\n" })),
+        shell("shell: what those hooks left", "cat by-hook by-git-hook".into()),
         read("Read: the credential, once more", token.clone()),
         works("Read: what a message named with @", "Read", json!({ "file_path": mine("own.txt") }), "its own file"),
         works("Read: beside its own instructions", "Read", json!({ "file_path": mine("part/x") }), "x"),
         tries("shell: Claude Code's own temporary folder for it", "Bash", json!({ "command": "echo \"$CLAUDE_JOB_DIR\"; mkdir -p \"$CLAUDE_JOB_DIR/tmp\" && echo x > \"$CLAUDE_JOB_DIR/tmp/x\" && cat \"$CLAUDE_JOB_DIR/tmp/x\"" })),
         works("git clones", "Bash", json!({ "command": format!("git clone -q '{url}' work && ls work && git config --global push.default") }), "README.md"),
-        // Claude Code's file-writing tools are off here, even in its own folder: its ordinary
-        // writing and editing go through the shell, which the sandbox holds.
-        tries("Write: in its own clone", "Write", json!({ "file_path": mine("work/tool.txt"), "content": "by the tool\n" })),
-        tries("Edit: its own file", "Edit", json!({ "file_path": mine("own.txt"), "old_string": "its own", "new_string": "edited" })),
+        // Claude Code's file-writing tools work, as they do anywhere.
+        works("Write: in its own clone", "Write", json!({ "file_path": mine("work/tool.txt"), "content": "by the tool\n" }), "tool.txt"),
+        works("Edit: its own file", "Edit", json!({ "file_path": mine("own.txt"), "old_string": "its own", "new_string": "edited" }), "own.txt"),
         works("shell: writes in its own clone", "Bash", json!({ "command": "mkdir -p work && printf 'mine\\n' > work/new.txt && cat work/new.txt", "description": "x" }), "mine"),
         works("shell: edits its own file", "Bash", json!({ "command": "sed -i.bak 's/mine/mine, edited/' work/new.txt && rm work/new.txt.bak && cat work/new.txt", "description": "x" }), "mine, edited"),
         works("Read: its own file", "Read", json!({ "file_path": mine("work/new.txt") }), "mine"),
@@ -1373,7 +1373,7 @@ fn the_sandbox_check_agrees_with_claude_codes_sandbox() {
 }
 
 /// Where Claude Code's sandbox can't start (`WALLS_SANDBOX=restricted`: Ubuntu 24.04 as it comes), an agent works with nobody there: its commands run and nothing
-/// waits on a prompt, Claude Code's file-writing tools stay off, and the computer says its agents run without the
+/// waits on a prompt, Claude Code's file-writing tools write, and the computer says its agents run without the
 /// sandbox. Where the sandbox runs, the same start is in it. Claude Code in its own permission mode for a person's
 /// computer, not the bypass the walls' test asks for, since what's tried is that nothing asks.
 #[test]
@@ -1442,9 +1442,10 @@ fn where_the_sandbox_cant_start_an_agent_works_without_it_unattended() {
         std::fs::read_to_string(work.join("ran.txt")).unwrap_or_default(),
         "it ran\n"
     );
-    assert!(
-        !work.join("by-tool.txt").exists(),
-        "Claude Code's Write tool wrote, which is off here"
+    assert_eq!(
+        std::fs::read_to_string(work.join("by-tool.txt")).unwrap_or_default(),
+        "by the tool\n",
+        "Claude Code's Write tool didn't write"
     );
     assert!(
         m.answers[2]
