@@ -196,17 +196,24 @@ if (Astro.request.method === "POST") {
     const raw = field("amount").replace(/^\$/, "");
     // To the cent first, so an amount under half a cent is refused, never sent as nothing.
     const amount = Math.round(Number(raw) * 100) / 100;
-    const backTo = (q: Record<string, string>) => Astro.redirect(`${sessionsPath(name, q)}#budget`, 303);
+    // Refused, back to the form; done, to what it has now.
+    const backTo = (q: Record<string, string>) => Astro.redirect(`${sessionsPath(name, q)}#${"fund" in q ? "fund" : "budget"}`, 303);
     if (raw === "" || !Number.isFinite(amount) || amount <= 0) return backTo({ fund: "1", failed: "An amount is a number of dollars above zero, as 5 or 12.50." });
     try {
-      const r = await agentAct(s, name, { kind: "fund", dollars: amount });
+      // The form's own key, made as it was drawn: sent twice, by a double click or from Back, it adds once.
+      const once = field("once");
+      const r = await agentAct(s, name, { kind: "fund", dollars: amount, key: once === "" ? undefined : once });
+      const now = r.left === null ? "" : r.left < 0 ? " It's still over its budget." : ` It has ${usdDown(r.left)} left now.`;
+      if (r.already) return backTo({ done: `${usd(amount)} was added once. That form was sent again, and that added nothing more.${now}` });
       // A resumed fund reads Starting until its session reports in (agent-state.ts, `fundedAt`).
       return backTo({
-        done: `Funded ${usd(amount)}.${r.resumed ? ` ${name} had run out: it's starting again in the same session, with its memory.` : ""}`,
+        done: `Funded ${usd(amount)}.${now}${r.resumed ? ` ${name} had run out: it's starting again in the same session, with its memory.` : ""}`,
         ...(r.resumed ? { funded: String(Date.now()) } : {}),
       });
     } catch (e) {
       if (!(e instanceof HttpError) || e.status >= 500) throw e;
+      // From Back, with another amount in it: the first stands, and a fresh form asks about the rest.
+      if (e.type === "key-reused") return backTo({ fund: "1", failed: "That form had already added its money, so nothing more was added." });
       return backTo({ fund: "1", failed: `That didn't work: ${e.message}.` });
     }
   }
@@ -288,7 +295,9 @@ if (Astro.request.method === "POST") {
   if (action === "start") {
     const leftRaw = field("left");
     const left = leftRaw === "" ? null : Number(leftRaw);
-    const r = await startPost(s, { agent: name, left: left !== null && Number.isFinite(left) ? left : null }, form);
+    // A form with no budget in it was filled in before there was one: none is what it saw.
+    const was = Number(field("was"));
+    const r = await startPost(s, { agent: name, left: left !== null && Number.isFinite(left) ? left : null, was: field("was") === "" || !Number.isFinite(was) ? null : was }, form);
     if (r.started) {
       return Astro.redirect(`${sessionPath(name, r.session ?? "")}?${new URLSearchParams({ done: r.said })}`, 303);
     }
@@ -449,6 +458,7 @@ const giveForm = tab === "sessions" && maySetBudget && budget !== null && !limit
 const next = tab === "sessions" && maySetBudget && maker !== null && a !== null && (unbudget || !limited) ? await nextBudget(s, a) : null;
 const nextShown = next === null ? null : { whose: nearBy(next.login), left: next.left };
 const fundForm = !unbudget && tab === "sessions" && canFund && limited && Astro.url.searchParams.get("fund") !== null;
+const fundFailed = fundForm && note !== null && note.kind !== "ok";
 // An agent funds it out of the budget it spends from: the form says so, with what its own has left (1, only with the form open).
 const giverLeft = fundForm && head?.fundsFromOwn === true ? await budgetLeft(s) : undefined;
 // An amount a link asked for (/agents' "Fund $N"), filled in for the person to send or change.
@@ -717,7 +727,7 @@ const haltRunner = live === undefined ? null : (() => {
       {a.cascade.kind === "revoke" ? `The agents below ${who} are being revoked, a few at a time.` : `What ${who} held is moving up to its creator, a few at a time.`} This page shows it until it's done.
     </Flash>
   )}
-  {note && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="profile-flash">{note.text}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
+  {note && !fundFailed && <Flash variant={note.kind === "ok" ? "success" : "danger"} title={note.kind === "ok" ? "Done." : "Not done."} focus class="profile-flash">{note.text}{justRetired && retired !== null && retired.returned !== null && retired.returned > 0 && (retired.to !== null
         ? <> The {usd(retired.returned)} it hadn't spent went back to <a href={agentPath(retired.to)}>{retired.to}</a>.</>
         : <> It had {usd(retired.returned)} it hadn't spent, which nobody spends now.</>)}{note.kind === "ok" && canCutOff && Astro.url.searchParams.get("then") === "agents" && <> <a href={agentsMadeByPath(login)}>Check the agents {login} made</a></>}</Flash>}
 
@@ -996,7 +1006,7 @@ const haltRunner = live === undefined ? null : (() => {
       )}
 
       {sessionForm === "start" && startOwner !== null && (
-        <StartForm short={short} owner={startOwner} runners={runners} claude={startClaude} maySet={maySet} left={startLeft} place={place} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={sessionsPath(name)} cancel={sessionsPath(name)} />
+        <StartForm short={short} owner={startOwner} runners={runners} claude={startClaude} maySet={maySet} left={startLeft} budget={budget?.budget ?? null} place={place} runsOn={runsOn} runsOnNoRole={nextWithoutRole(...runsOnOf)} roles={startRoles} had={hadRole?.role ?? null} keepsUnread={hadRole !== null && a?.role === null && a.may.start} values={startShown?.values ?? null} refused={startShown?.refused ?? null} action={sessionsPath(name)} cancel={sessionsPath(name)} />
       )}
       {place !== null && sessionForm === null && confirm === null && (
         <p class="pf-where">{place.next === "no-computer" ? noComputerWords(place) : place.holds === null ? `Nobody has chosen where it runs. Its next start is ${placeWords(place.next, runners, whose)}.` : <>Runs {placeWords(place.holds, runners, whose)}.</>}{" "}
@@ -1067,18 +1077,22 @@ const haltRunner = live === undefined ? null : (() => {
       </div>
       {unbudget && (
         <Confirm id="unbudget" title={`Remove ${short}'s budget?`} action={sessionsPath(name)} value="unbudget" confirm="Remove its budget" cancel={`${sessionsPath(name)}#ledger-h`}>
-          <input slot="fields" type="hidden" name="was" value={budget.budget} />
+          <input slot="fields" type="hidden" name="was" autocomplete="off" value={budget.budget} />
           {takingItAway({ short, maker: makerShown, next: nextShown, out: budget.exhausted, over, left: budget.headroom ?? 0, funded: funded.map((f) => ({ by: f.by === null ? null : nearBy(f.by), part: f.part })) })}
         </Confirm>
       )}
       {fundForm && (
         <form id="fund" method="post" action={sessionsPath(name)} class="set-sheet" aria-labelledby="fund-h" data-awaits>
+          {/* No browser puts an old one back on a reload: a funding meant afresh would read as sent before. */}
+          <input type="hidden" name="once" autocomplete="off" value={crypto.randomUUID()} />
           <div class="set-body stack">
             <h3 id="fund-h" class="sess-form-h">Fund {name}</h3>
+            {/* What went wrong is said in the form that puts it right, with what's left, and focus brings the reader to it. */}
+            {fundFailed && note && <Flash variant="danger" title="Not done." focus>{`${note.text} ${name} has ${usdDown(Math.max(0, budget.headroom ?? 0))} left. To add more, say how much below.`}</Flash>}
             <div class="field">
               <label for="fund-amount">Amount, in dollars</label>
               <span class="fund-field"><span class="fund-cur" aria-hidden="true">$</span><input id="fund-amount" name="amount" type="text" inputmode="decimal" class="fund-amount" required autocomplete="off" aria-describedby="fund-hint" value={fundAsked} /></span>
-              <span class="hint" id="fund-hint">{budget.exhausted ? `${name} has spent its budget and waits. Funding it lets it go on in the same session, with its memory.` : `Its budget grows by this much: ${usd(budget.headroom ?? 0)} is left now.`}{giverLeft !== undefined && (giverLeft === null ? " It comes out of the budget you spend from, if there is one above you." : ` It comes out of your own budget, which has ${usdDown(giverLeft)} left.`)}</span>
+              <span class="hint" id="fund-hint">{budget.exhausted ? `${name} has spent its budget and waits. Funding it lets it go on in the same session, with its memory.` : fundFailed ? "Its budget grows by this much." : `Its budget grows by this much: ${usd(budget.headroom ?? 0)} is left now.`}{giverLeft !== undefined && (giverLeft === null ? " It comes out of the budget you spend from, if there is one above you." : ` It comes out of your own budget, which has ${usdDown(giverLeft)} left.`)}</span>
             </div>
           </div>
           <div class="set-foot">
