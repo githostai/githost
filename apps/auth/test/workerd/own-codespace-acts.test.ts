@@ -6,6 +6,7 @@ import {
   runDurableObjectAlarm,
   runInDurableObject,
 } from "cloudflare:test";
+import type { ImageAsked } from "@githost/lib/devcontainer";
 import { gitIdentity } from "@githost/lib/git-identity";
 import { describe, expect, it } from "vitest";
 import {
@@ -277,6 +278,44 @@ describe("making codespaces", () => {
     expect(plain.on).toMatchObject({ devcontainerPath: null, image: null });
     await settle();
     expect(await lastPut(plain.id)).not.toHaveProperty("image");
+  });
+
+  it("says which image its repository asked for, where it runs on the standard one", async () => {
+    await world();
+    const path = ".devcontainer/devcontainer.json";
+    const asks = (imageAsked: ImageAsked, image?: string) =>
+      set(repo(), {
+        setup: {
+          devcontainer: { path, commit: OID },
+          imageAsked,
+          ...(image === undefined ? {} : { image }),
+        },
+      });
+    // One githost hasn't built.
+    await asks({ by: "build" });
+    const built = await makeOne(ON_REPO);
+    expect(built.imageMissing).toEqual({ by: "build" });
+    expect(await read(built.id)).toMatchObject({
+      imageMissing: { by: "build" },
+    });
+    // One it has runs, unless its machine says its deploy lacked it.
+    const asked: ImageAsked = {
+      by: "image",
+      image: "mcr.microsoft.com/devcontainers/go:1",
+    };
+    await asks(asked, "devcontainers/go");
+    const c = await makeOne(ON_REPO);
+    expect(c.imageMissing).toBeNull();
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      CodespaceSql.setSetup(state.storage.sql, c.id, {
+        state: "done",
+        imageMissing: true,
+      });
+    });
+    expect(await read(c.id)).toMatchObject({ imageMissing: asked });
+    // A repository that asks for none misses none.
+    await set(repo(), { setup: null });
+    expect((await makeOne(ON_REPO)).imageMissing).toBeNull();
   });
 
   it("makes no more when the same press is sent again, at once or later", async () => {

@@ -42,6 +42,22 @@ If you may not use a codespace on the repository, the form and the Code menu say
 in. They say who decided, and how to change it if that's you or whom to ask if it isn't (see
 [An organization's code](#an-organizations-code)).
 
+### Images githost has
+
+A codespace runs the image its repository's `devcontainer.json` names, when it's one of these, at any tag:
+
+- `mcr.microsoft.com/devcontainers/base`
+- `mcr.microsoft.com/devcontainers/typescript-node`
+- `mcr.microsoft.com/devcontainers/python`
+- `mcr.microsoft.com/devcontainers/rust`
+- `mcr.microsoft.com/devcontainers/go`
+- `mcr.microsoft.com/devcontainers/universal`, which githost's standard image stands for
+
+Each has Claude Code, `git` and `gh` added. A repository that names none gets the standard image, with Node, Python,
+Rust, pnpm and a headless Chrome. So does one that names another image, a Dockerfile (`build`) or a
+`dockerComposeFile`, with the rest of its file applied, and the codespace's page says which image it asked for. A
+codespace keeps the image it was made on.
+
 ## Your codespaces
 
 **Your codespaces** lists them, the most recently used first. Each row shows its repository and branch, its
