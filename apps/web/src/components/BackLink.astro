@@ -1,0 +1,19 @@
+---
+/**
+ * The way back to the list a page belongs to, above its title: quiet until it's pointed at.
+ *
+ * @example <BackLink href="/settings/runners" to="Runners" />
+ */
+interface Props {
+  href: string;
+  /** The page it goes to, as that page's title says it. */
+  to: string;
+}
+const { href, to } = Astro.props;
+---
+<nav aria-label={to} class="small bl"><a href={href}>← {to}</a></nav>
+<style>
+  .bl { margin-bottom: var(--space-inline); }
+  .bl a { color: var(--fg-muted); text-decoration: none; }
+  .bl a:is(:hover, :focus-visible) { color: var(--fg-accent); text-decoration: underline; }
+</style>
