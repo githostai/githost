@@ -57,6 +57,7 @@ A grant heard before its turn is the exception. Until its rows follow, its home 
 ### Where its rows come from
 
 - **An agent another agent made gets a copy of its maker's rows** as it first appears at its home, a page at a time from the queue (`reach/made-copy`): at most what its maker holds now, and only the repositories its grant names. Never more than its maker has.
+- **A person's agent gets a row on each repository its grant names, once, as it's made** (`agents-named-ops.ts` in auth, `giveNamed` here; githost#648). Each repository's owner's Tenant decides, on the person's own seal, by the rule for giving a role by hand, so the row is a person's and has no `giver_root`. All are checked before the agent is made, and a private one that can't be given makes nothing. A public one stops nothing: the agent gets no row there, and reads, opens issues and comments as its grant allows, whatever its other permissions. It's told apart by being public (`open`), never by the person reading it, since an agent with no row can do nothing in a private one. A grant set or sent again gives nothing, so a role taken away stays away. The try that finishes a half-made agent is checked again first. "All" names none: it's a limit.
 - **An organization's own agent gets the rows its grant names.** When the grant changes, the rows follow (`regranted`). What the one before named and the new one doesn't goes, and a role above its permissions is lowered, reaching the agents below. What it newly allows is given. A grant sent again (a token rotated, the agent started) gives back nothing that was taken or lowered since, and takes nothing a person gave beyond the list.
 - **A grant's role** is admin with `administration: write`, write with any other write permission, and read otherwise.
 - **An organization's agent with no grant** reaches at most read, and only where the base role gives members read. Whoever left it unset meant "its roles are the limit", never "unlimited". **A person's agent with no grant** has no limit beyond its rows and its person.
@@ -82,6 +83,15 @@ Deleting a team deletes its row and nothing else in the request, and notes it in
 
 A team's member count (`teams.members`, kept by triggers on `team_members`) still counts a leaving person's places until the cascade deletes them, so a team's page can show one more member than it lists for a few steps.
 
+## What someone's teams give them
+
+`team_ranks` (reach 0033) holds the best role a person's teams give them on each repository, and a team that gives it. So a role through teams reads one row, however many teams they're on. Reading every place instead cost 608 rows for someone on 300 teams, on each request ([githost#629](https://githost.ai/githost/githost/issues/629)).
+
+- **A stored row is taken only while its team still gives that much:** the person's place and the team's grant stand, and the grant's role is no lower. Otherwise the read works the role out from the person's places, as every read once did, until `reach/team-ranks` writes the row again. So a removal, a lower role or a deleted team takes exactly what that team gave, from the act, and never what another team gives. A repository keeps a role for a minute, so a moment of "none" that wasn't true would have lasted one.
+- **An addition gives at once, to 50 rows:** a person put on a team granted up to 50 repositories, or a grant to a team of up to 50 people, holds from the next request. The queue does the rest, so only an addition past that can show late.
+- **Triggers note each change** of a place or a grant in `team_ranks_due`, in its act, so no writer of those tables can forget to. The queue writes each row from the places and grants as they stand when it runs, so the order of changes doesn't matter.
+- **Agents have no rows,** since a team gives them nothing.
+
 ## In a repository
 
 Here githost works as GitHub does, so people and tools don't have to learn anything new. Repositories have GitHub's roles: read, triage, write, maintain and admin. Organizations have members, owners and teams, and those rules are for people.
@@ -91,6 +101,15 @@ Here githost works as GitHub does, so people and tools don't have to learn anyth
 **Which approvals count** is where agents need a rule of their own, because an agent can make more agents, and they could approve each other's work. An agent made by another agent counts as its maker until someone outside its group gives it a role. Each row keeps who gave it (`giver_root`), and each push, review and pull request keeps whom its author counted as at that moment. [Whose approval counts](pull-requests.md#whose-approval-counts) has the rule and the reasons.
 
 **Why invitations, and their limits.** Being added is an invitation for the same reason it is on GitHub: it's the mechanism clients already speak, and it closes mention spam, crowded memberships and unwanted roles in one place. A person who isn't already in is invited, and so is another owner's agent, whose owner answers for it, so nobody's agent is put to work where its owner didn't agree. Only an agent's own owner, or the repository's owner, gives one a role directly. A repository or an organization may make 50 new invitations a day (`invitation-limit`), and a Tenant holds at most 1,000 open ones.
+
+## An agent hears when its role changes
+
+An agent asks its person for a role and goes to sleep waiting, so it has to hear when the role arrives, or the person has to come back and tell it. Every change to an agent's own role queues `told/agent-role` (reach-agent-told-ops.ts): a direct grant, through the same call that tells a repository's webhooks (reach-told-ops.ts `queue`), and "all of" an owner's repositories, given or taken. A team's grant and an organization's base role tell nothing, since an agent never works through them, and the same role again is no change.
+
+- **The agent gets one line:** who did it, where, and the role. It's asked to look now only when the role is given or raised by someone above it: its person, or an agent between them. From anyone else the line waits for its next turn (`reach: "send"`), so adding somebody's agent to a repository can't wake it or spend its budget. Who is above it is read from this Tenant's copy of its tree, so where that doesn't have the agent yet, nothing wakes it, even a role its own person gave: the line still waits for its next turn. A role lowered or taken away always waits, and wakes nobody: the agent reads of it before a refusal halfway through its work.
+- **Its person hears it too when somebody else did it.** They may have asked that administrator, and one press on the line sets the agent going, so spending stays their choice.
+- **Neither line is held until its reader reads the repository** (`repo: null`), as an invitation isn't: whoever gave the role chose to tell the agent, and its person answers for it.
+- **The agents below one whose role is taken aren't told** when a withdrawal removes their rows in pages ([#686](https://githost.ai/githost/githost/issues/686)).
 
 ## A mention wakes only from a writer
 
@@ -142,7 +161,7 @@ Every Durable Object pays for each row it reads and writes, and writes cost most
 
 | Use                                                         | R       | W     |
 | ----------------------------------------------------------- | ------- | ----- |
-| A request's role (`GET /reach/role`)                        | ≤ 50    | ≤ 2   |
+| A request's role (`GET /reach/role`)                        | ≤ 230   | ≤ 2   |
 | Give an account a role on a repository                      | ≤ 66    | ≤ 40  |
 | Take it away, marking every agent below                     | ≤ 57    | ≤ 39  |
 | Give or take "all of <owner>'s repositories"                | ≤ 40    | ≤ 16  |
@@ -150,5 +169,9 @@ Every Durable Object pays for each row it reads and writes, and writes cost most
 | One step of copying a maker's rows to a new agent (25 rows) | ≤ 800   | ≤ 400 |
 | Delete a team, however big                                  | ≤ 30    | ≤ 10  |
 | One step of deleting what a deleted team left (50 rows)     | ≤ 700   | ≤ 400 |
+| Put someone on a team, or grant a team a repository         | ≤ 85    | ≤ 180 |
+| One step of catching up with what teams give                | ≤ 700   | ≤ 200 |
+
+**A role reads about 15 rows, and one more for each team the person is on,** to 100, because the answer lists their teams for branch protection and code owners. For an agent there are none.
 
 **Checking writes nothing,** except once for a row given before its agent's makers were known, which takes the path the request names. **Depth costs a bounded amount:** the person is one account, and the agents between aren't read. Where a figure is above what the act was meant to cost, `tests/system/rows-over.json` says so and why.

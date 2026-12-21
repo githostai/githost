@@ -20,8 +20,10 @@ export interface Spoke {
     readonly at: number;
     readonly issue: SpokeIssue | null;
   } | null;
-  /** The viewer may not read this agent's statuses. */
+  /** The viewer may not read its newest status here. */
   readonly withheld: boolean;
+  /** Withheld only because it names another owner's repository, which its own page asks about and may show. */
+  readonly elsewhere: boolean;
   /** Null where that isn't recorded, as for a retired agent. */
   readonly madeAt: number | null;
   /** Who made it, by login: an agent has an owner in its. Null where that's unknown. */
@@ -85,6 +87,8 @@ export function whenRead(a: Spoke, viewer: string | null): string {
   const t = a.trouble;
   if (t?.kind === "chosen")
     return `Stopped by ${whoDid(t.by, viewer)}. It reads this when it's started again.`;
+  if (t?.kind === "unavailable")
+    return "It isn't available now, so this waits.";
   if (t?.kind === "unheard")
     return "Messages aren't getting through to it now, so this waits.";
   if (t?.kind === "fault") {
@@ -142,6 +146,8 @@ export type Trouble =
       /** The agent, or person, it was stopped with (githost#428); null for a stop of its own. */
       readonly top: string | null;
     }
+  /** Something holds it, and the viewer isn't told what: whoever answers for it is. */
+  | { readonly kind: "unavailable" }
   /** It runs, and nothing sent to it is reaching it. */
   | { readonly kind: "unheard"; readonly since: number | null };
 

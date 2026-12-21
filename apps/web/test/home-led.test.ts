@@ -35,7 +35,9 @@ const row = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
-  budgetSpentAt: null,
+  statusElsewhere: false,
+  spendWithheld: false,
+  unavailable: false,
   goalWithheld: false,
   creatorLeft: false,
   mayCall: false,
@@ -92,6 +94,9 @@ void test("its goal is the sentence it was set, and whether it's done; a cleared
   assert.equal(one({ goal: "geo/orbit#4" })?.goal, null);
 });
 
+/** Its budget, spent since 4. */
+const BROKE = { spent: 5, budget: 5, allotted: 0, exhaustedAt: 4 };
+
 void test("one running between turns is at rest, as an asleep one is, since its turn ended (githost#470)", () => {
   const at = (more: Partial<Listing.Listed>) =>
     conditionOf(row(1, 5, more), null);
@@ -111,7 +116,7 @@ void test("one running between turns is at rest, as an asleep one is, since its 
   assert.equal(
     at({
       run: { state: "running", since: 1, session: "s", resting: 7 },
-      budgetSpentAt: 4,
+      spend: BROKE,
     }).state,
     "exhausted",
   );
@@ -136,10 +141,7 @@ void test("one waiting for a place says so, not working, since it began to wait;
     assert.equal(at(waits(state)).since, 6);
   }
   assert.equal(at(waits("running")).state, "running");
-  assert.equal(
-    at({ ...waits("starting"), budgetSpentAt: 4 }).state,
-    "exhausted",
-  );
+  assert.equal(at({ ...waits("starting"), spend: BROKE }).state, "exhausted");
 });
 
 void test("one that stopped says why, and whether someone chose it; one at work or not getting messages doesn't", () => {
@@ -153,11 +155,24 @@ void test("one that stopped says why, and whether someone chose it; one at work 
     one({ stop: { at: 3, by: "ines", why: "on hold" } })?.stopped,
     { why: "by ines: on hold", chosen: true, since: 3 },
   );
-  assert.deepEqual(one({ budgetSpentAt: 4 })?.stopped, {
+  assert.deepEqual(one({ spend: BROKE })?.stopped, {
     why: "its budget is spent",
     chosen: false,
     since: 4,
   });
+});
+
+void test("one the viewer isn't told about says only that it isn't available", () => {
+  const seen = conditionOf(row(1, 5, { unavailable: true }), null);
+  assert.deepEqual(seen, {
+    state: "unavailable",
+    label: null,
+    why: null,
+    chosen: false,
+    since: null,
+    session: null,
+  });
+  assert.equal(one({ unavailable: true })?.stopped, null);
 });
 
 void test("an agent's words on Home are their first paragraph, never cut where they lead into a list", () => {

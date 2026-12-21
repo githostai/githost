@@ -46,6 +46,9 @@ const shapeRun = (r: Listed["runs"][number]) => ({
   created_at: iso(r.at),
   // It called githost for something other than a read, so it may have changed something.
   wrote: r.wrote,
+  // A named agent's start was refused; why, only to a reader who could start that agent by hand.
+  start_refused: r.startRefused,
+  start_refusal: r.refusal === null ? null : r.refusal.why,
 });
 
 /**

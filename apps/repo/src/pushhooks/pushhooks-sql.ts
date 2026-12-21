@@ -16,7 +16,8 @@ import migration0010 from "../../migrations/pushhooks/0010-tables.sql";
 import migration0011 from "../../migrations/pushhooks/0011-no-commits.sql";
 import migration0012 from "../../migrations/pushhooks/0012-no-comment-file.sql";
 import migration0013 from "../../migrations/pushhooks/0013-calls.sql";
-import migration0014 from "../../migrations/pushhooks/0014-running.sql";
+import migration0014 from "../../migrations/pushhooks/0014-start-refused.sql";
+import migration0015 from "../../migrations/pushhooks/0015-running.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -37,7 +38,13 @@ const pushhooksMigrations: readonly Migration[] = [
     sql: migration0012,
   },
   { aspect: "pushhooks", version: 13, name: "calls", sql: migration0013 },
-  { aspect: "pushhooks", version: 14, name: "running", sql: migration0014 },
+  {
+    aspect: "pushhooks",
+    version: 14,
+    name: "start-refused",
+    sql: migration0014,
+  },
+  { aspect: "pushhooks", version: 15, name: "running", sql: migration0015 },
 ];
 
 const DAY_MS = 86_400_000;
@@ -277,6 +284,31 @@ function headRun(sql: SqlStorage, seq: number, said: string): void {
   );
 }
 
+/**
+ * A named agent's start that its directory or its owner's home refused, put first on the run as
+ * headRun does, by name only: why is kept apart (`refused_why`), since it can tell of the agent's
+ * state, and is shown only to a reader who could start that agent by hand (githost#680). A run
+ * starts one agent at most, so the first refusal stays.
+ */
+function refuseStart(
+  sql: SqlStorage,
+  seq: number,
+  agent: string,
+  why: string,
+): void {
+  sql.exec(
+    `UPDATE push_hook_runs SET
+       message = substr(CASE WHEN message IS NULL THEN ?1 ELSE ?1 || '; ' || message END, 1, 2000),
+       refused_agent = coalesce(refused_agent, ?2),
+       refused_why = coalesce(refused_why, substr(?3, 1, 2000))
+     WHERE seq = ?4`,
+    `didn't start ${agent}`,
+    agent,
+    why,
+    seq,
+  );
+}
+
 /** One start: the hook's, for one of its runs. */
 interface PushHooksStartRef {
   readonly hook: string;
@@ -404,12 +436,20 @@ type RunDbRow = {
   readonly at: number;
   readonly cause: string | null;
   readonly wrote: number;
+  readonly refused_agent: string | null;
+  readonly refused_why: string | null;
 };
 
 const RUN_COLUMNS =
-  "seq, agent, ref, old, new, hook, event, outcome, message, ms, bundle, at, cause, wrote";
+  "seq, agent, ref, old, new, hook, event, outcome, message, ms, bundle, at, cause, wrote, refused_agent, refused_why";
 
-function runOf({ cause, wrote, ...r }: RunDbRow): RunRow {
+function runOf({
+  cause,
+  wrote,
+  refused_agent: refusedAgent,
+  refused_why: refusedWhy,
+  ...r
+}: RunDbRow): RunRow {
   // Written only by insertRuns and finishRun from typed runs.
   const outcome = r.outcome as Run["outcome"];
   return {
@@ -418,6 +458,11 @@ function runOf({ cause, wrote, ...r }: RunDbRow): RunRow {
     event: r.event as Run["event"],
     outcome,
     wrote: wrote === 1,
+    startRefused: refusedAgent !== null,
+    refusal:
+      refusedAgent === null || refusedWhy === null
+        ? null
+        : { agent: refusedAgent, why: refusedWhy },
   };
 }
 
@@ -612,6 +657,7 @@ export {
   setStartAgent,
   noteRun,
   headRun,
+  refuseStart,
   startsSince,
   countRegistering,
   addSpent,

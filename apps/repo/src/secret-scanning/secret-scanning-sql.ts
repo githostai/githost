@@ -3,6 +3,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../migrations/secret-scanning/0001-bypasses.sql";
+import migration0002 from "../../migrations/secret-scanning/0002-type.sql";
 import type * as SecretScanning from "./secret-scanning.ts";
 import { MAX_ALLOWED, PLACEHOLDER_MS } from "./secret-scanning.ts";
 
@@ -13,6 +14,7 @@ const secretScanningMigrations: readonly Migration[] = [
     name: "bypasses",
     sql: migration0001,
   },
+  { aspect: "secret-scanning", version: 2, name: "type", sql: migration0002 },
 ];
 
 /** The most rows each half of one prune deletes (untaken past a day, taken past expiry): 2 × PRUNE in all. */
@@ -21,6 +23,7 @@ const PRUNE = 16;
 type BypassRow = {
   readonly placeholder: string;
   readonly hash: string;
+  readonly type: string;
   readonly pusher: number;
   readonly commitOid: string | null;
   readonly path: string | null;
@@ -32,13 +35,14 @@ type BypassRow = {
 };
 
 const COLUMNS =
-  "placeholder, hash, pusher, commit_oid AS commitOid, path, line, created_at AS createdAt, reason, " +
+  "placeholder, hash, type, pusher, commit_oid AS commitOid, path, line, created_at AS createdAt, reason, " +
   "bypassed_at AS bypassedAt, expire_at AS expireAt";
 
 function fromBypassRow(r: BypassRow): SecretScanning.Val {
   return {
     placeholder: r.placeholder,
     hash: r.hash,
+    type: r.type,
     pusher: r.pusher,
     commit: r.commitOid,
     path: r.path,
@@ -57,6 +61,7 @@ function insertPlaceholders(
   rows: readonly {
     readonly placeholder: string;
     readonly hash: string;
+    readonly type: string;
     readonly pusher: number;
     readonly commit: string | null;
     readonly path: string | null;
@@ -66,9 +71,10 @@ function insertPlaceholders(
 ): void {
   for (const r of rows)
     sql.exec(
-      "INSERT INTO push_bypasses (placeholder, hash, pusher, commit_oid, path, line, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO push_bypasses (placeholder, hash, type, pusher, commit_oid, path, line, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       r.placeholder,
       r.hash,
+      r.type,
       r.pusher,
       r.commit,
       r.path,

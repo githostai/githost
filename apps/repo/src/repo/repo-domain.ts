@@ -614,7 +614,7 @@ class RepoDomain extends DurableObject<Env> {
     }
     const context = this.initContext(directory);
     if (context === undefined) {
-      // A wiki purged already says so: code from before this route answers 404 for a wiki that's there.
+      // A wiki purged already says so, so a purge tried again is done, where a 404 would be a wiki never made.
       if (routing.path === "/wiki/purge")
         throw new HttpError({ status: 410, type: "gone", message: "Gone" });
       return notFound();
@@ -762,6 +762,20 @@ class RepoDomain extends DurableObject<Env> {
         return this.routeTransfer(access, next, opened);
       case "events":
         return this.routeEvents(access, next);
+      case "retell": {
+        requireAccepted(
+          matchRoute(REPO_ROUTES, routing.request.method, routing.url.pathname)
+            .route,
+          opened,
+        );
+        const { context } = access;
+        if (routing.request.method !== "POST")
+          return json({ telling: ReplicationOps.telling(context) });
+        context.storage.transactionSync(() => {
+          ReplicationOps.retell(context);
+        });
+        return json({ telling: true }, 202);
+      }
       case "log":
       case "refs":
         // The table's row decides who may call (route-guard.ts), as for the aspects' routes.

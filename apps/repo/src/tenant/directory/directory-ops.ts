@@ -5,6 +5,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { pastCounting } from "@githost/lib/page-skip";
 import * as MadeOps from "../reach/made-ops.ts";
 import * as ReachOps from "../reach/reach-ops.ts";
+import * as TeamRanksOps from "../reach/team-ranks-ops.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import * as ViewsOps from "../views/views-ops.ts";
@@ -423,6 +424,48 @@ function byName(
   };
 }
 
+/**
+ * How the reader stands on each of `ids` this Tenant holds: whether they read it, their credential
+ * covering it, and whether that's by a role, not only its being public. One a Tenant elsewhere holds is
+ * left out. A row each, and its two ranks.
+ */
+function standing(
+  context: Tenant.Context,
+  reader: Extract<Directory.Reader, { readonly kind: "account" }>,
+  ids: readonly number[],
+  now: number,
+): ReadonlyMap<number, { readonly reads: boolean; readonly role: boolean }> {
+  if (ids.length === 0) return new Map();
+  const granted = grantedIds(reader, now);
+  const reads = rankSql(reader, true);
+  const role = ReachSql.lowestRank(reader.accounts, {
+    public: false,
+    direct: true,
+  });
+  return new Map(
+    context.sql
+      .exec<{ repoId: number; reads: number; role: number }>(
+        "SELECT r.repo_id AS repoId, " +
+          reads.sql +
+          " AS reads, " +
+          role.sql +
+          " AS role FROM repos AS r WHERE r.repo_id IN (SELECT value FROM json_each(?)) AND r.owner_id = ?",
+        ...reads.args,
+        ...role.args,
+        JSON.stringify(ids),
+        context.entity.tenantId,
+      )
+      .toArray()
+      .map((r) => {
+        const covered = granted === null || granted.includes(r.repoId);
+        return [
+          r.repoId,
+          { reads: covered && r.reads > 0, role: covered && r.role > 0 },
+        ] as const;
+      }),
+  );
+}
+
 /** `?ids=`: 1 to MAX_LIST_REPOS of them. */
 function idsIn(params: URLSearchParams): readonly number[] {
   const ids = (params.get("ids") ?? "").split(",").map(Number);
@@ -629,11 +672,14 @@ function unlist(
         Date.now(),
         () => DirectorySql.removeRepo(context.sql, repoId) !== undefined,
       );
-      if (removed)
+      if (removed) {
         context.entity = {
           ...context.entity,
           epoch: TenantSql.bumpEpoch(context.sql),
         };
+        // Its team grants went: the rows they gave go too, from the queue.
+        TeamRanksOps.queueIfDue(context, Date.now());
+      }
     },
     cause,
   );
@@ -666,6 +712,7 @@ export {
   byName,
   agentsWithRole,
   shownRepos,
+  standing,
   grantedIds as readerGrants,
   readerOn,
   listRepos,

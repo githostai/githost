@@ -120,7 +120,7 @@ export const fundedRecently = (fundedAt: number | null, now: number): boolean =>
 
 /**
  * Its session runs but nothing takes what's sent to it: githost failing it, not one message it has yet
- * to read ("Not heard yet", which the message says itself). A list has room for this one word; the
+ * to read ("Not read yet", which the message says itself). A list has room for this one word; the
  * agent's page says it beside Working. Renew (under More) is the act.
  */
 export const UNHEARD = "Not getting messages";
@@ -142,15 +142,18 @@ const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
  * full stop, as the header's card and its session's page both say it.
  */
 /**
- * A message it hasn't heard yet, in words that say why where its state does: wherever the page lists
+ * A message it hasn't read yet, in words that say why where its state does: wherever the page lists
  * one (the "On" card, the stream), so they agree.
  */
 export function notHeard(st: AgentState): string {
   if (st.unheard !== undefined)
-    return "Not heard yet: nothing is taking its messages.";
+    return "Not read yet: nothing is taking its messages.";
   if (st.state === "running")
-    return "Not heard yet. It reads this after the step it's on.";
-  return "Not heard yet";
+    return "Not read yet. It reads this after the step it's on.";
+  // Waking or starting, with nothing in its way: on its way, which a person waits through gladly (githost#230).
+  if (st.state === "starting" && st.why === null)
+    return "Not read yet. It's waking, and reads this as it starts.";
+  return "Not read yet";
 }
 
 export const WAITS_FOR_PLACE =
@@ -393,9 +396,12 @@ export function stateWords(
   o: {
     readonly exhausted: boolean;
     readonly stopped: boolean;
+    /** Something holds it, and the viewer isn't told what. */
+    readonly unavailable: boolean;
     readonly hadWork: boolean;
   },
 ): { readonly state: string; readonly label: string | undefined } {
+  if (o.unavailable) return { state: "unavailable", label: undefined };
   if (o.stopped) return { state: "none", label: "Stopped" };
   if (o.exhausted && compact !== "none")
     return { state: "exhausted", label: undefined };
