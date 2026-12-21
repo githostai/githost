@@ -40,7 +40,6 @@ interface Props {
 const { view, said, typed = "", here, list, whose, agents } = Astro.props;
 const yours = whose === "you";
 const theirs = yours ? "your" : `${whose}'s`;
-const Theirs = yours ? "Your" : `${whose}'s`;
 const state = view?.state ?? null;
 const waits = state === "open" || state === "asking" || state === "adding";
 const c = view?.computer ?? null;
@@ -93,7 +92,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
           ) : refused ? (
             <p class="jc-d">Nothing on {name} changed, and this code can't be used again. githost-runner there says the same. To add a computer, make a new code.</p>
           ) : st === "open" ? (
-            <p class="jc-d">On the computer you're adding, run the command from Runners in a terminal. This page moves on by itself when the computer answers.</p>
+            <p class="jc-d">On the computer you're adding, run the command that came with this code. This page moves on by itself when the computer answers. A code is shown only once, when it's made, so if the command is lost, make a new code.</p>
           ) : st === "asking" ? (
             <p class="jc-d">{name} has the code. githost-runner there is asking whether {theirs} agents may work on it: answer yes there, and this page moves on.</p>
           ) : st === "ready" ? (
@@ -112,7 +111,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
 
       {c !== null && (st === "asking" || st === "ready" || refused) && (
         <dl class="set-facts jc-facts">
-          <div><dt>Says it's</dt><dd>{c.name !== "" ? c.name : "(it didn't say)"}</dd></div>
+          <div><dt>Calls itself</dt><dd>{c.name !== "" ? c.name : "(it didn't say)"}</dd></div>
           <div><dt>System</dt><dd>{c.system !== "" ? c.system : "(it didn't say)"}</dd></div>
           <div><dt>Answered from</dt><dd>{c.place !== "" ? `${c.place}, ` : ""}<code>{c.ip}</code></dd></div>
           <div><dt>Answered</dt><dd><Time at={c.answeredAt} format="words" /></dd></div>
@@ -141,7 +140,7 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
       {(st === "added" || st === "adding") && view !== null && (
         <dl class="set-facts jc-facts">
           <div><dt>Who can start agents on it</dt><dd>{view.others === 0 ? "Only you" : `You and ${view.others === 1 ? "one other" : `${view.others} others`}`}{st === "added" && view.runnerId !== null && <> · <a href={`${list}/${encodeURIComponent(view.runnerId)}#allowed`}>Change who can</a></>}</dd></div>
-          <div><dt>Where it's listed</dt><dd><a href={list}>{Theirs} computers</a>, which say when githost-runner is running on it</dd></div>
+          <div><dt>Where it's listed</dt><dd><a href={list}>Runners</a>, which says when githost-runner is running on {name}</dd></div>
         </dl>
       )}
     </div>
@@ -156,9 +155,11 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
       </form>
     )}
     {st === "open" && (
-      <div class="set-foot">
-        <Button href={here}>Look again</Button>
-      </div>
+      <form method="post" action={list} class="set-foot">
+        <Button type="submit" name="action" value="join">Make a new code</Button>
+        {/* Look again is the loud one: a new code throws away this one, which may be about to answer. */}
+        <Button href={here} variant="primary">Look again</Button>
+      </form>
     )}
     {(st === "added" || st === "adding") && (
       <div class="set-foot">

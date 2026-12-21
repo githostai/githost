@@ -56,7 +56,8 @@ import * as OverlapsOps from "../overlaps/overlaps-ops.ts";
 import * as RefsOps from "../refs/refs-ops.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import { authorOf } from "../repo/acting.ts";
-import type { Answer as CanAnswer } from "../repo/can.ts";
+import { decidingClaims, type Answer as CanAnswer } from "../repo/can.ts";
+import { recordedSession } from "../provenance/session.ts";
 import { REQUEST_GRANT_MS } from "../repo/mint.ts";
 import type * as Repo from "../repo/repo.ts";
 import { Committer, type Row } from "./commit-wasm.ts";
@@ -407,6 +408,29 @@ function requirePaths(answer: CanAnswer, paths: readonly string[]): void {
     });
 }
 
+/**
+ * The session a commit records, as a push's does (provenance/session.ts recordedSession): an agent's
+ * run it names (an agent on its person's computer, by its MCP connection: githost#315), else the
+ * credential's own session; null for anyone but an agent, and an agent outside any session.
+ */
+function sessionOf(
+  access: Repo.ContextAccess,
+  req: Commits.Request,
+  answer: CanAnswer,
+  login: string,
+): string | null {
+  if (answer.subject.kind !== "agent") return null;
+  const claims = decidingClaims(access.claims);
+  const own =
+    claims !== undefined && "session" in claims ? claims.session : null;
+  return recordedSession(
+    access.context.env.PUBLIC_ORIGIN,
+    null,
+    login,
+    req.session ?? own,
+  );
+}
+
 async function commitFiles(
   access: Repo.ContextAccess,
   answer: CanAnswer,
@@ -664,7 +688,7 @@ async function commitFiles(
         const write: Refs.Write = {
           act: { ...answer.act, login },
           reason: "push",
-          session: null,
+          session: sessionOf(access, req, answer, login),
           choosesDefault: RefsOps.mayChoose(answer),
           addsToHead: true,
           // Made from its files and its parent's trees alone: on a parent a clone may reach, it

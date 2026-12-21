@@ -361,6 +361,55 @@ describe("POST /commits", () => {
     );
   });
 
+  it("records the run an agent's commit was made in, from its connection or its credential, and none for a person (githost#315)", async () => {
+    const agent = (): CanAnswer => ({
+      ...owner(),
+      subject: { ...owner().subject, kind: "agent", login: "octo/builder" },
+    });
+    const sessionOf = (
+      by: CanAnswer,
+      session: string | undefined,
+      own: string | null = null,
+    ) =>
+      withCollab(async (base) => {
+        const w = world(base);
+        const common = {
+          id: OWNER,
+          login: by.subject.login ?? "octo",
+          owner: null,
+          chain: [],
+          token: null,
+          grantVersion: null,
+          credential: { kind: "signed-in" },
+          session: own,
+        } as const;
+        const claims: Claims =
+          by.subject.kind === "agent"
+            ? { kind: "agent", ...common }
+            : { kind: "user", ...common };
+        const access = { ...w.access, claims };
+        const done = await CommitsOps.commitFiles(access, by, {
+          branch: "main",
+          expect: null,
+          message: "Start\n",
+          edits: [edit("README.md", "# web\n")],
+          ...(session === undefined ? {} : { session }),
+        });
+        return ProvenanceSql.selectCommitPushes(access.context.sql, [
+          done.commit,
+        ]).get(done.commit)?.session;
+      });
+    const origin = env.PUBLIC_ORIGIN;
+    expect(await sessionOf(agent(), "0123456789abcdef0123")).toBe(
+      origin + "/agents/octo/builder/sessions/0123456789abcdef0123",
+    );
+    expect(await sessionOf(agent(), undefined, "fedcba9876543210fedc")).toBe(
+      origin + "/agents/octo/builder/sessions/fedcba9876543210fedc",
+    );
+    expect(await sessionOf(agent(), undefined)).toBeNull();
+    expect(await sessionOf(owner(), "0123456789abcdef0123")).toBeNull();
+  });
+
   it("writes a commit can() let past its branch's rule to the audit log with it, and nothing for one it didn't", async () => {
     const caller: Claims = {
       kind: "user",
