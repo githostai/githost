@@ -639,6 +639,45 @@ describe("an agent's goal", () => {
     expect(await shown()).toMatchObject({ on: ["message"], what: asked.what });
   });
 
+  it("keeps when it first asked while the same ask stands, whatever else its rest says beside it (githost#684)", async () => {
+    await start(null);
+    const what = [
+      {
+        on: "message",
+        account: ACCOUNTS.person,
+        repoId: null,
+        thing: null,
+        asks: true,
+      },
+    ];
+    const asked = { version: null, as: "waiting", on: ["message"], what };
+    await rest(asked);
+    const first = await lastRest();
+    if (first === null) throw new Error("no rest");
+    await inAgent((c) => {
+      const live = SessionSql.selectLive(c.sql, AGENT);
+      if (live === undefined) throw new Error("no session");
+      GoalSql.setRest(c.sql, live, { ...first, at: first.at - 420_000 });
+    });
+    // Its next turn's end says it waits on a check too: the ask is the same one, asked 7 minutes ago.
+    await rest({ ...asked, on: ["message", "check"] });
+    expect(await lastRest()).toMatchObject({
+      on: ["message", "check"],
+      at: first.at - 420_000,
+    });
+    // A goal set and taken back since: the same ask, said again, is said anew, so it isn't hidden as the
+    // old goal's rest (restFor).
+    await set();
+    await set(null);
+    await rest({ ...asked, on: ["message"] });
+    expect((await lastRest())?.at).toBeGreaterThanOrEqual(first.at);
+    // Another ask is asked now.
+    const other = [{ ...what[0], on: "mention", thing: null }];
+    await rest({ ...asked, on: ["mention"], what: other });
+    const now = await lastRest();
+    expect(now?.at).toBeGreaterThanOrEqual(first.at);
+  });
+
   it("asks nothing of an agent that has rested on something else since, is idle, or has no goal", async () => {
     await start(null);
     await set();

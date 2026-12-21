@@ -1050,6 +1050,22 @@ const feedEvent = (
 });
 // Newest first, as a page answers.
 const feedEvents = [
+  // A push its branch's rule would refuse, let through for a bypasser: a push, said past the rule.
+  feedEvent(
+    10,
+    101,
+    "refs.pushed",
+    {
+      ref: "refs/heads/release",
+      old: "e".repeat(40),
+      new: "f".repeat(40),
+      forced: false,
+      reason: "bypass",
+      session: null,
+    },
+    { kind: "ref", id: "refs/heads/release" },
+    null,
+  ),
   // The merge closes #2 too, as GitHub's one `closed` with `merged`: the merge's row says it.
   feedEvent(
     9,
@@ -4129,6 +4145,8 @@ const SPOKEN: readonly Listing.Listed[] = [
       on: "message",
       repoId: null,
       thing: null,
+      machine: null,
+      machineName: null,
     },
     // What it asked her: what it needs to go on.
     withMe: {
@@ -4160,6 +4178,8 @@ const SPOKEN: readonly Listing.Listed[] = [
       on: "mention",
       repoId: 7,
       thing: "issue/3",
+      machine: null,
+      machineName: null,
     },
   }),
 ];
@@ -4288,8 +4308,8 @@ const TENANTS: Record<
   t1: (method, url, body, agent) => {
     const codespaces = codespacesAccess(method, url, body);
     if (codespaces !== undefined) return codespaces;
-    // Its yes to people bringing their own agents to its private repositories (githost#648): grace brought two,
-    // hopper one. A PUT answers what it was set to, with the same three still counted.
+    // Its yes to people bringing their own agents to its private repositories (githost#648): ada brought three,
+    // builder-1, x-sync and ledger-bot. A PUT answers what it was set to, with the same three still counted.
     if (
       url.pathname === "/reach/writers-bring" &&
       (method === "GET" || method === "PUT")
@@ -4303,8 +4323,11 @@ const TENANTS: Record<
           count: 3,
           more: false,
           people: [
-            { accountId: 102, agents: 2 },
-            { accountId: 103, agents: 1 },
+            {
+              accountId: 101,
+              agents: 3,
+              agentIds: [1099511627777, 1099511627781, 1099511627785],
+            },
           ],
         },
       });

@@ -367,6 +367,8 @@ export type GitEvent = EventBase &
         reason: LogEntry["reason"];
         /** It rewrote history: the tip it replaced isn't in the new one's (absent: not known). */
         forced?: boolean;
+        /** A push its branch's rule would have refused, let through for a bypasser; absent otherwise. */
+        bypassed?: true;
       } & Provenance)
     | (ConversationBase & {
         type: "pull_request";

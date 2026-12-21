@@ -6961,6 +6961,61 @@ describe("the owner's list", () => {
     return (await runsTold()).at(-1);
   };
 
+  it("is told a start held on its person while it's starting, once for each change (githost/program#474)", async () => {
+    await world();
+    const id = await started();
+    await lastRun();
+    const held = async (ask: unknown): Promise<void> => {
+      const answer = await call(
+        AGENT,
+        await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+        "PUT",
+        "/session/machine-ask",
+        { ask },
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(204);
+    };
+    const ask = {
+      account: ACCOUNTS.person,
+      on: "codespace",
+      reason: "sign-in",
+      runner: { name: "fuzzy-garden-7x9", displayName: "garden" },
+      at: Date.now(),
+    };
+    await held(ask);
+    expect(await lastRun()).toMatchObject({
+      state: "starting",
+      session: id,
+      asks: ACCOUNTS.person,
+      asksOn: "codespace",
+      asksRepo: null,
+      asksThing: "sign-in",
+      asksMachine: "fuzzy-garden-7x9",
+      asksMachineName: "garden",
+    });
+    const told = (await runsTold()).length;
+    // The same ask again, a moment later, tells nothing.
+    await held({ ...ask, at: ask.at + 5 });
+    await lastRun();
+    expect((await runsTold()).length).toBe(told);
+    // A reason that isn't a codespace's, on a codespace: refused.
+    const refused = await call(
+      AGENT,
+      await serviceSeal("auth", "runner-queue/moved", { for: AGENT }),
+      "PUT",
+      "/session/machine-ask",
+      { ask: { ...ask, reason: "offline" } },
+    );
+    expect(refused.status).toBe(422);
+    // Freed: nobody.
+    await held(null);
+    expect(await lastRun()).toMatchObject({ state: "starting", asks: null });
+    // Running, a hold said now isn't about it.
+    await held(ask);
+    await move(moveOf(id, 1, "running"));
+    expect(await lastRun()).toMatchObject({ state: "running", asks: null });
+  });
+
   it("is told why its run isn't working: a refused wake's cause, and with none live, the run that ended and its cause (#209)", async () => {
     await world();
     const id = await started();
