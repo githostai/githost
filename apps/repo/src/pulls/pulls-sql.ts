@@ -1400,14 +1400,12 @@ function selectReviews(
 
 /**
  * A verdict (review `r`, given by act `a`) counts only if its giver had write access when they gave
- * it. A reader's is kept and shown, and decides nothing. An act that names someone and holds no role is
- * from before acts kept one, when only someone with write access could give a verdict (settleReview
- * stores none without a role now), so it counts as theirs. The gate asks besides whether its giver can
- * write still (merge-reviewers.ts).
+ * it. A reader's is kept and shown, and decides nothing, and so is one whose act holds no role. The gate
+ * asks besides whether its giver can write still (merge-reviewers.ts).
  * Asked of each reviewer's latest verdict, never to choose it: otherwise someone who approved as a
  * writer, then asked for changes as a reader, would go back to approving.
  */
-const COUNTS = `((a.role IS NULL AND a.account_id IS NOT NULL) OR a.role IN (${ROLES.filter(
+const COUNTS = `(coalesce(a.role, '') IN (${ROLES.filter(
   (role) => rank(role) >= rank("write"),
 )
   .map((role) => "'" + role + "'")

@@ -91,7 +91,7 @@ statuses too.
 
 ### Artifacts
 
-What `actions/upload-artifact` stored ([CI and workflows](../using/ci.md), _Artifacts_). An artifact: `id, node_id, name, size_in_bytes, url, archive_download_url, expired, digest ("sha256:<hex>" of the zip), created_at, updated_at, expires_at, workflow_run: {id, repository_id, head_repository_id, head_branch, head_sha}` (`repository_id` and `head_repository_id` are null). Reads need read access; DELETE needs write.
+What `actions/upload-artifact` stored ([Artifacts](../using/ci.md#artifacts)). An artifact: `id, node_id, name, size_in_bytes, url, archive_download_url, expired, digest ("sha256:<hex>" of the zip), created_at, updated_at, expires_at, workflow_run: {id, repository_id, head_repository_id, head_branch, head_sha}` (`repository_id` and `head_repository_id` are null). Reads need read access; DELETE needs write.
 
 - `GET …/actions/runs/:run_id/artifacts?name=<name>` → `{"total_count", "artifacts": [artifact]}`, newest first, every attempt's, expired ones included (`expired: true`). Paged.
 - `GET …/actions/artifacts?name=<name>` → the same, for the whole repository. Paged like every list: `page=` numbers pages within the newest 10,000 artifacts (deleted ones counted among them), and the `Link` header's `next` goes on past them. `total_count` is of those newest 10,000. A page past them may come back short, or empty, with a `next` still to follow: a page walks at most 1,000 artifacts, so a name few have can take several pages to reach the end.
@@ -103,13 +103,13 @@ Artifacts expire after their `retention-days` (1..90, default 90): the repositor
 
 ### Caches
 
-What `actions/cache` saved ([CI and workflows](../using/ci.md), _Caches_). A cache: `id, ref (the scope: refs/heads/<b>, refs/tags/<t> or refs/pull/<n>/head), key, version, size_in_bytes, created_at, last_accessed_at`. Reads need read access; DELETE needs write; the usage policy needs maintain (tokens: `administration: write`).
+What `actions/cache` saved ([Caches](../using/ci.md#caches)). A cache: `id, ref (the scope: refs/heads/<b>, refs/tags/<t> or refs/pull/<n>/head), key, version, size_in_bytes, created_at, last_accessed_at`. Reads need read access; DELETE needs write; the usage policy needs maintain (tokens: `administration: write`).
 
 - `GET …/actions/caches?ref=<ref>&key=<prefix>&sort=created_at|last_accessed_at|size_in_bytes&direction=asc|desc` → `{"total_count", "actions_caches": [cache]}`. Default sort `last_accessed_at`, `desc`. Paged.
 - `DELETE …/actions/caches?key=<key>&ref=<ref>` → `{"total_count", "actions_caches": [cache], "remaining"}`: the entries with that key (in that ref, if given), at most 1,000 a call. `remaining` (githost's) says how many still match: call again until it's 0. 404 if none.
 - `DELETE …/actions/caches/:cache_id` → 204.
 - `GET …/actions/cache/usage` → `{full_name, active_caches_size_in_bytes, active_caches_count}` (uploads in progress count toward the size: they hold their space).
 - `GET …/actions/cache/usage-policy` → `{repo_cache_size_limit_in_gb, repo_cache_size_limit_in_bytes}`; `PATCH` with either (bytes is ours, for limits under a GB; 1 byte..10 GiB) → 204. Default 10 GiB. A lower limit takes effect at the next save, which evicts down to it.
-- `GET …/actions/permissions/artifact-and-log-retention` → `{days, maximum_allowed_days}`. `PUT` `{"days"}` (1..90, admins: `settings:write`) → 204. As on GitHub, this is how long the repository keeps job logs (from each job's `completed_at`) and annotations (from when the last were added), and the default and maximum `retention-days` for new artifacts. Default 90. A shorter setting expires older logs at the next pass.
+- `GET …/actions/permissions/artifact-and-log-retention` → `{days, maximum_allowed_days}`. `PUT` `{"days"}` (1 to 90) → 204. Both are for the repository's admins (a token's `administration`). As on GitHub, this is how long the repository keeps job logs (from each job's `completed_at`) and annotations (from when the last were added), and the default and maximum `retention-days` for new artifacts. Default 90. A shorter setting expires older logs at the next pass.
 
 githost's own runner reports through endpoints only a running job can use. [How a workflow runs](../contributing/ci-runner.md) explains them for contributors.

@@ -285,8 +285,9 @@ check, the repository, the engine), 7 for five.
 As [GitHub's `/search/issues`](https://docs.github.com/rest/search/search#search-issues-and-pull-requests):
 items are issue objects (`number`, `title`, `state`, `user`, `labels`, `comments`, `created_at`, `updated_at`, `closed_at`, `html_url`, `url`,
 `repository_url`; pull requests add `draft` and `pull_request: {url, html_url, merged_at}`).
-`body` is always null and `assignees` empty here: open the item for them. Words match
-titles. Qualifiers:
+`body` is always null and `assignees` empty here: open the item for them. `author_association` is how
+the author stood to the repository when they wrote it, and is left out where the index hasn't been told.
+Words match titles. Qualifiers:
 `is:issue|pr|open|closed|merged|unmerged|draft`,
 `draft:true|false`, `base:` a branch, `review:none|approved|changes_requested`, `status:pending|success|failure`, `author:`, `assignee:`, `mentions:`, `commenter:`, `review-requested:`, `involves:` (any of those), with a login or `@me`,
 `label:` (repeat for all of several), `-label:` (none of those named), `milestone:` (its title), `no:label|assignee|milestone`,
@@ -305,8 +306,9 @@ this one, with no `next` and `incomplete_results: true`. Plain `page=2`, `3` and
 first 100. Each page reads at most 1,000 entries of its order, however large the repository, so a
 qualifier that matches few can give a short or even empty page with `incomplete_results: true` and a
 `next`: follow it, and the next page goes on from where this one stopped. `total_count` then counts
-among the first 1,000 entries read and says `incomplete_results: true` when there were more. Words in
-one repository, and words or `type:` across repositories, read on until they fill the page. `sort=comments`, or `created` without a `repo:`, orders the 100 most recently updated
+among the first 1,000 entries read and says `incomplete_results: true` when there were more. Words,
+`author:`, `involves:`, sub-issues, and `type:` across repositories find every match when they name
+1,000 entries or fewer, however old. `sort=comments`, or `created` without a `repo:`, orders the 100 most recently updated
 matches, so `incomplete_results` is `true` when more matched, and two `repo:` repositories keep to
 the first 100 too. Without
 `is:issue` or `is:pr` it answers both.
