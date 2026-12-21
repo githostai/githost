@@ -87,8 +87,14 @@ export default async function walk(w: Walk): Promise<void> {
   // 1. Before anything of harbor's is public: an outsider is told there's nothing, and why.
   await as(ines.session);
   await open(TAB);
-  await says("nothing to show, plainly", /Nothing from harbor's agents to show/);
-  await says("members see all of them", /harbor's members see all of its agents/);
+  await says(
+    "nothing to show, plainly",
+    /Nothing from harbor's agents to show/,
+  );
+  await says(
+    "members see all of them",
+    /harbor's members see all of its agents/,
+  );
   await four("org-agents-outsider-empty");
 
   // 2. host goes public and shows its agents; two agents say what they're on.
@@ -148,7 +154,10 @@ export default async function walk(w: Walk): Promise<void> {
   // 5. Signed out: the same, and an offer to sign in.
   await as(undefined);
   await open(TAB);
-  await says("signed out sees what beacon said", /queue page read well on a phone/);
+  await says(
+    "signed out sees what beacon said",
+    /queue page read well on a phone/,
+  );
   await says("signed out doesn't see lantern", /lantern|private plan/, true);
   await says("signed out is offered sign-in", /sign in/i);
   await four("org-agents-signed-out");
