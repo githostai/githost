@@ -25,7 +25,7 @@ import { sha256b64url } from "../../src/signin/seal.ts";
 import { fixtureCode } from "../fake-github.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
 import { SERVICE_FIXTURES } from "../fixtures/service.ts";
-import { makeWorld, rawToken, send } from "./replay.ts";
+import { makeWorld, rawToken, seedSignIn, send } from "./replay.ts";
 
 const ORIGIN = "http://127.0.0.1:8787";
 const CLAIM_CODE = "fixture-claim-code-0123456789-abcdef";
@@ -130,10 +130,7 @@ async function seed(
   sql: string,
   ...values: (string | number)[]
 ): Promise<void> {
-  await env.signin
-    .prepare(sql + " RETURNING 1")
-    .bind(...values)
-    .all();
+  await seedSignIn([env.signin.prepare(sql + " RETURNING 1").bind(...values)]);
 }
 
 /** Each test's own new person, since the directory keeps its logins across tests. */

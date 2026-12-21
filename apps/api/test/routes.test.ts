@@ -500,9 +500,11 @@ const DELETED_CALLS: typeof USER_AGENTS_CALLS = [
     undefined,
   ],
   ["DELETE", "/api/v3/deleted-repos/:id", "/api/v3/deleted-repos/7", undefined],
+  ["POST", R_ + "/restore", PIN_ + "/restore", undefined],
 ];
 
-const deletedRoute = (path: string): boolean => path.includes("deleted-repos");
+const deletedRoute = (path: string): boolean =>
+  path.includes("deleted-repos") || path === R_ + "/restore";
 
 /** A route of the caller's own agents, but creating one (principals-ops.ts). */
 const userAgentsRoute = (key: string): boolean =>
@@ -4002,15 +4004,14 @@ const CASES: readonly Case[] = [
   },
   ...(
     [
-      ["GET", "", undefined],
-      ["GET", "/:runner_id", undefined],
-      ["PATCH", "/:runner_id", { capacity: 2 }],
-      ["DELETE", "/:runner_id", undefined],
-      ["GET", "/:runner_id/allowed", undefined],
-      ["PUT", "/:runner_id/allowed/:login", undefined],
-      ["DELETE", "/:runner_id/allowed/:login", undefined],
+      ["GET", ""],
+      ["GET", "/:runner_id"],
+      ["DELETE", "/:runner_id"],
+      ["GET", "/:runner_id/allowed"],
+      ["PUT", "/:runner_id/allowed/:login"],
+      ["DELETE", "/:runner_id/allowed/:login"],
     ] as const
-  ).flatMap(([method, suffix, body]) =>
+  ).flatMap(([method, suffix]) =>
     (
       [
         ["/api/v3/user/runners", "/api/v3/user/runners"],
@@ -4033,10 +4034,7 @@ const CASES: readonly Case[] = [
                 suffix
                   .replace("/:runner_id", "")
                   .replace(":login", "mona/scout")),
-          {
-            auth: "Bearer " + w.accounts.person.token,
-            ...(body === undefined ? {} : { body }),
-          },
+          { auth: "Bearer " + w.accounts.person.token },
         );
         return w;
       },
@@ -5413,6 +5411,7 @@ describe("each route's subrequest bound", () => {
       "GET /api/v3/orgs/:org/deleted-repos": CALLER + B.deletedRepos,
       "POST /api/v3/deleted-repos/:id/restore": CALLER + B.restoreDeletedRepo,
       "DELETE /api/v3/deleted-repos/:id": CALLER + B.purgeDeletedRepo,
+      "POST /api/v3/repos/:owner/:repo/restore": CALLER + B.restoreRepoNamed,
     });
   });
 

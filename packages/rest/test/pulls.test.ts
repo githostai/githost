@@ -128,6 +128,16 @@ void describe("createPull", () => {
     }
   });
 
+  void it("names a private base's fork to whoever reads the base, as GitHub's private forks take on its access", async () => {
+    const { deps } = world(mona, { headRepoId: SECRET, basePrivate: true });
+    const one = await getPull(deps, "mona", "kiosk", 5);
+    const { items } = await listPulls(deps, "mona", "kiosk", {}, {});
+    for (const p of [one, ...items]) {
+      assert.equal(p.head.repo?.full_name, "hubber/secret");
+      assert.equal(p.head.repo.private, true);
+    }
+  });
+
   void it("refuses a fork head with no such repository or branch, opening nothing (422)", async () => {
     const { deps, collabCalls } = world(mona);
     await assert.rejects(

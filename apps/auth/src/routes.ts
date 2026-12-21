@@ -994,16 +994,6 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner",
-    method: "PUT",
-    path: "/runners/:id/capacity",
-    accepts: [principal],
-    subrequests: 1,
-    summary: "Size a runner (1 to 64 sessions).",
-    // The runner and its new capacity: 5 R, 1 W beside one or 100 (runner-rows.test.ts).
-    rows: { read: 10, written: 3 },
-  },
-  {
-    aspect: "runner",
     method: "DELETE",
     path: "/runners/:id",
     accepts: [principal],
@@ -1590,11 +1580,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "session",
     method: "PUT",
-    path: "/machine/file",
+    path: "/machine/:op",
     accepts: [principal, service(FRONTS, "machine")],
     subrequests: 4,
     summary:
-      "A file put into the agent's machine, by the same rule: its body streamed through its runner's queue (1).",
+      "A file put into the agent's machine, or words a person hasn't put in one yet, by the same rule: its body streamed through its runner's queue (1).",
     // mayRun's check and the session it reaches, fixed; measured over auth's tests (rows-from-units).
     rows: { read: 20, written: 16 },
   },
@@ -1797,7 +1787,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [service(["auth"], "runner-queue/moved")],
     subrequests: 3,
     summary:
-      "A runner moved the session (githost-session-moved): applied if its seq is newer. A move to asleep tells the agent's Inbox (POST /asleep, 1); one asleep on its owner's Claude limit (`until`) also tells whoever made the agent (1), and its wakes wait till then. An end nobody asked for tells its maker (1), one nothing confirmed whoever hears above it (2), and one that left work its runner couldn't push, the agent's person (1).",
+      "A runner moved the session (githost-session-moved): applied if its seq is newer. A move to asleep, or an end with no session open after it, tells the agent's Inbox (POST /asleep, from its queue: session/asleep); one asleep on its owner's Claude limit (`until`) also tells whoever made the agent (1), and its wakes wait till then. An end nobody asked for tells its maker (1), one nothing confirmed whoever hears above it (2), and one that left work its runner couldn't push, the agent's person (1).",
     rows: { read: 70, written: 22 },
   },
   {
@@ -2064,6 +2054,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [runner, principal, service(FRONTS, "session")],
     // A machine's session: its person still in the organization (1), and their answer (1).
     subrequests: 2,
+    // Read from the code, not measured: the appenders' check reads as PUT /transcripts/:session does, and
+    // the changes replace one column of the transcript's row (one upsert, with its indexes).
+    rows: { read: 10, written: 4 },
     summary:
       "{clones}, replacing what was there: from whoever may append the session's transcript, refused where that's not kept, deleted, or its session ended over a day ago. 413 past MAX_CHANGES_BYTES; 422 a path outside the agent's folder.",
   },
@@ -2462,6 +2455,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "At the person an agent answers to: the last of its tokens ends at `endsAt`. They hear a week before and the day before, once for all the agents whose tokens end together (credential/ending-notice on its queue). A repeat changes nothing. 204.",
+  },
+  {
+    aspect: "audit",
+    method: "POST",
+    path: "/audit/sign-ins",
+    // Each change's entry with its email's name, its copy, and the look for one that's here already.
+    rows: { read: 15, written: 5, each: { read: 25, written: 20, most: 100 } },
+    accepts: [service(["auth"], "sign-in-changes")],
+    subrequests: 0,
+    summary:
+      "{changes: [≤100 {act, what, made, ...}]}: ways to sign in this person added or removed, and an administrator's sign-in links made, revoked or used, from auth's sweep, each recorded in their audit log once, as it was made. 204.",
   },
   {
     aspect: "credential",
@@ -2880,6 +2884,24 @@ const SERVICE_ROUTES: readonly Route[] = [
       "Whether the account the claim acts for is a site administrator: 204, or 403 (1). A front asks it before an administrator's route that another Worker serves.",
   },
   {
+    aspect: "release",
+    method: "GET",
+    path: "/service/version",
+    accepts: [service(["web", "api"], "admin")],
+    subrequests: 2,
+    summary:
+      "Which version this githost runs, since when, and any newer release it has heard of: administrators (1), the settings (1).",
+  },
+  {
+    aspect: "release",
+    method: "PUT",
+    path: "/service/version",
+    accepts: [service(["web", "api"], "admin")],
+    subrequests: 3,
+    summary:
+      "{reading}: whether it reads the public list of releases from GitHub about once a day: administrators (1), the settings read and written (2).",
+  },
+  {
     aspect: "signin",
     method: "POST",
     path: "/service/restore-seal",
@@ -3056,3 +3078,11 @@ export {
   SERVICE_ROUTES,
   maxSubrequests,
 };
+
+/** The site administrators one run of the cron tells of a security fix (src/release/release-ops.ts). */
+export const RELEASES_TOLD_PAGE = 8;
+/**
+ * A run's subrequests at most for releases: the settings, then either the list with a write either side of it, or a
+ * page of administrators, a delivery to each and how far it got.
+ */
+export const RELEASES_COST = 1 + Math.max(3, 2 + RELEASES_TOLD_PAGE);
