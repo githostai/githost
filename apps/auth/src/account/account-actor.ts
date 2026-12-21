@@ -132,6 +132,7 @@ async function receiveAccountMessage(
     case "session/waits":
     case "session/stop":
     case "session/waited":
+    case "session/move":
     case "session/cut":
     case "session/rested":
     case "session/retire":

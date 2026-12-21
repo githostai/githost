@@ -71,6 +71,12 @@ interface SessionWaitedMessage {
   readonly attempt?: number | undefined;
 }
 
+/** Something woke a session asleep on a computer that's offline: it has waited long enough for it, and may move. */
+interface SessionMoveMessage {
+  readonly type: "session/move";
+  readonly session: string;
+}
+
 /**
  * Wake a session its machine stopped under, in the middle of its turn, to carry on, unless something
  * holds the agent; `how`: what its runner said; `attempt`: failures before it.
@@ -155,6 +161,7 @@ type SessionMessage =
   | SessionWaitsMessage
   | SessionStopMessage
   | SessionWaitedMessage
+  | SessionMoveMessage
   | SessionCutMessage
   | SessionRestedMessage
   | SessionRetireMessage;
@@ -241,6 +248,13 @@ const sessionPolicies: Queue.Policies<SessionMessage> = {
     // ended, the hold and what its home is told.
     rows: { read: 45, written: 10 },
   },
+  "session/move": {
+    kind: "must-not-be-lost",
+    why: "Scheduled for when an agent something woke has waited long enough for its computer: the wake it has is held there until the computer is back, so without this it stays put for as long as that takes. A send that fails throws, and is tried again.",
+    cost: 1,
+    // Its session read; the wake is sent on.
+    rows: { read: 6, written: 0 },
+  },
   "session/cut": {
     kind: "must-not-be-lost",
     why: "Queued as a session its machine stopped under goes to sleep: nothing new waits for it, so nothing else wakes it, and its person sees an agent asleep mid-task. The receiver never throws: a wake that may pass later queues its own successor with backoff; one refused for good is let go.",
@@ -298,6 +312,8 @@ async function receiveSessionMessage(
       return await SessionOps.tellStop(access.context, message);
     case "session/waited":
       return await SessionOps.tellWaited(access.context, message);
+    case "session/move":
+      return await SessionOps.askMove(access.context, message);
     case "session/cut":
       return await SessionOps.tellCut(access.context, message);
     case "session/rested":

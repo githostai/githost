@@ -675,7 +675,22 @@ interface SessionListHeld {
   readonly since: number;
 }
 
+/** A session asleep because its computer went offline (githost#237), as a list of its sessions says it. */
+interface SessionLost {
+  /** The computer, by name. */
+  readonly computer: string;
+  /** When githost found it offline, in ms. */
+  readonly since: number;
+  /**
+   * Something woke the agent, and it starts somewhere else then, in ms, if it may and the computer isn't back;
+   * null: nothing has, so it only waits for the computer.
+   */
+  readonly movesAt: number | null;
+}
+
 interface SessionList {
+  /** Its live session waits for a computer that's offline; null when it doesn't. */
+  readonly lost: SessionLost | null;
   readonly sessions: readonly SessionDetail[];
   /** The model and effort chosen for it, which its next session starts on; null where nobody chose. */
   readonly chosen: ModelChoice;
@@ -1781,6 +1796,7 @@ export type {
   SessionUndoBody as UndoBody,
   SessionReach as Reach,
   SessionList as List,
+  SessionLost as Lost,
   SessionById as ById,
   SessionDetail as Detail,
   SessionRenewedBy as RenewedBy,
