@@ -4139,7 +4139,11 @@ const CASES: readonly Case[] = [
           s.method === "GET"
             ? {
                 status: 200,
-                body: { totalCount: 1, agentIds: [2 ** 40 + 1] },
+                body: {
+                  totalCount: 1,
+                  agentIds: [2 ** 40 + 1],
+                  passedOn: false,
+                },
               }
             : { status: 204, body: null },
       });
