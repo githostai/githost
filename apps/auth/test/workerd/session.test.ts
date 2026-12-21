@@ -5813,6 +5813,22 @@ describe("an agent whose session was canceled", () => {
     ).toEqual([]);
   });
 
+  it("goes on after a cancel though it had failed before it (#279)", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(
+      moveOf(id, 2, "asleep", {
+        why: "failed: stopped 5 times in a row while it worked, the last time because Claude Code crashed in the middle of its turn",
+      }),
+    );
+    await move(moveOf(id, 3, "running"));
+    await cancel();
+    await move(moveOf(id, 4, "ended", { why: "stopped" }));
+    // Failed before it was canceled: the cancel is what's gone on from, not the failure (#279).
+    expect(await asking()).toEqual({ wake: false, why: "started" });
+  });
+
   it("stays canceled for what came before, what nobody addressed to it, a stranger, and an agent beside it", async () => {
     await world();
     const before = Date.now() - 1000;
