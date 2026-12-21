@@ -153,6 +153,8 @@ export interface ThreadFacts {
     readonly items: readonly ChangeFacts[];
   } | null;
   readonly text: string | null;
+  /** A review asked of its reader that isn't theirs to give now (Inbox.Thread's `waits`). */
+  readonly waits?: true | undefined;
 }
 
 /** What a thread's shape needs besides the Inbox's value. */
@@ -311,8 +313,8 @@ export function threadShape<R>(t: ThreadFacts, s: ThreadShaping<R>) {
       type: t.subject.type,
     },
     reason: t.reason,
-    /** Ours: how it asks to be heard (tierOf). */
-    tier: tierOf(t.reason),
+    /** Ours: how it asks to be heard (tierOf); a review that isn't theirs to give now is only news. */
+    tier: t.waits === true ? ("in_it" satisfies Tier) : tierOf(t.reason),
     unread: t.unread,
     updated_at: iso(t.updatedAt),
     last_read_at: iso(t.lastReadAt),

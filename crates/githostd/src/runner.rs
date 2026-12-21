@@ -1781,11 +1781,12 @@ fn homeless(said: &str) -> String {
 
 fn home_as_tilde(said: &str, home: &Path) -> String {
     let home = home.to_string_lossy();
-    let home = home.trim_end_matches('/');
+    let home = home.trim_end_matches(std::path::is_separator);
     if home.is_empty() {
         return said.to_string();
     }
-    said.replace(&format!("{home}/"), "~/")
+    let sep = std::path::MAIN_SEPARATOR;
+    said.replace(&format!("{home}{sep}"), &format!("~{sep}"))
 }
 
 /// What a computer's page says while its agents run without Claude Code's sandbox, which can't run there,
@@ -2750,8 +2751,13 @@ impl Runner {
         // nothing would.
         let mut walls = None;
         if self.cfg.container.is_none() {
+            let others: Vec<PathBuf> = crate::config::beside(&self.home)
+                .iter()
+                .filter_map(|h| crate::config::Config::load(h).ok()?.root)
+                .collect();
             let w = crate::walls::Walls::new(&crate::walls::Places {
                 home: &self.home,
+                others: &others,
                 root: &self.root(),
                 claude: &claude_dir(),
                 workdir: &s.workdir,
@@ -2974,16 +2980,14 @@ impl Runner {
     /// folder on /dev/shm.
     fn remove_tmp(&self, key: &str) {
         let _ = std::fs::remove_dir_all(staging_dir(&self.home, key));
-        let _ = std::fs::remove_dir_all(self.home.join("tmp").join(key));
+        let _ = std::fs::remove_dir_all(crate::config::session_tmp(&self.home, key));
         let _ = std::fs::remove_dir_all(shm_root(&self.home).join(key));
     }
 
     /// The session's temporary folder (writable in its sandbox), made if missing.
     fn tmp_dir(&self, s: &Session) -> Res<PathBuf> {
-        let d = self
-            .home
-            .join("tmp")
-            .join(s.files_of.as_deref().unwrap_or(&s.session));
+        let key = s.files_of.as_deref().unwrap_or(&s.session);
+        let d = crate::config::session_tmp(&self.home, key);
         std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
         #[cfg(unix)]
         {
@@ -3881,9 +3885,21 @@ impl Runner {
         )
     }
 
+    /// How many agents may run at once. On a person's computer it's read from config.json each time, so
+    /// a number they change counts from the next start, with nothing stopped. One that can't be read (the
+    /// file half saved) leaves it as it was when githost-runner started.
+    fn capacity(&self) -> usize {
+        let file = self.home.join("config.json");
+        if self.cfg.container.is_some() || !file.exists() {
+            return self.cfg.capacity;
+        }
+        crate::config::Config::load(&self.home).map_or(self.cfg.capacity, |c| c.capacity)
+    }
+
     fn at_capacity(&self) -> Res<()> {
-        if self.running() >= self.cfg.capacity {
-            return Err(at_capacity(self.cfg.capacity));
+        let capacity = self.capacity();
+        if self.running() >= capacity {
+            return Err(at_capacity(capacity));
         }
         Ok(())
     }
@@ -3901,8 +3917,9 @@ impl Runner {
             .values()
             .filter(|s| s.state == "running" && s.session != session)
             .count();
-        if others >= self.cfg.capacity {
-            return Err(at_capacity(self.cfg.capacity));
+        let capacity = self.capacity();
+        if others >= capacity {
+            return Err(at_capacity(capacity));
         }
         Ok(())
     }
@@ -4371,7 +4388,7 @@ impl Runner {
         };
         // The session is the runner's from here, so the helpers answer for it while it clones.
         // Capacity is checked again as the slot is taken: other agents' starts run alongside.
-        let capacity = self.cfg.capacity;
+        let capacity = self.capacity();
         let prior = self.with_state(|st| {
             if running_in(st) >= capacity {
                 return Err(at_capacity(capacity));
@@ -5282,7 +5299,7 @@ impl Runner {
         s.transcript_base = old_len;
         // If Claude Code goes on in a copy, githost's transcript begins after what it copied.
         s.transcript_file = s.native.session_id.clone();
-        let capacity = self.cfg.capacity;
+        let capacity = self.capacity();
         self.with_state(|st| {
             if running_in(st) >= capacity {
                 return Err(at_capacity(capacity));
@@ -6394,7 +6411,7 @@ impl Runner {
         let mut said = json!({
             "sessions": sessions,
             "machine": { "state": mstate, "since": since * 1000, "idle_timeout_minutes": self.idle_timeout_minutes() },
-            "capacity": self.cfg.capacity,
+            "capacity": self.capacity(),
             "budgets": self.budget_plugin().is_ok(),
             "conditions": conditions,
             "versions": self.versions.lock().unwrap().0,
@@ -8653,6 +8670,25 @@ mod tests {
     }
 
     #[test]
+    fn how_many_agents_it_takes_is_read_again_from_its_settings() {
+        let d =
+            std::env::temp_dir().join(format!("githostd-reads-capacity-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let is = |text: &str| std::fs::write(d.join("config.json"), text).unwrap();
+        is(r#"{ "host": "https://h.example", "capacity": 4 }"#);
+        let cfg = Config::load(&d).unwrap();
+        let r = Runner::new(d.clone(), cfg, "t", None);
+        assert_eq!(r.capacity(), 4);
+        is(r#"{ "host": "https://h.example", "capacity": 6 }"#);
+        assert_eq!(r.capacity(), 6);
+        assert_eq!(r.said()["capacity"], 6, "and githost hears of it");
+        is("{ half saved");
+        assert_eq!(r.capacity(), 4, "as it was when it started");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
     fn a_session_marked_running_whose_process_is_gone_can_still_be_woken() {
         let d = std::env::temp_dir().join(format!("githostd-capacity-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -9239,18 +9275,20 @@ mod tests {
 
     #[test]
     fn a_condition_shows_the_persons_home_as_a_tilde_and_nothing_else() {
-        let home = Path::new("/h/ada");
+        // As this system writes its paths.
+        let p = |s: &str| s.replace('/', std::path::MAIN_SEPARATOR_STR);
+        let tilde = |said: &str, home: &str| home_as_tilde(&p(said), Path::new(&p(home)));
         assert_eq!(
-            home_as_tilde(
+            tilde(
                 "Claude Code doesn't trust /h/ada/.githostd/agents yet",
-                home
+                "/h/ada"
             ),
-            "Claude Code doesn't trust ~/.githostd/agents yet"
+            p("Claude Code doesn't trust ~/.githostd/agents yet")
         );
         // Another folder that only begins with the same letters isn't the home.
-        assert_eq!(home_as_tilde("in /h/adam/x", home), "in /h/adam/x");
-        assert_eq!(home_as_tilde("in /h/ada/x", Path::new("/h/ada/")), "in ~/x");
-        assert_eq!(home_as_tilde("in /x", Path::new("")), "in /x");
+        assert_eq!(tilde("in /h/adam/x", "/h/ada"), p("in /h/adam/x"));
+        assert_eq!(tilde("in /h/ada/x", "/h/ada/"), p("in ~/x"));
+        assert_eq!(tilde("in /x", ""), p("in /x"));
     }
 
     #[test]

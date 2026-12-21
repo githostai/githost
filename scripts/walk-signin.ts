@@ -61,7 +61,7 @@ export default async function walk(w: Walk): Promise<void> {
   ).searchParams;
   await unlinkWork.click();
   await page.waitForLoadState("load");
-  await says("the confirm names it", /Unlink Harbor SSO\?/);
+  await says("the confirm names it", /Unlink mara-work@claim\.test\?/);
   await four("signin-unlink");
   await page.locator("#unlink button[type=submit]").first().click();
   await page.waitForLoadState("load");

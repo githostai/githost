@@ -783,7 +783,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     ],
     subrequests: 4,
     summary:
-      "The agent's place in its tree, by id: its creator, its chain, its owner, retirement, a cascade under way, and a stop (an organization's agent whose chain starts from someone who left: its Tenant, 1). Its grant and the roles its chain narrowed only to the near (itself, its chain, 1 for an organization's, its person owner, a site administrator, 1, or api's S(api, instance-export) acting for one: the scheduled backup's read). Who stopped it, when and why to the near and to an owner of its organization (its Tenant, 1, only for a stopped agent); to anyone else a stop is `{reason: unavailable}`.",
+      "The agent's place in its tree, by id: its creator, its chain, its owner, retirement, a cascade under way, and a stop (an organization's agent whose chain starts from someone who left: its Tenant, 1). Its grant and the roles its chain narrowed only to the near (itself, its chain, 1 for an organization's, its person owner, a site administrator, 1, or api's S(api, instance-export) acting for one: the scheduled backup's read). Who stopped it, when and why to the near and to an owner of its organization (its Tenant, 1); whoever sees it in its owner's list reads `{reason: unavailable}` whatever holds it (its row there, 1), and for anyone else `stopped` is left out.",
     rows: { read: 10, written: 0 },
   },
   {
