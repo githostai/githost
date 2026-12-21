@@ -58,8 +58,7 @@ function TakeOut({ whose, path }: { whose: Whose; path: string }): ReactNode {
       className="mc-take"
       href={takeHref(whose, path, false)}
       download
-      aria-label={`Download ${splitPath(path).name}`}
-      title="Download"
+      title={`Download ${splitPath(path).name}`}
     >
       <Ico name="download" />
     </a>
