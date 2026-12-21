@@ -402,7 +402,8 @@ secrets or workflows. On any other repository it sees what a signed-out visitor 
   don't count on `e`, which says how things were.
 - **It runs as `register.ts` is by then.** If the hook has gone from the file since, its run is `skipped`.
 - **A run that may have changed something isn't run again.** One githost lost track of is tried again only if it had
-  made no call but `GET` and `HEAD`. Otherwise its run ends `stopped`: look at what it did, and finish it by hand.
+  made no call but `GET` and `HEAD`. Otherwise its run ends `stopped`: look at what it did, and finish it by hand. A run still going a day after
+  it was set off is ended then: `stopped` if it had asked for a change, `threw` if not.
 - **A hook that throws keeps what it already called for.** What it asked for with `$.comment`, `$.notify` and
   `$.start` still isn't done, but a call is done when it's answered.
 - **Wait for each call.** The run ends when your function does, and a call still under way then is given up.

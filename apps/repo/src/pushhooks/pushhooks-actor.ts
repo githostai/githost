@@ -17,6 +17,7 @@ type PushHooksMessage =
   | PushHooksEvents.EventMessage
   | PushHooksLanded.LandedMessage
   | PushHooksRuns.RunsMessage
+  | PushHooksRuns.LostMessage
   | PushHooksSchedule.ScheduleMessage
   | PushHooksSchedule.TickMessage
   | PushHooksStart.StartMessage;
@@ -37,6 +38,9 @@ function receivePushHooksMessage(
       return PushHooksEffects.receiveEffects(access, message);
     case "pushhooks/runs":
       return PushHooksRuns.receiveRuns(access, message);
+    case "pushhooks/lost":
+      PushHooksRuns.receiveLost(access.context, message);
+      return Promise.resolve();
     case "pushhooks/start":
       return PushHooksStart.receiveStart(access, message);
     case "pushhooks/landed":

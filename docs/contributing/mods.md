@@ -87,7 +87,7 @@ A hook with `fetch: ["githost"]` can call githost's API while it runs, as the re
 **It runs from its own queue, `githost-mod-runs`,** so an answer it waits for holds up nothing of the repository's. The transaction that records the run queues it. A message holds ids alone: the event and `register.ts` are read as the hook runs, so a file changed since runs as it is now.
 
 - **One message an invocation, three calls:** `begin` at the repository, the run at the hooks Worker, `end` at the repository (`pushhooks-queue.ts`). `begin` says whether to run and gives what the hook sees. `end` records how it went and queues what it asked for, in one transaction, once.
-- **Queues deliver at least once, and a run may die.** A run that ended does nothing again. One that didn't is begun again as a new attempt once the last can't be alive, unless it had asked for a change: then it's `stopped`, because githost can't tell how much it did.
+- **Queues deliver at least once, and a run may die.** A run that ended does nothing again. One that didn't is begun again as a new attempt once the last can't be alive, unless it had asked for a change: then it's `stopped`, because githost can't tell how much it did. However a run is lost (a message dropped, an end that couldn't be recorded), `pushhooks/lost`, queued with it for a day on, ends it, so no run stays `running`. The queue gives up on a message only once no try of it can still be going.
 - **At most `GOING_MAX` (10) of a repository's go at once,** so one repository's slow hooks can't take every consumer from the rest.
 
 ### The credential

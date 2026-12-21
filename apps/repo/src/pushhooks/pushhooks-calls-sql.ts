@@ -27,10 +27,16 @@ const STALE_MS = 24 * 3600_000;
 /** The most dead runs' rows one run drops as it begins: more than the one it writes. */
 const STALE_DROPPED = 4;
 
-/** Begin a run, or its next try, which ends the one before: the attempt. Drops rows of runs that died. */
+/**
+ * Begin a run, or its next try, which ends the one before: the attempt. Drops rows of runs that ended
+ * without dropping theirs, never one still running, whose row says whether it may be tried again.
+ */
 function beginCalls(sql: SqlStorage, d: CallsDef, now: number): number {
   sql.exec(
-    "DELETE FROM push_hook_calls WHERE run IN (SELECT run FROM push_hook_calls WHERE at <= ? AND run <> ? LIMIT ?)",
+    `DELETE FROM push_hook_calls WHERE run IN (SELECT c.run FROM push_hook_calls c
+       WHERE c.at <= ? AND c.run <> ?
+         AND NOT EXISTS (SELECT 1 FROM push_hook_runs r WHERE r.seq = c.run AND r.outcome = 'running')
+       LIMIT ?)`,
     now - STALE_MS,
     d.run,
     STALE_DROPPED,

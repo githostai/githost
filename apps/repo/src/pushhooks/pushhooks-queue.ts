@@ -105,9 +105,20 @@ async function run(
     await domainCall(env, ports, m.repoId, "/end", ended);
   } catch {
     // Once more, at once: a deploy resets an object mid-run, and what a run did is worth recording.
-    await domainCall(env, ports, m.repoId, "/end", ended);
+    try {
+      await domainCall(env, ports, m.repoId, "/end", ended);
+    } catch (error) {
+      throw new Unrecorded(error);
+    }
   }
   return "done";
+}
+
+/** The hook ran, and githost couldn't record how. A later try begins only if it asked for no change. */
+class Unrecorded extends Error {
+  constructor(cause: unknown) {
+    super("the run's end couldn't be recorded", { cause });
+  }
 }
 
 async function one(
@@ -136,7 +147,10 @@ async function one(
       return;
     }
     console.error("githost-mod-runs:", error);
-    why = "githost couldn't run it";
+    why =
+      error instanceof Unrecorded
+        ? "it ran, and githost couldn't record how it went"
+        : "githost couldn't run it";
   }
   if (delay !== undefined) {
     message.retry({ delaySeconds: delay });
@@ -144,7 +158,7 @@ async function one(
   }
   const gaveUp: PushHooksRuns.Ended = {
     run: body.run,
-    gaveUp: `never ran, after ${String(message.attempts)} tries: ${why}`,
+    gaveUp: `didn't finish, after ${String(message.attempts)} tries: ${why}`,
   };
   // A throw here dead-letters it (githost-dead), where an operator sees it.
   await domainCall(env, ports, body.repoId, "/end", gaveUp);

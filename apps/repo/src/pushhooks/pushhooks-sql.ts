@@ -409,18 +409,14 @@ type RunDbRow = {
 const RUN_COLUMNS =
   "seq, agent, ref, old, new, hook, event, outcome, message, ms, bundle, at, cause, wrote";
 
-/** A run goes on for hours at most, its retries included: one still going after this was lost. */
-const LOST_MS = DAY_MS;
-
-function runOf({ cause, wrote, ...r }: RunDbRow, now: number): RunRow {
+function runOf({ cause, wrote, ...r }: RunDbRow): RunRow {
   // Written only by insertRuns and finishRun from typed runs.
   const outcome = r.outcome as Run["outcome"];
   return {
     ...r,
     ...(cause === null ? {} : { cause: JSON.parse(cause) as RunCause }),
     event: r.event as Run["event"],
-    outcome:
-      outcome === "running" && r.at < now - LOST_MS ? "stopped" : outcome,
+    outcome,
     wrote: wrote === 1,
   };
 }
@@ -430,7 +426,6 @@ const STOPPED_LOOK_BACK = 100;
 
 /** Each hook's latest run that stopped partway, among the newest STOPPED_LOOK_BACK of them. */
 function selectStopped(sql: SqlStorage, drafts: boolean): RunRow[] {
-  const now = Date.now();
   const latest = new Map<string, RunRow>();
   for (const r of sql.exec<RunDbRow>(
     `SELECT ${RUN_COLUMNS} FROM push_hook_runs
@@ -438,7 +433,7 @@ function selectStopped(sql: SqlStorage, drafts: boolean): RunRow[] {
     drafts ? 1 : 0,
     STOPPED_LOOK_BACK,
   ))
-    if (!latest.has(r.hook)) latest.set(r.hook, runOf(r, now));
+    if (!latest.has(r.hook)) latest.set(r.hook, runOf(r));
   return [...latest.values()];
 }
 
@@ -452,7 +447,6 @@ function selectRuns(
   before: number | null,
   drafts: boolean,
 ): RunRow[] {
-  const now = Date.now();
   return sql
     .exec<RunDbRow>(
       `SELECT ${RUN_COLUMNS}
@@ -462,7 +456,7 @@ function selectRuns(
       Math.max(1, Math.min(RUNS_PAGE_MAX, limit)) + 1,
     )
     .toArray()
-    .map((r) => runOf(r, now));
+    .map(runOf);
 }
 
 function dayOf(now: number): number {

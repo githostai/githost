@@ -3200,6 +3200,12 @@ const later = (w: World): void => {
   w.access.context.sql.exec("UPDATE push_hook_calls SET at = at - 3600000");
 };
 
+/** Run `seq` as it's stored. */
+const runAt = (w: World, seq: number) =>
+  PushHooksSql.selectRuns(w.access.context.sql, 100, null, true).find(
+    (r) => r.seq === seq,
+  );
+
 const outcomes = (w: World): string[] =>
   runs(w)
     .map((r) => `${r.hook} ${r.outcome}`)
@@ -3307,6 +3313,77 @@ describe("a hook that may call out", () => {
     });
   });
 
+  it("ends a run nothing else ended a day on: stopped if it asked for a change, threw if not", async () => {
+    await inWorld(outAndIn, async (w) => {
+      const { sql } = w.access.context;
+      await land(w, outAndIn, LANDED, MAY);
+      const asked = await setOff(w);
+      const quiet = await setOff(w);
+      const done = await setOff(w);
+      const lost = take<PushHooksRuns.LostMessage>(w, "pushhooks/lost");
+      expect(lost.map((m) => m.runs)).toEqual([
+        [asked.run],
+        [quiet.run],
+        [done.run],
+      ]);
+      ran(await PushHooksRuns.begin(w.access, asked));
+      CallsSql.markWrote(sql, asked.run);
+      // Its message never came: it's running, and has no try.
+      const doneBegan = ran(await PushHooksRuns.begin(w.access, done));
+      await endWith(w, outAndIn, done.run, doneBegan);
+      for (const m of lost) PushHooksRuns.receiveLost(w.access.context, m);
+      const of = (run: number) => runAt(w, run);
+      expect(of(asked.run)).toMatchObject({ outcome: "stopped", wrote: true });
+      expect(of(quiet.run)).toMatchObject({
+        outcome: "threw",
+        wrote: false,
+        message: expect.stringContaining("lost track") as unknown,
+      });
+      expect(of(done.run)?.outcome).toBe("pass");
+      // Its try is gone with it: a seal from it calls nothing.
+      expect(CallsSql.selectTry(sql, asked.run)).toBeUndefined();
+      expect(PushHooksSql.selectStopped(sql, false).map((r) => r.seq)).toEqual([
+        asked.run,
+      ]);
+    });
+  });
+
+  it("isn't given up while a try may still be going, whose own end then counts", async () => {
+    await inWorld(outAndIn, async (w) => {
+      await land(w, outAndIn, LANDED, MAY);
+      const m = await setOff(w);
+      const began = ran(await PushHooksRuns.begin(w.access, m));
+      PushHooksRuns.end(w.access.context, { run: m.run, gaveUp: "gave up" });
+      expect(outcomes(w)).toContain("out running");
+      await endWith(w, outAndIn, m.run, began);
+      expect(outcomes(w)).toContain("out pass");
+
+      const next = await setOff(w);
+      ran(await PushHooksRuns.begin(w.access, next));
+      later(w);
+      PushHooksRuns.end(w.access.context, { run: next.run, gaveUp: "gave up" });
+      expect(runAt(w, next.run)).toMatchObject({
+        outcome: "threw",
+        message: "gave up",
+      });
+    });
+  });
+
+  it("keeps a running run's row however old, so a late try still knows whether it asked for a change", async () => {
+    await inWorld(outAndIn, async (w) => {
+      const { sql } = w.access.context;
+      await land(w, outAndIn, LANDED, MAY);
+      const m = await setOff(w);
+      ran(await PushHooksRuns.begin(w.access, m));
+      CallsSql.markWrote(sql, m.run);
+      sql.exec("UPDATE push_hook_calls SET at = at - 2 * 86400000");
+      ran(await PushHooksRuns.begin(w.access, await setOff(w)));
+      expect(CallsSql.selectTry(sql, m.run)?.wrote).toBe(true);
+      expect(await PushHooksRuns.begin(w.access, m)).toEqual({ state: "done" });
+      expect(runAt(w, m.run)?.outcome).toBe("stopped");
+    });
+  });
+
   it("doesn't run once the agent who put the file in place is suspended", async () => {
     await inWorld(outAndIn, async (w) => {
       await land(w, outAndIn, landedBy(MATE, { ownerId: ADMIN }), MAY);
@@ -3407,6 +3484,8 @@ describe("githost-mod-runs' consumer", () => {
     began: unknown,
     leaf: () => Response,
     body: unknown = MESSAGE,
+    /** What the repository answers an `end`: 204, or 500 to a run's own (not a give-up's). */
+    endsFail = false,
   ) {
     const asked: { path: string; body: unknown }[] = [];
     const came: string[] = [];
@@ -3433,15 +3512,17 @@ describe("githost-mod-runs' consumer", () => {
         domain: () => ({
           fetch: async (url, init) => {
             const { pathname } = new URL(url);
-            asked.push({
-              path: pathname,
-              body: JSON.parse(
-                typeof init.body === "string" ? init.body : "null",
-              ) as unknown,
-            });
+            const sent = JSON.parse(
+              typeof init.body === "string" ? init.body : "null",
+            ) as unknown;
+            asked.push({ path: pathname, body: sent });
+            const giveUp =
+              typeof sent === "object" && sent !== null && "gaveUp" in sent;
             return pathname.endsWith("/begin")
               ? Response.json(began)
-              : new Response(null, { status: 204 });
+              : new Response(null, {
+                  status: endsFail && !giveUp ? 500 : 204,
+                });
           },
         }),
         hooks: {
@@ -3490,6 +3571,21 @@ describe("githost-mod-runs' consumer", () => {
     expect(asked[1]?.body).not.toHaveProperty("seal");
   });
 
+  it("says on the run, after the last try, that it ran when only its end couldn't be recorded", async () => {
+    const last = await deliver(
+      PushHooksQueue.BACKOFF.length + 1,
+      BEGAN,
+      answered,
+      MESSAGE,
+      true,
+    );
+    expect(last.asked.at(-1)?.body).toEqual({
+      run: 3,
+      gaveUp:
+        "didn't finish, after 10 tries: it ran, and githost couldn't record how it went",
+    });
+  });
+
   it("comes again when githost couldn't run it, and says so on the run after the last try", async () => {
     const down = () => new Response("down", { status: 503 });
     expect((await deliver(1, BEGAN, down)).came).toEqual(["retry 70"]);
@@ -3499,10 +3595,19 @@ describe("githost-mod-runs' consumer", () => {
     const last = await deliver(PushHooksQueue.BACKOFF.length + 1, BEGAN, down);
     expect(last.asked.at(-1)?.body).toEqual({
       run: 3,
-      gaveUp: "never ran, after 10 tries: githost couldn't run it",
+      gaveUp: "didn't finish, after 10 tries: githost couldn't run it",
     });
     expect(last.came).toEqual(["ack"]);
     expect((await deliver(1, { state: "done" }, down)).came).toEqual(["ack"]);
+    // It ran, and its end couldn't be recorded: asked twice, then the message comes again.
+    const unrecorded = await deliver(1, BEGAN, answered, MESSAGE, true);
+    expect(unrecorded.asked.map((a) => a.path)).toEqual([
+      "/push-hooks/calls/begin",
+      "/call",
+      "/push-hooks/calls/end",
+      "/push-hooks/calls/end",
+    ]);
+    expect(unrecorded.came).toEqual(["retry 70"]);
     expect((await deliver(1, BEGAN, down, { kind: "other" })).came).toEqual([
       "ack",
     ]);

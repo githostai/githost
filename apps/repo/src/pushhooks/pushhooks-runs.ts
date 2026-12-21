@@ -45,6 +45,12 @@ interface RunsMessage {
   readonly attempt: number;
 }
 
+/** The actor queue's message, a day on: any of these still running was lost, and ends here. */
+interface LostMessage {
+  readonly type: "pushhooks/lost";
+  readonly runs: readonly number[];
+}
+
 /** What a hook is to be run on, or why it isn't run now. */
 type Prepared =
   | { readonly input: EventRequest["input"]; readonly after: After }
@@ -86,12 +92,21 @@ type Ended =
 /** A try can be alive this long after it began: its seal's life, past CALLS_WALL_MS. */
 const ALIVE_MS = Math.max(CLAIMS_MS, 2 * CALLS_WALL_MS);
 /**
+ * How long a run may go on, queued or running, before it's taken as lost: past every try the queue
+ * makes (BACKOFF, about three hours) with room to spare.
+ */
+const LOST_MS = 24 * 3600_000;
+/**
  * Runs of one repository going at once: another waits its turn in the queue, so one repository's
  * slow hooks can't take every consumer there is from the rest.
  */
 const GOING_MAX = 10;
 
-/** Queue the sending of `runs`, in the transaction that recorded them. */
+/**
+ * Queue the sending of `runs`, in the transaction that recorded them, and their ending a day on if
+ * nothing else ends them: a message lost, or an ending that couldn't be recorded, leaves no run
+ * `running` for good.
+ */
 function queueRuns(
   sql: SqlStorage,
   runs: readonly RunMessage[],
@@ -103,6 +118,33 @@ function queueRuns(
     { type: "pushhooks/runs", runs, attempt: 1 },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
   );
+  QueueSql.enqueue<LostMessage>(
+    sql,
+    { type: "pushhooks/lost", runs: runs.map((r) => r.run) },
+    { priority: Queue.PRIORITY_BACKGROUND, scheduled: now + LOST_MS },
+  );
+}
+
+const LOST =
+  "githost lost track of it, and never learned how it ended: it may not have run";
+
+/** pushhooks/lost: end each run still going, as stopped if it asked for a change. Local SQL. */
+function receiveLost(context: Repo.Context, m: LostMessage): void {
+  const { sql } = context;
+  context.storage.transactionSync(() => {
+    for (const run of m.runs)
+      if (PushHooksSql.selectOutcome(sql, run) === "running") {
+        const wrote = CallsSql.selectTry(sql, run)?.wrote === true;
+        finish(
+          sql,
+          run,
+          wrote
+            ? { outcome: "stopped", message: STOPPED }
+            : { outcome: "threw", message: LOST },
+        );
+      }
+    QueueSql.finish(sql);
+  });
 }
 
 /** pushhooks/runs: one send. Never lets a throw out. */
@@ -272,7 +314,10 @@ function end(context: Repo.Context, e: Ended): void {
   context.storage.transactionSync(() => {
     if ("gaveUp" in e) {
       if (PushHooksSql.selectOutcome(sql, e.run) !== "running") return;
-      const wrote = CallsSql.selectTry(sql, e.run)?.wrote === true;
+      const last = CallsSql.selectTry(sql, e.run);
+      // A try may still be going: its own end records it, or pushhooks/lost does.
+      if (last !== undefined && last.at > Date.now() - ALIVE_MS) return;
+      const wrote = last?.wrote === true;
       finish(
         sql,
         e.run,
@@ -338,7 +383,7 @@ const parseMessage = (v: unknown): RunMessage =>
 const parseEnded = (v: unknown): Ended =>
   isEnded(v) ? v : contract("not how a mod's run went");
 
-const runsPolicies: Queue.Policies<RunsMessage> = {
+const runsPolicies: Queue.Policies<RunsMessage | LostMessage> = {
   "pushhooks/runs": {
     kind: "must-not-be-lost",
     why: "The runs of hooks that may call out, sent to githost-mod-runs off the transaction that recorded them: one send. Schedules its own retry, and records the runs as failed after the last; never throws.",
@@ -346,9 +391,25 @@ const runsPolicies: Queue.Policies<RunsMessage> = {
     // At most 64 hooks (MAX_MATCHERS): read and written only when it gives up.
     rows: { read: 260, written: 200 },
   },
+  "pushhooks/lost": {
+    kind: "must-not-be-lost",
+    why: "A day after runs were queued, ends any still running, which nothing else would: local SQL, in one transaction.",
+    cost: 0,
+    // At most 64 runs: each run's outcome and try, and a finished one's row, schedule and calls.
+    rows: { read: 200, written: 260 },
+  },
 };
 
-export type { Began, Ended, Now, Prepared, RunMessage, RunOf, RunsMessage };
+export type {
+  Began,
+  Ended,
+  LostMessage,
+  Now,
+  Prepared,
+  RunMessage,
+  RunOf,
+  RunsMessage,
+};
 export {
   begin,
   end,
@@ -357,6 +418,7 @@ export {
   parseEnded,
   parseMessage,
   queueRuns,
+  receiveLost,
   receiveRuns,
   runsPolicies as policies,
 };
