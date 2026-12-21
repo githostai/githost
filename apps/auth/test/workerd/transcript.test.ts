@@ -157,8 +157,18 @@ async function emptyBucket(): Promise<void> {
   if (keys.length > 0) await env.transcripts.delete(keys);
 }
 
-const LINE1 = '{"type":"user","n":1}\n';
-const LINE2 = '{"type":"assistant","n":2}\n';
+/** A line of the conversation, as it's stored: nothing in it but what the session page shows. */
+const said = (text: string, type = "assistant"): string =>
+  JSON.stringify({ type, message: { content: [{ type: "text", text }] } }) +
+  "\n";
+/** One of `size` bytes, filled out with two-byte characters after `text`. */
+const saidAt = (size: number, text = ""): string => {
+  const left = size - said(text).length;
+  return said(text + "x".repeat(left % 2) + "é".repeat(Math.floor(left / 2)));
+};
+
+const LINE1 = said("one", "user");
+const LINE2 = said("two");
 
 describe("appending", () => {
   it("goes at the end only, so a retry repeats nothing, and a closed transcript takes no more", async () => {
@@ -385,10 +395,11 @@ describe("reading", () => {
 
   it("returns at most `limit` bytes, and never more than PAGE_BYTES, cut before a character", async () => {
     await world();
-    // One part of 2 MiB: "é" is two bytes, so a cut at an odd byte falls inside one.
-    const big = "é".repeat(1 << 20);
-    await append(0, big, true);
+    // One part of 2 MiB: "é" is two bytes, so of two cuts a byte apart, one falls inside one.
     const size = 2 << 20;
+    const big = saidAt(size);
+    const lead = big.indexOf("é");
+    await append(0, big, true);
     const page = async (from: number, limit?: number) =>
       (
         await call(
@@ -403,15 +414,15 @@ describe("reading", () => {
     const bytes = (s: string) => new TextEncoder().encode(s).length;
     // No limit: PAGE_BYTES, not the whole part.
     const first = await page(0);
-    expect(bytes(first.text)).toBe(Transcript.PAGE_BYTES);
-    expect(first.next).toBe(Transcript.PAGE_BYTES);
+    const whole = Transcript.PAGE_BYTES - ((Transcript.PAGE_BYTES - lead) % 2);
+    expect(bytes(first.text)).toBe(whole);
+    expect(first.next).toBe(whole);
     // A limit past PAGE_BYTES is held to it.
-    expect(bytes((await page(0, 99_999_999)).text)).toBe(Transcript.PAGE_BYTES);
-    // An odd limit stops before the character it would split.
-    const odd = await page(0, 40_001);
-    expect(bytes(odd.text)).toBe(40_000);
+    expect(bytes((await page(0, 99_999_999)).text)).toBe(whole);
+    // A limit inside a character stops before it.
+    const odd = await page(lead, 40_001);
     expect(odd.text).toBe("é".repeat(20_000));
-    expect(odd.next).toBe(40_000);
+    expect(odd.next).toBe(lead + 40_000);
     // Read on from next to the end: every byte, once, in pages of at most the limit.
     let from = 0;
     let read = 0;
@@ -442,7 +453,7 @@ describe("reading", () => {
     await append(0, LINE1);
     expect(await get("latest=1")).toMatchObject({ from: 0, text: LINE1 });
     // Lines of 1,001 bytes ("é" is two), so the last PAGE_BYTES start inside one, and may start inside a character.
-    const line = "é".repeat(500) + "\n";
+    const line = saidAt(1_001);
     const lines = line.repeat(2_000);
     const start = new TextEncoder().encode(LINE1).length;
     await append(start, lines, true);
@@ -451,7 +462,7 @@ describe("reading", () => {
     expect(page.from).toBeGreaterThanOrEqual(size - Transcript.PAGE_BYTES);
     expect(page.from).toBeLessThan(size - Transcript.PAGE_BYTES + 1_001);
     expect((page.from - start) % 1_001).toBe(0);
-    expect(page.text.startsWith("é".repeat(500) + "\n")).toBe(true);
+    expect(page.text.startsWith(line)).toBe(true);
     expect(page.next).toBeNull();
     expect(page.from + new TextEncoder().encode(page.text).length).toBe(size);
   });
@@ -1110,7 +1121,7 @@ async function mergeState(): Promise<{
 
 /** A line of its own, `n` in it, `pad` long or so. */
 const lineOf = (n: number, pad = 0): string =>
-  JSON.stringify({ type: "assistant", n, text: "x".repeat(pad) }) + "\n";
+  said(String(n) + "x".repeat(pad));
 
 /** Append lines from `at` through the route, one part each: the text appended. */
 async function appendLines(
@@ -1464,7 +1475,7 @@ describe("the whole transcript (program#390)", () => {
   it("is assembled on the queue, then served whole and byte for byte, to its readers only", async () => {
     await world();
     await emptyBucket();
-    const text = LINE1 + "é→" + LINE2;
+    const text = LINE1 + said("é→") + LINE2;
     await append(0, LINE1);
     await append(LINE1.length, text.slice(LINE1.length), true);
     expect((await whole("stranger")).status).toBe(404);
@@ -1485,8 +1496,10 @@ describe("the whole transcript (program#390)", () => {
   it("past one window is an R2 multipart upload, a uniform part a step, each step within WHOLE_COST", async () => {
     await world();
     await emptyBucket();
-    const piece = (n: number) =>
-      ("x".repeat(Transcript.MAX_PIECE - 1) + "\n").replace(/^x/, String(n));
+    const piece = (n: number) => {
+      const bare = said(String(n)).length;
+      return said(String(n) + "x".repeat(Transcript.MAX_PIECE - bare));
+    };
     const pieces = [piece(1), piece(2), piece(3)];
     let start = 0;
     for (const [i, p] of pieces.entries()) {
@@ -1569,15 +1582,15 @@ describe("the whole transcript (program#390)", () => {
 });
 
 describe("the tail on the transcript's row (#373)", () => {
-  it("an append writes its part and its transcript, and the next is scanned with the tail it kept", async () => {
+  it("an append writes its part and its transcript, and keeps the last byte, for the next to know whether it begins inside a line", async () => {
     await world();
     await emptyBucket();
     await append(0, LINE1);
     await inAgent(async (c) => {
       const ref = { accountId: AGENT, session: "s1" };
       const tail = TranscriptSql.selectTail(c.sql, ref, LINE1.length);
-      expect(new TextDecoder().decode(tail)).toBe(LINE1);
-      // Anywhere else, it scans alone.
+      expect(new TextDecoder().decode(tail)).toBe("\n");
+      // Only at the transcript's end.
       expect(TranscriptSql.selectTail(c.sql, ref, 3).length).toBe(0);
       // The next append's own writes: its part and its transcript.
       const spent = await spentBy(c, (inner) => {
