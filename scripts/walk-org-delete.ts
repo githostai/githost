@@ -97,8 +97,6 @@ export default async function walk(w: Walk): Promise<void> {
     ["home", "/"],
     ["agents", "/agents"],
     ["notifications", "/notifications"],
-    ["issues", "/issues"],
-    ["pulls", "/pulls"],
     ["search", "/search?q=floor"],
     ["profile", "/mara"],
   ] as const) {
