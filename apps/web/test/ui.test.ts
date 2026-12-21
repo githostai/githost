@@ -6125,8 +6125,9 @@ void describe("server rendering", () => {
       headers: { cookie: `githost_session=${SESSION}` },
     });
     assert.equal(res.status, 200);
-    // However many agents (lib/account/spoke.ts).
-    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 18);
+    // However many agents (lib/account/spoke.ts), and one more where a row asked her in a comment
+    // (lib/account/asked-in.ts).
+    assert.ok(Number(res.headers.get("x-githost-web-subrequests")) <= 19);
     const mine = await res.text();
     // One waiting for her answer first, under its own heading, and not again under its day (githost#653);
     // then what each agent last said, newest first.
@@ -6142,6 +6143,17 @@ void describe("server rendering", () => {
     );
     assert.match(asking, /class="sr-act"[^>]*>Answer/);
     assert.doesNotMatch(asking, /hasn(?:'|&#39;)t said anything/);
+    // One that asked in a comment, as agents mostly do: where, linked, with Answer there; the longest waiting first.
+    const inComment = rowOf(mine, "/agents/ada/scribe");
+    assert.match(
+      inComment,
+      /Asked you on <a href="\/acceptance\/atlas\/issues\/3"[^>]*>acceptance\/atlas#3<\/a>/,
+    );
+    assert.match(
+      inComment,
+      /href="\/acceptance\/atlas\/issues\/3"[^>]*>Answer there/,
+    );
+    assert.ok(mine.indexOf('id="a-scribe"') < mine.indexOf('id="a-new-hand"'));
     assert.equal(mine.split('id="a-new-hand"').length, 2);
     const order = ["new-hand", "builder-1", "ledger-bot", "quiet"].map((n) =>
       mine.indexOf(`id="a-${n}"`),

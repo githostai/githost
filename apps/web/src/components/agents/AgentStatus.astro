@@ -17,6 +17,7 @@
 import { causeWords } from "../../lib/account/cause-words";
 import { actOf, asksYou, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { gist } from "../../lib/feedrows";
+import { askedHref } from "../../lib/account/asked-in";
 import StateLabel from "../StateLabel.astro";
 import type { Writing } from "../../lib/account/steer-row";
 import { foldedWords, statusInTwo } from "../../lib/status-html";
@@ -36,6 +37,8 @@ interface Props {
   viewer: string | null;
   /** The reader's account id, so an agent asking them reads "waiting for you"; null or absent where every reader gets the same page. */
   selfId?: number | null | undefined;
+  /** Where a row waiting for the viewer asked them in a comment: repositories by id, as they read them. */
+  askedIn?: ReadonlyMap<number, string> | undefined;
   agent: Spoke;
   /** What the page's statuses point to, read once for the page (lib/status-links.ts). */
   links: RefsNow;
@@ -65,7 +68,7 @@ interface Props {
     | { readonly viewer: string; readonly writerAgent: boolean; readonly action: string; readonly href: string; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: boolean }
     | undefined;
 }
-const { agent: a, viewer, selfId = null, links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
+const { agent: a, viewer, selfId = null, askedIn = new Map<number, string>(), links, within, whose = null, mention, mentionHref, restUnderMore = false, mayAct = false, goals, steer } = Astro.props;
 const owner = a.login.slice(0, a.login.indexOf("/"));
 const shown = agentShown(a.login, owner);
 const { said, trouble } = a;
@@ -87,6 +90,10 @@ const box = writable ? steer.open : null;
 // Waiting for the viewer, with what it asked (githost#653): that leads the row, and their own last words give way to it.
 const asksMe = asksYou(a, selfId);
 const asked = asksMe ? (a.withMe?.asked ?? null) : null;
+// Asked in a comment: where, when the viewer reads its repository.
+const askedRepo = asksMe && a.asks !== null && a.asks.repoId !== null ? (askedIn.get(a.asks.repoId) ?? null) : null;
+const askedAt = askedRepo === null ? null : askedHref(askedRepo, a.asks?.thing ?? null);
+const askedOn = askedAt === null ? null : `${askedRepo}#${(a.asks?.thing ?? "").split("/")[1] ?? ""}`;
 // Asked about by someone it isn't waiting for you on: the words alone; for you with nothing to answer yet, nothing.
 const asksOther = a.asks !== null && a.asks.id !== selfId;
 const by = trouble?.kind === "chosen" ? trouble : null;
@@ -148,8 +155,9 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     )}
     {asksMe && (
       <div class="sr-asked">
-        <p class="ink-links">{asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : <>Asked you in a comment <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
+        <p class="ink-links">{asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />.</> : <>Asked you in a comment <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
         {writable && box === null && asked !== null && <a class="sr-act" href={steer.href}>Answer<span class="sr-only"> {shown}</span></a>}
+        {askedAt !== null && <a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a>}
       </div>
     )}
     {steer !== undefined && !asksMe && <div class="sr-steer" data-steer={a.login}><Steer agent={a} shown={shown} viewer={steer.viewer} writerAgent={steer.writerAgent} links={links} writeHref={steer.href} sent={steer.sent} open={box !== null} /></div>}

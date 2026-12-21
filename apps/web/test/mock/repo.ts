@@ -4089,6 +4089,19 @@ const SPOKEN: readonly Listing.Listed[] = [
       },
     },
   }),
+  // Asleep since it asked ada in a comment on atlas#3, as agents mostly ask (githost#653).
+  teamRow(2 ** 40 + 9, "scribe", 0, {
+    saidAt: now - 95 * H,
+    creatorId: BUILDER,
+    run: { state: "asleep", since: now - 3 * H, session: "s5", resting: null },
+    asks: {
+      account: 101,
+      at: now - 3 * H,
+      on: "mention",
+      repoId: 7,
+      thing: "issue/3",
+    },
+  }),
 ];
 
 /** A Tenant's answers by its object's name: t1, the acceptance org; t101, ada's home. */

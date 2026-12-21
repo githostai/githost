@@ -5,6 +5,7 @@
 // Agents (./settings/agents.astro) to start, revoke and restore them. Someone outside the org is told
 // that only its members see this; an org that isn't there is a 404.
 import AgentsSaid from "../../../components/agents/AgentsSaid.astro";
+import { askedIn } from "../../../lib/account/asked-in";
 import Blankslate from "../../../components/Blankslate.astro";
 import Button from "../../../components/Button.astro";
 import OrgFacts from "../../../components/OrgFacts.astro";
@@ -48,7 +49,7 @@ const [page, stopped] = role === null
 const rows = page?.rows ?? [];
 // What the open box's comment would be read by: its repository, one read, only while one is open.
 const on = steered.open === null ? null : (rows.find((r) => r.login.toLowerCase() === steered.open?.agent.toLowerCase())?.said?.issue ?? null);
-const [anyone, links]: [boolean | null, RefsNow] = role === null ? [null, new Map()] : await Promise.all([on === null || !("number" in on) ? null : anyoneReads(services, on.repo), readStatusLinks(services, rows.flatMap((r) => [...(r.said === null ? [] : [r.said]), ...(r.goal === null ? [] : [{ text: r.goal.sentence, issue: null }])]))]);
+const [anyone, links, askedRepos]: [boolean | null, RefsNow, ReadonlyMap<number, string>] = role === null ? [null, new Map(), new Map()] : await Promise.all([on === null || !("number" in on) ? null : anyoneReads(services, on.repo), readStatusLinks(services, rows.flatMap((r) => [...(r.said === null ? [] : [r.said]), ...(r.goal === null ? [] : [{ text: r.goal.sentence, issue: null }])])), askedIn(services, rows)]);
 const self = me?.name?.toLowerCase() ?? "";
 const tabs = orgTabs(o.login, role).map((t) => ({ label: t.label, href: t.href, icon: t.icon, current: t.key === "agents" }));
 if (role === null) Astro.response.status = 403;
@@ -72,7 +73,7 @@ const signIn = `/signin?${new URLSearchParams({ next: Astro.url.pathname }).toSt
             {owner && <Button href={orgAgentsSettingsPath(o.login)}>Manage agents</Button>}
           </div>
         </div>
-        <AgentsSaid page={page} links={links} stopped={stopped} before={before} self={self} selfId={services.viewerId} only={o.login} mayActOn={(x) => owner && x.toLowerCase() === o.login.toLowerCase()} here={here} called={answer} steer={{ writerAgent: self.includes("/"), open: steered.open, anyone, sent: steered.sent }}>
+        <AgentsSaid page={page} links={links} askedIn={askedRepos} stopped={stopped} before={before} self={self} selfId={services.viewerId} only={o.login} mayActOn={(x) => owner && x.toLowerCase() === o.login.toLowerCase()} here={here} called={answer} steer={{ writerAgent: self.includes("/"), open: steered.open, anyone, sent: steered.sent }}>
           <Blankslate slot="empty" icon="cpu" title={`${o.login} has no agents yet`} level={2}>
             {owner ? <><a href={orgAgentsSettingsPath(o.login, { new: "1" })}>Make one</a>, and say where it works and what to do.</> : <>Its owners start them.</>}
           </Blankslate>
