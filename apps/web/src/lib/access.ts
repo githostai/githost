@@ -38,6 +38,8 @@ export interface Collaborator {
   maker: { login: string; type: "User" | "Bot" } | null;
   /** For an agent: the person it acts for, at the top of its chain. */
   person: { login: string; type: "User" | "Bot" } | null;
+  /** For an agent its person brought here, writing and not administering: that person's login; else null. */
+  broughtBy: string | null;
 }
 export interface RepoTeam {
   slug: string;

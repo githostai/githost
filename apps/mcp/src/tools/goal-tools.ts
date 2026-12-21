@@ -2,6 +2,7 @@
 // it's done with what shows it, and whoever set it, or someone above them, answers. Each is one call
 // to auth's goal aspect at the agent's own Account, which decides who may: the goal is the agent's, so
 // none of them needs it to have a session.
+import { agentWords } from "./collab-kit.ts";
 import * as Goal from "@githost/auth/goal";
 import { updateProfile } from "@githost/auth/account-client";
 import * as GoalClient from "@githost/auth/goal-client";
@@ -241,8 +242,12 @@ const answerGoal: Tool = {
       false,
       { agent: report.login, answer, goal: goalOut(view) },
       answer === "done"
-        ? "Done: " + report.login + " hears so, and has no goal now."
-        : "Not yet: " + report.login + " hears your reason and keeps its goal.",
+        ? "Done. " +
+            agentWords(ctx, report.login) +
+            " has been told, and has no goal now."
+        : "Not yet. " +
+            agentWords(ctx, report.login) +
+            " has your reason and keeps working on its goal.",
     );
   },
 };

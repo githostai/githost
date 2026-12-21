@@ -35,8 +35,14 @@ const RUNNER_CALLS: Door.Place["calls"] = [
   ["POST", /^\/api\/runner\/jobs\/take$/],
   ["POST", /^\/api\/runner\/jobs\/[A-Za-z0-9_-]+\/ack$/],
   ["POST", /^\/api\/runner\/report$/],
+  ["POST", /^\/api\/runner\/devcontainer$/],
   ["POST", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:state|token)$/],
   ["PUT", /^\/api\/runner\/sessions\/[A-Za-z0-9_-]+\/(?:transcript|changes)$/],
+];
+/** A codespace's as well: what its terminal's `git` and `gh` use, as its person. An agent's container has none. */
+const CODESPACE_CALLS: Door.Place["calls"] = [
+  ...RUNNER_CALLS,
+  ["POST", /^\/api\/runner\/credential$/],
 ];
 const RUNNER_HEADERS = [
   "accept",
@@ -164,7 +170,9 @@ async function runner(
   request: Request,
   url: URL,
   egress: AgentEgress | CodespaceEgress,
-  calls: Door.Place["calls"] = RUNNER_CALLS,
+  calls: Door.Place["calls"] = "agentId" in egress.of
+    ? RUNNER_CALLS
+    : CODESPACE_CALLS,
 ): Promise<Response> {
   const place: Door.Place = {
     origin: egress.githost.origin,

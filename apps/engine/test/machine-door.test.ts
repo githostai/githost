@@ -212,6 +212,21 @@ void describe("machine door", () => {
     assert.ok(visits.under(VISIT_IDLE_MS));
   });
 
+  void it("counts a search as a visit, even one that says it asks by itself", async () => {
+    const visits = new Visits();
+    const res = await relay(
+      { fetch: async () => new Response("{}") },
+      "k",
+      "search",
+      new Request("https://container/machine/search?auto=1"),
+      visits,
+      () => VISIT_IDLE_MS,
+      () => new Response(null, { status: 500 }),
+    );
+    assert.equal(res.status, 200);
+    assert.ok(visits.under(VISIT_IDLE_MS));
+  });
+
   void it("counts a commit as use until git ends, whether or not the page is still there", async () => {
     for (const stays of [true, false]) {
       const visits = new Visits();

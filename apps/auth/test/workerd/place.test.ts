@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
 import {
@@ -165,6 +166,31 @@ describe("choosing where an agent runs", () => {
     expect((await choose(on("githost", "r1"))).status).toBe(422);
     expect((await choose(on("githost"), ACCOUNTS.stranger)).status).toBe(404);
     expect((await choose(on("githost"), ACCOUNTS.agent)).status).toBe(200);
+  });
+
+  it("takes a codespace of the one choosing, and answers another's as none (program#474)", async () => {
+    await world();
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      for (const [id, createdBy] of [
+        ["rharbor", ACCOUNTS.person],
+        ["rsomeone", ACCOUNTS.stranger],
+      ] as const)
+        RunnerSql.insert(state.storage.sql, {
+          accountId: ACCOUNTS.person,
+          id,
+          name: id,
+          kind: "codespace",
+          capacity: 2,
+          hash: null,
+          agentId: null,
+          createdBy,
+          createdAt: Date.now(),
+        });
+    });
+    expect((await choose(on("computer", "rharbor"))).body).toMatchObject({
+      holds: on("computer", "rharbor"),
+    });
+    expect((await choose(on("computer", "rsomeone"))).status).toBe(404);
   });
 });
 

@@ -27,6 +27,7 @@
 // own; boot tells an end it finds untold before it starts the next, so a late telling never puts the
 // next one's session to sleep.
 import { MACHINE_FINISH_MS } from "@githost/lib/machine-state";
+import type { Cause } from "@githost/lib/causes";
 import * as AgentGithost from "./agent-githost.ts";
 import * as CodespaceAwake from "./codespace-awake.ts";
 
@@ -122,8 +123,27 @@ interface LifeRecord {
 
 /** What's started: an agent's container, with what pays for Claude; or a codespace, whose person signs in there. */
 type LifeStart =
-  | { readonly of: AgentGithost.Of; readonly claude: "key" | "token" }
+  | {
+      readonly of: AgentGithost.Of;
+      readonly claude: "key" | "token";
+      /** Started only to keep a stopping or retiring agent's work: it runs nothing that needs its secrets. */
+      readonly finishing: boolean;
+    }
   | { readonly of: AgentGithost.CodespaceOf };
+
+/**
+ * A start that can't go on, for a cause of lib's table: thrown from a start's options. `final`, it
+ * would fail the same way asked again (refused); otherwise asking again may help (retry).
+ */
+class StartRefused extends Error {
+  readonly reason: Cause;
+  readonly final: boolean;
+  constructor(message: string, reason: Cause, final: boolean) {
+    super(message);
+    this.reason = reason;
+    this.final = final;
+  }
+}
 
 /** What it needs of the Durable Object and the platform. */
 interface LifePorts {
@@ -167,7 +187,12 @@ interface LifePorts {
 /** How a boot went: up, with how the one before it failed; or not, and whether asking again may help. */
 type LifeBooted =
   | { readonly kind: "up"; readonly failed: string | null }
-  | { readonly kind: "refused" | "retry"; readonly message: string };
+  | {
+      readonly kind: "refused" | "retry";
+      readonly message: string;
+      /** Why, as a key of lib's causes table, where it's known. */
+      readonly cause?: Cause | undefined;
+    };
 
 /** What a check hears from githost of the agent. */
 interface LifeView {
@@ -367,14 +392,26 @@ class ContainerLife {
     await ports.alarmAt(ports.now() + CHECK_MS);
     try {
       await ports.start(
-        "agentId" in of ? { of, claude: claudeOf(spend) } : { of },
+        "agentId" in of
+          ? {
+              of,
+              claude: claudeOf(spend),
+              finishing: view.stoppedAt !== null || view.retiredAt !== null,
+            }
+          : { of },
       );
       await ports.container.setInactivityTimeout(INACTIVE_MS);
     } catch (error) {
       ports.forget();
       const why = "the container couldn't start (" + textOf(error) + ")";
       ports.write({ ...record, up: ports.container.running, failed: why });
-      return { kind: "retry", message: why };
+      return error instanceof StartRefused
+        ? {
+            kind: error.final ? "refused" : "retry",
+            message: error.message,
+            cause: error.reason,
+          }
+        : { kind: "retry", message: why };
     }
     this.#watch(record.start);
     return { kind: "up", failed };
@@ -948,5 +985,6 @@ export {
   SAVE_EVERY_MS,
   SPENT_MS,
   STOP_CHECKS,
+  StartRefused,
   TELL_AGAIN_MS,
 };

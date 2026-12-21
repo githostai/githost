@@ -17,7 +17,11 @@
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?, claude_signed_in?, platform?: {os, arch},
 //        workflows?: {refused: string | null}} → {stop, unknown}
 //        a codespace's: {sandbox_refused?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
+//   POST /api/runner/devcontainer {path, text} → {devcontainer}: a devcontainer.json as it is on the machine, read
+//        as githost reads one (lib's devcontainer.ts)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
+//   POST /api/runner/credential              → a codespace's: {token, expires_at (unix s), login}, its person's for its one
+//        repository; or {token: null, why: no-repository | no-access | not-allowed, by: login or null}; 503 when it can't be asked
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //   PUT  /api/runner/sessions/:id/changes {clones: [{path, branch, commits, total, unsure, files}]}  (≤ 128 KiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
@@ -62,6 +66,7 @@ import { isIdleMinutes } from "@githost/lib/machine-state";
 import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
 import type * as Claude from "@githost/auth/claude";
+import type * as Codespace from "@githost/auth/codespace";
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as ClaudeClient from "@githost/auth/claude-client";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
@@ -75,6 +80,10 @@ import { BodyChanged } from "@githost/lib/body-changed";
 import { CONTENT_DIGEST, sha256OfDigest } from "@githost/lib/content-digest";
 import { HttpError } from "@githost/lib/http-error";
 import { chargeVerify } from "@githost/lib/shed";
+import {
+  devcontainerStart,
+  isDevcontainerPath,
+} from "@githost/lib/devcontainer";
 import { formatAuthorization } from "@githost/lib/domain-fetch";
 import { notForAgent } from "@githost/lib/secret-names";
 import * as RunnerQueueClient from "@githost/repo/runner-queue";
@@ -83,6 +92,7 @@ import { remoteControlLinkOf } from "@githost/lib/remote-control";
 import { versionsOf } from "@githost/lib/runner-versions";
 import { serviceClaim } from "../claims/service-claims.ts";
 import type { Bindings } from "../cloudflare.ts";
+import { limitOn } from "@githost/lib/limits";
 
 /** The longest a take waits for a job, seconds (main's WAIT_MAX_S). */
 const WAIT_MAX_S = 50;
@@ -160,7 +170,10 @@ function containerOf(
 /** A credential that doesn't verify charges its address, as everywhere: past the limit, 429. */
 async function badCredential(call: ProtocolCall): Promise<HttpError> {
   const ip = call.request.headers.get("cf-connecting-ip");
-  return (await chargeVerify(call.env.VerifyLimiter, ip))
+  return (await chargeVerify(
+    limitOn(call.env.LimitDomain, "VerifyLimiter"),
+    ip,
+  ))
     ? refuse(401, "bad runner credential")
     : refuse(429, "too many bad runner credentials from this address");
 }
@@ -1049,6 +1062,20 @@ async function report(call: ProtocolCall, who: Verified): Promise<Response> {
   });
 }
 
+/**
+ * POST /api/runner/devcontainer: the file as it is in a codespace's folder, for a setup run again after somebody
+ * changed it there. Only read: nothing is kept, and what it says to run is the machine's to run.
+ */
+async function devcontainer(call: ProtocolCall): Promise<Response> {
+  const { path, text } = await bodyOf(call.request);
+  if (typeof path !== "string" || !isDevcontainerPath(path))
+    throw refuse(400, "path: where Codespaces looks for a devcontainer.json");
+  if (typeof text !== "string") throw refuse(400, "text: the file's text");
+  // No commit: it may never have been committed.
+  const read = await devcontainerStart(path, "", text);
+  return answer({ devcontainer: read.devcontainer });
+}
+
 /** POST /api/runner/ended: the engine's word that a container is gone, on its claim and nothing else. */
 async function ended(call: ProtocolCall, who: Verified): Promise<Response> {
   const b = await bodyOf(call.request);
@@ -1152,6 +1179,46 @@ async function token(
       : refuse(404, "no such session on this runner");
   // Unix seconds, as githostd reads it.
   return answer({ token: t.token, expires_at: Math.floor(t.expiresAt / 1000) });
+}
+
+/**
+ * POST /api/runner/credential: what `git` and `gh` use in a codespace's terminal, or why there's none, with
+ * who decided by name. 404 for a runner that isn't a codespace. When its repository or that repository's
+ * owner can't be asked, a 503 that says so: githostd says to try again, and never that access has ended.
+ */
+async function credential(
+  call: ProtocolCall,
+  who: Verified,
+): Promise<Response> {
+  let given: Codespace.Credential;
+  try {
+    given = await CodespaceClient.credential(
+      { AccountDomain: call.env.AccountDomain, token: who.seal },
+      { accountId: who.ownerId },
+    );
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404)
+      throw refuse(404, "Not Found");
+    console.error("runner credential: can't be asked", error);
+    return answer(
+      { error: "githost couldn't check this codespace's access just now" },
+      503,
+    );
+  }
+  if (given.token !== null)
+    return answer({
+      token: given.token,
+      expires_at: Math.floor(given.expiresAt / 1000),
+      login: given.login,
+    });
+  if (given.why !== "not-allowed")
+    return answer({ token: null, why: given.why });
+  const by =
+    given.by === null
+      ? null
+      : ((await namedByIds(call.directory, [given.by])).accounts.get(given.by)
+          ?.login ?? null);
+  return answer({ token: null, why: given.why, by });
 }
 
 /** The request's bytes, at most MAX_PIECE: 413 past it, by Content-Length or as they arrive. */
@@ -1347,6 +1414,10 @@ async function dispatch(
   if (parts.length === 3 && p0 === "jobs" && p1 !== undefined && p2 === "ack")
     return await ack(call, who, p1);
   if (parts.length === 1 && p0 === "report") return await report(call, who);
+  if (parts.length === 1 && p0 === "credential")
+    return await credential(call, who);
+  if (parts.length === 1 && p0 === "devcontainer")
+    return await devcontainer(call);
   if (parts.length === 2 && p0 === "ci" && p1 === "take")
     return await ciTake(call, who);
   throw refuse(404, "Not Found");
