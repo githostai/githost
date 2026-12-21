@@ -6280,6 +6280,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
+    method: "POST",
+    path: "/api/v3/agents/:owner/:name/grant/repositories",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{repositories: [\"owner/name\"]}: one owner's repositories named for an agent that's made (githost#648), each checked on its owner's side on the caller's seal, added to its grant and given, as naming them at making does: the owner (1), the agent (1), the repositories as the caller reads them (1), its Account's POST /grant/named (1). 200 {login, version, not_given, takes_part}; 422 `repositories-not-given` naming each, or `too-many-owners` past one owner.",
+  },
+  {
+    aspect: "principals",
     method: "PUT",
     path: "/api/v3/agents/:owner/:name/may_start",
     accepts: [raw],

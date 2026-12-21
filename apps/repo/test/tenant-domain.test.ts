@@ -358,7 +358,11 @@ function created(
 
 /** An event the Tenant can't read: a type it doesn't know, or one it does with fields missing. */
 interface Unreadable {
-  readonly type: "repo/from-a-newer-deploy" | "repo/facts" | "account/grant";
+  readonly type:
+    | "repo/from-a-newer-deploy"
+    | "repo/facts"
+    | "account/grant"
+    | "feed/event";
   readonly seq: number;
   readonly at: number;
   readonly accountId?: number;
@@ -1313,6 +1317,37 @@ describe("ingest", () => {
     });
   });
 
+  it("refuses a feed event with no subject, as every repo event has one", async () => {
+    const t = tenantName("person");
+    const stream = { kind: "repo" as const, id: REPOS.personRepo };
+    const bare = {
+      type: "feed/event" as const,
+      seq: 2,
+      at: 0,
+      repoId: REPOS.personRepo,
+      actorId: null,
+      actorHome: null,
+      kind: "issues.opened",
+      payload: {},
+      involved: [],
+      title: null,
+    };
+    const unsubjected: Unreadable = bare;
+    const about: Ingest.StreamEvent = {
+      ...bare,
+      seq: 3,
+      subject: { kind: "issue", id: "1" },
+    };
+    expect(await deliver(t, stream, [unsubjected, about])).toEqual({
+      acked: 3,
+      refused: [2],
+    });
+    expect(await ok(t, "GET", "/ingest/refused", ADMIN)).toMatchObject({
+      refused: [{ seq: 2 }],
+      next: null,
+    });
+  });
+
   it("denies an agent on an unreadable grant and carries on past it", async () => {
     const t = tenantName("person");
     const stream = { kind: "account" as const, id: A.agent };
@@ -1395,7 +1430,7 @@ describe("ingest", () => {
         kind: "push",
         payload: {},
         involved: [],
-        subject: null,
+        subject: { kind: "ref", id: "refs/heads/main" },
         title: null,
       });
       IngestSql.insertRejected(sql, stream, 52, keptAt, {
@@ -10111,7 +10146,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     kind,
     payload: { n: seq },
     involved: [],
-    subject: null,
+    subject: { kind: "ref", id: "refs/heads/main" },
     title: null,
   });
   const review = (
@@ -11116,7 +11151,7 @@ describe("the feed and reviews, as a reader sees them", () => {
             actorId: A.agent,
             kind: "refs.pushed",
             payload: {},
-            subject: null,
+            subject: { kind: "ref", id: "refs/heads/main" },
             title: null,
           });
       },
@@ -11688,7 +11723,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       kind,
       payload: {},
       involved: [],
-      subject: null,
+      subject: { kind: "ref", id: "refs/heads/main" },
       title: null,
       ...more,
     });
@@ -13543,7 +13578,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         kind: "issues.opened",
         payload: {},
         involved: [],
-        subject: null,
+        subject: { kind: "ref", id: "refs/heads/main" },
         title: null,
       },
     ]);
@@ -13638,7 +13673,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         kind,
         payload: {},
         involved: [],
-        subject: null,
+        subject: { kind: "ref", id: "refs/heads/main" },
         title: null,
       })),
     );
@@ -13927,7 +13962,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     await bad.text();
   });
 
-  it("keeps each event's subject and title, and null where it has none", async () => {
+  it("keeps each event's subject and title, and a null title where it has none", async () => {
     const t = tenantName("org");
     await deliver(t, orgStream, [
       {
@@ -13947,9 +13982,20 @@ describe("the feed and reviews, as a reader sees them", () => {
     ]);
     const page = eventsOf(await ok(t, "GET", "/feed/events", as("member")));
     expect(page.events.map((e) => [e.kind, e.subject, e.title])).toEqual([
-      ["refs.pushed", null, null],
+      ["refs.pushed", { kind: "ref", id: "refs/heads/main" }, null],
       ["pulls.closed", { kind: "pull", id: "7" }, "Faster merges"],
     ]);
+    // A row without a subject can only be damage: the page leaves it out and answers the rest.
+    await runInDurableObject(
+      env.TenantDomain.getByName(t),
+      (_d: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "UPDATE feed_events SET subject_kind = NULL WHERE kind = 'refs.pushed'",
+        );
+      },
+    );
+    const left = eventsOf(await ok(t, "GET", "/feed/events", as("member")));
+    expect(left.events.map((e) => e.kind)).toEqual(["pulls.closed"]);
   });
 
   it("leaves out the ids of commits taken back for who can't write, and keeps a writer's", async () => {
@@ -16765,7 +16811,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         kind: "pulls.opened",
         payload: {},
         involved: [],
-        subject: null,
+        subject: { kind: "ref", id: "refs/heads/main" },
         title: null,
       },
     ]);
@@ -16993,7 +17039,7 @@ describe("retention", () => {
         kind: "issues.opened",
         payload: {},
         involved: [],
-        subject: null,
+        subject: { kind: "ref", id: "refs/heads/main" },
         title: null,
       },
       {
@@ -17006,7 +17052,7 @@ describe("retention", () => {
         kind: "issues.closed",
         payload: {},
         involved: [],
-        subject: null,
+        subject: { kind: "ref", id: "refs/heads/main" },
         title: null,
       },
     ]);
@@ -17036,7 +17082,7 @@ describe("retention", () => {
         kind: "issues.opened",
         payload: {},
         involved: [],
-        subject: null,
+        subject: { kind: "ref", id: "refs/heads/main" },
         title: null,
       },
       {
@@ -17049,7 +17095,7 @@ describe("retention", () => {
         kind: "issues.closed",
         payload: {},
         involved: [],
-        subject: null,
+        subject: { kind: "ref", id: "refs/heads/main" },
         title: null,
       },
       {
@@ -17247,7 +17293,7 @@ describe("retention", () => {
         kind: "issues.closed",
         payload: {},
         involved: [],
-        subject: null,
+        subject: { kind: "ref", id: "refs/heads/main" },
         title: null,
       },
     ]);
@@ -17307,7 +17353,7 @@ describe("retention", () => {
         kind: "issues.closed",
         payload: {},
         involved: [],
-        subject: null,
+        subject: { kind: "ref", id: "refs/heads/main" },
         title: null,
       },
     ]);
@@ -17413,7 +17459,7 @@ describe("retention", () => {
       kind: "issues.opened",
       payload: {},
       involved: [],
-      subject: null,
+      subject: { kind: "ref", id: "refs/heads/main" },
       title: null,
     });
     const seqs = () =>
@@ -17445,7 +17491,7 @@ describe("retention", () => {
           actorId: accountId,
           kind: "refs.pushed",
           payload: {},
-          subject: null,
+          subject: { kind: "ref", id: "refs/heads/main" },
           title: null,
         });
       };
@@ -17600,7 +17646,7 @@ describe("the fed-views pull, and the reader's signature", () => {
         kind: "push",
         payload: {},
         involved: [],
-        subject: null,
+        subject: { kind: "ref", id: "refs/heads/main" },
         title: null,
       },
     ]);

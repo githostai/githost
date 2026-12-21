@@ -1867,7 +1867,10 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
       ago: number,
       kind: string,
       payload: Record<string, unknown>,
-      subject: { kind: string; id: string } | null = null,
+      subject: { kind: string; id: string } = {
+        kind: "ref",
+        id: String(payload["ref"]),
+      },
       title: string | null = null,
     ) => ({
       tenantId: 1,
@@ -1901,7 +1904,13 @@ async function fakeRepoService(s: Sent): Promise<Answer> {
             new: null,
           }),
           event(3, 3, "pulls.opened", {}, { kind: "pull", id: "5" }, "Pins"),
-          event(2, 4, "pulls.thread_resolved", { pull: 5 }),
+          event(
+            2,
+            4,
+            "pulls.thread_resolved",
+            { pull: 5 },
+            { kind: "review-comment", id: "9" },
+          ),
           event(1, 100, "issues.opened", {}, { kind: "issue", id: "1" }, "Old"),
         ],
         cursor: "older",
