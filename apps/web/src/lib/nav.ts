@@ -9,6 +9,7 @@ import {
   activityPath,
   agentsPath,
   codespacesPath,
+  newCodespacePath,
   branchesPath,
   releasesPath,
   deploymentsPath,
@@ -90,6 +91,14 @@ export function createMenu(me: Me): MenuLink[] {
       href: `${settingsPath("agents")}?new=1`,
       icon: "cpu",
       enabled: true,
+    },
+    {
+      // Only a person has codespaces of their own. Offered without asking whether this githost makes
+      // them: where it doesn't, the page says so in a line.
+      label: "New codespace",
+      href: newCodespacePath(),
+      icon: "terminal",
+      enabled: me.kind === "user",
     },
     {
       label: "New organization",

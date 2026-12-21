@@ -2354,7 +2354,12 @@ void describe("server rendering", () => {
       page,
       /pushed revision 2 to[\s\S]{0,400}?href="\/acceptance\/atlas\/pull\/4"/,
     );
-    // The merge's own push to main is folded into it: six rows, not seven.
+    // The merge's own push to main, and the closing that came with it, are said by its row: six
+    // rows, not eight.
+    assert.doesNotMatch(
+      page,
+      /closed[\s\S]{0,400}?href="\/acceptance\/atlas\/pull\/2"/,
+    );
     assert.equal(page.match(/<li class="fe[ "]/g)?.length, 6);
     // The side list counts what the feed shows.
     assert.match(page, /In the latest 6 events/);

@@ -2654,6 +2654,34 @@ try {
       .join(",");
     const t = `${big.path}/views/1?fields=${shown}`;
     await four("messy-table", t);
+    // A phone cuts the long title at two lines; a tap shows it whole.
+    {
+      const { ctx, page: p } = await context(session, {
+        width: 390,
+        dark: false,
+      });
+      await p.goto(BASE + t);
+      await p.waitForLoadState("load");
+      const title = p.locator(".pj-title-text");
+      const cut = await title.evaluate(
+        (e) => e.scrollHeight > e.clientHeight + 1,
+      );
+      check(
+        "on a phone the long title is cut, and is a button",
+        cut && (await title.getAttribute("role")) === "button",
+        await title.getAttribute("aria-expanded"),
+      );
+      await title.click();
+      const whole = await title.evaluate(
+        (e) => e.scrollHeight <= e.clientHeight + 1,
+      );
+      check(
+        "a tap shows it whole",
+        whole && (await title.getAttribute("aria-expanded")) === "true",
+      );
+      await picture(p, "messy-title-whole.phone-light");
+      await ctx.close();
+    }
     await page.goto(BASE + t);
     const first = await page.locator(".pj-row").count();
     const more = page.locator(".pj-more a").first();
@@ -3886,6 +3914,87 @@ try {
       await page.waitForTimeout(1500);
     }
     const panel = `${md.path}/views/1?pane=issue&itemId=${String(made.id)}`;
+    // Its assignees (#616), set in the panel behind Edit: a login that's no one is refused by name.
+    const assign = async (who: string) => {
+      await page.goto(BASE + panel);
+      await page.locator(".pj-pane-edit > summary").click();
+      await page.locator("#pj-pane-who").fill(who);
+      await Promise.all([
+        page.waitForResponse((r) => r.request().method() === "POST"),
+        page.locator("#pj-pane button[name=op][value=draft]").click(),
+      ]);
+      await page.waitForLoadState("load");
+      await page.locator("#pj-pane").waitFor();
+      return (await page.locator("#pj-pane").innerText()).replace(/\s+/g, " ");
+    };
+    const nobody = await assign("rhea, nobody-here");
+    check(
+      "a login that's no one isn't assigned, and the panel says which",
+      /No person or agent here is named nobody-here/.test(nobody),
+      nobody.slice(0, 300),
+    );
+    const assigned = await assign("rhea, ines");
+    check(
+      "a writer assigns the draft in its panel",
+      /Assigned to rhea ines/.test(assigned),
+      assigned.slice(0, 300),
+    );
+    await api(
+      "POST",
+      `/user/${String(me.id)}/projectsV2/${md.path.split("/").pop()}/drafts`,
+      { title: "Order the winter buoys" },
+    );
+    // The same filter a view takes, over REST's q and GraphQL's items(query:).
+    const rest = async (q: string) =>
+      (
+        await api<{ content: { title?: string } | null }[]>(
+          "GET",
+          `${md.rest}/items?q=${encodeURIComponent(q)}`,
+        )
+      ).map((i) => i.content?.title ?? "");
+    const restSaw = {
+      ines: await rest("assignee:ines"),
+      none: await rest("no:assignee"),
+      text: await rest("winter"),
+    };
+    check(
+      "REST's q filters the items as a view's filter does",
+      same(restSaw.ines, ["Print the `night` pilot guide"]) &&
+        same(restSaw.none, ["Order the winter buoys"]) &&
+        same(restSaw.text, ["Order the winter buoys"]),
+      restSaw,
+    );
+    const gql = await call<{
+      data?: {
+        user: {
+          projectV2: {
+            items: {
+              totalCount: number;
+              nodes: {
+                content: {
+                  title: string;
+                  assignees: { nodes: { login: string }[] };
+                };
+              }[];
+            };
+          };
+        };
+      };
+      errors?: unknown;
+    }>(token, "POST", "/api/graphql", {
+      query: `query($n: Int!) { user(login: "rhea") { projectV2(number: $n) { items(first: 10, query: "assignee:@me has:assignee") { totalCount nodes { content { ... on DraftIssue { title assignees(first: 10) { nodes { login } } } } } } } } }`,
+      variables: { n: Number(md.path.split("/").pop()) },
+    });
+    const got = gql.data?.user.projectV2.items;
+    check(
+      "GraphQL's items(query:) filters them too, and a draft names its assignees",
+      got?.totalCount === 1 &&
+        same(got.nodes[0]?.content.assignees.nodes.map((n) => n.login) ?? [], [
+          "rhea",
+          "ines",
+        ]),
+      gql,
+    );
     const places = [
       ["table", md.path + "/views/1"],
       ["board", board],

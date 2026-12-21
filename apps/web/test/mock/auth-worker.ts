@@ -255,6 +255,7 @@ function sessions(): Record<
     goalSetAt: at - 7_200_000,
     endedAt: at - 3_600_000,
     endedWhy: "renewed",
+    stopCause: null,
     endedBy: 101,
     renewedBy: { id: "s2", startedAt: at - 3_600_000, startedBy: 101 },
     kept: [
@@ -363,6 +364,7 @@ function sessions(): Record<
     message: "Say hello, then wait.\nNothing else.",
     endedAt: at - 1_700_000,
     endedWhy: `failed: claude --bg exited 1: Workspace not trusted. Run \`claude\` in /srv/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`,
+    stopCause: null,
   });
   // Another conversation ada started on her machine, after s8's.
   const s12 = waiting("s12", {
@@ -560,6 +562,9 @@ function agents(): {
   };
 }
 
+/** auth's count of strangers' addresses, which the stand-in serves as it is. */
+const ADDRESS_DIR = join(import.meta.dirname, "../../../auth/src/address");
+
 /** The stand-in auth Worker, answering `signIn` for the sign-in info. */
 export function mockAuth(
   signIn: Service.SignInInfo,
@@ -611,16 +616,36 @@ export function mockAuth(
           }),
         },
       },
-      exports: { AccountDomain: { type: "durable-object", storage: "sqlite" } },
+      exports: {
+        AccountDomain: { type: "durable-object", storage: "sqlite" },
+        AddressDomain: { type: "durable-object", storage: "sqlite" },
+      },
       manifest: {
-        mainModule: "auth.ts",
+        mainModule: "index.ts",
         modules: {
+          // The stand-in, and auth's own count of strangers' addresses beside it.
+          "index.ts": {
+            type: "esm",
+            contents:
+              'export * from "./auth.ts";\nexport { AddressDomain } from "./address-domain.ts";\n',
+          },
           "auth.ts": {
             type: "esm",
             contents: stripTypeScriptTypes(
               readFileSync(join(import.meta.dirname, "auth.ts"), "utf8"),
             ),
           },
+          ...Object.fromEntries(
+            ["address.ts", "address-domain.ts"].map((f) => [
+              f,
+              {
+                type: "esm" as const,
+                contents: stripTypeScriptTypes(
+                  readFileSync(join(ADDRESS_DIR, f), "utf8"),
+                ),
+              },
+            ]),
+          ),
         },
       },
     },

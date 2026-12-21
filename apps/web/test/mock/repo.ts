@@ -1050,6 +1050,15 @@ const feedEvent = (
 });
 // Newest first, as a page answers.
 const feedEvents = [
+  // The merge closes #2 too, as GitHub's one `closed` with `merged`: the merge's row says it.
+  feedEvent(
+    9,
+    101,
+    "pulls.closed",
+    { merged: true, commitOid: "d".repeat(40) },
+    { kind: "pull", id: "2" },
+    "Trim trailing spaces",
+  ),
   // The merge of #2 moves main to its squash: one row with the merge, not a push beside it.
   feedEvent(
     8,
