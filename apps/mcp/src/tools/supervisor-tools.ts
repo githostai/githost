@@ -768,10 +768,9 @@ const agents: Tool = {
 };
 
 /**
- * Where each of `ids` stands now, from its owner's Tenant (1 call): its newest session moment, with
- * the runner's or Claude Code's words when it failed, for those whose statuses the caller reads.
- * `unread` holds the rest, and every one when the Tenant didn't answer: never read as "no session
- * known", which is what a null moment says.
+ * Where each of `ids` stands now, from its owner's Tenant (1 call): its newest session's run as
+ * kept, for those whose statuses the caller reads. `unread` holds the rest, and every one when the
+ * Tenant didn't answer: never read as "no session known", which is what a null one says.
  */
 async function sessionsNow(
   ctx: ToolContext,
