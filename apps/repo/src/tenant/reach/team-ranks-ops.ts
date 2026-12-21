@@ -15,26 +15,27 @@ interface TeamRanksMessage {
 
 /** Rows raised at a time, each a write of its key: a page of a team's grants, or of its people. */
 const RAISE_PAGE = 50;
-/** Rows written again at a time, at most: each reads every place its person has. */
+/** Rows written again at a time, at most: each reads its person's places, a page a call. */
 const REFRESH_PAGE = 10;
 /**
  * What a step does before it leaves the rest to the next: a change looked at counts 1, a row raised 1,
  * and a row written again 1 for every READS_A_WORK rows it read, so someone on many teams takes more
  * steps, never a longer one. A deleted team notes a change for each of its people, most with little to
  * do, so a step takes many of those. The last page of raises may pass this by a page, and the last row
- * written again by what that one row reads.
+ * written again by one page of its person's places (TeamRanksSql.refresh's PLACES_PAGE), however many
+ * teams they're on (githost#685).
  */
 const STEP_WORK = 50;
 const READS_A_WORK = 10;
 
 /**
  * Rows written again in order, by `refresh`, until `left` work is done: the last one done, whether that
- * leaves any of `keys`, and the work.
+ * leaves any of `keys` (or one half done, which the next step carries on), and the work.
  */
 function refreshed(
   keys: readonly number[],
   left: number,
-  refresh: (key: number) => number,
+  refresh: (key: number) => TeamRanksSql.Refreshed,
 ): {
   readonly last: number | undefined;
   readonly cut: boolean;
@@ -44,7 +45,9 @@ function refreshed(
   let last: number | undefined;
   for (const key of keys) {
     if (work >= left) return { last, cut: true, work };
-    work += Math.ceil(refresh(key) / READS_A_WORK);
+    const r = refresh(key);
+    work += Math.ceil(r.read / READS_A_WORK);
+    if (!r.done) return { last, cut: true, work };
     last = key;
   }
   return { last, cut: false, work };
@@ -120,7 +123,12 @@ function placePage(
     TeamRanksSql.refresh(sql, accountId, repoId),
   );
   return {
-    next: done.cut || repos.length === REFRESH_PAGE ? done.last : undefined,
+    // Cut at its first row (half done), it goes on from where it was.
+    next: done.cut
+      ? (done.last ?? after)
+      : repos.length === REFRESH_PAGE
+        ? done.last
+        : undefined,
     work: done.work,
   };
 }
@@ -145,8 +153,11 @@ function grantPage(
       TeamRanksSql.refresh(sql, id, repoId),
     );
     return {
-      next:
-        done.cut || accounts.length === REFRESH_PAGE ? done.last : undefined,
+      next: done.cut
+        ? (done.last ?? after)
+        : accounts.length === REFRESH_PAGE
+          ? done.last
+          : undefined,
       work: done.work,
     };
   }
@@ -155,13 +166,21 @@ function grantPage(
   const raises: TeamRanksSql.Raise[] = [];
   let work = 0;
   let last: number | undefined;
+  let cut = false;
   for (const accountId of people) {
     if (above.has(accountId)) {
-      // Each of these reads every place its person has, so they end the page once `left` is done.
-      if (work >= left) break;
-      work += Math.ceil(
-        TeamRanksSql.refresh(sql, accountId, repoId) / READS_A_WORK,
-      );
+      // Each of these reads its person's places, a page a call, so they end the page once `left` is done,
+      // or at one half done, which the next step carries on.
+      if (work >= left) {
+        cut = true;
+        break;
+      }
+      const r = TeamRanksSql.refresh(sql, accountId, repoId);
+      work += Math.ceil(r.read / READS_A_WORK);
+      if (!r.done) {
+        cut = true;
+        break;
+      }
     } else {
       raises.push({ accountId, repoId, rank });
       work += 1;
@@ -170,8 +189,11 @@ function grantPage(
   }
   TeamRanksSql.raise(sql, teamId, raises);
   return {
-    next:
-      last !== people.at(-1) || people.length === RAISE_PAGE ? last : undefined,
+    next: cut
+      ? (last ?? after)
+      : last !== people.at(-1) || people.length === RAISE_PAGE
+        ? last
+        : undefined,
     work,
   };
 }

@@ -32,7 +32,6 @@ const M: MoveOf = {
   to: "new",
   zone: "example.com",
   commit: "c0ffee",
-  namespace: "3001",
 };
 
 /** The two instances, and the ports of a move between them. `new` is deployed as a deploy would leave it. */
@@ -241,18 +240,6 @@ void test("what stands in the way is said, all of it, and nothing changes", asyn
     id: "new-repo-0",
     annotations: { "workers/tag": "0ldc0de" },
   });
-  a.versions.set("new-web", [
-    {
-      ...a.versions.get("new-web")![0]!,
-      bindings: [
-        {
-          type: "ratelimit",
-          name: "AnonLimiter",
-          ...{ namespace_id: "3101" },
-        },
-      ],
-    },
-  ]);
   for (const prefix of ["old", "new"]) {
     const v = a.versions.get(`${prefix}-engine`)![0]!;
     a.versions.set(`${prefix}-engine`, [
@@ -275,7 +262,6 @@ void test("what stands in the way is said, all of it, and nothing changes", asyn
   for (const why of [
     /api\.git\.example\.com is shop's, not old-api's/,
     /new-repo serves new-repo-0, uploaded from 0ldc0de/,
-    /give --namespace 3101/,
     /old is being backed up/,
     /new is being backed up/,
   ])

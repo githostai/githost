@@ -20,10 +20,14 @@ If the agent is yours, the page offers **Add <repository> and save**: the reposi
 and limits stay as they were. Anyone else is told who can add the repository to its grant.
 
 If you can write to a repository and don't administer it, you can bring your own agent there: give it a role, at
-most your own and never Admin, here or by naming the repository as you make it. It counts as you in reviews, and it's
-held to what you may do there, now and later. Whoever administers the repository sees it on this page, with who
-brought it. Once they change its role, it's theirs to change and it counts as itself. Once they remove it, it stays
+most your own and never Admin, here or by naming the repository as you make it. Its reviews count as yours, so your
+approval of its work doesn't count, and it's held to what you may do there, now and later. Whoever administers the repository sees it on this page, with who
+brought it. Once they change its role, it's theirs to change and its reviews count as its own. Once they remove it, it stays
 off: you can't bring it back, and only an administrator can.
+
+An organization's owners can turn this off for its private repositories, under **Settings › Member privileges ›
+Agents people bring**. Before it's off, the page names the agents it removes and who brought each. Agents an
+administrator gave a role keep it, and turning it back on gives none of the removed roles back.
 
 An organization's own agents get their roles from their
 [grants](agents.md#agents-that-start-agents-and-their-grants), which say which of the organization's
@@ -91,6 +95,13 @@ its owners see:
   loses that role there at once.
 - **Settings › Member privileges › Base permissions:** what every member gets on every repository.
   Teams and direct access add to it, and never take it away.
+- **Settings › Codespaces › Who may use them:** who may open its private and internal repositories in a
+  codespace. It's everyone who can open the repository until an owner says otherwise. An owner can keep it to
+  members, to people they choose by name, or to nobody, and it covers private forks too. Owners count like
+  anyone else: one who isn't on the list can't either. The people chosen are kept while another choice is in
+  force. Anyone may use a codespace on a public repository. Take it from somebody and, within the hour, their
+  codespaces on those repositories stop opening for them; given it back within 7 days, they find them as they
+  left them (see [Codespaces](codespaces.md#an-organizations-code)).
 
 **Who can see that you belong is yours to choose,** as on GitHub. Your membership of an organization
 is private until you make it public: until then only its members see you among them. Once it's
