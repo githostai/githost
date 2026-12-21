@@ -99,13 +99,12 @@ const accountAccess = (call: AdminCall, caller: AdminWho["caller"]) => ({
 
 /**
  * The account's object for a backup's read: the administrator's own seal, or, for the scheduled
- * backup, S(api, `purpose`) acting for the administrator it reads as: `instance-export` for GET /, /rate,
- * /caps, /grant and /plan/usage, `tree` for an agent's GET /tree.
+ * backup, S(api, instance-export) acting for the administrator it reads as, for GET /, /rate, /caps,
+ * /grant, /plan/usage and an agent's /tree.
  */
 async function accountReads(
   call: AdminCall,
   who: AdminWho,
-  purpose: "instance-export" | "tree" = "instance-export",
 ): Promise<{
   readonly AccountDomain: AdminCall["env"]["AccountDomain"];
   readonly token: string;
@@ -119,7 +118,7 @@ async function accountReads(
       call.env.SERVICE_KEYS,
       {
         callee: "auth",
-        purpose,
+        purpose: "instance-export",
         acting: { kind: "for", id: caller.principal.id },
         rid: req.rid,
       },
@@ -265,12 +264,15 @@ async function getAdminAccount(
       ...(await settingsOf(call, who, access, accountId)),
     });
   const [tree, grant, rate] = await Promise.all([
-    getTree(await accountReads(call, who, "tree"), ref),
+    getTree(access, ref),
     getGrant(access, ref),
     getRate(access, ref),
   ]);
   const ended = await endOf(call, who, tree.ownerId, accountId);
   const chosen = grant.chosen;
+  // Without who and why, a restore would bring it back able to act: the backup fails instead.
+  if (tree.stopped?.reason === "unavailable")
+    throw new Error("backup: auth didn't say who stopped agent " + a.login);
   const stop =
     tree.stopped?.reason === "creator_left" ? tree.stopped.stop : tree.stopped;
   const ids = [
