@@ -84,14 +84,15 @@ function aboveOf(
     : { above: chain.slice(0, at + 1), person: chain[at] };
 }
 
-/** What a role lets an agent do, as the end of a line says it: "… can now <this> there". */
+/** What a role lets an agent do, as the end of a line says it: "… can now <this>." */
 const CAN: Readonly<Record<Reach.Role, string>> = {
-  read: "read and comment",
-  triage: "read, comment, and label, assign and close issues and pull requests",
-  write: "push and merge pull requests",
+  read: "read and comment there",
+  triage:
+    "read, comment, and label, assign and close issues and pull requests there",
+  write: "push and merge pull requests there",
   maintain:
-    "push, merge, and manage everything but access and the riskiest settings",
-  admin: "do anything, access included",
+    "push, merge, and manage everything there but access, visibility, and deleting or transferring it",
+  admin: "do anything there, including deciding who has access",
 };
 
 /**
@@ -115,7 +116,7 @@ function sentence(
       where +
       ", so " +
       they +
-      " can't work there any more."
+      " can't change anything there any more."
     );
   const raised = m.from === null || rank(m.to) > rank(m.from);
   return (
@@ -129,7 +130,7 @@ function sentence(
     " can now " +
     (raised ? "" : "only ") +
     CAN[m.to] +
-    " there."
+    "."
   );
 }
 
@@ -159,10 +160,18 @@ function deliveriesOf(
       encodeURIComponent(repo.name);
   }
   const agent = DirectorySql.selectAccount(sql, m.accountId)?.login;
+  // An agent that did it is named with its owner, so its person knows whom to ask.
+  const giver =
+    m.by === null ? undefined : DirectorySql.selectAccount(sql, m.by);
+  const giverOwner =
+    giver === undefined || giver.ownerId === null || !isAgentId(giver.accountId)
+      ? undefined
+      : DirectorySql.selectAccount(sql, giver.ownerId)?.login;
   const byLogin =
     m.by === null
       ? "githost"
-      : (DirectorySql.selectAccount(sql, m.by)?.login ?? "someone");
+      : (giver?.login ?? "someone") +
+        (giverOwner === undefined ? "" : " (" + giverOwner + "'s)");
   const { above, person } = aboveOf(context, m.accountId);
   const raised = rank(m.to) > rank(m.from);
   const fromAbove = m.by !== null && above.includes(m.by);

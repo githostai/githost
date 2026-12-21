@@ -5385,7 +5385,7 @@ describe("lists", () => {
         [A.orgAgent, "send"],
       ]);
       expect(taken[0]?.lines[0]?.title).toMatch(
-        / took away your role in [^ ]+, so you can't work there any more\.$/,
+        / took away your role in [^ ]+, so you can't change anything there any more\.$/,
       );
       // "All of" the owner's repositories taken is one line, with no repository.
       await ok(
@@ -5402,7 +5402,7 @@ describe("lists", () => {
         to: null,
       });
       expect(all[0]?.lines[0]?.title).toMatch(
-        / took away your role in all of .+'s repositories, so you can't work there any more\.$/,
+        / took away your role in all of .+'s repositories, so you can't change anything there any more\.$/,
       );
       // Given by somebody else (an administrator who isn't above it): it waits for its next turn, and its
       // person is told, by the agent's name.
