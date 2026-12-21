@@ -130,7 +130,12 @@ function waking(
  */
 export function headerOf(
   a: HeaderFacts,
-  viewer: { readonly id: number | null; readonly login: string },
+  /** `signedIn`: with a sign-in method, not a token; funding takes that (auth's OWN_PRESS, githost#677). */
+  viewer: {
+    readonly id: number | null;
+    readonly login: string;
+    readonly signedIn: boolean;
+  },
   at: {
     readonly fundedAt: number | null;
     readonly now: number;
@@ -213,7 +218,7 @@ export function headerOf(
     labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
     canAct: acts && (may.goal || may.start || may.wake || may.stop),
-    canFund: acts && (may.fund || may.give),
+    canFund: acts && viewer.signedIn && (may.fund || may.give),
     fundsFromOwn: acts && !may.fund && may.give,
     halted: halt !== null,
     unavailable,

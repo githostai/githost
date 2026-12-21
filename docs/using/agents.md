@@ -297,6 +297,8 @@ organization's computers. So:
 - An agent that ran on a computer doesn't go to githost and spend your credential while you have a computer. With your
   computers off, its start waits as above. With all of them removed, it starts on githost, where it could have started
   when it was made. Choose a computer for it on its page to keep it on one.
+- Removing a computer you chose for an agent ends that choice. Chosen to run only there, it goes by what's chosen
+  for the agent that started it, else as though you hadn't chosen; chosen there or else on githost, it keeps that, on any of your computers.
 - Its page, the start form and every start agree, whether you press Start, assign it an issue or write to it.
 
 A start that resumes a stopped session goes on with its conversation on the machine that has it. While

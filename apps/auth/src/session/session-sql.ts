@@ -17,6 +17,7 @@ import type { RemoteControlLink } from "@githost/lib/remote-control";
 import migration0001 from "../../migrations/model-choice/0001-tables.sql";
 import session0013 from "../../migrations/session/0013-tables.sql";
 import overflowed0001 from "../../migrations/session-overflowed/0001-overflowed.sql";
+import overflowed0002 from "../../migrations/session-overflowed/0002-removed.sql";
 import link0001 from "../../migrations/session-link/0001-link.sql";
 import from0001 from "../../migrations/session-from/0001-initial.sql";
 import limit0001 from "../../migrations/session-limit/0001-limit.sql";
@@ -44,6 +45,12 @@ const sessionMigrations: readonly Migration[] = [
     version: 1,
     name: "overflowed",
     sql: overflowed0001,
+  },
+  {
+    aspect: "session-overflowed",
+    version: 2,
+    name: "removed",
+    sql: overflowed0002,
   },
   // The limit its starter's grant set, held for the session's life: a column of Session, an aspect of its own.
   { aspect: "session-limit", version: 1, name: "limit", sql: limit0001 },

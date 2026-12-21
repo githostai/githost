@@ -44,7 +44,7 @@ const facts = (over: Partial<HeaderFacts>): HeaderFacts => ({
 const seen = (over: Partial<HeaderFacts>) =>
   headerOf(
     facts(over),
-    { id: 2, login: "ines" },
+    { id: 2, login: "ines", signedIn: true },
     { fundedAt: null, now: 9 },
     [],
   );
@@ -130,10 +130,30 @@ const ended = () =>
         yourLogin: false,
       },
     }),
-    { id: 1, login: "ada" },
+    { id: 1, login: "ada", signedIn: true },
     { fundedAt: null, now: 3_000 },
     [],
   );
+
+void test("Fund… is offered only to someone signed in themselves: a browser a token opened is refused it (githost#677)", () => {
+  const funds = (signedIn: boolean) =>
+    headerOf(
+      facts({
+        may: { ...may, fund: true },
+        sessions: {
+          sessions: [endedSession],
+          compact: { state: "none", since: null, session: null },
+          live: undefined,
+          budget: null,
+          yourLogin: false,
+        },
+      }),
+      { id: 1, login: "ada", signedIn },
+      { fundedAt: null, now: 3_000 },
+      [],
+    ).canFund;
+  assert.deepEqual([funds(true), funds(false)], [true, false]);
+});
 
 void test("an agent whose session she ended reads Session ended, and promises nothing more", () => {
   const head = ended();
