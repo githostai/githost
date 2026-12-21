@@ -170,6 +170,8 @@ export const CEILINGS: Record<string, number> = {
   "agents/[...name]/messages.astro": 9,
   // Restore…: the agent by login and its restore (lib/account/profile.ts agentRestore, 2), plus the shell's 2; refused, a redirect to its page.
   "agents/[...name]/restore.astro": 4,
+  // Start it again…: the agent by login and a page of its keys (2); a post, a call for each repository a key is taken from (at most 8), then the start (2); plus the shell's 2.
+  "agents/[...name]/again.astro": 12,
   // A session (lib/account/sessions.ts sessionPage, 15): the agent by name, the session and the two it follows, the agent
   // itself (auth's page read) and what it may use (2), for its header, the transcript's first page, the names, the owner's runners,
   // its activity (its acts, 4) and the issue it was woken from; then its goal's repository and title (2), plus the shell's 2;

@@ -2407,6 +2407,7 @@ function atlasLog() {
 export class RepoDomain {
   /** Which repository this object is: `r7` is atlas, `r8` empty-repo (no refs, no collab), `r9`
    * hopper's private diary, which refuses the viewer as a stranger's private repository does. */
+  readonly atlas: boolean;
   readonly empty: boolean;
   readonly hidden: boolean;
   readonly notes: boolean;
@@ -2415,6 +2416,7 @@ export class RepoDomain {
   /** `r11` is ada's deleted old-notes, `r12` the org's deleted retired. */
   readonly deleted: string | null;
   constructor(ctx: { id: { name?: string | undefined } }) {
+    this.atlas = ctx.id.name === "r7";
     this.empty = ctx.id.name === "r8";
     this.hidden = ctx.id.name === "r9";
     this.notes = ctx.id.name === "r10";
@@ -2443,6 +2445,16 @@ export class RepoDomain {
               },
               403,
             );
+    // atlas's key taken from builder-1, and nothing else, as Start it again's list asks it.
+    if (
+      this.atlas &&
+      request.method === "POST" &&
+      new URL(request.url).pathname === "/keys/take"
+    )
+      return (await request.text()) ===
+        JSON.stringify({ uses: [{ number: 2, user: BUILDER }] })
+        ? new Response(null, { status: 204 })
+        : json({ type: "validation", message: "other uses" }, 422);
     if (this.deleted !== null)
       return new URL(request.url).pathname === "/restore" &&
         request.method === "POST"

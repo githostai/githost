@@ -1309,6 +1309,62 @@ void describe("server rendering", () => {
     assert.doesNotMatch((await page()).html, /id="halt-h"/);
   });
 
+  void test("a stopped agent with saved keys lists them before it starts, and takes away what's unticked (githost#422)", async (t) => {
+    const at = `${base}/agents/ada/builder-1`;
+    const headers = { cookie: `githost_session=${SESSION}` };
+    const post = (path: string, form: Record<string, string>) =>
+      fetch(at + path, {
+        method: "POST",
+        body: new URLSearchParams(form),
+        headers: {
+          ...headers,
+          origin: base,
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        redirect: "manual",
+      });
+    const said = (r: Response) =>
+      new URL(r.headers.get("location") ?? "", base).searchParams.get("done") ??
+      "";
+    t.after(async () => {
+      await post("", { action: "again" });
+    });
+    await post("", { action: "suspend", why: "" });
+    const list = await fetch(`${at}/again`, { headers });
+    const html = await list.text();
+    const use = `7.2.${String(2 ** 40 + 1)}`;
+    assert.match(
+      html,
+      new RegExp(`type="checkbox" name="keep" value="${use}"[^>]* checked`),
+    );
+    assert.match(html, /<label for="stay-0"[^>]*>TILE_CDN_TOKEN<\/label>/);
+    assert.match(html, /value="again"[^>]*>Start builder-1</);
+    // Unticked, it's taken away, and then the agent starts.
+    const without = await post("/again", { action: "again", shown: use });
+    assert.equal(without.status, 303);
+    assert.match(said(without), /started again.*you unticked is taken away\./);
+    // Refused by the repository, nothing starts.
+    await post("", { action: "suspend", why: "" });
+    const refused = await post("/again", { action: "again", shown: "7.9.5" });
+    assert.equal(refused.status, 422);
+    assert.match(await refused.text(), /It wasn(?:'|&#39;)t started\./);
+    assert.match(
+      await (await fetch(at, { headers })).text(),
+      /id="halt-h"[^>]*>Stopped</,
+    );
+    // Left ticked, it stays, and nothing is said of it.
+    const kept = await post("/again", {
+      action: "again",
+      shown: use,
+      keep: use,
+    });
+    assert.doesNotMatch(said(kept), /taken away/);
+    assert.doesNotMatch(
+      await (await fetch(at, { headers })).text(),
+      /id="halt-h"/,
+    );
+  });
+
   void test("a retired agent's page reads as it was left: who retired it, where its money went, and nothing to press", async () => {
     const headers = { cookie: `githost_session=${SESSION}` };
     const res = await fetch(`${base}/agents/ada/old-scribe`, { headers });

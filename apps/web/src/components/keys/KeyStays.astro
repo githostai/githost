@@ -1,0 +1,59 @@
+---
+/**
+ * Saved keys to look over before something changes hands or starts: a row a use, with a box that's ticked while
+ * it stays. The page takes away what's left unticked (lib/repo/key-uses.ts), so it goes inside that page's form.
+ * A key the reader can't take away has no box, only where it is.
+ *
+ * @example <KeyStays label="Keys it has" rows={[{ use, name: "SITE_TOKEN", href, repository: "rhea/ledger", mayTake: true }]} />
+ */
+import { useValue, type KeyUseAt } from "../../lib/repo/key-uses";
+
+interface Row {
+  readonly use: KeyUseAt;
+  /** The key's name. */
+  readonly name: string;
+  /** The key's own page; null when its repository can't be named. */
+  readonly href: string | null;
+  readonly repository: string | null;
+  /** Whether the reader may take it away there. */
+  readonly mayTake: boolean;
+  /** Who uses it, where the list is of several users'. */
+  readonly user?: string | undefined;
+}
+interface Props {
+  /** What the list is, to a screen reader. */
+  label: string;
+  rows: readonly Row[];
+}
+const { label, rows } = Astro.props;
+---
+<ul class="stays" role="group" aria-label={label}>
+  {rows.map((r, i) => {
+    const value = useValue(r.use);
+    const id = `stay-${String(i)}`;
+    const where = r.repository ?? "a repository that's gone";
+    return (
+      <li>
+        {r.mayTake ? (
+          <>
+            <input type="hidden" name="shown" value={value} />
+            <input type="checkbox" name="keep" value={value} id={id} checked />
+          </>
+        ) : <span class="stay-none" aria-hidden="true"></span>}
+        <div class="stay-main">
+          {r.mayTake ? <label for={id} class="mono">{r.name}</label> : <span class="mono">{r.name}</span>}
+          <p class="stay-d">
+            {r.user !== undefined && <>{r.user} · </>}{r.href === null || !r.mayTake ? where : <a href={r.href}>{where}<span class="sr-only">, {r.name}'s page</span></a>}{!r.mayTake && ". Someone who manages its secrets can take it away."}
+          </p>
+        </div>
+      </li>
+    );
+  })}
+</ul>
+<style>
+  .stays { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-parts); }
+  .stays > li { display: flex; align-items: flex-start; gap: var(--space-inline); }
+  .stays input, .stay-none { flex: none; width: 1em; }
+  .stay-main { min-width: 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
+  .stay-d { margin: 0; font-size: var(--text-meta); color: var(--fg-muted); }
+</style>
