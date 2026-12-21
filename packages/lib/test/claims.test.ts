@@ -557,8 +557,8 @@ void describe("the claims seal", () => {
         badClaims,
         JSON.stringify(aud),
       );
-    // Seven is the most: each role once.
-    assert.equal(MAX_SEAL_AUD, 7);
+    // Eight is the most: each role once.
+    assert.equal(MAX_SEAL_AUD, 8);
     await sign(auth, user, { aud: ISSUER_NAMES });
     // An object's name signed by hand is refused at open: no Worker is called that.
     assert.deepEqual(
@@ -604,7 +604,7 @@ void describe("which ring and issuer may state which claims", () => {
         packs: ["service", ["repo"]],
         service: [
           "service",
-          ["auth", "repo", "api", "mcp", "web", "git", "engine"],
+          ["auth", "repo", "api", "mcp", "web", "git", "engine", "ports"],
         ],
       },
     );

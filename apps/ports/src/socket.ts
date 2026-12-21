@@ -7,14 +7,12 @@ import type {
   WebSocket as WorkersWebSocket,
 } from "@cloudflare/workers-types";
 import { MAX_CHECKS } from "./routes.ts";
+import type { Standing } from "./serve.ts";
 
 /** How often a connection in use asks again. */
 const CHECK_MS = 5 * 60_000;
 /** The close a browser is given when its person may no longer look. */
 const CLOSE_REFUSED = 4403;
-
-/** What a check found: they still may, they may not, or it couldn't be asked and is asked again later. */
-type Standing = "may" | "may-not" | "unknown";
 
 /** Relay `app`, the machine's end, to the browser. `headers` go on its 101. */
 function relay(
@@ -71,5 +69,4 @@ function relay(
   return new Response(null, { status: 101, headers, webSocket: client });
 }
 
-export type { Standing };
 export { CHECK_MS, relay };

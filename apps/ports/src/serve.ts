@@ -25,7 +25,6 @@ import {
   toBrowser,
 } from "./headers.ts";
 import * as Pages from "./pages.ts";
-import type { Standing } from "./socket.ts";
 
 /** A grant as auth gives it, and the machine it's for. */
 interface Granted {
@@ -33,6 +32,9 @@ interface Granted {
   readonly runnerId: string;
   readonly exp: number;
 }
+
+/** What asking again found: they still may, they may not, or it couldn't be asked and is asked again later. */
+type Standing = "may" | "may-not" | "unknown";
 
 /** What serving takes of the other Workers, and of the runtime. */
 interface PortsDeps {
@@ -291,5 +293,5 @@ function protocolOf(app: Headers): Headers {
   return headers;
 }
 
-export type { Granted, PortsDeps };
+export type { Granted, PortsDeps, Standing };
 export { Grants, serve };
