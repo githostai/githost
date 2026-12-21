@@ -57,6 +57,7 @@
 //
 // Bounds, in subrequests: 2 (the directory's login, then the agent's Account), plus the middleware's.
 import * as CodespaceClient from "@githost/auth/codespace-client";
+import { HttpError } from "@githost/lib/http-error";
 import * as SessionClient from "@githost/auth/session-client";
 import { tunnelAccountOf } from "@githost/auth/tunnel-token";
 import { isOwnName } from "@githost/rest/own-codespaces";
@@ -113,6 +114,23 @@ export async function wakeMachine(s: Services, login: string): Promise<void> {
     await SessionClient.wakeMachine(
       { AccountDomain: env.AccountDomain, token: on ?? undefined },
       { accountId: agent.id },
+    );
+  });
+}
+
+/** Start the viewer's own codespace `name`, opened while it's stopped or failed: auth's `POST /codespaces/start`. */
+export async function startCodespace(s: Services, name: string): Promise<void> {
+  const person = s.viewerId;
+  if (person === null)
+    throw new HttpError({ status: 401, message: "Sign in first" });
+  await s.withSeal(async (on) => {
+    s.budget.spend("auth codespaces act");
+    const env = await s.env();
+    await CodespaceClient.act(
+      { AccountDomain: env.AccountDomain, token: on ?? undefined },
+      { accountId: person },
+      "start",
+      [name],
     );
   });
 }
