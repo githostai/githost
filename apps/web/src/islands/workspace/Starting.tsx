@@ -51,16 +51,17 @@ export default function Starting(props: Props): ReactNode {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [cut, setCut] = useState(false);
   // What was open in this tab, and the files with something unsaved: kept by the workspace (lib/workspace/unsaved).
-  const [unsaved] = useState<readonly string[]>(() =>
-    unsavedIn(sessionStorage, whoseKey(whose), login),
-  );
-  const [tabs, setTabs] = useState<readonly string[]>(() => {
+  // Read once in the browser: the page is drawn on the server first, where there's no sessionStorage.
+  const [unsaved, setUnsaved] = useState<readonly string[]>([]);
+  const [tabs, setTabs] = useState<readonly string[]>([]);
+  const [on, setOn] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    const left = unsavedIn(sessionStorage, whoseKey(whose), login);
     const was = keptOpen(sessionStorage, whoseKey(whose), login);
-    return [...new Set([...(was?.paths ?? []), ...unsaved])];
-  });
-  const [on, setOn] = useState<string | undefined>(
-    () => keptOpen(sessionStorage, whoseKey(whose), login)?.on,
-  );
+    setUnsaved(left);
+    setTabs((t) => [...new Set([...(was?.paths ?? []), ...left, ...t])]);
+    setOn((o) => o ?? was?.on);
+  }, [whose, login]);
   const [texts, setTexts] = useState<ReadonlyMap<string, Text>>(new Map());
   // Pressed into a file, or typed at it: it can't change until the machine is up, and saying so where the keys
   // went keeps them from reading as broken. What's typed isn't carried in: the clone's copy may differ (`unpushed`).

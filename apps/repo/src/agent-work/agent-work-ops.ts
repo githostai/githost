@@ -87,7 +87,8 @@ async function handBack(
       ? null
       : // With the role the Tenant just gave it.
         recorded({
-          actor: { accountId: to.accountId, ownerId: to.ownerId },
+          // Whoever retired it did this, with the taker's role (githost#723).
+          actor: body.by ?? { accountId: to.accountId, ownerId: to.ownerId },
           act: {
             ...Acts.nobody,
             accountId: to.accountId,

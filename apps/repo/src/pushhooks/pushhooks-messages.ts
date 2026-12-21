@@ -3,6 +3,7 @@
 // this holds the shape, so a stored registration is always one judge() can read.
 import { HttpError } from "@githost/lib/http-error";
 import {
+  isFetchTarget,
   isHookEvent,
   permissionsProblem,
   scheduleProblem,
@@ -87,7 +88,7 @@ function schedule(v: unknown, at: string): Schedule {
 /** Where it may call: what register.ts may say is checked as it registers (pushhooks-check.ts). */
 const fetchTo = (v: unknown, at: string): FetchTarget[] =>
   list(v, at, (x, i) =>
-    x === "githost" ? x : contract(i + " must be githost"),
+    isFetchTarget(x) ? x : contract(i + " must be githost or https"),
   );
 
 function hook(v: unknown, at: string): RegisteredHook {
