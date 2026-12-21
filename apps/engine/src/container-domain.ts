@@ -31,6 +31,9 @@
 //   saveDisk()     ContainerEgress, by RPC: githostd in a codespace asks for its disk to be saved now, as
 //                  when its setup is done or its person has signed in to Claude (saved-disk.ts)
 //
+//   kept()         ContainerEgress, by RPC: githost has kept a closed codespace's work (program#474), so it goes
+//                  to sleep now, as its person's stop would put it
+//
 //   makeTools()    ContainerDomain, by RPC, to the one named for it: githost's own programs read out of this
 //                  deploy's machine image, for codespaces woken from an older disk (machine-tools.ts)
 //
@@ -580,6 +583,14 @@ class ContainerDomain extends DurableObject<EngineEnv> {
     return await this.savedDisk().save();
   }
 
+  /** githost has kept a closed codespace's work: put it to sleep, without waiting for its disk to be saved. */
+  async kept(): Promise<void> {
+    const of = this.ctx.storage.kv.get<ContainerLife.Record>(RECORD)?.of;
+    if (of === undefined || "agentId" in of)
+      throw new Error("ContainerDomain: no codespace to put to sleep");
+    await this.life?.askStop("kept");
+  }
+
   /** End the container, forget its saved disk, then delete its folder a page at a time, until a list finds nothing. */
   private async forgetPage(): Promise<void> {
     const { ctx, env, container } = this;
@@ -890,6 +901,6 @@ const sameMachine = (
     : !("agentId" in b) && a.codespace === b.codespace);
 
 // Rows read and written per invocation, on a counting serve (lib/row-meter.ts).
-meterRows(ContainerDomain, ["owe", "saveDisk", "makeTools"]);
+meterRows(ContainerDomain, ["owe", "saveDisk", "kept", "makeTools"]);
 
 export { ContainerDomain, STAND_IN_EGRESS, githostOf };

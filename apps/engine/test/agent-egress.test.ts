@@ -823,6 +823,20 @@ void describe("ContainerEgress", () => {
     assert.equal((await call("GET", set, {}, "Own")).body, "set");
     assert.equal((await call("PUT", set, { body: "x" }, "Own")).status, 405);
     assert.equal((await call("GET", set, {}, "Mine")).status, 404);
+    // Its answer to a keep of its work, passed on as theirs. Its object holds no codespace here to put to sleep,
+    // and githost's answer stands. An agent's container has no such call.
+    const kept = await call("POST", "/api/runner/keep/job-1", SENT, "Own");
+    assert.deepEqual(kept, { status: 200, body: "answer" });
+    assert.equal(asked.at(-1)?.headers["x-githost-codespace"], OWN.runnerId);
+    assert.equal(
+      (await call("GET", "/api/runner/keep/job-1", {}, "Own")).status,
+      404,
+    );
+    assert.equal(
+      (await call("POST", "/api/runner/keep/job-1", SENT, "Mine")).status,
+      404,
+    );
+    asked.length = 0;
     // An agent's container names no codespace, whatever its call says.
     await call(
       "POST",

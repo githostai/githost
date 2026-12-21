@@ -46,6 +46,14 @@ const RUNNER_HEADERS = [
   "user-agent",
 ];
 
+/**
+ * githostd's answer to githost's keep of a closed codespace's work (program#474). Once githost has it, the
+ * codespace goes to sleep at once: nobody may open it now, so nothing would wake it before its end.
+ */
+const KEEP_CALLS: Door.Place["calls"] = [
+  ["POST", /^\/api\/runner\/keep\/[A-Za-z0-9_-]+$/],
+];
+
 /** What Claude Code calls, and nothing that makes or shows a key, a file or a batch. */
 const CLAUDE_CALLS: Door.Place["calls"] = [
   ["POST", /^\/v1\/messages$/],
@@ -106,6 +114,8 @@ interface CodespaceEgress {
     readonly size: number;
     readonly at: number;
   }>;
+  /** Put it to sleep, without waiting for its disk to be saved (ContainerDomain's kept). */
+  readonly sleep: () => Promise<void>;
 }
 
 /** Where githostd in a codespace asks for its disk to be saved: answered {size, at} once it is. */
@@ -154,10 +164,11 @@ async function runner(
   request: Request,
   url: URL,
   egress: AgentEgress | CodespaceEgress,
+  calls: Door.Place["calls"] = RUNNER_CALLS,
 ): Promise<Response> {
   const place: Door.Place = {
     origin: egress.githost.origin,
-    calls: RUNNER_CALLS,
+    calls,
     headers: RUNNER_HEADERS,
   };
   if (!Door.allows(place, request.method, url.pathname)) throw notServed();
@@ -177,6 +188,25 @@ async function runner(
     },
     egress.githost.send,
   );
+}
+
+/** A codespace's kept work, passed on to githost: a 2xx puts it to sleep. Two calls: githost's, then its object's. */
+async function keep(
+  request: Request,
+  url: URL,
+  egress: CodespaceEgress,
+): Promise<Response> {
+  const response = await runner(request, url, egress, KEEP_CALLS);
+  if (response.ok)
+    await egress.sleep().catch((error: unknown) => {
+      // Its checks still end it: githost answers them as for any codespace whose access has ended.
+      console.error(
+        "codespace keep: not put to sleep",
+        egress.of.runnerId,
+        error,
+      );
+    });
+  return response;
 }
 
 /**
@@ -606,7 +636,8 @@ async function agentEgress(
 }
 
 /**
- * A person's codespace's call to gateway.internal: the runner protocol, and a save of its disk. Claude there is
+ * A person's codespace's call to gateway.internal: the runner protocol, the answer to a keep of its work, and a save of
+ * its disk. Claude there is
  * signed in by its person and called by Claude Code itself, and no key of anyone's is given to it.
  */
 async function codespaceEgress(
@@ -619,6 +650,13 @@ async function codespaceEgress(
     if (url.pathname === SAVED_DISK) return await saveDisk(request, egress);
     const tools = MachineTools.TOOLS_PATH.exec(url.pathname)?.[1];
     if (tools !== undefined) return await machineTools(request, tools, egress);
+    if (
+      KEEP_CALLS.some(
+        ([method, path]) =>
+          method === request.method && path.test(url.pathname),
+      )
+    )
+      return await keep(request, url, egress);
     return await runner(request, url, egress);
   } catch (error) {
     if (!request.bodyUsed) await request.body?.cancel();
