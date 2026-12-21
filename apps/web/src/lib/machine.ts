@@ -31,6 +31,10 @@
 //   with that `tab` does too, once it's kept. `draft?path&saved=1`: the viewer's last save, `{etag, over, text, at}`.
 //   Not on the agent's stream. It counts as being there, being all that says somebody is typing, unless `auto=1`
 //   says it was sent only because somebody else's change came in.
+// - PUT `commit?path=<clone>` with `{files?, message?, branch?, push?}`: commits those files and no others, as the
+//   viewer, on a new `branch` when it's given, and pushes. Answers a JSON object a line: `{said}` as git and its hooks
+//   print, then `{done:{commit,pushed,why}}`, `why` as crates/githostd/src/commit.rs has it. The commit stays when
+//   the push fails. In an agent's machine nothing is pushed (`agents-machine`): it would go out as the agent.
 // - `auto=1` on `file` or `ls`: the page asks by itself, on news, so nobody counts as being there.
 // Each answer carries `x-limited-at` (ms) where the account's month of machine time has a limit that is
 // reached, or will be this month as it's going: the machine stops ten minutes after.
@@ -55,6 +59,7 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   ports: ["GET"],
   watch: ["GET"],
   draft: ["GET", "PUT"],
+  commit: ["PUT"],
 };
 
 /** Whether `op` is one of the door's, called with a method it takes. */
