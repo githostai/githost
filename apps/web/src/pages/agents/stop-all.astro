@@ -64,7 +64,7 @@ const agents = (n: number) => `${String(n)} ${n === 1 ? "agent" : "agents"}`;
             <span class="hint" id="stop-why-hint">Kept with the stop, for whoever finds them stopped.</span>
           </div>
         </Fragment>
-        {would.working !== null && would.working > 0 && `${agents(would.working)} ${would.working === 1 ? "is" : "are"} working now. `}Every agent you started, and every agent those started, does nothing on githost until you start them again, and those working save their work first. What each remembers, may reach and has left to spend stays.
+        {would.working !== null && would.working > 0 && `${agents(would.working)} ${would.working === 1 ? "is" : "are"} working now. `}Every agent you started, and every agent those started, does nothing on githost until you start them again, and those working save their work first. What each remembers, may reach and has left to spend stays. Any working outside githost are named once you've stopped the rest.
       </Confirm>
     ))}
   </div>
