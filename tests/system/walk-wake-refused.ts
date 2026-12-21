@@ -272,8 +272,10 @@ try {
   // Its person was told, once.
   const notices = async (): Promise<string[]> => {
     const res = await fetch(BASE + "/api/v3/user/notices?all=true", {
-      headers: { cookie: `githost_session=${session}` },
+      // As its person signed in: a token leaves out what's about their account.
+      headers: { Authorization: "Bearer " + session },
     });
+    if (!res.ok) throw new Error(`notices answered ${String(res.status)}`);
     const all = (await res.json()) as { subject: { title: string } }[];
     return all.map((n) => n.subject.title).filter((t) => t.includes(login));
   };
