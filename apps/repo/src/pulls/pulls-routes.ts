@@ -67,6 +67,7 @@ const PULLS_ROUTES: readonly Route[] = [
     aspect: "pulls",
     method: "POST",
     path: "/pulls",
+    movesRoots: true,
     accepts: write,
     subrequests: 3,
     summary:
@@ -114,6 +115,7 @@ const PULLS_ROUTES: readonly Route[] = [
     aspect: "pulls",
     method: "PATCH",
     path: "/pulls/:number(\\d+)",
+    movesRoots: true,
     accepts: writeMods,
     subrequests: 2,
     summary:
@@ -217,6 +219,7 @@ const PULLS_ROUTES: readonly Route[] = [
     aspect: "pulls",
     method: "POST",
     path: "/pulls/:number(\\d+)/suggestions",
+    movesRoots: true,
     accepts: [principal, COLLAB],
     subrequests: 14,
     summary:

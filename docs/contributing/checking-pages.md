@@ -82,6 +82,9 @@ on the pages it renders. `apps/web/test/contrast.test.ts` holds the tokens' pair
 axe reads the page; it doesn't use it. Keyboard use and the accessibility tree are checked by hand, flow by flow
 (githost/githost#544).
 
+In Safari, Tab reaches only fields unless someone has turned on "Press Tab to highlight each item on a webpage", so links
+and buttons look unreachable. Use Option-Tab there, and `Alt+Tab` in Playwright's WebKit, before calling something a fault.
+
 ### A change that should move nothing
 
 `pnpm ui:same <base>` shoots every page before and after your commit, in both themes and at both widths, and fails on any

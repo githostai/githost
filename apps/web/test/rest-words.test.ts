@@ -142,3 +142,19 @@ void test("on a page: whom it names join the page's names, links go to each, and
   );
   assert.equal(said(restShown(r, names, () => undefined)), said(shown));
 });
+
+void test("whose answer it can't go on without is said only where the agent said it was asking", () => {
+  const on = (asks?: true) =>
+    restWords(
+      rest({
+        on: ["message"],
+        what: [{ on: "message", account: 7, repoId: null, thing: null, asks }],
+      }),
+      who,
+      repo,
+    );
+  const asked = on(true);
+  assert.equal(asked?.kind === "waiting" && asked.asking, "harbor/hooks-lead");
+  const wrote = on();
+  assert.equal(wrote?.kind === "waiting" && wrote.asking, null);
+});
