@@ -125,6 +125,8 @@ export type MachineRefusal =
   | { readonly kind: "no-machine" }
   /** It runs in Claude Code on its person's computer through githost's plugin: nothing here to open. */
   | { readonly kind: "in-claude-code" }
+  /** It works in a codespace of the viewer's own, which opens as theirs and not through the agent. */
+  | { readonly kind: "in-codespace"; readonly in: HeldIn }
   /**
    * A month's limit is reached, its machine time's or its CI minutes', so githost starts no machine of its
    * own for it. `line` is the server's sentence, which says which, and until when.
@@ -156,6 +158,12 @@ export function refusalOf(
   if (type === "no-machine") return { kind: "no-machine" };
   if (type === "access-ended") return { kind: "access-ended" };
   if (type === "in-claude-code") return { kind: "in-claude-code" };
+  if (type === "in-codespace") {
+    const codespace = heldInOf(body);
+    return codespace === undefined
+      ? { kind: "not-yours" }
+      : { kind: "in-codespace", in: codespace };
+  }
   if (type === "over-limit") {
     const why = message ?? "its account reached a limit for the month";
     return {
