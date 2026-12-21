@@ -53,6 +53,8 @@ interface StopFact {
 /** A stop as whoever stops the agent is answered, and its page has it: with why. */
 interface StopSaid extends StopFact {
   readonly why: string;
+  /** The login of the agent, or person, it was stopped with (githost#428); null for a stop of its own. */
+  readonly top: string | null;
 }
 
 /** Most characters of a stop's why. */

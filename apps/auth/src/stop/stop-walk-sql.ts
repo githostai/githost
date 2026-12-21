@@ -216,7 +216,8 @@ function told(
 ): void {
   sql
     .exec(
-      "UPDATE StopWalkMember SET stands = ?, state = ? WHERE accountId = ? AND memberId = ? RETURNING memberId",
+      "UPDATE StopWalkMember SET stands = ?, state = ? WHERE accountId = ? AND memberId = ? " +
+        "AND state IS NOT 'spared' RETURNING memberId",
       JSON.stringify(stands),
       stands.state,
       accountId,

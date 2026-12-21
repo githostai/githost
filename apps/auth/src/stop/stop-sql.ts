@@ -71,11 +71,14 @@ const WEIGHT: Readonly<Record<Stop.Rank, number>> = {
  * What stops the agent, if anything does: its own stop or one it's under with others. Of several, the
  * one the most senior made, its own first among equals.
  */
-function selectMark(sql: SqlStorage, accountId: number): Stop.Mark | undefined {
+function selectMark(
+  sql: SqlStorage,
+  accountId: number,
+): Stop.Mark | Stop.TreeMark | undefined {
   const own = selectOwn(sql, accountId);
   const marks = selectTrees(sql, accountId);
   return [...(own === undefined ? [] : [own]), ...marks].reduce<
-    Stop.Mark | undefined
+    Stop.Mark | Stop.TreeMark | undefined
   >(
     (most, mark) =>
       most === undefined || WEIGHT[mark.by.rank] > WEIGHT[most.by.rank]

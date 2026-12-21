@@ -2578,14 +2578,14 @@ describe("a stopped agent", () => {
     expect(await jobs()).toEqual([]);
     expect(await sealedStop(own)).toEqual(first);
     await inAccount(AGENT, (c) => {
-      const before = StopOps.markOf(c);
+      const before = StopOps.marksOf(c);
       const admin: Stop.Standing = {
         id: ACCOUNTS.admin,
         login: "hubot",
         rank: "owner",
       };
       acted(c, () => StopOps.putStop(c, admin, "", Date.now() + 1));
-      expect(() => StopOps.requireSameStop(c, before)).toThrow(
+      expect(() => StopOps.requireSameStops(c, before)).toThrow(
         /hubot stopped it while it was starting/,
       );
     });

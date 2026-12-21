@@ -614,15 +614,25 @@ function standsOf(
   refused: string | null = null,
 ): Walk.Stands {
   const { sql, entity } = context;
+  // Whoever pressed has no standing here: its name, which its profile shows anyone, and nothing more.
+  if (spared)
+    return {
+      login: entity.login,
+      state: "spared",
+      ending: null,
+      working: false,
+      outside: false,
+      own: null,
+      refused: null,
+    };
   const under = StopOps.treeOf(context, rootId);
   const own = StopOps.ownOf(context);
   const open = SessionSql.selectOpen(sql, entity.accountId);
   const ending = open?.state === "stopping" ? open : undefined;
   return {
     login: entity.login,
-    state: spared
-      ? "spared"
-      : under === undefined
+    state:
+      under === undefined
         ? "started"
         : ending === undefined
           ? "stopped"

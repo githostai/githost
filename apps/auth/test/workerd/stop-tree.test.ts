@@ -14,6 +14,7 @@ import * as AgentsSql from "../../src/agents/agents-sql.ts";
 import * as SessionSql from "../../src/session/session-sql.ts";
 import * as StopOps from "../../src/stop/stop-ops.ts";
 import * as StopSql from "../../src/stop/stop-sql.ts";
+import * as StopWalkOps from "../../src/stop/stop-walk-ops.ts";
 import * as WalkSql from "../../src/stop/stop-walk-sql.ts";
 import * as TreeSql from "../../src/tree/tree-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
@@ -331,6 +332,52 @@ describe("stopping an agent with everyone under it", () => {
     });
   });
 
+  it("refuses to start one by itself when a stop above it came that whoever asks hadn't seen", async () => {
+    const { lead, scout, deep } = await team();
+    await as("person", scout, "PUT", "/stop/tree");
+    await settle(scout, [deep]);
+    await within(deep, (c) => {
+      const before = StopOps.marksOf(c);
+      const [mark] = StopSql.selectTrees(c.sql, deep);
+      if (mark === undefined) throw new Error("not under the stop");
+      StopOps.requireSameStops(c, before);
+      // The same person's, at the same rank, from the agent above: the most senior mark is as it was.
+      StopSql.putTree(c.sql, deep, {
+        ...mark,
+        at: mark.at - 1,
+        root: { id: lead, login: "mona/lead" },
+      });
+      expect(StopOps.markOf(c)).toMatchObject({ at: mark.at });
+      expect(() => {
+        StopOps.requireSameStops(c, before);
+      }).toThrow(/stopped it while it was starting/);
+    });
+  });
+
+  it("asks at most a step's page at once, however many wait", async () => {
+    await world();
+    const wide = await make("wide");
+    await within(wide, (c) => {
+      for (let i = 1; i <= 20; i++)
+        TreeSql.insertChild(c.sql, 2 ** 40 + 900_000 + i, 1);
+    });
+    await as("person", wide, "PUT", "/stop/tree");
+    const waiting = () =>
+      within(wide, (c) => WalkSql.counts(c.sql, wide).waiting);
+    const before = await waiting();
+    expect(before).toBeGreaterThan(8);
+    await runInDurableObject(stub(wide), async (instance) => {
+      if (!(instance instanceof AccountDomain)) throw new Error("no Account");
+      const context = instance.initContext(
+        reads(env.directory),
+        reads(env.signin),
+      );
+      if (context === undefined) throw new Error("not constructed");
+      await StopWalkOps.step(context);
+    });
+    expect(before - (await waiting())).toBe(8);
+  });
+
   it("ends a session at work, says it's stopping until its computer answers, and it carries on after", async () => {
     const { lead, scout, relay, deep } = await team();
     await storeRunner("person", false);
@@ -497,9 +544,44 @@ describe("a tree with two owners in it", () => {
     expect((await as("stranger", top, "GET", "/stop/tree")).body).toMatchObject(
       {
         counts: { spared: 1, stopped: 2 },
-        agents: [{ memberId: own, stands: { state: "spared" } }],
+        agents: [
+          {
+            memberId: own,
+            // That it was spared, and its name: nothing else of an agent they've no say over.
+            stands: {
+              login: "mona/own",
+              state: "spared",
+              ending: null,
+              working: false,
+              outside: false,
+              own: null,
+              refused: null,
+            },
+          },
+        ],
       },
     );
+  });
+
+  it("says nothing of a spared agent's own stop", async () => {
+    const { top, own, all } = await mixed();
+    await as("person", own, "PUT", "/stop", { why: "a private reason" });
+    await as("stranger", top, "PUT", "/stop/tree");
+    await settle(top, all);
+    const { body } = await as("stranger", top, "GET", "/stop/tree?which=all");
+    expect(body).toMatchObject({ counts: { spared: 1, own: 0 } });
+    expect(JSON.stringify(body)).not.toContain("private");
+  });
+
+  it("stops both owners' for a site administrator, who starts them again", async () => {
+    const { top, own, below, all } = await mixed();
+    const stop = await as("admin", top, "PUT", "/stop/tree");
+    expect(stop.status, JSON.stringify(stop.body)).toBe(202);
+    await settle(top, all);
+    expect(await stoppedOf([top, own, below])).toEqual([true, true, true]);
+    expect((await as("admin", top, "DELETE", "/stop/tree")).status).toBe(202);
+    await settle(top, all);
+    expect(await stoppedOf([top, own, below])).toEqual([false, false, false]);
   });
 
   it("stops both owners' for the person above them all, and not once they've left the organization", async () => {

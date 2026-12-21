@@ -1402,15 +1402,7 @@ async function startSession(
   const again = startedAgain(access, key);
   if (again !== undefined) return again;
   const budget = await BudgetSpendOps.standing(context, access.rid);
-  return await startAs(
-    access,
-    by,
-    body,
-    { mark, budget, limit },
-    null,
-    now,
-    key,
-  );
+  return await startAs(access, by, body, { budget, limit }, null, now, key);
 }
 
 /**
@@ -1487,8 +1479,8 @@ type PrepareJob = Parameters<typeof RunnerQueueClient.enqueue>[2];
 
 /**
  * The start itself, once whoever starts it (`by`) is known to be allowed to: the same for a start by
- * hand and a mod's (startByMod). `was`: the stop read before `by` was judged, which a stop made
- * meanwhile mustn't be confused with, and the budget it spends from as it stood. `cause`: a mod's, recorded on the session. `key`: a start by
+ * hand and a mod's (startByMod), when nothing stopped it; a stop made meanwhile refuses it. `was`:
+ * the budget it spends from as it stood. `cause`: a mod's, recorded on the session. `key`: a start by
  * hand's (startKey).
  */
 async function startAs(
@@ -1496,7 +1488,6 @@ async function startAs(
   by: Stop.Standing,
   body: Session.StartBody,
   was: {
-    readonly mark: Stop.Mark | undefined;
     readonly budget: Budget.Standing;
     /** What the agent that starts it may start agents on; undefined where nothing limits it. */
     readonly limit: Session.ModelLimit | undefined;
@@ -1713,7 +1704,8 @@ async function startAs(
         }),
   };
   const lifted = AuditActs.byCaller(access, now, () => {
-    StopOps.requireSameStop(context, was.mark);
+    // Stopped while it was being started: it stays stopped.
+    StopOps.requireSameStops(context, []);
     // Started on a goal, that's the agent's: the one it has already isn't set again.
     if (
       body.goal !== null &&
@@ -2549,7 +2541,7 @@ async function assignStart(
     access,
     by,
     body,
-    { mark: undefined, budget, limit },
+    { budget, limit },
     cause,
     now,
     undefined,
@@ -2679,7 +2671,7 @@ async function modStart(
     access,
     lander,
     body,
-    { mark: undefined, budget, limit },
+    { budget, limit },
     cause,
     now,
     undefined,
@@ -3133,10 +3125,11 @@ async function stopAgent(
   if (open !== undefined && !overdue) await queueStop(access, open, by.login);
   if (delivered === "failed") throw undelivered("The agent is stopped");
   // Whose stop stands: this one, or one above it made before.
-  const stopped = StopOps.saidOf(context) ?? {
+  const stopped = StopOps.homeFactOf(context) ?? {
     at: now,
     by: by.login,
     why: params.why,
+    top: null,
   };
   const last =
     open === undefined ? undefined : SessionSql.select(context.sql, open);
@@ -3271,16 +3264,15 @@ async function liftStop(
   now: number,
 ): Promise<void> {
   const { context } = access;
-  const held = StopOps.markOf(context);
+  const held = StopOps.marksOf(context);
   const by = await StopOps.standingOf(access);
-  if (held === undefined) return;
+  if (held.length === 0) return;
   const lifted = AuditActs.byCaller(access, now, () => {
     requireNotRetired(refreshAgent(context));
-    StopOps.requireSameStop(context, held);
+    StopOps.requireSameStops(context, held);
     // Its own, and each it's under with the agents around it, which stay stopped: all or none.
-    const own = StopOps.ownOf(context);
     const trees = StopSql.selectTrees(context.sql, context.entity.accountId);
-    for (const mark of [...(own === undefined ? [] : [own]), ...trees])
+    for (const mark of StopOps.marksOf(context))
       StopOps.requireMayLift(context, by, mark);
     const roots = trees.map((t) => t.root.id);
     for (const root of roots) StopOps.liftTree(context, root);
@@ -6588,7 +6580,7 @@ async function wakeCanceled(
         fresh: false,
         resume: true,
       },
-      { mark: undefined, budget, limit },
+      { budget, limit },
       null,
       now,
       undefined,
@@ -6696,7 +6688,7 @@ async function goOnAfterStop(
       access,
       by,
       { runner: null, goal: null, message: null, fresh: false, resume: true },
-      { mark: undefined, budget, limit },
+      { budget, limit },
       null,
       now,
       undefined,
@@ -6769,7 +6761,7 @@ async function startElsewhere(
         fresh: false,
         resume: false,
       },
-      { mark: undefined, budget, limit },
+      { budget, limit },
       null,
       now,
       undefined,

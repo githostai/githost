@@ -672,6 +672,8 @@ export function listedShape(
             cause: "suspended" as const,
             by: a.stop.by,
             reason: a.stop.why ?? null,
+            // The agent, or person, it was suspended with; null for a suspension of its own.
+            top: a.stop.top ?? null,
           }
         : b !== null && b.exhaustedAt !== null
           ? {
@@ -679,6 +681,7 @@ export function listedShape(
               cause: "budget" as const,
               by: null,
               reason: null,
+              top: null,
             }
           : null,
     run: runOf(a.run),

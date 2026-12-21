@@ -347,6 +347,8 @@ type TreeStopped =
       /** What they stopped it as, which says who may start it again (a backup carries it). */
       readonly rank: Stop.Rank;
       readonly why: string;
+      /** Every stop that stands on it: its own first, then each it's under with others (githost#428). */
+      readonly stops: readonly Stop.Said[];
     }
   | {
       readonly reason: "creator_left";
