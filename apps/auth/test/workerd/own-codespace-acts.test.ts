@@ -1099,7 +1099,7 @@ describe("what its machine says of it", () => {
     const seen = await send("PATCH", "/codespaces/" + c.name, {
       crashesSeen: now - 9000,
     });
-    expect(seen).toMatchObject({ crashes: [crashes[1]] });
+    expect(seen.body).toMatchObject({ crashes: [crashes[1]] });
     // The newest five, however many there were.
     for (let i = 1; i <= 7; i++)
       await machineSays(c.id, {
