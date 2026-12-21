@@ -8683,6 +8683,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    // Its Claude Code is a shell script.
+    #[cfg(unix)]
     #[test]
     fn a_codespace_whose_sign_in_was_refused_is_signed_out_until_another_is_written() {
         let d = std::env::temp_dir().join(format!("githostd-refused-{}", std::process::id()));

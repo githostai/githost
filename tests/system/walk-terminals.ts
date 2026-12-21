@@ -291,7 +291,12 @@ try {
     await sleep(3_000);
     const back = open({ terminal: id, cols: "40" });
     await back.shows("Paste code here");
-    const links = new Set([...back.seen.matchAll(LINKS)].map((m) => m[1]));
+    // Claude Code may show others beside it, such as a notice's.
+    const links = new Set(
+      [...back.seen.matchAll(LINKS)]
+        .map((m) => m[1] ?? "")
+        .filter((l) => l.includes("/oauth/")),
+    );
     must(links.size === 1, `one whole link, not ${String(links.size)}`);
     must(back.seen.includes("\u001b[?2004h"), "pasting is still a paste");
     must(

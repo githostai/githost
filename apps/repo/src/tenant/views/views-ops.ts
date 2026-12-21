@@ -663,6 +663,17 @@ function sources(
   };
 }
 
+/** `GET /views/held`: what the person whose home this is holds at other Tenants. */
+function held(context: Tenant.Context, now: number): Views.HeldAnswer {
+  const { sql, entity } = context;
+  return {
+    tenants: ViewsSql.countSources(sql, entity.tenantId),
+    invitations: received(context, entity.tenantId, null, now).invitations.map(
+      ({ tenantId, inviteId }) => ({ tenantId, inviteId }),
+    ),
+  };
+}
+
 /** The most received invitations one page answers. */
 const RECEIVED_PAGE = 100;
 
@@ -1013,6 +1024,7 @@ export {
   activity,
   agentRepos,
   deliver,
+  held,
   deliverNow,
   deliverQueued,
   grantChanged,
