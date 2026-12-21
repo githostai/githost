@@ -348,6 +348,7 @@ type Told = {
   readonly type: string;
   readonly visibility?: string;
   readonly hasWiki?: boolean;
+  readonly publicStatuses?: boolean;
 };
 
 /** Run the alarm until nothing due is left (or the object is wiped): each scheduled step made due. */
@@ -816,6 +817,8 @@ describe("Repo shell", () => {
     const madePrivate = (e: Told) =>
       e.type === "repo/visibility" && e.visibility === "private";
     const wikiOff = (e: Told) => e.type === "repo/facts" && e.hasWiki === false;
+    const statusesOff = (e: Told) =>
+      e.type === "repo/facts" && e.publicStatuses === false;
     const deleted = (e: Told) => e.type === "repo/deleted";
     const hides: (readonly [
       Repo.Visibility,
@@ -827,12 +830,19 @@ describe("Repo shell", () => {
       ["internal", "PATCH", { visibility: "private" }, madePrivate],
       ["public", "PATCH", { settings: { hasWiki: false } }, wikiOff],
       ["internal", "PATCH", { settings: { hasWiki: false } }, wikiOff],
+      ["public", "PATCH", { settings: { publicStatuses: false } }, statusesOff],
       ["public", "DELETE", undefined, deleted],
       ["private", "DELETE", undefined, deleted],
     ];
     for (const [visibility, method, body, told] of hides) {
       const f = fakes();
       const { stub } = await repo(visibility, f);
+      if (told === statusesOff)
+        await stub.fetch("https://repo/", {
+          method: "PATCH",
+          headers: { ...(await as(OWNER)), "Content-Type": "application/json" },
+          body: JSON.stringify({ settings: { publicStatuses: true } }),
+        });
       await drain(stub);
       f.sent.length = 0;
       const res = await stub.fetch("https://repo/", {
