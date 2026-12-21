@@ -3433,6 +3433,8 @@ const REDACT_CHARS = 100_000;
 const SHIP = "transcript/";
 /** How far its transcript has gone (Sent), by the same id: whoever sends it writes it. */
 const SENT = "transcript-sent/";
+/** By agent: whether the last answer heard on this machine about its transcripts was a yes. */
+const YES = "transcript-yes/";
 /** A transcript here: Claude Code's conversation, and whose run it was (the same one can be two agents'). */
 export const shipId = (nativeId: string, who: string): string =>
   nativeId + " " + who;
@@ -3480,7 +3482,7 @@ export interface Own {
  * How far a session's transcript has gone. Two senders may both write it: githost checks offsets.
  *
  * A yes sends what's said from then on (githost/githost#479): what the file held when this plugin
- * first heard it, at a session's start, as a prompt starts a turn or at a turn's end, stays here, unless the person also chose to
+ * first heard it, at a session's start or as a prompt starts a turn, stays here, unless the person also chose to
  * send what came before. That span is a skip: githost's copy has KEPT_BEFORE in its place, so its
  * page says the rest stayed here. A no heard later, then another yes, skips again. Once they choose
  * to send earlier conversations too, the skips go after all, in a Late block at the end of githost's
@@ -4196,15 +4198,23 @@ export class Shipper {
    * here before. Another agent's record of it is that agent's: what was said as one is never sent as
    * another, whose chain would read it, so here it's text from before, and the other's stays as it was.
    * What its file already held past what was vouched for then holds it for good.
+   *
+   * Begun `again` after its start (githost couldn't be reached then, or the agent came back to this
+   * window), its file has more than `start` says, maybe said under a no. So a first yes isn't taken
+   * here, but at the next prompt (hear). Where it never had a run and the last answer heard here was a
+   * yes already, that one stood, and it goes from its start.
    */
   async begun(
     start: Start,
     run: Pick<Own, "session" | "who">,
     answer: Heard,
+    again = false,
   ): Promise<string> {
     const { nativeId, path, size, at } = start;
     const id = shipId(nativeId, run.who);
+    const stood = (await this.dock.store.get(YES + run.who)) === true;
     this.hearEarlier(run.who, answer);
+    await this.keepAnswer(run.who, answer.transcripts === "githost");
     this.native = nativeId;
     this.own = id;
     this.mine = undefined;
@@ -4251,10 +4261,20 @@ export class Shipper {
           };
     await this.keepSent(id, from, {
       done: false,
-      ...(await this.heard(own.path, from, answer, size)),
+      ...(again &&
+      answer.transcripts === "githost" &&
+      !answer.earlier &&
+      !(stood && was === undefined)
+        ? {}
+        : await this.heard(own.path, from, answer, size)),
     });
     await this.note(id, {});
     return id;
+  }
+
+  private async keepAnswer(who: string, yes: boolean): Promise<void> {
+    if (((await this.dock.store.get(YES + who)) === true) !== yes)
+      await this.dock.store.set(YES + who, yes);
   }
 
   /** Whether `who`'s person now sends earlier conversations too: true, as news. */
@@ -4483,7 +4503,7 @@ export class Shipper {
    * - **A no given since is kept,** so what's said under it stays, though they say yes again before the
    *   turn ends.
    * Waited for only while no yes has been heard, and until `until` at most: past that the prompt goes
-   * on, a yes is too late to take it in, and the turn's end asks.
+   * on, a yes is too late to take it in, and the next prompt asks again.
    */
   async hear(
     id: string,
@@ -4504,11 +4524,14 @@ export class Shipper {
       const r = await this.dock.append(own.session, s.remote, "", false);
       if (r === undefined) return;
       if ("refused" in r) {
-        if (r.refused === "not-chosen" && s.yes)
-          await this.keepSent(id, s, { yes: false });
+        if (r.refused !== "not-chosen") return;
+        await this.keepAnswer(own.who, false);
+        if (s.yes) await this.keepSent(id, s, { yes: false });
         return;
       }
-      if (s.yes || !("bytes" in r)) return;
+      if (!("bytes" in r)) return;
+      await this.keepAnswer(own.who, true);
+      if (s.yes) return;
       const size = await this.dock.size(own.path);
       // Read once the prompt had gone on, the size may take in some of it, or of what answers it.
       if (late) return;
@@ -4671,6 +4694,11 @@ export class Shipper {
       if (r === undefined) return;
       if ("bytes" in r) {
         if (!welcome) {
+          await this.keepAnswer(own.who, true);
+          // A first yes isn't taken here while the conversation may go on: a prompt typed over a running
+          // turn, under the no, may be written only once that's over, and would then go. The next
+          // prompt that starts a turn takes it (hear). An ended one's file has all it will.
+          if (!s.yes && !r.earlier && !own.ended) return;
           welcome = true;
           earlier = r.earlier;
           const answer: Heard = { transcripts: "githost", earlier };
@@ -4703,6 +4731,7 @@ export class Shipper {
       if (r.refused === "not-chosen") {
         // A no, or not asked yet: a later yes sends from where it's heard.
         this.earlier.delete(own.who);
+        await this.keepAnswer(own.who, false);
         if (s.yes) await this.keepSent(id, s, { yes: false });
         this.once(
           "not-chosen",
@@ -5156,6 +5185,7 @@ export async function startHere($: Host): Promise<Start | undefined> {
 export async function beginHere(
   $: Host,
   start: Start | undefined,
+  again = false,
 ): Promise<Shipping | undefined> {
   if (start === undefined) return undefined;
   const { nativeId } = start;
@@ -5178,7 +5208,7 @@ export async function beginHere(
     throw error;
   }
   if (begun === undefined) return undefined;
-  const id = await shipper.begun(start, begun, begun.heard);
+  const id = await shipper.begun(start, begun, begun.heard, again);
   return {
     shipper,
     id,
@@ -5205,15 +5235,22 @@ export function spentIn(
   return c.session === undefined ? undefined : (c.session?.id ?? null);
 }
 
-/** Begin a conversation's run, and send its transcript from here on, unless another is open by then. */
-function shipFrom($: Host, start: Start | undefined): Promise<void> {
+/**
+ * Begin a conversation's run, and send its transcript from here on, unless another is open by then.
+ * `again`: it's been open a while, so its file has more than `start` says.
+ */
+function shipFrom(
+  $: Host,
+  start: Start | undefined,
+  again = false,
+): Promise<void> {
   open = start;
   shipping = undefined;
   ran = undefined;
   unreached = false;
   refusedBegin = undefined;
   beginning = (async () => {
-    const s = await beginHere($, start);
+    const s = await beginHere($, start, again);
     if (open !== start) return;
     shipping = s;
     ran = s?.session ?? null;
@@ -5267,7 +5304,7 @@ async function follow($: Host): Promise<void> {
 async function shipTurn($: Host): Promise<void> {
   await beginning;
   // Only where githost couldn't be reached: what it refused, it would refuse again.
-  if (unreached) await shipFrom($, open);
+  if (unreached) await shipFrom($, open, true);
   await shipping?.shipper.ship(shipping.id);
 }
 
@@ -5402,7 +5439,7 @@ export function typedHere(e: Obj): boolean {
  */
 async function comeBack($: Host): Promise<void> {
   if (open === undefined) return;
-  const begun = shipFrom($, open);
+  const begun = shipFrom($, open, true);
   await Promise.race([begun, $.clock.sleep(BEGIN_MS)]);
   const why = refusedBegin;
   if (why !== undefined && courier?.moved === true)
@@ -5685,9 +5722,11 @@ export function register(on: On): void {
     // of the prompt is taken or written.
     if (courier?.moved === true && isObj(e) && typedHere(e))
       await comeBack($).catch(() => undefined);
-    // Asked beside the rest, and waited for before any of the prompt is written.
+    // Asked beside the rest, and waited for before any of the prompt is written. A prompt into a
+    // running turn has its `turnId`; a Claude Code that doesn't say so is told by `turning`.
+    const starts = !turning && !(isObj(e) && e.turnId !== undefined);
     const heard = shipping?.shipper
-      .hear(shipping.id, !turning, $.clock.sleep(HEAR_MS))
+      .hear(shipping.id, starts, $.clock.sleep(HEAR_MS))
       .catch(() => undefined);
     const go = async (x: unknown): Promise<unknown> => {
       await heard;

@@ -123,6 +123,15 @@ void test("the first message after a yes is sent, and one that entered a turn un
       file += line("user", text);
     });
   };
+  // One typed over a running turn, held until that turn is over: written by `write`.
+  const queue = async (text: string): Promise<{ write: () => void }> => {
+    await fire("prompt.submit", { text, turnId: "t1" });
+    return {
+      write: () => {
+        file += line("user", text);
+      },
+    };
+  };
   const over = async (): Promise<void> => {
     await fire("turn.complete");
     await Promise.all(waits);
@@ -131,12 +140,17 @@ void test("the first message after a yes is sent, and one that entered a turn un
   await fire("session.start");
   await prompt("ONE under no");
   await fire("turn.start");
-  // The yes comes while that turn runs, and a message enters it.
+  // A message typed over that turn, still under the no, then the yes. Claude Code writes the message
+  // only once the turn is over and githost has said yes.
+  const two = await queue("TWO under no, held");
   transcripts = "githost";
-  await prompt("TWO into the running turn");
   file += line("assistant", "answers ONE");
   await over();
-  assert.equal(held, KEPT_BEFORE);
+  two.write();
+  await fire("turn.start");
+  file += line("assistant", "answers TWO");
+  await over();
+  assert.equal(held, "");
 
   // A no, then a yes before the next message: that message goes.
   transcripts = "machine";
@@ -150,5 +164,6 @@ void test("the first message after a yes is sent, and one that entered a turn un
   file += line("assistant", "answers FOUR");
   await over();
   assert.doesNotMatch(held, /ONE|TWO|THREE/);
+  assert.ok(held.startsWith(KEPT_BEFORE));
   assert.match(held, /FOUR after the yes[^]*answers FOUR/);
 });
