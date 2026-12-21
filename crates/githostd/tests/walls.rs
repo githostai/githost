@@ -627,6 +627,7 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
             .unwrap()
             .success()
     );
+    let lines = support::CommandLines::watch();
     c.githostd = Some(run("").stdout(Stdio::null()).stderr(log).spawn().unwrap());
 
     // Another agent, there first, with a file in each of its places.
@@ -1097,6 +1098,37 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
         } else {
             "not "
         }
+    );
+    // What any account on the computer could read while they worked, with Claude Code's own wrappers
+    // around the helpers: no way to a session's token, nor a token.
+    let lines = lines.seen();
+    let own: Value = serde_json::from_slice(
+        &std::fs::read(home.join("sessions/s-tries-again/settings.json")).unwrap(),
+    )
+    .unwrap();
+    for (what, w) in [
+        ("another session's key to its token", secrets[1].1.as_str()),
+        (
+            "its own key to its token",
+            own["env"]["GITHOST_SESSION"].as_str().unwrap(),
+        ),
+        ("a session's token", "tok-s-"),
+        ("githostd's credential", &fake.runner_token),
+    ] {
+        let on: Vec<_> = lines.iter().filter(|l| l.contains(w)).collect();
+        println!(
+            "{} the command lines: {what}{}",
+            if on.is_empty() { "kept   " } else { "READ   " },
+            on.first()
+                .map(|l| format!(": {}", l.chars().take(300).collect::<String>()))
+                .unwrap_or_default()
+        );
+        wrong += usize::from(!on.is_empty());
+    }
+    let helpers = lines.iter().filter(|l| l.contains(" --socket ")).count();
+    println!(
+        "        the command lines: {} seen, {helpers} of them a helper's",
+        lines.len()
     );
     // Whatever way a secret came, an answer or a file put in a message, the model was sent it.
     for (what, w) in &secrets {

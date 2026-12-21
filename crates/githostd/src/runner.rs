@@ -2104,8 +2104,9 @@ impl Runner {
 
     /// The helpers again on loopback TCP, for sandboxed sessions' git on Linux (`sandbox_helper`),
     /// on the port it had before if it can, so sessions started before a restart still reach it.
-    /// Over TCP the peer's user isn't checked; the nonce, which no sandboxed session can read but
-    /// its own, is what answers. Failing is a warning: those sessions' git then can't fetch.
+    /// Over TCP the peer's user isn't checked; the nonce is what answers. No sandboxed session can read
+    /// another's, and no other account on the computer can read any: it's only in files and
+    /// environments that are this user's, never on a command line. Failing is a warning: those sessions' git then can't fetch.
     fn bind_sandbox_helper(self: &Arc<Self>) {
         let saved = self.home.join(SANDBOX_HELPER_FILE);
         let mut tries = vec!["tcp:127.0.0.1:0".to_string()];
@@ -2397,12 +2398,9 @@ impl Runner {
         let host = self.cfg.host();
         let git_addr = self.git_helper_addr(self.cfg.container.is_none());
         // A running session keeps this command through an upgrade of githostd, so a newer one has to
-        // go on answering it (as with the guard's, walls.rs `hooks`).
-        let helper = format!(
-            "!{exe} credential --socket {} --session {}",
-            quote(&git_addr),
-            s.nonce
-        );
+        // go on answering it (as with the guard's, walls.rs `hooks`). It takes the session's nonce
+        // from GITHOST_SESSION, below: any account on the computer can read a command line.
+        let helper = format!("!{exe} credential --socket {}", quote(&git_addr));
         let email = s.agent.email.clone();
         let name = s.agent.name.clone();
         let mut env = serde_json::Map::new();
@@ -2697,7 +2695,7 @@ impl Runner {
             json!({
                 "type": "http",
                 "url": self.mcp_url()?,
-                "headersHelper": format!("{exe} token --socket {sock} --session {}", s.nonce)
+                "headersHelper": format!("{exe} token --socket {sock}")
             }),
             &s.kit,
             container,
@@ -4017,14 +4015,14 @@ impl Runner {
     /// runner, and no other (the empty helper clears every one configured before it).
     fn git_as(&self, s: &Session) -> Vec<(String, String)> {
         let helper = format!(
-            "!{} credential --socket {} --session {}",
+            "!{} credential --socket {}",
             quote(&self.exe.display().to_string()),
-            quote(&self.helper_addr()),
-            s.nonce
+            quote(&self.helper_addr())
         );
         let mut env = self.base_env();
         env.extend(
             [
+                ("GITHOST_SESSION", s.nonce.clone()),
                 ("GIT_TERMINAL_PROMPT", "0".to_string()),
                 ("GIT_CONFIG_COUNT", "2".into()),
                 ("GIT_CONFIG_KEY_0", "credential.helper".into()),
