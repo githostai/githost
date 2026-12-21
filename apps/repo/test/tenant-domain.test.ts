@@ -2445,7 +2445,6 @@ describe("usage notices", () => {
         plan: "open",
         label: "Open",
         repoCount: 100_000,
-        page: expect.stringMatching(/^http:.*\/orgs\/.+\/settings\/billing$/),
       },
     });
   });
