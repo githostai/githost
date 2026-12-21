@@ -190,7 +190,12 @@ export default function Machine(props: Props): ReactNode {
       state.refusal.kind === "unreachable")
       ? state.refusal.kind
       : undefined;
+  // Since when nothing has answered, so a fault that doesn't clear stops being promised away (below).
+  const [unanswered, setUnanswered] = useState<number | undefined>(undefined);
   useEffect(() => {
+    setUnanswered((u) =>
+      waits === "unreachable" ? (u ?? Date.now()) : undefined,
+    );
     if (waits === undefined) return;
     const t = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
@@ -198,6 +203,8 @@ export default function Machine(props: Props): ReactNode {
         const r = await arrive();
         if ("folder" in r) setState({ kind: "open", opened: r });
         else if (r.kind !== waits) setState({ kind: "refused", refusal: r });
+        // Still the same: drawn again, so how long it has been can change what it says.
+        else setTick((n) => n + 1);
       })();
     }, 10_000);
     return () => window.clearInterval(t);
@@ -522,13 +529,23 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "unreachable" && (
         <>
           <h1 id="mc-refused-h">{placeOf(whose, short)} didn't answer</h1>
-          <p>
-            {whose.agent === undefined
-              ? "Nothing in it answered just now."
-              : "Nothing in its machine answered just now."}{" "}
-            This page asks again every few seconds, and opens it when it
-            answers.
-          </p>
+          {unanswered !== undefined && Date.now() - unanswered > 120_000 ? (
+            // A fault that doesn't clear: a promise of "every few seconds" read for long reads as nobody looking.
+            <p>
+              It still hasn't answered after{" "}
+              {Math.floor((Date.now() - unanswered) / 60_000)} minutes. That
+              isn't something you did. This page keeps asking, and opens it when
+              it answers.
+            </p>
+          ) : (
+            <p>
+              {whose.agent === undefined
+                ? "Nothing in it answered just now."
+                : "Nothing in its machine answered just now."}{" "}
+              This page asks again every few seconds, and opens it when it
+              answers.
+            </p>
+          )}
           <div className="mc-acts">
             <button
               type="button"
