@@ -103,12 +103,12 @@ function knownFrom(rows: readonly SettingRow[]): Known | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const next: unknown = Reflect.get(value, "next");
   const heard: unknown = Reflect.get(value, "heard");
+  const published: unknown = Reflect.get(value, "published");
   if (typeof next !== "number") return undefined;
   return {
     next,
     heard: typeof heard === "number" ? heard : null,
-    published:
-      parseReleases({ releases: Reflect.get(value, "published") }) ?? [],
+    published: parseReleases({ releases: published }) ?? [],
     told: toldFrom(Reflect.get(value, "told")),
   };
 }
