@@ -138,7 +138,8 @@ const owners = [...new Set(noRole.map((r) => r.split("/")[0] ?? ""))];
 const ownOnly = owners.length === 1 && owners[0] === viewer;
 const giveHere = noRole.length === 1 && ownOnly ? `${repoSettingsPath(noRole[0]!, "access")}?${new URLSearchParams({ add: "1", login }).toString()}` : null;
 const ending = live !== undefined && live.state === "stopping";
-const running = state.live && !ending;
+// Starting again with no session yet, there's nothing to steer and nothing to press.
+const running = state.live && live !== undefined && !ending;
 // What it may use: its keys (null: not the viewer's to see) and whether it holds the viewer's Claude login now.
 const keys = uses?.keys ?? null;
 const holds = uses?.claudeLogin?.holds === true;
@@ -156,14 +157,9 @@ const named = keys === null ? [] : keys.slice(0, 2).map(keyWords);
 const rest = keys === null ? 0 : keys.length - named.length;
 const beyond = uses !== null && uses.next !== null;
 const restWords = beyond ? " and more keys" : rest === 1 ? " and 1 more key" : rest > 1 ? ` and ${rest} more keys` : "";
-const usesParts = [
-  ...(named.length > 0 ? [`Uses ${named.join(" and ")}${restWords}`] : []),
-  ...(givingBack ? [`${named.length > 0 ? "is" : "Is"} giving back your Claude login`] : holds ? [`${named.length > 0 ? "holds" : "Holds"} your Claude login for Remote Control`] : []),
-  ...(willHold ? [`${named.length > 0 ? "runs" : "Runs"} on your Claude login when it next starts`] : []),
-];
-// No keys and no login: said quietly, and only to those who may see its keys.
-// None: no line (More's foot says it has none).
-const usesLine = usesParts.length > 0 ? `${usesParts.join(", and ")}.` : null;
+// Its keys, in the header. That it runs on the viewer's own Claude login is More's: what they have from it is
+// Talk live, beside its work, and there's nothing for them to do about it unless they want it off.
+const usesLine = named.length > 0 ? `Uses ${named.join(" and ")}${restWords}.` : null;
 // Whoever started its session also ended it: said once, on the line of where it came from. A
 // suspension (Stopped) keeps its own "by", since stopping the agent is another act than starting a session.
 const sameHand = state.label === "Session ended" && state.by !== null && newest !== undefined && newest.cause === null && newest.startedBy === state.by;
@@ -174,7 +170,7 @@ const actsSlot = Astro.slots.has("acts") ? (await Astro.slots.render("acts")).tr
 const hasMore = (steer && !halted) || (canFund && limited) || (tokens !== null && !gone) || (mayRevoke && !gone) || (!gone && (keys !== null || holds || willHold));
 const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
 ---
-<header class="ah">
+<header class="ah" data-live-part="header">
   <div class="ah-top">
     <IdentityMark name={login} kind="Bot" size={48} class="ah-mark" />
     <div class="ah-names">
@@ -236,26 +232,26 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
       {hasActs && (
         <div class="ah-acts">
           {steer && !halted && (running
-            ? !goalHere && <Button href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
-            : !state.live && !startHere && <Button href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
-          {answers && answerAt !== null && <Button href={answerAt} variant="primary" icon="comment">Answer</Button>}
+            ? !goalHere && <Button data-live-key="goal" href={goalAt ?? sessionsPath(login, { goal: "1" })} icon="pencil">Change goal</Button>
+            : !state.live && !startHere && <Button data-live-key="start" href={sessionsPath(login, { start: "1" })} icon="play">{newest !== undefined ? "Start it again…" : "Start a session…"}</Button>)}
+          {answers && answerAt !== null && <Button data-live-key="answer" href={answerAt} variant="primary" icon="comment">Answer</Button>}
           {steer && !halted && asleep && !answers && (
-        <form method="post" action={sessionsPath(login)} class="ah-wake">
+        <form method="post" action={sessionsPath(login)} class="ah-wake" data-live-key="wake">
           <input type="hidden" name="session" value={live.id} />
           <Button type="submit" name="action" value="wake" icon="play">{state.keptFailing === true ? "Start it again" : "Wake"}</Button>
         </form>
       )}
-          {mayRestore && <Button href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
+          {mayRestore && <Button data-live-key="restore" href={`${here}?confirm=restore#restore`} icon="history">Restore…</Button>}
           {actsSlot !== "" && <Fragment set:html={actsSlot} />}
           {hasMore && <Menu label="More" caret class="ah-more" panelClass="ah-more-panel">
             <ul class="menu-list">
-              {steer && !halted && running && <li><a href={sessionsPath(login, { confirm: "renew" })}><Icon name="history" />Renew…</a></li>}
-              {steer && !halted && running && <li><form method="post" action={here}><button type="submit" class="menu-item" name="action" value="stop"><Icon name="stop" />End session</button></form></li>}
-              {canFund && limited && <li><a href={`${sessionsPath(login, { fund: "1" })}#fund`}><Icon name="plus" />Fund…</a></li>}
-              {tokens !== null && !gone && <li><a href={tokens}><Icon name="key" />Its tokens…</a></li>}
-              {steer && !halted && <li><a href={`${here}?confirm=stop#stop`} class="ah-danger"><Icon name="stop" />Stop…</a></li>}
-              {mayRevoke && !gone && <li><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a></li>}
-              {mayRetire && !gone && <li><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a></li>}
+              {steer && !halted && running && <li data-live-key="renew"><a href={sessionsPath(login, { confirm: "renew" })}><Icon name="history" />Renew…</a></li>}
+              {steer && !halted && running && <li data-live-key="end"><form method="post" action={here}><button type="submit" class="menu-item" name="action" value="stop"><Icon name="stop" />End session</button></form></li>}
+              {canFund && limited && <li data-live-key="fund"><a href={`${sessionsPath(login, { fund: "1" })}#fund`}><Icon name="plus" />Fund…</a></li>}
+              {tokens !== null && !gone && <li data-live-key="tokens"><a href={tokens}><Icon name="key" />Its tokens…</a></li>}
+              {steer && !halted && <li data-live-key="stop"><a href={`${here}?confirm=stop#stop`} class="ah-danger"><Icon name="stop" />Stop…</a></li>}
+              {mayRevoke && !gone && <li data-live-key="revoke"><a href={`${here}?confirm=revoke#revoke`} class="ah-danger"><Icon name="x-circle" />Revoke…</a></li>}
+              {mayRetire && !gone && <li data-live-key="retire"><a href={`${here}?confirm=retire#retire`} class="ah-danger"><Icon name="archive" />Retire…</a></li>}
             </ul>
             {!gone && (keys !== null || holds || willHold) && (
               <div class="menu-foot ah-uses-menu">
@@ -263,13 +259,13 @@ const hasActs = steer || mayRestore || hasMore || actsSlot !== "";
                 <ul class="ah-keys" aria-labelledby="ah-uses-h">
                   {holds && (
                     <li class="ah-key">
-                      <span class="ah-key-what">{givingBack ? "Giving back your Claude login" : "Holds your Claude login"}<span class="ah-key-when"> · {givingBack ? "within a few minutes" : "for Remote Control"}</span></span>
-                      {steer && !givingBack && <a class="ah-key-act ah-danger" href={`${here}?confirm=release#release`}>Revoke</a>}
+                      <span class="ah-key-what">{givingBack ? "Remote Control is turning off" : "Remote Control is on"}<span class="ah-key-when"> · {givingBack ? "it gives back your Claude login within a few minutes" : "talk to it live in your Claude app"}</span></span>
+                      {steer && !givingBack && <a class="ah-key-act" href={`${here}?confirm=release#release`}>Turn off</a>}
                     </li>
                   )}
                   {willHold && (
                     <li class="ah-key">
-                      <span class="ah-key-what">Runs on your Claude login when it next starts<span class="ah-key-when"> · Remote Control is on</span></span>
+                      <span class="ah-key-what">Remote Control is on<span class="ah-key-when"> · from when it next starts, in your Claude app</span></span>
                       {steer && <a class="ah-key-act" href={`${here}?confirm=release#release`}>Turn off</a>}
                     </li>
                   )}
