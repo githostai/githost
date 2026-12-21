@@ -38,7 +38,10 @@ const waiting = async (): Promise<number> =>
       .first<{ n: number }>()
   )?.n ?? -1;
 
-/** The person's own entries for how they sign in, oldest first, and the copies waiting for their home. */
+const isSignIn = (e: Audit.Entry): boolean =>
+  e.what === "sign-in-method" || e.what === "sign-in";
+
+/** The person's own entries for how they sign in, oldest first, and their copies waiting for their home (the account's own entry waits there too). */
 async function recorded(): Promise<{
   entries: readonly Audit.Entry[];
   copies: readonly Audit.Copy[];
@@ -46,8 +49,10 @@ async function recorded(): Promise<{
   return await runInDurableObject(stubOf("person"), (_instance, state) => ({
     entries: AuditSql.selectAfter(state.storage.sql, 0, 200)
       .map((r) => r.entry)
-      .filter((e) => e.what === "sign-in-method" || e.what === "sign-in"),
-    copies: AuditSql.selectOut(state.storage.sql, 100),
+      .filter(isSignIn),
+    copies: AuditSql.selectOut(state.storage.sql, 100).filter((c) =>
+      isSignIn(JSON.parse(c.entry) as Audit.Entry),
+    ),
   }));
 }
 
