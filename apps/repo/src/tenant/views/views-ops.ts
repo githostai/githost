@@ -912,24 +912,28 @@ function activity(
   const page = rows.slice(0, q.limit);
   const last = page.at(-1);
   return {
-    events: page.map((r): Views.ActivityEvent => {
+    events: page.flatMap((r): Views.ActivityEvent[] => {
+      const subject = FeedOps.subjectOf(r);
+      if (subject === undefined) return [];
       const payload: unknown = JSON.parse(r.payload);
-      return {
-        tenantId: r.tenantId,
-        seq: r.seq,
-        at: r.at,
-        repoId: r.repoId,
-        actorId: q.accountId,
-        kind: r.kind,
-        payload:
-          typeof payload === "object" &&
-          payload !== null &&
-          !Array.isArray(payload)
-            ? Object.fromEntries(Object.entries(payload))
-            : {},
-        subject: FeedOps.subjectOf(r),
-        title: r.title,
-      };
+      return [
+        {
+          tenantId: r.tenantId,
+          seq: r.seq,
+          at: r.at,
+          repoId: r.repoId,
+          actorId: q.accountId,
+          kind: r.kind,
+          payload:
+            typeof payload === "object" &&
+            payload !== null &&
+            !Array.isArray(payload)
+              ? Object.fromEntries(Object.entries(payload))
+              : {},
+          subject,
+          title: r.title,
+        },
+      ];
     }),
     cursor:
       rows.length > q.limit && last !== undefined

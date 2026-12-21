@@ -13701,6 +13701,17 @@ describe("the feed and reviews, as a reader sees them", () => {
       ["refs.pushed", { kind: "ref", id: "refs/heads/main" }, null],
       ["pulls.closed", { kind: "pull", id: "7" }, "Faster merges"],
     ]);
+    // A row without a subject can only be damage: the page leaves it out and answers the rest.
+    await runInDurableObject(
+      env.TenantDomain.getByName(t),
+      (_d: TenantDomain, state: DurableObjectState) => {
+        state.storage.sql.exec(
+          "UPDATE feed_events SET subject_kind = NULL WHERE kind = 'refs.pushed'",
+        );
+      },
+    );
+    const left = eventsOf(await ok(t, "GET", "/feed/events", as("member")));
+    expect(left.events.map((e) => e.kind)).toEqual(["pulls.closed"]);
   });
 
   it("leaves out the ids of commits taken back for who can't write, and keeps a writer's", async () => {
