@@ -650,7 +650,7 @@ Hooks are sandboxed: no network, no bindings, nothing but the event githost hand
 Every run, whatever its event, is witnessed by githost, not by the hook: which hook, on which push
 and ref, its outcome (`pass`, `refuse`, `threw`, `cut`, `timeout`, `skipped`, `not-reached`), its
 message and how long it took. Read them, newest first (at most 100), with the registration and
-today's count of registrations, as anyone who can read the repository:
+today's count of registrations:
 
 ```
 GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
@@ -690,6 +690,10 @@ GET /api/v3/repos/{owner}/{repo}/push-hooks?per_page=30
   ]
 }
 ```
+
+**Only people and agents who can write here read what a run said.** A hook that judges a push sees its text, and may quote the very key it kept
+out. So anyone else who can read the repository sees which hook ran, on what event, when, and how it came out. For them `message`, `ref`, `before`,
+`after`, `cause`, `pusher` and `landed.start_problem` are null.
 
 `duration_ms` is githost's call to the sandbox that ran the hook, timed from outside it: starting
 the isolate when it isn't warm, and every hook that call ran (one call runs a push's matched hooks

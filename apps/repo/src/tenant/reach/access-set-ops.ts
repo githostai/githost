@@ -19,6 +19,7 @@ import * as AccessSetSql from "./access-set-sql.ts";
 import type * as Reach from "./reach.ts";
 import { isNoGrant, lastInTurn, storedGrant } from "./reach-grant.ts";
 import * as ReachSql from "./reach-sql.ts";
+import * as TeamRanksOps from "./team-ranks-ops.ts";
 
 /** Rows one cascade step looks at: each agent below has a row or two here, so about a page of agents. */
 const CASCADE_PAGE = 50;
@@ -329,6 +330,7 @@ function step(context: Tenant.Context, now: number): StepDone {
       if (places > 0) {
         // A step deletes one kind of page: the next looks for more places, and goes on when there are none.
         n += places;
+        TeamRanksOps.queueIfDue(context, now);
       } else if (person !== null && mark.cursorRepo === null) {
         const own = AccessSetSql.accessOf(sql, person, mark.at, CASCADE_PAGE);
         for (const row of own)

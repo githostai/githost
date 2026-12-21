@@ -110,6 +110,8 @@ The agent's own account checks the rest (`modStart`):
 
 A start that's refused doesn't fail the run. The reason comes first in the run's message.
 
+**What a run said is only for those who can write here** (`hearsRuns` in `pushhooks-http.ts`). A hook can quote the push it refused, so its words on a public repository would publish the key it kept out. It's decided as the run is read, never as it's stored, so it holds for runs already kept, and for whoever gains or loses the write role later. A CI job or a mod isn't told, whatever its token may write. The export carries every run whole, and only an admin can make one.
+
 **Whoever lands a `register.ts` with a git push or `commit_files` hears whether its named starts would be refused, and the push still lands** (`pushhooks-startable.ts`). `commitReceive` (git push) and `commitFiles` (`commit_files`) read the registration before their write. When the bundle has changed and a hook names an agent, they ask after the transaction and add a line for each start that would be refused. Reading the mod back (`GET …/push-hooks`, `landed.starts`) asks again for whoever reads, because funding or a lifted stop makes the answer stale within a minute. Nothing is refused on it: `modStart` asks it all again when a hook runs.
 
 The answer is the agent's home's, from `POST /agents/startable` (`startable-ops.ts`). It mirrors `modStart` over the rows the home already keeps: the chain, the listing's stop and spend, and the lander's membership. Three things keep it from telling anyone about an agent they couldn't already see:
