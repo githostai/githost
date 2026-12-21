@@ -125,7 +125,7 @@ fn main() {
     let cfg = Arc::new(Config {
         data,
         sandbox,
-        limits: if own { Limits::own() } else { Limits::default() },
+        limits: Some(if own { Limits::own() } else { Limits::default() }),
         actions_url: "https://github.com".into(),
         path: std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into()),
         name: format!("githost-job-runner-{}", hostname()),

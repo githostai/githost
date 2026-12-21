@@ -458,6 +458,12 @@ async function walk(): Promise<void> {
         COMPUTER,
       ),
     );
+    // It says so once the job's folder is gone, a moment after githost has its end.
+    await until("githost-runner says it ended", 30, () =>
+      said.some(
+        (l) => l.startsWith("Workflow job ended") && l.includes("rust.yml"),
+      ),
+    );
     check(
       "githost-runner said one line as it started and one as it ended",
       ["started", "ended"].every(

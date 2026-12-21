@@ -12,7 +12,7 @@
 //! before the yes. What protects the person is whose jobs come here, which they choose.
 
 use crate::api::{CiTake, Client, Job};
-use githost_job_runner::exec::{Limits, Sandbox};
+use githost_job_runner::exec::Sandbox;
 use githost_job_runner::job::Config as JobConfig;
 use githost_job_runner::one::{self, JobReq, Shared, Slots};
 use serde::Deserialize;
@@ -189,11 +189,18 @@ impl Workflows {
                 None,
             ));
         }
+        let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) else {
+            return Some((
+                not_ok("githost-runner was started without HOME, which its jobs run in"),
+                None,
+            ));
+        };
+        let home = PathBuf::from(home);
         let name = self.name.get_or_init(|| computer_name(api)).clone();
         let cfg = JobConfig {
             data: self.dir.clone(),
-            sandbox: Sandbox::none("it's the person's own computer, and jobs run as them"),
-            limits: Limits::default(),
+            sandbox: Sandbox::person(home),
+            limits: None,
             actions_url: "https://github.com".into(),
             path: std::env::var("PATH").unwrap_or_else(|_| "/usr/local/bin:/usr/bin:/bin".into()),
             name,

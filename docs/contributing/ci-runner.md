@@ -67,8 +67,12 @@ and result read the same.
 - **repo signs a computer's job's report claims,** as the engine signs a Container's: whoever hands the job
   to its machine can say which job is calling. Each job's row says which, and `runningJob` refuses the
   other's.
-- **A cancel or stop needs nothing new.** The runner stops when a report's answer says `cancel`, and githost
-  refuses a job's calls once it's over.
+- **A cancel or stop needs nothing new.** The runner stops when a report's answer says `cancel`. githost
+  refuses a job's reports and log once it's over, and the runner takes the first refusal (403) as its end:
+  it stops the steps and sends nothing more (gateway.rs `over`). In a Container the engine stops the
+  machine anyway. On a computer that refusal is what stops a job whose offer was taken back.
+- **It runs with `Kind::Person`** (exec.rs): the person's own `HOME`, and no limits of githost's. An empty
+  `HOME` hid rustup's toolchain from the first job walked here.
 - **A computer that's offline is passed over** and asked again in 30 seconds, with the next computer that
   matches first. The job's `error` says which computers could take it, and its page shows it. Past 24
   hours it fails (GitHub's time, so a laptop closed for the night takes the job in the morning).

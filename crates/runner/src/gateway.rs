@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -189,6 +190,9 @@ pub struct Gateway {
     url: String,
     secret: String,
     agent: ureq::Agent,
+    /// githost refused a report or the log: the job is over there (cancelled, or its computer taken
+    /// back), and nothing it says is kept.
+    over: AtomicBool,
     /// The job's: its downloads beat it as bytes come, and so does the rest of the runner's own work.
     pub pulse: crate::pulse::Pulse,
 }
@@ -266,7 +270,7 @@ impl Gateway {
     pub fn new(base: &str, secret: &str, repo_id: &str, job_id: u64) -> Gateway {
         let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(120))).build().into();
         let base = base.trim_end_matches('/').to_string();
-        Gateway { url: format!("{base}/api/runner/ci/jobs/{repo_id}/{job_id}"), base, secret: secret.to_string(), agent, pulse: Default::default() }
+        Gateway { url: format!("{base}/api/runner/ci/jobs/{repo_id}/{job_id}"), base, secret: secret.to_string(), agent, over: AtomicBool::new(false), pulse: Default::default() }
     }
 
     fn at(&self, rest: &str) -> String {
@@ -336,28 +340,51 @@ impl Gateway {
         &self.secret
     }
 
-    /// Report where the job stands; the answer says whether to stop.
+    /// Whether githost has said, by refusing the job's own report or log, that the job is over.
+    pub fn over(&self) -> bool {
+        self.over.load(Ordering::Relaxed)
+    }
+
+    /// `f`'s answer; a refusal (403) means the job is over, and that's None. Nothing more is asked after.
+    fn while_running<T>(&self, what: &str, mut f: impl FnMut() -> Result<T, ureq::Error>) -> Res<Option<T>> {
+        if self.over() {
+            return Ok(None);
+        }
+        let said = self.retry(what, || match f() {
+            Err(ureq::Error::StatusCode(403)) => Ok(None),
+            r => r.map(Some),
+        })?;
+        if said.is_none() {
+            self.over.store(true, Ordering::Relaxed);
+        }
+        Ok(said)
+    }
+
+    /// Report where the job stands; the answer says whether to stop. One that's over stops.
     pub fn job_status(&self, s: &JobStatus) -> Res<JobReply> {
         let url = self.url.clone();
         let body = report_of(s);
-        self.retry("reporting job status", || {
+        let said = self.while_running("reporting job status", || {
             self.send_json(&url, &body)?.body_mut().read_json::<JobReply>()
-        })
+        })?;
+        Ok(said.unwrap_or(JobReply { cancel: true }))
     }
 
     pub fn log_part(&self, seq: u32, bytes: &[u8]) -> Res<()> {
         let url = self.at(&format!("log/parts/{seq}"));
         // 204; whether to stop comes with the job's next report.
-        self.retry("posting a log part", || {
+        self.while_running("posting a log part", || {
             self.send(self.agent.post(&url), "text/plain; charset=utf-8", bytes).map(|_| ())
         })
+        .map(|_| ())
     }
 
     pub fn log_whole(&self, bytes: &[u8]) -> Res<()> {
         let url = self.at("log");
-        self.retry("storing the job log", || {
+        self.while_running("storing the job log", || {
             self.send(self.agent.post(&url), "text/plain; charset=utf-8", bytes).map(|_| ())
         })
+        .map(|_| ())
     }
 
     pub fn artifact_create(&self, a: &ArtifactCreate) -> Res<ArtifactCreated> {

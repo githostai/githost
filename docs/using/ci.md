@@ -718,7 +718,10 @@ computer offered that matches fails at once, saying what to offer.
   each job starts and ends, with the job's page. Stopping githost-runner cancels the jobs running there.
 - **A job's folder is deleted when it ends.** What a job writes elsewhere stays, such as a cache in your
   home folder.
+- **`HOME` is your home folder,** so your own toolchains, their caches and your signing identities work as
+  they do at your terminal. What's kept there stays between jobs, so `actions/cache` leaves it alone.
 - **One job at a time** unless `GITHOST_WORKFLOW_JOBS` in githost-runner's environment says up to 4.
+- **No limits of githost's** on files or processes: only those your computer sets.
 - **No Docker:** `container:` and `services:` fail, saying so.
 - **No minutes are counted,** and the job takes none of your account's places for containers.
 - **Its log and its page name the computer it ran on.**

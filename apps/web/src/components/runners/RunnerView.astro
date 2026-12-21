@@ -86,7 +86,7 @@ const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
   {r.conditions.length > 0 && (
     <div class="flash flash-attention small" role="status">
       <p><strong>githost-runner on this computer says:</strong></p>
-      <ul>{r.conditions.map((c) => <li>{c}</li>)}</ul>
+      <ul class="rv-says">{r.conditions.map((c) => <li>{c}</li>)}</ul>
     </div>
   )}
   {outdated.map((n) => (
@@ -319,6 +319,8 @@ const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
 <style>
   .rv-sum { padding: var(--pad-sheet); }
   .rv-key p + p { margin-top: var(--space-inline); }
+  /* What it says can hold a path, longer than a phone is wide. */
+  .rv-says { overflow-wrap: anywhere; }
   .rv-left { display: block; margin-top: var(--space-inline); }
   .rv-cap { display: grid; grid-template-columns: 9rem auto; justify-content: start; align-items: end; gap: var(--space-inline) var(--space-parts); }
   .rv-cap-hint { grid-column: 1 / -1; margin: 0; }
@@ -337,7 +339,7 @@ const full = wf.repos.length >= MAX_WORKFLOW_REPOS;
   }
   .rv-kind { font-weight: var(--fw-medium); min-width: 4.5rem; }
   .rv-size { margin-left: auto; font-variant-numeric: tabular-nums; }
-  .rv-words { margin: 0; padding: 0 var(--space-parts) var(--space-parts); }
+  .rv-words { margin: 0; padding: var(--pad-row); padding-top: 0; }
   .rv-failed { color: var(--fg-danger); }
   .rv-repo { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
   .rv-off { display: inline-flex; flex-wrap: wrap; gap: var(--space-pair); }
