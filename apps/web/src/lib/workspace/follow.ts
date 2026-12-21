@@ -156,7 +156,7 @@ export class Follower {
       const said: Said = {
         id,
         by: kind === "said" ? "agent" : "other",
-        text: text(message, "text") ?? "",
+        text: asWritten(text(message, "text") ?? ""),
         at,
       };
       return { ...NOTHING, said };
@@ -202,4 +202,12 @@ export function inFolder(command: string, folder: string | undefined): string {
   for (let n = Math.min(whole.length - 1, said.length); n > 1; n--)
     if (said.endsWith(whole.slice(0, n))) return said.slice(0, -n);
   return said;
+}
+
+/** What somebody wrote, as they wrote it: Claude Code wraps what's pasted in tags of its own, which go. */
+export function asWritten(said: string): string {
+  return said
+    .replaceAll(/<pasted_content id="[^"]*">\n?/g, "")
+    .replaceAll(/\n?<\/pasted_content id="[^"]*">/g, "")
+    .trim();
 }

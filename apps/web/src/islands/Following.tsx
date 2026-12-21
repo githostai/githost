@@ -100,6 +100,8 @@ export function useFollowing({
   const [run, setRun] = useState<Run>();
   const [said, setSaid] = useState<readonly Said[]>([]);
   const [folder, setFolder] = useState<string>();
+  /** On a phone: the conversation, open over the view. */
+  const [talk, setTalk] = useState(false);
   const commands = useRef(new Map<string, Command>());
   const from = useRef<DOMRect | undefined>(undefined);
   const followingNow = useRef(true);
@@ -189,7 +191,7 @@ export function useFollowing({
                 ? "a command"
                 : name !== undefined
                   ? `in ${name}`
-                  : "",
+                  : "a change",
             text: "",
           };
         }
@@ -319,9 +321,21 @@ export function useFollowing({
     void travel(el, face.at === "run" ? RUN_FACE : FILE_FACE, from.current);
   }, [face, root]);
 
+  const latest = said.findLast((w) => w.by === "agent");
   const line = (
     <div className="fl" role="status" data-doing={doing.kind}>
       <Words doing={doing} short={short} />
+      {latest !== undefined && (
+        // On a phone, where its words aren't beside the files: its latest sentence, and all of them when pressed.
+        <button
+          type="button"
+          className="fl-said"
+          aria-expanded={talk}
+          onClick={() => setTalk((t) => !t)}
+        >
+          {firstSentence(latest.text)}
+        </button>
+      )}
       {!following && (
         <button
           type="button"
@@ -358,7 +372,14 @@ export function useFollowing({
             ),
           },
     following,
-    words: <WordsSaid said={said} short={short} />,
+    words: (
+      <WordsSaid
+        said={said}
+        short={short}
+        open={talk}
+        onClose={() => setTalk(false)}
+      />
+    ),
     doing: doing.kind,
     theirOwn: () => setFollowing(false),
   };
@@ -481,9 +502,14 @@ function RunPanel({
 function WordsSaid({
   said,
   short,
+  open,
+  onClose,
 }: {
   said: readonly Said[];
   short: string;
+  /** Over the view, on a phone. */
+  open: boolean;
+  onClose: () => void;
 }): ReactNode {
   const list = useRef<HTMLOListElement>(null);
   useLayoutEffect(() => {
@@ -491,7 +517,13 @@ function WordsSaid({
     if (el !== null) el.scrollTop = el.scrollHeight;
   }, [said]);
   return (
-    <aside className="fw" aria-label={`What ${short} said`}>
+    <aside
+      className={open ? "fw open" : "fw"}
+      aria-label={`What ${short} said`}
+    >
+      <button type="button" className="fw-x mc-ico" onClick={onClose}>
+        <span className="sr-only">Close</span>×
+      </button>
       <ol ref={list}>
         {said.map((w) => (
           <li key={w.id} className={w.by === "agent" ? "fw-its" : "fw-to"}>
@@ -504,4 +536,11 @@ function WordsSaid({
       </ol>
     </aside>
   );
+}
+
+/** The first sentence of what it said, for one line. */
+function firstSentence(text: string): string {
+  const one = text.trim().split("\n")[0] ?? "";
+  const end = one.search(/[.!?](\s|$)/);
+  return end > 0 ? one.slice(0, end + 1) : one;
 }

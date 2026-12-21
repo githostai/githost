@@ -1282,3 +1282,45 @@ tr.ch-del {
     animation: none;
   }
 }
+.fl-said,
+.fw-x {
+  display: none;
+}
+@media (max-width: 47.99rem) {
+  .fl-said {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    min-height: var(--control-md);
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: var(--fg-default);
+    text-align: start;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .fl[data-doing="running"] .fl-said,
+  .fl[data-doing="writing"] .fl-said {
+    display: none;
+  }
+  .fl:has(.fl-said) .fl-w {
+    flex: none;
+  }
+  .fw.open {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    border: 0;
+  }
+  .fw.open .fw-x {
+    display: block;
+    position: absolute;
+    inset-block-start: var(--space-inline);
+    inset-inline-end: var(--space-inline);
+  }
+}
