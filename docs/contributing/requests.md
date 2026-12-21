@@ -72,7 +72,7 @@ Some rules are applied once, on the way in or out, so a new route can't forget t
 **Cache a read only where many readers reach one object for it,** and measure that they do. Anywhere else a cache adds only stale answers. **Don't add a cache of who may see something.** Access is checked first, every time, and the cache holds only what's shown after. The one exception is what an organization says about a person, kept [for about a minute](#counting-calls), because asking each time would cost a call on every request.
 
 - **Code reads** (trees, diffs, blame) are kept in KV, because every view of a popular repository would otherwise reach its one Container. The key holds everything that makes the answer what it is: the repository's id, its pack epoch and the object ids asked for. So a value can't go stale, which matters because KV can't be cleared quickly. Failures and refusals aren't kept (`apps/repo/src/code/code-cache.ts`).
-- **A public repository's pages, for signed-out readers,** are kept for a few seconds. The page view is charged and the repository's visibility asked before a copy is served (`apps/web/src/lib/stranger-pages.ts`). Cloudflare's cache doesn't run locally, so the tests prove githost's side, and a hit can be seen only in production.
+- **A public repository's pages, for signed-out readers,** are kept for a minute. The page view is charged and the repository's visibility asked before a copy is served (`apps/web/src/lib/stranger-pages.ts`). Cloudflare's cache doesn't run locally, so the tests prove githost's side, and a hit can be seen only in production.
 
 Branch lists, issues, anyone's Inbox and settings aren't cached: each belongs to one repository or one reader, whose object carries the reads itself.
 

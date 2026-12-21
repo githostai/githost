@@ -13,7 +13,6 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, before, describe, it } from "node:test";
 import { promisify } from "node:util";
-import { STRANGER_TTL_S } from "../../apps/web/src/lib/stranger-pages.ts";
 import { servePort } from "../port.ts";
 import {
   claimFirstAdminSession,
@@ -415,8 +414,7 @@ void describe("a commit removed for good", () => {
     strictEqual(field(end, "state"), "gone", JSON.stringify(end));
     console.log(`# gone ${String(Date.now() - at)} ms after confirming`);
 
-    // Past a signed-out page's copy, read before.
-    await new Promise((r) => setTimeout(r, (STRANGER_TTL_S + 1) * 1000));
+    // A signed-out page's copy is kept for a minute on Cloudflare (stranger-pages.ts), and never here.
     for (const who of [null, bob, ada])
       for (const sha of [secret, later])
         deepStrictEqual(
