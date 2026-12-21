@@ -64,7 +64,7 @@ pub struct Setup<'a> {
     pub rows: u16,
     /// What its screen says before the shell does.
     pub greeting: Option<String>,
-    /// What to type into the shell once it's ready, as its person would. Asked off the caller's
+    /// What to type into the shell once it's ready, as its person would, unless they've typed already. Asked off the caller's
     /// thread, since finding out may run a program.
     pub first: Option<Box<dyn FnOnce() -> Option<String> + Send>>,
 }
@@ -99,6 +99,8 @@ struct State {
     resized: Option<Instant>,
     /// When someone last typed here, or it was opened.
     typed: Instant,
+    /// Whether anyone has typed here at all.
+    typed_in: bool,
     /// Its shell has ended, so its process id may be another's by now.
     ended: bool,
 }
@@ -273,6 +275,7 @@ impl Terminals {
                 windows: Vec::new(),
                 resized: None,
                 typed: Instant::now(),
+                typed_in: false,
                 ended: false,
             }),
         });
@@ -311,7 +314,12 @@ impl Terminals {
                 while !t.pty.editing() && since.elapsed() < READY {
                     std::thread::sleep(Duration::from_millis(20));
                 }
-                let _ = t.input.send(format!("{line}\r").into_bytes());
+                // Whoever typed first has the terminal: this would land in the middle of theirs, or answer
+                // what a program of theirs is asking. Held, so nothing is typed between looking and typing.
+                let state = hold(&t.state);
+                if !state.typed_in {
+                    let _ = t.input.try_send(format!("{line}\r").into_bytes());
+                }
             });
         }
         Ok(t)
@@ -501,7 +509,11 @@ impl Terminals {
     /// Send what someone typed: false once the terminal has ended.
     pub fn typed(&self, t: &Terminal, bytes: Vec<u8>) -> bool {
         (self.used)(Use::Act);
-        hold(&t.state).typed = Instant::now();
+        {
+            let mut state = hold(&t.state);
+            state.typed = Instant::now();
+            state.typed_in = true;
+        }
         t.input.send(bytes).is_ok()
     }
 
@@ -585,5 +597,50 @@ fn end(t: &Arc<Terminal>) {
             std::thread::sleep(Duration::from_secs(1));
             signal(&t, libc::SIGKILL);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a terminal shows of `cat`, which never edits as a shell does, once the first line's wait is over.
+    fn shown(typed: Option<&str>) -> String {
+        let terminals = Arc::new(Terminals::new(|_| {}));
+        let t = terminals
+            .open("7", &Which::First, None, |_| Setup {
+                shell: "/bin/cat",
+                run: None,
+                before: None,
+                folder: Path::new("/"),
+                env: &[],
+                cols: 80,
+                rows: 24,
+                greeting: None,
+                first: Some(Box::new(|| Some("githosts".into()))),
+            })
+            .unwrap()
+            .unwrap();
+        let (_, frames) = terminals.join(&t);
+        if let Some(line) = typed {
+            terminals.typed(&t, format!("{line}\r").into_bytes());
+        }
+        let mut seen = Vec::new();
+        let since = Instant::now();
+        while since.elapsed() < READY + Duration::from_secs(2) {
+            if let Ok(f) = frames.recv_timeout(Duration::from_millis(100)) {
+                seen.extend(f);
+            }
+        }
+        terminals.asked(&t, 0, Ask::End);
+        String::from_utf8_lossy(&seen).into_owned()
+    }
+
+    #[test]
+    fn the_first_line_is_never_typed_after_its_persons_own() {
+        assert!(shown(None).contains("githosts"));
+        let theirs = shown(Some("mine"));
+        assert!(theirs.contains("mine"), "{theirs}");
+        assert!(!theirs.contains("githosts"), "{theirs}");
     }
 }
