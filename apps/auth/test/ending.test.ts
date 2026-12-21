@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   CAUSES,
+  cutTo,
   endedOf,
   type EndingFacts,
   endingOf,
@@ -606,5 +607,18 @@ void describe("ending: a turn the proxy refused for a spent budget", () => {
       assert.equal(e.why, "ran out of budget");
       assert.equal(e.next, "fund");
     }
+  });
+});
+
+void describe("ending: its runner's words", () => {
+  void it("come whole, with a folder's path in them and what to do (githost#630)", () => {
+    const said = `claude --bg exited 1: Workspace not trusted. Run \`claude\` in /srv/ada/${"work/".repeat(30)}scribe once and accept the trust prompt, then start it again.`;
+    assert.equal(endedOf("failed: " + said, null, null, null)?.detail, said);
+  });
+  void it("past the most kept, are cut after a word, and say so", () => {
+    assert.equal(cutTo("one two three", 13), "one two three");
+    assert.equal(cutTo("one two three", 12), "one two…");
+    assert.equal(cutTo("a/very/long/path", 8), "a/very/…");
+    assert.ok(cutTo("x".repeat(7) + "\u{1F600}y", 9).isWellFormed());
   });
 });

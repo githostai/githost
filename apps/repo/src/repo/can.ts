@@ -443,14 +443,20 @@ async function factsOf(
         subject.ownerId,
         subject.accountId,
       );
-      return {
-        ...base,
-        role: floor,
-        reach: null,
-        grant: home.grant,
-        latest: home.latest,
-        stopped: base.stopped ?? home.stopped ?? null,
-      };
+      // An organization's own agent needs a role for all but a public read (outsideOf), so for the rest
+      // it's asked below: one call more, and never for a person's agent.
+      if (
+        home.grant?.repos !== "roles" ||
+        (repo.visibility === "public" && read)
+      )
+        return {
+          ...base,
+          role: floor,
+          reach: null,
+          grant: home.grant,
+          latest: home.latest,
+          stopped: base.stopped ?? home.stopped ?? null,
+        };
     }
   }
   const reach = await reachOf(
@@ -783,16 +789,32 @@ interface CanLacks {
 /**
  * Why the caller's credential leaves this repository out (a grant's list, a token's, a job's own),
  * or null. Grants and tokens name `repoId` (grantedId); a job's token is only ever its own's (`ownId`).
+ * An organization's own agent's grant has no list, so its role stands in.
  */
 function outsideOf(
   f: CanFacts,
   c: Claims | undefined,
   repoId: number,
   ownId: number,
+  visibility: Repo.Visibility,
+  read: boolean,
 ): CanLacks | null {
   const without = (repos: readonly number[] | "all"): boolean =>
     repos !== "all" && !repos.includes(repoId);
-  if (f.grant !== null && without(f.grant.repos))
+  // An organization's own agent works where it holds a role (githost#609), and nowhere on what a signed-in
+  // account may do without one: it reads what's public, as a visitor may. In private, no role is
+  // already nothing (f.role), and whoever caps it is named there.
+  if (
+    f.grant?.repos === "roles" &&
+    f.reach?.inside !== true &&
+    visibility !== "private" &&
+    !(visibility === "public" && read)
+  )
+    return {
+      code: "role_required",
+      message: "this agent has no role on this repository",
+    };
+  if (f.grant !== null && f.grant.repos !== "roles" && without(f.grant.repos))
     return {
       code: "agent_grant",
       message: "this agent's grant doesn't include this repository",
@@ -1646,6 +1668,8 @@ async function canAs(
     decidingClaims(access.claims),
     grantedId(repo),
     repo.repoId,
+    repo.visibility,
+    action.endsWith(":read"),
   );
   // An ended job's token (no role in its own repository) is refused, whatever it lacks.
   const lacks = role === null ? null : lacking(rule, f);
@@ -1674,14 +1698,16 @@ async function canAs(
   }
   const capped = f.reach?.cappedBy ?? null;
   // An agent its chain leaves nothing here is told who, not that there's no such repository, only
-  // where its grant names this one: it was told of it. Any wider grant (all, or none) would let it
-  // probe for private names its chain can't see, so that stays a 404.
+  // where it was told of this one: its grant names it, or an organization's own agent was given a role
+  // here by name. Any wider reach (all, or none) would let it probe for private names its chain can't
+  // see, so that stays a 404.
   if (role === null) {
     if (
       capped !== null &&
       f.grant !== null &&
-      f.grant.repos !== "all" &&
-      f.grant.repos.includes(grantedId(repo))
+      (f.grant.repos === "roles"
+        ? f.reach?.named === true
+        : f.grant.repos !== "all" && f.grant.repos.includes(grantedId(repo)))
     )
       refuse(
         403,
