@@ -58,6 +58,13 @@ export default async function walk(w: Walk): Promise<void> {
     await page.emulateMedia({ colorScheme: "light" });
   };
 
+  // A wiki is made by its first page.
+  const home = await w.context.request.post(`${base}/${WIKI}/wiki/_new`, {
+    headers: { origin: base },
+    form: { name: "Home", content: "The harbor opens at six.\n", base: "", message: "", action: "save" },
+  });
+  check("the wiki's first page saves", home.ok(), home.status());
+
   // Pushed with git, as a wiki brought over from GitHub is.
   const dir = mkdtempSync(join(tmpdir(), "wiki-"));
   try {
