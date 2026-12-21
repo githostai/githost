@@ -1,6 +1,5 @@
-// A person's connection calls its own tools and no others: any other tool is unknown to it, whatever
-// its client asks for, and no Domain hears of it. start_agent takes only what its connection's
-// version names.
+// A person's connection is its person (githost#583): it calls the tools they'd use, an agent's
+// own session's are unknown to it, and what it's told reads as said to a person.
 import { describe, expect, it } from "vitest";
 import {
   ALL_TOOLS,
@@ -18,18 +17,42 @@ const properties = (t: (typeof ALL_TOOLS)[number]): readonly string[] => {
 };
 
 describe("what a person's connection can call", () => {
-  it("is its own tools: every other is unknown, and nothing hears of it", async () => {
+  it("is what its person does: a supervisor's tools included, and only an agent's own session's left out", async () => {
     const its = new Set(
       [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_ONLY].map((t) => t.name),
     );
+    for (const name of [
+      "set_grant",
+      "fund",
+      "set_budget",
+      "retire_agent",
+      "unsuspend_agent",
+      "commit_files",
+      "open_pull_request",
+      "save_wiki_page",
+      "project_add_item",
+    ])
+      expect(its.has(name), name).toBe(true);
     const others = ALL_TOOLS.filter((t) => !its.has(t.name));
-    expect(others.map((t) => t.name)).toEqual(
-      expect.arrayContaining([
-        "set_grant",
-        "fund",
-        "set_budget",
-        "retire_agent",
-      ]),
+    expect(others.map((t) => t.name).toSorted()).toEqual(
+      [
+        "append_transcript",
+        "ask_for_key",
+        "begin_session",
+        "compare",
+        "end_session",
+        "goal_done",
+        "list_tree",
+        "log",
+        "read_file",
+        "report_usage",
+        "remove_status",
+        "session",
+        "status",
+        "status_since",
+        "turn_end",
+        "turn_rest",
+      ].toSorted(),
     );
     const w = fakeWorld();
     for (const t of others) {
@@ -39,25 +62,30 @@ describe("what a person's connection can call", () => {
     expect(w.repoCalls()).toEqual([]);
   });
 
-  it("takes no argument of an agent's start_agent that its own doesn't name", async () => {
+  it("starts an agent with everything an agent's start_agent takes", () => {
     const own = CONNECTOR_TOOLS.find((t) => t.name === "start_agent");
     const agents = SUPERVISOR_TOOLS.find((t) => t.name === "start_agent");
     if (own === undefined || agents === undefined) throw new Error("gone");
-    const extra = properties(agents).filter(
-      (k) => !properties(own).includes(k),
+    expect(properties(own)).toEqual(properties(agents));
+  });
+
+  it("keeps its tool list a size a chat reads whole", () => {
+    const listed = JSON.stringify(
+      CONNECTOR_TOOLS.map((t) => ({
+        name: t.name,
+        description: t.description,
+        inputSchema: t.inputSchema,
+      })),
     );
-    expect(extra).toEqual(
-      expect.arrayContaining(["grant", "may_start", "runner", "model"]),
+    console.log(
+      "connector tools:",
+      CONNECTOR_TOOLS.length,
+      "listed in",
+      listed.length,
+      "bytes",
     );
-    const w = fakeWorld();
-    for (const k of extra) {
-      const r = await callTool(w, w.accounts.connector.token, "start_agent", {
-        agent: "scout",
-        [k]: "x",
-      });
-      expect(at(r.body, "result", "isError"), k).toBe(true);
-    }
-    expect(w.repoCalls()).toEqual([]);
+    // 93 KB as the agents describe them; 52 KB cut to what a chat needs (githost#583).
+    expect(listed.length).toBeLessThan(53_000);
   });
 });
 
@@ -81,7 +109,7 @@ describe("what a person's connection says of stopping, in their words", () => {
     });
     const text = String(at(r.body, "result", "content", 0, "text"));
     expect(text).toMatch(
-      /^Stopped\. scout can change nothing on githost until you start it again from its page: \S+\/agents\/mona\/scout/,
+      /^Stopped\. scout can change nothing on githost until you start it again, here or from its page: \S+\/agents\/mona\/scout/,
     );
     expect(text).toContain("What it was doing ends shortly.");
     // The words before the data, which keeps the wire's names.
@@ -110,8 +138,8 @@ describe("what a person's connection says of stopping, in their words", () => {
     expect(at(r.body, "result", "isError")).toBe(true);
     const text = String(at(r.body, "result", "content", 0, "text"));
     expect(text).toMatch(
-      /^You stopped scout 3 minutes ago\. Start it again from its page: \S+\/agents\/mona\/scout\n/,
+      /^You stopped scout 3 minutes ago\. To start it again, lift the stop \(`unsuspend_agent`\) and then start it, or press Start it again on its page: \S+\/agents\/mona\/scout\n/,
     );
-    expect(text).not.toMatch(/409|lift|Z:/);
+    expect(text).not.toMatch(/409|Z:/);
   });
 });

@@ -522,6 +522,8 @@ export interface AgentProfile {
   readonly unavailable: boolean;
   /** Why it rests with its goal unmet, for whoever reads its sessions (rest-words.ts). */
   readonly resting: RestShown | null;
+  /** A start held on its person, from its sessions' list (auth's `held`); null for none. */
+  readonly machineHeld: Session.ListHeld | null;
   /** It was retired: its page reads as it was left, and nothing on it acts. Null while it works. */
   readonly retired: AgentRetired | null;
   /**
@@ -642,12 +644,12 @@ export type StreamEntry =
       readonly id: string;
       readonly at: number;
       readonly session: string;
-      readonly moment: Tenant.Timeline.SessionEvent["moment"];
-      readonly why: Tenant.Timeline.SessionEvent["why"];
-      readonly until: number | null;
-      readonly detail: string | null;
-      /** Who stopped or retired it, for an end that says; null otherwise. */
-      readonly by: string | null;
+      /** Its run as kept: at work, asleep for a cause, or ended (`none`). */
+      readonly state: Tenant.Timeline.SessionEvent["state"];
+      /** Why it isn't working, as a key of the causes table; null while it works or for none named. */
+      readonly cause: Tenant.Timeline.SessionEvent["cause"];
+      /** The session began here. */
+      readonly first: boolean;
     }
   | {
       /**
@@ -1178,11 +1180,9 @@ async function profileOf(
     ...streamEvents.flatMap((e) =>
       e.kind === "message"
         ? [e.fromId, e.toId]
-        : e.kind === "session" && e.by !== null
-          ? [e.by]
-          : e.kind === "visit" && e.by !== null
-            ? [e.by.id]
-            : [],
+        : e.kind === "visit" && e.by !== null
+          ? [e.by.id]
+          : [],
     ),
     ...chain,
     ...(tree.creatorId === null ? [] : [tree.creatorId]),
@@ -1416,6 +1416,7 @@ async function profileOf(
       const name = repo(id);
       return name !== undefined && reads(name) ? name : undefined;
     }),
+    machineHeld: list?.held ?? null,
     unavailable: tree.stopped?.reason === "unavailable",
     halt:
       halted === null
@@ -1647,11 +1648,9 @@ async function profileOf(
                     id: e.id,
                     at: e.at,
                     session: e.session,
-                    moment: e.moment,
-                    why: e.why,
-                    until: e.until,
-                    detail: e.detail,
-                    by: e.by === null ? null : loginOf(e.by),
+                    state: e.state,
+                    cause: e.cause,
+                    first: e.first,
                   };
                 case "visit":
                   return {

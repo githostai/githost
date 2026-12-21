@@ -733,7 +733,13 @@ function sentenceOf(
     case "account": {
       // Made (by itself, as it signed up, or by whoever made it), removed, an organization deleted or
       // brought back, or suspended, retired or restored.
-      const its = me(r.on) ? "your account" : `${r.on}'s account`;
+      // A removed account's name is free again, so the log names it by its id ("account 8"), which
+      // is already an account's: "Account 8 was removed", not "account 8's account".
+      const its = me(r.on)
+        ? "your account"
+        : r.on.startsWith("account ")
+          ? r.on
+          : `${r.on}'s account`;
       const deleted = after?.["deleted"];
       if (
         !made &&

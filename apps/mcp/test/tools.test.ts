@@ -55,7 +55,6 @@ import type { Principal } from "@githost/lib/claims";
 import { around, aroundView } from "../src/tools/around-kit.ts";
 import { matchRoute } from "../../repo/src/route-guard.ts";
 import { OBJECT_ROUTES, SERVICE_ROUTES } from "../../repo/src/routes.ts";
-import * as ConnectorOpen from "../../auth/src/connector/connector-open.ts";
 import { ACCOUNT_ROUTES } from "../../auth/src/routes.ts";
 
 /** The readable read when every owner answered. */
@@ -1502,11 +1501,8 @@ const SCOUT_FAILED: Tenant.Feed.AgentStats = {
   repos: 0,
   now: {
     session: "0123456789abcdef0123",
-    moment: "failed",
-    why: "start",
-    until: null,
-    detail: "git clone: could not read from remote repository",
-    by: null,
+    state: "none",
+    cause: "fetch-failed",
     at: Date.UTC(2026, 11, 16, 9),
   },
 };
@@ -1995,11 +1991,7 @@ describe("the tool table", () => {
     ]);
   });
 
-  it("asks an Account, for a person's connection, only what's open to one", async () => {
-    // An Account refuses a connection anything ConnectorOpen doesn't name, so a tool whose call is
-    // missing there would answer here, whose Account is a fake, and break in somebody's chat.
-    const asked = new Set<string>();
-    const closed: string[] = [];
+  it("answers every tool a person's connection has, as its person", async () => {
     for (const t of [...CONNECTOR_TOOLS, ...VIEW_TOOLS, ...PLUGIN_ONLY]) {
       const w = fakeWorld({
         inbox: answerFor,
@@ -2032,24 +2024,7 @@ describe("the tool table", () => {
         });
         expect(at(r.body, "error"), t.name).toBeUndefined();
       }
-      for (const c of [...w.repoCalls(), ...w.authCalls()]) {
-        if (c.to !== "account") continue;
-        const [path = ""] = c.path.split("?");
-        const { route } = matchRoute(ACCOUNT_ROUTES, c.method, path);
-        asked.add(route.method + " " + route.path);
-        if (ConnectorOpen.standsFor(route, ConnectorOpen.ACTS) !== "open")
-          closed.push(`${t.name}: ${route.method} ${route.path}`);
-      }
     }
-    expect(closed).toEqual([]);
-    // And each route that's open is one a tool asks for.
-    expect([...asked].toSorted()).toEqual(
-      [
-        ...ConnectorOpen.OPEN_READS,
-        ...ConnectorOpen.OPEN_CHANGES,
-        ...ConnectorOpen.OPEN_FOR.keys(),
-      ].toSorted(),
-    );
   });
 
   it("gives one answer, in every tool that takes a repository, when there's none to answer about", async () => {
@@ -2191,34 +2166,12 @@ describe("the tool table", () => {
     const both = [...AGENT_TOOLS, ...SUPERVISOR_TOOLS].map((t) => t.name);
     expect(await names(w.accounts.agent.token)).toEqual(both);
     expect(await names(w.accounts.person.token)).toEqual(both);
-    expect(await names(w.accounts.connector.token)).toEqual([
-      "repos",
-      "record",
-      "projects",
-      "project_view",
-      "search",
-      "issue",
-      "comment",
-      "agents",
-      "agent",
-      "statuses",
-      "timeline",
-      "send",
-      "receipts",
-      "start_agent",
-      "waiting_for_me",
-      "set_goal",
-      "answer_goal",
-      "suspend_agent",
-      "propose_program",
-    ]);
-    // The connector's tool set has no Inbox tools: calling one is an unknown tool.
-    const r = await callTool(
-      w,
-      w.accounts.connector.token,
-      "notifications",
-      {},
+    // A person's connection: its person's, as CONNECTOR_TOOLS names them (githost#583).
+    expect(await names(w.accounts.connector.token)).toEqual(
+      CONNECTOR_TOOLS.map((t) => t.name),
     );
+    // An agent's own session's tools are unknown to it.
+    const r = await callTool(w, w.accounts.connector.token, "turn_end", {});
     expect(at(r.body, "error", "code")).toBe(-32602);
     // But githost's plugin, signed in as the person, takes and acknowledges their deliveries
     // (githost#287), with neither in the list above.
@@ -4783,11 +4736,10 @@ describe("the supervisor tools", () => {
           state: "running",
           on: "mona/kiosk#7",
           may_start: true,
-          // Why it isn't running, in the runner's own words, from its owner's Tenant.
+          // Why it isn't running, as a cause, from its owner's Tenant.
           now: {
-            moment: "failed",
-            why: "start",
-            detail: "git clone: could not read from remote repository",
+            state: "none",
+            cause: "fetch-failed",
             at: "2026-12-16T09:00:00.000Z",
           },
         },
@@ -5659,38 +5611,6 @@ describe("the supervisor tools", () => {
     budget_usd: 4,
   };
 
-  it("a person's connection restarts an agent that exists, and never makes one", async () => {
-    const w = fakeWorld({ account: accountAnswer });
-    const token = w.accounts.connector.token;
-    // A grant isn't an argument it takes: refused before any call.
-    const made = await callTool(w, token, "start_agent", {
-      agent: "scout",
-      grant: GRANT,
-    });
-    expect(at(made.body, "result", "isError")).toBe(true);
-    expect(w.repoCalls()).toEqual([]);
-    await callTool(w, token, "start_agent", {
-      agent: "scout",
-      message: "go on",
-      fresh: true,
-    });
-    const calls = w.repoCalls();
-    expect(calls.filter((c) => c.path === "/agents")).toEqual([]);
-    expect(
-      calls
-        .filter((c) => c.path === "/session" && c.method === "POST")
-        .map((c) => c.body),
-    ).toEqual([
-      {
-        runner: null,
-        goal: null,
-        message: "go on",
-        fresh: false,
-        resume: false,
-      },
-    ]);
-  });
-
   it("a person's connection says, before they send, who else reads what they send an agent", async () => {
     const w = fakeWorld();
     const r = await rpc(w, {
@@ -6430,7 +6350,7 @@ describe("whoami", () => {
     });
   });
 
-  it("reads a Tenant still on the previous release, which sends no session moments, as having none", async () => {
+  it("reads a Tenant still on the previous release, which sends no word of its sessions, as having none", async () => {
     // What a Durable Object not yet moved to new code answers, for a few minutes after a deploy.
     const previous = (body: object): unknown =>
       JSON.parse(
@@ -8454,6 +8374,7 @@ function projectAnswer(s: Sent): Answer {
         ...framed,
         page: { rows: [P_ITEM], total: 1, after: null },
         unasked: false,
+        counted: true,
         view: P_VIEW,
         views: [P_VIEW],
       } satisfies Projects.FramedViewItems,
@@ -8605,6 +8526,7 @@ describe("the Projects tools", () => {
                   fields: P_FIELDS,
                   page: { rows: [], total: 0, after: "c" + String(calls) },
                   unasked: true,
+                  counted: true,
                   view: P_VIEW,
                   views: [P_VIEW],
                 } satisfies Projects.FramedViewItems,

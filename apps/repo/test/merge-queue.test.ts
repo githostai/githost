@@ -610,6 +610,50 @@ describe("a retired agent's work handed back (POST /hand-back)", () => {
     });
   });
 
+  it("names whoever retired it as who handed its work on, not the one who took it (#723)", async () => {
+    await withCollab(async (base) => {
+      const access = withRoles(
+        base,
+        [
+          {
+            repoId: base.context.entity.repoId,
+            accountId: PERSON,
+            role: "write",
+          },
+        ],
+        [],
+      );
+      world(access);
+      const { sql } = access.context;
+      const issue = IssuesOps.openIssue(
+        access,
+        acting(OTHER, "write", OWNER),
+        { create: { title: "Add a results page" }, mentions: [] },
+        T0,
+      ).number;
+      IssuesSql.insertAssignee(sql, issue, AGENT, ActsSql.put(sql, ASKED));
+      const handedFrom = { accountId: AGENT, ownerId: OWNER };
+      const body = {
+        agentId: AGENT,
+        ownerId: OWNER,
+        to: { accountId: PERSON, ownerId: null, chain: [] },
+        by: { accountId: OTHER, ownerId: OWNER },
+      };
+      expect(await AgentWorkOps.handBack(access, body, T0 + 1)).toMatchObject({
+        handed: 1,
+      });
+      expect(IssuesSql.selectAssignees(sql, issue)).toEqual([PERSON]);
+      expect(said(access, issue, "unassigned")).toEqual([
+        OTHER,
+        { event: "unassigned", assignee: AGENT, handedFrom },
+      ]);
+      expect(said(access, issue, "assigned")).toEqual([
+        OTHER,
+        { event: "assigned", assignee: PERSON, handedFrom },
+      ]);
+    });
+  });
+
   it("asked of its creator's own pull request, the agent's request only ends", async () => {
     await withCollab(async (base) => {
       const access = withRoles(

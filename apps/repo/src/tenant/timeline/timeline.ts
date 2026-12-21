@@ -3,7 +3,8 @@
 // are read where they're kept (status, views' actor_feed, the audit log's copies), so nothing is
 // stored twice.
 import type * as Audit from "@githost/lib/audit";
-import type * as Ingest from "../ingest/ingest.ts";
+import type { Cause } from "@githost/lib/causes";
+import type * as Listing from "../listing/listing.ts";
 import type * as Status from "../status/status.ts";
 
 /** A page's most events. */
@@ -146,18 +147,16 @@ interface TimelineAct extends TimelineBase {
   readonly after: Audit.State | null;
 }
 
-/** A moment of one of the agent's sessions: started, resumed, waiting until a time, failed, ended. */
+/**
+ * A change of one of the agent's sessions, as its run was kept (timeline_run): at work (`first`: the
+ * session began), asleep for a cause, or ended (`none`), with why as a key of the causes table.
+ */
 interface TimelineSession extends TimelineBase {
   readonly kind: "session";
   readonly session: string;
-  readonly moment: Ingest.SessionMoment;
-  readonly why: Ingest.SessionWhy | null;
-  /** When it carries on by itself: a waiting moment's. */
-  readonly until: number | null;
-  /** The runner's own words, as it said them. */
-  readonly detail: string | null;
-  /** Who stopped or retired it, by account id: an ended moment's, when someone did. */
-  readonly by: number | null;
+  readonly state: Listing.RunState;
+  readonly cause: Cause | null;
+  readonly first: boolean;
 }
 
 /**
