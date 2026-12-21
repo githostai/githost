@@ -1216,6 +1216,10 @@ pub(crate) const OWN_TERMINAL: &str = "GITHOST_OWN_TERMINAL";
 const PERSONS_UNWALLED: &str = "githost-runner gives this terminal your credential once Claude Code's sandbox \
                                 starts here, so that no agent here can use it; it hasn't yet";
 
+/// What a codespace's person's terminal hears where githostd's own helper isn't a Unix socket.
+const PERSONS_OVER_TCP: &str = "githost-runner gives your credential only at its own socket, and its helpers \
+                                here are on a network port (`helper` in config.json or GITHOSTD_HELPER)";
+
 /// Where a codespace keeps its person's nonce, in githostd's own folder.
 const PERSON_NONCE: &str = "person-nonce";
 
@@ -2959,6 +2963,11 @@ impl Runner {
         if !(self.cfg.codespace() && self.cfg.walled() && self.sandbox_seen.load(Ordering::SeqCst))
         {
             return Err(PERSONS_UNWALLED.into());
+        }
+        // Only at a Unix socket, whose peer is this user: over TCP the nonce would be all that stood between
+        // the person's credential and whatever on the machine can reach the port.
+        if crate::helper::is_tcp(&self.helper_addr()) {
+            return Err(PERSONS_OVER_TCP.into());
         }
         let mut held = self.persons.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((login, t)) = held.as_ref()
@@ -10230,6 +10239,14 @@ mod tests {
             r.lookup_with_person("", by).unwrap_err(),
             crate::helper::NOT_HERE
         );
+        // Nor githostd's own helper where it's on a network port, whose peer isn't checked.
+        let unix = r.helper.lock().unwrap().clone();
+        *r.helper.lock().unwrap() = "tcp:127.0.0.1:1".into();
+        assert_eq!(
+            r.lookup_with_person(&nonce, by).unwrap_err(),
+            PERSONS_OVER_TCP
+        );
+        *r.helper.lock().unwrap() = unix;
         // A refusal says who decided; githost not answering says to try again, never that access ended.
         r.persons.lock().unwrap().as_mut().unwrap().1.expires_at = now() + 60;
         assert_eq!(
