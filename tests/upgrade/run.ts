@@ -192,12 +192,14 @@ async function main(): Promise<void> {
         }),
         problems,
       });
-    } finally {
-      check(
-        "used on this version, its data backs up and restores whole",
-        problems,
-      );
+    } catch (e) {
+      // What it found before it stopped is said too, and it never passes for having stopped.
+      problems.push(`stopped partway: ${told(e)}`);
     }
+    check(
+      "used on this version, its data backs up and restores whole",
+      problems,
+    );
   } finally {
     await after.stop();
     check(
