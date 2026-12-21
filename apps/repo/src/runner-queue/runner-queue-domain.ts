@@ -571,6 +571,13 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (out.moved !== undefined) LinkOps.offer(context, Date.now());
         return noContent();
       }
+      case "GET /sessions/:sessionId/state": {
+        const s = SessionsSql.selectSession(
+          context.sql,
+          params.sessionId ?? "",
+        );
+        return s === undefined ? notFound() : json({ state: s.state });
+      }
       case "GET /sessions/:sessionId/agent": {
         const s = SessionsSql.selectSession(
           context.sql,
