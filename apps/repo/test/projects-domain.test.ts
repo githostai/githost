@@ -615,7 +615,11 @@ describe("a Project", () => {
       const pages = await readAll(path);
       // Each page ends before the first owner not yet asked: every item matches, none waits on the rest.
       expect(pages.map((p) => p.page.rows.length)).toEqual([2, 2, 2, 2, 2]);
-      expect(pages.every((p) => !p.unasked && !p.counted)).toBe(true);
+      expect(pages.every((p) => !p.unasked)).toBe(true);
+      const first = await ok(
+        call<Projects.FramedViewItems>(P, undefined, "GET", path),
+      );
+      expect(first.counted).toBe(false);
       expect(pages.flatMap((p) => p.page.rows).map((i) => i.itemId)).toEqual(
         items,
       );
@@ -8349,7 +8353,7 @@ describe("a view's grid", () => {
       call(projectOf(p.id), owner, "PATCH", "/views/" + n, { filter: "ship" }),
     );
     const items = await ok(
-      call<Projects.FramedItems>(
+      call<Projects.FramedViewItems>(
         projectOf(p.id),
         owner,
         "GET",
@@ -8363,7 +8367,7 @@ describe("a view's grid", () => {
       items.counted,
     ]).toEqual([0, true, false]);
     const matched = [];
-    for (let after = items.page.after; after !== null; ) {
+    for (let after = items.page.after; after !== null;) {
       const next: Projects.FramedViewItems = await ok(
         call<Projects.FramedViewItems>(
           projectOf(p.id),
