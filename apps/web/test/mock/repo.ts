@@ -1622,7 +1622,7 @@ const pulls = [
 
 /**
  * The agents builder-1 made, whoever spoke last first: ledger-bot, at work, on atlas#3; helper, which
- * ada stopped, its last words withheld. Its page reads them as those below it, in tree order.
+ * ada stopped before it said anything. Its page reads them as those below it, in tree order.
  */
 function builderMade(): Listing.Listed[] {
   const at = Date.now() - 3_600_000;
@@ -1643,8 +1643,7 @@ function builderMade(): Listing.Listed[] {
       },
     }),
     started(BUILDER + 3, "helper", at - 3_600_000, {
-      unavailable: true,
-      statusWithheld: true,
+      stop: { at, by: "ada", why: "" },
     }),
   ];
 }
@@ -3920,6 +3919,7 @@ const TEAM: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 6, "fold-diacritics-in-lookups", 2, {
     creatorId: 2 ** 40 + 4,
     statusWithheld: true,
+    unavailable: true,
   }),
   teamRow(LEDGER, "ledger-bot", 1, {
     creatorId: BUILDER,

@@ -912,15 +912,15 @@ void describe("server rendering", () => {
       /href="\/agents\/ada\/builder-1\?confirm=revoke#revoke"/,
     );
     assert.doesNotMatch(page, /name="action" value="(rotate|revoke)"/);
-    // The agents it started, whoever spoke last first: each with its words, or that they aren't
-    // ada's to read, its state, and what it spent.
+    // The agents it started, whoever spoke last first: each with its words, or that it has
+    // none, its state, and what it spent.
     const team = page.slice(page.indexOf('id="started-h"'));
     assert.ok(team.indexOf("ledger-bot") < team.indexOf("helper"));
     assert.match(team, /Adding up the month for/);
     assert.match(team, /\$4\.50<span class="muted"[^>]*> of \$20\.00/);
     assert.match(
       team,
-      /helper<\/a>[\s\S]*?You can(?:'|&#39;)t read its statuses or what it spends\.[\s\S]*?>Stopped</,
+      /helper<\/a>[\s\S]*?Hasn(?:'|&#39;)t said what it(?:'|&#39;)s on yet\.[\s\S]*?>Stopped</,
     );
     // What below it needs ada, above everything else it started: helper, stopped, in /agents' own row
     // (AgentStatus), and ledger-bot, which needs nothing, not at all.
@@ -1452,7 +1452,7 @@ void describe("server rendering", () => {
     assert.match(page, /Reading\./);
     assert.match(
       page,
-      />fold-diacritics-in-lookups<\/a>(?:(?!<\/li>)[\s\S])*You can(?:'|&#39;)t read its statuses or what it spends/,
+      />fold-diacritics-in-lookups<\/a>(?:(?!<\/li>)[\s\S])*>not available<(?:(?!<\/li>)[\s\S])*You can(?:'|&#39;)t read its statuses or what it spends/,
     );
     assert.match(page, /<h1[^>]*>Who started whom</);
     // Depth first, each under the one that started it: helper and ledger-bot in a list inside
