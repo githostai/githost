@@ -360,6 +360,58 @@ function revokeTokensMadeBy(
     .map((r) => r.tokenId);
 }
 
+/**
+ * Revoke, at `at`, up to `limit` live personal tokens that came from `root` (revoked at `at`): those it
+ * made (madeWithToken), those they made, all the way down. Their ids. The walk goes by TokenMadeWithToken
+ * through the live ones and those this revoke already ended (revoked at `at`), so a later page meets
+ * what an earlier one ended and goes past it; it stops at one ended otherwise, since a token's revoke
+ * ended what it made then, and one that ran out has nothing live below it (a made token ends no later
+ * than its maker, endGivenBy). Same account only: madeWithToken names a token in its maker's account.
+ */
+function revokeTokensMadeWith(
+  sql: SqlStorage,
+  accountId: number,
+  root: string,
+  at: number,
+  now: number,
+  limit: number,
+): readonly string[] {
+  return sql
+    .exec<{ tokenId: string }>(
+      "WITH RECURSIVE below(tokenId) AS (SELECT ?2 UNION " +
+        "SELECT t.tokenId FROM below JOIN Token t ON t.accountId = ?1 AND t.madeWithToken = below.tokenId " +
+        "WHERE t.kind = 'p' AND (t.revokedAt = ?3 OR (t.revokedAt IS NULL AND (t.expiresAt IS NULL OR t.expiresAt > ?4)))) " +
+        "UPDATE Token SET revokedAt = ?3 WHERE accountId = ?1 AND tokenId IN (" +
+        "SELECT b.tokenId FROM below b JOIN Token x ON x.accountId = ?1 AND x.tokenId = b.tokenId " +
+        "WHERE x.revokedAt IS NULL LIMIT ?5) RETURNING tokenId",
+      accountId,
+      root,
+      at,
+      now,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.tokenId);
+}
+
+/**
+ * What the token `from` made, live, is `to`'s now (a rotation's new token in its place): its revoke
+ * ends them. As many as it made, by TokenMadeWithToken.
+ */
+function moveTokensMadeWith(
+  sql: SqlStorage,
+  accountId: number,
+  from: string,
+  to: string,
+): void {
+  sql.exec(
+    "UPDATE Token SET madeWithToken = ? WHERE accountId = ? AND madeWithToken = ? AND revokedAt IS NULL",
+    to,
+    accountId,
+    from,
+  );
+}
+
 /** End every credential of the account: personal tokens revoked, sessions deleted. Returns the ids ended. */
 function revokeAllTokens(
   sql: SqlStorage,
@@ -825,6 +877,8 @@ export {
   selectToken as select,
   insertToken as insert,
   revokeTokensMadeBy,
+  revokeTokensMadeWith,
+  moveTokensMadeWith,
   touchToken as touch,
   slideSession as slide,
   countLiveTokens as countLive,

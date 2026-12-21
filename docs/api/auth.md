@@ -250,7 +250,11 @@ their full-access token, or a browser it opened. A fine-grained token and a conn
   `organization` aren't changed in place (`422`), nor are a full-access token's limits. An agent's
   token takes only `name` and `expires_at`. Each change is in the account's audit log, and it takes
   hold within 60 seconds.
-- `DELETE /api/v3/user/tokens/:id` → `204`; the token stops working within 60 seconds. A revoked or expired token stays in the list for 90 days after it ended, then it's deleted ([Data retention](../selfhost/retention.md)).
+- `DELETE /api/v3/user/tokens/:id` → `204`; the token stops working within 60 seconds, and so does
+  every token it made, all the way down: those made on it or in a browser it opened, and theirs. Rotating
+  a token hands what it made to the new one. The agents it made are accounts of their own and go on
+  working: the revoke's audit entry names them, and **Revoke…** in Settings › Tokens offers to end them
+  too. Tokens made before this was recorded don't follow their maker. A revoked or expired token stays in the list for 90 days after it ended, then it's deleted ([Data retention](../selfhost/retention.md)).
 - `GET /api/v3/user/tokens/:id/agents?after=&limit=` → `{"agents": [{"login", "id", "at"}], "next"}`:
   the agents this token, or a session it opened, made, issued a token for or changed the grant of, 100 at most a page.
   It answers for a revoked token too. A person's own session or full-access token reads it.

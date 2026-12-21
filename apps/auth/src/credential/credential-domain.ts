@@ -213,10 +213,8 @@ async function postTokens(
   const now = Date.now();
   if (issued !== undefined) {
     // A new agent's first token, for its creator.
-    const { madeWith, origin, ...first } = CredentialOps.parseIssueBody(
-      await AccountOps.readJson(request),
-      now,
-    );
+    const { madeWith, madeWithToken, origin, ...first } =
+      CredentialOps.parseIssueBody(await AccountOps.readJson(request), now);
     const madeBy = issued.acting.kind === "for" ? issued.acting.id : null;
     return AccountOps.json(
       await CredentialOps.createToken(
@@ -226,6 +224,7 @@ async function postTokens(
         {
           madeBy,
           madeWith,
+          madeWithToken,
           origin,
           // As its body says: whoever asked has worked it out from the token they're on.
           end: null,

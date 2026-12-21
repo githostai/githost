@@ -558,6 +558,8 @@ interface CredentialFullTokenBody {
  */
 interface CredentialIssueBody extends CredentialTokenCreateBody {
   readonly madeWith: MadeWith | null;
+  /** The token the creator presented, by id, when it's a token (TokenVal's madeWithToken). */
+  readonly madeWithToken: string | null;
   readonly origin: TokenOrigin | null;
 }
 
