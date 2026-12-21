@@ -1231,7 +1231,7 @@ function fakeAdminAccount(s: Sent): Answer | undefined {
         periodEnd: Date.UTC(2027, 0, 1),
         ciMinutes: { used: 12, included: 3000, refusedAt: null },
         storage: { bytes: 1024, included: null, refusedAt: null },
-        repositories: { included: null },
+        repositories: { count: 4, included: null },
         agents: { count: 1, included: 10 },
         warnings: [],
         engineMinutes: null,

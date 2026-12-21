@@ -13,7 +13,7 @@ import MachineTime from "../../components/MachineTime.astro";
 import Flash from "../../components/Flash.astro";
 import { HttpError } from "@githost/lib/http-error";
 import { billingOf, billingRedirect, machineTimeOf, planOf, switches } from "../../lib/account/billing";
-import { checkoutNote, isBillingAction } from "../../lib/billing";
+import { checkoutNote, isBillingAction, mayChangePlan } from "../../lib/billing";
 import { settingsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
 
@@ -54,7 +54,7 @@ const title = on.plans ? "Billing" : "Usage";
   />
   <div class="stack-lg">
     {note && <Flash variant={note.kind === "ok" ? "success" : note.kind === "bad" ? "danger" : "default"} title={note.kind === "ok" ? "Done." : note.kind === "bad" ? "Not done." : "Canceled."} focus>{note.text}</Flash>}
-    {plan && <PlanUsage plan={plan} />}
+    {plan && <PlanUsage plan={plan} upgrade={billing !== null && mayChangePlan(billing)} />}
     {billing && <BillingBox billing={billing} action={here} />}
     {machines && <MachineTime time={machines} />}
     {/* Journey 7, "know what it cost": the plan above is githost's; what agents cost is spent elsewhere, and a

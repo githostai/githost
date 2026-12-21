@@ -1,0 +1,55 @@
+// What an account's billing offers: never a plan it's on, and none beside one it pays for.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { isPaying, mayChangePlan, offersOf } from "../src/lib/billing.ts";
+import type { BillingView } from "../src/lib/api.ts";
+
+const limits = {
+  ciMinutes: null,
+  storage: null,
+  repositories: null,
+  agents: null,
+};
+const plan = (name: string, purchasable: boolean) => ({
+  name,
+  label: name,
+  price: null,
+  description: null,
+  limits,
+  purchasable,
+});
+const view = (on: string, status: string | null): BillingView => ({
+  plan: on,
+  plans: [plan("free", false), plan("paid", true), plan("team", true)],
+  hasCustomer: status !== null,
+  subscription:
+    status === null
+      ? null
+      : {
+          status,
+          plan: on,
+          cancelAtPeriodEnd: false,
+          currentPeriodEnd: null,
+        },
+  paymentFailedAt: null,
+});
+const names = (b: BillingView) => offersOf(b).map((p) => p.name);
+
+void test("an account that pays for nothing is offered what's sold, but not the plan it's on", () => {
+  assert.deepEqual(names(view("free", null)), ["paid", "team"]);
+  assert.deepEqual(names(view("paid", null)), ["team"]);
+  assert.deepEqual(names(view("free", "canceled")), ["paid", "team"]);
+});
+
+void test("one that pays, or whose card is being tried again, changes plan in Stripe", () => {
+  for (const status of ["active", "trialing", "past_due"]) {
+    assert.ok(isPaying(view("paid", status)), status);
+    assert.deepEqual(names(view("paid", status)), [], status);
+    assert.ok(mayChangePlan(view("paid", status)), status);
+  }
+});
+
+void test("with nothing sold, there's no other plan to point to", () => {
+  const b = { ...view("free", null), plans: [plan("free", false)] };
+  assert.ok(!mayChangePlan(b));
+});

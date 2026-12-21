@@ -996,6 +996,13 @@ await check(
     );
     const v = await until(alice, (v) => v.failing, "the failed payment shows");
     eq(v.plan, "team", "plan holds");
+    expect(
+      v.text.includes("Team keeps working while Stripe tries the card again") &&
+        v.text.includes("back on Free, and nothing is deleted") &&
+        v.text.includes("Update card"),
+      "what still works, what happens if Stripe gives up, and what to press",
+    );
+    eq(v.renews, null, "no renewal date beside a payment that failed");
     const n = await noticesOf(
       alice,
       (n) => n.some((t) => /payment for Team failed/.test(t.subject.title)),

@@ -13,7 +13,7 @@ import Button from "./Button.astro";
 import Flash from "./Flash.astro";
 import Time from "./Time.astro";
 import type { BillingView } from "../lib/api";
-import { ENTITLED } from "../lib/billing";
+import { isPaying, offersOf } from "../lib/billing";
 import { limitsPhrase } from "../lib/plans";
 
 interface Props {
@@ -29,33 +29,38 @@ const { billing: b, action, level = 2, org = false } = Astro.props;
 const [Who, who, pays, is] = org ? ["This organization", "it", "pays", "it's"] : ["You", "you", "pay", "you're"];
 const labelOf = (name: string | null) => b.plans.find((p) => p.name === name)?.label ?? name ?? "a paid plan";
 const s = b.subscription;
-const entitled = !!s && ENTITLED.has(s.status);
+const entitled = isPaying(b);
 const ends = s?.currentPeriodEnd ? s.currentPeriodEnd * 1000 : null;
-/** What can be bought: never the plan the account is already on, as when an administrator set it. */
-const offers = entitled ? [] : b.plans.filter((p) => p.purchasable && p.name !== b.plan);
+const offers = offersOf(b);
+/** What this part is for, as it stands: buying a plan, or the one being paid for. */
+const heading = entitled ? "Subscription" : offers.length > 0 ? "Change plan" : "Billing";
+const failing = entitled && s!.status === "past_due";
 const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
 /** The plan a lapse falls back to: the first one that isn't sold. */
 const free = b.plans.find((p) => !p.purchasable)?.name ?? null;
 const H = `h${level}` as "h2" | "h3";
 ---
 <section class="set-sec" id="billing" aria-labelledby="billing-h">
-  <H id="billing-h">Billing</H>
+  <H id="billing-h">{heading}</H>
   <div class="set-sheet">
     <div class="set-body">
-      {entitled && s!.status === "past_due" && (
+      {failing && (
         <Flash variant="attention" title="The last payment failed." live={false}>
-          Stripe tries the card again over the next few days. Update it under Manage billing to keep {labelOf(s!.plan)}; if every try fails, {is} back on {labelOf(free)}, and nothing is deleted.
+          {labelOf(s!.plan)} keeps working while Stripe tries the card again. If Stripe gives up, {is} back on {labelOf(free)}, and nothing is deleted.
+          <form method="post" action={action} slot="actions">
+            <Button type="submit" variant="primary" name="action" value="billing-portal" icon="link-external">Update card</Button>
+          </form>
         </Flash>
       )}
       {entitled ? (
         <p>
           {Who} {pays} for <strong>{labelOf(s!.plan)}</strong> through Stripe.
-          {ends && (s!.cancelAtPeriodEnd ? <> It ends on <Time at={ends} format="long" />, and then {is} back on {labelOf(free)}.</> : <> It renews on <Time at={ends} format="long" />.</>)}
+          {ends && !(failing && !s!.cancelAtPeriodEnd) && (s!.cancelAtPeriodEnd ? <> It ends on <Time at={ends} format="long" />, and then {is} back on {labelOf(free)}.</> : <> It renews on <Time at={ends} format="long" />.</>)}
         </p>
       ) : s ? (
-        <p>The subscription has ended ({s.status.replace(/_/g, " ")}), so {is} on {labelOf(b.plan)}. Nothing was deleted: over a limit, what's over waits until usage is back under it or {who} upgrade{org ? "s" : ""}.</p>
+        <p>The subscription has ended ({s.status.replace(/_/g, " ")}), so {is} on {labelOf(b.plan)}. Nothing was deleted: what's over {labelOf(b.plan)}'s limits stays, and adding more is refused until there's room or {who} upgrade{org ? "s" : ""}.</p>
       ) : (
-        <p>{org ? "This organization is" : "You're"} on <strong>{labelOf(b.plan)}</strong>. Upgrading takes you to Stripe to pay; you come back here after.</p>
+        <p>{org ? "This organization is" : "You're"} on <strong>{labelOf(b.plan)}</strong>.{offers.length > 0 && " Upgrading takes you to Stripe to pay; you come back here after."}</p>
       )}
     </div>
     {offers.length > 0 && (

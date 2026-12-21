@@ -408,7 +408,7 @@ function planRoutes(
         periodEnd: Date.UTC(2027, 0, 1),
         ciMinutes: { used: 1700, included: 2000, refusedAt: 2200 },
         storage: { bytes: 120e6, included: 1e9, refusedAt: 1.1e9 },
-        repositories: { included: org ? null : 10 },
+        repositories: { count: 3, included: org ? null : 10 },
         agents: { count: org ? 1 : 2, included: null },
         warnings: [
           {

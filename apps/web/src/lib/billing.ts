@@ -3,6 +3,8 @@
 // only where the host has billing, and only to the account's person or its org's owners: auth
 // refuses everyone else.
 
+import type { BillingView } from "./api.ts";
+
 /** The form actions BillingBox posts: `billing-checkout` (with `plan`) and `billing-portal`. */
 export const BILLING_ACTIONS = ["billing-checkout", "billing-portal"] as const;
 
@@ -56,10 +58,25 @@ export interface PlanJson {
     included_bytes: number | null;
     refused_at_bytes: number | null;
   };
-  repositories: { included: number | null };
+  repositories: { count: number; included: number | null };
   agents: { count: number; included: number | null };
   warnings: PlanWarning[];
 }
 
 /** Subscription statuses that keep the paid plan (auth's rule, apps/auth/src/billing/billing.ts). */
-export const ENTITLED = new Set(["active", "trialing", "past_due"]);
+const ENTITLED = new Set(["active", "trialing", "past_due"]);
+
+/** Whether the account is paying for its plan now. */
+export const isPaying = (b: BillingView): boolean =>
+  b.subscription !== null && ENTITLED.has(b.subscription.status);
+
+/**
+ * The plans it can buy: none while it pays for one (it changes that in Stripe's portal), and never
+ * the plan it's already on, as when an administrator set it.
+ */
+export const offersOf = (b: BillingView): BillingView["plans"] =>
+  isPaying(b) ? [] : b.plans.filter((p) => p.purchasable && p.name !== b.plan);
+
+/** Whether it has another plan to go to: one to buy, or its subscription to change in Stripe. */
+export const mayChangePlan = (b: BillingView): boolean =>
+  isPaying(b) || offersOf(b).length > 0;

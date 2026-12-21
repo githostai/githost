@@ -353,7 +353,7 @@ async function applyEvent(
       key,
       "A payment for " +
         label(plan) +
-        " failed. Stripe tries the card again over the next few days; update it under Billing to keep the plan.",
+        " failed. The plan keeps working while Stripe tries the card again; update the card under Billing to keep it.",
       null,
       now,
     );
