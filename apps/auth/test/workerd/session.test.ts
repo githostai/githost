@@ -4355,21 +4355,35 @@ describe("a wake its runner refused", () => {
       wake: false,
       why: "tried",
     });
-    expect(await wakeCheck({ newest: first + 1 })).toMatchObject({
-      wake: true,
-      session: id,
-    });
-    // Woken for that, it never began again: that has had its try too, whether or not it said it ran.
-    await new Promise((r) => setTimeout(r, 20));
-    await move(moveOf(id, 2, "asleep", { why: gaveUp }));
-    expect(await since()).toBeGreaterThan(first + 1);
-    expect(await wakeCheck({ newest: first + 1 })).toEqual({
-      wake: false,
-      why: "tried",
-    });
+    // Woken for something new, it never begins again: that has had its try too, whether its runner
+    // names the same conversation or a new one. What came while it was trying hasn't.
+    const pause = async (): Promise<void> =>
+      await new Promise((r) => setTimeout(r, 20));
+    await pause();
+    let saidAt = Date.now();
+    for (const [seq, more] of [
+      [2, {}],
+      [3, { nativeId: "another" }],
+      [4, {}],
+    ] as const) {
+      await pause();
+      expect(await wakeCheck({ newest: saidAt })).toMatchObject({
+        wake: true,
+        session: id,
+      });
+      await pause();
+      const meanwhile = Date.now();
+      await pause();
+      await move(moveOf(id, seq, "asleep", { why: gaveUp, ...more }));
+      expect(await wakeCheck({ newest: saidAt }), String(seq)).toEqual({
+        wake: false,
+        why: "tried",
+      });
+      saidAt = meanwhile;
+    }
     // One asleep for anything else still wakes for what it was handed before.
-    await move(moveOf(id, 3, "running"));
-    await move(moveOf(id, 4, "asleep"));
+    await move(moveOf(id, 5, "running"));
+    await move(moveOf(id, 6, "asleep"));
     expect(await wakeCheck({ newest: 1 })).toMatchObject({ wake: true });
   });
 

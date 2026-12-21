@@ -6801,8 +6801,8 @@ async function sessionMoved(
       SessionSql.advanceMoveSeq(context.sql, ref, body.seq);
     // Asleep already, and now refused a wake: the sleep hasn't changed, but why it goes on has.
     // The wake it was asked is over, refused as before or not: nothing woke it, so nothing says so.
+    // Whether or not the move wrote its row, as one with a new native id does.
     if (
-      after === undefined &&
       !notRenewed &&
       session.state === "asleep" &&
       body.state === "asleep" &&
@@ -6811,11 +6811,12 @@ async function sessionMoved(
       SessionSql.clearWoken(
         context.sql,
         ref,
-        needsNews({ ...session, wakeRefused: body.why, stopCause: cause })
-          ? now
-          : undefined,
+        needsNews({ ...session, wakeRefused: body.why, stopCause: cause }),
       );
-      if (body.why !== session.wakeRefused || cause !== session.stopCause) {
+      if (
+        after === undefined &&
+        (body.why !== session.wakeRefused || cause !== session.stopCause)
+      ) {
         SessionSql.setWakeRefused(context.sql, ref, body.why, cause);
         caught.resaid = true;
       }

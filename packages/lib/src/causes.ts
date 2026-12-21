@@ -27,8 +27,8 @@ interface CauseRow {
    */
   readonly messageWakes?: true;
   /**
-   * Its session was given what waited, and tried again, and never took it: only something newer than its
-   * stop wakes it, or a person starting it. Whoever answers for it was told once and decides; what waited
+   * Its session was given what waited, and tried again, and never took it: only something newer than
+   * that wakes it, or a person starting it. Whoever answers for it was told once and decides; what waited
    * is kept for its next start. Without this, the same words would start it again and again.
    */
   readonly needsNews?: true;
