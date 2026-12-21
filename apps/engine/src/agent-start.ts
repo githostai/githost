@@ -84,7 +84,7 @@ function codespaceStart(
   origin: string,
   size: AgentSize,
   door: string,
-  missing?: AgentImage | undefined,
+  missing?: AgentImage,
 ): ContainerStartupOptions {
   const env = {
     GITHOST_MACHINE: "codespace",
