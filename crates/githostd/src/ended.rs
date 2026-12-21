@@ -127,7 +127,8 @@ const BUNDLE_HEADROOM: u64 = 256 << 20;
 
 /// The pack that couldn't be pushed, as a git bundle (v2) in [`KEPT_DIR`]: `prereqs` are the
 /// commits githost has that it builds on, and `refname` names `target`. `git fetch <bundle>
-/// <refname>` in the clone (or any clone of the same repository) takes it back. Written beside and
+/// <refname>` in the clone (or any clone of the same repository) takes it back; the note says the
+/// bundle's path from the clone, since it's in the folder beside it. Written beside and
 /// renamed, so a bundle that's there is whole. Ok: its path relative to the folder, and its size.
 fn write_bundle(
     workdir: &Path,
@@ -725,8 +726,16 @@ fn keep_inner(
         return Err(
             match write_bundle(workdir, &name, &prereqs, target, &refname, &p) {
                 Ok((path, bytes)) => {
+                    // The bundle is in the agent's folder, beside the clone: the command is said from the clone,
+                    // where whoever reads it runs it.
+                    let up = if k.repo == "." {
+                        0
+                    } else {
+                        Path::new(&k.repo).components().count()
+                    };
+                    let from_clone = format!("{}{path}", "../".repeat(up));
                     k.notes.push(format!(
-                        "kept instead in {path} ({}): `git fetch {path} {refname}` in this clone takes it back",
+                        "kept instead in the agent's folder, at {path} ({}): `git fetch {from_clone} {refname}` in this clone takes it back",
                         crate::disk::human(bytes)
                     ));
                     k.bundle = Some(path);
