@@ -24,6 +24,7 @@ import * as PacksSql from "../src/packs/packs-sql.ts";
 import { planClone } from "../src/packs/plan.ts";
 import * as ProvenanceSql from "../src/provenance/provenance-sql.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
+import * as SecretScanningSql from "../src/secret-scanning/secret-scanning-sql.ts";
 import * as StoredSql from "../src/stored/stored-sql.ts";
 import * as RefsSql from "../src/refs/refs-sql.ts";
 import type { Answer as CanAnswer } from "../src/repo/can.ts";
@@ -346,6 +347,48 @@ describe("POST /commits", () => {
       }),
     ]);
     expect(JSON.stringify(sent)).not.toContain(token);
+  });
+
+  it("push protection: a commit from files holding another service's key is refused with a placeholder, and goes in once its writer takes the bypass", async () => {
+    // Made up as the test runs, so no scanner takes this file for a leak.
+    const key = "sk_live_" + "aB3dE5fG7hJ9kLmNpQrStUvW";
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      const one = await first(w);
+      const ask = {
+        branch: "main",
+        expect: one.commit,
+        message: "Config\n",
+        edits: [edit("config/env.txt", `# billing\nSTRIPE=${key}\n`)],
+      };
+      const first_ = await refused(
+        CommitsOps.commitFiles(w.access, owner(), ask),
+      );
+      const kept = w.calls.filter((c) => c.startsWith("put ")).length;
+      const placeholder =
+        /(?:unblock-secret\/|placeholder_id )([0-9A-Za-z]{27})/.exec(
+          first_.message,
+        )?.[1];
+      if (placeholder !== undefined)
+        SecretScanningSql.takeBypass(
+          w.access.context.sql,
+          placeholder,
+          "used_in_tests",
+          Date.now(),
+          Date.now() + 60_000,
+        );
+      const second = await CommitsOps.commitFiles(w.access, owner(), ask);
+      return { first: first_, kept, placeholder, second };
+    });
+    expect(out.first).toMatchObject({ status: 422, type: "credential-found" });
+    expect(out.first.message).toContain(
+      "Stripe API Key in config/env.txt line 2",
+    );
+    expect(out.first.message).toContain("https://dashboard.stripe.com/apikeys");
+    expect(out.first.message).not.toContain(key.slice(8));
+    expect(out.kept).toBe(1);
+    expect(out.placeholder).toBeDefined();
+    expect(out.second.commit).toMatch(/^[0-9a-f]{40}$/);
   });
 
   it("makes an empty repository's first branch its default for an administrator, and for nobody else", async () => {
@@ -692,6 +735,66 @@ describe("POST /commits", () => {
     );
     expect(out.receives).toBe(0);
     expect(out.garbage).toBe(1);
+  });
+
+  it("refuses an upload holding another service's key unless its writer took the bypass, its receive ended only when refused", async () => {
+    const hash = "b".repeat(64);
+    const key = { type: "npm_access_token", hash, line: 3 };
+    const out = await withCollab(async (base) => {
+      const w = world(base);
+      await first(w);
+      const ctx = w.access.context;
+      const receives = (id: string) =>
+        ctx.sql
+          .exec<{ n: number }>(
+            "SELECT count(*) AS n FROM receives WHERE id = ?",
+            id,
+          )
+          .one().n;
+      const one = await CommitsStage.stage(ctx, owner(), 1_000);
+      const error = await CommitsStage.refuseOutside(
+        w.access,
+        owner(),
+        one.id,
+        [key],
+        false,
+      );
+      const placeholder =
+        /(?:unblock-secret\/|placeholder_id )([0-9A-Za-z]{27})/.exec(
+          error?.message ?? "",
+        )?.[1];
+      if (placeholder !== undefined)
+        SecretScanningSql.takeBypass(
+          ctx.sql,
+          placeholder,
+          "used_in_tests",
+          Date.now(),
+          Date.now() + 60_000,
+        );
+      const two = await CommitsStage.stage(ctx, owner(), 1_000);
+      const allowed = await CommitsStage.refuseOutside(
+        w.access,
+        owner(),
+        two.id,
+        [key],
+        false,
+      );
+      return {
+        error,
+        placeholder,
+        refusedKept: receives(one.id),
+        allowed,
+        allowedKept: receives(two.id),
+      };
+    });
+    expect(out.error?.status).toBe(422);
+    expect(out.error?.message).toContain(
+      "Push protection refused this upload, and none of it was kept: it holds another service's key: npm Access Token in the uploaded file line 3",
+    );
+    expect(out.placeholder).toBeDefined();
+    expect(out.refusedKept).toBe(0);
+    expect(out.allowed).toBeNull();
+    expect(out.allowedKept).toBe(1);
   });
 
   it("marks a commit's pack as overlapping the listed ones, with the repack that clears it queued", async () => {

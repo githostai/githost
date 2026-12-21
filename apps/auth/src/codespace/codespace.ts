@@ -4,7 +4,11 @@
 // requirePerson), and its name is looked up nowhere but at the caller's own object, so somebody else's
 // is answered exactly as one that doesn't exist.
 import type { AgentSize } from "@githost/lib/agent-size";
+import type { RunnerCodespaceMessage } from "@githost/lib/inbound";
 import { isAgentSize } from "@githost/lib/agent-size";
+import type { GitIdentity } from "@githost/lib/git-identity";
+import type { JobDevcontainer } from "@githost/lib/devcontainer";
+import { machineSetupOf, type MachineSetup } from "@githost/lib/machine-setup";
 import { isMachineState, type MachineState } from "@githost/lib/machine-state";
 
 /** Most made in one press, and most named in one stop or delete. */
@@ -28,6 +32,12 @@ const KEPT_MS = 29.5 * 24 * 60 * 60_000;
  * its person didn't choose that moment, and may want what's on it.
  */
 const KEPT_LEAST_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * How long past its time one waits before it's deleted: a message to an agent there may have woken it, and
+ * its machine's word of that takes a moment to arrive.
+ */
+const EXPIRE_GRACE_MS = 60_000;
 
 /** Random characters a name ends with. An agent's machine ends with 12 at most, so neither reads as the other. */
 const NAME_RANDOM = 16;
@@ -87,6 +97,11 @@ interface CodespaceVal extends CodespaceSettings {
   /** Whether Claude Code says it's signed in there; null: not known. */
   readonly signedIn: boolean | null;
   readonly everSignedIn: boolean;
+  /**
+   * Why Claude Code's sandbox can't start there, in its own words; null: it started, or nothing said. Its
+   * agents are held while it can't: the first reason to show, since nothing typed on the page fixes it.
+   */
+  readonly sandboxRefused: string | null;
   /** Whether its person last chose that their agents may work there; asleep, it still stands. */
   readonly standingBy: boolean;
   /** That choice's number, which its queue counts. */
@@ -99,8 +114,112 @@ interface CodespaceVal extends CodespaceSettings {
   readonly accessEndedAt: number | null;
   /** The names of the repository's organization's secrets it has been given. */
   readonly orgSecrets: readonly string[];
+  /** How its setup stands; null: its machine hasn't said. */
+  readonly setup: MachineSetup | null;
   /** Null: nobody has looked, so there may be work that was never pushed. */
   readonly git: CodespaceGit | null;
+}
+
+/**
+ * POST /codespaces: what one press of "Create" asks for. `key` names the press, so the same one sent again
+ * answers what it made and makes no more.
+ */
+interface CodespaceMake {
+  readonly displayName: string;
+  readonly count: number;
+  /** Null: none, an empty folder. */
+  readonly repoId: number | null;
+  /** A branch by name; null: the repository's default. */
+  readonly ref: string | null;
+  readonly devcontainerPath: string | null;
+  /** Whether to run the repository's setup, as it is at that branch now. */
+  readonly setup: boolean;
+  readonly size: AgentSize;
+  readonly idleMinutes: number;
+  readonly retentionMinutes: number;
+  readonly standingBy: boolean;
+  readonly key: string | null;
+}
+
+/** PATCH /codespaces/:name: what's given changes. */
+interface CodespaceChange extends Partial<CodespaceSettings> {
+  /** Said once they were told that keeping it for less time deletes it now. */
+  readonly evenIfDue: boolean;
+}
+
+/**
+ * Why an agent's start waits in a person's codespace, most pressing first: its sandbox can't start, which
+ * nothing typed on a page fixes; nobody is signed in to Claude there; or its person hasn't let agents work
+ * there. Null: nothing holds it, so it's only starting.
+ */
+type CodespaceHeldWhy = "sandbox" | "sign-in" | "not-standing-by";
+
+/** GET /codespaces/held/:id: which codespace an agent's start waits in, and why, for its page. */
+interface CodespaceHeld {
+  /** Its address, for a link to its page. */
+  readonly name: string;
+  readonly displayName: string;
+  readonly held: CodespaceHeldWhy | null;
+  /** The sandbox's own reason, with `held: "sandbox"`; null otherwise. */
+  readonly why: string | null;
+}
+
+/** Why a start waits there, from what its record says now. */
+function heldOf(
+  c: Pick<
+    CodespaceVal,
+    "name" | "displayName" | "sandboxRefused" | "standingBy" | "signedIn"
+  >,
+): CodespaceHeld {
+  const held: CodespaceHeldWhy | null =
+    c.sandboxRefused !== null
+      ? "sandbox"
+      : !c.standingBy
+        ? "not-standing-by"
+        : c.signedIn === false
+          ? "sign-in"
+          : null;
+  return {
+    name: c.name,
+    displayName: c.displayName,
+    held,
+    why: held === "sandbox" ? c.sandboxRefused : null,
+  };
+}
+
+/** What an organization's owner is told of one they stopped. */
+interface CodespaceStopped {
+  readonly state: MachineState;
+  readonly stateAt: number;
+}
+
+/** What one act did to each codespace it named, in the order they were named. */
+type CodespaceActed = { readonly name: string } & (
+  | { readonly done: true }
+  | { readonly done: false; readonly why: "not-found" }
+);
+
+/** Its machine's word of itself, or its queue's (Inbound.RunnerCodespaceMessage). */
+type CodespaceTold = Omit<RunnerCodespaceMessage, "kind" | "ownerId">;
+
+/** POST /codespaces/opened: what its machine makes ready. */
+interface CodespaceOpened {
+  /** What its person calls it. */
+  readonly name: string;
+  /** What their commits there are made as, until they set their own. */
+  readonly git: GitIdentity;
+  readonly on: { readonly repoId: number; readonly ref: string } | null;
+  /** Why its repository isn't to be cloned, in words its person reads; null: it is, or there's none. */
+  readonly refused: string | null;
+  /** The setup its person said to run, as it was at the commit they saw; null: none. */
+  readonly devcontainer: JobDevcontainer | null;
+}
+
+/** What its queue is still to be asked: up or down, and what they pressed about standing by. */
+interface CodespaceAsk {
+  readonly up: boolean | null;
+  readonly standing: boolean | null;
+  readonly asks: number;
 }
 
 /** A count, or that there are more than were counted. */
@@ -164,6 +283,7 @@ type CodespaceRow = {
   readonly stoppedBy: number | null;
   readonly signedIn: number | null;
   readonly everSignedIn: number;
+  readonly sandboxRefused: string | null;
   readonly standingBy: number;
   readonly choice: number;
   readonly agents: number;
@@ -175,6 +295,7 @@ type CodespaceRow = {
   readonly seq: number;
   readonly accessEndedAt: number | null;
   readonly orgSecrets: string;
+  readonly setup: string | null;
 };
 
 function onOfRow(row: CodespaceRow): CodespaceOn | null {
@@ -213,12 +334,17 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     stoppedBy: row.stoppedBy,
     signedIn: row.signedIn === null ? null : row.signedIn === 1,
     everSignedIn: row.everSignedIn === 1,
+    sandboxRefused: row.sandboxRefused,
     standingBy: row.standingBy === 1,
     choice: row.choice,
     agents: row.agents,
     seq: row.seq,
     accessEndedAt: row.accessEndedAt,
     orgSecrets: JSON.parse(row.orgSecrets) as string[],
+    setup:
+      row.setup === null
+        ? null
+        : (machineSetupOf(JSON.parse(row.setup)) ?? null),
     git:
       row.gitAt === null
         ? null
@@ -290,10 +416,19 @@ function parseCursor(text: string): CodespaceAfter | undefined {
 }
 
 export type {
+  CodespaceActed as Acted,
+  CodespaceStopped as Stopped,
   CodespaceAfter as After,
+  CodespaceAsk as Ask,
+  CodespaceChange as Change,
+  CodespaceMake as Make,
+  CodespaceTold as Told,
   CodespaceCount as Count,
   CodespaceGit as Git,
+  CodespaceHeld as Held,
+  CodespaceHeldWhy as HeldWhy,
   CodespaceOn as On,
+  CodespaceOpened as Opened,
   CodespacePage as Page,
   CodespaceQuery as Query,
   CodespaceRow as Row,
@@ -303,6 +438,7 @@ export type {
 };
 export {
   COUNTED,
+  EXPIRE_GRACE_MS,
   FIRST_NUMBER,
   IDLE_MINUTES,
   KEPT_LEAST_MS,
@@ -313,6 +449,7 @@ export {
   cursorOf,
   displayNames,
   fromCodespaceRow as fromRow,
+  heldOf,
   isCodespaceName as isName,
   nameOf,
   newNumber,

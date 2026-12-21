@@ -1693,6 +1693,15 @@ const REST_ROUTES: readonly Route[] = [
   },
   {
     aspect: "rest",
+    method: "POST",
+    path: "/api/v3/orgs/:org/members/:username/codespaces/:codespace_name/stop",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "An owner stops one on the organization's list, by its name there: 200 with the codespace as it then is: org-codespaces-list postStop (≤4: the org and the person in one directory batch, the Tenant's POST /codespaces/list/:id/stop, the person's Account's POST /codespaces/owner-stop with its claim, the repository from the directory).",
+  },
+  {
+    aspect: "rest",
     method: "GET",
     path: "/api/v3/orgs/:org/codespaces/access",
     accepts: [raw],
@@ -6280,6 +6289,15 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
   },
   {
     aspect: "principals",
+    method: "POST",
+    path: "/api/v3/agents/:owner/:name/grant/repositories",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 4,
+    summary:
+      "{repositories: [\"owner/name\"]}: one owner's repositories named for an agent that's made (githost#648), each checked on its owner's side on the caller's seal, added to its grant and given, as naming them at making does: the owner (1), the agent (1), the repositories as the caller reads them (1), its Account's POST /grant/named (1). 200 {login, version, not_given, takes_part}; 422 `repositories-not-given` naming each, or `too-many-owners` past one owner.",
+  },
+  {
+    aspect: "principals",
     method: "PUT",
     path: "/api/v3/agents/:owner/:name/may_start",
     accepts: [raw],
@@ -6504,6 +6522,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner",
+    method: "GET",
+    path: "/api/runner/codespace",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "What a person's own codespace is opened on, for its githostd as it comes up: verify (1), the person's Account's POST /codespaces/opened (1), the repository's name from the directory (1). {codespace: {name, git: {name, email}, repository: {name, ref} | null, refused, devcontainer}}. 404 for any other runner.",
+  },
+  {
+    aspect: "runner",
     method: "DELETE",
     path: "/api/runner",
     accepts: [raw],
@@ -6609,6 +6636,15 @@ const RUNNER_ROUTES: readonly Route[] = [
     subrequests: 2,
     summary:
       "A computer's own socket (docs/contributing/runners.md): verify (1), then the upgrade passed through to its queue's GET /socket (1), a Hibernatable WebSocket its jobs are pushed down. Nothing per job, nothing while idle; its close or silence is how githost sees it gone. 426 without Upgrade, 409 for a container.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/api/runner/ci/take",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "A person's computer takes a workflow job its queue handed it (githost#463, ci-take.ts): {repoId, jobId}. Verify (1), then the repository's POST /ci/computer-jobs/:jobId/take on the runner's seal (1), which checks the job was sent to this computer and opens its secrets. 200 the job as crates/runner one.rs JobReq; 403 another computer's; 409 one that's over; 422 another body.",
   },
   {
     aspect: "runner",

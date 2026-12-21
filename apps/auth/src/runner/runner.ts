@@ -8,7 +8,7 @@ import * as Caps from "../caps/caps.ts";
 import type * as Place from "../place/place.ts";
 
 /** What a runner is: a computer someone registered, or the container githost runs an agent in. */
-const RUNNER_KINDS = ["local", "container"] as const;
+const RUNNER_KINDS = ["local", "container", "codespace"] as const;
 type RunnerKind = (typeof RUNNER_KINDS)[number];
 
 /** A runner's name, at most, in characters. */
@@ -333,7 +333,8 @@ interface RunnerAllowedChange {
  * Whether `by` may start agents on a computer: whoever registered it, someone on its list, or an agent
  * of the owner's whose own session runs there (`beside`, its runner), starting helpers beside itself.
  * Being chosen for a computer is the owner's choice, and its helpers live with it; an agent anywhere
- * else, the owner's own in a container included, needs the list.
+ * else, the owner's own in a container included, needs the list. A person's own codespace has no list
+ * (program#474): only its person, and the agents at work in it, start agents there.
  */
 function mayStartOn(
   runner: RunnerVal,
@@ -341,7 +342,11 @@ function mayStartOn(
   listed: (runnerId: string) => boolean,
   beside: string | undefined,
 ): boolean {
-  return runner.createdBy === by || listed(runner.id) || runner.id === beside;
+  return (
+    runner.createdBy === by ||
+    runner.id === beside ||
+    (runner.kind !== "codespace" && listed(runner.id))
+  );
 }
 
 /**

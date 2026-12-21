@@ -98,6 +98,7 @@ A push that holds another service's key is refused the same way, under the same 
 - **The formats are one list,** `crates/engine/outside-tokens.json`, read by the engine's scan of a push (`outside.rs`) and lib's of a transcript (`outside-tokens.ts`).
 - **A wrong match refuses somebody's honest push,** so a format is listed only if it can hardly be anything else: a fixed start and an exact shape, with the service's own checksum where there is one, and otherwise enough different characters that a placeholder isn't taken for a key. A format that only looks random isn't listed. Neither is one that's meant to be public, such as a Google browser key.
 - **One already in that file where the push began isn't new,** so a made-up key in a test is allowed once and doesn't refuse every later edit beside it. The same key put in another file is new there.
+- **So is a write made over the API** (`apps/repo/src/repo/leaked.ts`): a commit made from files (the contents API, `commit_files`, the web editor, the wiki, an applied suggestion), a file uploaded from a page, and an object made over the git database API, which the engine looks through as it does a push. A merge isn't looked through for one: the files it brings together were stored already. Its refusal names a placeholder for each key, at the same unblock page as a push's, and once the writer takes it, the same request goes in. It doesn't ask whether the file had the key already: the bypass covers a fixture's.
 - **An import isn't refused for one.** Its history was published somewhere else already, and refusing it protects nothing.
 - **What's kept is a hash, a type and a place,** and only for a refusal's bypass. A key that was let through is recorded nowhere but in the audit log's entry for the bypass, which doesn't name it.
 - **Never write a whole made-up key in this repository.** Put it together as the test runs, or GitHub's push protection refuses the mirror.
@@ -111,6 +112,13 @@ githost's Workers trust one another through signed statements, and a few keys se
 - **One key, one purpose,** and every statement names its purpose, so one kind can't pass for another and each key can be replaced alone.
 - **Every key is a ring.** The first entry signs, every entry verifies, and what's signed names its key. So replacing one is add, switch, drop.
 - **Tokens and sessions are stored as hashes,** so a copy of storage holds nothing that signs in.
+
+## The record of who did it
+
+**Every change to a secret, a saved key or who gets one is in the owner's audit log,** written in the change's own transaction. Database triggers write the entries, so a new route can't forget one, and a change made with nobody named as its author fails. An entry has the secret's name and its version, never its value, sealed or not. So whoever names a secret after something private puts that in the log.
+
+- **A repository's log entries go to its owner's log,** and a transfer's go to both owners'. A repository's Codespaces secrets are deleted when it moves to a new owner, since they were chosen by people who no longer run it.
+- **What stood before recording began has an entry by nobody,** `already-there`.
 
 ## Before you change it
 

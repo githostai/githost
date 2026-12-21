@@ -24,6 +24,7 @@ import {
   createAgentWithoutToken,
   getGrant,
   makePlaceholder,
+  nameRepositories,
   replaceAgentTokens,
   reassignAgent,
   resolveAgent,
@@ -50,6 +51,7 @@ import { iso } from "@githost/github-shapes/time";
 import { simpleUser } from "@githost/github-shapes/users";
 import { HttpError } from "@githost/lib/http-error";
 import {
+  idsOf,
   parseGrant,
   parseNewGrant,
   requireKnown,
@@ -625,6 +627,66 @@ async function putAgentGrant(
 }
 
 /**
+ * @route POST /api/v3/agents/:owner/:name/grant/repositories
+ * {repositories: ["owner/name"]}: one owner's repositories named for an agent that's made (githost#648), each
+ * checked, added to its grant and given, as naming them at making does. auth decides who may: whoever sets its
+ * grant. Refusals name each repository as it was asked for.
+ */
+async function postAgentGrantRepositories(
+  call: RestCall,
+  owner: string,
+  name: string,
+): Promise<Response> {
+  const body = await bodyOf(call.request);
+  requireKnown(body, ["repositories"], "");
+  const asked = body["repositories"];
+  if (
+    !Array.isArray(asked) ||
+    asked.length === 0 ||
+    !asked.every((n): n is string => typeof n === "string" && n.includes("/"))
+  )
+    throw invalid('repositories is required: a list of "owner/name"');
+  const caller = await signedIn(call);
+  const agent = await agentNamed(call, caller.seal, owner, name);
+  const ids = await idsOf(asked, readableBy(call, caller));
+  const nameOf = (id: number): string => asked[ids.indexOf(id)] ?? String(id);
+  try {
+    const view = await nameRepositories(
+      { AccountDomain: call.env.AccountDomain, token: caller.seal },
+      { accountId: agent.accountId },
+      ids,
+    );
+    return json({
+      login: agent.login,
+      version: view.version,
+      not_given: view.notGiven.map(nameOf),
+      takes_part: view.takesPart.map(nameOf),
+    });
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.status !== 422) throw error;
+    const said = (text: string): string =>
+      text.replace(
+        /\brepository (\d+)\b/g,
+        (_all, id: string) => "repository " + nameOf(Number(id)),
+      );
+    throw new HttpError({
+      status: 422,
+      type: error.type,
+      message: said(error.message),
+      errors: error.errors?.map((e) =>
+        e.resource === "Repository"
+          ? {
+              ...e,
+              field: nameOf(Number(e.field)),
+              message: e.message === undefined ? undefined : said(e.message),
+            }
+          : e,
+      ),
+    });
+  }
+}
+
+/**
  * @route POST /api/v3/users/:agent/retire
  * End an agent for good (docs/api/accounts.md): the agent by owner/name, retired too (1), then auth's POST /retire at its Account, on the
  * caller's seal, which decides who may (its creator, its chain, its owner, an owner of the org that
@@ -757,6 +819,7 @@ async function postAdopt(
 export {
   deleteAdminUser,
   getAgentGrant,
+  postAgentGrantRepositories,
   putAgentGrant,
   putAgentMayStart,
   postAdminOrganization,

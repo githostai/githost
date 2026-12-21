@@ -381,8 +381,7 @@ fn running_as(home: &std::path::Path, cfg: &config::Config) -> String {
         None => String::new(),
     };
     let mut said = format!(
-        "{}\n{whose}{computer}.{for_where}\nUp to {} at once: \
-         change `capacity` in {} for more or fewer.",
+        "{}\n{whose}{computer}.{for_where}\nUp to {} at once (`capacity` in {}).",
         githostd::sign_in::STANDS_BY,
         cfg.capacity,
         githostd::trust::shown(&home.join("config.json"))
@@ -499,8 +498,23 @@ fn run(home: PathBuf, in_container: bool) {
     let r = runner::Runner::new(home.clone(), cfg, &token, memory);
     r.restore_behind();
     on_stop();
+    // Said once githost has heard this computer, so the page says the same as soon as it's said here.
     if let Some(cfg) = &said_as {
-        println!("{}", running_as(&home, cfg));
+        let said = std::sync::Arc::new(AtomicBool::new(false));
+        let (lines, s) = (running_as(&home, cfg), said.clone());
+        r.when_heard(move || {
+            s.store(true, Ordering::SeqCst);
+            println!("{lines}");
+        });
+        let site = cfg.host().trim_start_matches("https://").to_string();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(15));
+            if !said.load(Ordering::SeqCst) && !STOP.load(Ordering::Relaxed) {
+                println!(
+                    "githost-runner can't reach {site} yet. It stands by for your agents once it can."
+                );
+            }
+        });
     }
     let r2 = r.clone();
     std::thread::spawn(move || {
@@ -618,6 +632,12 @@ fn join(
     let Some(code) = code else {
         die(format!("join needs a code from githost. {HOW_TO_JOIN}"))
     };
+    // A codespace is on githost from the start, as its person's, with its githost-runner at this home.
+    #[cfg(unix)]
+    if githostd::standing_by::answers(&config::home(None, false)) {
+        println!("This codespace is already on githost, for you. Run githost-runner.");
+        return;
+    }
     let host = host.unwrap_or_else(|| "https://githost.ai".into());
     // Where Claude Code's sandbox can't run, the question says why and what working without it means,
     // and the yes covers that. Claude Code missing or too old doesn't stop the join: it's said at the
@@ -772,7 +792,7 @@ fn main() {
             // In a codespace one is running already: this one stands by in front of it.
             #[cfg(unix)]
             if let Some(stood) = githostd::standing_by::front(
-                &config::home(None, true),
+                &config::home(None, false),
                 &config::Config::default().claude,
             ) {
                 return stood.unwrap_or_else(|e| die(e));

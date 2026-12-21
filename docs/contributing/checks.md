@@ -37,7 +37,7 @@ That leaves a small chance that two good changes break each other's tests, which
 
 ## What it can't see
 
-- **A test that serves githost, even one you just changed.** Anything in `tests/api`, `tests/web`, `tests/ui` or `tests/system` that does is checked for types and never run.
+- **A test that serves githost, even one you just changed.** Anything in `tests/web`, `tests/ui` or `tests/system` that does is checked for types and never run. `tests/api` is the exception where the check runs on GitHub's machines: `gate.ts --plan` adds the API shard that holds each changed part, and for a helper the shards of the parts that import it. Changing `run.ts`, or a file it imports, adds all three. Checked here (`--here`, or without the program's `away.ts`), an API test still doesn't run: use `node scripts/gate.ts --only api/2`.
 - **The web pages your change reaches.** A pull request runs their checks and `check.ts` doesn't, so a plain push to `main` hasn't had them.
 - **What keeps agents to their own files on someone's computer.** It's in no suite, since a sandbox can't start inside another. Before you merge a change to `crates/githostd/src/walls.rs`, to how githostd starts a session or to the plugin's hooks, run `.github/workflows/walls.yml` on your branch.
 - **A test that reaches your change over HTTP** without importing it or being named for it.
@@ -56,11 +56,12 @@ The workflows ask for this on a githost. GitHub, where the public mirror is, ski
 | A push to `main`           | Types, lint and format of everything, and a few unit tests (`push.yml`)                       |
 | Each night                 | Every suite (`gate.ts --all`)                                                                 |
 
-While `main` is moving, the program building githost also runs the unit tests, types and row limits on it about every half hour, and every suite about every two hours. Before githost.ai is deployed, it runs every suite on the exact commit it deploys, and not on `main`'s tip. It also runs [the upgrade test](storage.md#try-it-on-data-the-live-version-wrote) from the commit githost.ai is on to that one. No suite holds it, since only a deploy knows both.
+While `main` is moving, the program building githost also runs the unit tests, types and row limits on it about every half hour, and every suite about every two hours. Before githost.ai is deployed, it runs every suite on the exact commit it deploys, and not on `main`'s tip. It also runs [the upgrade test](storage.md#try-it-on-data-the-live-version-wrote) from the commit githost.ai is on to that one. No suite holds it, since only a deploy knows both. githost.ai's deploy refuses to start without that test's pass for the exact commit, so a fix that moves the commit at the last moment needs a new run. Deploy 44 went up 21 commits past the one tested, and nothing caught it.
 
 - **A test runs only if a suite in `scripts/gate.ts` takes it.** Two deploys went out on the word of a run that had left out 32 of the 34 files in `tests/system`. Give a suite a whole folder, not a list of files.
 - **A reworded query is caught before anything runs.** `tests/system/rows-plans.json` lists the queries allowed to read a whole table, by their text. When your change takes words out of the source that a listed query holds, `check.ts` and a landing's `gate.ts --preflight` name that query, so you can give the list its new words. A new query is seen only by the rows suite, in main's whole run.
 - **A web page's checks are found by page.** `tests/web/pages.json` says which checks request each page, and `gate.ts --plan` picks those your change reaches by imports. A change to `apps/auth/src` runs all of them, because any rule there can refuse any signed-in page, and no import shows it. Two rules hold only in a whole run: that every page is requested, and that no page's calls grow with what's stored.
+- **Whether a failure is `main`'s own:** in the program building githost, `node $CARGO_HOME/../away.ts --ref main -- --only api/2` runs that suite on `main`'s tip on a GitHub machine, with nothing of yours. `--ref <commit>` does the same on any commit, fetched from the program's server if your clone doesn't have it (name it in full). Name suites as `gate.ts --only` takes them.
 - **Read a failure before you blame the change.** It may be a test of the old behavior, which goes to whoever changed it, or a fault in what deploys, which holds the deploy. A run refused before any test starts says nothing about the commit.
 
 ## When a use costs too many rows
