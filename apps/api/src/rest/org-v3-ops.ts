@@ -2,6 +2,8 @@
 // billing.md, rate-limits.md), so gh and Octokit callers work:
 //
 //   PATCH  /orgs/:org {name, description, default_repository_permission, …} → the org (owners)
+//   DELETE /orgs/:org                                       → 202, deleted      (owners signed in)
+//   POST   /orgs/:org/restore                               → the org           (owners signed in)
 //   PUT    /orgs/:org/memberships/:username {role}          → the membership     (owners; a site
 //          administrator, to name an owner where none can act)
 //   DELETE /orgs/:org/members/:username, /memberships/:u    → 204                (owners; self)
@@ -27,6 +29,7 @@
 // Subrequests beyond the caller's (routes.ts adds CALLER_CALLS) are each function's BOUNDS.
 
 import { updateProfile } from "@githost/auth/account-client";
+import * as DeletionClient from "@githost/auth/deletion-client";
 import { getPlanUsage } from "@githost/auth/plan-client";
 import * as PlaceClient from "@githost/auth/place-client";
 import { setRateCaps } from "@githost/auth/ratelimit-client";
@@ -35,6 +38,7 @@ import {
   agentsByLogins,
   agentsByLoginsQuery,
   batch,
+  deletedOrgByLogin,
 } from "@githost/directory/read";
 import { issueTypeShape } from "@githost/github-shapes/issues";
 import {
@@ -67,6 +71,8 @@ import { json, pageQueryOf, pageResponse } from "./rest-http.ts";
 /** Each route's subrequests beyond the caller's. */
 const BOUNDS = {
   patchOrg: 3 + Orgs.BOUNDS.getOrg,
+  deleteOrg: 2,
+  restoreOrg: 2 + Orgs.BOUNDS.getOrg,
   putMembership: 4,
   deleteMember: 2,
   setPublicMember: 2,
@@ -264,6 +270,40 @@ async function patchOrg(call: RestCall, login: string): Promise<Response> {
     );
   if (base !== undefined)
     await TenantClient.putBase(deps.tenant, { tenantId: org.id }, base);
+  return json(await Orgs.getOrg(deps, org.login));
+}
+
+/**
+ * @route DELETE /api/v3/orgs/:org
+ *
+ * GitHub's: an owner deletes the organization, and it answers 202 as its agents stop. auth decides on
+ * the caller's own seal, and takes only a session an owner signed in to: a token is 403
+ * `sign-in-required`, whoever's it is.
+ */
+async function deleteOrg(call: RestCall, login: string): Promise<Response> {
+  const deps = await depsOf(call, WRITE_METER);
+  const org = await orgNamed(deps, login);
+  await DeletionClient.deleteOrg(deps.auth, { accountId: org.id });
+  return json({}, 202);
+}
+
+/**
+ * @route POST /api/v3/orgs/:org/restore
+ *
+ * githost's own: an owner restores a deleted organization within its window, on the same terms as the
+ * delete. Its login resolves to nothing while it's deleted, so it's found by the directory's own
+ * lookup (1); 404 for one that isn't deleted, and to anyone outside it.
+ */
+async function restoreOrg(call: RestCall, login: string): Promise<Response> {
+  const deps = await depsOf(call, WRITE_METER);
+  const org = await deletedOrgByLogin(deps.directory, login);
+  if (org === undefined)
+    throw new HttpError({
+      status: 404,
+      type: "not_found",
+      message: "Not Found",
+    });
+  await DeletionClient.restoreOrg(deps.auth, { accountId: org.id });
   return json(await Orgs.getOrg(deps, org.login));
 }
 
@@ -1001,7 +1041,9 @@ export {
   putIssueType,
   deleteIssueType,
   getTeamRepos,
+  deleteOrg,
   patchOrg,
+  restoreOrg,
   patchOrgAgent,
   postTeam,
   putMembership,

@@ -111,6 +111,66 @@ function markChanged(sql: SqlStorage, number: number): number[] {
     .map((r) => r.project_id);
 }
 
+/** Whether any issue or pull request here is a Project's item. */
+const anyMember = (sql: SqlStorage): boolean =>
+  sql.exec("SELECT 1 FROM project_items WHERE number > 0 LIMIT 1").toArray()
+    .length > 0;
+
+/** The issues and pull requests that carry a label, or are in a milestone, from number `from`: `limit` at most. */
+function carrying(
+  sql: SqlStorage,
+  of: { readonly kind: "label" | "milestone"; readonly id: number },
+  from: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ number: number }>(
+      of.kind === "label"
+        ? "SELECT number FROM issue_labels INDEXED BY issue_labels_label WHERE label_id = ? AND number >= ? ORDER BY number LIMIT ?"
+        : "SELECT number FROM issues INDEXED BY issues_milestone WHERE milestone = ? AND number >= ? ORDER BY number LIMIT ?",
+      of.id,
+      from,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.number);
+}
+
+/** The Projects issue `number` is an item of, after `projectId`: `limit` at most. */
+function holdersAfter(
+  sql: SqlStorage,
+  number: number,
+  projectId: number,
+  limit: number,
+): number[] {
+  return sql
+    .exec<{ project_id: number }>(
+      "SELECT project_id FROM project_items WHERE number = ? AND project_id > ? ORDER BY project_id LIMIT ?",
+      number,
+      projectId,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.project_id);
+}
+
+/** Marks one item waiting. False when it already was: that message will read the change too. */
+function markWaiting(
+  sql: SqlStorage,
+  number: number,
+  projectId: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "UPDATE project_items SET pending = 1 WHERE number = ? AND project_id = ? AND pending = 0 RETURNING project_id",
+        number,
+        projectId,
+      )
+      .toArray().length > 0
+  );
+}
+
 /** A message for it runs: no longer waiting. False when the row is gone (the item left). */
 function take(sql: SqlStorage, number: number, projectId: number): boolean {
   return (
@@ -353,6 +413,10 @@ function takeOffer(
 
 export type { ItemStatus, Listed, ListedPage, Membership };
 export {
+  anyMember,
+  carrying,
+  holdersAfter,
+  markWaiting,
   markSubOffered,
   projectsOf,
   issuesNamedBy,
