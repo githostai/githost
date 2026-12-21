@@ -1560,7 +1560,7 @@ function settleReview(
   now: number,
 ): void {
   const { sql } = access.context;
-  // can() gives every act a role; one without would read as given when only writers could (COUNTS).
+  // can() gives every act a role, and a verdict without one would count for nothing (COUNTS).
   if (state !== "COMMENTED" && acting.act.role === null)
     forbidden("a verdict needs a role on this repository");
   const tell = asked.tell ?? reviewTell();

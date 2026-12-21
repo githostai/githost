@@ -3523,6 +3523,29 @@ async function patchColumn(
 }
 
 /**
+ * Which of these people are agents retired or revoked, as the directory has them: one read, and none
+ * when no agent is among them. Asked before a change is written, so the answer can't fail after it.
+ */
+async function goneAmong(
+  ctx: ProjectContext,
+  people: readonly Projects.ProjectPerson[],
+): Promise<ReadonlyMap<number, "retired" | "revoked">> {
+  const agents = [
+    ...new Set(people.filter((p) => p.type === "Bot").map((p) => p.id)),
+  ];
+  return agents.length === 0 ? new Map() : ctx.ports.agentsGone(agents);
+}
+
+/** The collaborators there are to show: every one but the agents in `gone`. */
+const collaboratorsBut = (
+  ctx: ProjectContext,
+  gone: ReadonlyMap<number, "retired" | "revoked">,
+): Projects.Collaborator[] =>
+  ProjectsSql.selectCollaborators(ctx.sql).filter(
+    (c) => !gone.has(c.person.id),
+  );
+
+/**
  * updateProjectV2Collaborators: an admin's. Each set gives a person or an agent a role on this
  * Project, or takes it away ("none"); the answer is every collaborator after it.
  */
@@ -3537,18 +3560,11 @@ async function updateCollaborators(
   // undone, so a retired agent's role is deleted as the list next changes, and that stands even when
   // the change below is refused. A revoked one's is kept and only left out of the answer: restoring
   // the agent brings it back, and the directory can go on saying revoked for a while after a restore.
-  // Any other read that shows collaborators leaves gone agents out too.
-  const agents = [
-    ...new Set(
-      [...had.map((c) => c.person), ...sets.map((x) => x.person)]
-        .filter((p) => p.type === "Bot")
-        .map((p) => p.id),
-    ),
-  ];
-  const gone =
-    agents.length === 0
-      ? new Map<number, "retired" | "revoked">()
-      : await ctx.ports.agentsGone(agents);
+  // Every other answer that shows collaborators leaves gone agents out too (collaboratorsBut).
+  const gone = await goneAmong(ctx, [
+    ...had.map((c) => c.person),
+    ...sets.map((x) => x.person),
+  ]);
   for (const x of sets)
     if (x.role !== "none" && gone.has(x.person.id))
       invalid(
@@ -3581,9 +3597,7 @@ async function updateCollaborators(
   );
   return {
     ...framed(ctx),
-    collaborators: ProjectsSql.selectCollaborators(ctx.sql).filter(
-      (c) => !gone.has(c.person.id),
-    ),
+    collaborators: collaboratorsBut(ctx, gone),
     teams: ProjectsSql.selectTeamCollaborators(ctx.sql),
   };
 }
@@ -3593,8 +3607,8 @@ async function updateCollaborators(
  * teams). Each set gives one of the organization's teams a role here, or takes it away ("none"); a
  * member of the team then holds at least that role, as a person. The web names the team from the
  * organization's own list, so an id that isn't one of its teams is one nobody is in, and grants
- * nothing. The answer is every collaborator and team after it. The Tenant (1), then the directory's
- * copy for the team's page (1).
+ * nothing. The answer is every collaborator and team after it. The Tenant (1), the directory for its
+ * agents (1), then the directory's copy for the team's page (1).
  */
 async function updateTeamCollaborators(
   ctx: ProjectContext,
@@ -3613,6 +3627,10 @@ async function updateTeamCollaborators(
     invalid(
       `a Project gives at most ${String(Projects.MAX_TEAM_COLLABORATORS)} teams a role`,
     );
+  const gone = await goneAmong(
+    ctx,
+    ProjectsSql.selectCollaborators(ctx.sql).map((c) => c.person),
+  );
   ProjectsAudit.act(
     ctx.storage,
     { actor: ctx.actor, ownerId: project.ownerId, now: ctx.now },
@@ -3624,25 +3642,30 @@ async function updateTeamCollaborators(
   await ctx.ports.teamsTold(project.id, project.ownerId, teams);
   return {
     ...framed(ctx),
-    collaborators: ProjectsSql.selectCollaborators(ctx.sql),
+    collaborators: collaboratorsBut(ctx, gone),
     teams,
   };
 }
 
-/** GET /access: an admin's, as GitHub's Manage access is. The Tenant (1). */
+/** GET /access: an admin's, as GitHub's Manage access is. The Tenant (1), and the directory for its agents (1). */
 async function access(ctx: ProjectContext): Promise<Projects.FramedAccess> {
   const { role } = await allowed(ctx, "admin");
+  const gone = await goneAmong(
+    ctx,
+    ProjectsSql.selectCollaborators(ctx.sql).map((c) => c.person),
+  );
   return {
     ...framed(ctx),
     role,
-    collaborators: ProjectsSql.selectCollaborators(ctx.sql),
+    collaborators: collaboratorsBut(ctx, gone),
     teams: ProjectsSql.selectTeamCollaborators(ctx.sql),
   };
 }
 
 /**
  * PUT /base-role: an admin's, on an organization's Project (422 else: a person has no members).
- * What every member may do here; a collaborator's own role holds when it's higher. The Tenant (1).
+ * What every member may do here; a collaborator's own role holds when it's higher. The Tenant
+ * (1), and the directory for its agents (1).
  */
 async function setBaseRole(
   ctx: ProjectContext,
@@ -3651,6 +3674,10 @@ async function setBaseRole(
   const { project, role } = await allowed(ctx, "admin");
   if (project.ownerType !== "Organization")
     invalid("only an organization's Project has a base role");
+  const gone = await goneAmong(
+    ctx,
+    ProjectsSql.selectCollaborators(ctx.sql).map((c) => c.person),
+  );
   ProjectsAudit.act(
     ctx.storage,
     { actor: ctx.actor, ownerId: project.ownerId, now: ctx.now },
@@ -3661,7 +3688,7 @@ async function setBaseRole(
   return {
     ...framed(ctx),
     role,
-    collaborators: ProjectsSql.selectCollaborators(ctx.sql),
+    collaborators: collaboratorsBut(ctx, gone),
     teams: ProjectsSql.selectTeamCollaborators(ctx.sql),
   };
 }
