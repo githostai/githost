@@ -592,6 +592,60 @@ describe("issues over HTTP", () => {
 });
 
 describe("deleting an issue (githost#551)", () => {
+  it("takes it out of its owner's search and lists, and a restore puts it back with its text", async () => {
+    const base = fakes(new Map());
+    const sent: Record<string, unknown>[] = [];
+    const f: Fakes = {
+      ...base,
+      ports: {
+        ...base.ports,
+        tenant: {
+          ...base.ports.tenant,
+          deliver: (tenantId, batch) => {
+            sent.push(...batch.events.map((e) => ({ ...e })));
+            return base.ports.tenant.deliver(tenantId, batch);
+          },
+        },
+      },
+    };
+    const { stub, repoId } = await repo("public", f);
+    await call(stub, OWNER, "POST", "/issues", {
+      title: "A secret in the title",
+      body: "And a token in the body.",
+    });
+    await call(stub, OWNER, "POST", "/issues/1/comments", {
+      body: "Quoting the token.",
+    });
+    await drained(stub);
+
+    sent.length = 0;
+    await call(stub, OWNER, "DELETE", "/issues/1");
+    await drained(stub);
+    expect(sent).toContainEqual(
+      expect.objectContaining({ type: "review/removed", repoId, number: 1 }),
+    );
+    expect(sent.map((e) => e["type"])).not.toContain("review/upsert");
+    // Nothing the delete sends carries what was deleted.
+    expect(JSON.stringify(sent)).not.toMatch(/secret|token/);
+
+    sent.length = 0;
+    await call(stub, OWNER, "POST", "/issues/1/restore");
+    await drained(stub);
+    expect(sent).toContainEqual(
+      expect.objectContaining({
+        type: "review/upsert",
+        entry: expect.objectContaining({
+          number: 1,
+          title: "A secret in the title",
+        }) as unknown,
+        text: {
+          body: "And a token in the body.",
+          comments: "Quoting the token.",
+        },
+      }),
+    );
+  });
+
   it("hides it from an admin's delete, restores it as it was, and purges it for good, its number kept", async () => {
     const f = fakes(new Map([[MEMBER, "write"]]));
     const { stub } = await repo("public", f);

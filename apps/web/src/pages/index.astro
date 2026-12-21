@@ -335,6 +335,8 @@ const past = (totals?.stops.left_out ?? []).filter((l) => l.reason === "past-the
   .hm-start-self { margin: var(--space-inline) 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
   /* The one main way in: a sentence, then its button, a step apart from the parts below. */
   .hm-begin { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-inline) var(--space-parts); padding-block-end: var(--space-parts); border-block-end: 1px solid var(--border-muted); }
+  /* On its own, with no parts below, it has nothing to be set apart from. */
+  .hm-begin:last-child { padding-block-end: 0; border-block-end: 0; }
   .hm-begin p { margin: 0; max-inline-size: var(--measure); }
   .hm-start-after { margin: var(--space-parts) 0 0; color: var(--fg-muted); font-size: var(--text-sm); }
   .hm-start-lede { margin: 0 0 var(--space-parts); color: var(--fg-muted); font-size: var(--text-sm); }
