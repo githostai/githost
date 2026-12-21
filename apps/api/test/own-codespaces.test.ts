@@ -360,6 +360,55 @@ describe("a person's own codespaces through GitHub's Codespaces API", () => {
     });
   });
 
+  it("answers a start past a limit for the month 402, as GitHub does, with the limit; a make is 403", async () => {
+    const message = "mona has used 1100 minutes of machine time and CI";
+    const over = {
+      type: "over-limit",
+      message,
+      planLimit: {
+        code: "ci_minutes_limit",
+        account: "mona",
+        plan: "free",
+        setBy: "plan",
+        used: 1100,
+        included: 1000,
+        refusedAt: 1100,
+        until: Date.UTC(2027, 0, 1),
+        page: "https://githost.test/settings/billing",
+      },
+    };
+    const over403 = fakeWorld({
+      repo: () => ({ status: 200, body: { ...REPO_VIEW, inside: true } }),
+      account: (s: Sent) =>
+        s.method === "POST" && /^\/codespaces(\/start)?$/.test(s.path)
+          ? { status: 403, body: over }
+          : s.method === "GET" && s.path === "/codespaces/" + NAME
+            ? { status: 200, body: VAL }
+            : undefined,
+    });
+    const auth = "Bearer " + over403.accounts.admin.token;
+    const body = {
+      message,
+      code: "ci_minutes_limit",
+      hint: over.planLimit.page,
+      plan_limit: { set_by: "plan", lifts_at: "2027-01-01T00:00:00.000Z" },
+    };
+    expect(
+      await call(
+        over403,
+        "POST",
+        "/api/v3/user/codespaces/" + NAME + "/start",
+        { auth },
+      ),
+    ).toMatchObject({ status: 402, body });
+    expect(
+      await call(over403, "POST", "/api/v3/user/codespaces", {
+        auth,
+        body: { repository_id: 501, machine: "standard-2" },
+      }),
+    ).toMatchObject({ status: 403, body });
+  });
+
   it("answers 404 for one that isn't the caller's, and 422 for deleting an agent's machine", async () => {
     const w = world(true, { done: false, why: "not-found" });
     const auth = "Bearer " + w.accounts.admin.token;

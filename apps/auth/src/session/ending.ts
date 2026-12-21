@@ -293,7 +293,7 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   "no-machine": { words: null, act: "start" },
   "machine-minutes": {
     words:
-      "is waiting: its account's machine minutes for the month are used up. It carries on when the month turns or the plan has more",
+      "is waiting: its account has used this month's minutes on githost. It carries on when the month turns or the plan has more",
     act: "billing",
   },
   "machine-limit": {
