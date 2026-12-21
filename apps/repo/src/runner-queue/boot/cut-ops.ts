@@ -51,7 +51,9 @@ function cutOff(
  * found it so), or Claude Code crashed in the middle of it (`harness-failed`). Asleep,
  * saying how (`cut`), for the agent's Account to wake it: only that knows what holds the agent (a stop,
  * a spent budget, a goal done or cleared), and its wake reaches this runner as any other does. The
- * MAX_CUTS-th in a row is asleep, failed, and not woken. Not found: a 404.
+ * MAX_CUTS-th in a row is asleep, failed, and not woken. In a codespace, Claude refusing the turn for want of
+ * a sign-in (`credential`) is one too. A row ends with a turn that ended
+ * (`afterTurn`: an idle session isn't asleep, so the runner says so with the cut). Not found: a 404.
  *
  * A computer off for longer than the link's grace had its session put to sleep as lost, before anyone
  * could know whether a turn was under way. Back now, its githostd says one was: the session was running
@@ -63,6 +65,8 @@ function stopped(
   id: string,
   cause: RunnerQueue.CutCause,
   now: number,
+  /** A turn ended since it was last started: whatever cut it off before is over. */
+  afterTurn = false,
 ): {
   readonly found: boolean;
   readonly moved: RunnerQueue.QueueSession | undefined;
@@ -75,11 +79,16 @@ function stopped(
     return { found: true, moved: undefined };
   // Its Account hears it run before it hears it cut off: a sleep after a sleep is no move there.
   if (lost) SessionsOps.moveSession(context, s.id, "running", now);
-  const cuts = SessionsSql.setCuts(
-    sql,
-    s.id,
-    !lost && now - s.since >= RAN_WELL_MS ? 1 : s.cuts + 1,
-  );
+  // One in a codespace whose sign-in ran out is woken only once somebody has signed in again, since its
+  // queue holds the wake until then (codespace/standing-by.ts). So it can't go round, and isn't counted.
+  const cuts =
+    cause === "credential"
+      ? 0
+      : SessionsSql.setCuts(
+          sql,
+          s.id,
+          afterTurn || (!lost && now - s.since >= RAN_WELL_MS) ? 1 : s.cuts + 1,
+        );
   const how = CUT_HOW[cause];
   return {
     found: true,
@@ -102,10 +111,14 @@ const MACHINE_STOPPED = "its machine stopped in the middle of its turn";
 /** How Claude Code crashed under it. auth reads these words for the cause (ending.ts). */
 const CRASHED = "Claude Code crashed in the middle of its turn";
 
+/** How a codespace's sign-in ran out under it. */
+const SIGNED_OUT = "nobody was signed in to Claude there any more";
+
 /** Each cut's words, as auth and the woken session read them. */
 const CUT_HOW: Readonly<Record<RunnerQueue.CutCause, string>> = {
   "machine-stopped": MACHINE_STOPPED,
   "harness-failed": CRASHED,
+  credential: SIGNED_OUT,
 };
 
 /** One running session of a container cut off: asleep, saying how for its Account to wake it, unless it's been cut MAX_CUTS in a row. */

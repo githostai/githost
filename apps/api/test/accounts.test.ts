@@ -3,7 +3,7 @@
 // answers is @githost/rest's, tested there.
 import { describe, expect, it } from "vitest";
 import { claimAt, fakeWorld } from "./fakes.ts";
-import { call } from "./http.ts";
+import { askedOfRepo, call } from "./http.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { planLimitResponse } from "../src/rest/rest-http.ts";
 
@@ -363,9 +363,7 @@ describe("REST v3 repository and account writes", () => {
       { auth },
     );
     expect([gone.status, gone.body]).toEqual([202, { removed: 1 }]);
-    expect(
-      w.sent.filter((s) => s.to === "repo").map((s) => s.method + " " + s.path),
-    ).toEqual([
+    expect(askedOfRepo(w).map((s) => s.method + " " + s.path)).toEqual([
       "GET /refs/kept?ref=refs%2Fheads%2Ftopic&limit=30",
       "POST /refs/kept/41/restore",
       "DELETE /refs/kept/41?name=refs%2Farchive%2Fheads%2Ftopic%2F19700101T000000Z-41",
@@ -404,9 +402,7 @@ describe("a ref deleted as GitHub's git refs API does", () => {
         )
       ).status,
     ).toBe(401);
-    expect(
-      w.sent.filter((s) => s.to === "repo").map((s) => s.method + " " + s.path),
-    ).toEqual([
+    expect(askedOfRepo(w).map((s) => s.method + " " + s.path)).toEqual([
       "DELETE /refs?ref=refs%2Fheads%2Ftopic",
       "DELETE /refs?ref=refs%2Fheads%2Fnope",
     ]);

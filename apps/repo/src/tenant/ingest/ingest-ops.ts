@@ -18,15 +18,17 @@ import * as FactsOps from "../facts/facts-ops.ts";
 import { ZERO_OID } from "../../refs/refs.ts";
 import * as FeedSql from "../feed/feed-sql.ts";
 import * as MadeOps from "../reach/made-ops.ts";
-import { grantOf, stopOf } from "../reach/reach-grant.ts";
+import { beforeOf, grantOf, stopOf } from "../reach/reach-grant.ts";
 import * as ReachAskersOps from "../reach/reach-askers-ops.ts";
 import * as AccessSetOps from "../reach/access-set-ops.ts";
 import * as AccessSetSql from "../reach/access-set-sql.ts";
 import * as ReachOps from "../reach/reach-ops.ts";
 import * as Reach from "../reach/reach.ts";
 import * as ReachSql from "../reach/reach-sql.ts";
+import * as TeamRanksOps from "../reach/team-ranks-ops.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
+import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import type * as Tenant from "../tenant.ts";
@@ -89,6 +91,8 @@ const isIntOrNull = (v: unknown): v is number | null => v === null || isInt(v);
 /** A row's last push: null, or the ref and who pushed it. */
 const isLastPush = (v: unknown): v is Directory.LastPush | null =>
   v === null || (isObject(v) && isStr(v.ref) && isIntOrNull(v.accountId));
+const isStored = (v: unknown): v is Usage.Stored =>
+  isObject(v) && isInt(v.bytes) && isInt(v.at);
 const isIds = (v: unknown): v is readonly number[] =>
   Array.isArray(v) && v.every(isInt);
 const isVisibility = (v: unknown): v is Directory.Visibility =>
@@ -155,7 +159,7 @@ function parseReview(v: unknown): Reviews.Entry | null {
     return null;
   const queue = v.kind === "pull" ? queueOf(v.queue) : null;
   if (queue === undefined) return null;
-  // `comments`, `pull`, `milestone` and `authorRelation` came later: an entry sent without them is still one.
+  // `comments`, `pull`, `milestone`, `authorRelation`, `blocked` and `blocking` came later: an entry sent without them is still one.
   const pull = v.kind === "pull" ? ReviewsOps.parsePull(v.pull) : null;
   return {
     repoId: v.repoId,
@@ -170,6 +174,8 @@ function parseReview(v: unknown): Reviews.Entry | null {
     requested: v.requested,
     labelIds: v.labelIds,
     parent: v.parent,
+    blocked: typeof v.blocked === "boolean" ? v.blocked : null,
+    blocking: typeof v.blocking === "boolean" ? v.blocking : null,
     typeId: v.typeId,
     createdAt: v.createdAt,
     updatedAt: v.updatedAt,
@@ -180,6 +186,23 @@ function parseReview(v: unknown): Reviews.Entry | null {
     pull,
     queue,
   };
+}
+
+/** What a review/blocks says of each issue; null when it doesn't read. */
+function blocksOf(v: unknown): readonly Reviews.Blocks[] | null {
+  if (!Array.isArray(v) || v.length > Reviews.MAX_BLOCKS) return null;
+  const out: Reviews.Blocks[] = [];
+  for (const i of v as readonly unknown[]) {
+    if (
+      !isObject(i) ||
+      !isInt(i.number) ||
+      typeof i.blocked !== "boolean" ||
+      typeof i.blocking !== "boolean"
+    )
+      return null;
+    out.push({ number: i.number, blocked: i.blocked, blocking: i.blocking });
+  }
+  return out;
 }
 
 /** A pull's queue entry, or null for none; undefined when it doesn't read. */
@@ -313,6 +336,8 @@ const RUN_STATES: readonly Listing.RunState[] = [
 ];
 /** The longest goal a run fact carries, in words or a repository's full name and an issue's number. */
 const MAX_GOAL = 1024;
+/** The longest `asksOn` or `asksThing` a run may carry: a kind, or `commit/<sha>` at most. */
+const MAX_ASK_PART = 200;
 /** The longest model id or effort a model fact carries, and the most models its cap names. */
 const MAX_MODEL = 128;
 const MAX_MODELS = 64;
@@ -396,6 +421,16 @@ function parseEvent(v: unknown): StreamEvent | null {
         (v.session === null || (isStr(v.session) && v.session !== "")) &&
         // Absent from a run its Account wrote before it said so.
         (v.resting === undefined || isIntOrNull(v.resting)) &&
+        // Absent from a run its Account wrote before it said whom it asks.
+        (v.asks === undefined || isIntOrNull(v.asks)) &&
+        (v.asksAt === undefined || isIntOrNull(v.asksAt)) &&
+        (v.asksOn === undefined ||
+          v.asksOn === null ||
+          (isStr(v.asksOn) && v.asksOn.length <= MAX_ASK_PART)) &&
+        (v.asksRepo === undefined || isIntOrNull(v.asksRepo)) &&
+        (v.asksThing === undefined ||
+          v.asksThing === null ||
+          (isStr(v.asksThing) && v.asksThing.length <= MAX_ASK_PART)) &&
         (v.goal === null || (isStr(v.goal) && v.goal.length <= MAX_GOAL))
         ? {
             ...base,
@@ -405,6 +440,23 @@ function parseEvent(v: unknown): StreamEvent | null {
             since: v.since,
             session: v.session,
             resting: v.resting ?? null,
+            asks: v.asks ?? null,
+            asksAt:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksAt ?? null),
+            asksOn:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksOn ?? null),
+            asksRepo:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksRepo ?? null),
+            asksThing:
+              v.asks === undefined || v.asks === null
+                ? null
+                : (v.asksThing ?? null),
             goal: v.goal,
             stopped,
           }
@@ -517,6 +569,25 @@ function parseEvent(v: unknown): StreamEvent | null {
         ? { ...base, type: v.type, accountId: v.accountId, limits }
         : null;
     }
+    case "account/deletion": {
+      const d = v.deletion;
+      if (!isInt(v.accountId)) return null;
+      if (d === null)
+        return {
+          ...base,
+          type: v.type,
+          accountId: v.accountId,
+          deletion: null,
+        };
+      return isObject(d) && isInt(d.at) && isInt(d.by) && isInt(d.until)
+        ? {
+            ...base,
+            type: v.type,
+            accountId: v.accountId,
+            deletion: { at: d.at, by: d.by, until: d.until },
+          }
+        : null;
+    }
     case "account/caps":
       return isInt(v.accountId) && isInt(v.repositories) && v.repositories > 0
         ? {
@@ -612,7 +683,7 @@ function parseEvent(v: unknown): StreamEvent | null {
         isIntOrNull(v.parentId) &&
         isInt(v.updatedAt) &&
         isIntOrNull(v.pushedAt) &&
-        (v.pushedBytes === undefined || isInt(v.pushedBytes)) &&
+        (v.stored === undefined || isStored(v.stored)) &&
         isLastPush(v.lastPush) &&
         isInt(v.refs) &&
         isInt(v.openPulls) &&
@@ -632,9 +703,7 @@ function parseEvent(v: unknown): StreamEvent | null {
             lastPush: v.lastPush,
             refs: v.refs,
             openPulls: v.openPulls,
-            ...(v.pushedBytes === undefined
-              ? {}
-              : { pushedBytes: v.pushedBytes }),
+            ...(v.stored === undefined ? {} : { stored: v.stored }),
             ...(v.archived === undefined ? {} : { archived: v.archived }),
             ...(v.topics === undefined ? {} : { topics: v.topics }),
             ...(v.publicStatuses === undefined
@@ -745,6 +814,12 @@ function parseEvent(v: unknown): StreamEvent | null {
             commenters: v.commenters,
           }
         : null;
+    case "review/blocks": {
+      const issues = blocksOf(v.issues);
+      return isInt(v.repoId) && issues !== null
+        ? { ...base, type: v.type, repoId: v.repoId, issues }
+        : null;
+    }
     case "review/removed":
       return isInt(v.repoId) && isInt(v.number)
         ? { ...base, type: v.type, repoId: v.repoId, number: v.number }
@@ -844,6 +919,7 @@ function applyEvent(
     case "account/renamed":
     case "account/profile":
     case "account/deleted":
+    case "account/deletion":
     case "account/plan":
     case "account/caps":
     case "account/revoked":
@@ -872,6 +948,7 @@ function applyEvent(
     case "feed/event":
     case "feed/reworded":
     case "review/people":
+    case "review/blocks":
     case "review/removed":
     case "wiki/page":
     case "wiki/page-removed":
@@ -919,6 +996,13 @@ function applyEvent(
           resting: e.state === "running" ? e.resting : null,
         },
         e.goal,
+        {
+          account: e.asks,
+          at: e.asksAt,
+          on: e.asksOn,
+          repoId: e.asksRepo,
+          thing: e.asksThing,
+        },
         e.stopped,
         e.at,
       );
@@ -992,6 +1076,19 @@ function applyEvent(
       // The payer's limits: only this Tenant's own account pays here.
       if (e.accountId !== context.entity.tenantId) return false;
       UsageOps.setLimits(sql, e.limits);
+      return true;
+    case "account/deletion":
+      // Only an organization's own Tenant holds its mark. Everyone's role goes with it, or comes back,
+      // so the epoch moves and the repositories that hold an answer forget it.
+      if (e.accountId !== context.entity.tenantId) return false;
+      if (
+        TenantSql.setDeletion(sql, e.deletion) &&
+        context.entity.kind === "Organization"
+      ) {
+        ReachAskersOps.changed(context);
+        context.entity = TenantSql.select(sql) ?? context.entity;
+        ViewsOps.deletionChanged(context, Date.now());
+      }
       return true;
     case "account/caps":
       // Only this Tenant's own account owns its repositories here.
@@ -1068,7 +1165,12 @@ function applyEvent(
         e.accountId,
         e.stopped === null
           ? null
-          : { at: e.stopped.at, by: e.stopped.by, why: e.stopped.why ?? "" },
+          : {
+              at: e.stopped.at,
+              by: e.stopped.by,
+              why: e.stopped.why ?? "",
+              top: e.stopped.top ?? undefined,
+            },
         e.at,
       );
       // auth tells a revoked agent's home a grant that allows nothing (agents-ops.ts homeGrant), and
@@ -1112,6 +1214,8 @@ function applyEvent(
       TenantSql.bumpEpoch(sql);
       // Each direct grantee's home lists the grant by whether it's public: tell them again.
       ViewsOps.visibilityChanged(context, e.repoId, Date.now());
+      // Made private while its organization says no to writers' own agents: those brought go (githost#648).
+      ReachOps.broughtVisibility(context, e.visibility, Date.now());
       return true;
     case "repo/facts":
       // A repository not listed here (deleted, in its window) takes none: its restore sends them.
@@ -1132,11 +1236,11 @@ function applyEvent(
           publicStatuses: e.publicStatuses ?? null,
           hasWiki: e.hasWiki ?? null,
         }) !== undefined &&
-        e.pushedBytes !== undefined
+        e.stored !== undefined
       )
         UsageActor.enqueueCrossing(
           sql,
-          UsageOps.heard(sql, e.repoId, e.pushedBytes),
+          UsageOps.told(sql, e.repoId, e.stored),
           Date.now(),
         );
       return true;
@@ -1166,11 +1270,15 @@ function applyEvent(
           ),
         e.cause,
       );
+      // Its last facts may have come after the settle that took it off this payer.
+      UsageOps.forget(sql, e.repoId);
       FeedSql.removeRepoEvents(sql, e.repoId);
       ReviewsSql.removeRepoReviews(sql, e.repoId);
       WikiTextSql.removeRepoPages(sql, e.repoId);
       WaitingOps.closed(context, e.repoId, null);
       TenantSql.bumpEpoch(sql);
+      // Its team grants went: the rows they gave go too, from the queue.
+      TeamRanksOps.queueIfDue(context, Date.now());
       return true;
     case "repo/tags-replaced":
       FeedSql.markReplaced(
@@ -1194,6 +1302,8 @@ function applyEvent(
       )
         FeedSql.markReplaced(sql, e.repoId, ref, seq);
       WaitingOps.wrote(context, e);
+      // An issue a merge closed is something done (githost#218), in this same transaction.
+      OutcomesOps.applied(context, e);
       const now = Date.now();
       RetentionOps.written(context, now);
       // An agent's act: its home keeps a copy for its activity, wherever it acted.
@@ -1240,6 +1350,9 @@ function applyEvent(
       return true;
     case "review/people":
       ReviewsSql.keptPeople(sql, e.repoId, e.number, e.mentioned, e.commenters);
+      return true;
+    case "review/blocks":
+      ReviewsSql.putBlocks(sql, e.repoId, e.issues);
       return true;
     case "review/removed":
       ReviewsSql.removeReview(sql, e.repoId, e.number);
@@ -1300,6 +1413,7 @@ const AUTHORITY: Readonly<
   "account/revoked": "deny",
   "account/retired": "deny",
   "account/deleted": "deny",
+  "account/deletion": "stall",
   "account/caps": "stall",
   "account/chain": "stall",
   "repo/visibility": "stall",
@@ -1325,6 +1439,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "account/revoked",
   "account/retired",
   "account/deleted",
+  "account/deletion",
   "account/session",
   "account/run",
   "account/spend",
@@ -1346,6 +1461,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<StreamEvent["type"]>([
   "feed/reworded",
   "review/upsert",
   "review/people",
+  "review/blocks",
   "review/removed",
   "wiki/page",
   "wiki/page-removed",
@@ -1390,6 +1506,7 @@ function deny(
     stoppedBy: held.stoppedBy,
     resumedAt: held.resumedAt,
     endedAt: held.endedAt,
+    before: beforeOf(held, inTurn, "unreadable", early),
     inTurn: early
       ? (inTurn ?? ReachSql.selectGiven(context.sql, accountId) ?? "null")
       : // Its turn's grant didn't apply: the next in turn follows one that can't be read.
@@ -1570,6 +1687,13 @@ function applyBatch(
       });
     // A newer epoch (a transfer) starts the stream over at seq 1.
     const acked = epoch > here.epoch ? 0 : here.ackedSeq;
+    if (epoch === here.epoch && batch.stream.kind === "account")
+      RecoveredOps.checkBehind(
+        context,
+        batch.stream,
+        batch.ahead === null ? batch.events : [...batch.events, batch.ahead],
+        acked,
+      );
     if (epoch > here.epoch) {
       if (batch.stream.kind === "account")
         RecoveredOps.checkGrant(

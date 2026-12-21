@@ -8,6 +8,7 @@ import migration0011 from "../../migrations/credential/0011-origin.sql";
 import migration0012 from "../../migrations/credential/0012-session-index.sql";
 import migration0013 from "../../migrations/credential/0013-token-changed.sql";
 import migration0014 from "../../migrations/credential/0014-token-replaced.sql";
+import migration0015 from "../../migrations/credential/0015-ending-givers.sql";
 import { newTokenAppId } from "@githost/lib/claims";
 import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
@@ -34,6 +35,12 @@ const credentialMigrations: readonly Migration[] = [
     version: 14,
     name: "token-replaced",
     sql: migration0014,
+  },
+  {
+    aspect: "credential",
+    version: 15,
+    name: "ending-givers",
+    sql: migration0015,
   },
 ];
 
@@ -171,6 +178,19 @@ function touchToken(
     )
     .toArray()[0];
   return row === undefined ? undefined : Credential.fromRow(row);
+}
+
+/** Whether one of the account's own tokens was used after `at`: not a session's. A row for each token. */
+function usedSince(sql: SqlStorage, accountId: number, at: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM Token WHERE accountId = ? AND kind = 'p' AND lastUsedAt > ? LIMIT 1",
+        accountId,
+        at,
+      )
+      .toArray().length > 0
+  );
 }
 
 /** The account's live personal tokens at `now`. */
@@ -830,4 +850,5 @@ export {
   MAX_LIVE_TOKENS,
   ENDED_TOKEN_KEEP_MS,
   RETENTION_PAGE,
+  usedSince,
 };

@@ -18,6 +18,7 @@ import * as AgentsClient from "@githost/auth/agents-client";
 import * as CodespacesAuth from "@githost/auth/codespaces-client";
 import { namedByIds, ownerRepos } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
+import { LOGIN_NAME } from "@githost/lib/secret-names";
 import * as CiClient from "@githost/repo/ci-client";
 import type * as Codespaces from "@githost/repo/codespaces";
 import * as CodespacesClient from "@githost/repo/codespaces-client";
@@ -118,7 +119,7 @@ async function decide(
   s: Services,
   l: Account,
   name?: string,
-): Promise<CodespacesClient.Access & { readonly by: number }> {
+): Promise<CodespacesClient.Access & { readonly write: Codespaces.Write }> {
   const e = await s.env();
   const claimed = await s.withSeal((on) => {
     s.budget.spend("auth codespaces claim");
@@ -130,7 +131,11 @@ async function decide(
         : { for: "codespaces", write: true, name },
     );
   });
-  return { KeysDomain: e.KeysDomain, token: claimed.token, by: claimed.by };
+  return {
+    KeysDomain: e.KeysDomain,
+    token: claimed.token,
+    write: { actor: claimed.actor, home: null },
+  };
 }
 
 function mayRead(s: Services, l: Account): Promise<CodespacesClient.Access> {
@@ -191,6 +196,28 @@ export async function listSecrets(s: Services, p: Place): Promise<Secret[]> {
       CodespacesRepo.list(a, l.id, SECRETS_LISTED, 0),
     )
   ).secrets.map((v) => secretOf(l, v));
+}
+
+/** A person's Codespaces secrets as making an agent offers them (2 calls). */
+export interface SecretChoices {
+  /** Those for the agents selected: the new one may be given each. */
+  readonly offered: readonly string[];
+  /** Those every agent of theirs uses, this one too. */
+  readonly everyAgents: readonly string[];
+}
+
+/** What the person may give an agent they're making. The Remote Control login isn't one: it goes by that setting. */
+export async function secretChoices(
+  s: Services,
+  level: Extract<Level, { kind: "user" }>,
+): Promise<SecretChoices> {
+  const all = (
+    await listSecrets(s, { level, kind: "codespaces", mayChange: true })
+  ).filter((v) => v.name !== LOGIN_NAME);
+  return {
+    offered: all.filter((v) => v.agents === "selected").map((v) => v.name),
+    everyAgents: all.filter((v) => v.agents === "all").map((v) => v.name),
+  };
 }
 
 /** One secret, or undefined when there's none of that name. */
@@ -297,7 +324,6 @@ export async function putSecret(
     return;
   }
   const access = decide(s, l, name);
-  const by = (await access).by;
   const repos = put.selectedRepositoryIds;
   const agents = put.selectedAgentIds;
   if ((repos?.length ?? 0) + (agents?.length ?? 0) > 0) {
@@ -314,22 +340,27 @@ export async function putSecret(
     );
   }
   await onKeys(s, "keys secret put", access, (a) =>
-    CodespacesClient.put(a, scopeOf(p, l), name, {
-      by,
-      ...(put.sealed === undefined
-        ? {}
-        : {
-            value: {
-              encrypted: put.sealed.encryptedValue,
-              keyId: put.sealed.keyId,
-            },
-          }),
-      ...(put.visibility === undefined ? {} : { visibility: put.visibility }),
-      ...(repos === undefined ? {} : { selected: repos }),
-      ...(place === undefined ? {} : { place }),
-      ...(put.agents === undefined ? {} : { agents: put.agents }),
-      ...(agents === undefined ? {} : { selectedAgents: agents }),
-    }),
+    CodespacesClient.put(
+      a,
+      scopeOf(p, l),
+      name,
+      {
+        ...(put.sealed === undefined
+          ? {}
+          : {
+              value: {
+                encrypted: put.sealed.encryptedValue,
+                keyId: put.sealed.keyId,
+              },
+            }),
+        ...(put.visibility === undefined ? {} : { visibility: put.visibility }),
+        ...(repos === undefined ? {} : { selected: repos }),
+        ...(place === undefined ? {} : { place }),
+        ...(put.agents === undefined ? {} : { agents: put.agents }),
+        ...(agents === undefined ? {} : { selectedAgents: agents }),
+      },
+      a.write,
+    ),
   );
 }
 
@@ -342,7 +373,7 @@ export async function deleteSecret(
   const l = p.level;
   if (l.kind !== "repository")
     await onKeys(s, "keys secret delete", decide(s, l, name), (a) =>
-      CodespacesClient.remove(a, scopeOf(p, l), name),
+      CodespacesClient.remove(a, scopeOf(p, l), name, a.write),
     );
   else if (p.kind === "actions")
     await onRepo(s, "repo ci secret delete", (a) =>
@@ -367,11 +398,14 @@ export interface Chosen {
     readonly total: number;
     readonly items: readonly Choice[];
   };
+  /** An agent gave it to one it made, which keeps it in a list saved without its maker. */
+  readonly passedOn: boolean;
 }
 
 export const NONE_CHOSEN: Chosen = {
   repos: { total: 0, items: [] },
   agents: { total: 0, items: [] },
+  passedOn: false,
 };
 
 /** The repositories and the agents a secret is selected for, each only when asked. */
@@ -396,12 +430,13 @@ export async function chosenFor(
       ? onKeys(s, "keys selected agents", access, (a) =>
           CodespacesClient.selectedAgents(a, scope, name, CHOICES_LISTED, 0),
         )
-      : { totalCount: 0, agentIds: [] },
+      : { totalCount: 0, agentIds: [], passedOn: false },
   ]);
   if (repos.repoIds.length + agents.agentIds.length === 0)
     return {
       repos: { total: repos.totalCount, items: [] },
       agents: { total: agents.totalCount, items: [] },
+      passedOn: agents.passedOn,
     };
   const agentNames = async () => {
     if (agents.agentIds.length === 0) return undefined;
@@ -431,6 +466,7 @@ export async function chosenFor(
         return a === undefined ? [] : [{ id, name: a.login }];
       }),
     },
+    passedOn: agents.passedOn,
   };
 }
 

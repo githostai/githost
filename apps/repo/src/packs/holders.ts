@@ -99,10 +99,14 @@ function inTheWay(sql: SqlStorage, oids: readonly string[]): Blocker[] {
   return found;
 }
 
-/** A blocker as a stop's reason names it. */
+/** A blocker as a stop's reason names it, in a person's words: "the branch main". */
 const nameOf = (b: Blocker): string =>
   b.kind === "ref"
-    ? b.ref
+    ? b.ref.startsWith("refs/heads/")
+      ? `the branch ${b.ref.slice("refs/heads/".length)}`
+      : b.ref.startsWith("refs/tags/")
+        ? `the tag ${b.ref.slice("refs/tags/".length)}`
+        : b.ref
     : b.kind === "pull"
       ? `pull request #${String(b.number)}`
       : b.kind === "merge-queue"

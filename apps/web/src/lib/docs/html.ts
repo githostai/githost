@@ -59,6 +59,9 @@ const external = (url: string): boolean =>
 /** A shot named in Markdown: a path into docs/shots/ ending in .webp/.png. */
 const SHOT = /^docs\/shots\/([a-z0-9-]+)\.(?:webp|png)$/;
 
+/** The most characters a cell holds and still isn't prose, as the engine's SHORT_CELL. */
+const SHORT_CELL = 35;
+
 export function transform(html: string, ctx: TransformContext): Transformed {
   const dir = posix.dirname(ctx.source);
   const missingShots: string[] = [];
@@ -141,6 +144,39 @@ export function transform(html: string, ctx: TransformContext): Transformed {
       ` src="${esc(ctx.repoFile(posix.normalize(posix.join(dir, decodeURI(decode(src))))) + "?raw=true")}"`,
     );
   });
+
+  // A cell that holds prose, marked as the engine marks one (crates/engine/src/markdown.rs
+  // prose_cells): styles/content.css keeps such a column readable on a phone.
+  html = html.replace(
+    /<td([^>]*)>((?:(?!<\/td>)[\s\S])*)<\/td>/g,
+    (cell, attrs: string, inner: string) =>
+      text(inner).length > SHORT_CELL && !inner.includes("<img")
+        ? `<td${attrs} class="prose">${inner}</td>`
+        : cell,
+  );
+
+  // A table of three or more columns with prose in it is a card a row on a phone (docs.css): each
+  // cell carries its column's heading, which the card says before it.
+  html = html.replace(
+    /<table([^>]*)>([\s\S]*?)<\/table>/g,
+    (table, attrs: string, body: string) => {
+      const heads = [
+        ...(/<thead>([\s\S]*?)<\/thead>/.exec(body)?.[1] ?? "").matchAll(
+          /<th[^>]*>([\s\S]*?)<\/th>/g,
+        ),
+      ].map((m) => text(m[1] ?? ""));
+      if (heads.length < 3 || !body.includes('class="prose"')) return table;
+      const rows = body.replace(
+        /<tr>([\s\S]*?)<\/tr>/g,
+        (row, cells: string) => {
+          if (!cells.includes("<td")) return row;
+          let i = 0;
+          return `<tr>${cells.replace(/<td/g, () => `<td data-label="${esc(heads[i++] ?? "")}"`)}</tr>`;
+        },
+      );
+      return `<table${attrs} class="docs-cards">${rows}</table>`;
+    },
+  );
 
   // Code blocks: a frame with the language and a copy button (the button is shown by script).
   html = html.replace(

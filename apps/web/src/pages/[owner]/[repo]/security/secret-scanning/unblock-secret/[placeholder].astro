@@ -1,8 +1,9 @@
 ---
-// GitHub's unblock page for a push protection refusal: the URL a blocked push gives for each githost token it held.
+// GitHub's unblock page for a push protection refusal: the URL a blocked push gives for each credential it held.
 // Only the pusher sees it (anyone else, the Repo's 404). They pick GitHub's reason and allow that one token, so it
 // doesn't block their pushes here for three hours, as on GitHub. Nothing on it shows the token.
 import { HttpError } from "@githost/lib/http-error";
+import { kindOf } from "@githost/lib/outside-tokens";
 import Button from "../../../../../../components/Button.astro";
 import Flash from "../../../../../../components/Flash.astro";
 import PageHeader from "../../../../../../components/PageHeader.astro";
@@ -38,6 +39,8 @@ try {
   if (notFound(e)) return Astro.rewrite("/404");
   throw e;
 }
+// Another service's key; undefined: githost's own token.
+const kind = kindOf(p.token_type);
 const where = p.path === null ? null : p.line === null ? p.path : `${p.path}:${String(p.line)}`;
 ---
 <Layout title={`Allow secret · ${name}`} repo={{ name, tab: null, detail: found.detail, openPulls: found.openPulls }}>
@@ -55,7 +58,11 @@ const where = p.path === null ? null : p.line === null ? p.path : `${p.path}:${S
           {p.commit !== null && <><dt>Commit</dt><dd><a href={commitPath(name, p.commit)}><code>{p.commit.slice(0, 9)}</code></a></dd></>}
           {where !== null && <><dt>Location</dt><dd><code>{where}</code></dd></>}
         </dl>
-        <p>If it's a live <code>ghp_</code>, <code>gho_</code>, <code>ghu_</code>, <code>ghr_</code> or <code>gha_</code> token, it's being revoked, whether you allow it or not. If it's a computer's key (<code>ghn_</code>), it still works: end it by running <code>githost-runner leave</code> on that computer. The safest fix is to remove it from your commits and push again. If you still want to push it, tell us why.</p>
+        {kind === undefined ? (
+          <p>If it's a live <code>ghp_</code>, <code>gho_</code>, <code>ghu_</code>, <code>ghr_</code> or <code>gha_</code> token, it's being revoked, whether you allow it or not. If it's a computer's key (<code>ghn_</code>), it still works: end it by running <code>githost-runner leave</code> on that computer. The safest fix is to remove it from your commits and push again. If you still want to push it, tell us why.</p>
+        ) : (
+          <p>If it's a live key, githost can't end it. <a href={kind.end}>End it yourself</a>, whether you allow it or not: it's already left the place it was kept.</p>
+        )}
         <form method="post" class="stack">
           <fieldset>
             <legend>Why are you allowing this secret?</legend>

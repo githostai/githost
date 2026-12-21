@@ -3,7 +3,7 @@
 // object: two pushes reserving at once are handled one after the other, never interleaved.
 //
 // What a plan limits:
-// - storage: everything kept for the payer's repositories, as Repo settles it, the images it or
+// - storage: everything kept for the payer's repositories, as each tells its total, the images it or
 //   its agents put into comments in others' public repositories (countImages), plus what's reserved.
 //   Refusing starts at the limit times the grace factor.
 // - repositories: counted at create (a reservation with `repo` set), exact, with no grace.
@@ -15,6 +15,9 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { HttpError, type PlanLimit } from "@githost/lib/http-error";
 import { RESTORE_WINDOW_DAYS } from "@githost/lib/versions";
+import * as Queue from "@githost/lib/queue";
+import * as QueueSql from "@githost/lib/queue-sql";
+import type * as UsageActor from "./usage-actor.ts";
 import * as UsageSql from "./usage-sql.ts";
 import type * as Usage from "./usage.ts";
 
@@ -231,9 +234,27 @@ interface Meters {
   readonly period: string;
 }
 
+/** Expired reservations each reading of the meters releases before it reads their total. */
+const RELEASE = 10;
+
+/**
+ * Up to `limit` reservations that expired stop holding. Past that, `usage/expired` releases the
+ * rest, PRUNE_PAGE at a time, so the total never counts room nobody holds for long, and no reading
+ * of the meters touches more than RELEASE of them however many uploads were in flight.
+ */
+function releaseExpired(sql: SqlStorage, now: number, limit: number): void {
+  if (UsageSql.releaseExpired(sql, now, limit) === limit)
+    QueueSql.ensure<UsageActor.Message>(
+      sql,
+      { type: "usage/expired" },
+      { priority: Queue.PRIORITY_BACKGROUND },
+    );
+}
+
 function metersOf(sql: SqlStorage, now: number): Meters {
+  releaseExpired(sql, now, RELEASE);
   const totals = UsageSql.selectTotals(sql);
-  const reserved = UsageSql.selectReserved(sql, now);
+  const reserved = UsageSql.selectReserved(sql);
   const period = periodOf(now);
   const time = UsageSql.selectPeriod(sql, period);
   return {
@@ -454,29 +475,40 @@ function reservationKey(id: string): number | undefined {
   return Number.isSafeInteger(n) ? n : undefined;
 }
 
+/** 400 unless it's what a repository tells: whole bytes from 0, and the time they became that. */
+function checkStored(stored: Usage.Stored): void {
+  if (!Number.isSafeInteger(stored.bytes) || stored.bytes < 0)
+    throw contract("stored.bytes must be a non-negative integer");
+  if (!Number.isSafeInteger(stored.at) || stored.at < 0)
+    throw contract("stored.at must be a time in milliseconds");
+}
+
 function checkSettle(body: Usage.SettleBody): void {
   if (!Number.isSafeInteger(body.repoId) || body.repoId < 1)
     throw contract("repoId must be a positive integer");
-  if (typeof body.id !== "string" || body.id === "" || body.id.length > 200)
-    throw contract("id must be a non-empty string of at most 200 characters");
-  if (!Number.isSafeInteger(body.bytes))
-    throw contract("bytes must be an integer");
+  if (body.stored !== undefined) checkStored(body.stored);
   if (body.repos !== undefined && !REPOS_CHANGES.includes(body.repos))
     throw contract("repos must be -1, 0 or 1");
+  const names = body.repos !== undefined && body.reservationId === undefined;
+  if (
+    names &&
+    (body.id === undefined || body.id === "" || body.id.length > 200)
+  )
+    throw contract("id must be a non-empty string of at most 200 characters");
 }
 
 /**
- * Apply a change to the counters, once: release the reservation (if any),
- * add `bytes` to storage and to the repository's, and count or release a repository's slot. With
- * `repos` left out, a reservation that held a slot counts it. A deleted repository's bytes stay
- * counted, since they're kept for a restore, until it's `gone`: then all it counted is released. Answers the notice to send when the
- * payer's stored bytes just crossed 80% or 100% of its plan: once a crossing, so again only after
- * they went back under.
+ * What a repository tells, applied: its reservation (if any) released, its bytes here set to its
+ * stored total, and its slot counted or released. With `repos` left out, a reservation that held a
+ * slot counts it. A deleted repository's bytes stay counted, since they're kept for a restore, until
+ * it's `gone`: then all it counted is released. Answers the notice to send when the payer's stored
+ * bytes just crossed 80% or 100% of its plan: once a crossing, so again only after they went back
+ * under.
  *
- * What makes a repeat a no-op: a reservation is there until its settle takes it, and no two
- * settles name the same one, so a settle that doesn't find it was applied before. Any other change
- * is recorded by its `id`. A total is written only when it changes, but a repository counted here
- * has its row from the start.
+ * What makes a repeat a no-op: a total is set, not added, and one older than the last is ignored. A
+ * slot is counted once: a reservation is there until its settle takes it, and no two settles name the
+ * same one, so a settle that doesn't find it was applied before; one with no reservation is recorded
+ * by its `id`.
  */
 function settle(
   sql: SqlStorage,
@@ -490,21 +522,29 @@ function settle(
       : reservationKey(body.reservationId);
   const held =
     key === undefined ? undefined : UsageSql.deleteReservation(sql, key);
-  const first =
-    key === undefined
-      ? UsageSql.insertApplied(sql, "settle", body.id, now)
-      : held !== undefined;
-  if (!first) return null;
-  const repos = body.repos ?? (held !== undefined && held.repo === 1 ? 1 : 0);
-  const before = UsageSql.selectTotals(sql).storageBytes;
-  if (body.bytes !== 0 || repos === 1)
-    UsageSql.addRepoBytes(sql, body.repoId, body.bytes);
-  const released =
-    body.gone === true ? UsageSql.deleteRepoBytes(sql, body.repoId) : 0;
-  const bytes = body.bytes - released;
+  const repos =
+    key !== undefined
+      ? held === undefined
+        ? 0
+        : (body.repos ?? held.repo)
+      : body.repos !== undefined &&
+          body.id !== undefined &&
+          UsageSql.insertApplied(sql, "settle", body.id, now)
+        ? body.repos
+        : 0;
+  const bytes =
+    body.gone === true
+      ? -UsageSql.deleteRepoBytes(sql, body.repoId)
+      : body.stored === undefined
+        ? 0
+        : UsageSql.setRepoBytes(sql, body.repoId, body.stored);
   if (bytes === 0 && repos === 0) return null;
-  const used = UsageSql.addTotals(sql, bytes, repos).storageBytes;
-  return crossing(sql, before, used);
+  const before = UsageSql.selectTotals(sql).storageBytes;
+  return crossing(
+    sql,
+    before,
+    UsageSql.addTotals(sql, bytes, repos).storageBytes,
+  );
 }
 
 /**
@@ -552,23 +592,24 @@ function crossing(
 }
 
 /**
- * A listed repository's count of the bytes its pushes stored, as its facts bring it: what's new
- * since the last one heard is added, so hearing it again adds nothing. One lower than the last (a
- * backup took the Repo earlier than this Tenant) is kept and adds nothing. Answers the notice to
- * send, as settle does.
+ * A listed repository's stored total, as its facts bring it: set, unless a later one was heard.
+ * Answers the notice to send, as settle does.
  */
-function heard(
+function told(
   sql: SqlStorage,
   repoId: number,
-  count: number,
+  stored: Usage.Stored,
 ): StorageCrossing | null {
-  const last = UsageSql.selectHeard(sql, repoId);
-  if (count === last) return null;
-  const bytes = Math.max(0, count - last);
-  UsageSql.addHeard(sql, repoId, count, bytes);
+  const bytes = UsageSql.setRepoBytes(sql, repoId, stored);
   if (bytes === 0) return null;
   const before = UsageSql.selectTotals(sql).storageBytes;
   return crossing(sql, before, UsageSql.addTotals(sql, bytes, 0).storageBytes);
+}
+
+/** A repository left this payer's list for good (another owner's now, or purged): it counts nothing here. */
+function forget(sql: SqlStorage, repoId: number): void {
+  const bytes = UsageSql.deleteRepoBytes(sql, repoId);
+  if (bytes !== 0) UsageSql.addTotals(sql, -bytes, 0);
 }
 
 /** The payer's largest repositories by stored bytes, for the directory to name. */
@@ -772,6 +813,8 @@ export {
   setRepositoryCap,
   RESERVATION_TTL_MS,
   KEEP_MS,
+  PRUNE_PAGE,
+  releaseExpired,
   periodOf,
   formatBytes,
   limitsOf,
@@ -779,7 +822,8 @@ export {
   reserve,
   countImages,
   settle,
-  heard,
+  told,
+  forget,
   largestRepos,
   ciAdmit,
   containerAdmit,

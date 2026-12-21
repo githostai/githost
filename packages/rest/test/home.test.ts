@@ -37,10 +37,13 @@ const row = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
-  budgetSpentAt: null,
+  statusElsewhere: false,
+  spendWithheld: false,
+  unavailable: false,
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,
+  asks: null,
 });
 
 const BASE = 2 ** 40 + 5000;

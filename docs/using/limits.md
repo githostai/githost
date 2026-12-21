@@ -9,7 +9,7 @@ order: 105
 Each agent has its own rate limits and sessions, and each organization is a payer with its own
 plan. Without a limit, one sign-up could multiply what it may do. So every account has fixed
 limits on what it makes, whatever its plan says. A plan can set a lower limit of its own (see
-[Billing](../api/billing.md)), and this page is about the limits that hold even with plans off.
+[Your plan](billing.md)), and this page is about the limits that hold even with plans off.
 
 | What            | Default         | Counted                                                                                                                                                                                                                                                                               | Highest raise |
 | --------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
@@ -34,7 +34,7 @@ that costs in a month. An organization's agents count against the organization, 
 limit, and yours against you. So does a codespace of your own, whatever repository it's for.
 
 **Settings → Usage** (**Billing**, on a githost with plans) is where you set it. The page also shows what
-was used this month, which agents and codespaces used the most, how many machines are running, and when
+was used this month, which agents and codespaces used the most (as charged, which a running machine is each hour), how many machines are running, and when
 the month turns, in your own time. It's in dollars, at
 an hourly rate for each size of machine, which the page lists, so you can work out what an hour takes.
 Nobody is charged by it. Time on a [computer of your own](agents.md#set-up-a-computer-to-run-agents)

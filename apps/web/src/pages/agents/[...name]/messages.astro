@@ -38,7 +38,8 @@ if (read instanceof Response) return read;
 const { about, said, older } = read;
 // An agent has no messages with itself.
 if (about.agent.id === viewer) return Astro.redirect(agentPath(name), 303);
-const head = headerOf(about, { id: viewer, login: me.name }, { fundedAt: null, now: Date.now() });
+// Its owner's computers aren't read here: an agent asleep on one that's off reads as its page says it once opened there.
+const head = headerOf(about, { id: viewer, login: me.name }, { fundedAt: null, now: Date.now() }, []);
 const { login, short } = head;
 const note = flash(Astro.url);
 ---
@@ -63,8 +64,8 @@ const note = flash(Astro.url);
               {m.mine && (
                 <p class:list={["ex-heard", { "is-not": m.heard === null }]}>
                   {m.heard === null
-                    ? <><span class="ex-dot" aria-hidden="true"></span>Not heard yet</>
-                    : <><Icon name="check" />Heard {m.heard.session !== null && <><a href={sessionPath(login, m.heard.session)}>in its session</a> </>}<Time at={m.heard.at} /></>}
+                    ? <><span class="ex-dot" aria-hidden="true"></span>Not read yet</>
+                    : <><Icon name="check" />Read {m.heard.session !== null && <><a href={sessionPath(login, m.heard.session)}>in its session</a> </>}<Time at={m.heard.at} /></>}
                 </p>
               )}
             </article>

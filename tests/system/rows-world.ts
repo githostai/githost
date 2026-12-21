@@ -60,7 +60,16 @@ export interface Action {
   readonly design?: RowCeiling;
   /** Uses and queued messages priced apart, by key: left out of what the action costs whole. */
   readonly apart?: (key: string) => boolean;
+  /**
+   * Priced on sleeping objects: each run waits IDLE_MS first. For what an agent does after minutes of
+   * its own work, when every object it reaches has slept and reads itself in again. Without it, a run
+   * on a slow machine meets some of them asleep, and one on a fast machine none.
+   */
+  readonly idle?: true;
 }
+
+/** Long enough here that a Durable Object with nothing to do is put out of memory (workerd: 10 s). */
+export const IDLE_MS = 30_000;
 
 export interface World {
   readonly base: string;
@@ -866,8 +875,9 @@ export async function startWorld(): Promise<World> {
           }),
       },
       {
-        // A whole load of Home, the person signed in: every object it reaches. Its budget is 1,000 rows
-        // read at three owners (the wiki's "What the main pages read"), and a visit's markers written
+        // A whole load of Home, the person signed in: every object it reaches. Its budget is 1,100 rows
+        // read at three owners (the wiki's "What the main pages read"): 1,000, and what a merge got done
+        // (githost#218), a result worth ~80 reads and fixed whatever the history, and a visit's markers written
         // at most once a minute; here one owner, one mention ready, and beside it the grown repository's
         // open pull requests, which the person can read and has no part in (githost#386).
         name: "Home, the person signed in",
@@ -881,7 +891,7 @@ export async function startWorld(): Promise<World> {
               "Home: " + String(res.status) + " " + html.slice(0, 300),
             );
         },
-        rows: { read: 1000, written: 8 },
+        rows: { read: 1100, written: 8 },
       },
       {
         name: "the repository's Agents page, as the other agent reads it",
@@ -921,8 +931,12 @@ export async function startWorld(): Promise<World> {
       {
         // docs/contributing/agents.md#the-goal: the plugin's check, resting on something new each time. The design's sum
         // of its parts: the goal 4, what waits 33, the watches 12, the rest 10.
+        // A turn ends minutes after the agent last asked githost anything, so its objects have slept: 72
+        // read then, 79 with a few more messages to look at (at most 8), and 42 awake. The 30 between are single rows each object reads once as it wakes, the
+        // credential checked again, and the lease on its owner's rate, which sleep loses: none grows.
         name: "a turn's end, the agent resting with its goal unmet",
-        rows: { read: 60, written: 1 },
+        idle: true,
+        rows: { read: 90, written: 1 },
         act: async () => {
           const end = await tool(lead, "turn_end", {});
           await tool(lead, "turn_rest", {
@@ -933,10 +947,22 @@ export async function startWorld(): Promise<World> {
         },
       },
       {
+        // It looks at what waits as a turn's end with a goal does (githost/githost#653), and keeps nothing new.
+        // 43 read asleep when it's measured alone, 11 of them the Tenant's GET /waiting. In the whole suite
+        // the agent has earlier actions' messages and mentions there, which /waiting reads by index and
+        // stops at (8 messages, 8 mentions, 5 pull requests: 32 rows at most, tenant-domain.test.ts), so
+        // 50 there. The most it can be is 43 - 11 + 32.
+        name: "a turn's end, the agent with no goal and nothing waiting",
+        idle: true,
+        rows: { read: 65, written: 0 },
+        act: () => tool(worker, "turn_end", {}),
+      },
+      {
         // Past a turn's end with nothing waiting, what each repository costs: its asks, and the check
-        // that the agent may still read it.
+        // that the agent may still read it. 152 read asleep, 126 with some awake.
         name: "a turn's end, five asks waiting on the agent in five repositories",
-        rows: { read: 150, written: 1 },
+        idle: true,
+        rows: { read: 165, written: 1 },
         act: async () => {
           const end = await askedEnd();
           await tool(reviewer, "turn_rest", {

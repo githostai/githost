@@ -1,6 +1,6 @@
 ---
 title: How storage changes
-description: "For contributors: how to change what githost stores: migrations, rebuilding a table, what a backup needs to know, what rows cost, and deleting a Durable Object class."
+description: "For contributors: how to change what githost stores: migrations, rebuilding a table, what an export needs to know, what rows cost, and deleting a Durable Object class."
 order: 5
 ---
 
@@ -24,7 +24,7 @@ There's no central database to migrate. Each repository, account and inbox is a 
 
 Inside an object, each _aspect_ (`refs`, `issues`, `pulls`) owns its tables and has its own list of migrations, one `.sql` file each, under `apps/<worker>/migrations/<aspect>/`. The Domain joins every aspect's list into one, in the order they apply. Each migration runs in one transaction with its row in `_migrations`, so it happens whole or not at all, and once per object.
 
-An aspect's first file, `NNNN-tables.sql`, makes the tables it starts with. Read that and the files after it to see what the aspect stores. The first file's number may not be 1, because a number is never used twice. The next change is the next number.
+An aspect's first file, usually `NNNN-tables.sql`, makes the tables it starts with. Read that and the files after it to see what the aspect stores. The first file's number may not be 1, because a number is never used twice. The next change is the next number.
 
 ### Adding a column (or a table, or an index)
 
@@ -34,21 +34,21 @@ An aspect's first file, `NNNN-tables.sql`, makes the tables it starts with. Read
    ALTER TABLE issues ADD COLUMN pinned_at INTEGER;
    ```
 2. Import it in the aspect's `-sql.ts` and append its entry, `{ aspect, version, name, sql }`, to the aspect's list. `checkMigrations` throws if the numbers have a gap or a repeat.
-3. For a repository's migration, add its key (`issues/27`) to `apps/repo/test/recorded-migrations.json`, whose test fails until you do. The list keeps every older backup restorable, so a key stays once it's there.
-4. For a new table, [tell the backup](#what-a-backup-needs-to-know).
+3. For a repository's migration, add its key (`issues/27`) to `apps/repo/test/recorded-migrations.json`, whose test fails until you do. A key stays once it's there.
+4. For a new table, [tell the export](#what-an-export-needs-to-know).
 5. [Try it on data the live version wrote](#try-it-on-data-the-live-version-wrote).
 
-**To change another aspect's table,** give the change an aspect of its own, starting at 1 and listed right after the table's owner, as `check-base` is. Two branches can then change one table without competing for a number. Such an aspect makes no table itself and changes only one other aspect's, because a restore rebuilds an aspect together with the ones that only change it.
+**To change another aspect's table,** give the change an aspect of its own, starting at 1 and listed right after the table's owner, as `check-base` is. Two branches can then change one table without competing for a number. Such an aspect makes no table itself and changes only one other aspect's.
 
 ### What a migration does, and why
 
 - **Append only.** Never edit, renumber or remove a migration that has been deployed. An object skips a number it has recorded, so an edit reaches only new objects, and nothing says that the two have drifted apart. If two branches add the same number, whoever lands second renumbers.
-- **A file's name is fixed once it has run anywhere.** An object compares the name it recorded for each number with the code's, and throws if they differ, rather than skip a migration it never ran. So renaming a deployed file, even to tidy it, stops every object of that aspect at its next wake. An aspect's first file is the one exception: it folds in the migrations before it and takes the last one's number, so an object that ran them has that number under the last one's name, and isn't compared. A name that has to change on live objects changes there first, by a one-time statement run against githost.ai. The same goes for an aspect's name: `git log -- 'apps/*/migrations/<name>'` shows whether one was ever used.
-- **What it adds, it makes true.** A migration that adds a column or table may fill it from its own object's rows in the same file, such as a count of them (`keys/0015-users-count.sql`, `issues/0028-milestone-counts.sql`). The fill is part of making the new shape true, it runs on every object that needs it, and on a new object it does nothing, so nothing is kept only to repair the past. Test it on an object built before the migration, since that's the path githost.ai runs. The same holds where a migration changes what an existing column means or how it's kept, as when new triggers keep it: it sets the column once, from the same object's rows, in the same file. A script run before would be undone by the old code, and one run after leaves a window where the new code reads the old meaning (`reach/0026-own-logins-apart.sql`). Moving data between objects, or rewriting rows whose meaning the migration doesn't change, is different: a migration can't reach another object, and code for it would stay only for the past. Run a one-time script against githost.ai first, count what it changed, and then land the code that relies on it.
+- **A file's name is fixed once it has run anywhere.** An object compares the name it recorded for each number with the code's, and throws if they differ, rather than skip a migration it never ran. So renaming a deployed file, even to tidy it, stops every object of that aspect at its next wake. **When you fold an aspect's files into one, keep the last file's number and its name.** An object that ran them has recorded exactly that, so it skips the folded file, and a new object runs it. A name that has to change on live objects changes there first, by a one-time statement run against githost.ai. The same goes for an aspect's name: `git log -- 'apps/*/migrations/<name>'` shows whether one was ever used.
+- **What it adds, it makes true.** A migration that adds a column or table may fill it from its own object's rows in the same file, such as a count of them (`keys/0015-users-count.sql`, `issues/0028-milestone-counts.sql`). The fill is part of making the new shape true, it runs on every object that needs it, and on a new object it does nothing, so nothing is kept only to repair the past. Test it on an object built before the migration, since that's the path githost.ai runs. The same holds where a migration changes what an existing column means or how it's kept, as when new triggers keep it: it sets the column once, from the same object's rows, in the same file. A script run before would be undone by the old code, and one run after leaves a window where the new code reads the old meaning (`reach/0026-own-logins-apart.sql`). Moving data between objects, or rewriting rows whose meaning the migration doesn't change, is different: a migration can't reach another object, and code for it would stay only for the past. Run a one-time script against githost.ai first, count what it changed, and then land the code that relies on it. A new column in the Tenant's lists or search, filled from what repositories hold, needs neither, because that index is a copy, and a copy needs a way to be made again from what it copies: it's null until its repository says it, reads as not known, and is filled after the deploy by asking each repository to tell its Tenant everything again (`POST /api/admin/repos/:repo/retell`, [Make the search index again](../selfhost/data.md#make-the-search-index-again)).
 - **Bounded.** A migration runs while somebody's request waits, so it does only work bounded by its object's own rows. Anything that asks another object, D1 or R2 goes through [the queue](queues.md), a page at a time. The object it asks may still be [on the old code](../../ARCHITECTURE.md#old-and-new-code-side-by-side).
-- **One release at a time.** A rename or a drop can land with the code that stops reading the old shape. Nothing promises that the release before can read the result, and [nothing goes back by itself](../selfhost/deploy.md#sign-in-checked): the way back is a backup. If your migration reshapes a table or removes stored data, say so when you land it, so whoever deploys it knows.
+- **One release at a time.** A rename or a drop can land with the code that stops reading the old shape. Nothing promises that the release before can read the result, and [nothing goes back by itself](../selfhost/deploy.md#sign-in-checked): the way back is [a fix, and then the damaged objects' own history](../selfhost/data.md#on-a-bad-day). If your migration reshapes a table or removes stored data, say so when you land it, so whoever deploys it knows.
 - **No guards.** No `CREATE TABLE` in a constructor, no try/catch around an `ALTER`, no `pragma_table_info`. A migration runs exactly when it's needed.
-- **Removing an aspect** means deleting its code and files, and dropping its tables in a migration of an aspect that stays. A restore refuses a backup that names a migration the running version doesn't have, so restore such a backup with the version that made it.
+- **Removing an aspect** means deleting its code and files, and dropping its tables in a migration of an aspect that stays.
 
 ### Rebuilding a table
 
@@ -63,6 +63,10 @@ SQLite can't make a column `NOT NULL`, or drop one that's `UNIQUE`. A migration 
 
 Tests usually start from an empty object, or from old rows written by hand, which hold only what their author thinks the old version stored. So run the live version and use it: open issues, push, merge, run CI. Stop it, start yours on the same storage, read everything, and carry on working, since some faults show only on the next write.
 
+`node tests/upgrade/run.ts --from <commit>` does this, from the version an instance runs (`/api/v3/meta` says which) to your checkout. It fills an instance on the older one, and yours has to answer the same on what it stored and take new work, both once the deploy is done and while it's partway. Every object used since has to have the tables and columns of a new one.
+
+What it stores is made up, small and new. It shows nothing about how long a migration takes on a large repository, about an object whose recorded migrations aren't the ones the code lists, or about a kind of data it doesn't make, so when you add one, add it to `tests/upgrade/seed-more.ts`.
+
 Ask someone else to read a migration that drops or rebuilds a table. Can a row be lost? Does a trigger or a reference go? What happens to a message waiting in the queue, or to an object that slept through ten releases?
 
 ### Checked once per wake
@@ -72,19 +76,12 @@ A Domain holds a `Schema` (`packages/lib/src/migrate.ts`). The first request aft
 - **Only the request that creates a thing calls `build()`.** Any id reaches some object, so `built()` answers false for one nobody made and writes nothing, and the caller answers 404. Otherwise every mistyped id would leave a database behind.
 - **After `deleteAll()`, call `forget()`,** or the object goes on believing its tables are there. Do the same if a transaction around `build()` can roll back.
 
-## What a backup needs to know
+## What an export needs to know
 
-[A backup](../selfhost/backup.md) holds only what it was told about, and a gap shows only on the day of a restore.
+[An export](../selfhost/data.md#export-one-repository) of a repository holds only what it was told about.
 
-- **A new table in a repository** goes in `apps/repo/src/export/export-tables.ts`: exported, with the columns that hold ids named, or left out, with the reason. **One of an owner or a Project** goes in `owner-tables.ts`: carried in one of the backup's files, or left out, with the reason. `apps/repo/test/export.test.ts` fails until each table is in one.
-- **A migration runs again on a restore.** The restore makes the tables as the backup had them, puts the rows in, and then applies what's newer, so a migration has to work on tables that already hold rows.
-- **Keep time in a row.** A window on something exported, such as a CI log, counts from a time in a row, never from its R2 object's upload time, which a restore starts again.
-- **A new request the backup makes** goes in `EXPORT_READS` (`apps/api/src/admin/instance-export.ts`), and one a restore makes in `RESTORE_CALLS` (`instance-restore.ts`). Their credentials open nothing else.
-- **A new file the backup's scripts import** goes in `scripts/backup.Dockerfile` and `.dockerignore`. `tests/backup/image.test.ts` fails until it does.
-- **Anything that grows with a repository** is exported and restored in bounded steps. The tests' repositories have a few hundred rows and a real one has hundreds of thousands, so one request for all of it passes every test.
-- **A list the backup reads** pages by id, and refuses an `after` that names nothing. Paged by name, a rename between two pages skips a row.
-
-After changing the export, the restore or the backup's scripts, run `node tests/backup/run.ts`, `node tests/backup/plain.ts` and `node tests/backup/scheduled.ts`. The first fills an instance through its own API and git, exports it, restores it onto the same instance and an empty one, and compares everything it reads back, then compares the two instances' backups with `pnpm backup compare` and checks that it names what a copy made to lose something has lost. The second does a round trip on an instance without the interface our tests use, which is what nearly every self-hoster has. It's the only test that fails if a backup asks for something only that interface makes.
+- **A new table in a repository** goes in `apps/repo/src/export/export-tables.ts`: exported, with the columns that hold ids named, or left out, with the reason. `apps/repo/test/export.test.ts` fails until it's there.
+- **Anything that grows with a repository** is exported in bounded steps. The tests' repositories have a few hundred rows and a real one has hundreds of thousands, so one request for all of it passes every test.
 
 ## What rows cost
 
@@ -132,7 +129,7 @@ Each database's first file makes the tables it starts with. A new change is the 
 
 D1 can answer a read from a replica, and a replica can be any amount behind what another request just wrote. A request's reads share one `Reads` (`packages/directory/src/d1.ts`), which sees its own writes. What it can't see is somebody else's write from a moment ago. So when you add a read, choose by what happens if the answer is stale:
 
-- **It decides something: use `primary()`.** That covers who may do something, who answers for an agent, whose a message is, and what a restore or a backup acts on. A stale "no" or "yes" there is a wrong decision, so it reads the primary every time. `agentNamed`, `standIns`, `messageSender`, `answersFor`, `accountByLoginNow` and `agentsByIdsNow` in `read.ts` work this way.
+- **It decides something: use `primary()`.** That covers who may do something, who answers for an agent, and whose a message is. A stale "no" or "yes" there is a wrong decision, so it reads the primary every time. `agentNamed`, `standIns`, `messageSender`, `answersFor`, `accountByLoginNow` and `agentsByIdsNow` in `read.ts` work this way.
 - **It looks something up by name or id: use `found()`.** It reads wherever the session reads, and asks the primary once only when a replica answered and found fewer than were asked for (a repository made a moment ago, an agent just started). A replica that finds everything costs nothing extra, and so does a primary that answers with nothing. That covers `repoByName`, the `reposBy…` lookups, `accountsByLogins`, `accountsByIds`, `agentsByLogins`, `ownersOfAgents` and `isWikiNamed`. Its `missing` callback says what "fewer" means for the query: count only the ids the query can find.
 - **It lists, counts or shows: use plain `batch()`.** A list a moment behind is a list a moment behind, and reading it again fixes it.
 
@@ -149,7 +146,6 @@ Packs, archives, logs, artifacts and release files are objects in one bucket, an
 | The engine's: packs, archives, search segments, logs ZIPs, a clone's large parts | The repository's `EngineDomain`, once the token that could finish it has expired (`apps/engine/src/uploads.ts`)               |
 | A push's                                                                         | The request itself when a write fails, or the receive's expiry when the client went away (`packs/packs-actor.ts`)             |
 | An import's                                                                      | `imports/expire`                                                                                                              |
-| A restore's, at most 8 open                                                      | The restore, when it commits, expires, is dropped or is replaced (`export/restore-ops.ts`)                                    |
 | A CI artifact's or cache entry's                                                 | `ci/abandon-artifact`, once no claim of the job could finish it, or `ci/abandon-cache`, six hours after it began              |
 | A release file's                                                                 | Nothing of ours. `releases/expire-upload` removes the row, and the parts are left to the bucket's rule for unfinished uploads |
 
@@ -159,7 +155,7 @@ Packs, archives, logs, artifacts and release files are objects in one bucket, an
 
 ## Durable Object classes
 
-Cloudflare records each Worker's Durable Object classes. Deleting a class removes its namespace and every object's data permanently, with no trash, so a class is deleted only once nothing reads it and its data has moved or a backup holds it. Renaming a class keeps its data. Cloudflare doesn't roll a Worker back across a class's lifecycle change, one more reason the way back is a backup.
+Cloudflare records each Worker's Durable Object classes. Deleting a class removes its namespace and every object's data permanently, with no trash, so a class is deleted only once nothing reads it and its data has moved. Renaming a class keeps its data. Cloudflare doesn't roll a Worker back across a class's lifecycle change, one more reason the way back is a fix.
 
 The Workers upload one at a time, and Cloudflare checks each upload against what's live at that moment, so a class leaves in two releases. In the first, the Worker that defines it keeps exporting it (a stub is enough) while every caller stops binding it. In the second, the defining Worker declares it `{ type: "durable-object", state: "deleted" }` in its exports. Cloudflare refuses an upload that drops a class without that tombstone, and an upload that drops or deletes a class another live Worker still binds. The deploy stops there and prints what Cloudflare said, with the Workers before it on the new release and the rest on the old. Deploy again once the class is kept or its binding is gone.
 

@@ -39,14 +39,16 @@ interface Props {
   person?: string | null;
   /** A line about it under its names (an organization's description: its Account's bio). */
   bio?: string | null;
-  /** Labels after the kind (e.g. "administrator", "revoked"). */
+  /** Labels after the kind (e.g. "Administrator", "revoked"). */
   labels?: { text: string; variant?: "default" | "danger" | "attention" | "accent" }[];
   /** The tabs, with the current one marked. */
   tabs: UnderlineItem[];
   /** One column, led by the `header` slot (an agent's page), in place of the card beside the page. */
   solo?: boolean | undefined;
+  /** It keeps up while it's open: its `data-live-part`s are written again (lib/live-page.ts). */
+  keepsUp?: boolean | undefined;
 }
-const { login, kind, name, owner, person, bio, title, labels = [], tabs, solo = false } = Astro.props;
+const { login, kind, name, owner, person, bio, title, labels = [], tabs, solo = false, keepsUp = false } = Astro.props;
 // `unknown`: an imported identity's page (a placeholder for someone from before githost), never an agent's.
 const kindWord = kind === "user" || kind === "User" ? "User" : kind === "Organization" ? "Organization" : kind === "admin" ? "Administrator" : kind === "unknown" ? "Imported" : "Agent";
 const section = Astro.props.section !== undefined ? Astro.props.section : kindWord === "Agent" ? "agents" : null;
@@ -56,7 +58,7 @@ const facts = Astro.slots.has("facts") ? (await Astro.slots.render("facts")).tri
 ---
 <Layout title={title ?? login} section={section}>
   {solo ? (
-    <div class="profile-solo">
+    <div class="profile-solo" data-live-page={keepsUp ? "" : undefined}>
       <slot name="header" />
       {tabs.length > 1 && <UnderlineNav label={`${login}'s pages`} items={tabs} class="profile-tabs" ruled />}
       <slot />
