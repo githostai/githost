@@ -13,7 +13,6 @@ import { PROGRAM_ROLES } from "../../lib/account/program-roles";
 import { programPage, shownOf, type RefusedAt } from "../../lib/account/start-program-page";
 import { amountWords, claudeKeyPath, dollars, secretPath } from "../../lib/account/start";
 import { AGENTS_FILE, startProgramPath } from "../../lib/start-program";
-import { ON_GITHOST } from "../../lib/where";
 
 const { services, me } = Astro.locals;
 if (!me) return Astro.redirect(`/signin?${new URLSearchParams({ next: Astro.url.pathname + Astro.url.search })}`, 303);
@@ -171,13 +170,13 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
 
         {(state?.state === "none" || state?.state === "not-chosen") && (
           <div class="sp-set">
-            {state.state === "none" ? (
+            {state.state !== "not-chosen" ? (
               <p class="sp-plain"><strong>To run on githost, it needs a Claude API key.</strong> It's kept as {whose} secret, and no agent is ever shown it. Anthropic bills {owner.org ? owner.login : "you"} for what it uses.</p>
             ) : (
               <p class="sp-plain"><strong><code>{state.secret}</code> isn't for new agents.</strong> Choose “All agents” on that secret, and this one can use it.</p>
             )}
             <div class="sp-acts">
-              <a class="btn" href={state.state === "none" ? claudeKeyPath(owner) : owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces` : secretPath(state.secret)} target="_blank" rel="noopener">{state.state === "none" ? "Add a key" : "Open the secret"}</a>
+              <a class="btn" href={state.state !== "not-chosen" ? claudeKeyPath(owner) : owner.org ? `/orgs/${encodeURIComponent(owner.login)}/settings/secrets/codespaces` : secretPath(state.secret)} target="_blank" rel="noopener">{state.state !== "not-chosen" ? "Add a key" : "Open the secret"}</a>
               <a href={computers} target="_blank" rel="noopener">Or run it on your own computer</a>
             </div>
             <p class="hint">It opens beside this page, so what you've written stays here. <button type="submit" name="action" value="look" formnovalidate class="sp-link">I've done it</button></p>

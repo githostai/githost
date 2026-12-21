@@ -36,11 +36,14 @@ const COLUMNS =
   "pressedAt, made, doneAt";
 
 function fromRow(row: ProposalRow): Proposal.Val {
-  const repository: Proposal.Repository | null =
-    row.repository === null ? null : JSON.parse(row.repository);
-  const plan: Proposal.Plan | null =
-    row.plan === null ? null : JSON.parse(row.plan);
-  const made: Proposal.Made = JSON.parse(row.made);
+  // Each was written here from the same type (insert, press, record).
+  const repository =
+    row.repository === null
+      ? null
+      : (JSON.parse(row.repository) as Proposal.Repository);
+  const plan =
+    row.plan === null ? null : (JSON.parse(row.plan) as Proposal.Plan);
+  const made = JSON.parse(row.made) as Proposal.Made;
   return { ...row, repository, plan, made };
 }
 

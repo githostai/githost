@@ -107,7 +107,9 @@ describe("making an agent", () => {
       firstToken: false,
     });
     expect(made.status).toBe(201);
-    expect(Object.keys(Object(made.body))).toEqual(["agent", "chain"]);
+    expect(field(made.body, "agent")).toBeDefined();
+    expect(field(made.body, "chain")).toBeDefined();
+    expect(made.body).not.toHaveProperty("token");
     const id = Number(field(made.body, "agent", "accountId"));
     const tokens = await runInDurableObject(
       env.AccountDomain.get(

@@ -525,12 +525,15 @@ async function runnerRoutes(
   // A start pressed whose hold another request has taken by the time the first thing it made is written down.
   if (method === "PUT" && /^\/proposals\/[0-9a-f]{32}\/plan$/.test(path)) {
     const sent: unknown = await request.json();
-    const plan = Object(sent).plan;
+    const plan: unknown =
+      typeof sent === "object" && sent !== null && "plan" in sent
+        ? sent.plan
+        : null;
     return json(
       JSON.stringify({
         hold: "held",
         proposal: {
-          ...plan,
+          ...(typeof plan === "object" ? plan : {}),
           id: path.split("/")[2],
           client: null,
           version: 1,

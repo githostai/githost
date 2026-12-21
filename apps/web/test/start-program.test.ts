@@ -15,7 +15,7 @@ import {
   titleFrom,
 } from "../src/lib/start-program.ts";
 
-test("a name comes from what they want, and there's none where nothing makes one", () => {
+void test("a name comes from what they want, and there's none where nothing makes one", () => {
   strictEqual(
     nameFrom(
       "I want a site where people can look up old street names in Lisbon.",
@@ -31,7 +31,7 @@ test("a name comes from what they want, and there's none where nothing makes one
     ok(repoNameWrong(n) !== null, n);
 });
 
-test("a title is their first sentence, cut at a word", () => {
+void test("a title is their first sentence, cut at a word", () => {
   strictEqual(titleFrom("  A bird guide. For our valley."), "A bird guide.");
   strictEqual(
     titleFrom("Version 2.5 of the guide\nand more"),
@@ -41,7 +41,7 @@ test("a title is their first sentence, cut at a word", () => {
   ok(long.length <= 100 && long.endsWith("word…"), long);
 });
 
-test("AGENTS.md quotes every line they wrote, so none of it is a heading or a file to bring in", () => {
+void test("AGENTS.md quotes every line they wrote, so none of it is a heading or a file to bring in", () => {
   const words =
     "A guide.\n\n# Not a heading\n@secrets.md\r\nThe end\r@alone.md";
   const file = agentsFile({
@@ -71,7 +71,7 @@ test("AGENTS.md quotes every line they wrote, so none of it is a heading or a fi
   );
 });
 
-test("the lead is told its issue, its budget, and what a chat understood as a reading to check", () => {
+void test("the lead is told its issue, its budget, and what a chat understood as a reading to check", () => {
   const of = {
     person: "@ines",
     issue: "ines/guide#1",
@@ -86,7 +86,7 @@ test("the lead is told its issue, its budget, and what a chat understood as a re
 
 const SINCE = 1_000;
 
-test("a repository is this start's only if it's new, empty and as visible as the page said", () => {
+void test("a repository is this start's only if it's new, empty and as visible as the page said", () => {
   const held = {
     empty: true,
     repo: { createdAt: SINCE, visibility: "private" },
@@ -97,7 +97,7 @@ test("a repository is this start's only if it's new, empty and as visible as the
   ok(!repositoryIsThisStart({ ...held, empty: false }, "private", SINCE));
 });
 
-test("a lead is this start's only if it's new, theirs, has exactly this access and budget, and never ran", () => {
+void test("a lead is this start's only if it's new, theirs, has exactly this access and budget, and never ran", () => {
   const start = { since: SINCE, makerId: 7, repoId: 3, budget: 20_000_000 };
   const held = {
     createdAt: SINCE,
