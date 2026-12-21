@@ -35,6 +35,39 @@ const past = (sent: readonly Sent[]) =>
     .filter((s) => !(s.to === "account" && s.path === "/runner/verify"))
     .map((s) => [s.to, s.method, s.path, s.authorization]);
 
+describe("a devcontainer.json as it is on the machine", () => {
+  const read = async (body: unknown, auth = AUTH) => {
+    const w = fakeWorld({ account: account() });
+    const r = await call(w, "POST", "/api/runner/devcontainer", { auth, body });
+    expect(past(w.sent)).toEqual([]);
+    return r;
+  };
+  const path = ".devcontainer/devcontainer.json";
+
+  it("is read as githost reads one, for a runner and nobody else", async () => {
+    const text = '{ // fixed\n "postCreateCommand": "pnpm install", }';
+    const r = await read({ path, text });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({
+      devcontainer: {
+        path,
+        commit: "",
+        recovery: false,
+        postCreateCommand: "pnpm install",
+      },
+    });
+    const other = "Bearer " + Credential.mint("n", OWNER);
+    expect((await read({ path, text }, other)).status).toBe(401);
+  });
+
+  it("says why one can't be applied, and refuses a path that isn't one", async () => {
+    const broken = await read({ path, text: "{" });
+    expect(broken.body).toMatchObject({ devcontainer: { recovery: true } });
+    expect((await read({ path: "../x", text: "{}" })).status).toBe(400);
+    expect((await read({ path })).status).toBe(400);
+  });
+});
+
 describe("the runner protocol's credential", () => {
   it("refuses none, a malformed one and one auth refuses with 401, charging the address for the bad ones", async () => {
     const w = fakeWorld({ account: account() });
