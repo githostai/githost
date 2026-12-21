@@ -7080,6 +7080,265 @@ describe("the repositories a person names as they make an agent (githost#648)", 
   });
 });
 
+describe("a writer bringing their own agent (githost#648)", () => {
+  /** The member's agents, in a block of the member's own: it writes in orgRepo and doesn't administer it. */
+  const BROUGHT = A.agent + 50 * BLOCK_SIZE;
+  const org = (): string => tenantName("org");
+  const at = (id: number): string =>
+    "/reach/access/" + String(REPOS.orgRepo) + "/" + String(id);
+  beforeEach(async () => {
+    await buildWorld();
+    await applyDirectory(env.directory);
+    await env.directory.batch([
+      env.directory
+        .prepare("INSERT OR REPLACE INTO id_blocks (b, owner_id) VALUES (?, ?)")
+        .bind(blockOf(A.agent), A.person),
+      env.directory
+        .prepare("INSERT OR REPLACE INTO id_blocks (b, owner_id) VALUES (?, ?)")
+        .bind(blockOf(BROUGHT), A.member),
+    ]);
+    expect(blockOf(BROUGHT)).not.toBe(blockOf(A.agent));
+    await memberAt("write");
+  });
+  /** The member's own role, as the organization's owner gives it. */
+  const memberAt = (role: Reach.Role, refs: readonly string[] | null = null) =>
+    ok(org(), "PUT", at(A.member), as("person"), { role, refs, paths: null });
+  const put = (
+    who: Account,
+    id: number,
+    role: Reach.Role,
+    refs: readonly string[] | null = null,
+  ): Promise<Response> =>
+    call(org(), "PUT", at(id), as(who), { role, refs, paths: null });
+  /** A call's status, and the type its refusal names. */
+  const said = async (res: Response): Promise<readonly unknown[]> => {
+    const body: unknown = await res.json();
+    return [res.status, res.status < 300 ? "ok" : field(body, "type")];
+  };
+  const row = async (id: number): Promise<unknown> =>
+    runInDurableObject(
+      env.TenantDomain.getByName(org()),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        state.storage.sql
+          .exec(
+            "SELECT role, refs, brought_by AS broughtBy FROM access WHERE repo_id = ? AND account_id = ?",
+            REPOS.orgRepo,
+            id,
+          )
+          .toArray(),
+    );
+  /** The member's agent as the organization's Tenant hears of it: made by the member, with no grant of its own. */
+  const known = (id: number, chain: readonly number[] = [A.member]) =>
+    deliver(org(), { kind: "account", id }, [
+      {
+        type: "account/created",
+        seq: 1,
+        at: 0,
+        accountId: id,
+        login: "member/agent-" + String(id),
+        kind: "Bot",
+        ownerId: A.member,
+        name: "agent-" + String(id),
+      },
+      grantEvent(2, id, 0, null),
+      {
+        type: "account/chain",
+        seq: 3,
+        at: 0,
+        accountId: id,
+        chain: [...chain],
+      },
+    ]);
+  /**
+   * Whom `id`, acting with `chain`, counts as in a required review there; null, itself. Read as the role answer
+   * reads it (ReachSql.countsAt), here in the organization's Tenant: the member's own Tenant isn't in this world.
+   */
+  const countedAs = async (
+    id: number,
+    chain: readonly number[],
+  ): Promise<number | null> => {
+    const accounts = [id, ...chain];
+    const at = await runInDurableObject(
+      env.TenantDomain.getByName(org()),
+      (_i: TenantDomain, state: DurableObjectState) =>
+        ReachSql.countsAt(state.storage.sql, REPOS.orgRepo, accounts),
+    );
+    return at === 0 ? null : (accounts[at] ?? null);
+  };
+
+  it("brings it at write or below, and it counts as the writer in a review, so it never approves their work", async () => {
+    await known(BROUGHT);
+    await known(BROUGHT + 1);
+    await known(BROUGHT + 2, [BROUGHT, A.member]);
+    expect(await said(await put("member", BROUGHT, "write"))).toEqual([
+      200,
+      "ok",
+    ]);
+    expect(await row(BROUGHT)).toEqual([
+      { role: "write", refs: null, broughtBy: A.member },
+    ]);
+    expect(await countedAs(BROUGHT, [A.member])).toBe(A.member);
+    // A second agent of theirs counts as them too: one person, however many agents, is one review.
+    expect(await said(await put("member", BROUGHT + 1, "triage"))).toEqual([
+      200,
+      "ok",
+    ]);
+    expect(await countedAs(BROUGHT + 1, [A.member])).toBe(A.member);
+    // And so does an agent one of them made, whatever its maker gave it.
+    expect(await countedAs(BROUGHT + 2, [BROUGHT, A.member])).toBe(A.member);
+  });
+
+  it("never brings admin, anyone else's agent, or anyone at all from somebody who only reads", async () => {
+    expect(await said(await put("member", BROUGHT, "admin"))).toEqual([
+      403,
+      "forbidden",
+    ]);
+    // person's agent: the member isn't who it answers to.
+    expect(await said(await put("member", A.agent, "write"))).toEqual([
+      422,
+      "invite-them",
+    ]);
+    await memberAt("read");
+    expect(await said(await put("member", BROUGHT, "read"))).toEqual([
+      403,
+      "forbidden",
+    ]);
+    // Nor through the act of making it.
+    const named = await call(
+      org(),
+      "POST",
+      "/reach/named",
+      {
+        kind: "service",
+        iss: "auth",
+        purpose: "named",
+        for: null,
+        on: "member",
+      },
+      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT },
+    );
+    expect(await named.json()).toEqual({
+      refused: [{ repoId: REPOS.orgRepo, why: "not-admin" }],
+      open: [],
+    });
+    expect(await row(BROUGHT)).toEqual([]);
+  });
+
+  it("gives it its role as the writer makes it, and says so in the audit log", async () => {
+    const named = await call(
+      org(),
+      "POST",
+      "/reach/named",
+      {
+        kind: "service",
+        iss: "auth",
+        purpose: "named",
+        for: null,
+        on: "member",
+      },
+      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT },
+    );
+    expect(await named.json()).toEqual({ refused: [], open: [] });
+    expect(await row(BROUGHT)).toEqual([
+      { role: "write", refs: null, broughtBy: A.member },
+    ]);
+    const log = (await ok(org(), "GET", "/audit", as("person"))) as Audit.Page;
+    expect(
+      log.entries
+        .filter((e) => e.entry.what === "role" && e.entry.who?.id === BROUGHT)
+        .map((e) => e.entry.after),
+    ).toEqual([
+      { role: "write", refs: null, paths: null, broughtBy: A.member },
+    ]);
+  });
+
+  it("once an administrator gives it a role, it counts as itself, and once one takes it off, only an administrator brings it back", async () => {
+    await known(BROUGHT);
+    await put("member", BROUGHT, "write").then(said);
+    await ok(org(), "PUT", at(BROUGHT), as("person"), {
+      role: "write",
+      refs: null,
+      paths: null,
+    });
+    expect(await row(BROUGHT)).toEqual([
+      { role: "write", refs: null, broughtBy: null },
+    ]);
+    expect(await countedAs(BROUGHT, [A.member])).toBe(null);
+    // Lowered by an administrator, it stays lowered: its person can't put it back at write.
+    await ok(org(), "PUT", at(BROUGHT), as("person"), {
+      role: "read",
+      refs: null,
+      paths: null,
+    });
+    expect(await said(await put("member", BROUGHT, "write"))).toEqual([
+      403,
+      "forbidden",
+    ]);
+    expect(await row(BROUGHT)).toEqual([
+      { role: "read", refs: null, broughtBy: null },
+    ]);
+    await ok(org(), "DELETE", at(BROUGHT), as("person"));
+    expect(await said(await put("member", BROUGHT, "write"))).toEqual([
+      403,
+      "agent-removed",
+    ]);
+    const named = await call(
+      org(),
+      "POST",
+      "/reach/named",
+      {
+        kind: "service",
+        iss: "auth",
+        purpose: "named",
+        for: null,
+        on: "member",
+      },
+      { repos: [REPOS.orgRepo], role: "write", agentId: BROUGHT },
+    );
+    expect(await named.json()).toEqual({
+      refused: [{ repoId: REPOS.orgRepo, why: "removed" }],
+      open: [],
+    });
+    expect(await row(BROUGHT)).toEqual([]);
+    // An administrator brings it back as they would anyone's agent with no role here: by inviting it, which
+    // its person accepts.
+    expect(await said(await put("person", BROUGHT, "read"))).toEqual([
+      422,
+      "invite-them",
+    ]);
+  });
+
+  it("holds it within the writer's own branches", async () => {
+    await memberAt("write", ["main"]);
+    await put("member", BROUGHT, "write").then(said);
+    expect(await row(BROUGHT)).toEqual([
+      {
+        role: "write",
+        refs: JSON.stringify(["refs/heads/main"]),
+        broughtBy: A.member,
+      },
+    ]);
+    expect(
+      await said(await put("member", BROUGHT + 1, "write", ["release"])),
+    ).toEqual([403, "forbidden"]);
+  });
+
+  it("brings at most MAX_BROUGHT, and changing one already brought isn't another", async () => {
+    for (let i = 0; i < ReachSql.MAX_BROUGHT; i++)
+      expect([
+        i,
+        ...(await said(await put("member", BROUGHT + i, "read"))),
+      ]).toEqual([i, 200, "ok"]);
+    expect(
+      await said(await put("member", BROUGHT + ReachSql.MAX_BROUGHT, "read")),
+    ).toEqual([422, "too-many-brought"]);
+    expect(await said(await put("member", BROUGHT, "write"))).toEqual([
+      200,
+      "ok",
+    ]);
+  });
+});
+
 describe("roles for api's reach read", () => {
   beforeEach(buildWorld);
 

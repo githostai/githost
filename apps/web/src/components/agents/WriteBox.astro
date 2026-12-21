@@ -134,7 +134,7 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
     </div>
     <div class="write-box-actions">
       {/* When it'll be read, where the eye goes next. */}
-      <p class="write-when">{waits}{!inRow && <span class="write-keys"> ⌘ or Ctrl + Enter sends.</span>}</p>
+      <p class="write-when" data-live-part={inRow ? undefined : "write-when"}>{waits}{!inRow && <span class="write-keys"> ⌘ or Ctrl + Enter sends.</span>}</p>
       {inRow && <button type="button" class="write-cancel" data-write-cancel hidden>Cancel</button>}
       {all !== undefined && <a class="write-all" href={`${all}#write`}>All your messages with {short}</a>}
       <span data-for="message" hidden={!isMessage}><Button type="submit" name="action" value="message" variant={quiet ? "default" : "primary"}>Send</Button></span>
