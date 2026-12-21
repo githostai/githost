@@ -4017,6 +4017,38 @@ describe("a person's own codespace", () => {
     expect(await takeOne()).toMatchObject({ session: "b-1" });
   });
 
+  it("keeps its work as its person's Account asks, booting for it however it stands, and hands that first", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    const KEEP = {
+      id: "k-1",
+      ref: "refs/heads/ended/mona/harbor-3/20261221T000000Z",
+      token: "ghm_x",
+      author: { name: "mona", email: "101+mona@noreply.githost.test" },
+    };
+    const keep = (acts: number, body: unknown = KEEP) =>
+      call(CS, "PUT", "/codespace/keep", acting("codespace", acts), body);
+    // Only for its own person, and only of a ref under ended/.
+    expect((await keep(A.stranger)).status).toBe(404);
+    expect(
+      (await keep(A.person, { ...KEEP, ref: "refs/heads/main" })).status,
+    ).toBe(400);
+    expect((await keep(A.person)).status).toBe(204);
+    // Not standing by, nobody signed in: it boots all the same, asking no minutes.
+    await later(0);
+    expect(f.boots).toHaveLength(1);
+    // A start waits held behind it, and a take that asks only for its keep gets that alone.
+    await enqueue("a-1", 901);
+    expect(
+      await ok(CS, "POST", "/jobs/take", seal, { only: "keep" }),
+    ).toMatchObject({ job: { kind: "keep", ...KEEP } });
+    // Handed once: its credential isn't kept here after.
+    expect(
+      await ok(CS, "POST", "/jobs/take", seal, { only: "keep" }),
+    ).toMatchObject({ job: null });
+    expect(await takeOne()).toBeNull();
+  });
+
   it("asleep, starts its container for what it held once it's let go", async () => {
     const f = await fresh(CS);
     await ready();

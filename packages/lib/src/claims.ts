@@ -1085,6 +1085,8 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set<string>([
   "expiresAt",
   "madeSignedIn",
   "opened",
+  // A keep's (program#474): a release before it refuses its seal as a later release's.
+  "codespace",
   "at",
   "by",
 ]);

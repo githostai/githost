@@ -52,8 +52,12 @@ interface CodespaceKeepAnswer {
 
 /** How long it's kept once its person's access to its repository ended, as GitHub keeps one: after its work is saved. */
 const ENDED_KEPT_MS = 7 * 24 * 60 * 60_000;
-/** How long the credential that saves its work then lasts: one wake's push. */
-const KEEP_TOKEN_MS = 15 * 60_000;
+/**
+ * How long the credential that saves its work then lasts: a wake from a full disk, and a large push. git asks
+ * again partway through a long push (each seal lasts minutes), so this has to outlast the push, not only its
+ * start; githostd's answer ends it sooner.
+ */
+const KEEP_TOKEN_MS = 30 * 60_000;
 
 /** How long a credential for its terminal lasts, as an agent's session's does. */
 const TOKEN_MS = 60 * 60_000;

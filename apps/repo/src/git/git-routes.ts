@@ -28,7 +28,13 @@ import type {
   RefsResult,
   Refused,
 } from "../packs/packs.ts";
-import { allows, allowsAs, canStill, subjectOf } from "../repo/can.ts";
+import {
+  allows,
+  allowsAs,
+  canStill,
+  decidingClaims,
+  subjectOf,
+} from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import * as CoverOps from "../packs/cover-ops.ts";
@@ -337,6 +343,16 @@ async function refs(
   }
   const { sql, entity } = access.context;
   const target = "refs/heads/" + entity.defaultBranch;
+  // A codespace's keep (can.ts keepRole) pushes for someone who can no longer read here: it's shown the
+  // tips as `.have` lines, which keep its push thin, and not one name.
+  if (push && keeps(access)) {
+    const oids = new Set(RefsSql.selectForPush(sql).map((r) => r.oid));
+    return {
+      head: { target, oid: null },
+      refs: [...oids].map((oid) => ({ name: ".have", oid })),
+      capabilities: [...RECEIVE_CAPABILITIES],
+    };
+  }
   return {
     head: { target, oid: RefsSql.select(sql, target)?.oid ?? null },
     refs: push
@@ -352,6 +368,16 @@ async function refs(
         ),
     capabilities: push ? [...RECEIVE_CAPABILITIES] : [],
   };
+}
+
+/** Whether the push is a codespace's keep's (claims' credential "keep"). */
+function keeps(access: Repo.ContextAccess): boolean {
+  const c = decidingClaims(access.claims);
+  return (
+    c !== undefined &&
+    (c.kind === "user" || c.kind === "agent" || c.kind === "connector") &&
+    c.credential.kind === "keep"
+  );
 }
 
 async function readJson(request: Request): Promise<unknown> {

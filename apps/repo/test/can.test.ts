@@ -703,6 +703,78 @@ describe("can: ref scopes", () => {
   });
 });
 
+describe("can: a codespace's keep, once its person's access ended", () => {
+  const REF = "refs/heads/ended/u22/harbor-3/20261221T000000Z";
+  /** The seal auth's keep credential gets through git's front (credential-ops.ts verifyKeepToken). */
+  const keep = (repos: readonly number[] = [1]): ClaimsPrincipal => ({
+    kind: "user",
+    id: PERSON,
+    login: "u" + String(PERSON),
+    owner: null,
+    chain: [],
+    token: {
+      id: "keep:k-1",
+      scopes: { contents: "write" },
+      repos,
+      refs: [REF, REF + "-*"],
+      paths: null,
+      expiresAt: null,
+      agentsOrg: null,
+    },
+    grantVersion: null,
+    credential: { kind: "keep", codespace: "cs-1" },
+    session: null,
+  });
+  const at = (
+    action: Action,
+    params: Params,
+    claims: Claims = keep(),
+  ): Promise<Outcome> =>
+    decideCounted({ claims, action, params }, "can", "private").then(
+      (c) => c.outcome,
+    );
+
+  it("creates refs under its one ref in its repository, with no role there", async () => {
+    expect(await at("contents:write", push(REF, { create: true }))).toEqual({
+      ok: true,
+      role: "write",
+      bypass: null,
+    });
+    expect(
+      await at("contents:write", push(REF + "-agent-a", { create: true })),
+    ).toMatchObject({ ok: true });
+    // receive-pack's coarse check, which names each ref next.
+    expect(await at("contents:write", {})).toMatchObject({ ok: true });
+  });
+
+  it("does nothing else: no update or delete, no other ref, no read, nothing elsewhere", async () => {
+    for (const params of [
+      push(REF),
+      push(REF, { create: true, delete: true }),
+      push(REF, { force: true }),
+      push("refs/heads/ended/u22/harbor-3/20261221T000001Z", { create: true }),
+      push("refs/heads/ended/u22/20261221T0000Z", { create: true }),
+      push("refs/heads/main", { create: true }),
+      push(REF + "x", { create: true }),
+    ])
+      expect(
+        await at("contents:write", params),
+        JSON.stringify(params),
+      ).toMatchObject({ ok: false });
+    for (const action of [
+      "contents:read",
+      "issues:write",
+      "pulls:write",
+      "metadata:read",
+    ] as const)
+      expect(await at(action, {}), action).toMatchObject({ ok: false });
+    // Another repository's, whatever the ref.
+    expect(
+      await at("contents:write", push(REF, { create: true }), keep([999])),
+    ).toMatchObject({ ok: false, status: 404 });
+  });
+});
+
 describe("can: an agent's ended work", () => {
   const scoped = grant({ refs: ["refs/heads/b7/*"] });
   const reach = { ...writer, grantVersion: 1 };

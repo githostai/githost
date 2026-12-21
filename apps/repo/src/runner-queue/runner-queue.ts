@@ -297,7 +297,7 @@ interface StopSessionsAnswer {
  * A codespace's own job, once its person's access to its repository ended (program#474, 1307): githostd
  * pushes whatever wasn't pushed, of its person's workspace and each agent's folder, to `ref` (the first
  * clone of a repository) or `<ref>-<folder>` (each after), with `token`, which pushes nothing else and lasts
- * 15 minutes; then answers POST /api/runner/keep/:id. It needs no sign-in and starts no agent. `token` is
+ * half an hour; then answers POST /api/runner/keep/:id. It needs no sign-in and starts no agent. `token` is
  * kept in githostd's memory alone, never logged or handed to a terminal or an agent.
  */
 interface KeepJob {
