@@ -372,14 +372,16 @@ export function useFollowing({
             ),
           },
     following,
-    words: (
-      <WordsSaid
-        said={said}
-        short={short}
-        open={talk}
-        onClose={() => setTalk(false)}
-      />
-    ),
+    // Nothing said yet takes no room: an empty column beside the files reads as something missing.
+    words:
+      said.length === 0 ? undefined : (
+        <WordsSaid
+          said={said}
+          short={short}
+          open={talk}
+          onClose={() => setTalk(false)}
+        />
+      ),
     doing: doing.kind,
     theirOwn: () => setFollowing(false),
   };

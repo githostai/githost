@@ -1160,6 +1160,9 @@ tr.ch-del {
   flex: 1;
   min-height: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mc-with:has(> .fw) {
   grid-template-columns: minmax(0, 1fr) 20rem;
 }
 .fw {
@@ -1198,7 +1201,7 @@ tr.ch-del {
   overflow: hidden;
 }
 @media (max-width: 47.99rem) {
-  .mc-with {
+  .mc-with:has(> .fw) {
     grid-template-columns: minmax(0, 1fr);
   }
   .fw {
