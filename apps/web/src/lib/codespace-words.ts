@@ -14,6 +14,8 @@ export interface CodespaceFacts {
   readonly standingBy: boolean;
   /** How many agents have a place there now. */
   readonly agents: number;
+  /** Since when its person's access to its repository has been over; null while it lasts. */
+  readonly accessEndedAt: number | null;
 }
 
 export type CodespaceStanding =
@@ -25,13 +27,16 @@ export type CodespaceStanding =
   | "awake"
   | "stopping"
   | "asleep"
-  | "failed";
+  | "failed"
+  | "access_ended";
 
 /**
  * It answers "can an agent start here?" first: one that stands by says so asleep too, since a start wakes it.
- * A sign-in is asked for only where agents were let in; its person may never want Claude there.
+ * A sign-in is asked for only where agents were let in; its person may never want Claude there. Once its
+ * person's access to its repository ends, nothing about the machine matters: it won't open or wake for them.
  */
 export function codespaceStanding(c: CodespaceFacts): CodespaceStanding {
+  if (c.accessEndedAt !== null) return "access_ended";
   switch (c.state) {
     case "Queued":
       return "queued";

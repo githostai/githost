@@ -115,6 +115,8 @@ export const BY_KIND: Record<StateKind, Record<string, Look>> = {
     stopping: { v: "default", icon: "clock", word: "Going to sleep" },
     asleep: { v: "default", icon: "moon", word: "Asleep" },
     failed: { v: "danger", icon: "alert", word: "Couldn't start" },
+    // Quiet, since nothing failed: the repository's owner took it back.
+    access_ended: { v: "default", icon: "skip", word: "Access ended" },
   },
 };
 

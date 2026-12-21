@@ -30,7 +30,7 @@ const soon = ended !== null ? null : c.expiresAt !== null && c.expiresAt - Date.
   {c.agents > 0 && <span>{plural(c.agents, "agent")} there</span>}
   {c.standing === "standing_by" && c.state === "Shutdown" ? <span>Asleep until an agent starts</span> : <span>Last used <Time at={c.lastUsedAt} /></span>}
 </p>
-{ended !== null && <p class="cs-note">It won't open, because your access to {c.repo === null || c.repo === "lost" ? "its repository" : c.repo.name} ended. Given access again before <Time at={ended} format="moment" />, you'll find it as you left it.</p>}
+{ended !== null && <p class="cs-note">It won't open, because your access to {c.repo === null || c.repo === "lost" ? "its repository" : c.repo.name} ended. Given access again before <Time at={ended} format="date" />, you'll find it as you left it.</p>}
 {c.why !== null && c.state === "Failed" && <p class="cs-note">{c.why}</p>}
 {soon !== null && <p class="cs-note">It's deleted <Time at={soon} format="moment" /> unless you use it before then.</p>}
 <style>

@@ -18,7 +18,13 @@ void test("one that agents may start on says so, asleep too, and asks for a sign
   ] as const;
   for (const [state, standingBy, signedIn, agents, standing] of cases) {
     assert.equal(
-      codespaceStanding({ state, standingBy, signedIn, agents }),
+      codespaceStanding({
+        state,
+        standingBy,
+        signedIn,
+        agents,
+        accessEndedAt: null,
+      }),
       standing,
     );
     assert.notEqual(BY_KIND.codespace[standing]?.word, undefined);
@@ -34,9 +40,30 @@ void test("one between the two, or that failed, says only that", () => {
   ] as const;
   for (const [state, standing] of cases) {
     assert.equal(
-      codespaceStanding({ state, standingBy: true, signedIn: true, agents: 1 }),
+      codespaceStanding({
+        state,
+        standingBy: true,
+        signedIn: true,
+        agents: 1,
+        accessEndedAt: null,
+      }),
       standing,
     );
     assert.notEqual(BY_KIND.codespace[standing]?.word, undefined);
   }
+});
+
+void test("one whose person's access to its repository ended says that, whatever its machine is doing", () => {
+  for (const state of ["Available", "Shutdown", "Failed"] as const)
+    assert.equal(
+      codespaceStanding({
+        state,
+        standingBy: true,
+        signedIn: true,
+        agents: 2,
+        accessEndedAt: 1,
+      }),
+      "access_ended",
+    );
+  assert.equal(BY_KIND.codespace["access_ended"]?.word, "Access ended");
 });

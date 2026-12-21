@@ -89,6 +89,10 @@ async function shown(
   const repos = await reposWith(await s.rest(on), ids);
   return of.map((c) => {
     const repo = c.on === null ? undefined : repos.get(c.on.repoId);
+    // A repository they can't read any more is an end the codespace itself may not have heard of yet.
+    const accessEnded =
+      c.accessEndedAt ??
+      (c.on !== null && repo === undefined ? Date.now() : null);
     return {
       name: c.name,
       displayName: c.displayName,
@@ -106,6 +110,7 @@ async function shown(
         signedIn: c.signedIn,
         standingBy: c.standingBy,
         agents: c.agents,
+        accessEndedAt: accessEnded,
       }),
       why: c.stateWhy,
       signedIn: c.signedIn,
@@ -126,10 +131,7 @@ async function shown(
               branch: c.git.ref,
               at: c.git.at,
             },
-      // A repository they can't read any more is an end the codespace itself may not have heard of yet.
-      accessEnded:
-        c.accessEndedAt ??
-        (c.on !== null && repo === undefined ? Date.now() : null),
+      accessEnded,
     };
   });
 }

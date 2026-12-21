@@ -117,7 +117,7 @@ function unpushed({ git }: OrgCodespace): string | null {
           </fieldset>
         </div>
         <div class="set-foot">
-          <p class="set-foot-note">This covers private forks of its repositories too. Anyone may use a codespace on a public one. Within the hour of you taking this from somebody, their codespaces on {o.login}'s private repositories stop opening for them. Given it back within 7 days, they find them as they left them.</p>
+          <p class="set-foot-note">This covers private forks of its repositories too. Anyone may use a codespace on a public one. Take it from somebody and, within the hour, their codespaces on {o.login}'s private repositories stop opening for them. Given it back within 7 days, they find them as they left them.</p>
           <Button type="submit" name="action" value="who">Save</Button>
         </div>
       </form>
@@ -191,12 +191,12 @@ function unpushed({ git }: OrgCodespace): string | null {
                 <li class="set-row">
                   <div class="set-row-main oc-space">
                     <p class="oc-line">{c.login !== null ? <Who name={c.login} kind="user" link /> : nameOf(c)}<span>in {c.repo === null ? "a repository that's gone" : <a href={repoPath(c.repo)}>{c.repo}</a>}</span></p>
-                    {!c.access && <p class="oc-lost"><strong>No longer has access to it.</strong> It doesn't open for {c.login ?? "them"} and its agents stop. Given access again within 7 days of losing it, they'll find it as they left it.</p>}
                     <p class="oc-facts">
-                      <span><StateLabel kind="codespace" state={codespaceStanding({ state: c.state, signedIn: null, standingBy: false, agents: 0 })} size="sm" pill={false} />{" "}<Time at={c.stateAt} format="lasting" /></span>
+                      {c.access ? <span><StateLabel kind="codespace" state={codespaceStanding({ state: c.state, signedIn: null, standingBy: false, agents: 0, accessEndedAt: null })} size="sm" pill={false} />{" "}<Time at={c.stateAt} format="lasting" /></span> : <span><StateLabel kind="codespace" state="access_ended" size="sm" pill={false} /></span>}
                       {unpushed(c) !== null && <span>{unpushed(c)}</span>}
                       {c.secrets.length > 0 && <span>Given {c.secrets.map((s, i) => <>{i > 0 && ", "}<code>{s}</code></>)}</span>}
                     </p>
+                    {!c.access && <p class="oc-lost">It doesn't open for {c.login ?? "them"} and its agents stop. Given access again within 7 days of losing it, they'll find it as they left it.</p>}
                   </div>
                   {isUp(c) && <Button href={withParam(Astro.url, "stop", c.id, "stop-codespace")} size="sm" class="set-row-side" aria-label={`Stop ${nameOf(c)}'s codespace${c.repo === null ? "" : ` in ${c.repo}`}`}>Stop…</Button>}
                 </li>
@@ -216,6 +216,5 @@ function unpushed({ git }: OrgCodespace): string | null {
   .oc-space { gap: var(--space-pair); }
   .oc-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-line) var(--space-inline); margin: 0; overflow-wrap: anywhere; }
   .oc-lost { margin: 0; font-size: var(--text-sm); }
-  .oc-lost strong { font-weight: var(--fw-medium); }
   .oc-facts { display: flex; flex-wrap: wrap; gap: var(--space-line) var(--gap-rows); margin: 0; font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
 </style>
