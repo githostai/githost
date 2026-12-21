@@ -602,6 +602,19 @@ fn internal(cmd: &str, mut args: Vec<String>) {
             };
             std::process::exit(helper::token(&s, &n));
         }
+        "alive" => {
+            let Some(s) = socket else {
+                die("alive needs --socket")
+            };
+            if !githostd::helper::answers(&s, std::time::Duration::from_secs(10)) {
+                // What the agent reads, and tells its person: no prefix to say who's speaking.
+                eprintln!(
+                    "githost-runner has stopped on this computer, so this session can't do anything until \
+                     someone runs `githost-runner` there again. End your turn here."
+                );
+                std::process::exit(2);
+            }
+        }
         "guard" => {
             let Some(rules) = rules else {
                 die("guard needs --rules")

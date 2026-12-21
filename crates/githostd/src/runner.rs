@@ -3039,8 +3039,26 @@ impl Runner {
             "env": env,
             "sandbox": sandbox
         });
+        // A session acts only while githostd runs: one left running when githostd was killed is
+        // refused every tool, the shell and githost's tools too, until githostd runs again
+        // (`helper::answers`). Only sessions githostd starts have it: it's in their own settings.
+        // It's a layer, not the boundary: hooks run in the Claude Code they hold, so what holds when
+        // this doesn't run is githost's, which refuses deliveries to a session it has asleep and
+        // leaves a moved session's token able only to save its work (#229).
+        let alive = json!({ "hooks": [{
+            "type": "command",
+            "command": format!("{exe} alive --socket {} || exit 2", quote(&self.helper_addr())),
+            "onFailure": "block"
+        }] });
+        settings["hooks"] = json!({ "PreToolUse": [alive] });
         if let Some((f, mut deny)) = walls {
-            settings["hooks"] = crate::walls::hooks(&exe, &quote(&f.display().to_string()));
+            let guard = crate::walls::hooks(&exe, &quote(&f.display().to_string()));
+            if let (Some(all), Some(more)) = (
+                settings["hooks"]["PreToolUse"].as_array_mut(),
+                guard["PreToolUse"].as_array(),
+            ) {
+                all.extend(more.iter().cloned());
+            }
             // It would make a folder the session can write the one whose settings, and hooks,
             // Claude Code takes. git's own worktrees work from its shell.
             deny.push("EnterWorktree".into());

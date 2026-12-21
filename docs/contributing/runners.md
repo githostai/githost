@@ -100,6 +100,8 @@ A session sleeps once it has been idle for its timeout, and its container shuts 
 
 **Sleep early only if something will wake it.** A usage limit with a reset time has its wake scheduled, and funding wakes a spent budget. An outage has no such moment, so the session keeps its ordinary timeout. A failed turn counts only if it came after the last wake, or a wake with nothing to say would put the session straight back to sleep.
 
+**A session acts only while githostd runs.** Its Claude Code doesn't stop when githostd is killed, so every session githostd starts has a hook before each tool (`alive`, in its own settings): one connect to githostd's helper, and when nothing answers for ten seconds, the tool is refused and the agent told why and to end its turn. It's measured at about 20 ms a call on a debug build. It's a layer, not the boundary: what holds when a hook doesn't run is githost's, which refuses deliveries to a session it has asleep and leaves a moved session's token able only to save its work (#229).
+
 In a container, the agent's home is saved to storage outside it (`memory.rs`):
 
 - **githost hears "asleep" only after the save,** and the container stays until githost has heard.
