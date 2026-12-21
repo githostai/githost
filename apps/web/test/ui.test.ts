@@ -8881,7 +8881,7 @@ void describe("server rendering", () => {
     assert.doesNotMatch(weeksAsk, /data-unpushed=/);
     assert.match(
       await text(send(`${C}/scratch-6666666666666666/settings?confirm=delete`)),
-      /nothing in its repositories is waiting to be pushed/,
+      /Everything in its repositories is pushed/,
     );
     // One that's awake is asked again from the browser, and until then says nobody could look.
     const harborAsk = await text(
@@ -8935,7 +8935,7 @@ void describe("server rendering", () => {
     assert.match(both, /Delete harbor and week-numbers\?/);
     assert.match(both, />Delete 2 codespaces</);
     assert.match(both, /ada\/week-numbers: 3 commits and 1 changed file\./);
-    assert.match(both, /2 agents at work stop now/);
+    assert.match(both, /2 agents at work will stop/);
     assert.match(
       both,
       /Their repositories, and everything pushed there, stay as they are\./,

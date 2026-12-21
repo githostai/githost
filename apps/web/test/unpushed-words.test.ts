@@ -4,7 +4,7 @@ import type {
   MachineUnpushed,
   UnpushedClone,
 } from "@githost/lib/machine-unpushed";
-import { unpushedLines } from "../src/lib/unpushed-words.ts";
+import { ALL_PUSHED, unpushedLines } from "../src/lib/unpushed-words.ts";
 
 const clone = (of: Partial<UnpushedClone>): UnpushedClone => ({
   path: "vault",
@@ -26,7 +26,6 @@ const looked = (of: Partial<MachineUnpushed>): MachineUnpushed => ({
   cut: false,
   ...of,
 });
-const NOTHING = "Nothing in its repositories is waiting to be pushed.";
 
 void test("a repository's unpushed work is named and counted", () => {
   deepStrictEqual(
@@ -50,7 +49,7 @@ void test("a repository's unpushed work is named and counted", () => {
 });
 
 void test("nothing is said only when githost looked everywhere", () => {
-  deepStrictEqual(unpushedLines(looked({})), [NOTHING]);
+  deepStrictEqual(unpushedLines(looked({})), [ALL_PUSHED]);
   const short: readonly Partial<MachineUnpushed>[] = [
     { cut: true },
     { unread: 1 },
@@ -60,7 +59,7 @@ void test("nothing is said only when githost looked everywhere", () => {
   ];
   for (const of of short) {
     const lines = unpushedLines(looked(of));
-    deepStrictEqual([lines.length, lines.includes(NOTHING)], [1, false]);
+    deepStrictEqual([lines.length, lines.includes(ALL_PUSHED)], [1, false]);
   }
 });
 

@@ -12,7 +12,8 @@ import { counted, plural } from "./format.ts";
 export const NOT_LOOKED =
   "githost hasn't been able to look, so there may be work here that's nowhere else.";
 
-const NOTHING = "Nothing in its repositories is waiting to be pushed.";
+/** Said in place of the "Never pushed" heading, not under it. */
+export const ALL_PUSHED = "Everything in its repositories is pushed.";
 
 const inWords = (parts: readonly string[]): string =>
   parts.length <= 1
@@ -28,9 +29,9 @@ function cloneLine(c: UnpushedClone): string {
   return `${c.repository ?? c.path}: ${c.unsure ? "about " : ""}${inWords(counts)}.`;
 }
 
-/** Under "Never pushed:", a line for each repository with work, then what githost couldn't tell. Never empty. */
+/** A line for each repository with work, then what githost couldn't tell. Never empty. */
 export function unpushedLines(u: MachineUnpushed): readonly string[] {
-  if (nothingUnpushed(u)) return [NOTHING];
+  if (nothingUnpushed(u)) return [ALL_PUSHED];
   const found = u.clones.filter(hasWork).map(cloneLine);
   if (u.more > 0)
     found.push(`${plural(u.more, "more repository", "more repositories")}.`);
