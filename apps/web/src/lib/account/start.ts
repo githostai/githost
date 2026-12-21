@@ -8,6 +8,7 @@
 
 import * as ClaudeClient from "@githost/auth/claude-client";
 import { HttpError } from "@githost/lib/http-error";
+import { amountWords, dollars } from "../amounts";
 import type { Services } from "../services/request";
 import { postedRunsOn } from "../runs-on";
 import {
@@ -23,11 +24,14 @@ import { choosePlace } from "./place";
 import { agentAct, type Acted } from "./profile";
 import { rolesIn } from "./roles";
 
+export { amountWords, dollars };
+
 /** null where auth doesn't show it to the viewer, so the form offers computers only. */
 export async function claudeHere(
   s: Services,
   accountId: number,
-  agentId: number | null = null,
+  /** `new`: one not made yet. */
+  agentId: number | "new" | null = null,
 ): Promise<ClaudeHere | null> {
   try {
     return await s.withSeal(async (on) => {
@@ -117,18 +121,8 @@ export type StartOutcome =
       readonly status: number;
     };
 
-/** Dollars as the form reads them: "20", "$12.50". NaN for anything else. */
-export function dollars(raw: string): number {
-  const t = raw.trim().replace(/^\$/, "");
-  return /^\d+(\.\d{1,2})?$/.test(t) ? Number(t) : Number.NaN;
-}
-
 /** Cents up: the most it may spend, as the form offers it. */
 export const centsUp = (n: number): number => Math.ceil(n * 100 - 1e-6) / 100;
-
-/** The amount, as the button names it. */
-export const amountWords = (n: number): string =>
-  Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`;
 
 /** What a start came to: where it is, and when it begins. */
 export function startedWords(
