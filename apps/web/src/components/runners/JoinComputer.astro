@@ -157,7 +157,8 @@ const steps = ["Run the command", `Say yes on ${step >= 2 ? name : "the computer
     {st === "open" && (
       <form method="post" action={list} class="set-foot">
         <Button type="submit" name="action" value="join">Make a new code</Button>
-        <Button href={here}>Look again</Button>
+        {/* Look again is the loud one: a new code throws away this one, which may be about to answer. */}
+        <Button href={here} variant="primary">Look again</Button>
       </form>
     )}
     {(st === "added" || st === "adding") && (
