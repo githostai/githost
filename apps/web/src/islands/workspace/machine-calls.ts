@@ -13,8 +13,11 @@ export function takeHref(agent: string, path: string, dir: boolean): string {
 export async function list(
   agent: string,
   path: string,
+  /** Asked by the page on news, so that nobody counts as being there. */
+  byItself = false,
 ): Promise<MachineListing> {
-  const res = await fetch(machineUrl(agent, "ls", { path }), {
+  const query = byItself ? { path, auto: "1" } : { path };
+  const res = await fetch(machineUrl(agent, "ls", query), {
     credentials: "same-origin",
   });
   if (!res.ok) throw new Error(await reason(res));

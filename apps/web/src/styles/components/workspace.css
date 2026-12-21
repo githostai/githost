@@ -111,6 +111,51 @@
   font-family: var(--font-mono);
 }
 
+.ws-tree .mc-take {
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.ws-ch .mc-tn,
+.ws-mark {
+  color: var(--fg-attention);
+}
+.ws-mark {
+  flex: none;
+  font-size: var(--text-xs);
+}
+.ws-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 12rem;
+  padding: var(--space-pair);
+  color: var(--fg-default);
+  background: var(--bg-overlay);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-container);
+  box-shadow: var(--shadow-overlay);
+}
+.ws-menu > * {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 2rem;
+  padding: 0 var(--space-inline);
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+.ws-menu > :is(:hover, :focus-visible) {
+  background: var(--bg-selected);
+}
+
 /* What shows, on a phone alone. */
 .ws-one {
   display: none;
@@ -814,6 +859,14 @@
   .ws-fhead .mc-take {
     width: 2.75rem;
     height: 2.75rem;
+  }
+  .ws-tree .mc-take {
+    visibility: visible;
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .ws-menu > * {
+    min-height: 2.75rem;
   }
   .ws-tabs {
     min-height: 2.75rem;

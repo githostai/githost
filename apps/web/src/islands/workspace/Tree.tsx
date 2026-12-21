@@ -13,7 +13,7 @@ import {
 } from "../../lib/machine-view";
 import { Ico } from "./Ico.tsx";
 import type { Beside } from "./Workspace.tsx";
-import { takeHref } from "./machine-calls.ts";
+import type { MenuAt } from "./RowMenu.tsx";
 
 /**
  * The arrow keys in the tree, as in any editor: up and down through what shows, right opens a folder or goes into it,
@@ -57,9 +57,12 @@ interface TreeProps {
   current: string;
   /** Somebody else at work here: their face goes on the file they're in, or on the closed folder that holds it. */
   beside: Beside | undefined;
+  /** Files that aren't as they were last committed, and whether each is new. */
+  changed: ReadonlyMap<string, boolean>;
   drop: string | null;
   onToggle: (path: string) => void;
   onOpen: (path: string) => void;
+  onMenu: (at: MenuAt) => void;
   onDragOver: (e: DragEvent, dir: string) => void;
   onDrop: (e: DragEvent, dir: string) => void;
 }
@@ -98,6 +101,13 @@ function TreeItem(p: TreeProps & { entry: MachineEntry }): ReactNode {
   const path = joinPath(p.dir, entry.name);
   const dir = entry.type === "dir";
   const isOpen = dir && p.open.has(path);
+  const isNew = p.changed.get(path);
+  // A closed folder says that something in it has changed, as its files would.
+  const holds =
+    dir &&
+    !isOpen &&
+    p.changed.size > 0 &&
+    [...p.changed.keys()].some((c) => c.startsWith(`${path}/`));
   const icon: IconName = dir
     ? "file-directory"
     : lookOf(path) === "log"
@@ -110,8 +120,12 @@ function TreeItem(p: TreeProps & { entry: MachineEntry }): ReactNode {
       onDrop={dir ? (e) => p.onDrop(e, path) : undefined}
     >
       <div
-        className={`mc-row${p.current === path ? " cur" : ""}`}
+        className={`mc-row${p.current === path ? " cur" : ""}${isNew !== undefined || holds ? " ws-ch" : ""}`}
         style={{ "--l": p.level } as React.CSSProperties}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          p.onMenu({ path, folder: dir, x: e.clientX, y: e.clientY });
+        }}
       >
         <button
           type="button"
@@ -139,19 +153,36 @@ function TreeItem(p: TreeProps & { entry: MachineEntry }): ReactNode {
               {entry.branch}
             </span>
           )}
+          {isNew !== undefined && (
+            <span className="ws-mark" title={isNew ? "New" : "Changed"}>
+              <span aria-hidden="true">{isNew ? "N" : "M"}</span>
+              <span className="sr-only">
+                {isNew ? ", new" : ", changed"}, not committed
+              </span>
+            </span>
+          )}
+          {holds && (
+            <span className="ws-mark" title="Something in it has changed">
+              <span aria-hidden="true">•</span>
+              <span className="sr-only">, something in it has changed</span>
+            </span>
+          )}
           {p.fresh.has(path) && (
             <span className="mc-tfresh">just now, from you</span>
           )}
         </button>
-        <a
+        <button
+          type="button"
           className="mc-take"
-          href={takeHref(p.agent, path, dir)}
-          download
-          aria-label={`Take out ${entry.name}${dir ? ", as a .tar.gz" : ""}`}
-          title="Take out"
+          aria-label={`What to do with ${entry.name}`}
+          aria-haspopup="menu"
+          onClick={(e) => {
+            const { left, bottom } = e.currentTarget.getBoundingClientRect();
+            p.onMenu({ path, folder: dir, x: left, y: bottom });
+          }}
         >
-          <Ico name="download" />
-        </a>
+          <Ico name="kebab-horizontal" />
+        </button>
       </div>
       {isOpen && (
         <Tree
@@ -163,9 +194,11 @@ function TreeItem(p: TreeProps & { entry: MachineEntry }): ReactNode {
           fresh={p.fresh}
           current={p.current}
           beside={p.beside}
+          changed={p.changed}
           drop={p.drop}
           onToggle={p.onToggle}
           onOpen={p.onOpen}
+          onMenu={p.onMenu}
           onDragOver={p.onDragOver}
           onDrop={p.onDrop}
         />

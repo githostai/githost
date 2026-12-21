@@ -31,6 +31,7 @@ import { fileNames, Watch } from "../../lib/workspace/files";
 import { onSignedOut } from "../../lib/edit-draft";
 import {
   clear,
+  drop,
   kept,
   keepOpen,
   keptOpen,
@@ -45,6 +46,7 @@ import { FindFile } from "./FindFile.tsx";
 import { Ico } from "./Ico.tsx";
 import { Lately } from "./Lately.tsx";
 import { list, reason } from "./machine-calls.ts";
+import { RowMenu, type MenuAt, type RowAct } from "./RowMenu.tsx";
 import { Search } from "./Search.tsx";
 import { Tree, treeKeys } from "./Tree.tsx";
 
@@ -78,6 +80,8 @@ export interface WorkspaceHandle {
   showTerminal: () => void;
   /** Put whatever is typed and unsaved into its files, before something that should find it there. */
   saveAll: () => Promise<void>;
+  /** Files changed on the machine, open here or not: the tree and the list of changes look again. */
+  changed: () => void;
 }
 
 interface Props {
@@ -109,6 +113,25 @@ interface Tab {
   /** Counts up each time it's to open on what changed in it. */
   readonly toChanges: number;
 }
+
+/** Something being named at the head of the tree. */
+type Naming =
+  | {
+      readonly kind: "file" | "folder";
+      readonly dir: string;
+      readonly text: string;
+    }
+  | { readonly kind: "move"; readonly from: string; readonly text: string };
+
+/** Those of `paths` that are `path` or in it. */
+const under = (path: string, paths: readonly string[]): string[] =>
+  paths.filter((p) => p === path || p.startsWith(`${path}/`));
+
+/** The folders `path` is in, the outermost first. */
+const above = (path: string): string[] => {
+  const parts = splitPath(path).dir.split("/").filter(Boolean);
+  return parts.map((_, k) => parts.slice(0, k + 1).join("/"));
+};
 
 /** A note at the foot, after a file went in. */
 interface Note {
@@ -186,7 +209,8 @@ export default function Workspace({
   const [dockTall, setDockTall] = useState(260);
   const [everShell, setEverShell] = useState(dock);
   const [note, setNote] = useState<Note | null>(null);
-  const [naming, setNaming] = useState<string | undefined>();
+  const [naming, setNaming] = useState<Naming | undefined>();
+  const [menu, setMenu] = useState<MenuAt | undefined>();
   const [drag, setDrag] = useState<
     { readonly over: string; readonly name: string } | undefined
   >();
@@ -200,9 +224,9 @@ export default function Workspace({
   const root = useRef<HTMLDivElement>(null);
 
   const refresh = useCallback(
-    async (dir: string): Promise<void> => {
+    async (dir: string, byItself = false): Promise<void> => {
       try {
-        const l = await list(agent, dir);
+        const l = await list(agent, dir, byItself);
         setListings((m) => new Map(m).set(dir, l));
       } catch {
         // The tree keeps what it had.
@@ -250,13 +274,7 @@ export default function Workspace({
       [what.path, ...had.filter((p) => p !== what.path)].slice(0, 20),
     );
     // Its folders open in the tree, so that it's seen where it lives.
-    const dirs = splitPath(what.path).dir.split("/").filter(Boolean);
-    if (dirs.length > 0)
-      setOpen((had) => {
-        const next = new Set(had);
-        dirs.forEach((_, k) => next.add(dirs.slice(0, k + 1).join("/")));
-        return next;
-      });
+    setOpen((had) => new Set([...had, ...above(what.path)]));
   }, []);
 
   const opensTheirs = useCallback(
@@ -409,7 +427,16 @@ export default function Workspace({
       ),
     [clones],
   );
-  const loose = [...changed.values()].filter((c) => !c.file.committed).length;
+  const looseFiles = useMemo(
+    () =>
+      new Map(
+        [...changed]
+          .filter(([, c]) => !c.file.committed)
+          .map(([path, c]) => [path, c.file.new]),
+      ),
+    [changed],
+  );
+  const loose = looseFiles.size;
 
   // The same files are open after a reload.
   useEffect(() => {
@@ -436,12 +463,12 @@ export default function Workspace({
       (news) => {
         changedHere();
         if ("file" in news) files.current.get(news.file)?.changed(news.etag);
-        else void refresh(news.folder);
+        else void refresh(news.folder, true);
       },
       // Back after being away: files are answered for by their ETags, and folders have none, so they're read again.
       () => {
         changedHere();
-        for (const dir of folders.current) void refresh(dir);
+        for (const dir of folders.current) void refresh(dir, true);
       },
     );
     watch.current = w;
@@ -484,8 +511,9 @@ export default function Workspace({
       openFile,
       showTerminal,
       saveAll,
+      changed: changedHere,
     }),
-    [openFile, showTerminal, saveAll],
+    [openFile, showTerminal, saveAll, changedHere],
   );
 
   const find = useCallback((): void => {
@@ -608,24 +636,153 @@ export default function Workspace({
     void putAll(e.dataTransfer.files, dir);
   };
 
-  const makeFile = async (typed: string): Promise<void> => {
-    const path = joinPath(here, typed.trim().replaceAll(/^\/+|\/+$/g, ""));
-    const res = await fetch(machineUrl(agent, "file", { path }), {
+  /** Every folder that shows above `path`, read again: something in one of them is new or gone. */
+  const readAbove = async (path: string): Promise<void> => {
+    await Promise.all(
+      ["", ...above(path)]
+        .filter((d) => listings.has(d))
+        .map((d) => refresh(d)),
+    );
+  };
+
+  /** Asks the machine to make, move or delete something. What it won't do is said, and undefined comes back. */
+  const change = async (
+    not: string,
+    query: Record<string, string>,
+    init: RequestInit = {},
+  ): Promise<Response | undefined> => {
+    const res = await fetch(machineUrl(agent, "file", query), {
       method: "PUT",
       credentials: "same-origin",
-      headers: { "if-none-match": "*" },
-      body: "",
+      ...init,
+    }).catch(() => null);
+    if (res?.ok === true) return res;
+    const why =
+      res === null
+        ? "the machine couldn't be reached."
+        : res.status === 412 && query["act"] !== "remove"
+          ? `${query["path"] ?? ""} is there already.`
+          : await reason(res);
+    setNote({
+      tone: "failed",
+      text: (
+        <>
+          {not}: {why}
+        </>
+      ),
     });
-    if (!res.ok) {
-      const why =
-        res.status === 412 ? `${path} is there already.` : await reason(res);
-      setNote({ tone: "failed", text: <>Not made: {why}</> });
+    return undefined;
+  };
+
+  const name = async (n: Naming): Promise<void> => {
+    const typed = n.text.trim().replaceAll(/^\/+|\/+$/g, "");
+    if (typed === "") return;
+    // A new thing is named from the folder it goes in, and a moved one by its whole path.
+    const path = n.kind === "move" ? typed : joinPath(n.dir, typed);
+    if (n.kind === "move") {
+      if (path === n.from) {
+        setNaming(undefined);
+        return;
+      }
+      await saveAll();
+      const left = under(n.from, unsavedIn(sessionStorage, agent, login));
+      if (left[0] !== undefined) {
+        setNote({
+          tone: "failed",
+          text: `Not moved: ${splitPath(left[0]).name} has words that aren't in the file yet.`,
+        });
+        return;
+      }
+      const went = await change("Not moved", {
+        path,
+        from: n.from,
+        act: "move",
+      });
+      if (went === undefined) return;
+      const to = (p: string): string =>
+        p === n.from || p.startsWith(`${n.from}/`)
+          ? path + p.slice(n.from.length)
+          : p;
+      setTabs((had) => had.map((t) => ({ ...t, path: to(t.path) })));
+      setOn((had) => (had === undefined ? had : to(had)));
+      setOpen((had) => new Set([...[...had].map(to), ...above(path)]));
+      setMine((had) => new Set([...had].map(to)));
+      setRecent((had) => had.map(to));
+      setListings((had) => {
+        const next = new Map(had);
+        for (const d of under(n.from, [...had.keys()])) next.delete(d);
+        return next;
+      });
+      setNaming(undefined);
+      await Promise.all([readAbove(n.from), readAbove(path)]);
       return;
     }
+    const made =
+      n.kind === "folder"
+        ? await change("Not made", { path, act: "folder" })
+        : await change(
+            "Not made",
+            { path },
+            { headers: { "if-none-match": "*" }, body: "" },
+          );
+    if (made === undefined) return;
     setNaming(undefined);
-    await refresh(splitPath(path).dir);
+    await readAbove(path);
+    if (n.kind === "folder") {
+      setOpen((had) => new Set([...had, ...above(path), path]));
+      return;
+    }
     opensTheirs({ path, focus: true });
     keepTab(path);
+  };
+
+  const remove = async (path: string, folder: boolean): Promise<void> => {
+    const what = splitPath(path).name;
+    if (
+      !window.confirm(
+        folder
+          ? `Delete ${what} and everything in it? Only what's committed can be brought back.`
+          : `Delete ${what}? Only what's committed can be brought back.`,
+      )
+    )
+      return;
+    const etag = folder ? undefined : states.get(path)?.etag;
+    // One that's open goes only as it was last seen here: somebody may have just changed it.
+    const gone = await change(
+      "Not deleted",
+      { path, act: "remove" },
+      etag === undefined ? {} : { headers: { "if-match": etag } },
+    );
+    if (gone === undefined) return;
+    const shut = under(
+      path,
+      tabs.map((t) => t.path),
+    );
+    const rest = tabs.filter((t) => !shut.includes(t.path));
+    setTabs(rest);
+    setOn((had) =>
+      had !== undefined && shut.includes(had) ? rest.at(-1)?.path : had,
+    );
+    for (const p of shut) drop(sessionStorage, agent, p);
+    setOpen((had) => {
+      const dirs = [...had];
+      const went = under(path, dirs);
+      return new Set(dirs.filter((d) => !went.includes(d)));
+    });
+    await readAbove(path);
+  };
+
+  const act = (what: RowAct, path: string, folder: boolean): void => {
+    const dir = folder ? path : splitPath(path).dir;
+    if (what === "remove") void remove(path, folder);
+    else if (what === "move")
+      setNaming({ kind: "move", from: path, text: path });
+    else
+      setNaming({
+        kind: what === "new-file" ? "file" : "folder",
+        dir,
+        text: "",
+      });
   };
 
   const refreshLately = useCallback(async () => {
@@ -729,7 +886,7 @@ export default function Workspace({
               className="mc-ico"
               aria-label="New file"
               title="New file"
-              onClick={() => setNaming("")}
+              onClick={() => setNaming({ kind: "file", dir: here, text: "" })}
             >
               <Ico name="plus" />
             </button>
@@ -781,6 +938,53 @@ export default function Workspace({
           current={on}
           onOpen={(path) => opensTheirs({ path, changes: true })}
         />
+        {naming !== undefined && side === "files" && (
+          <form
+            className="ws-new"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void name(naming);
+            }}
+          >
+            <label htmlFor="ws-new">
+              {naming.kind === "move"
+                ? `Rename or move ${splitPath(naming.from).name}`
+                : `New ${naming.kind}${naming.dir === "" ? "" : ` in ${naming.dir}/`}`}
+            </label>
+            <input
+              id="ws-new"
+              key={
+                naming.kind === "move" ? naming.from : naming.kind + naming.dir
+              }
+              autoFocus
+              autoCapitalize="off"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={naming.kind === "folder" ? "name" : "name.ts"}
+              value={naming.text}
+              onFocus={(e) => {
+                // A rename mostly changes the name alone, not its folder or its ending.
+                const at = naming.text.lastIndexOf("/") + 1;
+                const dot = naming.text.lastIndexOf(".");
+                e.currentTarget.setSelectionRange(
+                  at,
+                  dot > at ? dot : naming.text.length,
+                );
+              }}
+              onChange={(e) =>
+                setNaming({ ...naming, text: e.currentTarget.value })
+              }
+              onBlur={() => {
+                if (naming.text === "" || naming.kind === "move")
+                  setNaming(undefined);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setNaming(undefined);
+                e.stopPropagation();
+              }}
+            />
+          </form>
+        )}
         <nav
           className="ws-tree"
           aria-label="Files"
@@ -789,36 +993,6 @@ export default function Workspace({
           onDragOver={(e) => onDragOver(e, "")}
           onDrop={(e) => onDrop(e, "")}
         >
-          {naming !== undefined && (
-            <form
-              className="ws-new"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (naming.trim() !== "") void makeFile(naming);
-              }}
-            >
-              <label htmlFor="ws-new">
-                New file{here === "" ? "" : ` in ${here}/`}
-              </label>
-              <input
-                id="ws-new"
-                autoFocus
-                autoCapitalize="off"
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="name.ts"
-                value={naming}
-                onChange={(e) => setNaming(e.currentTarget.value)}
-                onBlur={() => {
-                  if (naming.trim() === "") setNaming(undefined);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setNaming(undefined);
-                  e.stopPropagation();
-                }}
-              />
-            </form>
-          )}
           <Tree
             agent={agent}
             dir=""
@@ -828,9 +1002,11 @@ export default function Workspace({
             fresh={fresh}
             current={on ?? ""}
             beside={beside}
+            changed={looseFiles}
             drop={drag?.over ?? null}
             onToggle={toggle}
             onOpen={(path) => opensTheirs({ path })}
+            onMenu={setMenu}
             onDragOver={onDragOver}
             onDrop={onDrop}
           />
@@ -1046,6 +1222,14 @@ export default function Workspace({
         )}
       </div>
 
+      {menu !== undefined && (
+        <RowMenu
+          agent={agent}
+          at={menu}
+          onAct={act}
+          onClose={() => setMenu(undefined)}
+        />
+      )}
       {finding && (
         <FindFile
           names={names?.files}
