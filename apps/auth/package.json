@@ -27,6 +27,7 @@
     "./stop-walk": "./src/stop/stop-walk.ts",
     "./stop-walk-client": "./src/stop/stop-walk-client.ts",
     "./ending": "./src/session/ending.ts",
+    "./started": "./src/session/started.ts",
     "./cause-words": "./src/session/cause-words.ts",
     "./budget": "./src/budget/budget.ts",
     "./plan": "./src/plan/plan.ts",

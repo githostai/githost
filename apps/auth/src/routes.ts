@@ -262,12 +262,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/tokens",
     accepts: [principal, service(["auth"], "issue")],
-    subrequests: 2,
+    subrequests: 3,
     summary:
-      "Make a fine-grained token, shown once. A person's: themselves or an administrator, signed in, on a full-access token or in an app they connected (403 for a fine-grained token). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1) as themselves, or auth's own issue (an agent's first token, the one full token made here). An organization holds none (422).",
-    // Measured over the API suite: 14 R and 21 W. The writes are the token, its indexes, its audit entry and, for one
-    // that expires, the wake at its end. It also reads each live token once, to hold the account to its cap.
-    rows: { read: 40, written: 25 },
+      "Make a fine-grained token, shown once. A person's: themselves or an administrator, signed in, on a full-access token or in an app they connected (403 for a fine-grained token). An agent's: itself, its person owner, an owner of its organization (1), an administrator (the caller's Account says it is one, 1) as themselves, or auth's own issue (an agent's first token, the one full token made here). For an agent, the token it's given on is recorded at its person's Account (1). An organization holds none (422).",
+    // The writes are the token and its indexes (17, two of them what made it: madeWithId's index finds what its revoke
+    // ends), its audit entry and, for one that expires, the wake at its end: 27 W with all of them, over the system
+    // suite. It also reads each live token once, to hold the account to its cap: 14 R.
+    rows: { read: 40, written: 30 },
   },
   {
     aspect: "credential",
@@ -355,11 +356,13 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "DELETE",
     path: "/tokens/:tokenId",
     // The token and the web sessions it opened, about 13 rows read and 1 written each, as many as it opened within a session's life (tests/system/rows.json): 101 R, 45 W beside 20 of them.
-    rows: { read: 130, written: 60 },
+    // And the first page of the tokens it made, all the way down (MADE_WITH_PAGE, 20), each as the token itself; the rest from the queue (credential/made-with-end).
+    // The walk to them reads every token that came from this one before the page's limit: not a fixed bound. The cap holds the live ones, and those that ran out are kept 90 days; a real line is a few (token-rows.test.ts has what each reads).
+    rows: { read: 600, written: 300 },
     accepts: [principal],
     subrequests: 3,
     summary:
-      "Revoke a token: the account itself, its person owner, an owner of its organization (1) or an administrator (1). An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
+      "Revoke a token, and the tokens it made, all the way down, in this account (a page here, the rest from the queue): the account itself, its person owner, an owner of its organization (1) or an administrator (1). The agents it made go on, and its audit entry names them. An agent's: its grant version goes up and reaches its home Tenant (1) before this answers.",
   },
   {
     aspect: "credential",
@@ -377,11 +380,12 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/tokens/:tokenId/rotate",
     // As DELETE /tokens/:tokenId, with the new token: 321 R, 59 W beside 20 sessions it opened, as many as it opened within a session's life (tests/system/rows.json).
-    rows: { read: 400, written: 75 },
+    // And its audit entry reads the agents it names, 100 at most (madeAgents): 432 R beside many (credential-rows.test.ts), 331 without them. Moving what the old one made to the new one reads 1, and each it made.
+    rows: { read: 520, written: 90 },
     accepts: [principal],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "Rotate a token, with `{expires}` for a new end (Renew…, judged as making one is, and never asked by the token itself, 403) or none to keep its lifetime (the account itself, its person owner, an owner of its organization, 1, or an administrator, 1; a person's fine-grained one, only by them, signed in or on a full-access token, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
+      "Rotate a token, with `{expires}` for a new end (Renew…, judged as making one is, and never asked by the token itself, 403) or none to keep its lifetime (the account itself, its person owner, an owner of its organization, 1, or an administrator, 1; a person's fine-grained one, only by them, signed in or on a full-access token, and their full-access one never, 403): a new one in its place, shown once, and the old one and every session it opened end. An agent's: the token it's given on is recorded at its person's Account (1), its grant version goes up and is delivered to its home Tenant (1); the new token is answered even if that delivery is queued, and the agent waits (grant-pending) until it lands.",
   },
   {
     aspect: "ratelimit",
@@ -2505,9 +2509,11 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "Money from another budget (auth `budget`): a share handed to this agent, or one given out from here coming back, when it was lowered, retired or never made. Once by its entry's id, however often it's sent. Or `ask`: the budget it goes to instead, when this account spends from another's.",
-    // Measured in the agents system suite: 15 written. The entry (2, with its index), the standing
-    // beside it (1), and the queued messages that tell who it concerns, 2 rows each: three there.
-    rows: { read: 30, written: 16 },
+    // Measured in the agents system suite at 52 read and 28 written. The entry (2, with its index), the
+    // standing beside it (1), the queued messages that tell who it concerns, 2 rows each, and once for
+    // each landing its record in the audit log (githost#732): the entry with its indexes (8), the name it
+    // keeps (2) and the act it joins (2).
+    rows: { read: 52, written: 28 },
   },
   {
     aspect: "budget",
@@ -2527,7 +2533,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 8,
     summary:
       "Fund this agent: its person owner, a person in its chain or an owner of its organization (the organization's Tenant says, 1), or an administrator (the caller's Account says it is one, 1). One with no budget of its own gets one, and whether the one it spent from was spent is asked there first (1, and 1 for each it's passed on to). Never itself: an agent hands on its own (PUT /budget/children/:id). It's told on its own Inbox from its queue (budget/tell), after the answer, so its session goes on. The owner's list hears the change from the agent's queue (session/listed).",
-    rows: { read: 35, written: 10 },
+    // Measured at 47 read and 21 written: 35 and 10 as it was, and once for each funding its record in
+    // the audit log (githost#732), as for /budget/land.
+    rows: { read: 47, written: 22 },
   },
   {
     aspect: "budget",

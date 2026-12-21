@@ -18,6 +18,7 @@ import type * as Directory from "./directory/directory.ts";
 import type * as Feed from "./feed/feed.ts";
 import type * as Listing from "./listing/listing.ts";
 import type * as Ingest from "./ingest/ingest.ts";
+import type * as Blocks from "./blocks/blocks.ts";
 import type * as IssueTypes from "./issue-types/issue-types.ts";
 import type * as OrgCodespacesList from "./org-codespaces/org-codespaces-list.ts";
 import type * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
@@ -2009,6 +2010,43 @@ async function createProject(
   ).json<Projects.ProjectVal>();
 }
 
+/** `GET /blocks`: whom the account or organization blocks, newest first (githost#363): itself, or its owners. */
+async function listBlocks(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+): Promise<Blocks.Val[]> {
+  return (await callTenant(access, ref, "GET", "/blocks")).json<Blocks.Val[]>();
+}
+
+/** `GET /blocks/:accountId`: whether it blocks them, as GitHub's 204 or 404 (404 is thrown). */
+async function blockOf(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+): Promise<Blocks.Val> {
+  return (
+    await callTenant(access, ref, "GET", "/blocks/" + seg(accountId))
+  ).json<Blocks.Val>();
+}
+
+/** `PUT /blocks/:accountId`: block them; 422 `has-standing` for a member or someone with a direct role here. */
+async function putBlock(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+): Promise<void> {
+  await callTenant(access, ref, "PUT", "/blocks/" + seg(accountId));
+}
+
+/** `DELETE /blocks/:accountId`: unblock them. */
+async function deleteBlock(
+  access: Tenant.DomainAccess,
+  ref: Tenant.Ref,
+  accountId: number,
+): Promise<void> {
+  await callTenant(access, ref, "DELETE", "/blocks/" + seg(accountId));
+}
+
 /** `GET /issue-types`: the organization's issue types, oldest first; [] for a person. */
 async function listIssueTypes(
   access: Tenant.DomainAccess,
@@ -2416,6 +2454,10 @@ async function listMakers(
 export { copyTenantLike as copyLike, moveTenantAgent as moveAgent };
 
 export {
+  listBlocks,
+  blockOf,
+  putBlock,
+  deleteBlock,
   listWaiting as invitationsWaiting,
   listMakers as makers,
   getStanding as standing,

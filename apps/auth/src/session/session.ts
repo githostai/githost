@@ -3,6 +3,7 @@
 // in repo; its record is here, at the agent.
 
 import type * as Audit from "@githost/lib/audit";
+import * as Started from "./started.ts";
 import {
   remoteControlLinkOf,
   type RemoteControlLink,
@@ -620,6 +621,8 @@ interface SessionUsage {
   readonly activityAt: number;
   /** Between turns, what it still has going of its own; null otherwise. */
   readonly waits: UsageWaits | null;
+  /** What it started that still runs, where its plugin counted it. */
+  readonly started: Started.Started | null;
   /** When it set itself to look again, if it did. */
   readonly wakeAt: number | null;
   readonly models: readonly UsageModelTokens[];
@@ -761,6 +764,8 @@ interface SessionJobAgent {
   readonly effort?: string | undefined;
   /** The model its harness's own small calls go to, where its session's limit leaves out the usual one. */
   readonly small_model?: string | undefined;
+  /** The model its harness goes on with where its own is refused; absent: none, as where somebody chose its model. */
+  readonly fallback_model?: string | undefined;
 }
 
 /** POST /session/wake-check's answer. */
@@ -919,6 +924,8 @@ interface UsageTurn {
   readonly usage: readonly UsageTurnTokens[];
   /** At an idle turn's end, what it still has going of its own. */
   readonly waits?: UsageWaits | undefined;
+  /** What it started that still runs, where its plugin counted it. */
+  readonly started?: Started.Started | undefined;
   /** When it set itself to look again, if it did. */
   readonly wakeAt?: number | undefined;
 }
@@ -1159,6 +1166,7 @@ type SessionRow = {
   readonly activityAt: number | null;
   readonly activityWaits: string | null;
   readonly activityWakeAt: number | null;
+  readonly activityStarted: string | null;
   readonly metered: number;
   readonly model: string | null;
   readonly effort: string | null;
@@ -1200,6 +1208,8 @@ interface SessionDoing {
   readonly activityAt: number;
   /** Between turns, what it still has going of its own; null otherwise. */
   readonly waits: UsageWaits | null;
+  /** What it started that still runs, where its plugin counted it. */
+  readonly started: Started.Started | null;
   /** When it set itself to look again, if it did. */
   readonly wakeAt: number | null;
 }
@@ -1424,6 +1434,10 @@ function fromSessionRow(row: SessionRow): SessionVal {
             waits:
               row.activity === "idle" && row.activityWaits === "started"
                 ? "started"
+                : null,
+            started:
+              row.activity === "idle" && row.activityStarted !== null
+                ? (Started.parse(JSON.parse(row.activityStarted)) ?? null)
                 : null,
             wakeAt: row.activity === "idle" ? row.activityWakeAt : null,
           }

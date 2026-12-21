@@ -132,6 +132,8 @@ import * as TenantSql from "./tenant-sql.ts";
 import * as Tenant from "./tenant.ts";
 import * as IssueTypes from "./issue-types/issue-types.ts";
 import * as TenantProjectsOps from "./projects/tenant-projects-ops.ts";
+import * as BlocksOps from "./blocks/blocks-ops.ts";
+import * as BlocksSql from "./blocks/blocks-sql.ts";
 import * as IssueTypesOps from "./issue-types/issue-types-ops.ts";
 import * as IssueTypesSql from "./issue-types/issue-types-sql.ts";
 import * as OrgCodespaces from "./org-codespaces/org-codespaces.ts";
@@ -198,6 +200,8 @@ const MIGRATIONS: readonly Migration[] = [
   ...ListingSql.migrations,
   ...RefusedReplaySql.migrations,
   ...OutcomesSql.migrations,
+  // After the audit log's and reach's: its triggers write audit_entry and read `tenant`.
+  ...BlocksSql.migrations,
 ];
 
 /** One page of a principal's list: 100, as every Tenant page. */
@@ -992,6 +996,8 @@ class TenantDomain extends DurableObject<Env> {
         return this.places(access, key, request);
       case "issue-types":
         return this.issueTypes(access, key, params, request);
+      case "blocks":
+        return this.blocks(access, key, params);
       case "org-codespaces":
         return this.orgCodespaces(access, key, params, url, request);
       case "projects":
@@ -2487,6 +2493,28 @@ class TenantDomain extends DurableObject<Env> {
         );
         return noContent();
       }
+    }
+  }
+
+  /** Blocking a person (githost#363): the account itself, or the organization's owners. */
+  blocks(
+    access: Tenant.ContextAccess,
+    key: string,
+    params: Readonly<Record<string, string>>,
+  ): Response {
+    switch (key) {
+      case "GET /blocks":
+        return json(BlocksOps.list(access));
+      case "GET /blocks/:accountId":
+        return json(BlocksOps.one(access, param(params, "accountId")));
+      case "PUT /blocks/:accountId":
+        BlocksOps.put(access, param(params, "accountId"));
+        return noContent();
+      case "DELETE /blocks/:accountId":
+        BlocksOps.remove(access, param(params, "accountId"));
+        return noContent();
+      default:
+        return notFound();
     }
   }
 

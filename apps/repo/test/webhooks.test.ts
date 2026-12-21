@@ -2152,7 +2152,7 @@ describe("push bodies", () => {
           type: "budget.spent",
           actor: { accountId: AGENT, ownerId: ADMIN },
           subject: { kind: "budget", id: String(AGENT) },
-          payload: { issue: 1, title: "Fix it" },
+          payload: { issue: 1 },
         },
         3000,
         byOf(access.context.sql),
@@ -2168,7 +2168,7 @@ describe("push bodies", () => {
     });
     expect(at(d?.body, "issue")).toEqual({
       number: 1,
-      title: "Fix it",
+      title: "It breaks",
     });
   });
 

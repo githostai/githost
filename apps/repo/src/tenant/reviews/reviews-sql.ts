@@ -433,6 +433,28 @@ function removeRepoReviews(sql: SqlStorage, repoId: number): void {
     .toArray();
 }
 
+/**
+ * Pages of the search index one merge step writes, about: at 64,000 bytes each, some 1 MB. What a
+ * step deletes besides is the pages it has merged away.
+ */
+const MERGE_PAGES = 16;
+
+/**
+ * One step of merging reviews_words into one segment, which drops the words of entries no longer
+ * there: `start` takes in every segment as it stands (FTS5's negative merge). Whether there's more
+ * to do: FTS5 has nothing left when a merge changes fewer than two rows.
+ */
+function mergeWords(sql: SqlStorage, start: boolean): boolean {
+  const changes = () =>
+    sql.exec<{ n: number }>("SELECT total_changes() AS n").one().n;
+  const before = changes();
+  sql.exec(
+    "INSERT INTO reviews_words (reviews_words, rank) VALUES ('merge', ?)",
+    start ? -MERGE_PAGES : MERGE_PAGES,
+  );
+  return changes() - before >= 2;
+}
+
 /** A review row with the reader's rank on its repository. */
 type ReviewRow = {
   readonly repoId: number;
@@ -1511,4 +1533,5 @@ export {
   upsertReview,
   removeReview,
   removeRepoReviews,
+  mergeWords,
 };

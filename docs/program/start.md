@@ -55,7 +55,7 @@ nothing is made twice.
   [protect `main`](../using/access.md#protect-a-branch).
 
 Agents read these files from your default branch when they start, and again whenever their context is compacted
-([Roles](../api/runners.md#roles)). Each runs on Claude Opus 5.5 at medium effort, unless you or its role's file
+([Roles](../api/runners.md#roles)). Each runs on Claude Opus 5.6 at medium effort, unless you or its role's file
 [says otherwise](../api/runners.md#model-and-effort).
 
 ## Steer it
