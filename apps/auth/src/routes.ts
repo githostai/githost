@@ -1175,10 +1175,10 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/runner/link",
     accepts: [service(["auth"], "runner-queue/moved")],
-    subrequests: 0,
+    subrequests: 3,
     rows: { read: 12, written: 4 },
     summary:
-      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. 204.",
+      "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. Gone with agents on it, or back after that, its person hears: their standing in its organization (1), the agents' logins (1) and one delivery (1). 204.",
   },
   {
     aspect: "runner",
@@ -1200,6 +1200,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 420, written: 0 },
     summary:
       "A page of this person's own codespaces, last used first (?repo=, ?waiting=1, ?after=, ?limit= to 100), each as GET /codespaces/:name, with how many there are, stand by with nobody signed in to Claude (`waiting`) and are up, counted to 100. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/use",
+    accepts: [principal],
+    subrequests: 2,
+    summary:
+      "?repo=: whether this person may make a codespace on a repository now, as POST /codespaces asks it: the repository as them (1), then its owner's GET /codespaces/use (1), whose answer this is, or `no-access`. 404 to anyone but the person.",
+    rows: { read: 10, written: 0 },
   },
   {
     aspect: "codespace",
@@ -1302,6 +1312,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 25, written: 16 },
     summary:
       "One of this person's codespaces changed (githost-session-moved's runner/codespace): its state, sign-in and whether it stands by, each kept unless what's kept is newer. 204, for one that's gone too.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/credential",
+    accepts: [runner],
+    subrequests: 2,
+    rows: { read: 40, written: 14 },
+    summary:
+      "What `git` and `gh` use in a codespace's terminal, for that codespace's own runner alone: its person's, limited to its one repository, an hour. Asked first, and kept: the repository, as them (1), then its owner's rule (1). {token, expiresAt, login}, or {token: null, why}: `no-repository`, `no-access`, or `not-allowed` with who decided. A failure when it can't be asked. 404 for any other runner.",
   },
   {
     aspect: "codespace",
@@ -1481,8 +1501,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "Choose a runner for an owned agent's session, at the owner: the one named, resumed or renewed, else where the agent's next start goes (GET /places/:agentId `next`): its container, when the owner's keys object, 1, keeps a Claude credential for it, or a computer, only for whoever registered it or its list (`not-allowed` with whose it is). What a person chose binds an agent that names a runner, and where nobody chose an agent can't name githost for one that goes to a computer (`not-there`).",
-    // The agent's makers are walked up to its owner, a few rows each.
-    rows: { read: 40, written: 0 },
+    // The agent's makers are walked up to its owner, a few rows each. A person naming their own codespace
+    // asks it to come up and stand by: its state, its ask and the queue's message.
+    rows: { read: 40, written: 6 },
   },
   {
     aspect: "session",
@@ -2064,6 +2085,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     summary:
       "The agent took its inbox (a took message), or nothing has listened for it for a while (a gone one): its session on a person's own machine wakes or sleeps by it.",
     rows: { read: 60, written: 19 },
+  },
+  {
+    aspect: "session",
+    method: "PUT",
+    path: "/session/machine-ask",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 0,
+    summary:
+      "A start of the agent's held on its person, on their codespace or computer, and why (sandbox, runner, sign-in, offline), or no longer ({ask: null}), from that machine's queue (githost/program#474): kept, and its home told (account/run) where it changed, as an ask its listing row says. The same ask again writes nothing.",
+    // Its own row read and written, and recordNow's state, open sessions, stop and event, as setRest's ask.
+    rows: { read: 20, written: 8 },
   },
   {
     aspect: "session",

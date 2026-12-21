@@ -24,6 +24,37 @@ With the triage role or above you can also choose its labels, assignees, milesto
 open it, and add it to up to five of the Projects linked to the repository. Types are the
 organization's own, and can be changed later from the issue's sidebar.
 
+### Issue templates
+
+A repository can say what a new issue should hold, in the same files GitHub reads on its default
+branch. Each Markdown file in `.github/ISSUE_TEMPLATE/` is a template. Its front matter gives a
+`name` and an `about`, which are required, and can give a `title`, `labels`, `assignees` and a
+`type`. The text after the front matter is the issue's starting description:
+
+```markdown
+---
+name: Bug report
+about: Something doesn't work as it should
+title: "[bug] "
+labels: bug, triage
+---
+## What happened
+
+## What you expected
+```
+
+When there are templates, **New issue** opens a chooser with each template, by its file's name,
+and what it's for. Choosing one starts the form with its title and description, and, for someone
+with triage, its labels, assignees and type, all of which can still be changed. A `config.yml` in
+the same folder can add links in place of an issue (`contact_links`, each with a `name`, `url` and
+`about`). Setting `blank_issues_enabled: false` there leaves out the chooser's **Open a blank
+issue**. Files the chooser leaves out are named, with why, to anyone who can write to the
+repository. A repository with no folder can keep one `ISSUE_TEMPLATE.md` in `.github/`, at its
+root or in `docs/`, which starts every new issue's description.
+
+A link can also fill the form, as on GitHub: `issues/new?template=bug.md`, or `title`, `body`,
+`labels` and `assignees` (comma-separated).
+
 From the API, GitHub's request works:
 
 ```sh
@@ -97,6 +128,16 @@ it is told instead. A blocker in another repository closing tells nobody yet.
 It takes triage access. The page links issues in the same repository. For a blocker in another one, use
 `gh issue edit 12 --add-blocked-by <its address>`. Whoever can open that issue sees a link to it;
 anyone else is told only that this one is blocked by an issue they can't see.
+
+## Lock the conversation
+
+When a conversation has run its course or gone wrong, someone with triage access can lock it: at
+the end of the sidebar, under **Conversation**, choose **Lock conversation**, optionally give
+GitHub's reason (off-topic, too heated, resolved or spam), and confirm. A pull request has the same
+control. Everyone can still read it. Only people with write access can comment, the page says so
+with the reason, and the timeline records who locked it. **Unlock conversation**, in the same
+place, opens it again. `gh issue lock` and `PUT /repos/{owner}/{repo}/issues/{number}/lock` do the
+same.
 
 ## Edit it, or take it back
 

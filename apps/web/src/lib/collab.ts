@@ -221,6 +221,8 @@ export interface Issue {
     | { name: string; description: string | null; color: string | null }
     | undefined;
   locked: boolean;
+  /** Why it was locked (GitHub's: off-topic, too heated, resolved, spam); null when locked without one, or not locked. */
+  active_lock_reason?: string | null | undefined;
   comments: number;
   pull_request?: { merged_at: string | null };
   closed_at: string | null;
@@ -326,6 +328,8 @@ export interface IssueEvent {
   /** Stopping an agent: whose merge this put down, and the login of who stopped it, null when it was revoked or retired (auto_merge_disabled, removed_from_merge_queue). */
   stopped?: { agent: User; by: string | null } | undefined;
   rename?: { from: string; to?: string };
+  /** locked: why, in GitHub's words; null when locked without a reason. */
+  lock_reason?: string | null | undefined;
   /** moved: the board's column before and after. */
   from?: string | null;
   to?: string | null;
@@ -439,6 +443,8 @@ export interface Pull {
   updated_at: string;
   closed_at: string | null;
   locked: boolean;
+  /** Why it was locked (GitHub's: off-topic, too heated, resolved, spam); null when locked without one, or not locked. */
+  active_lock_reason?: string | null | undefined;
   review_state: "open" | "approved" | "rejected" | "merged" | "closed";
   revision: number;
   source: string;
@@ -890,3 +896,12 @@ export function askedToRebase(
   );
   return c === undefined ? null : { at: ms(c.created_at), id: c.id };
 }
+
+/** Why a conversation may be locked, as GitHub names the reasons. */
+export const LOCK_REASONS = [
+  "off-topic",
+  "too heated",
+  "resolved",
+  "spam",
+] as const;
+export type LockReason = (typeof LOCK_REASONS)[number];

@@ -69,22 +69,6 @@ export function heldInOf(body: unknown): HeldIn | undefined {
   };
 }
 
-/**
- * Whether a call was sent to sign in, as a session that ended is: fetch follows the redirect and gets
- * the sign-in page, not the call's answer.
- */
-export function wentToSignIn(res: {
-  readonly redirected: boolean;
-  readonly url: string;
-}): boolean {
-  if (!res.redirected) return false;
-  try {
-    return new URL(res.url).pathname === "/signin";
-  } catch {
-    return false;
-  }
-}
-
 /** Why a machine didn't open, as the page says it. */
 export type MachineRefusal =
   | { readonly kind: "asleep" }
@@ -146,11 +130,35 @@ export function refusalOf(
   return { kind: "unreachable", status };
 }
 
+/** One port something listens on in the machine, and where the page can open it. */
+export interface MachinePort {
+  readonly port: number;
+  /** What listens, as the machine names it; null when it can't tell. */
+  readonly program: string | null;
+  readonly since: number | null;
+  /** Its own address (lib's app-address.ts), where this githost serves apps; null: `gh` forwards it. */
+  readonly address: string | null;
+}
+
+/** `GET /-/machine/ports`: what listens, and the name `gh codespace ports forward -c` knows the machine by. */
+export interface MachinePorts {
+  readonly ports: readonly MachinePort[];
+  readonly codespace: string;
+}
+
 /** A call to a machine, from the page: `/-/machine/<op>?agent=…&…`, or `?codespace=…` for a person's own. */
 /** Whose machine a page reaches: an agent's, by its `owner/name`, or a person's own codespace, by its name. */
 export type Whose =
   | { readonly agent: string; readonly codespace?: never }
   | { readonly codespace: string; readonly agent?: never };
+
+/** What a page calls the machine: an agent's is "tide's machine", and a person's own codespace is its name. */
+export const placeOf = (whose: Whose, short: string): string =>
+  whose.agent === undefined ? short : `${short}'s machine`;
+
+/** What a page calls the folder there: "tide's folder", or a person's own codespace by its name. */
+export const folderOf = (whose: Whose, short: string): string =>
+  whose.agent === undefined ? short : `${short}'s folder`;
 
 /** One string for each machine, for what a page keeps of it in the browser. */
 export const whoseKey = (whose: Whose): string =>
@@ -165,6 +173,7 @@ export function machineUrl(
     | "commit"
     | "tar"
     | "lately"
+    | "ports"
     | "changes"
     | "diff"
     | "names"

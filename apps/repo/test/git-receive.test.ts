@@ -1985,6 +1985,108 @@ describe("RepoService POST /git/receive", () => {
     expect(calls).toEqual([]);
   });
 
+  it("holds a branch's required checks on a direct push, as a merge is held, and lets a bypasser past saying so", async () => {
+    const main = "refs/heads/main";
+    const r = await repository("private", [[main, A]]);
+    // No pull request required: only the check `test`, admins not held to it.
+    await sql(r.repoId, (s) =>
+      Rules.put(
+        s,
+        "main",
+        {
+          ...Protection.MIGRATED,
+          reviews: null,
+          enforceAdmins: false,
+          checks: { strict: false, contexts: ["test"], runner: [] },
+        },
+        null,
+        1,
+      ),
+    );
+    const status = (oid: string, state: "success" | "failure") =>
+      sql(r.repoId, (s) => {
+        CiSql.insertStatus(
+          s,
+          r.repoId,
+          {
+            oid,
+            context: "test",
+            state,
+            description: null,
+            targetUrl: null,
+            creator: { accountId: 11, ownerId: null },
+          },
+          Date.now(),
+        );
+      });
+    const { engine } = fakeEngine((h) => stored(h));
+    const to = async (old: string, next: string) =>
+      push(
+        await pushClaim(OTHER),
+        r.name,
+        [{ ref: main, old, new: next }],
+        engine,
+      );
+    const tip = () => sql(r.repoId, (s) => RefsSql.select(s, main)?.oid);
+    // A writer: a commit nobody has checked is refused, and so is one whose check failed.
+    expect(await to(A, B)).toMatchObject({
+      report: {
+        refs: [
+          {
+            ref: main,
+            error: 'protected: required status check "test" is expected',
+          },
+        ],
+      },
+    });
+    await status(B, "failure");
+    expect(await to(A, B)).toMatchObject({
+      report: {
+        refs: [
+          {
+            ref: main,
+            error: 'protected: required status check "test" is failing',
+          },
+        ],
+      },
+    });
+    expect(await tip()).toBe(A);
+    // Once it passes on the commit, the push goes, and says nothing.
+    await status(B, "success");
+    const passed = await to(A, B);
+    expect(passed).toMatchObject({
+      report: { refs: [{ ref: main, ok: true }] },
+    });
+    expect(JSON.stringify(passed)).not.toContain("Bypassed");
+    expect(await tip()).toBe(B);
+    // An administrator the rule doesn't hold goes past an unchecked commit, and is told what it skipped.
+    r.tenant.role = "admin";
+    expect(await to(B, C)).toMatchObject({
+      report: {
+        refs: [{ ref: main, ok: true }],
+        messages: [
+          "Bypassed rule violations for " + main + ":",
+          "",
+          '- Required status check "test" is expected.',
+          "",
+        ],
+      },
+    });
+    expect(await tip()).toBe(C);
+    // The ref's log and the audit log say it went past the rule's checks.
+    expect(
+      await sql(r.repoId, (q) =>
+        q
+          .exec<{ skipped: string }>(
+            "SELECT json_extract(entry, '$.after.skipped') AS skipped FROM audit_log " +
+              "WHERE json_extract(entry, '$.what') = 'bypass' ORDER BY seq",
+          )
+          .toArray()
+          .map((e): unknown => JSON.parse(e.skipped)),
+      ),
+    ).toEqual([["required_status_checks"]]);
+  });
+
   it("reads the branch rules once for a push, however many refs it updates", async () => {
     // The same push of 40 tags into a repository with 30 rules and one with none: what the rules cost
     // is the difference, and it doesn't grow with the refs.
@@ -5235,6 +5337,7 @@ describe("a stopped agent's push", () => {
       engine,
     );
     r.tenant.role = "admin";
+    // The pusher is told what it went past, as GitHub's push says a bypass.
     expect(
       await push(
         await pushClaim(helper),
@@ -5242,7 +5345,17 @@ describe("a stopped agent's push", () => {
         [{ ref: SAVED, old: A, new: B }],
         engine,
       ),
-    ).toMatchObject({ report: { refs: [{ ref: SAVED, ok: true }] } });
+    ).toMatchObject({
+      report: {
+        refs: [{ ref: SAVED, ok: true }],
+        messages: [
+          "Bypassed rule violations for " + SAVED + ":",
+          "",
+          "- Ended work is moved only by an administrator.",
+          "",
+        ],
+      },
+    });
     expect(
       await push(
         await pushClaim(helper),

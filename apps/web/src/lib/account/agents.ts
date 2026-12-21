@@ -28,6 +28,7 @@ import {
   repoParts,
   typedRepos,
   whyNotGiven,
+  type NotGiven,
   type NamedRepo,
 } from "../new-agent";
 import { secretChoices, type SecretChoices } from "../secrets/secrets";
@@ -329,7 +330,7 @@ export async function agentsAction(
       // and the step after says which and why, as the form would have.
       const notGiven = [...made.notGiven];
       const takesPart = [...made.takesPart];
-      const refusedLater: { readonly name: string; readonly why: string }[] =
+      const refusedLater: { readonly name: string; readonly key: NotGiven }[] =
         [];
       for (let o = MOST_OWNERS; o < owners.length; o += 1) {
         const ks = typed.flatMap((_, k) => (ownerAt(k) === o ? [k] : []));
@@ -358,15 +359,12 @@ export async function agentsAction(
                 )
               : theirs.map((typedName) => ({
                   typed: typedName,
-                  why: `${e.message}.`,
+                  key: "refused" as const,
+                  why: null,
                 }));
+          // A key each, never auth's words: the step after reads them from its address (notGivenWords).
           for (const w of whys)
-            refusedLater.push({
-              name: w.typed,
-              why:
-                w.why ??
-                "It wasn't given, because another repository of the same owner couldn't be.",
-            });
+            refusedLater.push({ name: w.typed, key: w.key ?? "with-others" });
         }
       }
       // What it wasn't given after all, what it only takes part in, and what couldn't be named go with it, for the
@@ -381,7 +379,7 @@ export async function agentsAction(
         redirect: `${sessionsPath(made.agent.login, {
           start: "1",
           made: unset ? "no-model" : "1",
-        })}${[...named(notGiven, "without"), ...named(takesPart, "part"), ...refusedLater.map((r) => `&refused=${encodeURIComponent(`${r.name}:${r.why}`)}`)].join("")}`,
+        })}${[...named(notGiven, "without"), ...named(takesPart, "part"), ...refusedLater.map((r) => `&refused=${encodeURIComponent(`${r.name}:${r.key}`)}`)].join("")}`,
       };
     }
     if (action === "revoke" || action === "restore") {

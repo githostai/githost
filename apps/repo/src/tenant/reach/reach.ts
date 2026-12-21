@@ -424,6 +424,7 @@ interface WritersBringAnswer {
     readonly people: readonly {
       readonly accountId: number;
       readonly agents: number;
+      readonly agentIds: readonly number[];
     }[];
   };
 }
@@ -673,6 +674,11 @@ interface Person {
    * person, and on a trimmed page.
    */
   readonly person?: number;
+  /**
+   * For an agent its own person brought here, writing and not administering (githost#648): who. It
+   * counts as them in reviews and is held to what they may do here. Absent otherwise, and on a trimmed page.
+   */
+  readonly broughtBy?: number;
   /** A direct grant's narrowing, if it has one (null: every ref, every path). */
   readonly refs: readonly string[] | null;
   readonly paths: readonly string[] | null;

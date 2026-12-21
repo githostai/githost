@@ -149,13 +149,26 @@ export function spokeOf(a: Row): Spoke {
     asleep: trouble === null && a.run?.status === "waiting",
     asks:
       trouble === null && a.waiting_for !== null
-        ? {
-            id: a.waiting_for.id,
-            since: ms(a.waiting_for.since) ?? 0,
-            on: a.waiting_for.on,
-            repoId: a.waiting_for.repository_id,
-            thing: a.waiting_for.thing,
-          }
+        ? "reason" in a.waiting_for
+          ? {
+              id: a.waiting_for.id,
+              since: ms(a.waiting_for.since) ?? 0,
+              on: a.waiting_for.on,
+              repoId: null,
+              thing: a.waiting_for.reason,
+              machine: {
+                name: a.waiting_for.machine.name,
+                displayName: a.waiting_for.machine.display_name,
+              },
+            }
+          : {
+              id: a.waiting_for.id,
+              since: ms(a.waiting_for.since) ?? 0,
+              on: a.waiting_for.on,
+              repoId: a.waiting_for.repository_id,
+              thing: a.waiting_for.thing,
+              machine: null,
+            }
         : null,
     retired: a.retired_at !== null,
     trouble,

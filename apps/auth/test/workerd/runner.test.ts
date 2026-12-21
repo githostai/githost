@@ -1064,8 +1064,47 @@ describe("pick", () => {
       inAccount("person", (context) => {
         CodespaceSql.setStandingBy(context.sql, id, { standingBy, choice });
       });
-    // Named, it's picked though nobody has said agents may work there yet: the start waits there for that.
+    // Listed for its person beside their computers, with what a start form says of it; to nobody else,
+    // their own fine-grained token included, and never among the computers.
+    const listed = await call(
+      "person",
+      await seal("person"),
+      "GET",
+      "/runners",
+      null,
+    );
+    expect(listed.body).toMatchObject({
+      codespaces: [
+        {
+          id,
+          name,
+          displayName: "harbor",
+          capacity: 2,
+          live: 0,
+          standingBy: false,
+          signedIn: null,
+          sandboxRefused: null,
+        },
+      ],
+    });
+    expect(
+      JSON.stringify(Reflect.get(Object(listed.body), "runners")),
+    ).not.toContain(id);
+    const narrow = await principalSeal("person", "fine-grained");
+    const unlisted = await call("person", narrow, "GET", "/runners", null);
+    if (unlisted.status === 200)
+      expect(unlisted.body).toMatchObject({ codespaces: [] });
+    // Named by its person, it's picked though nobody has said agents may work there yet, and asked to come
+    // up and stand by, as their "Let agents work here" would: the start waits there for that.
     expect((await pick(name)).body).toMatchObject({ picked: true, id });
+    expect(
+      await inAccount("person", (context) =>
+        CodespaceSql.selectAsk(context.sql, id),
+      ),
+    ).toMatchObject({ up: true, standing: true });
+    await inAccount("person", (context) => {
+      context.sql.exec("DELETE FROM CodespaceAsk");
+    });
     // Not named, it's passed over while its person hasn't offered it, however much room it has.
     await standing(laptop.id, 24 * 60 * 60_000, 2);
     await standing(id, 1000, 0);
@@ -1125,6 +1164,12 @@ describe("pick", () => {
       picked: false,
       why: "unknown",
     });
+    // Nobody but its person asks it to stand by, an agent at work in it included.
+    expect(
+      await inAccount("person", (context) =>
+        CodespaceSql.selectAsk(context.sql, id),
+      ),
+    ).toBeUndefined();
   });
 
   it("takes a computer by its name, in any case, and refuses a name two share, with both ids", async () => {

@@ -5111,6 +5111,49 @@ describe("the supervisor tools", () => {
     expect(await since({ asks: true }, "working")).toBeNull();
   });
 
+  it("agent says asleep wakes on a message only where it does", async () => {
+    const said = async (sleep: Partial<Session.View>): Promise<string> => {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path.startsWith("/session/list")
+            ? {
+                status: 200,
+                body: {
+                  sessions: [
+                    {
+                      ...SCOUT_SESSION,
+                      state: "asleep",
+                      ...sleep,
+                      usage: null,
+                      renewedBy: null,
+                    },
+                  ],
+                  next: null,
+                  chosen: { model: null, effort: null },
+                  yourLogin: false,
+                  prunedBefore: null,
+                } satisfies Session.List,
+              }
+            : accountAnswer(s),
+      });
+      const r = await callTool(w, w.accounts.person.token, "agent", {
+        agent: "scout",
+      });
+      return (
+        String(at(r.body, "result", "content", 0, "text")).split("\n")[0] ?? ""
+      );
+    };
+    expect(await said({})).toMatch(
+      /^scout is asleep, and wakes when someone writes to it\./,
+    );
+    expect(await said({ wakeRefused: "Its budget is spent." })).toMatch(
+      /^scout is asleep, and writing to it won't wake it: Its budget is spent\./,
+    );
+    expect(await said({ waitsUntil: Date.now() + 60_000 })).toMatch(
+      /^scout is asleep until its Claude limit resets, and nothing wakes it before then\./,
+    );
+  });
+
   it("agent finds the report by name, reads its newest sessions and names who started them", async () => {
     const w = fakeWorld({ account: accountAnswer });
     const r = await callTool(w, w.accounts.person.token, "agent", {
@@ -7136,9 +7179,18 @@ describe("the code tools", () => {
           items: object({ line: { type: "integer" } }, []),
         },
         inner: object({ number: { type: "integer" } }, []),
+        flag: { type: "boolean" },
+        flagged: { type: ["boolean", "null"] },
+        said: { type: ["boolean", "string"] },
       },
       [],
     );
+    // A session that began before the tool took a flag sends it as text (githost#710).
+    expect(
+      named(schema, { flag: "true", flagged: "false", said: "true" }),
+    ).toEqual({ flag: true, flagged: false, said: "true" });
+    for (const flag of ["", "True", "1", "yes"])
+      expect(named(schema, { flag })).toEqual({ flag });
     expect(
       named(schema, {
         n: "111",

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type * as Place from "../../src/place/place.ts";
 import * as PlaceSql from "../../src/place/place-sql.ts";
 import * as AgentsSql from "../../src/agents/agents-sql.ts";
+import * as RunnerSql from "../../src/runner/runner-sql.ts";
 import { SESSION_FIXTURES } from "../fixtures/session.ts";
 import { ACCOUNTS, type Account as Named } from "../fixtures/fixture.ts";
 import {
@@ -166,6 +167,31 @@ describe("choosing where an agent runs", () => {
     expect((await choose(on("githost"), ACCOUNTS.stranger)).status).toBe(404);
     expect((await choose(on("githost"), ACCOUNTS.agent)).status).toBe(200);
   });
+
+  it("takes a codespace of the one choosing, and answers another's as none (program#474)", async () => {
+    await world();
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      for (const [id, createdBy] of [
+        ["rharbor", ACCOUNTS.person],
+        ["rsomeone", ACCOUNTS.stranger],
+      ] as const)
+        RunnerSql.insert(state.storage.sql, {
+          accountId: ACCOUNTS.person,
+          id,
+          name: id,
+          kind: "codespace",
+          capacity: 2,
+          hash: null,
+          agentId: null,
+          createdBy,
+          createdAt: Date.now(),
+        });
+    });
+    expect((await choose(on("computer", "rharbor"))).body).toMatchObject({
+      holds: on("computer", "rharbor"),
+    });
+    expect((await choose(on("computer", "rsomeone"))).status).toBe(404);
+  });
 });
 
 describe("a start's pick, once it's chosen", () => {
@@ -314,18 +340,12 @@ describe("with nobody having chosen, the page and the start agree", () => {
     });
   });
 
-  it("that one whose computer was removed starts nowhere until a person chooses", async () => {
+  it("that one whose computer was removed, with none left, goes back to githost, where it could have started when it was made (githost#237)", async () => {
     await world();
     await keep(true);
     await ranOn("r1", "computer");
     await takeOff();
-    expect(await view()).toMatchObject({ next: "no-computer" });
-    const refused = await start();
-    expect(refused.status).toBe(422);
-    expect(refused.body).toMatchObject({
-      type: "no-computer",
-      message: "The computer it ran on was removed. Choose where it runs",
-    });
+    expect(await view()).toMatchObject({ next: on("githost") });
     // Chosen to run on a computer, it's told so: the one it ran on isn't what's missing.
     expect((await choose(on("computer"))).body).toMatchObject({
       next: "no-computer",

@@ -17,7 +17,9 @@
 // - `lately?within`: what changed within that many seconds, newest first.
 // - `changes`: what the agent changed in each clone there since it left the default branch, and its commits.
 // - `diff?path&file`: one changed file of the clone at `path`, `{diff, truncated}`.
-// - `ports`: what listens in the machine, githost's own left out: `{ports:[{port,program,since}]}`.
+// - `ports`: what listens in the machine, githost's own left out: `{ports:[{port,program,since}]}`. The page is
+//   answered `MachinePorts` (portsCall): each with its address where this githost serves apps, and the
+//   machine's name for `gh codespace ports forward`.
 //   The whole file's answer has its `ETag`, its sha-256 as base64 in quotes.
 // - `watch`: a WebSocket that tells a page when what it has open changes (crates/githostd/src/watch.rs).
 // - `follow?session`: a WebSocket that tells a page what the agent does as it does it (crates/githostd/src/follow.rs).
@@ -54,9 +56,14 @@
 // login), 403 `over-limit` (the month's machine time is used up), 409 `not-running` (asleep: no machine to open yet), 409 `starting` (starting or held: it opens once it runs; `codespace` says which of the person's codespaces holds it, and why), 404 (no such agent, or not yours to open).
 //
 // Bounds, in subrequests: 2 (the directory's login, then the agent's Account), plus the middleware's.
+import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as SessionClient from "@githost/auth/session-client";
 import type { Services } from "./services/request";
 import { agentNamed } from "./account/sessions";
+import type { MachinePort, MachinePorts } from "./machine-view";
+import { appOrigin, appsApart } from "@githost/lib/app-address";
+import type { DirectoryAgent } from "@githost/directory/read";
+import { codespaceName } from "@githost/rest/codespaces";
 import { withoutAuthor } from "./machine-author";
 
 /** The ops the door serves, and the method each takes. */
@@ -115,7 +122,70 @@ export async function machineCall(
   op: string,
   request: Request,
 ): Promise<Response> {
+  return await carry(s, await agentNamed(s, login), op, request);
+}
+
+/** The door's `ports`, each with its address where there is one, and the machine's name for `gh`. */
+export async function portsCall(
+  s: Services,
+  login: string,
+  request: Request,
+): Promise<Response> {
   const agent = await agentNamed(s, login);
+  const env = await s.env();
+  const apps = appsApart(env.APPS_DOMAIN, env.PUBLIC_ORIGIN);
+  return await withAddresses(
+    await carry(s, agent, "ports", request),
+    codespaceName(agent),
+    (port) =>
+      apps === "" ? null : appOrigin({ agentId: agent.id, port }, apps),
+  );
+}
+
+/**
+ * The viewer's own codespace's `ports`, in the same shape. No address yet: a person's own codespace's ports
+ * open in the browser later (program#474), and until then `gh` forwards them.
+ */
+export async function codespacePortsCall(
+  s: Services,
+  name: string,
+  request: Request,
+): Promise<Response> {
+  return await withAddresses(
+    await codespaceCall(s, name, "ports", request),
+    name,
+    () => null,
+  );
+}
+
+/** The door's answer as `MachinePorts`, or a refusal as it came. */
+async function withAddresses(
+  res: Response,
+  codespace: string,
+  address: (port: number) => string | null,
+): Promise<Response> {
+  if (!res.ok) return res;
+  const door = (await res.json()) as {
+    readonly ports: readonly Omit<MachinePort, "address">[];
+  };
+  const answer: MachinePorts = {
+    ports: door.ports.map((p) => ({
+      port: p.port,
+      program: p.program,
+      since: p.since,
+      address: address(p.port),
+    })),
+    codespace,
+  };
+  return Response.json(answer);
+}
+
+async function carry(
+  s: Services,
+  agent: DirectoryAgent,
+  op: string,
+  request: Request,
+): Promise<Response> {
   return await s.withSeal(async (on) => {
     if (on === null)
       return new Response(JSON.stringify({ message: "Sign in first" }), {
@@ -127,6 +197,35 @@ export async function machineCall(
     return await SessionClient.machine(
       { AccountDomain: env.AccountDomain, token: on },
       { accountId: agent.id },
+      op,
+      withoutAuthor(request),
+    );
+  });
+}
+
+/**
+ * Carry one call to the viewer's own codespace `name`, its answer as it comes. auth answers 404 to anyone but its
+ * person, whoever else asks, admins and the organization's owners included (codespace-open-ops.ts).
+ */
+export async function codespaceCall(
+  s: Services,
+  name: string,
+  op: string,
+  request: Request,
+): Promise<Response> {
+  const person = s.viewerId;
+  return await s.withSeal(async (on) => {
+    if (on === null || person === null)
+      return new Response(JSON.stringify({ message: "Sign in first" }), {
+        status: 401,
+        headers: { "content-type": "application/json; charset=utf-8" },
+      });
+    s.budget.spend("auth codespace machine");
+    const env = await s.env();
+    return await CodespaceClient.machine(
+      { AccountDomain: env.AccountDomain, token: on },
+      { accountId: person },
+      name,
       op,
       withoutAuthor(request),
     );

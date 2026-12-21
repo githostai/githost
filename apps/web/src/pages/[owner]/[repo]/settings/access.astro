@@ -24,7 +24,7 @@ import { viewerCan } from "../../../../lib/can";
 import { unsent } from "../../../../lib/form-fields";
 import { flash } from "../../../../lib/page";
 import { PERMISSIONS, parsePaths, parsePatterns, permissionLabel, refLimitWords, toPermission, type Permission } from "../../../../lib/access";
-import { accessView, cancelInvitation, grantAccess, grantTeam, removeAccess, removeTeam } from "../../../../lib/repo/access";
+import { accessView, cancelInvitation, grantAccess, grantTeam, removeAccess, removeTeam, widenGrant } from "../../../../lib/repo/access";
 import { leftIn, takeUses, unticked } from "../../../../lib/repo/key-uses";
 import { repoPage } from "../../../../lib/repo/page";
 import { peopleKey } from "../../../../lib/repo/people";
@@ -58,7 +58,10 @@ let outside = "";
 let typed = { login: "", permission: "push" as Permission, patterns: "", paths: "" };
 if (Astro.request.method === "POST" && manage) {
   const form = await Astro.request.formData();
-  const action = String(form.get("action") ?? "");
+  // "add-widen" and "change-widen": the same, with this repository added to the agent's grant first.
+  const sent = String(form.get("action") ?? "");
+  const widen = sent.endsWith("-widen");
+  const action = widen ? sent.slice(0, -"-widen".length) : sent;
   const login = String(form.get("login") ?? "").trim();
   const permission = toPermission(String(form.get("permission") ?? "push"));
   const patterns = String(form.get("patterns") ?? "");
@@ -76,8 +79,14 @@ if (Astro.request.method === "POST" && manage) {
         // What the form showed, so an old tab can't undo what someone has changed since; none, to add or let back in.
         const was = form.get("permission_was");
         const seen = typeof was !== "string" ? null : { role: toPermission(was), refs: parsePatterns(String(form.get("patterns_was") ?? "")), paths: parsePaths(String(form.get("paths_was") ?? "")) };
+        // Its own person asked, from the refusal below, to add this repository to its grant as well: one act.
+        const widened = widen && login.includes("/");
+        if (widened) await widenGrant(services, found, login);
         const how = await grantAccess(services, found, login, permission, limits, action === "change", seen);
-        if (how === "invited") return Astro.redirect(withQ({ done: `${login} is invited as ${permissionLabel(permission)}. They can reach the repository once they accept.${limits.refs !== null || limits.paths !== null ? " Their pushes are limited from then." : ""}` }), 303);
+        if (widened) return Astro.redirect(withQ({ done: `${login} can now work in ${name}, as ${permissionLabel(permission)}.` }), 303);
+        // An agent's invitation is its person's to accept: the owner part of its login.
+        const accepts = login.includes("/") ? login.slice(0, login.indexOf("/")) : null;
+        if (how === "invited") return Astro.redirect(withQ({ done: accepts !== null ? `${login} is invited as ${permissionLabel(permission)}. It can reach the repository once ${accepts} accepts for it.${limits.refs !== null || limits.paths !== null ? " Its pushes are limited from then." : ""}` : `${login} is invited as ${permissionLabel(permission)}. They can reach the repository once they accept.${limits.refs !== null || limits.paths !== null ? " Their pushes are limited from then." : ""}` }), 303);
         return Astro.redirect(withQ({ done: action === "add" ? `${login} can now reach the repository as ${permissionLabel(permission)}.` : `${login} is now ${permissionLabel(permission)}.` }), 303);
       }
     } else if (action === "cancel-invite") {
@@ -152,6 +161,8 @@ const readmit = view.shutOut.find((a) => a.login === editLogin);
 const editing = !manage
   ? undefined
   : (collaborators.find((c) => c.login === editLogin) ?? (readmit && { login: readmit.login, permission: "push" as Permission, refPatterns: null, paths: null }));
+// Who brought the agent being changed, writing here and not administering; null for anyone else.
+const editingBrought = typeof editing === "object" && editing !== null && "broughtBy" in editing ? editing.broughtBy : null;
 // An agent here only through its maker has no access of its own yet for the form to start from.
 const given = collaborators.some((c) => c.login === editing?.login);
 const adding = manage && !editing && (q.get("add") === "1" || (formError !== null && (failed === "add" || changedMeanwhile)));
@@ -166,7 +177,11 @@ const values = editing && !formError ? { login: editing.login, permission: editi
 const note = flash(Astro.url);
 // Only the viewer's own agent or the owner's is given a role here (a person's of another account is invited), and
 // only its person, or an owner of its organization, may change where it works.
-const theirs = outside !== "" && (outside.split("/")[0]?.toLowerCase() === Astro.locals.me?.name.toLowerCase() || ownsOrg);
+// The refused agent is the reader's own: they may add this repository to its grant, so the page offers it in one act.
+// Only a person's agent is refused so: an organization's own works wherever it's given a role.
+const ownAgent = outside !== "" && outside.split("/")[0]?.toLowerCase() === Astro.locals.me?.name.toLowerCase();
+// Or an owner of the organization it's in: they can't set their member's agent's grant, so they're told who can.
+const theirs = ownAgent || (outside !== "" && ownsOrg);
 const decides = org !== null ? `an owner of ${org}` : owner;
 const writes = (p: Permission) => order[p] <= order.push;
 ---
@@ -182,9 +197,10 @@ const writes = (p: Permission) => order[p] <= order.push;
         <h2 id="grant-h">{readmit ? `Let ${readmit.login} back in` : editing ? `Change ${editing.login}'s access` : "Add users or agents"}</h2>
         <form method="post" action={back} class="set-sheet">
           <div class="set-body">
-            {outside !== "" && <Flash variant="danger" title={`${outside} can't be given access here yet.`} focus>{theirs ? <>It works only in the repositories named for it, and {name} isn't one of them. Add it to those first, then save this. <a href="/docs/using/agents#agents-that-start-agents-and-their-grants">How to add a repository</a></> : `It works only where ${decides} has said. Ask ${decides} to add ${name}, then save this.`} What you chose is still in the form.</Flash>}
+            {outside !== "" && <Flash variant={ownAgent ? "attention" : "danger"} title={`${outside} can't be given access here.`} focus>{ownAgent ? <>It works only in the repositories named for it, and {name} isn't one of them. Add {name} to them, and it gets what you chose here. Its other repositories and limits stay as they are.</> : theirs ? <>It works only in the repositories named for it, and {name} isn't one of them. {outside.split("/")[0]} can add {name} to them; then save this.</> : `It works only where ${decides} has said. Ask ${decides} to add ${name}, then save this.`}{!ownAgent && " What you chose is still in the form."}{ownAgent && <div class="grant-widen"><Button type="submit" variant="primary" name="action" value={`${editing ? "change" : "add"}-widen`}>Add {name} and save</Button></div>}</Flash>}
             {formError && outside === "" && <Flash variant="danger" title="Couldn't save." focus>{formError}{byGrant && <> <a href="/docs/using/agents#agents-that-start-agents-and-their-grants">How to change its grant</a></>}</Flash>}
             {readmit && <p class="set-row-d">It gets the role you choose here, and never does more than the person it acts for could.</p>}
+            {editingBrought !== null && <p class="set-row-d">{editingBrought} brought it here. Once you save a role, it's an administrator's to change: its reviews count as its own, and {editingBrought} can't change it.</p>}
             {editing ? (
               <>
                 <input type="hidden" name="login" value={editing.login} />
@@ -223,7 +239,7 @@ const writes = (p: Permission) => order[p] <= order.push;
           </div>
           <div class="set-foot">
             <Button href={here}>Cancel</Button>
-            <Button type="submit" variant="primary" name="action" value={editing ? "change" : "add"}>{editing ? "Save" : "Add"}</Button>
+            <Button type="submit" variant={ownAgent ? "default" : "primary"} name="action" value={editing ? "change" : "add"}>{editing ? "Save" : "Add"}</Button>
           </div>
         </form>
       </section>
@@ -268,6 +284,8 @@ const writes = (p: Permission) => order[p] <= order.push;
                         ) : (c.maker !== null || c.person !== null) && (
                           <p class="set-row-d"><AgentMaker maker={c.maker} person={c.person} /></p>
                         )}
+                        {/* Brought by its person, who writes here: theirs to answer for until an administrator sets its role. */}
+                        {c.broughtBy !== null && <p class="set-row-d">Brought here by <a href={accountPath(c.broughtBy, "User")}>{c.broughtBy}</a>, who can write here. It's held to what they may do here, and its reviews count as {c.broughtBy}'s, so {c.broughtBy}'s approval of its work doesn't count.</p>}
                       </div>
                     </div>
                     {manage && removing !== c && (
@@ -279,7 +297,7 @@ const writes = (p: Permission) => order[p] <= order.push;
                   </div>
                   {removing === c && (
                     <Confirm id="remove" title={`Remove ${c.login}?`} action={back} value="remove" confirm={`Remove ${c.login}`} cancel={back}>
-                      {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git and the API alike. What a public repository shows everyone stays.` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
+                      {c.type === "Bot" ? `${c.login} and any agent it made lose access here at once: git and the API alike. What a public repository shows everyone stays.${c.broughtBy !== null ? ` It stays off: ${c.broughtBy} can't bring it back, and only an administrator can give it a role here again.` : ""}` : `${c.login} loses direct access at once: git and the API alike. Access through a team, the organization or a public repository stays.`}
                       <LeavingKeys slot="fields" who={c.login} left={left} first={keysAfter === null} within />
                       <input slot="fields" type="hidden" name="login" value={c.login} />
                     </Confirm>
@@ -328,7 +346,7 @@ const writes = (p: Permission) => order[p] <= order.push;
         <div class="set-sheet">
           <ul class="set-rows" aria-labelledby="invited-h">
             {invites.map((i) => (
-              <InvitedRow login={i.login} kind={i.type} role={permissionLabel(i.permission)} inviter={i.inviter} created={i.createdAt} expires={i.expiresAt} cancelHref={`${withQ({ confirm: "cancel-invite", id: String(i.id) })}#cancel-invite`} confirming={canceling === i} action={here} id={i.id} />
+              <InvitedRow login={i.login} kind={i.type} role={permissionLabel(i.permission)} inviter={i.inviter} created={i.createdAt} expires={i.expiresAt} cancelHref={`${withQ({ confirm: "cancel-invite", id: String(i.id) })}#cancel-invite`} confirming={canceling === i} action={here} id={i.id} note={i.heldTo === null ? undefined : `Once ${i.heldTo} accepts for it, it can do no more here than ${i.heldTo} can, whatever its role.`} />
             ))}
           </ul>
         </div>
@@ -405,6 +423,7 @@ const writes = (p: Permission) => order[p] <= order.push;
   </div>
 </SettingsLayout>
 <style>
+  .grant-widen { margin-block-start: var(--space-inline); }
   .ac-perm {
     color: var(--fg-default);
     font-weight: var(--fw-medium);

@@ -55,13 +55,21 @@ request: somebody's file or terminal, with the door's key.
 
 **Made-up passes and codes are turned away before an Account hears of them.** A pass that no isolate holds a grant
 for, and every code, is charged to the request's address on `VerifyLimiter` first, the limit api, git and mcp charge
-a new credential to (1,000 a minute, `packages/lib/src/shed.ts`). Cloudflare keeps that count at each of its locations apart, and says requests can go past it, so it's roughly 1,000 an address at one location: enough to keep random cookies off an agent's Account, which is all it's for. Its one call is counted in the routes' subrequest bounds, since Cloudflare's docs don't say whether it counts. Past it, a page gets githost's "Too many tries"
+a new credential to (1,000 a minute, `packages/lib/src/limits.ts`), counted on one object for each address: enough to keep random cookies off an agent's Account, which is all it's for. Its one call is counted in the routes' subrequest bounds. Past it, a page gets githost's "Too many tries"
 page and anything else a plain 429, both with `Retry-After: 60`. A pass whose grant is kept costs nothing, so a page
 of hundreds of requests is charged about once a minute in each isolate. Otherwise, sending random cookies to an
 address would be a way to keep an agent's Account busy, and every agent's API calls go through its Account.
 
 **Only a browser its person signed in to gets a code.** A token, an agent, a connected app and a session that a token
 opened don't: a leaked token shouldn't also open what runs in somebody's machines.
+
+**The machine's pages are told what listens there:** web's `GET /-/machine/ports` (`portsCall` in
+`apps/web/src/lib/machine.ts`, its shape `MachinePorts` in `machine-view.ts`) passes on githostd's `ports`
+(`crates/githostd/src/ports.rs`): each port, the program as a person would name it (`node vite`, `python3 app.py`), and
+when it started. It adds each port's own address where this githost serves apps, and otherwise null, and the name
+`gh codespace ports forward -c` knows the machine by. A page links a port's address, or gives the `gh codespace ports
+forward` line to copy where there's none. A person's own codespace (`?codespace=`) gets the same answer, with its own
+name and no address yet. The workspace (#489) shows them.
 
 ## What a page there can't do
 

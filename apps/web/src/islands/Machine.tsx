@@ -14,16 +14,17 @@ import {
   type ReactNode,
 } from "react";
 import { sessionsPath } from "../lib/format";
+import { heldWords } from "../lib/where";
 import {
   limitedAtOf,
   limitLookMs,
   heldInOf,
   machineUrl,
-  wentToSignIn,
   type MachineChange,
   type MachineListing,
   type HeldIn,
   type MachineRefusal,
+  placeOf,
   refusalOf,
   type Whose,
 } from "../lib/machine-view";
@@ -37,8 +38,10 @@ interface Props {
   login: string;
   /** Its name alone, as the page says it. */
   short: string;
-  /** Its page. */
+  /** Its page, or where a person came from to make their codespace. */
   back: string;
+  /** What `back` is, as "Back to …" says it, where it isn't the agent or the list of codespaces. */
+  backTo?: string | undefined;
   /** Its mark, drawn for day and night (lib/critters). */
   mark: { day: string; night: string };
   /** A commit goes out from here as this person: their own codespace, never an agent's machine. */
@@ -74,8 +77,6 @@ export default function Machine(props: Props): ReactNode {
       credentials: "same-origin",
     }).catch(() => null);
     if (res === null) return { kind: "unreachable", status: 0 };
-    // A session that ended is sent to sign in, and fetch follows it to that page.
-    if (wentToSignIn(res)) return { kind: "signed-out" };
     if (!res.ok) {
       const { type, message, held } = await refusalBody(res);
       return refusalOf(res.status, type, message, held);
@@ -112,8 +113,6 @@ export default function Machine(props: Props): ReactNode {
         kind: "refused",
         refusal: { kind: "unreachable", status: 0 },
       });
-    else if (wentToSignIn(res))
-      setState({ kind: "refused", refusal: { kind: "signed-out" } });
     else if (!res.ok) {
       const { type, message, held } = await refusalBody(res);
       setState({
@@ -186,6 +185,9 @@ export default function Machine(props: Props): ReactNode {
   }, [starting, arrive]);
 
   if (state.kind === "open") return <Open {...props} {...state.opened} />;
+  // A person's own codespace goes back to the list of them; an agent's machine, to the agent.
+  const own = whose.agent === undefined;
+  const backTo = props.backTo ?? (own ? "your codespaces" : short);
   const mark = (
     <span
       className="mark critter square mc-bigmark"
@@ -198,7 +200,7 @@ export default function Machine(props: Props): ReactNode {
     return (
       <div className="mc-wait" role="status">
         {mark}
-        <p>Opening {short}'s machine…</p>
+        <p>Opening {placeOf(whose, short)}…</p>
       </div>
     );
   if (state.kind === "waking") {
@@ -206,15 +208,16 @@ export default function Machine(props: Props): ReactNode {
     return (
       <section className="mc-wait" aria-labelledby="mc-wake-h">
         {mark}
-        <h1 id="mc-wake-h">Waking {short}'s machine</h1>
+        <h1 id="mc-wake-h">Waking {placeOf(whose, short)}</h1>
         <p>
-          This takes about a minute, and {short} itself stays asleep: you get
-          its folder and a shell, and {short} doesn't start working.
+          {own
+            ? "This takes about a minute."
+            : `This takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
         </p>
         <div
           className="mc-wbar"
           role="progressbar"
-          aria-label="Waking its machine"
+          aria-label={own ? `Waking ${short}` : "Waking its machine"}
           aria-valuemin={0}
           aria-valuemax={60}
           aria-valuenow={Math.min(secs, 60)}
@@ -226,7 +229,7 @@ export default function Machine(props: Props): ReactNode {
         </div>
         <p className="mc-meta">
           {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")} so far.{" "}
-          <a href={back}>Back to {short}</a>
+          <a href={back}>Back to {backTo}</a>
         </p>
       </section>
     );
@@ -240,11 +243,15 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "asleep" && (
         <>
-          <h1 id="mc-refused-h">{short} is asleep, and its machine with it</h1>
+          <h1 id="mc-refused-h">
+            {own
+              ? `${short} is asleep`
+              : `${short} is asleep, and its machine with it`}
+          </h1>
           <p>
-            Waking its machine takes about a minute, and {short} itself stays
-            asleep: you get its folder and a shell, and {short} doesn't start
-            working.
+            {own
+              ? "Waking it takes about a minute, and its files are as you left them."
+              : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
           </p>
           <div className="mc-acts">
             <button
@@ -252,10 +259,10 @@ export default function Machine(props: Props): ReactNode {
               className="btn btn-primary"
               onClick={() => void wake()}
             >
-              Wake its machine
+              {own ? `Wake ${short}` : "Wake its machine"}
             </button>
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -269,7 +276,7 @@ export default function Machine(props: Props): ReactNode {
           </p>
           <div className="mc-acts">
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -286,7 +293,7 @@ export default function Machine(props: Props): ReactNode {
           </p>
           <div className="mc-acts">
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -308,7 +315,7 @@ export default function Machine(props: Props): ReactNode {
               </a>
             )}
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -321,7 +328,7 @@ export default function Machine(props: Props): ReactNode {
           <p>{r.line} Its work is saved.</p>
           <div className="mc-acts">
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -335,7 +342,7 @@ export default function Machine(props: Props): ReactNode {
           </p>
           <div className="mc-acts">
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -349,7 +356,7 @@ export default function Machine(props: Props): ReactNode {
           </p>
           <div className="mc-acts">
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -363,7 +370,7 @@ export default function Machine(props: Props): ReactNode {
           </p>
           <div className="mc-acts">
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -371,7 +378,7 @@ export default function Machine(props: Props): ReactNode {
       {r.kind === "signed-out" && (
         <>
           <h1 id="mc-refused-h">You're signed out</h1>
-          <p>Sign in again to open {short}'s machine.</p>
+          <p>Sign in again to open {placeOf(whose, short)}.</p>
           <div className="mc-acts">
             <a
               className="btn btn-primary"
@@ -384,7 +391,7 @@ export default function Machine(props: Props): ReactNode {
       )}
       {r.kind === "unreachable" && (
         <>
-          <h1 id="mc-refused-h">{short}'s machine didn't answer</h1>
+          <h1 id="mc-refused-h">{placeOf(whose, short)} didn't answer</h1>
           <p>
             Nothing in its machine answered just now. Try again in a minute.
           </p>
@@ -407,7 +414,7 @@ export default function Machine(props: Props): ReactNode {
               Try again
             </button>
             <a className="btn" href={back}>
-              Back to {short}
+              Back to {backTo}
             </a>
           </div>
         </>
@@ -416,11 +423,10 @@ export default function Machine(props: Props): ReactNode {
   );
 }
 
-/** A refusal's body: `{message, type}`, or nothing readable. */
 /**
- * A machine that's starting, or held in a person's codespace until something there changes: which, and the
- * one thing that frees it, with the way to that codespace. It starts by itself then, and this page looks
- * again by itself, so nothing here asks to be pressed twice.
+ * A machine that's starting, or held in a person's codespace until something there changes: which, in the
+ * words every page uses for it (heldWords), with the way to that codespace. It starts by itself then, and
+ * this page looks again by itself, so nothing here asks to be pressed twice.
  */
 function Starting({
   short,
@@ -431,79 +437,51 @@ function Starting({
   back: string;
   held: HeldIn | undefined;
 }): ReactNode {
-  const there = held?.displayName ?? "";
-  const open =
-    held === undefined ? "" : `/codespaces/${encodeURIComponent(held.name)}`;
   const backLink = (
     <a className="btn" href={back}>
       Back to {short}
     </a>
   );
-  if (held?.held === "sign-in")
+  if (held === undefined || held.held === null)
     return (
       <>
-        <h1 id="mc-refused-h">
-          Waiting for you to sign in to Claude in {there}
-        </h1>
+        <h1 id="mc-refused-h">{short} is starting</h1>
         <p>
-          {short} starts by itself once you have. This page looks again by
-          itself.
+          Its machine opens here once {short} is running. This page looks again
+          by itself.
         </p>
-        <div className="mc-acts">
-          <a className="btn btn-primary" href={open}>
-            Sign in in {there}
-          </a>
-          {backLink}
-        </div>
+        <div className="mc-acts">{backLink}</div>
       </>
     );
-  if (held?.held === "not-standing-by")
-    return (
-      <>
-        <h1 id="mc-refused-h">Waiting for githost-runner in {there}</h1>
-        <p>
-          Type <code>githost-runner</code> in its terminal, or press{" "}
-          <strong>Let agents work here</strong> on its page. {short} starts by
-          itself then.
-        </p>
-        <div className="mc-acts">
-          <a className="btn btn-primary" href={open}>
-            Open {there}
-          </a>
-          {backLink}
-        </div>
-      </>
-    );
-  if (held?.held === "sandbox")
-    return (
-      <>
-        <h1 id="mc-refused-h">
-          {short} is waiting: Claude Code's sandbox can't start in {there}
-        </h1>
-        <p>
-          No agent starts there until it can.
-          {held.why === undefined ? "" : ` Its sandbox says: ${held.why}`}
-        </p>
-        <div className="mc-acts">
-          <a className="btn" href={open}>
-            Open {there}
-          </a>
-          {backLink}
-        </div>
-      </>
-    );
+  const words = heldWords({
+    on: "codespace",
+    name: held.displayName,
+    waking: false,
+    standingBy: held.held !== "not-standing-by",
+    sandboxRefused:
+      held.held === "sandbox" ? (held.why ?? "it gave no reason") : null,
+    signedIn: held.held !== "sign-in",
+  });
+  // Signing in and githost-runner are both done in its terminal, on its page.
+  const yours = held.held !== "sandbox";
   return (
     <>
-      <h1 id="mc-refused-h">{short} is starting</h1>
-      <p>
-        Its machine opens here once {short} is running. This page looks again by
-        itself.
-      </p>
-      <div className="mc-acts">{backLink}</div>
+      <h1 id="mc-refused-h">{words.head}</h1>
+      <p>{words.line} This page looks again by itself.</p>
+      <div className="mc-acts">
+        <a
+          className={yours ? "btn btn-primary" : "btn"}
+          href={`/codespaces/${encodeURIComponent(held.name)}`}
+        >
+          Open {held.displayName}
+        </a>
+        {backLink}
+      </div>
     </>
   );
 }
 
+/** A refusal's body: `{message, type}`, with the codespace a held start waits in; or nothing readable. */
 async function refusalBody(res: Response): Promise<{
   type: string | undefined;
   message: string | undefined;
@@ -567,6 +545,7 @@ function Open({
   whose,
   short,
   back,
+  backTo,
   login,
   mark,
   folder,
@@ -595,7 +574,11 @@ function Open({
   return (
     <div className="mc" ref={root} data-doing={following.doing}>
       <div className="mc-strip">
-        <a className="mc-back" href={back} aria-label={`Back to ${short}`}>
+        <a
+          className="mc-back"
+          href={back}
+          aria-label={`Back to ${backTo ?? (whose.agent === undefined ? "your codespaces" : short)}`}
+        >
           <span
             className="mark critter square"
             style={{ "--size": "28px" } as React.CSSProperties}
@@ -607,7 +590,9 @@ function Open({
         <span className="mc-slash" aria-hidden="true">
           /
         </span>
-        <h1 className="mc-title">Its machine</h1>
+        <h1 className="mc-title">
+          {whose.agent === undefined ? "Your codespace" : "Its machine"}
+        </h1>
         <span className="mc-state">
           <span
             className={limit?.stopped === true ? "mc-dot off" : "mc-dot"}
