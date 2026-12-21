@@ -440,7 +440,13 @@ comes, in order, from:
 1. `model` and `effort` in the front matter of its role's file (`roles/<role>.md`), read anew at each
    start, so an edit reaches the agents that have the role;
 2. what the agent that made it runs on, whoever starts or wakes it;
-3. githost's default, `claude-opus-5-5` at `medium`, the same for every agent.
+3. githost's default, `claude-opus-5-6` at `medium`, the same for every agent.
+
+Opus 5.6 isn't everyone's to use: it needs 30 days of data retention, and on an Enterprise plan an admin
+turns it on. Where Claude refuses it, a session on githost's default goes on with `claude-opus-5-5`, and its
+`ran` says so. A model somebody chose, or a role's file names, has no such stand-in: a turn Claude refuses
+it fails, saying why. A `fallbackModel` in the person's, the program's or the repository's Claude Code settings is used
+in place of githost's.
 
 `PUT /api/v3/users/<agent>/model` `{"model"?, "effort"?}` chooses without starting anything, for
 whoever may start the agent; `null` chooses none. A live session goes on with what it has, through
