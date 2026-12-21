@@ -198,13 +198,25 @@ export async function seedMore({
       },
     );
     reads.set("key", async () => await asAda.json("GET", KEY));
+    // ---- A webhook, off so nothing is sent: the seed's own is to this machine, which githost refuses ----
+    const hook = field(
+      await asAda.json("POST", `${UPA}/hooks`, {
+        body: {
+          name: "web",
+          events: ["push", "issues"],
+          active: false,
+          config: {
+            url: "https://example.com/upgrade-hook",
+            content_type: "json",
+            secret: "upgrade-secret",
+          },
+        },
+      }),
+      "id",
+    );
     reads.set(
       "hook",
-      async () =>
-        await asAda.json(
-          "GET",
-          `${UPA}/hooks/${String(manifest.hooks?.["upa"]?.[0])}`,
-        ),
+      async () => await asAda.json("GET", `${UPA}/hooks/${String(hook)}`),
     );
 
     // ---- Two watches: paths, and one that answers once ----
@@ -314,13 +326,15 @@ export async function seedMore({
     };
     await tell("The first thing said.");
     await tell("And the next.");
+    // By offset, as it stands: the download of all of it is put together in the background, and a live
+    // session's is served for a few minutes after it has grown.
     const transcript = async (): Promise<string> => {
       const r = await fetch(
-        `${base}${running.path}/${running.id}/transcript.jsonl`,
+        `${base}${running.path}/${running.id}/transcript?offset=0`,
         { headers: { authorization: `Bearer ${admin}` } },
       );
       const text = await r.text();
-      if (!r.ok) throw new Error(`transcript.jsonl -> ${String(r.status)}`);
+      if (!r.ok) throw new Error(`transcript -> ${String(r.status)}`);
       return text;
     };
 
