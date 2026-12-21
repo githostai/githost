@@ -26,6 +26,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as StoredSql from "../stored/stored-sql.ts";
 import * as RecordEvent from "../events/record.ts";
+import * as ProjectItemsOps from "../project-items/project-items-ops.ts";
 import type * as Events from "../events/events.ts";
 import { HttpError } from "@githost/lib/http-error";
 import { rank, type Role } from "../repo/actions.ts";
@@ -2250,6 +2251,9 @@ function sweep(access: Repo.ContextAccess, now: number): SweepStep {
     });
     // A deleted issue whose window has passed, or whose purge a person asked for (githost#551).
     const purged = IssuesSql.purgeHiddenStep(context.sql, now, SWEEP_PAGE);
+    // Gone for good: its Projects drop what they kept of it for a restore.
+    if (purged.purged !== null)
+      ProjectItemsOps.queueFacts(context.sql, purged.purged, now);
     const dueAt = [
       IssuesSql.selectNextSweepDue(context.sql),
       IssuesSql.selectNextPurgeDue(context.sql),
