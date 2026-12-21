@@ -931,11 +931,11 @@ export async function startWorld(): Promise<World> {
         // docs/contributing/agents.md#the-goal: the plugin's check, resting on something new each time. The design's sum
         // of its parts: the goal 4, what waits 33, the watches 12, the rest 10.
         // A turn ends minutes after the agent last asked githost anything, so its objects have slept: 72
-        // read then, and 42 awake. The 30 between are single rows each object reads once as it wakes, the
+        // read then, 79 with a few more messages to look at (at most 8), and 42 awake. The 30 between are single rows each object reads once as it wakes, the
         // credential checked again, and the lease on its owner's rate, which sleep loses: none grows.
         name: "a turn's end, the agent resting with its goal unmet",
         idle: true,
-        rows: { read: 80, written: 1 },
+        rows: { read: 90, written: 1 },
         act: async () => {
           const end = await tool(lead, "turn_end", {});
           await tool(lead, "turn_rest", {
