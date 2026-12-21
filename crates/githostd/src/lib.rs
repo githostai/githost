@@ -56,3 +56,5 @@ pub mod util;
 pub mod walls;
 pub mod watch;
 pub mod web_door;
+#[cfg_attr(windows, path = "workflows_windows.rs")]
+pub mod workflows;

@@ -1,11 +1,13 @@
 // The outbox aspect's tables: session moves on their way to each agent's Account, and the send's
 // mark. Only this module writes them.
+import type { Cause } from "@githost/lib/causes";
 import type { SqlStorage } from "@cloudflare/workers-types";
 import migration0004 from "../../../migrations/runner-queue/outbox/0004-tables.sql";
 import { ranOnOf, type RanOn } from "@githost/lib/agent-model";
 import migration0005 from "../../../migrations/runner-queue/outbox/0005-link.sql";
 import cut0001 from "../../../migrations/runner-queue/outbox-cut/0001-cut.sql";
 import stop0001 from "../../../migrations/runner-queue/outbox-stop/0001-by.sql";
+import cause0001 from "../../../migrations/runner-queue/outbox-cause/0001-cause.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type { RemoteControlLink } from "@githost/lib/remote-control";
 import { linkOfRow } from "../sessions/sessions-sql.ts";
@@ -27,6 +29,11 @@ const stopMigrations: readonly Migration[] = [
   { aspect: "outbox-stop", version: 1, name: "by", sql: stop0001 },
 ];
 
+/** The outbox's `cause`, in an aspect of its own. */
+const causeMigrations: readonly Migration[] = [
+  { aspect: "outbox-cause", version: 1, name: "cause", sql: cause0001 },
+];
+
 /** A move as the outbox holds it, before the runner's id is added on the way out. */
 interface OutboxMove {
   readonly seq: number;
@@ -34,6 +41,8 @@ interface OutboxMove {
   readonly agentId: number;
   readonly state: RunnerQueue.SessionState;
   readonly why: string | null;
+  /** Why, as a key of lib's causes table; null where none was said. */
+  readonly cause: Cause | null;
   readonly nativeId: string | null;
   readonly workdir: string | null;
   readonly kept: readonly RunnerQueue.KeptWork[] | null;
@@ -59,6 +68,7 @@ type OutboxRow = {
   readonly agentId: number;
   readonly state: RunnerQueue.SessionState;
   readonly why: string | null;
+  readonly cause: Cause | null;
   readonly nativeId: string | null;
   readonly workdir: string | null;
   readonly kept: string | null;
@@ -73,18 +83,19 @@ type OutboxRow = {
 };
 
 const COLUMNS =
-  "seq, session, agent_id AS agentId, state, why, native_id AS nativeId, workdir, kept, until, " +
+  "seq, session, agent_id AS agentId, state, why, cause, native_id AS nativeId, workdir, kept, until, " +
   "remote_control_url AS remoteControlUrl, remote_control_link AS remoteControlLink, ran, incident, cut, by_id AS by";
 
 function insertMove(sql: SqlStorage, move: Omit<OutboxMove, "seq">): number {
   return sql
     .exec<{ readonly seq: number }>(
-      "INSERT INTO outbox (session, agent_id, state, why, native_id, workdir, kept, until, remote_control_url, remote_control_link, ran, incident, cut, by_id) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
+      "INSERT INTO outbox (session, agent_id, state, why, cause, native_id, workdir, kept, until, remote_control_url, remote_control_link, ran, incident, cut, by_id) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq",
       move.session,
       move.agentId,
       move.state,
       move.why,
+      move.cause,
       move.nativeId,
       move.workdir,
       move.kept !== null && move.kept.length > 0
@@ -201,6 +212,7 @@ export type { OutboxMove as Move };
 export {
   cutMigrations,
   stopMigrations,
+  causeMigrations,
   outboxMigrations as migrations,
   clearSend,
   deleteThrough,
