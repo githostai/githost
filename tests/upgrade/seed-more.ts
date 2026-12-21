@@ -40,6 +40,8 @@ const PARTS: readonly string[] = [
   "workflows",
   "key",
   "hook",
+  "deliveries",
+  "pull request",
   "watches",
   ...STATES.map((s) => `session ${s}`),
   "transcript",
@@ -71,8 +73,8 @@ export interface More {
   readonly stopped: readonly string[];
   /** Everything it made, as the instance answers it now. */
   readonly facts: () => Promise<Record<string, unknown>>;
-  /** The running session's transcript goes on: what's wrong with it after, if anything. */
-  readonly append: () => Promise<string[]>;
+  /** The open pull request is pushed to and merged, and the transcript goes on: what's wrong, if anything. */
+  readonly goOn: () => Promise<string[]>;
 }
 
 export async function seedMore({
@@ -105,7 +107,7 @@ export async function seedMore({
 
   // Each part's read, added once the part is made.
   const reads = new Map<string, () => Promise<unknown>>();
-  let append: More["append"] = async () => await Promise.resolve([]);
+  const next: (() => Promise<string[]>)[] = [];
   const make = async (): Promise<void> => {
     // ---- A Project: its fields, views and values, a chart, and a workflow turned off ----
     // Its issue is svc's: a restore leaves the acceptance interface's repositories out, and an item of theirs
@@ -218,6 +220,108 @@ export async function seedMore({
       "hook",
       async () => await asAda.json("GET", `${UPA}/hooks/${String(hook)}`),
     );
+
+    // ---- A webhook with a delivery: a ping to a name that never resolves, tried once and then put off ----
+    const sent = field(
+      await asAda.json("POST", `${UPA}/hooks`, {
+        body: {
+          name: "web",
+          events: ["release"],
+          active: true,
+          config: { url: "https://upgrade.invalid/hook", content_type: "json" },
+        },
+      }),
+      "id",
+    );
+    const deliveries = `${UPA}/hooks/${String(sent)}/deliveries`;
+    await asAda.json("POST", `${UPA}/hooks/${String(sent)}/pings`, {
+      ok: [204],
+    });
+    let logged: string[] = [];
+    for (let i = 0; logged.length === 0; i++) {
+      if (i === 60) throw new Error("seed-more: no delivery in a minute");
+      await new Promise((r) => setTimeout(r, 1000));
+      logged = (await asAda.json<{ id: number }[]>("GET", deliveries)).map(
+        (d) => String(d.id),
+      );
+    }
+    // Those it had: a retry since is another.
+    reads.set(
+      "deliveries",
+      async () =>
+        await Promise.all(
+          logged.map(
+            async (id) => await asAda.json("GET", `${deliveries}/${id}`),
+          ),
+        ),
+    );
+
+    // ---- A pull request left open ----
+    const svc = "/api/v3/repos/uporg/svc";
+    const write = async (name: string, content: string): Promise<void> => {
+      await asHal.json("PUT", `${svc}/contents/${name}`, {
+        body: {
+          message: `Add ${name}`,
+          content: Buffer.from(content).toString("base64"),
+          branch: "left-open",
+        },
+        ok: [200, 201],
+      });
+    };
+    await asHal.json("POST", `${svc}/git/refs`, {
+      body: {
+        ref: "refs/heads/left-open",
+        sha: field(
+          await asHal.json("GET", `${svc}/git/ref/heads/main`),
+          ...["object", "sha"],
+        ),
+      },
+    });
+    await write("before.txt", "written before the upgrade\n");
+    const pull = `${svc}/pulls/${String(
+      field(
+        await asHal.json("POST", `${svc}/pulls`, {
+          body: {
+            title: "Left open",
+            head: "left-open",
+            base: "main",
+            body: "Open while githost is upgraded.",
+          },
+        }),
+        "number",
+      ),
+    )}`;
+    for (
+      let i = 0;
+      field(await asHal.json("GET", pull), "mergeable") !== true;
+      i++
+    ) {
+      if (i === 60) throw new Error("seed-more: not mergeable in a minute");
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    reads.set("pull request", async () => ({
+      pull: await asHal.json("GET", pull),
+      files: await asHal.json("GET", `${pull}/files`),
+      commits: await asHal.json("GET", `${pull}/commits`),
+    }));
+    next.push(async () => {
+      await write("after-too.txt", "written after the upgrade\n");
+      const files = await asHal.json<{ filename: string }[]>(
+        "GET",
+        `${pull}/files`,
+      );
+      const names = files.map((f) => f.filename).sort();
+      await asHal.json("PUT", `${pull}/merge`, {
+        body: { merge_method: "merge" },
+      });
+      const merged = field(await asHal.json("GET", pull), "merged");
+      return [
+        ...(names.join() === "after-too.txt,before.txt"
+          ? []
+          : [`the open pull request changes ${names.join()}`]),
+        ...(merged === true ? [] : ["the open pull request didn't merge"]),
+      ];
+    });
 
     // ---- Two watches: paths, and one that answers once ----
     const tool = async (name: string, args: unknown): Promise<unknown> => {
@@ -344,7 +448,7 @@ export async function seedMore({
       return text;
     };
     reads.set("transcript", transcript);
-    append = async () => {
+    next.push(async () => {
       try {
         await tell("Said after the upgrade.");
         const text = await transcript();
@@ -356,7 +460,7 @@ export async function seedMore({
           `the transcript took no more: ${e instanceof Error ? e.message : String(e)}`,
         ];
       }
-    };
+    });
   };
 
   const stopped: string[] = [];
@@ -377,6 +481,15 @@ export async function seedMore({
         }));
       return all;
     },
-    append: async () => await append(),
+    goOn: async () => {
+      const problems: string[] = [];
+      for (const on of next)
+        problems.push(
+          ...(await on().catch((e: unknown) => [
+            e instanceof Error ? e.message : String(e),
+          ])),
+        );
+      return problems;
+    },
   };
 }

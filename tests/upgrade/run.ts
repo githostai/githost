@@ -35,6 +35,7 @@ import { compare, RULES, snapshot } from "../backup/snapshot.ts";
 import { addStray } from "../backup/stray.ts";
 import type * as Join from "../runner/join.ts";
 import { carryOn } from "./carry-on.ts";
+import { seedImages } from "./images.ts";
 import { notRead, seedMore } from "./seed-more.ts";
 import { changedSince } from "./shipped.ts";
 
@@ -144,6 +145,14 @@ async function main(): Promise<void> {
     join: joining,
   });
   check("seed-more.ts makes the rest", more.stopped);
+  const people = manifest.principals;
+  const images = await seedImages({
+    base: before.base,
+    state,
+    owner: people["ada"]?.token ?? "",
+    outsider: people["hal"]?.token ?? "",
+  });
+  if (images === undefined) log("the older version takes no images");
   const tw = Date.now();
   let left = unsettledCi(state);
   while (left.length > 0 && Date.now() - tw < SETTLE_MS) {
@@ -166,6 +175,7 @@ async function main(): Promise<void> {
   for (const [part, v] of Object.entries(wasMore))
     log(`it had ${part}: ${String(JSON.stringify(v)).slice(0, 300)}`);
   await before.stop();
+  images?.stopped();
   log(`seeded, read and stopped after ${since(t0)}`);
 
   const after = await here.serve(state, "to", { again: before });
@@ -178,13 +188,18 @@ async function main(): Promise<void> {
       ...notRead(wasMore),
       ...compare(wasMore, await more.facts(), SAME),
     ]);
+    if (images !== undefined)
+      check(
+        "images load, and count against who pays for them",
+        await images.after(),
+      );
     check("used on, it takes new work", [
       ...(await carryOn({
         base: after.base,
         manifest,
         work: join(work, "on"),
       })),
-      ...(await more.append()),
+      ...(await more.goOn()),
     ]);
     // round-trip.ts looks for it in what it exports.
     addStray(state);
