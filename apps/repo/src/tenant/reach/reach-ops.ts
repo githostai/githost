@@ -21,6 +21,7 @@ import {
 import { ownersWhoAct } from "@githost/directory/org-owners";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as DirectorySql from "../directory/directory-sql.ts";
+import * as OrgCodespacesSql from "../org-codespaces/org-codespaces-sql.ts";
 import * as TenantClient from "../tenant-client.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
@@ -1424,6 +1425,8 @@ async function removeMember(
       ReachSql.removeMember(context.sql, agentId, "now");
       ViewsOps.standingChanged(context, agentId, now);
     }
+    // Added back later, they aren't chosen again. One kept as a collaborator stays as chosen as they were.
+    if (!keep) OrgCodespacesSql.unchoose(context.sql, [accountId]);
     // What they were given here goes with them, refused from this act on.
     AccessSetOps.left(context, accountId, path, now, keep);
     // auth hears it: the tokens this person made for the organization's agents end (A2b).
