@@ -10,6 +10,7 @@ import type * as Ctx from "../runner-queue-context.ts";
 import * as SessionsOps from "../sessions/sessions-ops.ts";
 import * as SessionsSql from "../sessions/sessions-sql.ts";
 import * as JobsOps from "./jobs-ops.ts";
+import * as HeldOps from "../held/held-ops.ts";
 import * as JobsSql from "./jobs-sql.ts";
 
 /** Why, as auth reads it for its cause (`computer-removed`, ending.ts) and a person reads it. */
@@ -26,6 +27,7 @@ function endAll(context: Ctx.Context, now: number): void {
       JobsOps.failUntaken(context, job, REMOVED_WHY, now);
     else {
       JobsSql.markDone(sql, job.id, { ok: false, error: REMOVED_WHY }, now);
+      HeldOps.left(context, job.id);
       // A renewal under way: the session it was ending ends as its renewal asked.
       const { ends } = JobsSql.stored(job).spec;
       if (job.kind === "fresh" && ends !== undefined)

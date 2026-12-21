@@ -355,6 +355,32 @@ interface InboundRunnerBackMessage {
 }
 
 /**
+ * A start waits on its runner's person (program#474; RunnerQueue's held/): in their codespace, while
+ * Claude Code's sandbox can't start there, githost-runner isn't standing by, or nobody is signed in to
+ * Claude; or on their own computer while it's offline. Or it no longer does (`ask` null). The agent's
+ * Account records it as an ask of that person (session's setMachineAsk), so every list says what the
+ * start needs from them. Told again only when it changes.
+ */
+interface InboundRunnerHeldMessage {
+  readonly kind: "runner/held";
+  readonly agentId: number;
+  readonly runner: string;
+  readonly ask: InboundRunnerHeldAsk | null;
+}
+
+/** What a held start asks of its runner's person: session.ts's MachineAsk, as the queue tells it. */
+interface InboundRunnerHeldAsk {
+  /** The person, by account id. */
+  readonly account: number;
+  readonly on: "codespace" | "computer";
+  readonly reason: "sandbox" | "runner" | "sign-in" | "offline";
+  /** `name`: the codespace's address or the computer's name; `displayName`: what it shows. */
+  readonly runner: { readonly name: string; readonly displayName: string };
+  /** Since when this start has been held on them. */
+  readonly at: number;
+}
+
+/**
  * A remove job's answer (RunnerQueue's answer-actor.ts): a folder in the agent's home removed, or
  * not. Account tells whoever asked (`by`) and the agent.
  */
@@ -818,6 +844,31 @@ function isRunnerBackMessage(v: unknown): v is InboundRunnerBackMessage {
   );
 }
 
+/** Is `v` a held start's ask, or its end, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerHeldMessage(v: unknown): v is InboundRunnerHeldMessage {
+  if (
+    !isRecord(v) ||
+    v["kind"] !== "runner/held" ||
+    !isId(v["agentId"]) ||
+    typeof v["runner"] !== "string"
+  )
+    return false;
+  const ask = v["ask"];
+  if (ask === null) return true;
+  if (!isRecord(ask) || !isId(ask["account"]) || !isBytes(ask["at"]))
+    return false;
+  const runner = ask["runner"];
+  const reason = ask["reason"];
+  return (
+    isRecord(runner) &&
+    typeof runner["name"] === "string" &&
+    typeof runner["displayName"] === "string" &&
+    ((ask["on"] === "computer" && reason === "offline") ||
+      (ask["on"] === "codespace" &&
+        (reason === "sandbox" || reason === "runner" || reason === "sign-in")))
+  );
+}
+
 /** Is `v` a remove job's answer, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerRemovedMessage(v: unknown): v is InboundRunnerRemovedMessage {
   return (
@@ -933,6 +984,8 @@ export type {
   InboundRunnerLinkMessage as RunnerLinkMessage,
   InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
+  InboundRunnerHeldMessage as RunnerHeldMessage,
+  InboundRunnerHeldAsk as RunnerHeldAsk,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
   InboundCodespaceLookMessage as CodespaceLookMessage,
@@ -974,6 +1027,7 @@ export {
   isRunnerLinkMessage,
   isRunnerSaidMessage,
   isRunnerBackMessage,
+  isRunnerHeldMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,
   isMemberLeftMessage,

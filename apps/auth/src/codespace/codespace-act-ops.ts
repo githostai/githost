@@ -228,6 +228,7 @@ async function put(
       runnerId: c.id,
       ownerId: entity.accountId,
       name: c.name,
+      displayName: c.displayName,
       capacity: AGENT_SIZE_ROOM[c.size],
       size: c.size,
       idleMinutes: c.idleMinutes,

@@ -131,8 +131,9 @@ const RUNNER_QUEUE_ROUTES: readonly Route[] = [
     subrequests: 0,
     summary:
       "The runner's take channel: a Hibernatable WebSocket upgrade. Reconnecting sends what's ready.",
-    // A count of the jobs queued (MAX_OPEN_JOBS).
-    rows: { read: 1010, written: 0 },
+    // A count of the jobs queued (MAX_OPEN_JOBS). A person's computer connecting is back in touch, so
+    // what holds its starts changes (held/): held_state written and the sweep queued, a few rows.
+    rows: { read: 1010, written: 4 },
   },
   {
     aspect: "link",

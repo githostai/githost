@@ -64,6 +64,9 @@ import * as CodespaceSql from "./codespace/codespace-sql.ts";
 import * as LinkActor from "./link/link-actor.ts";
 import * as ToldActor from "./link/told-actor.ts";
 import * as SaidActor from "./said/said-actor.ts";
+import * as HeldActor from "./held/held-actor.ts";
+import * as HeldOps from "./held/held-ops.ts";
+import * as HeldSql from "./held/held-sql.ts";
 import * as LinkOps from "./link/link-ops.ts";
 import * as OutboxActor from "./outbox/outbox-actor.ts";
 import * as OutboxSql from "./outbox/outbox-sql.ts";
@@ -89,6 +92,7 @@ const MIGRATIONS: readonly Migration[] = [
   ...OutboxSql.stopMigrations,
   ...BootSql.migrations,
   ...CodespaceSql.migrations,
+  ...HeldSql.migrations,
 ];
 
 /** The Domain's messages: the outbox's send, and a `container` runner's boot. */
@@ -102,7 +106,8 @@ type RunnerQueueMessage =
   | UnansweredActor.Message
   | LinkActor.Message
   | ToldActor.Message
-  | SaidActor.Message;
+  | SaidActor.Message
+  | HeldActor.Message;
 
 async function receive(
   access: Queue.ReceiveAccess<Ctx.Context>,
@@ -130,6 +135,9 @@ async function receive(
       return ToldActor.receive(access, message);
     case "said/tell":
       return SaidActor.receive(access, message);
+    case "held/send":
+    case "held/sweep":
+      return HeldActor.receive(access, message);
     default:
       return Queue.unknownMessage(message);
   }
@@ -146,7 +154,22 @@ const POLICIES: Queue.Policies<RunnerQueueMessage> = {
   ...LinkActor.policies,
   ...ToldActor.policies,
   ...SaidActor.policies,
+  ...HeldActor.policies,
 };
+
+/**
+ * Whether a start held on the runner's person changed, after whatever this request or alarm did: told to
+ * its agent's Account by held/send (held-ops.ts). A failure here is logged and never fails the request.
+ */
+function noteHeld(context: Ctx.Context): void {
+  try {
+    context.storage.transactionSync(() => {
+      HeldOps.note(context, Date.now());
+    });
+  } catch (error) {
+    console.error("runner-queue: noting held starts", error);
+  }
+}
 
 /** `size` raised to `least`, when either is said. */
 const atLeast = (
@@ -202,7 +225,10 @@ class RunnerQueueDomain extends DurableObject<Env> {
       return toHttpErrorResponse(error);
     } finally {
       if (!request.bodyUsed) await request.body?.pipeTo(new WritableStream());
-      if (this.context !== undefined) await this.schedule(this.context);
+      if (this.context !== undefined) {
+        noteHeld(this.context);
+        await this.schedule(this.context);
+      }
     }
   }
 
@@ -234,6 +260,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
       });
     } finally {
+      noteHeld(context);
       await this.schedule(context, watchAt);
     }
   }
@@ -262,6 +289,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
       startedAt: Date.now(),
       activeStream: undefined,
       ports: this.ports,
+      held: { reason: undefined, untold: false, runnerAt: 0 },
     };
     return this.context;
   }
@@ -320,6 +348,8 @@ class RunnerQueueDomain extends DurableObject<Env> {
     }
     const now = Date.now();
     const storage = context.storage;
+    // The runner calling is in touch, whatever its socket (held/).
+    if (kind === "runner") context.held.runnerAt = now;
     switch (key) {
       case "GET /":
         return json(this.view(context));
@@ -666,7 +696,11 @@ class RunnerQueueDomain extends DurableObject<Env> {
           message: "This codespace was deleted",
         });
       if (row.size !== def.size) RunnerSql.setSize(sql, def.size);
-      CodespaceSql.putSettings(sql, def.idleMinutes, def.standing);
+      CodespaceSql.putSettings(
+        sql,
+        { idleMinutes: def.idleMinutes, displayName: def.displayName },
+        def.standing,
+      );
     });
     const context = this.initContext();
     if (context === undefined) return notFound();

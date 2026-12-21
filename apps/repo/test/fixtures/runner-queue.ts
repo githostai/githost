@@ -257,6 +257,7 @@ const RUNNER_QUEUE_FIXTURES = {
       runnerId: "cs-1",
       ownerId: ACCOUNTS.person,
       name: "harbor-3",
+      displayName: "harbor",
       capacity: 4,
       size: "standard-2",
       idleMinutes: 30,
