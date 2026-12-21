@@ -16,6 +16,7 @@ import {
   tunnelCall,
   wakeMachine,
 } from "../../../lib/machine";
+import { isOwnName } from "@githost/rest/own-codespaces";
 
 const refuse = (status: number, message: string, type?: string): Response =>
   new Response(JSON.stringify({ message, type }), {
@@ -27,7 +28,7 @@ const refuse = (status: number, message: string, type?: string): Response =>
   });
 
 /**
- * `GET /-/machine/tunnel?agent=`: `gh codespace ssh` and `cp`'s Dev Tunnels relay (the codespace's
+ * `GET /-/machine/tunnel?agent=` or `?codespace=`: `gh codespace ssh` and `cp`'s Dev Tunnels relay (the codespace's
  * `clientRelayUri`), a WebSocket whose only credential is the `connect` tunnel token in
  * `Authorization: Tunnel …`. Not a page's call: no session, and so no same-origin check, which guards a
  * cookie this never reads. Bounds: 2, as the page's calls.
@@ -46,15 +47,22 @@ async function relay(
     request.headers.get("authorization") ?? ""
   ).split(" ");
   if (scheme !== "Tunnel" || token === "") return refuse(401, "Not authorized");
+  // An agent's machine by its agent's name, or a person's own codespace by its own.
+  const codespace = url.searchParams.get("codespace");
   const agent = url.searchParams.get("agent") ?? "";
-  if (!/^[^/\s]+\/[^/\s]+$/.test(agent))
-    return refuse(400, "agent is <owner>/<name>");
+  const which = codespace ?? agent;
+  if (
+    codespace !== null
+      ? !isOwnName(codespace)
+      : !/^[^/\s]+\/[^/\s]+$/.test(agent)
+  )
+    return refuse(400, "agent is <owner>/<name>, or codespace its name");
   // Nothing else records how a relay was answered, so a refused one and one never dialed look alike (#683).
   const said = (status: number, why: string): void => {
-    console.log("machine/tunnel:", agent, status, why);
+    console.log("machine/tunnel:", which, status, why);
   };
   try {
-    const res = await tunnelCall(locals.services, agent, token);
+    const res = await tunnelCall(locals.services, which, token);
     const webSocket: unknown = Reflect.get(res, "webSocket");
     said(res.status, webSocket === null ? "no socket" : "");
     if (res.status === 101 && webSocket !== null && webSocket !== undefined) {
