@@ -43,6 +43,9 @@ function whereWords(on: On, waits: unknown): string {
   const named = on.name === null ? "" : " " + on.name;
   if (on.kind === "githost") return "It's in githost's own container.";
   const place = (codespace ? "their codespace" : "the computer") + named;
+  // Their own start brings their codespace up (program#474), so it isn't one to choose again for.
+  if (codespace && waits === "offline")
+    return "That's " + place + ", which is coming up for it now.";
   if (waits !== "offline" && waits !== "full")
     return "It's on " + place + ", as the Claude signed in there.";
   const others = [

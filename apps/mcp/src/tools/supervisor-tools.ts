@@ -1410,7 +1410,10 @@ const startAgent: Tool = {
               report.login,
               started.runner,
               started.pending,
-              started.waits,
+              // A codespace comes up for its person's start, rather than being waited for.
+              started.on?.kind === "codespace" && started.waits === "offline"
+                ? undefined
+                : started.waits,
             )
           : "Started " + report.login + " on runner " + started.runner + ".") +
         without,

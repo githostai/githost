@@ -179,6 +179,14 @@ describe("what a person's connection says of stopping, in their words", () => {
         on: { kind: "computer", name: "studio", others: [] },
       }),
     ).toMatch(/It's on the computer studio, as the Claude signed in there\.$/);
+    expect(
+      await started("starting", {
+        waits: "offline",
+        on: { kind: "codespace", name: "harbor", others: [] },
+      }),
+    ).toMatch(
+      /That's their codespace harbor, which is coming up for it now\.$/,
+    );
     const waiting = await started("starting", {
       waits: "offline",
       on: {
