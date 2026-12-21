@@ -1435,6 +1435,47 @@ const TENANT_ROUTES: readonly Route[] = [
       "{ids} (an owner; ≤ 100): chosen no more, while the setting is `selected_members` (422 otherwise). 204.",
     rows: { read: 60, written: 10, each: { read: 10, written: 6, most: 100 } },
   },
+  {
+    aspect: "org-codespaces",
+    method: "GET",
+    path: "/codespaces/list",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "The codespaces on the organization's private and internal repositories, and those given its secrets, last used first (an owner): {codespaces, total, next}, everyone's or ?accountId='s (?cursor=&limit=). Each: id, accountId, repoId, size, state, stateAt (since when), madeAt, usedAt (when it last came up), git (null: nobody has looked), secrets (names), and `access`, whether its person may use codespaces there now.",
+    // Each on the page is judged by the rule; one person's are counted, a row each.
+    rows: { read: 60, written: 0, each: { read: 20, written: 0, most: 100 } },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "PUT",
+    path: "/codespaces/list/:accountId/:codespaceId",
+    accepts: [service(["auth"], "codespace-told")],
+    subrequests: 0,
+    summary:
+      "What a person's codespace is now, told by their Account: {seq, repoId, size, state, stateAt, madeAt, usedAt, git, secrets}. 204; an older seq changes nothing, and one on a public repository with none of the organization's secrets is kept off the owners' list.",
+    rows: { read: 15, written: 10 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "DELETE",
+    path: "/codespaces/list/:accountId/:codespaceId",
+    accepts: [service(["auth"], "codespace-told")],
+    subrequests: 0,
+    summary:
+      "It's deleted, or on the organization's repository no more, told by its person's Account. 204, again too.",
+    rows: { read: 15, written: 10 },
+  },
+  {
+    aspect: "org-codespaces",
+    method: "POST",
+    path: "/codespaces/list/:id/stop",
+    accepts: [principal],
+    subrequests: 1,
+    summary:
+      "{accountId} (an owner): {accountId, codespaceId, claim, codespace}, the claim being S(repo, codespace-stop/<organization>/<codespace>) at auth, for the owner: it stops that one and does nothing else. In the audit log. 404 for one that isn't that person's, or isn't on a repository here.",
+    rows: { read: 40, written: 12 },
+  },
   // settings: what someone set here, for the instance's backup
   {
     aspect: "settings",
@@ -1640,9 +1681,10 @@ const TENANT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "listing")],
     subrequests: 2, // As /agents/listing.
     summary:
-      "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service.",
-    // A row each, then what /agents/listing costs for it (listing-words.test.ts).
-    rows: { read: 10, written: 0, each: { read: 11, written: 0, most: 100 } },
+      "The listing rows of ?ids= (≤100), one primary-key read each, in the order asked; one this Tenant isn't home to is left out. Statuses as /agents/listing; always withheld from a service. &with_me=1: each with the caller's own conversation with it, as there.",
+    // A row each, then what /agents/listing costs for it (listing-words.test.ts); with the caller's
+    // conversation, its chain and two index seeks more.
+    rows: { read: 10, written: 0, each: { read: 18, written: 0, most: 100 } },
   },
   {
     aspect: "feed",

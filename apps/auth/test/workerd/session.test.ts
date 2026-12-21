@@ -5309,8 +5309,9 @@ describe("what a move writes (#373)", () => {
     // run and what stops it, the stream's cursor and the queue. Before the open session was read once
     // and the run's delivery queued without reading the cursor again: 28, 28 and 27. Before the
     // session was read once for the move and whether its home was told a moment with it: 19 each.
-    // A move to asleep reads 1 more, queueing its Inbox's word.
-    expect([asleep.read, running.read, first.read]).toEqual([18, 17, 18]);
+    // A move to asleep reads 1 more, queueing its Inbox's word. And each, as a request that writes,
+    // reads 1 to look for codespaces whose owners are still to hear of them (CodespaceActor.queueTell).
+    expect([asleep.read, running.read, first.read]).toEqual([19, 18, 19]);
   });
 });
 
@@ -8185,6 +8186,41 @@ describe("an agent's machine (program#394)", () => {
     );
     expect(put.map((s) => [s.method, s.body, s.digest])).toEqual([
       ["PUT", "234", digest],
+    ]);
+  });
+
+  it("names whoever asked as a commit's author, whatever the page said", async () => {
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    const body = { files: ["a"], message: "First" };
+    const res = await SessionClient.machine(
+      { AccountDomain: env.AccountDomain, token: await seal("person") },
+      { accountId: AGENT },
+      "commit",
+      new Request(
+        "https://web/-/machine/commit?path=shop&author_name=hubot&author_name=x&author_email=hubot%40example.com",
+        { method: "PUT", body: JSON.stringify(body) },
+      ),
+    );
+    expect(res.status).toBe(204);
+    const sent = (await sentTo(env.RunnerQueueDomain, "rr1")).filter((s) =>
+      s.path.startsWith("/machine/commit"),
+    );
+    expect(sent.map((s) => [s.method, s.body])).toEqual([["PUT", body]]);
+    const search = new URL(sent[0]?.path ?? "", "https://queue").searchParams;
+    expect(search.get("path")).toBe("shop");
+    expect(search.getAll("author_name")).toEqual(["mona"]);
+    expect(search.getAll("author_email")).toEqual([
+      `${String(ACCOUNTS.person)}+mona@noreply.127.0.0.1`,
+    ]);
+    const acts = await inAccount(AGENT, (c) =>
+      AuditSql.selectAfter(c.sql, 0, 50)
+        .map((r) => r.entry)
+        .filter((e) => e.what === "machine"),
+    );
+    expect(acts.map((e) => [e.who?.id, e.after?.["op"]])).toEqual([
+      [ACCOUNTS.person, "change"],
     ]);
   });
 

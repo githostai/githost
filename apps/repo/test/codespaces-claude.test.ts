@@ -6,6 +6,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { openBox } from "@githost/lib/sealed-box";
+import type * as Codespaces from "../src/codespaces/codespaces.ts";
 import type * as CodespacesClaude from "../src/codespaces/codespaces-claude.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -61,6 +62,16 @@ const auth = (
     sub: { kind: "service", purpose, for: id },
   });
 
+/** What each write of person `id`'s secrets says, as auth sends it for them signed in: who makes it. */
+const writer = (id: number): Codespaces.Write => ({
+  actor: {
+    by: { kind: "user", id, owner: null, chain: [] },
+    through: { kind: "signed-in", id: null, session: null },
+    login: "u" + String(id),
+  },
+  home: null,
+});
+
 /** `value` as a PUT to keys object `name` carries it: sealed to that level's public key, as `gh` seals it. */
 async function sealedAt(
   name: string,
@@ -88,11 +99,11 @@ async function person() {
     name,
     set: async (secret: string, value: string) =>
       await call(name, token, "PUT", "/secrets/" + secret, {
-        by: id,
+        ...writer(id),
         value: await sealedAt(name, token, value),
       }),
     remove: async (secret: string) =>
-      await call(name, token, "DELETE", "/secrets/" + secret),
+      await call(name, token, "DELETE", "/secrets/" + secret, writer(id)),
   };
 }
 
@@ -207,20 +218,23 @@ describe("the runtime credential", () => {
           ? body
           : { ...body, value: await sealedAt(p.name, token, body.value.value) };
       expect([200, 201, 204]).toContain(
-        (await call(p.name, token, "PUT", "/secrets/" + secret, sealed)).status,
+        (
+          await call(p.name, token, "PUT", "/secrets/" + secret, {
+            ...writer(p.id),
+            ...sealed,
+          })
+        ).status,
       );
     };
     const of = async (agentId: number) =>
       (await claude<CodespacesClaude.Runtime>(p.name, "/runtime", { agentId }))
         .body;
     await put("CLAUDE_CODE_OAUTH_TOKEN", {
-      by: p.id,
       value: { value: "sk-ant-oat01-made-up" },
     });
     // For all their agents, until the person says otherwise.
     expect((await of(AGENT)).runtime?.name).toBe("CLAUDE_CODE_OAUTH_TOKEN");
     await put("CLAUDE_CODE_OAUTH_TOKEN", {
-      by: p.id,
       agents: "selected",
       selectedAgents: [AGENT + 1],
     });
@@ -238,7 +252,6 @@ describe("the runtime credential", () => {
     expect(unnamed.body.runtime).toBeNull();
     // The other name, where that one is for the agent.
     await put("ANTHROPIC_API_KEY", {
-      by: p.id,
       value: { value: "sk-ant-api03-made-up" },
     });
     expect((await of(AGENT)).runtime?.name).toBe("ANTHROPIC_API_KEY");

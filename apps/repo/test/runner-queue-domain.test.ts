@@ -3868,6 +3868,17 @@ describe("a person's own codespace", () => {
     });
   });
 
+  it("takes how many it runs at once from its own config file, as a computer does, and tells its person's Account", async () => {
+    const f = await fresh(CS);
+    await putOk();
+    await report({ capacity: 6, budgets: true, conditions: [] });
+    await later(0);
+    expect(await ok(CS, "GET", "/", seal)).toMatchObject({
+      runner: { kind: "codespace", capacity: 6 },
+    });
+    expect(f.said.at(-1)).toMatchObject({ runner: "cs-1", capacity: 6 });
+  });
+
   it("starts nothing as it's made, and boots for its person with no job waiting", async () => {
     const f = await fresh(CS);
     await putOk();

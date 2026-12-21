@@ -13,6 +13,7 @@
 // and links what comes after, so a page never grows with its session.
 import {
   createContext,
+  Fragment,
   useContext,
   useEffect,
   useId,
@@ -34,6 +35,7 @@ import {
   holds,
   placeActs,
   sentOut,
+  toolBase,
   type Row,
 } from "../lib/transcript";
 import { folds, heardPieces, heardRuns, isLong, isPerson } from "../lib/heard";
@@ -436,20 +438,48 @@ function Heard({ run }: { run: readonly Entry[] }) {
   );
 }
 
+/** A path that may break after each "/" on a narrow screen, never mid-word. */
+function breakable(text: string): React.ReactNode {
+  const parts = text.split("/");
+  return parts.length === 1
+    ? text
+    : parts.map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && (
+            <>
+              /<wbr />
+            </>
+          )}
+          {p}
+        </Fragment>
+      ));
+}
+
 // ---- what it did between its words ----
 
 /** "Ran 4 commands, read 3 files, sent a message, used issue": a run of steps in a line. */
 function stepsWords(steps: readonly Step[]): string {
   const tools = steps.filter((s): s is Tool => s.kind === "tool");
   const count = (names: string[]) =>
-    tools.filter((t) => names.includes(t.name)).length;
+    tools.filter((t) => names.includes(toolBase(t.name))).length;
   const n = (k: number, one: string, many: string) =>
     `${k} ${k === 1 ? one : many}`;
   const said: string[] = [];
   const ran = count(["Bash"]);
   if (ran > 0) said.push(`ran ${n(ran, "command", "commands")}`);
-  const read = count(["Read", "Grep", "Glob"]);
-  if (read > 0) said.push(`read ${n(read, "file", "files")}`);
+  // Files read, said so the rows beneath can be counted against it: "read 3 files", or where one was
+  // opened more than once, "opened 2 files 3 times". A search is a search.
+  const reads = tools.filter((t) => t.name === "Read");
+  const files = new Set(reads.map((t) => t.what)).size;
+  if (reads.length > 0)
+    said.push(
+      files === reads.length
+        ? `read ${n(files, "file", "files")}`
+        : `opened ${n(files, "file", "files")} ${reads.length} times`,
+    );
+  const searched = count(["Grep", "Glob"]);
+  if (searched > 0)
+    said.push(searched === 1 ? "searched once" : `searched ${searched} times`);
   const edited = count(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
   if (edited > 0) said.push(`edited ${n(edited, "file", "files")}`);
   const sent = count(["send"]);
@@ -467,7 +497,9 @@ function stepsWords(steps: readonly Step[]): string {
     "NotebookEdit",
   ]);
   const others = [
-    ...new Set(tools.filter((t) => !known.has(t.name)).map((t) => t.name)),
+    ...new Set(
+      tools.filter((t) => !known.has(toolBase(t.name))).map((t) => t.name),
+    ),
   ];
   if (others.length > 0)
     said.push(
@@ -499,7 +531,7 @@ function StepView({ r, live }: { r: Step; live: boolean }) {
       <details>
         <summary>
           <span className="tx-step-name">{r.name}</span>{" "}
-          <span className="tx-step-what">{r.what}</span>
+          <span className="tx-step-what">{breakable(r.what)}</span>
           {r.error && <span className="tx-err"> failed</span>}
           {r.result === null && live && (
             <span className="tx-wait"> no answer yet</span>
