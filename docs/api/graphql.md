@@ -62,6 +62,11 @@ other repositories are read there as the caller, together for the whole request:
 at most 9 calls, which a query with any of these fields plans for. One the caller can't open is left out of `nodes`;
 `blockedBy` and `blocking` still count it in `totalCount`, and `subIssues` doesn't. One past what the request reads is left
 out of `nodes` and counted in every `totalCount`, so a total above the nodes says there's more; a `parent` past it is null with an error of its own;
+`search(type: ISSUE)` in one repository (`repo:owner/name`), or across all the caller reads (`org:`, `user:` or neither), where each result
+answers its number, title, URL, state, dates and repository, and anything more is asked with `node(id:)` (`gh status`);
+`PullRequest.closingIssuesReferences`, the issues its description closes when it merges into the default branch ("Fixes #3"), and
+`Issue.closedByPullRequestsReferences`, the pull requests that close it so (those closed unmerged with `includeClosedPrs`): each one read of
+its own, so for one issue or pull request at a time, and in the same repository, as a merge closes only its own repository's issues;
 `Issue.issueType` with the issue, and `issueTypeId` on `createIssue` and `updateIssue`, and
 `updateIssueIssueType` (an `IssueType` id names its organization and the type there, so another
 owner's is NOT_FOUND); and `updateIssue`, `updateIssueComment`,
