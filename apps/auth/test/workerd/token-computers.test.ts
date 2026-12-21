@@ -538,3 +538,44 @@ describe("a computer added to an organization", () => {
     }
   });
 });
+
+describe("the computers added before adding one was recorded", () => {
+  it("start the log with each live one, as its adding says, and none that was removed", async () => {
+    await world();
+    const kept = await joinComputer("person", "person", "laptop", "full");
+    const gone = await joinComputer("person", "person", "desk", "full");
+    const removed = await atObject(
+      "person",
+      await principalSeal("person", "session"),
+      "DELETE",
+      "/runners/" + gone.id,
+    );
+    expect(removed.status, JSON.stringify(removed.body)).toBeLessThan(300);
+    await runInDurableObject(stubOf("person"), (_i, state) => {
+      const start = RunnerSql.migrations.find(
+        (m) => m.name === "already-there",
+      );
+      if (start === undefined || !("run" in start)) throw new Error("no start");
+      start.run(state.storage);
+    });
+    const added = {
+      kind: "local",
+      createdBy: ACCOUNTS.person,
+      madeWith: "t-full",
+    };
+    expect(await entries("person", kept.id)).toMatchObject([
+      { by: { id: ACCOUNTS.person }, before: null, after: added },
+      {
+        by: null,
+        from: { act: null, why: "already-there" },
+        before: null,
+        after: added,
+      },
+    ]);
+    expect(
+      (await entries("person", gone.id)).filter(
+        (e) => field(field(e, "from"), "why") === "already-there",
+      ),
+    ).toEqual([]);
+  });
+});

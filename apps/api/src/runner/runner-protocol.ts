@@ -935,6 +935,12 @@ async function state(
             b["cause"] === "credential")
             ? b["cause"]
             : undefined,
+        after_turn:
+          to === "asleep" &&
+          b["cause"] === "harness-failed" &&
+          b["after_turn"] === true
+            ? true
+            : undefined,
       },
     );
   } catch (error) {

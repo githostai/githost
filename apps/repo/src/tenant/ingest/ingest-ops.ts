@@ -28,6 +28,7 @@ import * as ReachSql from "../reach/reach-sql.ts";
 import * as TeamRanksOps from "../reach/team-ranks-ops.ts";
 import * as ReviewsSql from "../reviews/reviews-sql.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
+import * as OutcomesOps from "../outcomes/outcomes-ops.ts";
 import * as RetentionOps from "../retention/retention-ops.ts";
 import * as TenantSql from "../tenant-sql.ts";
 import type * as Tenant from "../tenant.ts";
@@ -1299,6 +1300,8 @@ function applyEvent(
       )
         FeedSql.markReplaced(sql, e.repoId, ref, seq);
       WaitingOps.wrote(context, e);
+      // An issue a merge closed is something done (githost#218), in this same transaction.
+      OutcomesOps.applied(context, e);
       const now = Date.now();
       RetentionOps.written(context, now);
       // An agent's act: its home keeps a copy for its activity, wherever it acted.
