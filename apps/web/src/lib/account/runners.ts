@@ -20,7 +20,7 @@ import {
   agentsByLogins,
   isAgentId,
   MAX_NAMED,
-  namedByIds,
+  namedByIdsWithRepos,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as CiComputersClient from "@githost/repo/ci-computers-client";
@@ -59,7 +59,14 @@ export interface RunnerPage extends Runner {
   /** Work a session's end couldn't push, so it's only on this computer: the newest jobs' word. */
   readonly unsaved: readonly Unsaved[];
   /** What it does with workflow jobs, and for which repositories (githost#463). */
-  readonly workflows: RunnerQueueClient.WorkflowsAnswer;
+  readonly workflows: Omit<RunnerQueueClient.WorkflowsAnswer, "repos"> & {
+    readonly repos: readonly OfferedRepo[];
+  };
+}
+
+/** A repository the computer takes workflow jobs for; `gone` once it was deleted, left for its person to take off. */
+export interface OfferedRepo extends RunnerQueueClient.WorkflowRepo {
+  readonly gone: boolean;
 }
 
 /** The repositories one computer takes workflow jobs for, at most (the queue's MAX_WORKFLOW_REPOS). */
@@ -272,8 +279,13 @@ export async function loadRunner(
       ...view.jobs.flatMap((j) => (j.kind === "workflow" ? [] : [j.agentId])),
     ]),
   ].slice(0, MAX_NAMED);
+  // The offered repositories in the same read, to mark one deleted since.
   s.budget.spend("directory names by id");
-  const named = await namedByIds(await s.directory(), ids);
+  const named = await namedByIdsWithRepos(
+    await s.directory(),
+    ids,
+    workflows.repos.map((w) => w.repoId),
+  );
   const name = (id: number): string =>
     named.agents.get(id)?.login ?? named.accounts.get(id)?.login ?? "";
   const creator = name(row.createdBy);
@@ -287,7 +299,13 @@ export async function loadRunner(
     })),
     mayAllow: list.createdBy === s.viewerId,
     keyFound: row.keyFound,
-    workflows,
+    workflows: {
+      ...workflows,
+      repos: workflows.repos.map((w) => ({
+        ...w,
+        gone: !named.repos.has(w.repoId),
+      })),
+    },
     unsaved: unsavedWork(
       view.jobs.map((j) => ({
         agent: name(j.agentId),
