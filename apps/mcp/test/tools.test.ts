@@ -5427,6 +5427,22 @@ describe("the supervisor tools", () => {
         .filter((c) => c.to === "account")
         .map((c) => [c.method, c.path, c.body]),
     ).toEqual([["POST", "/retire", { reason: null }]]);
+    // One retired already: the Account still decides who may ask, and the answer says it's done.
+    const again = await callTool(w, token, "retire_agent", { agent: "ranger" });
+    expect(at(again.body, "result", "structuredContent")).toEqual({
+      agent: "mona/ranger",
+      retired: true,
+      already: true,
+    });
+    expect(JSON.stringify(again.body)).toContain(
+      "mona/ranger is already retired",
+    );
+    expect(w.repoCalls().filter((c) => c.to === "account")).toHaveLength(2);
+    // To the tools that steer one, it's no longer there.
+    const steered = await callTool(w, token, "suspend_agent", {
+      agent: "ranger",
+    });
+    expect(at(steered.body, "result", "isError")).toBe(true);
     const none = fakeWorld({ account: accountAnswer });
     const missing = await callTool(none, token, "retire_agent", {
       agent: "mona/nobody",
@@ -5643,6 +5659,7 @@ describe("send", () => {
     const r = await callTool(w, w.accounts.agent.token, "send", {
       to: ["HUBOT", "mona/scout", "nobody"],
       text: "the build is green",
+      asks: true,
     });
     expect(w.repoCalls().map((s) => [s.to, s.name, s.path])).toEqual([
       ["directory", "", "2"],
@@ -5652,6 +5669,7 @@ describe("send", () => {
     expect(w.repoCalls()[2]?.body).toEqual({
       text: "the build is green",
       repoId: null,
+      asks: true,
     });
     expect(at(r.body, "result", "isError")).toBeUndefined();
     expect(at(r.body, "result", "structuredContent")).toEqual({
@@ -6584,20 +6602,76 @@ describe("turn_end and turn_rest", () => {
     ).toBeUndefined();
   });
 
-  it("with no goal, asks the home nothing; with the home failing, fails rather than say nothing is pending", async () => {
-    const none = fakeWorld(
-      answers(null, {
+  it("with no goal, keeps what it waits on, its last word only where it asked in it, and ends the turn whatever becomes of that (githost#653)", async () => {
+    const nothing = { goal: null, waiting: [], ready: [] };
+    const end = async (waiting: { status: number; body: unknown }) => {
+      const w = fakeWorld(answers(null, waiting));
+      const r = await callTool(w, w.accounts.agent.token, "turn_end", {});
+      expect(at(r.body, "result", "structuredContent")).toEqual(nothing);
+      return w.repoCalls();
+    };
+    const [review, message] = facts;
+    const kept = async (...waiting: unknown[]): Promise<unknown> => {
+      const sent = await end({
         status: 200,
-        body: { waiting: [], lapsed: null, elsewhere: [] },
-      }),
-    );
-    const r = await callTool(none, none.accounts.agent.token, "turn_end", {});
-    expect(at(r.body, "result", "structuredContent")).toEqual({
-      goal: null,
-      waiting: [],
-      ready: [],
+        body: { waiting, lapsed: null, elsewhere: [] },
+      });
+      expect(sent.map((s) => s.path)).toEqual([
+        "/goal/turn",
+        "/waiting",
+        "/goal/rest",
+      ]);
+      return sent[2]?.body;
+    };
+    const rest = { version: null, as: "waiting", wakeAt: null, lookAt: null };
+    // A report, as far as anyone knows: not waited on.
+    expect(await kept(message)).toEqual({
+      ...rest,
+      on: [],
+      what: [],
+      personOnly: false,
     });
-    expect(none.repoCalls().map((s) => s.path)).toEqual(["/goal/turn"]);
+    expect(
+      await kept(review, { ...message, person: true, asks: true }),
+    ).toEqual({
+      ...rest,
+      on: ["review", "message"],
+      what: [
+        { on: "review", account: 7, repoId: 8, thing: "pull/9" },
+        {
+          on: "message",
+          account: 10,
+          repoId: null,
+          thing: null,
+          asks: true,
+        },
+      ],
+      personOnly: true,
+    });
+    // Nothing certain at home: the other owners it last acted in are asked, as with a goal.
+    const away = fakeWorld({
+      ...answers(null, NO_CONTENT),
+      tenant: (s: Sent) => ({
+        status: 200,
+        body:
+          s.name === "t9"
+            ? { waiting: [review, message], lapsed: null, elsewhere: [] }
+            : { waiting: [message], lapsed: null, elsewhere: [9] },
+      }),
+    });
+    await callTool(away, away.accounts.agent.token, "turn_end", {});
+    expect(away.repoCalls().at(-1)?.body).toMatchObject({
+      on: ["review"],
+      personOnly: true,
+    });
+    const failing = await end({
+      status: 503,
+      body: { type: "unavailable", message: "down" },
+    });
+    expect(failing.some((s) => s.path === "/goal/rest")).toBe(false);
+  });
+
+  it("with the home failing and a goal, fails rather than say nothing is pending", async () => {
     const down = fakeWorld(
       answers(goal, {
         status: 503,
@@ -7245,6 +7319,8 @@ describe("commit_files", () => {
         },
         { path: "c.md", delete: true, base: HEAD },
       ],
+      // Its answer says which starts a register.ts names would be refused.
+      starts: true,
     });
     const out = at(r.body, "result", "structuredContent");
     expect(at(out, "commit")).toBe("c".repeat(40));
@@ -7462,6 +7538,8 @@ describe("commit_files' replace", () => {
         { path: "b.md", content: "new", base: OID },
         { path: "c.md", content: "whole", base: null },
       ],
+      // Its answer says which starts a register.ts names would be refused.
+      starts: true,
     });
   });
 

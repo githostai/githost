@@ -42,10 +42,9 @@ async function call(
 async function moved(
   access: KeysAccess,
   home: Keys.Home,
-  owner: Keys.Owner,
-  cause: Audit.Cause | null,
+  body: Keys.MovedBody,
 ): Promise<void> {
-  await call(access, home, "PUT", "/owner", { ...owner, cause });
+  await call(access, home, "PUT", "/owner", body);
 }
 
 /** As a trusted plan's job starts: what it may use, by the names its workflow uses. */
@@ -279,6 +278,33 @@ async function takeAway(
   );
 }
 
+/** Take several uses away at once; one that's gone already is no refusal. */
+async function takeUses(
+  access: KeysAccess,
+  home: Keys.Home,
+  body: Keys.TakeBody,
+): Promise<void> {
+  await call(access, home, "POST", "/keys/take", body);
+}
+
+/** What `accountId` saved here and the uses it gave that stand, a page from `after`. */
+const by = async (
+  access: KeysAccess,
+  home: Keys.Home,
+  accountId: number,
+  after: string | null,
+): Promise<Keys.ByAnswer> =>
+  (
+    await call(
+      access,
+      home,
+      "GET",
+      "/by/" +
+        String(accountId) +
+        (after === null ? "" : "?after=" + encodeURIComponent(after)),
+    )
+  ).json<Keys.ByAnswer>();
+
 /** Every key `agentId` was given here: for its home, which says who may read it. */
 const givenTo = async (
   access: KeysAccess,
@@ -370,6 +396,7 @@ const restoreUsed = async (
 
 export type { KeysAccess as Access };
 export {
+  by,
   exportKeys,
   exportUsed,
   exportUsers,
@@ -399,6 +426,7 @@ export {
   takeAway,
   takeWorkflows,
   takeMirror,
+  takeUses,
   use,
   used,
   view,
