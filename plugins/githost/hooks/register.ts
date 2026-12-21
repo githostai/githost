@@ -3191,34 +3191,33 @@ export function reportsOf(turns: readonly Turn[]): Turn[][] {
 }
 
 /**
- * How the meter's journal is written: to the file the runner names (`GITHOST_UNCOUNTED`), whole,
- * by writing a copy beside it and moving that into place, so the runner never reads half a note.
- * One write at a time; notes made meanwhile are taken together, as the newest says it all.
+ * Keeps a file the runner named saying the newest thing told it: whole, by writing a copy beside it
+ * and moving that into place, so the runner never reads half a note. One write at a time; what's
+ * said meanwhile is written once, as the newest says it all. A write that fails is nobody's error.
  */
-export const journaler = (
+export const newestIn = <T>(
   $: { fs: Pick<Host["fs"], "write" | "rename"> },
   path: string,
-  now: () => Date = () => new Date(),
-): { journal: Journal; settled: () => Promise<void> } => {
+): { say: (note: T) => Promise<void>; settled: () => Promise<void> } => {
   const part = path + ".part";
-  let newest: Uncounted | undefined;
+  let newest: { note: T } | undefined;
   let writing: Promise<void> | undefined;
   const drain = async (): Promise<void> => {
     while (newest !== undefined) {
-      const note = newest;
+      const { note } = newest;
       newest = undefined;
       try {
         await $.fs.write(part, JSON.stringify(note));
         await $.fs.rename(part, path);
       } catch {
-        // The plugin's own reports go on; only what a stop from outside would lose is at stake.
+        // The session goes on; only what the runner would have read is at stake.
       }
     }
     writing = undefined;
   };
   return {
-    journal: (session, turns) => {
-      newest = { session, at: now().toISOString(), reports: reportsOf(turns) };
+    say: (note) => {
+      newest = { note };
       writing ??= drain();
       return writing;
     },
@@ -3227,6 +3226,153 @@ export const journaler = (
     },
   };
 };
+
+/** How the meter's journal is written: to the file the runner names (`GITHOST_UNCOUNTED`). */
+export const journaler = (
+  $: { fs: Pick<Host["fs"], "write" | "rename"> },
+  path: string,
+  now: () => Date = () => new Date(),
+): { journal: Journal; settled: () => Promise<void> } => {
+  const { say, settled } = newestIn<Uncounted>($, path);
+  return {
+    journal: (session, turns) =>
+      say({ session, at: now().toISOString(), reports: reportsOf(turns) }),
+    settled,
+  };
+};
+
+/** A command or an edit that's running, as the runner reads it (Doing). */
+export interface Running {
+  /** The call's `tool_use_id`. */
+  id: string;
+  tool: string;
+  /** Its arguments; without the long ones when `cut` (MAX_INPUT_CHARS). */
+  input: Obj;
+  cut?: true;
+  /** When it began, in this computer's milliseconds. */
+  at: number;
+  /** The subagent that made it, absent for the main conversation's. */
+  helper?: string;
+}
+
+/**
+ * What the agent is doing now, for whoever follows it live (githost/program#489). Each time is in this
+ * computer's milliseconds, and absent when it isn't so. A call waiting for somebody's yes is in none
+ * of them: it isn't running, and nothing is being thought.
+ */
+export interface Doing {
+  /** A turn is going on. */
+  turn_since?: number;
+  /** A request went to the model, and nothing of its answer has come. */
+  waiting_since?: number;
+  /** The model is thinking: a piece of it has come, and no word or call yet. That it is, never what. */
+  thinking_since?: number;
+  running: Running[];
+}
+
+/** An input whose JSON is longer than this goes without its long arguments, to stay a small file. */
+export const MAX_INPUT_CHARS = 64 * 1024;
+/** What an argument of a cut input may take: a path fits, a file's text doesn't. */
+const MAX_CUT_ARGUMENT_CHARS = 4096;
+
+/** The tools whose start and end are told: commands and edits, which take time or change files. */
+export const FOLLOWED_TOOLS = ["Bash", "Edit", "Write", "NotebookEdit"];
+
+/** Keeps what the agent is doing now, saying it whole each time it changes. */
+export class Now {
+  readonly #say: (doing: Doing) => unknown;
+  readonly #clock: () => number;
+  readonly #running = new Map<string, Running>();
+  #turn: number | undefined;
+  #waiting: number | undefined;
+  #thinking: number | undefined;
+
+  constructor(
+    say: (doing: Doing) => unknown,
+    clock: () => number = () => Date.now(),
+  ) {
+    this.#say = say;
+    this.#clock = clock;
+    // What a process that died here left in the file isn't so any more.
+    this.#tell();
+  }
+
+  turn(isOn: boolean): void {
+    this.#turn = isOn ? this.#clock() : undefined;
+    this.#waiting = undefined;
+    this.#thinking = undefined;
+    // A helper in the background can outlive the turn; the main conversation's calls can't.
+    for (const [id, call] of this.#running)
+      if (call.helper === undefined) this.#running.delete(id);
+    this.#tell();
+  }
+
+  /** The main conversation's request is going to the model. */
+  asked(): void {
+    this.#waiting = this.#clock();
+    this.#thinking = undefined;
+    this.#tell();
+  }
+
+  /** A piece of its answer came, of this kind (Claude Code's `turn.step`). */
+  piece(kind: unknown): void {
+    if (kind === "thinking") {
+      if (this.#waiting === undefined) return;
+      this.#waiting = undefined;
+      this.#thinking = this.#clock();
+      this.#tell();
+    } else if (kind === "text" || kind === "tool" || kind === "stop")
+      this.answered();
+  }
+
+  /** Its answer is being written, or is over. */
+  answered(): void {
+    if (this.#waiting === undefined && this.#thinking === undefined) return;
+    this.#waiting = undefined;
+    this.#thinking = undefined;
+    this.#tell();
+  }
+
+  /** A call (`tool.run`'s event) begins; what it answers is called at its end. */
+  began(e: unknown): () => void {
+    if (!isObj(e) || typeof e.tool_use_id !== "string") return () => undefined;
+    const { tool, tool_use_id: id, agentId, requestMeta: _, ...input } = e;
+    const isCut = JSON.stringify(input).length > MAX_INPUT_CHARS;
+    const call: Running = {
+      id,
+      tool: String(tool),
+      input: isCut
+        ? Object.fromEntries(
+            Object.entries(input).filter(
+              ([, value]) =>
+                (JSON.stringify(value) ?? "").length <= MAX_CUT_ARGUMENT_CHARS,
+            ),
+          )
+        : input,
+      ...(isCut ? { cut: true } : {}),
+      at: this.#clock(),
+      ...(typeof agentId === "string" ? { helper: agentId } : {}),
+    };
+    this.#running.set(id, call);
+    this.#tell();
+    return () => {
+      if (this.#running.get(id) !== call) return;
+      this.#running.delete(id);
+      this.#tell();
+    };
+  }
+
+  #tell(): void {
+    void this.#say({
+      ...(this.#turn === undefined ? {} : { turn_since: this.#turn }),
+      ...(this.#waiting === undefined ? {} : { waiting_since: this.#waiting }),
+      ...(this.#thinking === undefined
+        ? {}
+        : { thinking_since: this.#thinking }),
+      running: [...this.#running.values()],
+    });
+  }
+}
 
 /** How the meter keeps turns on disk: in the plugin's store, by writer. */
 export const keeper =
@@ -5612,6 +5758,8 @@ const isMain = (e: unknown): boolean => !isObj(e) || e.agentId === undefined;
 declare const h: (type: unknown, props: Obj, ...children: string[]) => unknown;
 
 export function register(on: On): void {
+  /** What the agent is doing now, where a runner named a file for it. */
+  let now: Now | undefined;
   /** What waits for the person, said above their prompt. */
   let waitingLine: string | undefined;
   on("session.start", async ($, e, next) => {
@@ -5626,6 +5774,9 @@ export function register(on: On): void {
       const uncounted = (await $.env.get("GITHOST_UNCOUNTED")) ?? "";
       const journal =
         uncounted === "" ? undefined : journaler($, uncounted).journal;
+      // Where a runner whose session can be followed live reads what the agent is doing now.
+      const doing = (await $.env.get("GITHOST_NOW")) ?? "";
+      if (doing !== "") now = new Now(newestIn<Doing>($, doing).say);
       // Whose this session's use is, and on which githost, for what it keeps on disk: its run's, once
       // begun here; a runner's session begins none, and its runner names both.
       const runnerWho = runnersWho(
@@ -5829,6 +5980,7 @@ export function register(on: On): void {
       turning = true;
       void purse?.meter.started();
       goalCheck?.turn(true);
+      now?.turn(true);
     }
     return next(e);
   });
@@ -5860,6 +6012,7 @@ export function register(on: On): void {
   on("turn.complete", async ($, e, next) => {
     if (isMain(e)) {
       turning = false;
+      now?.turn(false);
       // What's new of the transcript, in the background; a headless run waits for it at its exit.
       if (open !== undefined) {
         const sent = shipTurn($).catch(() => undefined);
@@ -5947,10 +6100,12 @@ export function register(on: On): void {
       if (open) purse?.done(helper, usage, model);
       open = false;
     };
+    if (!helper) now?.asked();
     const stream = next(e);
     try {
       for (;;) {
         const r = await stream.next();
+        if (!helper && isObj(r.value)) now?.piece(r.value.kind);
         if (r.done === true) {
           const uses: unknown = isObj(r.value) ? r.value.toolUses : undefined;
           if (!helper && Array.isArray(uses) && uses.length > 0)
@@ -5967,7 +6122,19 @@ export function register(on: On): void {
       }
     } finally {
       done(undefined);
+      if (!helper) now?.answered();
       await stream.return(undefined);
+    }
+  });
+
+  // A command or an edit that's running, for whoever follows the agent live. `tool.run` comes once the
+  // call is allowed. Only these tools: for some others, a hook here changes how Claude Code runs them.
+  on("tool.run", { tool: FOLLOWED_TOOLS }, async (_$, e, next) => {
+    const ended = now?.began(e);
+    try {
+      return await next(e);
+    } finally {
+      ended?.();
     }
   });
 
