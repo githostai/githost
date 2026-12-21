@@ -206,6 +206,9 @@ to it.
 **A message is private and a comment isn't,** so the box has a tab for each and each says who reads it. Neither is
 suggested over the other.
 
+- **The box says when the agent reads it,** above Send: after the step it's on, or that writing brings it back. New
+  readers knew who could read a message and asked, every one of them, when the agent would
+  ([#599](https://githost.ai/githost/githost/issues/599)).
 - **Sending never starts an agent that someone stopped.** The words wait, and Start is its own button.
 - **"Not heard yet" becomes "Heard"** once the agent has taken them. Nothing links what an agent sent to what it was told,
   so the page claims only the order: the first thing it said after it heard you.
