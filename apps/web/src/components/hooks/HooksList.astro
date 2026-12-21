@@ -18,7 +18,7 @@ interface Props { of: HooksOf; hooks: readonly Webhooks.Val[] }
 const { of, hooks } = Astro.props;
 const did = Astro.url.searchParams.get("did");
 ---
-<PageHeader title="Webhooks" description={of.org ? `Where githost sends the events of every repository in ${of.name}, those made later too, as GitHub does.` : `Where githost sends ${of.name}'s events, as GitHub does, for tools built for GitHub.`}>
+<PageHeader title="Webhooks" description={of.org ? `Where githost sends the events of every repository ${of.name} owns, including ones it makes later.` : `Where githost sends ${of.name}'s events, as GitHub does, for tools built for GitHub.`}>
   <Button slot="actions" variant="primary" href={`${of.list}/new`}>Add webhook</Button>
 </PageHeader>
 <div class="stack-lg">
@@ -34,13 +34,12 @@ const did = Astro.url.searchParams.get("did");
               <li class="set-row">
                 <div class="set-row-main hook-row">
                   <p class="hook-target"><a href={`${of.list}/${String(h.webhookId)}`}>{hookTarget(h.config.url)}</a></p>
+                  <p class="hook-meta">Sent {eventsText(h.events)}</p>
                   <p class="hook-meta">
-                    Sent {eventsText(h.events)}
-                    {" · "}
                     {!h.active ? <span class="hook-off">Off</span> : last === undefined ? "Nothing sent yet" : last.ok ? (
-                      <span class="hook-mark"><Icon name="check" class="hook-ok" />Last delivery answered {last.code}</span>
+                      <span class="hook-mark"><Icon name="check" class="hook-ok" /><span>Last delivery answered {last.code}</span></span>
                     ) : (
-                      <span class="hook-mark"><Icon name="alert" class="hook-bad" />Last delivery failed: {last.code}{last.why !== undefined && `, ${last.why}`}</span>
+                      <span class="hook-mark"><Icon name="alert" class="hook-bad" /><span>Last delivery failed: {last.code}{last.why !== undefined && `, ${last.why}`}</span></span>
                     )}
                   </p>
                 </div>
@@ -51,7 +50,7 @@ const did = Astro.url.searchParams.get("did");
       )}
     </div>
     {of.org
-      ? <p class="hook-meta">A repository's own webhooks are in that repository's settings, and both hear its events.</p>
+      ? <p class="hook-meta">A repository can also have webhooks of its own, in that repository's settings. Both hear its events.</p>
       : <p class="hook-meta">Mods, code in this repository that githost runs on the same events, are on the <a href={modsPath(of.name)}>Mods page</a>.</p>}
   </section>
 </div>

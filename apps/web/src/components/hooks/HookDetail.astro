@@ -15,6 +15,7 @@ import PageHeader from "../PageHeader.astro";
 import Pagination from "../Pagination.astro";
 import Time from "../Time.astro";
 import DeliveryBody from "./DeliveryBody.astro";
+import { repoPath } from "../../lib/format";
 import { withParam } from "../../lib/paging";
 import type { HookPage, HooksOf } from "../../lib/repo/webhooks";
 import { eventOf, eventsText, hookTarget, outcomeOf } from "../../lib/repo/webhooks-words";
@@ -55,14 +56,16 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
   {did === "too-many" && <Flash title="Not sent: this hook has had its pings and redeliveries for the hour." focus>Each hook takes a few an hour, so that a test can't flood its address. Try again within the hour.</Flash>}
   <section class="set-sec" aria-labelledby="hook-h">
     <h2 id="hook-h" class="sr-only">What it sends</h2>
-    <dl class="facts set-body">
-      <dt>Payload URL</dt><dd class="hook-url">{hook.config.url}</dd>
-      <dt>Events</dt><dd>{eventsText(hook.events)}</dd>
-      <dt>Content type</dt><dd>{hook.config.contentType === "json" ? "application/json" : "application/x-www-form-urlencoded"}</dd>
-      <dt>Secret</dt><dd>{hook.config.hasSecret ? "Set: each delivery is signed with it" : <span class="muted">None: deliveries aren't signed</span>}</dd>
-      <dt>SSL verification</dt><dd>{hook.config.insecureSsl ? <span class="hook-off">Off</span> : "On"}</dd>
-      <dt>Added</dt><dd><Time at={hook.createdAt} /></dd>
-    </dl>
+    <div class="set-sheet">
+      <dl class="facts set-body">
+        <dt>Payload URL</dt><dd class="hook-url">{hook.config.url}</dd>
+        <dt>Events</dt><dd>{eventsText(hook.events)}</dd>
+        <dt>Content type</dt><dd>{hook.config.contentType === "json" ? "application/json" : "application/x-www-form-urlencoded"}</dd>
+        <dt>Secret</dt><dd>{hook.config.hasSecret ? "Set: each delivery is signed with it" : <span class="muted">None: deliveries aren't signed</span>}</dd>
+        <dt>SSL verification</dt><dd>{hook.config.insecureSsl ? <span class="hook-off">Off</span> : "On"}</dd>
+        <dt>Added</dt><dd><Time at={hook.createdAt} /></dd>
+      </dl>
+    </div>
   </section>
   <section class="set-sec" aria-labelledby="deliveries-h">
     <div class="hook-d-top">
@@ -91,12 +94,12 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
                         <Icon name={o.ok ? "check" : "alert"} class={o.ok ? "hook-ok" : "hook-bad"} label={o.ok ? "Delivered" : "Failed"} />
                         <a class="hook-d-event" href={isOpen ? closeOf(d.deliveryId) : openOf(d.deliveryId)}>{eventOf(d)}</a>
                       </span>
+                      {d.repoId !== null && <span class="hook-d-repo">{read.repos.has(d.repoId) ? <a href={repoPath(repoOf(d.repoId))}>{repoOf(d.repoId)}</a> : repoOf(d.repoId)}</span>}
                       {d.redelivery && <span class="hook-d-tag">redelivery</span>}
                       {d.attempt > 1 && <span class="hook-d-tag">try {d.attempt}</span>}
                     </p>
                     <p class="hook-meta">
                       {o.answered ? <span class="mono">{o.code}</span> : o.code}{o.why !== undefined && `: ${o.why}`}
-                      {d.repoId !== null && <>{" · "}{repoOf(d.repoId)}</>}
                       {" · "}<Time at={d.deliveredAt} />
                       {" · "}{String(d.durationMs)} ms
                       {" · "}<span class="mono hook-guid">{d.guid}</span>
@@ -140,6 +143,7 @@ const repoOf = (id: number) => read.repos.get(id) ?? "a repository that's gone";
   .hook-d-head { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-parts); }
   .hook-d-event { font-family: var(--font-mono); font-weight: var(--fw-medium); color: var(--fg-default); overflow-wrap: anywhere; }
   .hook-d-tag { font-size: var(--text-sm); color: var(--fg-muted); border: 1px solid var(--border-default); border-radius: var(--radius-full); padding: 0 var(--space-parts); }
+  .hook-d-repo { font-size: var(--text-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
   .hook-guid { overflow-wrap: anywhere; }
   .hook-d-top > div { display: flex; flex-direction: column; gap: var(--space-pair); }
   .hook-d-top h2 { margin: 0; }

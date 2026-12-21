@@ -32,7 +32,8 @@ import {
 import { DELIVERY_SUBREQUESTS } from "../src/webhooks/webhooks-routes.ts";
 import { addAccount, applyDirectory } from "./directory.ts";
 import { TEST_KEYS } from "./keys.ts";
-import { declared, ownRowsOf } from "./rows-of.ts";
+import * as OrgHooksActor from "../src/tenant/org-hooks/org-hooks-actor.ts";
+import { declared, ownRowsOf, rowsIn } from "./rows-of.ts";
 import { testSeal } from "./seal.ts";
 
 const OWNER = 9401;
@@ -599,4 +600,28 @@ it("costs what its routes declare, with one webhook and with the most there can 
   await fill(1);
   await measure("most");
   expect(over).toEqual([]);
+});
+
+it("costs an organization with no webhooks one read or none for each of its repositories' events, and no write", async () => {
+  const told = () =>
+    runInDurableObject(
+      tenant(ORG),
+      (_: TenantDomain, state: DurableObjectState) =>
+        rowsIn(state.storage.sql, () => {
+          OrgHooksActor.told(state.storage, {
+            repoId: 1,
+            eventSeq: 1,
+            events: [{ event: "issues", action: "opened" }],
+          });
+          return Promise.resolve();
+        }),
+    );
+  const none = await told();
+  expect(none.read).toBeLessThanOrEqual(1);
+  expect(none.written).toBe(0);
+  for (let i = 0; i < MAX_HOOKS; i++) await hook();
+  const most = await told();
+  console.log("told", none, most);
+  expect(most.read).toBeLessThanOrEqual(MAX_HOOKS + 5);
+  expect(most.written).toBeLessThanOrEqual(4);
 });

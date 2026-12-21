@@ -47,6 +47,6 @@ const who = found === undefined ? "" : !viewerCan(found.detail, "hooks:admin")
   .hook-ok { color: var(--fg-success); }
   .hook-bad { color: var(--fg-danger); }
   .hook-off { color: var(--fg-default); font-weight: var(--fw-medium); }
-  .hook-mark { display: inline-flex; align-items: center; gap: var(--space-inline); }
-  .hook-mark .octicon { flex: none; }
+  .hook-mark { display: inline-flex; align-items: baseline; gap: var(--space-inline); }
+  .hook-mark .octicon { flex: none; align-self: center; }
 </style>

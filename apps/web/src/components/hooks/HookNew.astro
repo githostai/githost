@@ -10,12 +10,11 @@ import { hookTarget } from "../../lib/repo/webhooks-words";
 
 interface Props { of: HooksOf; hook?: Webhooks.Val | undefined; typed: HookTyped; problems: HookProblems }
 const { of, hook, typed, problems } = Astro.props;
-const where = of.org ? `any repository in ${of.name}` : of.name;
 const page = hook === undefined ? of.list : `${of.list}/${String(hook.webhookId)}`;
 ---
 {hook === undefined ? (
   <>
-    <PageHeader title="Add webhook" description={`githost will send a POST to this address for each event in ${where} you choose, with its details, as GitHub does.${of.org ? " That includes what's in its private repositories." : ""}`} />
+    <PageHeader title="Add webhook" description={of.org ? `githost sends a POST to this address, with the details, for each event you choose in every repository ${of.name} owns, private ones included.` : `githost sends a POST to this address, with the details, for each event you choose in ${of.name}, as GitHub does.`} />
     <HookForm action={`${of.list}/new`} typed={typed} problems={problems} hasSecret={false} changing={false} submit="Add webhook" cancel={page} />
   </>
 ) : (
