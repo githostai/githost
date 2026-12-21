@@ -26,7 +26,7 @@ const stateNow = (
   state: Codespace.Val["state"],
   at: number,
   why: string | null = null,
-) => ({ state, at, why, stoppedBy: null });
+) => ({ state, at, why, stoppedBy: null, limited: false });
 
 /** Each of this person's by name, once, in the order named; what `act` does to one that's there. */
 function each(
@@ -73,7 +73,12 @@ function stopOne(
   stoppedBy: number | null,
   now: number,
 ): void {
-  if (isDown(c)) return;
+  // One they've just asked for is on its way up, whatever its last machine's end says.
+  if (
+    isDown(c) &&
+    !(c.state === "Shutdown" && CodespaceSql.isWanted(context.sql, c.id, now))
+  )
+    return;
   CodespaceSql.setState(context.sql, c.id, {
     ...stateNow("ShuttingDown", now),
     stoppedBy,
@@ -406,7 +411,7 @@ function expire(context: Account.Context, now: number): void {
           (days === 1 ? "a day" : String(days) + " days") +
           ", with everything on its disk." +
           unpushed(soon) +
-          " Open it to keep it.",
+          " Open it to keep it, if your account has cloud machine time left this month.",
         "/codespaces/" + soon.name,
         now,
       );

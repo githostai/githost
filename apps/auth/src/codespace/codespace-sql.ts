@@ -141,8 +141,8 @@ function insert(
 ): void {
   sql.exec(
     "INSERT INTO Codespace (id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, " +
-      "setupCommit, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, standingBy, madeKey) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?, ?)",
+      "setupCommit, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, upAt, standingBy, madeKey) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?, ?, ?)",
     c.id,
     c.number,
     c.name,
@@ -158,44 +158,49 @@ function insert(
     now,
     now,
     now,
+    now,
     c.standingBy ? 1 : 0,
     c.key,
   );
 }
 
 /**
- * How long one is kept from when it went down: the minutes it's set to, never under KEPT_LEAST_MS when its
- * person didn't choose that moment, and never past KEPT_MS. Binds the two limits, in that order.
+ * When it's deleted, from its row as it is now: the minutes it's kept after it went down, never under
+ * KEPT_LEAST_MS when its person didn't choose that moment, and never past KEPT_MS from when it was last up,
+ * which is as long as its saved disk lasts. Null unless it's down.
  */
-const keptMs = (minutes: string, notTheirs: string): string =>
-  `min(max(${minutes} * 60000, CASE WHEN ${notTheirs} THEN ? ELSE 0 END), ?)`;
-
-/** What its person changed. */
-function setSettings(
-  sql: SqlStorage,
-  id: string,
-  settings: Codespace.Settings,
-): void {
+function setExpiry(sql: SqlStorage, id: string): void {
   sql.exec(
-    "UPDATE Codespace SET seq = seq + 1, displayName = ?, size = ?, idleMinutes = ?, retentionMinutes = ?, " +
-      // One asleep goes when the new time says, counted from when it fell asleep.
-      "expiresAt = CASE WHEN expiresAt IS NOT NULL THEN stateAt + " +
-      keptMs("?", "state = 'Failed' OR stoppedBy IS NOT NULL") +
-      " END WHERE id = ?",
-    settings.displayName,
-    settings.size,
-    settings.idleMinutes,
-    settings.retentionMinutes,
-    settings.retentionMinutes,
+    "UPDATE Codespace SET expiresAt = CASE WHEN state IN ('Shutdown', 'Failed') THEN min(stateAt + " +
+      "max(retentionMinutes * 60000, CASE WHEN state = 'Failed' OR stoppedBy IS NOT NULL OR limited = 1 " +
+      "OR stateAt - wantedAt < idleMinutes * 60000 THEN ? ELSE 0 END), upAt + ?) END WHERE id = ?",
     Codespace.KEPT_LEAST_MS,
     Codespace.KEPT_MS,
     id,
   );
 }
 
+/** What its person changed. One asleep goes when the new time says, counted from when it fell asleep. */
+function setSettings(
+  sql: SqlStorage,
+  id: string,
+  settings: Codespace.Settings,
+): void {
+  sql.exec(
+    "UPDATE Codespace SET seq = seq + 1, displayName = ?, size = ?, idleMinutes = ?, retentionMinutes = ? WHERE id = ?",
+    settings.displayName,
+    settings.size,
+    settings.idleMinutes,
+    settings.retentionMinutes,
+    id,
+  );
+  setExpiry(sql, id);
+}
+
 /**
- * Its machine's state as told at `at`; an older word than the one kept changes nothing. Asleep or failed,
- * the time it's kept runs from here; anything else ends that. Only coming up is a use of it.
+ * Its machine's state as told at `at`; an older word than the one kept changes nothing but when it was last
+ * up. Asleep or failed, the time it's kept runs from here; anything else ends that. Only coming up is a use
+ * of it.
  */
 function setState(
   sql: SqlStorage,
@@ -205,34 +210,60 @@ function setState(
     readonly at: number;
     readonly why: string | null;
     readonly stoppedBy: number | null;
+    /** It went down at its account's limit for the month. */
+    readonly limited: boolean;
   },
 ): boolean {
+  const up = told.state === "Available";
   const down = told.state === "Shutdown" || told.state === "Failed";
-  return (
+  const kept =
     sql.exec(
-      "UPDATE Codespace SET seq = seq + 1, state = ?, stateAt = ?, stateWhy = ?, " +
+      "UPDATE Codespace SET seq = seq + 1, state = ?, stateAt = ?, " +
+        // Told again, it's down for the reason it was.
+        "stateWhy = CASE WHEN ? THEN coalesce(?, stateWhy) END, " +
         "stoppedBy = CASE WHEN ? THEN coalesce(?, stoppedBy) END, " +
-        "expiresAt = CASE WHEN ? THEN ? + " +
-        keptMs("retentionMinutes", "? OR coalesce(?, stoppedBy) IS NOT NULL") +
-        " END, " +
+        "limited = CASE WHEN state = ? THEN max(limited, ?) ELSE ? END, " +
+        // It was up until it said otherwise.
+        "upAt = CASE WHEN ? OR state = 'Available' THEN max(upAt, ?) ELSE upAt END, " +
         "lastUsedAt = CASE WHEN ? AND state <> 'Available' THEN max(lastUsedAt, ?) ELSE lastUsedAt END " +
         "WHERE id = ? AND stateAt <= ?",
       told.state,
       told.at,
-      told.state === "Failed" ? told.why : null,
+      told.state === "Failed" ? 1 : 0,
+      told.why,
       down || told.state === "ShuttingDown" ? 1 : 0,
       told.stoppedBy,
-      down ? 1 : 0,
+      told.state,
+      told.limited ? 1 : 0,
+      told.limited ? 1 : 0,
+      up ? 1 : 0,
       told.at,
-      told.state === "Failed" ? 1 : 0,
-      told.stoppedBy,
-      Codespace.KEPT_LEAST_MS,
-      Codespace.KEPT_MS,
-      told.state === "Available" ? 1 : 0,
+      up ? 1 : 0,
       told.at,
       id,
       told.at,
-    ).rowsWritten > 0
+    ).rowsWritten > 0;
+  if (!kept && up)
+    sql.exec(
+      "UPDATE Codespace SET upAt = ? WHERE id = ? AND upAt < ?",
+      told.at,
+      id,
+      told.at,
+    );
+  if (kept || up) setExpiry(sql, id);
+  return kept;
+}
+
+/** Whether its person asked for it up so lately that what's heard of its going down is from before. */
+function isWanted(sql: SqlStorage, id: string, now: number): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM Codespace WHERE id = ? AND ? - wantedAt < idleMinutes * 60000",
+        id,
+        now,
+      )
+      .toArray().length > 0
   );
 }
 
@@ -365,6 +396,7 @@ function ask(
   sql: SqlStorage,
   id: string,
   of: Partial<Pick<Codespace.Ask, "up" | "standing">>,
+  now: number,
 ): void {
   const flag = (value: boolean | null | undefined): number | null =>
     value === undefined || value === null ? null : value ? 1 : 0;
@@ -375,6 +407,12 @@ function ask(
     flag(of.up),
     flag(of.standing),
   );
+  if (of.up !== undefined && of.up !== null)
+    sql.exec(
+      "UPDATE Codespace SET wantedAt = ? WHERE id = ?",
+      of.up ? now : null,
+      id,
+    );
 }
 
 function selectAsk(sql: SqlStorage, id: string): Codespace.Ask | undefined {
@@ -407,8 +445,9 @@ function heard(sql: SqlStorage, id: string, asked: Codespace.Ask): boolean {
 function nextExpiry(sql: SqlStorage): number | null {
   return sql
     .exec<{ readonly at: number | null }>(
-      "SELECT min(at) AS at FROM (SELECT min(expiresAt) AS at FROM Codespace WHERE expiresAt IS NOT NULL " +
+      "SELECT min(at) AS at FROM (SELECT min(expiresAt) + ? AS at FROM Codespace WHERE expiresAt IS NOT NULL " +
         "UNION ALL SELECT min(warnAt) FROM Codespace WHERE warnAt IS NOT NULL)",
+      Codespace.EXPIRE_GRACE_MS,
     )
     .one().at;
 }
@@ -430,7 +469,7 @@ function takeWarned(sql: SqlStorage, now: number): Codespace.Val | undefined {
   return c;
 }
 
-/** Those asleep past the time they're kept, the longest past first. */
+/** Those asleep past the time they're kept, and the grace after it, the longest past first. */
 function listExpired(
   sql: SqlStorage,
   now: number,
@@ -441,7 +480,7 @@ function listExpired(
       "SELECT " +
         COLUMNS +
         " FROM Codespace WHERE expiresAt IS NOT NULL AND expiresAt <= ? ORDER BY expiresAt LIMIT ?",
-      now,
+      now - Codespace.EXPIRE_GRACE_MS,
       limit,
     )
     .toArray()
@@ -456,6 +495,7 @@ export {
   countTo,
   heard,
   insert,
+  isWanted,
   list,
   listExpired,
   migrations,

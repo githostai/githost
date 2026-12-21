@@ -12,7 +12,7 @@ import {
   type CodespaceStop,
 } from "@githost/lib/codespace-stop";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
-import type * as Codespace from "../../src/codespace/codespace.ts";
+import * as Codespace from "../../src/codespace/codespace.ts";
 import { ACCOUNT_ROUTES } from "../../src/routes.ts";
 import { moveOne } from "../../src/session/session-queue.ts";
 import { ACCOUNTS } from "../fixtures/fixture.ts";
@@ -178,11 +178,16 @@ const machineSays = (
     runner: id,
     state: "Available",
     why: null,
+    limited: false,
     signedIn: null,
     standing: { on: false, choice: 0 },
     at: Date.now(),
     ...said,
   });
+
+/** As if their person's last press to start any was a day ago. */
+const longAgo = (): Promise<unknown> =>
+  sql((s) => s.exec("UPDATE Codespace SET wantedAt = wantedAt - ?", DAY));
 
 describe("making codespaces", () => {
   it("keeps each, asks its queue for its machine, and logs it", async () => {
@@ -588,6 +593,7 @@ describe("changing one", () => {
     await world();
     const c = await makeOne();
     await settle();
+    await longAgo();
     await machineSays(c.id, { state: "Shutdown", at: Date.now() });
     await sql((s) => {
       s.exec("UPDATE Codespace SET stateAt = ?", Date.now() - DAY / 48);
@@ -644,6 +650,7 @@ describe("deleting one", () => {
     const [old, young] = await make({ ...PLAIN, count: 2 });
     if (old === undefined || young === undefined) throw new Error("two made");
     await settle();
+    await longAgo();
     const now = Date.now();
     await machineSays(young.id, { state: "Shutdown", at: now });
     await machineSays(old.id, { state: "Shutdown", at: now });
@@ -667,7 +674,7 @@ describe("deleting one", () => {
         )
         .toArray(),
     );
-    expect(next).toEqual([{ scheduled: now + 60 * 60_000 }]);
+    expect(next).toEqual([{ scheduled: now + 61 * 60_000 }]);
   });
 
   it("is said two days before, once, where it's kept for longer", async () => {
@@ -677,9 +684,12 @@ describe("deleting one", () => {
       await makeOne({ ...PLAIN, retentionMinutes: 60 }),
     ];
     await settle();
+    await longAgo();
     const asleep = Date.now();
-    for (const c of [long, short])
+    for (const c of [long, short]) {
+      await machineSays(c.id, { state: "Available", at: asleep });
       await machineSays(c.id, { state: "Shutdown", at: asleep });
+    }
     const notices = () =>
       sql((s) =>
         s
@@ -702,7 +712,7 @@ describe("deleting one", () => {
     // Two days are left: its time has come to be told.
     await sql((s) => {
       s.exec(
-        "UPDATE Codespace SET stateAt = ?1 - 27.5 * 86400000, expiresAt = ?1 + 2 * 86400000",
+        "UPDATE Codespace SET stateAt = ?1 - 27.5 * 86400000, upAt = ?1 - 27.5 * 86400000, expiresAt = ?1 + 2 * 86400000",
         Date.now(),
       );
       s.exec(
@@ -713,7 +723,7 @@ describe("deleting one", () => {
     expect(await notices()).toEqual([
       {
         title:
-          "Your codespace harbor will be deleted in about 2 days, with everything on its disk. It may have work that was never pushed. Open it to keep it.",
+          "Your codespace harbor will be deleted in about 2 days, with everything on its disk. It may have work that was never pushed. Open it to keep it, if your account has cloud machine time left this month.",
         url: "/codespaces/" + long.name,
       },
     ]);
@@ -721,5 +731,57 @@ describe("deleting one", () => {
     // Woken, it's kept, and told of again only after another long sleep.
     await machineSays(long.id, { state: "Available", at: Date.now() });
     expect(await read(long.id)).toMatchObject({ expiresAt: null });
+  });
+
+  it("keeps one some days when its person's last press was to start it, however short it's kept", async () => {
+    await world();
+    const c = await makeOne({ ...PLAIN, retentionMinutes: 0 });
+    await settle();
+    await machineSays(c.id, { state: "Available" });
+    const press = (act: "start" | "stop") =>
+      send("POST", "/codespaces/" + act, { names: [c.name] });
+    await press("stop");
+    await press("start");
+    await settle();
+    // Its queue has both presses. It says it's still up, and only now goes down as the stop asked.
+    await machineSays(c.id, { state: "Available", at: Date.now() });
+    const down = Date.now();
+    await machineSays(c.id, { state: "Shutdown", at: down });
+    expect(await read(c.id)).toMatchObject({
+      state: "Shutdown",
+      expiresAt: down + Codespace.KEPT_LEAST_MS,
+    });
+    // Stopped now, before that start has brought it up, it's asked to stop, and kept as they set.
+    await press("stop");
+    expect((await read(c.id))?.state).toBe("ShuttingDown");
+    await settle();
+    expect((await heard(c.id)).at(-1)).toBe("POST /machine/down");
+    const shut = Date.now();
+    await machineSays(c.id, { state: "Shutdown", at: shut });
+    expect((await read(c.id))?.expiresAt).toBe(shut);
+    await settle();
+    // Not at once: something may have woken it that hasn't been heard of yet.
+    expect(await read(c.id)).toBeDefined();
+    await sql((s) => {
+      s.exec("UPDATE Codespace SET expiresAt = 1");
+      s.exec("UPDATE actor_queue SET scheduled = 1");
+    });
+    await settle();
+    expect(await read(c.id)).toBeUndefined();
+  });
+
+  it("goes as it falls asleep of itself, where that's what its person set, and not at the month's limit", async () => {
+    await world();
+    const c = await makeOne({ ...PLAIN, retentionMinutes: 0 });
+    await settle();
+    await longAgo();
+    const at = Date.now();
+    await machineSays(c.id, { state: "Shutdown", at });
+    expect((await read(c.id))?.expiresAt).toBe(at);
+    await machineSays(c.id, { state: "Available", at: at + 1 });
+    await machineSays(c.id, { state: "Shutdown", at: at + 2, limited: true });
+    expect((await read(c.id))?.expiresAt).toBe(
+      at + 2 + Codespace.KEPT_LEAST_MS,
+    );
   });
 });

@@ -1293,9 +1293,9 @@ function capsView(
       agents: entry("agents"),
       tokens: entry("tokens"),
       runners: entry("runners"),
+      codespaces: entry("codespaces"),
       repositories: entry("repositories"),
       requests: entry("requests"),
-      codespaces: entry("codespaces"),
     },
     changes,
   };

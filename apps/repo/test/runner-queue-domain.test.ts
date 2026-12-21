@@ -3816,6 +3816,36 @@ describe("a person's own codespace", () => {
     ]);
   });
 
+  it("says it's up again when its person starts one that is", async () => {
+    const f = await fresh(CS);
+    await putOk({ start: true });
+    await later(0);
+    await takeOne();
+    await report();
+    const before = Date.now();
+    await putOk({ start: true });
+    expect(states(f)).toEqual(["Starting", "Available", "Available"]);
+    expect(f.machines.at(-1)?.at).toBeGreaterThanOrEqual(before);
+    // Settings alone say nothing.
+    await putOk();
+    expect(f.machines).toHaveLength(3);
+  });
+
+  it("says whether it went down at the month's limit", async () => {
+    const f = await fresh(CS);
+    const limited = async (): Promise<unknown> => {
+      await putOk({ start: true });
+      await later(0);
+      await takeOne();
+      await report();
+      await ok(CS, "POST", "/ended", seal, {});
+      return Reflect.get(Object(f.machines.at(-1)), "limited");
+    };
+    expect(await limited()).toBe(false);
+    f.limitedAt = Date.now() - 1;
+    expect(await limited()).toBe(true);
+  });
+
   it("asks again while its person waits, and says why when it gives up", async () => {
     const f = await fresh(CS);
     f.booted = { kind: "retry", error: "no room at the engine" };
