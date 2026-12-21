@@ -108,6 +108,7 @@ const PASSED = [
   "from",
   "tab",
   "saved",
+  "asked",
 ];
 
 function doorUrl(op: MachineOp, search: URLSearchParams): string {

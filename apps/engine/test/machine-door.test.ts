@@ -154,7 +154,7 @@ void describe("machine door", () => {
     assert.equal(sent?.get("upgrade"), "websocket");
     await open("shell");
     assert.equal(url, "http://door/shell?terminal=a-1");
-    assert.equal(sent?.get("x-githost-by"), "7");
+    assert.equal(sent.get("x-githost-by"), "7");
     assert.ok(!visits.under(VISIT_IDLE_MS));
     touch();
     assert.ok(visits.under(VISIT_IDLE_MS));

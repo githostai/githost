@@ -580,6 +580,63 @@ describe("an agent's goal", () => {
     });
   });
 
+  it("with no goal, says whom it asked until it says it waits on nothing, and never a settled goal's rest (githost#653)", async () => {
+    await start(null);
+    const asked = {
+      version: null,
+      as: "waiting",
+      on: ["message"],
+      what: [
+        {
+          on: "message",
+          account: ACCOUNTS.person,
+          repoId: null,
+          thing: null,
+          asks: true,
+        },
+      ],
+      personOnly: true,
+    };
+    const shown = async (): Promise<unknown> =>
+      Reflect.get(
+        Object((await call("person", "GET", "/goal")).body),
+        "rest",
+      ) as unknown;
+    // Nothing waited on, and nothing said before: no row.
+    await rest({ ...asked, on: [], what: [] });
+    expect(await lastRest()).toBeNull();
+    // Idle and stalled are said of a goal.
+    expect((await rest({ version: null })).status).toBe(422);
+    await rest({ ...asked, lookAt: Date.now() + 3_600_000 });
+    expect(await shown()).toMatchObject({
+      as: "waiting",
+      on: ["message"],
+      what: asked.what,
+      personOnly: true,
+      lookAt: null,
+    });
+    await rest({ ...asked, on: [], what: [], personOnly: false });
+    expect(await shown()).toMatchObject({ on: [], what: [] });
+    // With a goal, the goal's version is what a rest names: one naming none changes nothing.
+    await set();
+    await rest(asked);
+    expect(await lastRest()).toMatchObject({ on: [] });
+    const { goal } = (await turn(null)).body as { goal: { version: number } };
+    await rest({ ...asked, version: goal.version });
+    expect(await shown()).toMatchObject({ on: ["message"] });
+    await inAgent((c) => {
+      const live = SessionSql.selectLive(c.sql, AGENT);
+      const was = live === undefined ? null : GoalSql.selectRest(c.sql, live);
+      if (live === undefined || was === null) throw new Error("no rest");
+      GoalSql.setRest(c.sql, live, { ...was, at: was.at - 1000 });
+    });
+    await set(null);
+    expect(await shown()).toBeNull();
+    // Still unanswered at its next turn's end, the same is said again and shows.
+    await rest(asked);
+    expect(await shown()).toMatchObject({ on: ["message"], what: asked.what });
+  });
+
   it("asks nothing of an agent that has rested on something else since, is idle, or has no goal", async () => {
     await start(null);
     await set();
