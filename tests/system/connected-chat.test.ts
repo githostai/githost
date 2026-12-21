@@ -155,6 +155,7 @@ void describe("a connected chat on serve:system", () => {
     match(page, /Comment on issues and pull requests as you/);
     match(page, /Send messages as you/);
     match(page, /Start your agents that aren(?:'|&#39;)t running/);
+    match(page, /Write down a program for you to start/);
     const approved = await asBrowser(
       "POST",
       consent.pathname + consent.search,
@@ -264,7 +265,7 @@ void describe("a connected chat on serve:system", () => {
         .sort((a: unknown, b: unknown) => String(a).localeCompare(String(b))),
       // A person reaches their agents from Claude (program#379): a comment and a message are the
       // person's own words, and start_agent only restarts (it takes no grant, so it makes none).
-      ["comment", "send", "start_agent"],
+      ["comment", "propose_program", "send", "start_agent"],
     );
   });
 
@@ -331,6 +332,7 @@ void describe("a connected chat on serve:system", () => {
       ["timeline", {}],
       ["send", { to: agent, text: "Start with the blue ones." }],
       ["start_agent", { agent, message: "Look at issue 1." }],
+      ["propose_program", { words: "A field guide to our valley's birds." }],
     ];
     let sent: unknown;
     for (const [name, args] of uses) {

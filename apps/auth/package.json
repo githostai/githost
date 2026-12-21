@@ -39,6 +39,7 @@
     "./place": "./src/place/place.ts",
     "./place-client": "./src/place/place-client.ts",
     "./proposal": "./src/proposal/proposal.ts",
+    "./proposal-defaults": "./src/proposal/proposal-defaults.ts",
     "./proposal-client": "./src/proposal/proposal-client.ts",
     "./runner-client": "./src/runner/runner-client.ts",
     "./session-client": "./src/session/session-client.ts",

@@ -47,6 +47,7 @@ import {
   type Answer,
   type Sent,
 } from "./fakes.ts";
+import { PROPOSAL } from "./proposal.ts";
 import { at, callTool, rpc } from "./rpc.ts";
 import { reads } from "@githost/directory/read";
 import type { Principal } from "@githost/lib/claims";
@@ -207,6 +208,8 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     },
     merge_pull_request: { repo: "mona/kiosk", number: 7, sha: "a".repeat(40) },
     cancel_merge: { repo: "mona/kiosk", number: 7 },
+    // Changed, so it's read and written; the bound's most.
+    propose_program: { proposal: PROPOSAL.id, budget_usd: 5 },
     start_agent: {
       agent: "scout",
       goal: { repo: "mona/kiosk", number: 7 },
@@ -674,6 +677,7 @@ const SCOUT_IN_TREE: Agents.TreePage["agents"][number] = {
 };
 
 function accountAnswer(s: Sent): Answer {
+  if (s.path.startsWith("/proposals")) return { status: 200, body: PROPOSAL };
   if (s.path === "/goal/turn")
     return {
       status: 200,
@@ -1912,11 +1916,16 @@ describe("the tool table", () => {
           capabilities: { "io.modelcontextprotocol/ui": {} },
         },
       });
-      const r = await callTool(w, token, t.name, argsFor(t), {
-        modern: false,
-        sessionId: String(init.headers.get("mcp-session-id")),
-      });
-      expect(at(r.body, "error"), t.name).toBeUndefined();
+      const each = [argsFor(t)];
+      // A new one is written elsewhere than a change to one.
+      if (t.name === "propose_program") each.push({ words: "A bird guide." });
+      for (const args of each) {
+        const r = await callTool(w, token, t.name, args, {
+          modern: false,
+          sessionId: String(init.headers.get("mcp-session-id")),
+        });
+        expect(at(r.body, "error"), t.name).toBeUndefined();
+      }
       for (const c of [...w.repoCalls(), ...w.authCalls()]) {
         if (c.to !== "account") continue;
         const [path = ""] = c.path.split("?");
@@ -2087,6 +2096,7 @@ describe("the tool table", () => {
       "send",
       "receipts",
       "start_agent",
+      "propose_program",
     ]);
     // The connector's tool set has no Inbox tools: calling one is an unknown tool.
     const r = await callTool(

@@ -10,6 +10,9 @@ Open [Start a program](https://githost.ai/new/program), from the **+** menu. Say
 person. Who it's for and what must not go wrong help most. Everything else on the page has an answer already, and you can change any
 of it.
 
+You can also say it to Claude, once you've [connected it](../using/connect.md). Claude writes it down, tells you the most it can
+cost, and gives you a link to this page with everything filled in. Nothing is made until you press **Start** here.
+
 Before you press **Start**, the page lists what it will make:
 
 - **The repository:** a new private one, unless you make it public or choose one you have.

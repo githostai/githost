@@ -10,6 +10,7 @@ import { HttpError } from "@githost/lib/http-error";
 import {
   AMOUNT,
   LEAD,
+  leadFor,
   nameFrom,
   repoNameWrong,
   startedPath,
@@ -274,14 +275,7 @@ export async function programPage(
     ...draft,
     owner: owner.login,
     where,
-    lead:
-      draft.lead !== ""
-        ? draft.lead
-        : !nameTaken
-          ? LEAD
-          : repoName === ""
-            ? ""
-            : `${repoName.replace(/[^A-Za-z0-9]+/g, "-").slice(0, 34)}-${LEAD}`,
+    lead: draft.lead !== "" ? draft.lead : leadFor(repoName, nameTaken),
   };
 
   const files =
