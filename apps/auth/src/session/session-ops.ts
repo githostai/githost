@@ -4978,9 +4978,21 @@ function relayShell(
   const [client, server] = [pair[0], pair[1]];
   server.accept();
   let open = true;
-  const end = (code: number, reason: string): void => {
+  const opened = Date.now();
+  // gh's tunnel says who ended it, and how, since nothing else records a WebSocket's end (#683).
+  const end = (code: number, reason: string, by: string): void => {
     if (!open) return;
     open = false;
+    if (protocol === "tunnel-relay-client")
+      console.log(
+        "machine/tunnel: closed by",
+        by,
+        code,
+        reason.slice(0, 120),
+        "after",
+        Date.now() - opened,
+        "ms",
+      );
     try {
       ended();
     } catch (error) {
@@ -5003,7 +5015,7 @@ function relayShell(
     checked = now;
     void stillMay()
       .then((may) => {
-        if (!may) end(4403, "no longer yours to open");
+        if (!may) end(4403, "no longer yours to open", "githost");
       })
       .finally(() => {
         asking = false;
@@ -5014,7 +5026,7 @@ function relayShell(
     try {
       door.send(event.data as string | ArrayBuffer);
     } catch {
-      end(1011, "the machine went away");
+      end(1011, "the machine went away", "machine");
     }
   });
   door.addEventListener("message", (event) => {
@@ -5022,13 +5034,15 @@ function relayShell(
     try {
       server.send(event.data as string | ArrayBuffer);
     } catch {
-      end(1000, "closed");
+      end(1000, "closed", "client");
     }
   });
-  server.addEventListener("close", (e) => end(e.code, e.reason));
-  door.addEventListener("close", (e) => end(e.code, e.reason));
-  server.addEventListener("error", () => end(1011, "error"));
-  door.addEventListener("error", () => end(1011, "the machine went away"));
+  server.addEventListener("close", (e) => end(e.code, e.reason, "client"));
+  door.addEventListener("close", (e) => end(e.code, e.reason, "machine"));
+  server.addEventListener("error", () => end(1011, "error", "client"));
+  door.addEventListener("error", () =>
+    end(1011, "the machine went away", "machine"),
+  );
   return new Response(null, {
     status: 101,
     webSocket: client,
