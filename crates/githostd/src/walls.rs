@@ -255,7 +255,9 @@ impl Walls {
                 return acted_on.then_some("Claude Code and git act on this outside the sandbox");
             }
             if within(&self.hidden) {
-                return Some("githost-runner's own files and other agents' aren't this session's to change");
+                return Some(
+                    "githost-runner's own files and other agents' aren't this session's to change",
+                );
             }
             return None;
         }
