@@ -5095,6 +5095,11 @@ jobs:
     async () => {
       const R = "/ada/hooked";
       const asAda = `Bearer ${ada.token}`;
+      const text = (html: string) =>
+        html
+          .replace(/<[^>]+>/g, " ")
+          .replaceAll("&#39;", "'")
+          .replace(/\s+/g, " ");
       await api("POST", "/api/v3/user/repos", {
         auth: asAda,
         body: { name: "hooked", private: false, auto_init: true },
