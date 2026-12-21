@@ -9,6 +9,7 @@
 //   streamed clone (concat), and collection (list, delete). git itself checks every pack.
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -1606,37 +1607,54 @@ void describe("engine clients", () => {
   });
 
   void it("lets a read's egress write only the tmp/ objects it builds, and a writing call's its packs", async () => {
+    /** One call; `body`, when given, sent as the engine sends one it stores: then its SHA-256. */
     const call = async (
       writes: boolean,
-      method: "PUT" | "DELETE" | "POST",
+      method: "DELETE" | "POST",
       key: string,
+      body?: string,
     ): Promise<number> => {
       const e = await mintEgress(egressSecrets, REPO, [], writes);
       assert.ok(e !== undefined);
+      const bytes =
+        body === undefined
+          ? undefined
+          : Buffer.concat([
+              Buffer.from(body),
+              createHash("sha256").update(body).digest(),
+            ]);
       const res = await fetch(`${egressUrl}/internal/packs/${key}`, {
         method,
-        headers: { "x-githost-egress": e.token },
-        ...(method === "PUT" ? { body: "x" } : {}),
+        headers: {
+          "x-githost-egress": e.token,
+          ...(bytes === undefined
+            ? {}
+            : { "content-length": String(bytes.byteLength) }),
+        },
+        ...(bytes === undefined ? {} : { body: new Uint8Array(bytes) }),
       });
       await res.body?.cancel();
       return res.status;
     };
+    /** A one-byte object stored at `key`. */
+    const store = (writes: boolean, key: string): Promise<number> =>
+      call(writes, "POST", key, "x");
     const r2 = await mf.getR2Bucket("packs", "githost-engine");
     const lasting = `${REPO}/1700000000003-0000-egress.pack`;
-    assert.equal(await call(false, "PUT", lasting), 403);
+    assert.equal(await store(false, lasting), 403);
     assert.equal(await call(false, "POST", `${lasting}/uploads`), 403);
     assert.equal(await r2.head(`packs/${lasting}`), null);
     const archive = `${REPO}/archive-${"a".repeat(40)}-${"b".repeat(16)}.zip`;
-    assert.equal(await call(false, "PUT", archive), 201);
+    assert.equal(await store(false, archive), 201);
     assert.ok((await r2.head(`tmp/${archive}`)) !== null, "a read's archive");
-    assert.equal(await call(true, "PUT", lasting), 201);
+    assert.equal(await store(true, lasting), 201);
     assert.ok(
       (await r2.head(`packs/${lasting}`)) !== null,
       "a writing call's pack",
     );
     assert.equal(await call(false, "DELETE", lasting), 403);
     assert.equal(await call(true, "DELETE", lasting), 204);
-    assert.equal(await call(true, "PUT", "r999999/1-x.pack"), 403);
+    assert.equal(await store(true, "r999999/1-x.pack"), 403);
     await r2.delete(`tmp/${archive}`);
   });
 

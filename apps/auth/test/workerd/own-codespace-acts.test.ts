@@ -16,6 +16,7 @@ import {
   construct,
   makeWorld,
   principalSeal,
+  runnerSeal,
   sentTo,
   serviceSeal,
   stubOf,
@@ -175,6 +176,7 @@ const machineSays = (
     why: null,
     limited: false,
     signedIn: null,
+    setup: null,
     sandbox: null,
     standing: { on: false, choice: 0 },
     at: Date.now(),
@@ -233,6 +235,29 @@ describe("making codespaces", () => {
     expect(names(two)).toEqual(names(one));
     expect(names(later)).toEqual(names(one));
     expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(2);
+  });
+
+  it("makes none on an instance that hasn't opened them to people", async () => {
+    await world();
+    const set = (v: string) =>
+      runInDurableObject(stubOf("person"), (instance) => {
+        Reflect.set(
+          Reflect.get(instance, "env") as object,
+          "PEOPLES_CODESPACES",
+          v,
+        );
+      });
+    await set("");
+    try {
+      const refused = await send("POST", "/codespaces", ON_REPO);
+      expect(refused).toMatchObject({
+        status: 403,
+        body: { type: "codespaces-closed" },
+      });
+      expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(0);
+    } finally {
+      await set("open");
+    }
   });
 
   it("opens on a repository its person may use codespaces on, and on a branch that's there", async () => {
@@ -676,5 +701,78 @@ describe("deleting one", () => {
     expect((await read(c.id))?.expiresAt).toBe(
       at + 2 + Codespace.KEPT_LEAST_MS,
     );
+  });
+});
+
+describe("what a codespace's machine makes ready", () => {
+  const asked = async (runner: string, owner: "person" | "stranger") =>
+    await send(
+      "POST",
+      "/codespaces/opened",
+      {},
+      await runnerSeal(runner, owner),
+    );
+  const anyName: unknown = expect.any(String);
+  const noreply: unknown = expect.stringMatching(/^\d+\+[\w-]+@noreply\./);
+  const git = { name: anyName, email: noreply };
+  const setup = { devcontainer: { postCreateCommand: "pnpm install" } };
+
+  it("is its repository's branch, and the setup its person said to run at the commit they saw", async () => {
+    await world();
+    await set(repo(), { setup });
+    const c = await makeOne(ON_REPO);
+    const on = { repoId: REPO, ref: "main" };
+    expect(await asked(c.id, "person")).toEqual({
+      status: 200,
+      body: { name: "harbor", git, on, refused: null, ...setup },
+    });
+    expect(
+      await runInDurableObject(repo(), (_i, state) =>
+        state.storage.get("setupAsked"),
+      ),
+    ).toBe("?commit=" + OID);
+    // Setup left out, or no repository at all.
+    const bare = await makeOne({ ...ON_REPO, setup: false });
+    expect((await asked(bare.id, "person")).body).toMatchObject({
+      on,
+      devcontainer: null,
+    });
+    expect((await asked((await makeOne()).id, "person")).body).toEqual({
+      name: "harbor",
+      git,
+      on: null,
+      refused: null,
+      devcontainer: null,
+    });
+  });
+
+  it("is refused, saying so, once they can't read the repository; and is nobody else's to ask", async () => {
+    const cantUse: unknown = expect.stringContaining("can't use codespaces");
+    await world();
+    const c = await makeOne(ON_REPO);
+    expect((await asked("rn-other", "person")).status).toBe(404);
+    expect((await asked(c.id, "stranger")).status).toBe(404);
+    expect((await send("POST", "/codespaces/opened", {})).status).toBe(403);
+    await set(repo(), { repoView: undefined });
+    expect((await asked(c.id, "person")).body).toMatchObject({
+      refused: cantUse,
+      devcontainer: null,
+    });
+  });
+
+  it("is kept as its machine last said, by githost's clock", async () => {
+    await world();
+    const c = await makeOne();
+    expect(c.setup).toBeNull();
+    await settle();
+    const at = Date.now() + 1_000;
+    const done = { state: "done" } as const;
+    await machineSays(c.id, { setup: done, at });
+    await machineSays(c.id, { setup: { state: "cloning" }, at: at - 1 });
+    expect((await read(c.id))?.setup).toEqual(done);
+    // Its machine died before its disk was saved, so it's being set up again.
+    await machineSays(c.id, { setup: { state: "cloning" }, at: at + 1 });
+    await machineSays(c.id, { at: at + 2 });
+    expect((await read(c.id))?.setup).toEqual({ state: "cloning" });
   });
 });
