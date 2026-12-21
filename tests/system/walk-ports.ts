@@ -8,6 +8,7 @@
 // Runs in walk-machine.ts's serve. Prints what each step answered, and
 // fails on any that isn't what docs/api/codespaces.md says.
 import { writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { ghPath } from "../gh/fetch-gh.ts";
 import { machineWalk } from "./walk-machine.ts";
@@ -93,6 +94,32 @@ await machineWalk(async (w) => {
     "an edit inside reaches the page outside, live",
     { code: null, out: heard.join("\n") },
     update,
+  );
+
+  // Vite closes a connection it has kept idle for 5 s. A browser asks for a live update's changed file on that
+  // same connection, so it has to hear it's closed, or it waits for ever.
+  const idle = await new Promise<string>((done) => {
+    const from = Date.now();
+    const said: string[] = [];
+    const ask = (): boolean =>
+      socket.write("GET /main.js HTTP/1.1\r\nHost: localhost\r\n\r\n");
+    const socket = connect({ host: "127.0.0.1", port: 18173 }, ask);
+    const end = (how: string): void => {
+      socket.destroy();
+      done(
+        [...said, `${how} after ${String(Date.now() - from)} ms`].join("\n"),
+      );
+    };
+    socket.on("data", (d) => said.push(String(d).split("\r\n")[0] ?? ""));
+    socket.on("error", () => undefined);
+    socket.on("close", () => end("closed"));
+    setTimeout(ask, 9_000);
+    setTimeout(() => end("still open"), 20_000);
+  });
+  check(
+    "a connection the app closed while idle is closed outside too",
+    { code: null, out: idle },
+    idle.startsWith("HTTP/1.1 200") && idle.includes("closed after"),
   );
 
   const table = await cs("ports", ...c);

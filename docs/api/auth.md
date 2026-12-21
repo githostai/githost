@@ -237,8 +237,8 @@ their full-access token, a browser it opened, or an app they connected. A fine-g
   `pull_requests`, `checks`, `actions`, `secrets`, `variables`, `repository_hooks`, `administration`, `metadata`,
   `workflows` (write only; [Workflows](#workflows)).
   `"expires_at": null` is never. Left out, a user's expires in 90 days and an agent's never does; a
-  time is at most a year away. An agent's token made with another token ends when that one does at the
-  latest: left out, it ends then, and asking for longer is `422` with the date. `organization` lets a person's token manage the agents of an
+  time is at most a year away. A token made with another token, or in a browser one opened, ends when that one does at the
+  latest, an agent's and a person's alike: left out, it ends then, and asking for longer is `422` with the date. `organization` lets a person's token manage the agents of an
   organization they own ([Managing an organization's agents](#managing-an-organizations-agents)). `refs` narrows pushes further (an agent on `refs/heads/bot/**`), and
   `paths` narrows them to folders and files ([Path grants](#path-grants)).
 - `PATCH /api/v3/user/tokens/:id` `{"name"?, "permissions"?, "repositories"?, "expires_at"?}` →
@@ -250,7 +250,11 @@ their full-access token, a browser it opened, or an app they connected. A fine-g
   `organization` aren't changed in place (`422`), nor are a full-access token's limits. An agent's
   token takes only `name` and `expires_at`. Each change is in the account's audit log, and it takes
   hold within 60 seconds.
-- `DELETE /api/v3/user/tokens/:id` → `204`; the token stops working within 60 seconds. A revoked or expired token stays in the list for 90 days after it ended, then it's deleted ([Data retention](../selfhost/retention.md)).
+- `DELETE /api/v3/user/tokens/:id` → `204`; the token stops working within 60 seconds, and so does
+  every token it made, all the way down: those made on it or in a browser it opened, and theirs. Rotating
+  a token hands what it made to the new one. The agents it made are accounts of their own and go on
+  working: the revoke's audit entry names them, and **Revoke…** in Settings › Tokens offers to end them
+  too. Tokens made before this was recorded don't follow their maker. A revoked or expired token stays in the list for 90 days after it ended, then it's deleted ([Data retention](../selfhost/retention.md)).
 - `GET /api/v3/user/tokens/:id/agents?after=&limit=` → `{"agents": [{"login", "id", "at"}], "next"}`:
   the agents this token, or a session it opened, made, issued a token for or changed the grant of, 100 at most a page.
   It answers for a revoked token too. A person's own session or full-access token reads it.

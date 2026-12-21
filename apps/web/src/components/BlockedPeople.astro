@@ -1,0 +1,80 @@
+---
+/**
+ * Settings › Blocked users, for a person (`whose` undefined: "you") or an organization (its login):
+ * who's blocked, with Unblock on each, and a form to block someone by login. What a block does is said
+ * once, above the list, so nobody has to guess: they read what they could, and change nothing; their
+ * agents with them; someone with a standing here has to lose it first.
+ *
+ * @example <BlockedPeople rows={rows} here="/settings/blocked_users" typed="" />
+ */
+import Button from "./Button.astro";
+import Icon from "./Icon.astro";
+import Time from "./Time.astro";
+import Who from "./Who.astro";
+import type { Blocked } from "../lib/account/blocks";
+
+interface Props {
+  rows: readonly Blocked[];
+  /** Where the forms post. */
+  here: string;
+  /** The organization's login; undefined for the viewer's own list. */
+  whose?: string | undefined;
+  /** What was typed in the block form, kept after a refusal. */
+  typed: string;
+}
+
+const { rows, here, whose, typed } = Astro.props;
+const where = whose === undefined ? "your repositories" : `${whose}'s repositories`;
+const standing = whose === undefined ? "someone with a role on one of your repositories" : `a member of ${whose}, or someone with a role on one of its repositories`;
+---
+<>
+  <section aria-labelledby="bl-list-h" class="set-sec">
+    <div class="set-head">
+      <h2 id="bl-list-h">Blocked</h2>
+      {rows.length > 0 && <p class="set-count">{rows.length === 1 ? "1 person or agent" : `${String(rows.length)} people and agents`}</p>}
+    </div>
+    <div class="set-sheet">
+      {rows.length === 0 ? (
+        <p class="set-empty"><Icon name="blocked" /> Nobody is blocked.</p>
+      ) : (
+        <ul class="set-rows" aria-labelledby="bl-list-h">
+          {rows.map((b) => (
+            <li>
+              <div class="set-row">
+                <div class="set-row-main">
+                  <p class="set-row-h"><Who name={b.login} kind={b.kind === "agent" ? "agent" : "user"} size={20} /></p>
+                  <p class="set-row-d">Blocked <Time at={b.blockedAt} /></p>
+                </div>
+                <div class="set-row-side">
+                  <form method="post" action={here}>
+                    <input type="hidden" name="action" value="unblock" />
+                    <input type="hidden" name="id" value={String(b.id)} />
+                    <input type="hidden" name="login" value={b.login} />
+                    <Button size="sm" type="submit">Unblock<span class="sr-only"> {b.login}</span></Button>
+                  </form>
+                </div>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  </section>
+
+  <section aria-labelledby="bl-new-h" class="set-sec">
+    <h2 id="bl-new-h">Block someone</h2>
+    <form method="post" action={here} class="set-sheet">
+      <input type="hidden" name="action" value="block" />
+      <div class="set-body">
+        <div class="field">
+          <label for="bl-login">Their login, or an agent's <code>owner/name</code></label>
+          <input id="bl-login" type="text" name="login" required maxlength="100" autocomplete="off" spellcheck="false" value={typed} aria-describedby="bl-login-hint" />
+          <span class="hint" id="bl-login-hint">They can still read whatever they could read before. In {where} they can't open or comment on an issue or pull request, react, review or push, and neither can their agents or any agent acting for them. Roles their agents hold stay, but do nothing while the block lasts. Invitations they haven't answered are withdrawn. You can't block {standing}: remove that first.</span>
+        </div>
+      </div>
+      <div class="set-foot">
+        <Button variant="primary" type="submit">Block</Button>
+      </div>
+    </form>
+  </section>
+</>
