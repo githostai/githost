@@ -45,18 +45,25 @@ const PARTS: readonly string[] = [
   "transcript",
 ];
 
+/** The key of a part that couldn't be read, with why. */
+const UNREAD = "couldn't be read";
+
 /** The parts `facts` has nothing for: nothing was compared of these, whatever else came back the same. */
 export function notRead(facts: Record<string, unknown>): string[] {
   return PARTS.filter((p) => {
     const v = facts[p];
     return (
+      field(v, UNREAD) !== undefined ||
       v === undefined ||
       v === null ||
       v === false ||
       v === "" ||
       (typeof v === "object" && Object.keys(v).length === 0)
     );
-  }).map((p) => `${p}: the older version had nothing to compare`);
+  }).map(
+    (p) =>
+      `${p}: the older version had nothing to compare ${JSON.stringify(facts[p])}`,
+  );
 }
 
 export interface More {
@@ -155,6 +162,8 @@ export async function seedMore({
       }),
       base,
     );
+    // What the page says once, of having saved it, isn't the chart's address.
+    chart.searchParams.delete("done");
     reads.set("chart", async () =>
       (await page(chart.pathname + chart.search)).includes("By repository"),
     );
@@ -343,7 +352,10 @@ export async function seedMore({
     stopped,
     facts: async () => {
       const all: Record<string, unknown> = {};
-      for (const [name, read] of reads) all[name] = await read();
+      for (const [name, read] of reads)
+        all[name] = await read().catch((e: unknown) => ({
+          [UNREAD]: e instanceof Error ? e.message : String(e),
+        }));
       return all;
     },
     append: async () => await append(),
