@@ -771,7 +771,7 @@ function accountAnswer(s: Sent): Answer {
     return {
       status: 200,
       body: {
-        stopped: { at: 1_700_000_000_000, by: "mona", why: "" },
+        stopped: { at: 1_700_000_000_000, by: "mona", why: "", top: null },
         session: null,
       } satisfies Session.Stopped,
     };
@@ -1583,6 +1583,7 @@ const reviewListed = (
   state: "open",
   title,
   authorId: SCOUT,
+  authorRelation: "none",
   involved: [],
   createdAt: updatedAt,
   updatedAt,

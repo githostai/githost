@@ -4,6 +4,7 @@
 //
 // Calls: how it stands (2), and before it's pressed how many there are and how many are working (2), plus
 // the shell's 2; an act is one and a redirect.
+import BackLink from "../../components/BackLink.astro";
 import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import Blankslate from "../../components/Blankslate.astro";
@@ -46,6 +47,7 @@ const note = flash(Astro.url);
 const agents = (n: number) => `${String(n)} ${n === 1 ? "agent" : "agents"}`;
 ---
 <Layout title="All of your agents" section="agents" narrow>
+  <BackLink href="/agents" to="Agents" />
   <div class="tg" data-live-page data-live={at === null || at.done ? undefined : ""}>
     <PageHeader title="All of your agents" />
     <p class="sr-only" role="status" data-live-say></p>
@@ -65,7 +67,6 @@ const agents = (n: number) => `${String(n)} ${n === 1 ? "agent" : "agents"}`;
         {would.working !== null && would.working > 0 && `${agents(would.working)} ${would.working === 1 ? "is" : "are"} working now. `}Every agent you started, and every agent those started, does nothing on githost until you start them again, and those working save their work first. What each remembers, may reach and has left to spend stays.
       </Confirm>
     ))}
-    <p><a href="/agents">Back to Agents</a></p>
   </div>
 </Layout>
 <script>
@@ -74,5 +75,4 @@ const agents = (n: number) => `${String(n)} ${n === 1 ? "agent" : "agents"}`;
 </script>
 <style>
   .tg { display: grid; gap: var(--gap-rows); }
-  .tg > p { margin: 0; }
 </style>

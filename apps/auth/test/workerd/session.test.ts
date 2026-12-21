@@ -2510,17 +2510,18 @@ describe("a stopped agent", () => {
     expect(stop.status).toBe(200);
     const by = { by: "mona", at: anyNumber };
     expect(stop.body).toEqual({
-      stopped: { ...by, why: "" },
+      stopped: { ...by, why: "", top: null },
       session: { id, state: "stopping" },
     });
     expect(await sealedStop(own)).toEqual(by);
     // Its home is told why too, for its owner's listing.
-    expect(await toldHome()).toEqual({ ...by, why: "" });
+    expect(await toldHome()).toEqual({ ...by, why: "", top: null });
     expect(await stoppedIn()).toEqual({
       reason: "stopped",
       ...by,
       rank: "person",
       why: "",
+      stops: [{ ...by, why: "", top: null }],
     });
     const held = text(
       (

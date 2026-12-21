@@ -67,7 +67,7 @@ const shown = (a: Agent) => (a.login === null ? "an agent" : agentShown(a.login,
     <div class="tog-part">
       <h3>Still stopping</h3>
       <ul>
-        {stopping.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a> <span class="tog-why">{a.ending?.place === "computer" ? "its computer hasn't answered" : "its work is being saved"}{a.ending !== null && <>, since <Time at={at_(a.ending.since) ?? 0} format="words" /></>}</span></li>)}
+        {stopping.map((a) => <li><a href={accountPath(a.login ?? "", "agent")}>{shown(a)}</a> <span class="tog-why">{a.ending?.place === "computer" ? "its computer hasn't answered" : "its work is being saved"}{a.ending !== null && <>, asked <Time at={at_(a.ending.since) ?? 0} format="words" /></>}</span></li>)}
       </ul>
     </div>
   )}

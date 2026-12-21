@@ -33,7 +33,7 @@ const stopPolicies: Queue.Policies<StopMessage> = {
     why: "An agent the walk hasn't asked goes on working and spending after someone stopped everyone, or stays stopped after they were started again: nothing else carries the walk. Queued because a tree is too wide for a request, and an agent that doesn't answer is asked again with backoff. The receiver never throws, and queues its own successor while any agent waits.",
     cost: StopWalkOps.STEP_COST,
     // Each of the agents it asks may name a page of those it made, a row and two index entries each.
-    rows: { read: 1300, written: 1300 },
+    rows: { read: 2400, written: 1900 },
   },
   "stop/told": {
     kind: "must-not-be-lost",

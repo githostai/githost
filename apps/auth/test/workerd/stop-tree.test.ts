@@ -16,6 +16,7 @@ import * as StopOps from "../../src/stop/stop-ops.ts";
 import * as StopSql from "../../src/stop/stop-sql.ts";
 import * as StopWalkOps from "../../src/stop/stop-walk-ops.ts";
 import * as WalkSql from "../../src/stop/stop-walk-sql.ts";
+import type * as Walk from "../../src/stop/stop-walk.ts";
 import * as TreeSql from "../../src/tree/tree-sql.ts";
 import { AGENTS_FIXTURES } from "../fixtures/agents.ts";
 import {
@@ -26,10 +27,13 @@ import {
   construct,
   makeWorld,
   principalSeal,
+  sentTo,
   serviceSeal,
   setMembers,
   storeRunner,
 } from "./replay.ts";
+import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
+import { expectWithin } from "./rows-spent.ts";
 
 const stub = (id: number) =>
   env.AccountDomain.getByName(Account.objectName({ accountId: id }));
@@ -157,11 +161,22 @@ const stoppedOf = async (ids: readonly number[]): Promise<boolean[]> => {
   return all;
 };
 
+/** How a stopped one stands, with nothing else to say. */
+const STANDS: Walk.Stands = {
+  login: "mona/scout",
+  state: "stopped",
+  ending: null,
+  working: false,
+  outside: false,
+  own: null,
+  refused: null,
+};
+
 /** lead over two, one of them over a third; and one beside them. */
 async function team() {
   await world();
   const lead = await make("lead");
-  const scout = await make("scout");
+  const scout = await make("scouting");
   const relay = await make("relay");
   const deep = await make("deep");
   const beside = await make("beside");
@@ -202,7 +217,7 @@ describe("stopping an agent with everyone under it", () => {
       counts: { agents: 4, waiting: 0, stopped: 4 },
       agents: [
         { stands: { login: "mona/lead" } },
-        { stands: { login: "mona/scout" } },
+        { stands: { login: "mona/scouting" } },
         { stands: { login: "mona/relay" } },
         { stands: { login: "mona/deep" } },
       ],
@@ -316,14 +331,18 @@ describe("stopping an agent with everyone under it", () => {
     // Of two agents' stops, the lower agent may lift its own and not the higher's: so not both.
     await within(deep, (c) => {
       StopSql.putTree(c.sql, deep, {
-        ...mark(scout, "mona/scout"),
-        root: { id: scout, login: "mona/scout" },
+        ...mark(scout, "mona/scouting"),
+        root: { id: scout, login: "mona/scouting" },
       });
       StopSql.putTree(c.sql, deep, {
         ...mark(lead, "mona/lead"),
         root: { id: lead, login: "mona/lead" },
       });
-      const lower = { id: scout, login: "mona/scout", rank: "agent" as const };
+      const lower = {
+        id: scout,
+        login: "mona/scouting",
+        rank: "agent" as const,
+      };
       const may = StopSql.selectTrees(c.sql, deep).map(
         (m) => StopOps.compare(c, lower, m.by) >= 0,
       );
@@ -378,6 +397,91 @@ describe("stopping an agent with everyone under it", () => {
     expect(before - (await waiting())).toBe(8);
   });
 
+  it("reads and writes no more than its routes and messages declare, at a hundred agents", async () => {
+    await world();
+    expect((await construct("agent")).status).toBe(201);
+    const { person, agent } = ACCOUNTS;
+    const wide = 100;
+    await within(person, (c) => {
+      for (let i = 1; i <= wide; i++)
+        TreeSql.insertChild(c.sql, 2 ** 40 + 900_000 + i, 1);
+    });
+    // The one that's really there names a full page of its own.
+    await within(agent, (c) => {
+      for (let i = 1; i <= 50; i++)
+        TreeSql.insertChild(c.sql, 2 ** 40 + 800_000 + i, 1);
+    });
+    const top = await countRowsAt("person");
+    const under = await countRowsAt("agent");
+    await as("person", person, "PUT", "/stop/tree");
+    expectWithinRoute("PUT /stop/tree", top(), wide);
+    await as("person", person, "PUT", "/stop/tree");
+    expectWithinRoute("PUT /stop/tree", top(), wide);
+    under();
+    await as("person", person, "GET", "/stop/tree?which=all");
+    expectWithinRoute("GET /stop/tree", top(), wide);
+
+    // A step of agents that each name a full page, as the walk writes it.
+    await within(person, (c) => {
+      const due = WalkSql.due(c.sql, person, Date.now(), 8);
+      for (const [n, m] of due.entries()) {
+        WalkSql.answered(c.sql, person, m.memberId, STANDS, {
+          after: 1,
+          at: Date.now(),
+        });
+        WalkSql.add(
+          c.sql,
+          person,
+          Array.from({ length: 50 }, (_, i) => 2 ** 41 + n * 50 + i),
+          Date.now(),
+        );
+      }
+      WalkSql.nextDue(c.sql, person);
+    });
+    const step = top();
+    expectWithin("stop/step", step);
+
+    // The one that's there, asked, and started again.
+    const call = async (path: string, extra: object) => {
+      const answer = await send(
+        agent,
+        await serviceSeal("auth", "stop-tree", { for: person }),
+        "POST",
+        path,
+        {
+          root: { id: person, login: "mona", ownerId: person },
+          asked: { id: person, login: "mona", rank: "person" },
+          cause: null,
+          ...extra,
+        },
+      );
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    };
+    await call("/stop/tree", {
+      mark: {
+        at: 1,
+        by: { id: person, login: "mona", rank: "person" },
+        why: "",
+      },
+      after: 0,
+    });
+    expectWithinRoute("POST /stop/tree", under());
+    await call("/stop/tree/lift", {});
+    expectWithinRoute("POST /stop/tree/lift", under());
+    top();
+    const told = await send(
+      person,
+      await serviceSeal("auth", "stop-tree", { for: agent }),
+      "POST",
+      "/stop/told",
+      { kind: "stands", stands: STANDS },
+    );
+    expect(told.status).toBe(204);
+    expectWithinRoute("POST /stop/told", top());
+    await as("person", person, "DELETE", "/stop/tree");
+    expectWithinRoute("DELETE /stop/tree", top(), 500);
+  });
+
   it("ends a session at work, says it's stopping until its computer answers, and it carries on after", async () => {
     const { lead, scout, relay, deep } = await team();
     await storeRunner("person", false);
@@ -422,7 +526,7 @@ describe("stopping an agent with everyone under it", () => {
       agents: [
         {
           stands: {
-            login: "mona/scout",
+            login: "mona/scouting",
             state: "stopping",
             ending: { place: "computer" },
             working: true,
@@ -447,6 +551,79 @@ describe("stopping an agent with everyone under it", () => {
     expect(
       await within(relay, (c) => SessionSql.selectOpen(c.sql, relay)),
     ).toBeUndefined();
+  });
+
+  it("asks one that doesn't answer again, and holds up nobody else meanwhile", async () => {
+    const { lead, scout, relay, deep } = await team();
+    // Its stops can't be read, so it answers nothing it's asked.
+    await within(scout, (c) => {
+      c.sql.exec("ALTER TABLE StopTree RENAME TO StopTreeAway").toArray();
+    });
+    await as("person", lead, "PUT", "/stop/tree");
+    await settle(lead, [relay], 3);
+    expect(await isStopped(relay)).toBe(true);
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      done: false,
+      counts: { waiting: 1, stopped: 2 },
+      agents: [{ memberId: scout, waiting: true, stands: null }],
+    });
+    await within(scout, (c) => {
+      c.sql.exec("ALTER TABLE StopTreeAway RENAME TO StopTree").toArray();
+    });
+    // Its next try is due.
+    await within(lead, (c) => {
+      c.sql
+        .exec(
+          "UPDATE StopWalkMember SET dueAt = 0 WHERE waiting = 1 RETURNING memberId",
+        )
+        .toArray();
+      c.sql
+        .exec("UPDATE actor_queue SET scheduled = 0 RETURNING messageId")
+        .toArray();
+    });
+    await settle(lead, [scout, relay, deep]);
+    expect(await stoppedOf([scout, deep])).toEqual([true, true]);
+    expect((await as("person", lead, "GET", "/stop/tree")).body).toMatchObject({
+      done: true,
+      counts: { waiting: 0, stopped: 4 },
+    });
+  });
+
+  it("has one that was asleep judge what came while it was stopped, once it's started", async () => {
+    const { lead, scout, relay, deep } = await team();
+    await storeRunner("person", false);
+    const started = await as("person", scout, "POST", "/session", {
+      runner: null,
+      goal: null,
+      message: "work",
+      fresh: false,
+      resume: false,
+    });
+    const session = String(field(started.body, "id"));
+    await runDurableObjectAlarm(stub(scout));
+    await within(scout, (c) =>
+      SessionSql.move(
+        c.sql,
+        { accountId: scout, id: session },
+        "asleep",
+        Date.now(),
+        {},
+      ),
+    );
+    const judged = async (id: number) =>
+      (await sentTo(env.InboxDomain, "i" + String(id))).filter(
+        (sent) => field(sent.body, "again") === true,
+      );
+    await as("person", lead, "PUT", "/stop/tree");
+    await settle(lead, [scout, relay, deep], 6);
+    expect(await judged(scout)).toHaveLength(0);
+    await as("person", lead, "DELETE", "/stop/tree");
+    await settle(lead, [scout, relay, deep], 6);
+    expect(await judged(scout)).toMatchObject([
+      { path: "/asleep", body: { sessionId: session, again: true } },
+    ]);
+    // One that never had a session has nothing to wake.
+    expect(await judged(relay)).toHaveLength(0);
   });
 
   it("stops everyone a person has, and is theirs alone to ask", async () => {

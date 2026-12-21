@@ -87,10 +87,11 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     <div class="sr-id">
       <a class="sr-name" href={accountPath(a.login, "agent")} title={a.login}>{shown}</a>
       {!a.withheld && <span class="sr-when">{a.retired && said !== null && "Last said "}<Time at={said?.at ?? a.madeAt} format="words" /></span>}
-      {(whose !== null || a.working || a.retired) && (
+      {(whose !== null || a.working || a.waiting || a.retired) && (
         <span class="sr-meta">
           {whose !== null && <span>{whose}</span>}
           {a.working && <span class="sr-on">working</span>}
+          {a.waiting && <span>waiting for a place</span>}
           {a.retired && <span>Retired</span>}
         </span>
       )}
@@ -111,7 +112,7 @@ const by = trouble?.kind === "chosen" ? trouble : null;
         {long && <details class="sr-all"><summary><span class="sr-more">Show all</span><span class="sr-less">Show less</span><span class="sr-only"> of what {shown} said</span></summary></details>}
       </div>
     )}
-    {goals !== undefined && a.goal !== null && <GoalBeside goal={a.goal} login={a.login} agentId={a.id} shown={shown} viewer={goals.viewer} mayChange={mayAct && !a.retired} session={a.working ? "working" : a.asleep ? "asleep" : "none"} action={goals.action} acted={goals.acted} links={links} named={said === null ? new Set() : new Set(statusRefs(said, inView).map(refKey))} />}
+    {goals !== undefined && a.goal !== null && <GoalBeside goal={a.goal} login={a.login} agentId={a.id} shown={shown} viewer={goals.viewer} mayChange={mayAct && !a.retired} session={a.working ? "working" : a.waiting ? "waiting" : a.asleep ? "asleep" : "none"} action={goals.action} acted={goals.acted} links={links} named={said === null ? new Set() : new Set(statusRefs(said, inView).map(refKey))} />}
     {by !== null && <p class="sr-chosen">Stopped{by.top !== null && by.top.toLowerCase() !== a.login.toLowerCase() && <> with {by.top.includes("/") ? <a href={accountPath(by.top, "agent")}>{agentShown(by.top, owner)}</a> : `all of ${whoDid(by.top, viewer) === "you" ? "your" : `${by.top}'s`} agents`}</>} by {whoDid(by.by, viewer)}{by.since !== null && <> <Time at={by.since} format="words" /></>}{by.why !== null && <>: {by.why}</>}</p>}
     {trouble !== null && trouble.kind !== "chosen" && (
       <div class:list={["sr-fault", { "sr-wait": trouble.kind === "unheard" || act === "wait" }]}>
