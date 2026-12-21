@@ -59,9 +59,9 @@ import {
 } from "../../scripts/backup.ts";
 import { servePort } from "../port.ts";
 import { claimFirstAdminSession, claimIdp } from "../signin/claim.ts";
-import { makeProject } from "./project.ts";
-import { PEOPLE, seed } from "./seed.ts";
-import { unsettledCi } from "./settled.ts";
+import { makeProject } from "../upgrade/project.ts";
+import { PEOPLE, seed } from "../upgrade/seed.ts";
+import { unsettledCi } from "../upgrade/settled.ts";
 import { addStray, STRAY, STRAY_ROWS } from "./stray.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
