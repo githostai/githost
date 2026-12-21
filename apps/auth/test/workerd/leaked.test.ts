@@ -2,6 +2,8 @@
 // token and a web session found by their hashes end at once, the token's holder is told by notice,
 // and a hash that names nothing live is only counted. A connector token ends its whole connection.
 // Only a leaked claim for this account may ask.
+import { NOBODY } from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import { credentialHash } from "@githost/lib/claims-cache";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
@@ -206,7 +208,7 @@ describe("POST /credential/leaked, a connector token", () => {
     } as const;
     await runInDurableObject(stubOf("person"), (_instance, state) => {
       for (const [id, pair] of Object.entries(tokens)) {
-        ConnectorSql.insertGrant(state.storage.sql, {
+        const grant = {
           id: "g-" + id,
           clientId: "https://client.example/" + id,
           clientName: "Client " + id,
@@ -217,7 +219,10 @@ describe("POST /credential/leaked, a connector token", () => {
           endsAt: now + 3_600_000,
           lastUsedAt: now,
           revokedAt: null,
-        });
+        };
+        AuditSql.act(state.storage, { actor: NOBODY, now }, () =>
+          ConnectorSql.insertGrant(state.storage.sql, grant),
+        );
         for (const kind of ["access", "refresh"] as const)
           ConnectorSql.insertToken(state.storage.sql, {
             hash: pair[kind],
@@ -244,6 +249,17 @@ describe("POST /credential/leaked, a connector token", () => {
       unknown: 0,
       computers: [],
     });
+    // Each end is in the person's audit log, by nobody, with why.
+    const ends = await runInDurableObject(stubOf("person"), (_i, state) =>
+      AuditSql.selectAfter(state.storage.sql, 0, 100)
+        .map((r) => r.entry)
+        .filter((e) => e.what === "app" && e.after === null)
+        .map((e) => [e.before?.["app"], e.by, e.from?.why]),
+    );
+    expect(ends).toEqual([
+      ["g-a", null, "credential-leaked"],
+      ["g-b", null, "credential-leaked"],
+    ]);
     const after = await runInDurableObject(
       stubOf("person"),
       (_instance, state) =>
