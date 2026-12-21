@@ -143,7 +143,8 @@ Beside **Fork** is how many forks of it you can see, as its forks list shows the
 your own (the API's `forks_count`). A deleted fork leaves the count, and comes back to it if it's restored.
 Propose changes back with a pull request: **Compare & pull request**, on your fork after you push a
 branch, opens the comparison with the original. Or on either **Compare** page, **Compare across forks** chooses
-the repository the changes are in, or name it in the address as `<owner>:<branch>`, or
+the repository the changes are in. It lists the 30 newest forks, and takes an older one by its owner. Or name the
+repository in the address as `<owner>:<branch>`, or
 `<owner>:<repo>:<branch>` where the two names differ.
 
 A fork's **Overview** and **Code** pages say what it was forked from, and how many commits the branch
@@ -238,4 +239,4 @@ there. A repository has to be public to be mirrored, and only a person sets one 
 - [Markdown](markdown.md): how READMEs, comments and release notes render.
 - [Overview](overview.md): what a repository's first tab shows.
 - [Search](search.md): find code without cloning.
-- [Backups and restores](../selfhost/backup.md), for whoever runs the instance.
+- [Your data](../selfhost/data.md), for whoever runs the instance: exporting a repository, and what to do on a bad day.

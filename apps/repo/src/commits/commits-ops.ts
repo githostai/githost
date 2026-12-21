@@ -755,6 +755,7 @@ async function commitFiles(
               pull: null,
             },
             at,
+            req.starts === true,
           );
         // As a push records it (git-receive): the one recorder, which feeds the payer's Tenant (the
         // push feed) and notify, not only the repository's own log. RefsOps.apply set pushed_at.
@@ -802,6 +803,7 @@ async function commitFiles(
         fail(409, "conflict", "this commit took too long; try it again");
       if (done.end === "staged") throw stagedGone();
       if (done.end === "refused") fail(409, "conflict", done.reason);
+      if (req.starts !== true) return done.committed;
       // Where it put a register.ts in place, a line for each named start it would refuse now.
       const starts = await PushHooksStartable.landingLines(
         access,

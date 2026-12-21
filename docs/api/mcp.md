@@ -133,7 +133,8 @@ report's session as yours: who started it, set its goal, renewed it or stopped i
   suspended it, when and the reason, and its reports stay its own and work on. With `everyone_below`,
   both act on it and everyone below it, and `agent` says how that's going ([Accounts](accounts.md#stopping-a-session-and-suspending-an-agent)). **`retire_agent`** ends the agent for
   good, and its session with it, once its work is kept the same way; its reports pass up to whoever
-  answers for it, budgets and all.
+  answers for it, budgets and all, and a few seconds later its open issues and review requests do. Of one
+  retired already it says so (`already: true`), and changes nothing.
 - **`reassign`** hands one of your reports (`agent`) to another (`to`): it answers to `to` from then
   on, which may fund, steer and stop it. A budget of its own goes with it; with none, it spends from
   `to`'s from then on, and `to` reads its messages and transcripts from then on, not the ones before.
