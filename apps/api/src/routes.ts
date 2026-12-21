@@ -493,6 +493,15 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "POST",
+    path: "/api/admin/users/:login/standing",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "An agent's standing told again (githost#200): its home its run, and its Inbox why a message to it would wait, as they stand, changed or not, for an operator making those copies again after a deploy. The caller, the site-admin check (1), the directory (1), the Account's POST /session/retell with S(api, standing) (1). 204; 403 for anyone not a site administrator; 404 for no such account.",
+  },
+  {
+    aspect: "admin",
     method: "GET",
     path: "/api/admin/users/:login/notification-stats",
     accepts: [raw],
