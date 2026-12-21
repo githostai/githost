@@ -581,10 +581,7 @@ impl Watched {
     pub fn path_in(&self, folder: &Path, path: &str) -> String {
         let root = folder.canonicalize().unwrap_or_else(|_| folder.into());
         let at = self.dir.join(path);
-        at.strip_prefix(&root)
-            .unwrap_or(&at)
-            .to_string_lossy()
-            .into_owned()
+        crate::follow::in_folder(&at.to_string_lossy(), &root)
     }
 
     /// `f` with a way to tell whether git is told to ignore a path, which holds only for paths it doesn't have.

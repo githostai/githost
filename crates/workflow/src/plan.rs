@@ -7,11 +7,13 @@
 //! the run may have. The files may be hostile, so Repo checks what's answered all the same.
 
 use crate::expr::{self, Expr, Part, Scope, Status};
-use crate::{Job, StepKind, Workflow, filter, matrix};
+use crate::{CallSecrets, Job, StepKind, Workflow, filter, matrix};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+/// The most a call's inputs come to, as JSON: each of its jobs keeps them.
+const MAX_CALL_INPUTS: usize = 16 * 1024;
 /// The most jobs a run has, late matrices included (GitHub's limit for one matrix).
 pub const MAX_JOBS: usize = 256;
 /// Read though no workflow names them: each turns debug logging on.
@@ -131,6 +133,9 @@ pub struct Run {
     pub github: Value,
     pub inputs: Value,
     pub jobs: Vec<NewJob>,
+    /// Where the reusable workflows its jobs call are, each once: `step` is given those the commit has.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -154,8 +159,31 @@ pub struct NewJob {
     pub permissions: BTreeMap<String, String>,
     pub matrix: Map<String, Value>,
     pub strategy: Value,
-    /// It stands for a matrix that can't be worked out yet, or at all: `step` replaces it or ends it.
+    /// It stands for a matrix that can't be worked out yet, or at all, or a call of a reusable
+    /// workflow: `step` replaces it or ends it.
     pub late: bool,
+    /// One of a called workflow's jobs: `id` is its id in that file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub call: Option<CallOf>,
+}
+
+/// The call a called workflow's job is part of: one combination of the calling job.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CallOf {
+    /// The calling job's id in the run's file.
+    pub via: String,
+    /// The calling job's key and name (a matrix combination's): its jobs' keys and names start with them.
+    pub key: String,
+    pub name: String,
+    /// The called file, as the run's `calls` has it.
+    pub path: String,
+    /// Its `inputs`, worked out from the caller's `with`.
+    pub inputs: Value,
+    /// `secrets: inherit`: the caller's secrets, by their own names.
+    pub inherit: bool,
+    /// Otherwise each secret it passes on: the called workflow's name, and the caller's.
+    pub secrets: BTreeMap<String, String>,
 }
 
 /// A run's job as Repo has it.
@@ -173,6 +201,7 @@ pub struct JobNow {
     /// Its `continue-on-error`, as [`Ready`] said it.
     pub continues: bool,
     pub outputs: Map<String, Value>,
+    pub call: Option<CallOf>,
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq)]
@@ -200,6 +229,9 @@ pub struct StepIn {
     #[serde(default)]
     pub cancelled: bool,
     pub jobs: Vec<JobNow>,
+    /// The reusable workflows it calls, of those `start` named, as the commit has them.
+    #[serde(default)]
+    pub calls: Vec<File>,
 }
 
 /// In the order Repo applies them.
@@ -314,7 +346,19 @@ fn run(wf: &Workflow, e: &Event, commit: &Value) -> Result<Run, String> {
     let scope = base_scope(&github, &inputs, &vars);
     let concurrency = group(&wf.concurrency, &scope).map_err(|e| format!("{}: {e}", wf.path))?;
     let mut jobs = Vec::new();
+    let mut calls: Vec<String> = Vec::new();
     for j in &wf.jobs {
+        if let Some(c) = &j.call {
+            // Kept for its turn, which says what's wrong with a call, if anything.
+            if let Ok(p) = call_path(wf, j, &c.uses)
+                && !calls.iter().any(|x| x == p)
+            {
+                calls.push(p.to_string());
+            }
+            // Its `needs` and `if` first, then the called file's jobs take its place.
+            jobs.push(NewJob { late: true, ..job_of(wf, j, j.id.clone(), j.name.clone().unwrap_or_else(|| j.id.clone())) });
+            continue;
+        }
         match combinations(wf, j, &scope) {
             Ok(js) if !reads_needs(j) => jobs.extend(js),
             // Its matrix waits for an earlier job, or is wrong, which its turn says.
@@ -325,7 +369,7 @@ fn run(wf: &Workflow, e: &Event, commit: &Value) -> Result<Run, String> {
         return Err(format!("{} makes {} jobs; a run has at most {MAX_JOBS}", wf.path, jobs.len()));
     }
     let title = title(wf, &scope).or_else(|| subject(commit));
-    Ok(Run { path: wf.path.clone(), name: wf.display_name(), error: None, title, concurrency, github, inputs, jobs })
+    Ok(Run { path: wf.path.clone(), name: wf.display_name(), error: None, title, concurrency, github, inputs, jobs, calls })
 }
 
 /// The run's `run-name`, as GitHub evaluates it: with `github`, `inputs` and `vars`. One that fails
@@ -363,7 +407,44 @@ fn reads_needs(j: &Job) -> bool {
 }
 
 fn job_of(wf: &Workflow, j: &Job, key: String, name: String) -> NewJob {
-    NewJob { id: j.id.clone(), key, name, needs: j.needs.clone(), permissions: crate::job_permissions(wf, j), matrix: Map::new(), strategy: json!({}), late: false }
+    NewJob { id: j.id.clone(), key, name, needs: j.needs.clone(), permissions: crate::job_permissions(wf, j), matrix: Map::new(), strategy: json!({}), late: false, call: None }
+}
+
+/// Where the reusable workflow a job calls is: only `./.github/workflows/*`, for now, the commit's
+/// own. Err says why it can't be called.
+fn call_path<'a>(wf: &Workflow, j: &Job, uses: &'a str) -> Result<&'a str, String> {
+    let at = |why: String| format!("{}: jobs.{}.uses: {why}", wf.path, j.id);
+    let Some(path) = uses.strip_prefix("./") else {
+        return Err(at(format!("{uses:?} is in another repository or at another ref, and githost calls only a reusable workflow of this commit's own, as ./.github/workflows/<file>")));
+    };
+    if !path.starts_with(".github/workflows/") || path.contains("..") || path.contains('@') {
+        return Err(at(format!("{uses:?} isn't a workflow file of this repository's (./.github/workflows/<file>.yml)")));
+    }
+    if j.concurrency.is_some() {
+        return Err(at("githost doesn't hold a concurrency group for a call yet; put concurrency on the called workflow's jobs".into()));
+    }
+    Ok(path)
+}
+
+/// The workflow a job calls, if it can be called: one of the run's `calls`, reusable, and making no calls of its own.
+fn called_workflow<'a>(files: &'a Files, j: &Job, uses: &str) -> Result<&'a Workflow, String> {
+    let path = call_path(files.run, j, uses)?;
+    let at = |why: String| format!("{}: jobs.{}.uses: {why}", files.run.path, j.id);
+    let called = match files.called.get(path) {
+        None => return Err(at(format!("{uses:?} isn't a workflow file in this commit"))),
+        Some(Err(e)) => return Err(at(format!("{path} can't be read: {e}"))),
+        Some(Ok(w)) => w,
+    };
+    if called.on.workflow_call.is_none() {
+        return Err(at(format!("{} isn't a reusable workflow: its on: has no workflow_call", called.path)));
+    }
+    if let Some(inner) = called.jobs.iter().find(|x| x.call.is_some()) {
+        return Err(at(format!("{} calls another reusable workflow itself (jobs.{}), and githost runs one level of calls for now", called.path, inner.id)));
+    }
+    if called.concurrency.is_some() {
+        return Err(at(format!("{} has a concurrency group of its own, and githost doesn't hold one for a call yet; put concurrency on its jobs", called.path)));
+    }
+    Ok(called)
 }
 
 /// The job's matrix expanded, keyed and named as on GitHub; itself when it has none.
@@ -419,20 +500,64 @@ impl JobNow {
         self.strategy["fail-fast"].as_bool().unwrap_or(true)
     }
     fn of(n: &NewJob) -> JobNow {
-        JobNow { id: n.id.clone(), key: n.key.clone(), matrix: n.matrix.clone(), strategy: n.strategy.clone(), ..Default::default() }
+        JobNow { id: n.id.clone(), key: n.key.clone(), matrix: n.matrix.clone(), strategy: n.strategy.clone(), call: n.call.clone(), ..Default::default() }
     }
+    /// Whether it's of the same call as `other`, or both are the run's own.
+    fn beside(&self, other: &JobNow) -> bool {
+        self.call.as_ref().map(|c| &c.key) == other.call.as_ref().map(|c| &c.key)
+    }
+    /// Whether `q` is (one of) the job this one names as `id` in its `needs`: one of its own file's
+    /// jobs, or, for one of the run's own, every job of a call that `id` makes.
+    fn needs_from(&self, q: &JobNow, id: &str) -> bool {
+        (self.beside(q) && q.id == id) || (self.call.is_none() && q.call.as_ref().is_some_and(|c| c.via == id))
+    }
+}
+
+/// The run's file and the reusable workflows it calls, parsed.
+struct Files<'a> {
+    run: &'a Workflow,
+    /// Each by its path; one that doesn't parse, why, for the call that names it to say.
+    called: &'a HashMap<String, Result<Workflow, String>>,
+}
+
+impl Files<'_> {
+    /// The file a job is of.
+    fn of(&self, j: &JobNow) -> Option<&Workflow> {
+        match &j.call {
+            None => Some(self.run),
+            Some(c) => self.called.get(&c.path)?.as_ref().ok(),
+        }
+    }
+    fn job(&self, j: &JobNow) -> Option<&Job> {
+        self.of(j)?.job(&j.id)
+    }
+}
+
+/// The run's contexts as a job reads them: a called job's `inputs` are its call's.
+fn base_of(base: &Scope, j: &JobNow) -> Scope {
+    let mut s = base.clone();
+    if let Some(c) = &j.call {
+        s.set("inputs", c.inputs.clone());
+    }
+    s
 }
 
 /// What a run does next, from its jobs as they stand. Err when its file can't be read, which a run
 /// that started says only if what planned it and this disagree.
 pub fn step(i: &StepIn) -> Result<StepOut, String> {
     let wf = crate::parse(&i.path, &i.source).map_err(|e| e.to_string())?;
+    let mut called = HashMap::new();
+    for f in &i.calls {
+        called.insert(f.path.clone(), crate::parse(&f.path, &f.content).map_err(|e| e.to_string()));
+    }
+    let files = Files { run: &wf, called: &called };
     let base = base_scope(&i.github, &i.inputs, &i.vars);
     let mut jobs = i.jobs.clone();
     let mut out = StepOut::default();
     for j in &jobs {
-        if wf.job(&j.id).is_none() {
-            return Err(format!("{} has no job {:?}", i.path, j.id));
+        if files.job(j).is_none() {
+            let path = j.call.as_ref().map_or(i.path.as_str(), |c| c.path.as_str());
+            return Err(format!("{path} has no job {:?}", j.id));
         }
     }
     // A job that ends here can let another go, so until nothing changes.
@@ -444,7 +569,7 @@ pub fn step(i: &StepIn) -> Result<StepOut, String> {
                 n += 1;
                 continue;
             }
-            match turn(&wf, i, &base, &jobs, n) {
+            match turn(&files, i, &base, &jobs, n) {
                 Turn::Wait => n += 1,
                 Turn::End(conclusion, error) => {
                     let j = &mut jobs[n];
@@ -470,7 +595,7 @@ pub fn step(i: &StepIn) -> Result<StepOut, String> {
         }
         // One said to be ready before a job of its matrix ended failed here doesn't start after all.
         for n in 0..jobs.len() {
-            if jobs[n].state == State::Active && jobs[n].fail_fast() && sibling_failed(&wf, &base, &jobs, &jobs[n]) {
+            if jobs[n].state == State::Active && jobs[n].fail_fast() && sibling_failed(&files, &base, &jobs, &jobs[n]) {
                 let key = jobs[n].key.clone();
                 if let Some(at) = out.ready.iter().position(|r| r.key == key) {
                     out.ready.remove(at);
@@ -485,7 +610,7 @@ pub fn step(i: &StepIn) -> Result<StepOut, String> {
             break;
         }
     }
-    out.cancel = jobs.iter().filter(|j| j.state == State::Active && j.fail_fast() && sibling_failed(&wf, &base, &jobs, j)).map(|j| j.key.clone()).collect();
+    out.cancel = jobs.iter().filter(|j| j.state == State::Active && j.fail_fast() && sibling_failed(&files, &base, &jobs, j)).map(|j| j.key.clone()).collect();
     Ok(out)
 }
 
@@ -498,10 +623,10 @@ enum Turn {
 
 /// Another of the job's matrix failed, and wasn't allowed to. One that only asked for a machine githost
 /// doesn't have says nothing about the code, so it stops the others only where the file says fail-fast.
-fn sibling_failed(wf: &Workflow, base: &Scope, jobs: &[JobNow], j: &JobNow) -> bool {
-    let Some(job) = wf.job(&j.id) else { return false };
+fn sibling_failed(files: &Files, base: &Scope, jobs: &[JobNow], j: &JobNow) -> bool {
+    let Some(job) = files.job(j) else { return false };
     let written = job.strategy.as_ref().is_some_and(|s| s.fail_fast.is_some());
-    jobs.iter().filter(|q| q.id == j.id && q.key != j.key && q.state == State::Done && q.result() == "failure").any(|q| written || !matches!(machine(job, &job_scope(base, job, jobs, q)), Err((true, _))))
+    jobs.iter().filter(|q| q.id == j.id && q.beside(j) && q.key != j.key && q.state == State::Done && q.result() == "failure").any(|q| written || !matches!(machine(job, &job_scope(files, &base_of(base, q), job, jobs, q)), Err((true, _))))
 }
 
 /// The size of the machine the job's `runs-on` asks for (none: the default), if githost has it. If
@@ -518,25 +643,27 @@ fn machine(job: &Job, scope: &Scope) -> Result<crate::runs_on::Machine, (bool, S
 }
 
 /// What the job's own keys read: the run's contexts, the jobs it needs, and its place in its matrix.
-fn job_scope(base: &Scope, job: &Job, jobs: &[JobNow], now: &JobNow) -> Scope {
+fn job_scope(files: &Files, base: &Scope, job: &Job, jobs: &[JobNow], now: &JobNow) -> Scope {
     let mut s = base.clone();
-    s.set("needs", needs_context(job, jobs));
+    s.set("needs", needs_context(files, job, jobs, now));
     s.set("matrix", Value::Object(now.matrix.clone()));
     s.set("strategy", now.strategy.clone());
     s
 }
 
-fn turn(wf: &Workflow, i: &StepIn, base: &Scope, jobs: &[JobNow], n: usize) -> Turn {
+fn turn(files: &Files, i: &StepIn, run_base: &Scope, jobs: &[JobNow], n: usize) -> Turn {
     let now = &jobs[n];
+    let Some(wf) = files.of(now) else { return Turn::Wait };
     let Some(job) = wf.job(&now.id) else { return Turn::Wait };
-    if i.cancelled || (now.fail_fast() && sibling_failed(wf, base, jobs, now)) {
+    if i.cancelled || (now.fail_fast() && sibling_failed(files, run_base, jobs, now)) {
         return Turn::End("cancelled", None);
     }
-    let needed = || jobs.iter().filter(|q| job.needs.contains(&q.id));
+    let base = &base_of(run_base, now);
+    let needed = || jobs.iter().filter(|q| job.needs.iter().any(|id| now.needs_from(q, id)));
     if needed().any(|q| q.state != State::Done) {
         return Turn::Wait;
     }
-    let needs = needs_context(job, jobs);
+    let needs = needs_context(files, job, jobs, now);
     let mut scope = base.clone();
     scope.set("needs", needs.clone());
     scope.status = Status {
@@ -552,9 +679,18 @@ fn turn(wf: &Workflow, i: &StepIn, base: &Scope, jobs: &[JobNow], n: usize) -> T
             Ok(false) => return Turn::End("skipped", None),
             Ok(true) => {}
         }
-        return match combinations(wf, job, &scope) {
+        let made = match (&job.call, &now.call) {
+            (Some(_), _) => expand_call(files, base, job, &scope),
+            (None, Some(c)) => combinations(wf, job, &scope).map(|new| {
+                let perms = files.run.job(&c.via).map(|caller| crate::job_permissions(files.run, caller)).unwrap_or_default();
+                new.into_iter().map(|n| in_call(n, c, &perms)).collect()
+            }),
+            (None, None) => combinations(wf, job, &scope),
+        };
+        let what = if job.call.is_some() { "its call" } else { "its matrix" };
+        return match made {
             Err(e) => wrong(e),
-            Ok(new) if jobs.len() - 1 + new.len() > MAX_JOBS => wrong(format!("jobs.{}: its matrix makes {} jobs, and a run has at most {MAX_JOBS}", job.id, new.len())),
+            Ok(new) if jobs.len() - 1 + new.len() > MAX_JOBS => wrong(format!("jobs.{}: {what} makes {} jobs, and a run has at most {MAX_JOBS}", job.id, new.len())),
             Ok(new) => Turn::Expand(new),
         };
     }
@@ -574,7 +710,7 @@ fn turn(wf: &Workflow, i: &StepIn, base: &Scope, jobs: &[JobNow], n: usize) -> T
         Err((_, why)) => return wrong(why),
     };
     let most = expr::to_number(&now.strategy["max-parallel"]);
-    let active = jobs.iter().filter(|q| q.id == now.id && q.state == State::Active).count();
+    let active = jobs.iter().filter(|q| q.id == now.id && q.beside(now) && q.state == State::Active).count();
     if job.strategy.is_some() && most.is_finite() && most >= 1.0 && active as f64 >= most {
         return Turn::Wait;
     }
@@ -587,6 +723,10 @@ fn turn(wf: &Workflow, i: &StepIn, base: &Scope, jobs: &[JobNow], n: usize) -> T
         Err(e) => return wrong(format!("jobs.{}.continue-on-error: {e}", job.id)),
     };
     let (names, all_secrets) = secrets(wf, job, &scope);
+    let (names, all_secrets) = match &now.call {
+        Some(c) => passed_on(names, all_secrets, c),
+        None => (names, all_secrets),
+    };
     Turn::Ready(Box::new(Ready { key: now.key.clone(), needs, concurrency, continues, secrets: names.into_iter().collect(), all_secrets, instance, computer }))
 }
 
@@ -599,15 +739,141 @@ fn holds(job: &Job, scope: &Scope) -> Result<bool, String> {
 
 /// `needs.<id>.result` and `.outputs`. A matrix's result is the worst of its jobs', and its outputs
 /// are merged in order, a later job's over an earlier's.
-fn needs_context(job: &Job, jobs: &[JobNow]) -> Value {
+fn needs_context(files: &Files, job: &Job, jobs: &[JobNow], now: &JobNow) -> Value {
     let mut out = Map::new();
     for id in &job.needs {
-        let of = || jobs.iter().filter(|q| &q.id == id);
-        let result = ["failure", "cancelled", "skipped"].into_iter().find(|r| of().any(|q| q.result() == *r)).unwrap_or("success");
-        let outputs: Map<String, Value> = of().flat_map(|q| q.outputs.clone()).collect();
+        let of = || jobs.iter().filter(|q| now.needs_from(q, id));
+        let result = worst(of());
+        let mut outputs: Map<String, Value> = of().filter(|q| q.beside(now)).flat_map(|q| q.outputs.clone()).collect();
+        // A call's outputs are its workflow's, from its jobs: each call's in turn, a later one's over an earlier's.
+        let mut calls: Vec<&CallOf> = Vec::new();
+        for c in of().filter_map(|q| q.call.as_ref().filter(|_| !q.beside(now))) {
+            if !calls.iter().any(|x| x.key == c.key) {
+                calls.push(c);
+            }
+        }
+        for c in calls {
+            outputs.extend(call_outputs(files, c, jobs));
+        }
         out.insert(id.clone(), json!({"result": result, "outputs": outputs}));
     }
     Value::Object(out)
+}
+
+/// The worst result of some jobs, as `needs.<id>.result` says it of a matrix or a call.
+fn worst<'a>(of: impl Iterator<Item = &'a JobNow> + Clone) -> &'static str {
+    ["failure", "cancelled", "skipped"].into_iter().find(|r| of.clone().any(|q| q.result() == *r)).unwrap_or("success")
+}
+
+/// A call's `outputs`, as its workflow's `on.workflow_call.outputs` work them out from its jobs.
+fn call_outputs(files: &Files, c: &CallOf, jobs: &[JobNow]) -> Map<String, Value> {
+    let mut out = Map::new();
+    let Some(Ok(wf)) = files.called.get(&c.path) else { return out };
+    let Some(wc) = &wf.on.workflow_call else { return out };
+    let mut ctx = Map::new();
+    for j in &wf.jobs {
+        let of = || jobs.iter().filter(|q| q.id == j.id && q.call.as_ref().is_some_and(|x| x.key == c.key));
+        let outputs: Map<String, Value> = of().flat_map(|q| q.outputs.clone()).collect();
+        ctx.insert(j.id.clone(), json!({"result": worst(of()), "outputs": outputs}));
+    }
+    let mut s = Scope::default();
+    s.set("jobs", Value::Object(ctx));
+    s.set("inputs", c.inputs.clone());
+    for (name, value) in &wc.outputs {
+        out.insert(name.clone(), json!(expr::eval_string(value, &s).unwrap_or_default()));
+    }
+    out
+}
+
+/// One of a call's jobs: keyed and named under the calling job's, as GitHub shows it, with no more
+/// permission than the calling job has.
+fn in_call(n: NewJob, call: &CallOf, caller: &crate::Permissions) -> NewJob {
+    let permissions = n
+        .permissions
+        .iter()
+        .filter_map(|(scope, level)| {
+            let most = caller.get(scope)?;
+            Some((scope.clone(), if most == "read" { "read".to_string() } else { level.clone() }))
+        })
+        .collect();
+    NewJob { key: format!("{} / {}", call.key, n.key), name: format!("{} / {}", call.name, n.name), permissions, call: Some(call.clone()), ..n }
+}
+
+/// A calling job's turn: for each combination of its matrix, the called workflow's jobs, with its
+/// `with` as their `inputs` and the secrets it passes on.
+fn expand_call(files: &Files, base: &Scope, job: &Job, scope: &Scope) -> Result<Vec<NewJob>, String> {
+    let Some(c) = &job.call else { return Ok(Vec::new()) };
+    let called = called_workflow(files, job, &c.uses)?;
+    let path = called.path.as_str();
+    let wc = called.on.workflow_call.clone().unwrap_or_default();
+    let (inherit, secrets) = call_secrets(job, &wc, called)?;
+    let perms = crate::job_permissions(files.run, job);
+    let mut out = Vec::new();
+    for combo in combinations(files.run, job, scope)? {
+        let mut s = scope.clone();
+        s.set("matrix", Value::Object(combo.matrix.clone()));
+        s.set("strategy", combo.strategy.clone());
+        let mut given = Map::new();
+        for (k, v) in &c.with {
+            given.insert(k.clone(), expr::eval_deep(v, &s).map_err(|e| format!("jobs.{}.with.{k}: {e}", job.id))?);
+        }
+        let inputs = typed_inputs(&wc.inputs, &given, &s, &called.path).map_err(|e| format!("jobs.{}: {e}", job.id))?;
+        if inputs.to_string().len() > MAX_CALL_INPUTS {
+            return Err(format!("jobs.{}.with: its inputs come to more than {MAX_CALL_INPUTS} bytes; pass large values between jobs as artifacts", job.id));
+        }
+        let call = CallOf { via: job.id.clone(), key: combo.key, name: combo.name, path: path.into(), inputs: inputs.clone(), inherit, secrets: secrets.clone() };
+        let mut cs = base.clone();
+        cs.set("inputs", inputs);
+        for j in &called.jobs {
+            let late = || vec![NewJob { late: true, ..job_of(called, j, j.id.clone(), j.name.clone().unwrap_or_else(|| j.id.clone())) }];
+            let made = match combinations(called, j, &cs) {
+                Ok(js) if !reads_needs(j) => js,
+                _ => late(),
+            };
+            out.extend(made.into_iter().map(|n| in_call(n, &call, &perms)));
+        }
+    }
+    Ok(out)
+}
+
+/// What a call passes on of its caller's secrets: all, by their own names (`inherit`), or each the
+/// called workflow names, from one of the caller's. Its required ones have to be passed.
+fn call_secrets(job: &Job, wc: &crate::WorkflowCall, called: &Workflow) -> Result<(bool, BTreeMap<String, String>), String> {
+    let Some(c) = &job.call else { return Ok((false, BTreeMap::new())) };
+    // Debug logging's are the run's own, whatever is passed on.
+    let mut map: BTreeMap<String, String> = DEBUG_SECRETS.iter().map(|s| (s.to_string(), s.to_string())).collect();
+    match &c.secrets {
+        CallSecrets::Inherit => return Ok((true, BTreeMap::new())),
+        CallSecrets::None => {}
+        CallSecrets::Map(given) => {
+            for (name, t) in given {
+                if !wc.secrets.iter().any(|(n, _)| n == name) {
+                    return Err(format!("jobs.{}.secrets.{name}: {} has no secret {name}", job.id, called.path));
+                }
+                let from = secret_named(t).ok_or_else(|| format!("jobs.{}.secrets.{name}: githost passes a secret on as ${{{{ secrets.NAME }}}}, not {t:?}", job.id))?;
+                map.insert(name.clone(), from);
+            }
+        }
+    }
+    if let Some((name, _)) = wc.secrets.iter().find(|(n, required)| *required && !map.contains_key(n)) {
+        return Err(format!("jobs.{}: {} requires the secret {name}, and the call doesn't pass it", job.id, called.path));
+    }
+    Ok((false, map))
+}
+
+/// The secret a call's `${{ secrets.NAME }}` passes on, upper-cased; none for anything else.
+fn secret_named(t: &str) -> Option<String> {
+    let inner = t.trim().strip_prefix("${{")?.strip_suffix("}}")?.trim();
+    let name = inner.strip_prefix("secrets.")?;
+    (!name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).then(|| name.to_ascii_uppercase())
+}
+
+/// A called job's secrets as its caller has them: those its call passes on, by the caller's names.
+fn passed_on(names: BTreeSet<String>, all: bool, c: &CallOf) -> (BTreeSet<String>, bool) {
+    if c.inherit {
+        return (names, all);
+    }
+    (c.secrets.iter().filter(|(called, _)| all || names.contains(*called)).map(|(_, caller)| caller.clone()).collect(), false)
 }
 
 /// The secrets a job names, upper-cased, and whether it reads them in a way that names none.
@@ -735,15 +1001,21 @@ fn each_in(s: Option<&str>, see: &mut dyn FnMut(&Expr)) {
 
 /// `inputs` for a workflow_dispatch: given values typed, defaults filled, required checked.
 fn inputs(wf: &Workflow, e: &Event) -> Result<Value, String> {
-    let mut out = Map::new();
     let Some(disp) = wf.on.workflow_dispatch.as_ref().filter(|_| e.event == "workflow_dispatch") else {
-        return Ok(Value::Object(out));
+        return Ok(Value::Object(Map::new()));
     };
-    let given = e.inputs.clone().unwrap_or_default();
-    for i in &disp.inputs {
-        let v = given.get(&i.name).cloned().filter(|v| !v.is_null()).or_else(|| i.default.clone());
+    typed_inputs(&disp.inputs, &e.inputs.clone().unwrap_or_default(), &Scope::default(), &wf.path)
+}
+
+/// Inputs as `inputs` has them: `given` typed as each is declared, defaults (worked out in `scope`)
+/// filled, required ones checked, and none that isn't declared.
+fn typed_inputs(declared: &[crate::Input], given: &Map<String, Value>, scope: &Scope, path: &str) -> Result<Value, String> {
+    let mut out = Map::new();
+    for i in declared {
+        let default = || i.default.as_ref().map(|d| expr::eval_deep(d, scope).unwrap_or_else(|_| d.clone()));
+        let v = given.get(&i.name).cloned().filter(|v| !v.is_null()).or_else(default);
         let v = match (v, i.kind.as_str()) {
-            (None, _) if i.required => return Err(format!("Input '{}' is required by {}", i.name, wf.path)),
+            (None, _) if i.required => return Err(format!("Input '{}' is required by {path}", i.name)),
             (None, "boolean") => json!(false),
             (None, _) => json!(""),
             (Some(v), "boolean") => json!(v == json!(true) || expr::to_string(&v) == "true"),
@@ -764,9 +1036,9 @@ fn inputs(wf: &Workflow, e: &Event) -> Result<Value, String> {
         };
         out.insert(i.name.clone(), v);
     }
-    if let Some(k) = given.keys().find(|k| !disp.inputs.iter().any(|i| &&i.name == k)) {
-        let names: Vec<&str> = disp.inputs.iter().map(|i| i.name.as_str()).collect();
-        return Err(format!("Unexpected input '{k}': {} defines {}", wf.path, names.join(", ")));
+    if let Some(k) = given.keys().find(|k| !declared.iter().any(|i| &&i.name == k)) {
+        let names: Vec<&str> = declared.iter().map(|i| i.name.as_str()).collect();
+        return Err(format!("Unexpected input '{k}': {path} defines {}", names.join(", ")));
     }
     Ok(Value::Object(out))
 }

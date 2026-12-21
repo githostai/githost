@@ -117,6 +117,17 @@ void test("a computer that's offline is named, for its person, as auth writes it
   assert.equal(computerOf(null), undefined);
 });
 
+void test("an agent in a codespace of the viewer's own says which, and one that isn't named is only not theirs", () => {
+  const codespace = { name: "harbor-8-x", displayName: "harbor-8", held: null };
+  assert.deepEqual(refusalOf(409, "in-codespace", "m", { codespace }), {
+    kind: "in-codespace",
+    in: codespace,
+  });
+  assert.deepEqual(refusalOf(409, "in-codespace", "m", {}), {
+    kind: "not-yours",
+  });
+});
+
 void test("no session is no machine, and a session in Claude Code through the plugin has none here either", () => {
   assert.deepEqual(refusalOf(409, "no-machine", "m"), { kind: "no-machine" });
   assert.deepEqual(refusalOf(409, "in-claude-code", "m"), {

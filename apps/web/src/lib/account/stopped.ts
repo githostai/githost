@@ -1,7 +1,7 @@
 // "Which of my agents aren't running, and why?" (program#379): every agent of a person's or an
 // organization's as auth keeps its tree, filtered to those with no live session, each with why its
 // last session ended in the runner's or Claude Code's own words (the owner's Tenant has its newest
-// session moment), the goal it had, and whether the viewer may start it again (auth judges, per
+// run), the goal it had, and whether the viewer may start it again (auth judges, per
 // agent, as a start would: StopOps.standingOf).
 //
 // A tree page is 50 agents, and the filter keeps those of them that aren't running: a page can
@@ -27,7 +27,7 @@ export type SessionNow = Tenant.Status.AgentNow;
 export interface StoppedRow {
   readonly login: string;
   readonly session: ShownCompact;
-  /** Its newest session moment: why it isn't running, with the runner's words. Null: none known. */
+  /** Its run as last told: why it isn't running, as its cause. Null: none known. */
   readonly now: SessionNow | null;
   /** When its last session ended; null where githost has none that ended. */
   readonly endedAt: number | null;
@@ -115,7 +115,7 @@ export async function stoppedPage(
   };
 }
 
-/** Each of `ids`' newest session moment, from the owner's Tenant (1): none where it won't say. */
+/** Each of `ids`' runs as last told, from the owner's Tenant (1): none where it won't say. */
 async function sessionMoments(
   s: Services,
   owner: AgentsOwner,

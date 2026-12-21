@@ -184,6 +184,12 @@ pub trait Machine: Send + Sync {
     fn keeps(&self) -> Option<PathBuf> {
         None
     }
+    /// What to start in the place of a person's `shell`, that becomes it once it can start where they work
+    /// (first_shell.rs). `first`: it's their first terminal.
+    fn before(&self, shell: &str, first: bool) -> Option<Vec<String>> {
+        let _ = (shell, first);
+        None
+    }
     /// What a person's first terminal says before its shell does, as lines.
     fn greeting(&self) -> Option<String> {
         None
@@ -278,7 +284,6 @@ pub struct Door {
     tunnels: AtomicUsize,
     open: AtomicUsize,
     /// Requests to apps' ports being carried.
-    #[cfg_attr(not(unix), expect(dead_code, reason = "no app's port on Windows"))]
     apps: AtomicUsize,
     #[cfg(unix)]
     terminals: Arc<crate::terminals::Terminals>,
@@ -309,6 +314,7 @@ impl Door {
             self.terminals.open(by, &Which::New, None, |_| Setup {
                 shell: &program,
                 run: None,
+                before: self.machine.before(&program, true),
                 folder: &folder,
                 env: &env,
                 // The window that joins it gives its own size.
@@ -891,6 +897,7 @@ fn plain(status: u16, text: &str) -> Vec<u8> {
 }
 
 /// `plain`, with these headers beside its own.
+#[cfg(unix)]
 pub(crate) fn plain_with(status: u16, text: &str, more: &[(&str, &str)]) -> Vec<u8> {
     typed_with(status, refusal_type(status), text, more)
 }
@@ -2430,6 +2437,10 @@ fn shell(
         Setup {
             shell: &program,
             run: agent.as_ref().map(|a| a.show.clone()),
+            before: match session {
+                None => machine.before(&program, first),
+                Some(_) => None,
+            },
             folder: &folder,
             env: &env,
             cols: cols.clamp(2, 1000),

@@ -657,6 +657,9 @@ it, or the first one up its chain that is taking its own deliveries, else the pe
 To an agent the line is `delegated`, so it wakes one that's asleep. A person gets one line for all the
 agents one runner left at once.
 
+A session that has just come up, started or woken, has a minute before any of this counts: its plugin is
+still starting. Something sent to it in that minute and still not taken by the end of it marks it then.
+
 A session can also be unheard before anything is sent to it. If its runner sends a turn's
 transcript and the plugin hasn't reported anything since the session came up, the plugin
 couldn't reach githost: the turn ran without reading the session, and its goal went unheard with
