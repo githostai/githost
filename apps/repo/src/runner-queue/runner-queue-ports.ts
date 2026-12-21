@@ -56,7 +56,7 @@ async function refusalOf(
 /** Ask the engine about one runner's container, under repo's seal for its agent, or its person. */
 async function ask(
   env: Env,
-  path: "boot" | "forget",
+  path: "boot" | "forget" | "idle",
   runner: Ctx.Boot,
 ): Promise<Response> {
   const seal = await mintRepoSeal(env.SERVICE_KEYS, {
@@ -85,15 +85,20 @@ async function ask(
   return new Response(res.body, res);
 }
 
-async function forget(env: Env, runner: Ctx.Boot): Promise<boolean> {
+/** Whether the engine took it; a refusal is logged. */
+async function taken(
+  env: Env,
+  path: "forget" | "idle",
+  runner: Ctx.Boot,
+): Promise<boolean> {
   try {
-    const res = await ask(env, "forget", runner);
+    const res = await ask(env, path, runner);
     const text = await res.text();
     if (!res.ok)
-      console.error("runner-queue forget", runner.runnerId, res.status, text);
+      console.error("runner-queue " + path, runner.runnerId, res.status, text);
     return res.ok;
   } catch (error) {
-    console.error("runner-queue forget " + runner.runnerId, error);
+    console.error("runner-queue " + path + " " + runner.runnerId, error);
     return false;
   }
 }
@@ -162,7 +167,8 @@ function portsFromEnv(env: Env): Ctx.Ports {
   return {
     boot: (runner) => boot(env, runner),
     machine: (runner, op, request) => machine(env, runner, op, request),
-    forget: (runner) => forget(env, runner),
+    forget: (runner) => taken(env, "forget", runner),
+    idle: (runner) => taken(env, "idle", runner),
     async sendMoves(messages) {
       await env.SessionMovedQueue.sendBatch(messages.map((body) => ({ body })));
     },
