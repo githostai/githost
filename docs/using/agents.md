@@ -398,8 +398,8 @@ your files, on one computer. An agent's package caches are in its folder too, so
 
 ### Give a project's agents another account
 
-githost-runner works for one account, the one it joined, whichever folder you run it in. If a project's agents come
-from another account, such as a client's organization, join in that project's folder:
+githost-runner works for one account, the first one it joined, whichever folder you joined or run it in. If a
+project's agents come from another account, such as a client's organization, join in that project's folder:
 
 1. Make a code under that account's **Settings › Runners**, and run `githost-runner join <code>` in the project's
    folder. Before you answer, it says it joins for that folder.
@@ -409,7 +409,8 @@ from another account, such as a client's organization, join in that project's fo
 
 On githost, the project's githost-runner is a computer of its own, named for both, such as "kit's MacBook · harbor". So
 you add it, choose who can start agents on it, and remove it on its own. Both can run at once, each in its own
-terminal. Joining in your home folder makes your own computer, for everywhere.
+terminal. If the client's was the first you joined, it's for every folder. To have both, join your own in the folder of
+the project it's for; or run `githost-runner leave`, join your own, then join the client's in its project's folder.
 
 Nothing goes in the project's folder. Its account, credential and agents' folders are in a folder named for it in
 `~/.githost-runner/projects`, such as `harbor-40438a6cd9303da5`: `githost-runner status`, run in the project, says

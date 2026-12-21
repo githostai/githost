@@ -733,7 +733,8 @@ async function walk(
   says("**Make a code.**");
   const page = await makeCode(BASE, { session: ines.session, org: "quarry" });
   says("githost-runner join ");
-  let running = await joins(page);
+  // Pasted in an editor's terminal, which opens in a project: it's for the whole computer all the same.
+  let running = await joins(page, project);
   const joined = running.said();
   check(
     "join: the computer is on githost",
@@ -744,6 +745,13 @@ async function walk(
     "join: it says what it changes first",
     joined.indexOf(".claude.json") > 0 &&
       joined.indexOf(".claude.json") < joined.indexOf("[y/N]"),
+    joined,
+  );
+  check(
+    "join, in a project's folder: it says it's for the whole computer",
+    joined
+      .replaceAll(/\s+/g, " ")
+      .includes("whichever folder you run githost-runner in"),
     joined,
   );
   check(

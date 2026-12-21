@@ -18,6 +18,9 @@ use std::time::{Duration, Instant};
 
 const TOKEN: &str = "ghn_made-up-for-these-tests"; // secrets-ok
 
+/// A code of another account's.
+const CLIENTS: &str = "HARB0RHARB0R";
+
 /// What the page's person does, once this computer's has said yes.
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -46,11 +49,15 @@ impl Githost {
                 let path = rq.url().to_string();
                 seen.lock().unwrap().push((path.clone(), body.clone()));
                 let (status, answer) = match path.as_str() {
-                    "/api/runner/join" if body["code"] == "7QK2M4XD9TWH" => (
-                        200,
-                        json!({ "join": "j1", "account": "ada\u{1b}[2K", "account_type": "Organization",
+                    "/api/runner/join"
+                        if body["code"] == "7QK2M4XD9TWH" || body["code"] == CLIENTS =>
+                    {
+                        (
+                            200,
+                            json!({ "join": "j1", "account": if body["code"] == CLIENTS { "harbor-co" } else { "ada\u{1b}[2K" }, "account_type": "Organization",
                                 "words": ["amber", "otter", "field"], "expires_in": 60 }),
-                    ),
+                        )
+                    }
                     "/api/runner/join/answer" => (204, Value::Null),
                     "/api/runner/join/collect" => {
                         asked += 1;
@@ -305,17 +312,36 @@ fn a_project_joins_as_a_computer_of_its_own_beside_the_persons() {
     let (g, c) = (Githost::start(Page::Adds), Computer::new("project"));
     let harbor = c.0.join("code/harbor");
     std::fs::create_dir_all(harbor.join("src")).unwrap();
-    let joins = |dir: &Path| {
-        let mut j = c.join(&g.url, "7QK2-M4XD-9TWH");
+    let joins = |dir: &Path, code: &str| {
+        let mut j = c.join(&g.url, code);
         j.current_dir(dir).arg("--no-trust");
         given(j, b"y\n")
     };
-    let (ok, said) = joins(&c.0);
-    assert!(ok && !said.contains("It joins for"), "{said}");
+    let mine = "7QK2-M4XD-9TWH";
+    // The first, pasted in an editor's terminal inside the project: the person's own, for anywhere.
+    let (ok, said) = joins(&harbor, mine);
+    assert!(
+        ok && said.contains("whichever folder you run githost-runner in"),
+        "{said}"
+    );
+    assert!(c.home().join("runner-token").exists(), "{said}");
     let theirs = std::fs::read(c.home().join("config.json")).unwrap();
 
-    let (ok, said) = joins(&harbor);
-    assert!(ok && said.contains("It joins for"), "{said}");
+    // The same account's again: nothing to join, and githost hears a no.
+    let (ok, said) = joins(&harbor, mine);
+    assert!(
+        ok && said.contains("already on") && !said.contains("[y/N]"),
+        "{said}"
+    );
+    let answers = g.calls("/api/runner/join/answer");
+    assert_eq!(answers.last().unwrap()["yes"], false);
+    assert!(!c.home().join("projects").exists());
+
+    let (ok, said) = joins(&harbor, CLIENTS);
+    assert!(
+        ok && said.contains("It joins for ~/code/harbor") && said.contains("still for ada"),
+        "{said}"
+    );
     let here = githostd::util::Real::real(harbor.as_path()).unwrap();
     let home = githostd::config::project_home(&c.home(), &here);
     assert!(home.join("runner-token").exists(), "{said}");
@@ -326,7 +352,7 @@ fn a_project_joins_as_a_computer_of_its_own_beside_the_persons() {
     assert!(kept.get("capacity").is_none(), "{kept}");
     let asked = g.calls("/api/runner/join");
     let names: Vec<_> = asked.iter().filter_map(|a| a["name"].as_str()).collect();
-    assert_eq!(names[1], format!("{} · harbor", names[0]));
+    assert_eq!(names[2], format!("{} · harbor", names[0]));
     assert_eq!(std::fs::read(c.home().join("config.json")).unwrap(), theirs);
     assert_eq!(
         std::fs::read_dir(&harbor).unwrap().count(),
@@ -335,7 +361,7 @@ fn a_project_joins_as_a_computer_of_its_own_beside_the_persons() {
     );
 
     // Joined again from inside it: refused, as that folder's.
-    let (ok, said) = joins(&harbor.join("src"));
+    let (ok, said) = joins(&harbor.join("src"), CLIENTS);
     assert!(!ok && said.contains("this folder ("), "{said}");
 }
 

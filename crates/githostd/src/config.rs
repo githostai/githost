@@ -378,13 +378,14 @@ pub fn found(own: &Path, here: &Path) -> PathBuf {
 
 /// The home `join` makes, run in `here`: in the person's home folder (or above it, as `/`), their own,
 /// for anywhere; in a folder of a project that has joined, that project's (which says it has); elsewhere,
-/// `here`'s own.
+/// their own until that has joined, since a first command is often pasted into an editor's terminal, open
+/// in some project; then `here`'s own.
 pub fn joins_for(own: &Path, person: &Path, here: &Path) -> PathBuf {
     if person.starts_with(here) {
         return own.to_path_buf();
     }
     let found = found(own, here);
-    if found != own {
+    if found != own || !own.join("runner-token").exists() {
         found
     } else {
         project_home(own, here)
@@ -526,7 +527,8 @@ mod tests {
 
         assert_eq!(joins_for(&own, &person, &person), own);
         assert_eq!(joins_for(&own, &person, &base), own);
-        assert_eq!(joins_for(&own, &person, &harbor), home);
+        // Nothing has joined here: the first is the person's own, wherever it's run.
+        assert_eq!(joins_for(&own, &person, &harbor), own);
 
         // Nothing joined for it: the person's own, from the project and from inside it.
         let inside = harbor.join("src/deep");
@@ -545,6 +547,12 @@ mod tests {
             serde_json::json!({ "host": "https://git.example.com", "account": "harbor-co",
                 "organization": true, "project": harbor, "name": "kit's MacBook · harbor" }),
         );
+        assert_eq!(joins_for(&own, &person, &inside), home);
+        let other = person.join("code/other");
+        assert_eq!(joins_for(&own, &person, &other), own);
+        std::fs::write(own.join("runner-token"), "").unwrap();
+        assert_eq!(joins_for(&own, &person, &other), project_home(&own, &other));
+        assert_eq!(joins_for(&own, &person, &person), own);
         assert_eq!(found(&own, &inside), home);
         assert_eq!(found(&own, &person.join("code/other")), own);
 

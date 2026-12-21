@@ -29,20 +29,31 @@ pub fn yes(question: &str) -> bool {
     matches!(line.trim().to_lowercase().as_str(), "y" | "yes")
 }
 
+/// A project's folder that join was run in, and the person's own githost-runner, whose account the
+/// project's has to differ from.
+pub struct Project<'a> {
+    pub folder: &'a Path,
+    pub theirs: Option<&'a config::Config>,
+}
+
 /// Join with `code`, and the configuration it leaves in `home`. An error is for the person: it says
 /// what to do next. `trusts`: the caller marks the agents' folder as trusted after it, as the question says.
 /// `no_sandbox`: why Claude Code's sandbox can't run here, if it can't. Then what that means is said
 /// before the question, as a fact about the computer: agents here run without it, with nothing more to
-/// answer. `project`: the folder it joins for, its own computer on githost; None, the person's own.
+/// answer.
+/// `project`: the folder it joins for, its own computer on githost; None, the person's own, for every folder.
+/// None is the answer when there was nothing to join, which has been said.
 pub fn join(
     home: &Path,
     host: &str,
     code: &str,
     trusts: bool,
     no_sandbox: Option<&str>,
-    project: Option<&Path>,
-) -> Result<config::Config, String> {
+    project: Option<&Project>,
+) -> Result<Option<config::Config>, String> {
     let site = site(host)?;
+    let theirs = project.and_then(|p| p.theirs);
+    let project = project.map(|p| p.folder);
     let this = match project {
         Some(p) => format!("this folder ({})", trust::shown(p)),
         None => "this computer".to_string(),
@@ -54,10 +65,18 @@ pub fn join(
                 None => format!(" on {}", c.host()),
             })
             .unwrap_or_default();
-        return Err(format!(
-            "{this} is already{on}. To join again, run `githost-runner leave` here first, which \
-             saves the agents' work"
-        ));
+        // The code isn't used up to find out whose it is: it may be for a project's folder.
+        return Err(match project {
+            Some(_) => format!(
+                "{this} is already{on}: run `githost-runner`. To join again, run `githost-runner leave` \
+                 here first, which saves the agents' work"
+            ),
+            None => format!(
+                "{this} is already{on}: run `githost-runner`. To use another account everywhere instead, \
+                 run `githost-runner leave` first, which saves the agents' work. To have both, run join \
+                 in the folder of the project the other account is for"
+            ),
+        });
     }
     let code = plain_code(code);
     let secret = util::hex(&util::rand_bytes::<32>());
@@ -85,22 +104,40 @@ pub fn join(
     let words = shown(&offer.words.join(" "));
     let until = Instant::now() + Duration::from_secs(offer.expires_in);
 
+    let covers = match project {
+        None => format!(
+            "This will be your computer for {account} on {site}, whichever folder you run githost-runner in."
+        ),
+        Some(folder) => {
+            let whose = theirs.and_then(|c| c.account.as_deref());
+            if whose == Some(&account)
+                && theirs.is_some_and(|c| c.host() == host.trim_end_matches('/'))
+            {
+                // The page hears it isn't joining.
+                let _ = http.join_answer(&offer.join, &secret, false);
+                println!(
+                    "This computer is already on {site}, for {account}, in every folder. Run githost-runner."
+                );
+                return Ok(None);
+            }
+            format!(
+                "It joins for {}: githost-runner run there, or in a folder inside it, is its own computer on \
+                 {site}, {name}, for {account}. Run anywhere else, it's still for {}.",
+                trust::shown(folder),
+                whose.unwrap_or("your own account")
+            )
+        }
+    };
+
     eprintln!(
         "\nThis code is for the account {account} on {site}.\n\n\
-         {}While githost-runner runs on this computer, agents from {account} can work here, in Claude \
+         {covers}\n\nWhile githost-runner runs on this computer, agents from {account} can work here, in Claude \
          Code, as you. They run commands without asking first. On {site} they work under their own \
          names, not yours. Stop githost-runner and they stop. What they do and read here is kept on \
          {site}, in their conversations.\n\n\
          {}{}\n\n\
          The page where you made the code shows this computer's three words:\n\n    {words}\n\n\
          Say yes only if you made the code on {site} yourself, and the page shows the same words.\n",
-        project
-            .map(|p| format!(
-                "It joins for {}: githost-runner run there, or in a folder inside it, is its own \
-                 computer on {site}, {name}, for {account}. Run anywhere else, it's as it was.\n\n",
-                trust::shown(p)
-            ))
-            .unwrap_or_default(),
         no_sandbox.map(unsandboxed).unwrap_or_default(),
         changes(home, trusts)
     );
@@ -173,7 +210,7 @@ pub fn join(
          computer's githost credential are in {}. `githost-runner leave` takes this computer off {site}.",
         home.display()
     );
-    Ok(cfg)
+    Ok(Some(cfg))
 }
 
 /// What it means for agents here that Claude Code's sandbox can't run, said before the question: a fact

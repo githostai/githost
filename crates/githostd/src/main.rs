@@ -626,15 +626,24 @@ fn join(
             .and_then(|c| c.project)
             .unwrap_or_else(|| here.to_path_buf())
     });
-    let cfg = githostd::join::join(
+    // The person's own, which has joined, or this would be theirs.
+    let theirs = config::person_of(home).and_then(|own| config::Config::load(own).ok());
+    let project = project.as_ref().map(|folder| githostd::join::Project {
+        folder,
+        theirs: theirs.as_ref(),
+    });
+    let joined = githostd::join::join(
         home,
         &host,
         &code,
         trust,
         no_sandbox.as_deref(),
-        project.as_deref(),
+        project.as_ref(),
     )
     .unwrap_or_else(|e| die(e));
+    let Some(cfg) = joined else {
+        return;
+    };
     let mut left = Vec::new();
     if !trust {
         left.push(format!(
