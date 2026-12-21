@@ -43,6 +43,65 @@ void describe("machine door", () => {
     );
   });
 
+  void it("passes on what a search asks, and hands over each file as it's found", async () => {
+    assert.equal(
+      doorUrl(
+        "search",
+        new URLSearchParams("agent=o/n&q=a+b&word=1&include=*.ts&page=p1"),
+      ),
+      "http://door/search?q=a+b&word=1&include=*.ts&page=p1",
+    );
+    let more: ((line: string | undefined) => void) | undefined;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        more = (line) =>
+          line === undefined
+            ? c.close()
+            : c.enqueue(new TextEncoder().encode(line));
+      },
+    });
+    const visits = new Visits();
+    const res = await relay(
+      { fetch: async () => new Response(body) },
+      "k",
+      "search",
+      new Request("https://container/machine/search?q=x"),
+      visits,
+      () => VISIT_IDLE_MS,
+      () => new Response(null, { status: 500 }),
+    );
+    assert.ok(visits.under(VISIT_IDLE_MS));
+    const reader = res.body?.getReader();
+    assert.ok(reader !== undefined);
+    more?.('{"path":"a"}\n');
+    const first = await reader.read();
+    assert.equal(new TextDecoder().decode(first.value), '{"path":"a"}\n');
+    more?.(undefined);
+    assert.equal((await reader.read()).done, true);
+  });
+
+  void it("asks for the names again only as a list that may not have changed", async () => {
+    let asked: string | null | undefined;
+    const res = await relay(
+      {
+        async fetch(_url, passed) {
+          asked = new Headers(passed?.headers).get("if-none-match");
+          return new Response(null, { status: 304, headers: { etag: '"a"' } });
+        },
+      },
+      "k",
+      "names",
+      new Request("https://container/machine/names", {
+        headers: { "if-none-match": '"a"' },
+      }),
+      new Visits(),
+      () => 1_000,
+      () => new Response(null, { status: 500 }),
+    );
+    assert.equal(asked, '"a"');
+    assert.deepEqual([res.status, res.headers.get("etag")], [304, '"a"']);
+  });
+
   void it("makes a fresh 256-bit key each time", () => {
     const a = newDoorKey();
     assert.match(a, /^[0-9a-f]{64}$/);
@@ -86,7 +145,9 @@ void describe("machine door", () => {
 
   void it("counts no visit for what a page left open asks by itself", async () => {
     const visits = new Visits();
-    const ask = async (op: "lately" | "ports" | "ls"): Promise<void> => {
+    const ask = async (
+      op: "lately" | "ports" | "names" | "ls",
+    ): Promise<void> => {
       const res = await relay(
         { fetch: async () => new Response("{}") },
         "k",
@@ -100,6 +161,7 @@ void describe("machine door", () => {
     };
     await ask("lately");
     await ask("ports");
+    await ask("names");
     assert.ok(!visits.under(VISIT_IDLE_MS));
     await ask("ls");
     assert.ok(visits.under(VISIT_IDLE_MS));
