@@ -170,19 +170,11 @@ export function Changes({
             {waiting.length > 0 && (
               <>
                 <h2>{many(waiting.length, "commit")} not pushed</h2>
-                {!pushes && (
-                  // Pushing from the page waits for a person's codespace to be walled off (program#489); an agent
-                  // pushes its own.
+                {!pushes && whose.agent !== undefined && (
+                  // A person's own codespace pushes from here once its agents are walled off, and opens to them only
+                  // then (program#474, 1283), so it needs no line meanwhile.
                   <p className="ws-ch-note">
-                    {whose.agent === undefined ? (
-                      <>
-                        This page doesn't push yet. <code>git push</code> in a
-                        terminal here sends{" "}
-                        {waiting.length === 1 ? "it" : "them"}.
-                      </>
-                    ) : (
-                      "It pushes its own commits; this page doesn't push them."
-                    )}
+                    It pushes its own commits; this page doesn't push them.
                   </p>
                 )}
                 <ul className="ws-ch-commits">
