@@ -54,6 +54,7 @@ import type * as DefaultChecks from "../src/default-checks/default-checks.ts";
 import * as UsageOps from "../src/tenant/usage/usage-ops.ts";
 import type * as Ingest from "../src/tenant/ingest/ingest.ts";
 import * as ReachAskersOps from "../src/tenant/reach/reach-askers-ops.ts";
+import * as ReachAgentToldOps from "../src/tenant/reach/reach-agent-told-ops.ts";
 import * as ReachInvitedOps from "../src/tenant/reach/reach-invited-ops.ts";
 import * as ReachOps from "../src/tenant/reach/reach-ops.ts";
 import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
@@ -5496,6 +5497,131 @@ describe("lists", () => {
       },
     );
     expect(await agentRow()).toMatchObject({ limitedBy: null });
+  });
+
+  it("tells an agent its own role changed, waking it only when someone above it gave it, and its person when somebody else did (githost#674)", async () => {
+    const o = tenantName("org");
+    // Kept from the drain, so each change's message is read as it was queued.
+    const told = vi.spyOn(ReachAgentToldOps, "tell").mockResolvedValue();
+    try {
+      const access =
+        "/reach/access/" + String(REPOS.orgRepo) + "/" + String(A.orgAgent);
+      const put = (role: string) =>
+        ok(o, "PUT", access, as("person"), { role, refs: null, paths: null });
+      const sent = () =>
+        runInDurableObject(
+          env.TenantDomain.getByName(o),
+          async (instance: TenantDomain, state: DurableObjectState) => {
+            const { sql } = state.storage;
+            const messages = sql
+              .exec<{ payload: string }>(
+                "SELECT payload FROM actor_queue WHERE type = 'told/agent-role'",
+              )
+              .toArray()
+              .map(
+                (r) =>
+                  JSON.parse(r.payload) as ReachAgentToldOps.AgentRoleMessage,
+              );
+            sql.exec("DELETE FROM actor_queue WHERE type = 'told/agent-role'");
+            const context = instance.context;
+            if (context === undefined) throw new Error("no context");
+            return messages.map((m) => ({
+              m,
+              lines: ReachAgentToldOps.deliveriesOf(context, m).map((l) => ({
+                to: l.to,
+                title: l.delivery.subject.title,
+                reach: l.delivery.reach ?? null,
+              })),
+            }));
+          },
+        );
+      await sent();
+      // Given by its own person, who is above it: it's asked to look now, and nobody else is told.
+      await put("write");
+      const given = await sent();
+      expect(given).toHaveLength(1);
+      expect(given[0]?.m).toMatchObject({
+        repoId: REPOS.orgRepo,
+        accountId: A.orgAgent,
+        from: null,
+        to: "write",
+        by: A.person,
+      });
+      expect(given[0]?.lines.map((l) => [l.to, l.reach])).toEqual([
+        [A.orgAgent, "now"],
+      ]);
+      expect(given[0]?.lines[0]?.title).toMatch(
+        / gave you Write in [^/]+\/[^/]+, so you can now push and merge pull requests there\.$/,
+      );
+      // The same role again is no change: nobody hears it.
+      await put("write");
+      expect(await sent()).toEqual([]);
+      // Lowered, even by its person: it reads of it at its next turn, and nothing wakes.
+      await put("read");
+      const lowered = await sent();
+      expect(lowered[0]?.lines.map((l) => [l.to, l.reach])).toEqual([
+        [A.orgAgent, "send"],
+      ]);
+      expect(lowered[0]?.lines[0]?.title).toMatch(
+        / lowered you to Read in .+, so you can now only read and comment there\.$/,
+      );
+      // Taken away: the same.
+      await ok(o, "DELETE", access, as("person"));
+      const taken = await sent();
+      expect(taken[0]?.m).toMatchObject({ from: "read", to: null });
+      expect(taken[0]?.lines.map((l) => [l.to, l.reach])).toEqual([
+        [A.orgAgent, "send"],
+      ]);
+      expect(taken[0]?.lines[0]?.title).toMatch(
+        / took away your role in [^ ]+, so you can't change anything there any more\.$/,
+      );
+      // "All of" the owner's repositories taken is one line, with no repository.
+      await ok(
+        o,
+        "DELETE",
+        "/reach/agents/" + String(A.orgAgent) + "/all",
+        as("person"),
+      );
+      const all = await sent();
+      expect(all).toHaveLength(1);
+      expect(all[0]?.m).toMatchObject({
+        repoId: null,
+        from: "admin",
+        to: null,
+      });
+      expect(all[0]?.lines[0]?.title).toMatch(
+        / took away your role in all of .+'s repositories, so you can't change anything there any more\.$/,
+      );
+      // Given by somebody else (an administrator who isn't above it): it waits for its next turn, and its
+      // person is told, by the agent's name.
+      await runInDurableObject(
+        env.TenantDomain.getByName(o),
+        async (instance: TenantDomain) => {
+          const context = instance.context;
+          if (context === undefined) throw new Error("no context");
+          const lines = ReachAgentToldOps.deliveriesOf(context, {
+            type: "told/agent-role",
+            repoId: REPOS.orgRepo,
+            accountId: A.orgAgent,
+            from: null,
+            to: "write",
+            by: A.member,
+            at: 1,
+          });
+          expect(lines.map((l) => [l.to, l.delivery.reach ?? null])).toEqual([
+            [A.orgAgent, "send"],
+            [A.person, null],
+          ]);
+          expect(lines[1]?.delivery.subject.title).toMatch(
+            / gave [^ ]+ Write in .+, so it can now push and merge pull requests there\.$/,
+          );
+          expect(lines[1]?.delivery.subject.title).not.toMatch(/ you /);
+        },
+      );
+      expect(told).not.toHaveBeenCalled();
+    } finally {
+      told.mockRestore();
+    }
   });
 
   it("sends an invitation's notice in a lane of its own, and one waiting under the older name too", async () => {
@@ -15820,6 +15946,10 @@ describe("the feed and reviews, as a reader sees them", () => {
             )
             .toArray().length,
         ).toBe(1);
+        // An agent's own telling (told/agent-role) is another test's subject, and would take this drain.
+        state.storage.sql.exec(
+          "DELETE FROM actor_queue WHERE type = 'told/agent-role'",
+        );
         state.storage.sql.exec("UPDATE actor_queue SET scheduled = 0");
         await instance.alarm();
         expect(
