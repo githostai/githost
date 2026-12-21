@@ -808,6 +808,32 @@ function noteStray(sql: SqlStorage, now: number): void {
   );
 }
 
+/**
+ * pack_work's record of a reachable set the engine read and found changed (its SHA-256 isn't the one
+ * its scan computed): its cursor is that set's key. While that's the set in force, the next step
+ * scans (scanFirst), which stores a new one.
+ */
+const REACH_CHANGED = "reach-changed";
+
+/** Whether the set in force was found changed. */
+const reachChanged = (sql: SqlStorage): boolean => {
+  const key = PacksSql.selectWorkCursor(sql, REACH_CHANGED);
+  return key !== null && PacksSql.selectReach(sql)?.key === key;
+};
+
+/**
+ * The engine read the set stored at `key` and found it changed: a scan is due, RECLAIM_STRAY_MS
+ * after the last at most. Once a set, however many reads find it: a repeat, or a set no longer in
+ * force, changes nothing. The set stays in force: what only it could vouch for isn't answered until
+ * the scan's swap, and is never answered as if there were no set. → whether a scan was asked for.
+ */
+function noteReachChanged(sql: SqlStorage, key: string, now: number): boolean {
+  if (PacksSql.selectReach(sql)?.key !== key || reachChanged(sql)) return false;
+  PacksSql.setWorkCursor(sql, REACH_CHANGED, key);
+  noteStray(sql, now);
+  return true;
+}
+
 /** After a job's swap: a reclaim waiting on it goes now (it found the job running). */
 function afterJob(sql: SqlStorage, now: number): void {
   const due = PacksSql.selectWork(sql, "reclaim");
@@ -860,6 +886,8 @@ function next(sql: SqlStorage, repoId: number, now: number): void {
     markReclaim(sql, now + RECLAIM_COLLECT_MS);
     return;
   }
+  // Found changed while a rewrite held the step its scan was due in.
+  if (reachChanged(sql)) noteStray(sql, now);
   PacksSql.clearWork(sql, ASKED);
   console.info(`packs: r${String(repoId)} reclaim settled: ${v.why}`);
 }
@@ -891,13 +919,14 @@ function staleOf(
 /**
  * Whether the step scans whatever there is to rewrite: the last scan was RECLAIM_STRAY_MS ago or
  * more, and it's stale for a read by id or a clone, with packs listed since its set or marks it
- * hasn't looked at.
+ * hasn't looked at, or its set was found changed.
  */
 function scanFirst(sql: SqlStorage, now: number): boolean {
   if (now < PacksSql.selectScannedAt(sql) + RECLAIM_STRAY_MS) return false;
   const reach = PacksSql.selectReach(sql);
   return (
     marksUnscanned(sql) ||
+    reachChanged(sql) ||
     (reach !== undefined && PacksSql.selectMaxSeq(sql) > reach.seq)
   );
 }
@@ -1124,7 +1153,7 @@ function swapScan(
   else if (clear && PacksSql.selectWork(sql, MARKED) !== undefined)
     PacksSql.setWorkCursor(sql, MARKED, MARKS_SCANNED);
   PacksSql.setScannedAt(sql, now);
-  adoptReach(sql, job, value.reach, now);
+  adoptReach(sql, job, value, now);
   if (askedOf(sql) === job.jobId) PacksSql.setWorkCursor(sql, ASKED, SCANNED);
   PacksSql.endJob(sql, job.jobId, "swapped", null);
   next(sql, repoId, now);
@@ -1138,17 +1167,18 @@ function swapScan(
 function adoptReach(
   sql: SqlStorage,
   job: PacksSql.JobVal,
-  reported: string,
+  value: ScanResult,
   now: number,
 ): void {
   const reach = job.reach;
-  if (reach === null || reach === undefined || reported !== reach.key) return;
+  if (reach === null || reach === undefined || value.reach !== reach.key)
+    return;
   const current = PacksSql.selectReach(sql);
   if (current !== undefined && current.seq > reach.seq) return;
   PacksSql.deleteGarbage(sql, [reach.key]);
   if (current !== undefined && current.key !== reach.key)
     PacksSql.insertGarbage(sql, current.key, "a reachable set replaced", now);
-  PacksSql.setReach(sql, reach, now);
+  PacksSql.setReach(sql, { ...reach, sha256: value.reachSha256 }, now);
 }
 
 /**
@@ -1328,6 +1358,7 @@ function state(sql: SqlStorage, repoId: number): Packs.ReclaimState {
     bytes_total: listed.bytes,
     live_total: listed.live,
     scanned_at: iso(PacksSql.selectScannedAt(sql)),
+    reach_sha256: PacksSql.selectReach(sql)?.sha256 ?? null,
     due_at: iso(PacksSql.selectWork(sql, "reclaim")),
     job: job ?? null,
     collect:
@@ -1371,6 +1402,7 @@ export {
   noteHidden,
   noteExpired,
   noteMerged,
+  noteReachChanged,
   noteReclaim,
   noteStray,
   reclaim,

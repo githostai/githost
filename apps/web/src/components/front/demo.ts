@@ -1,7 +1,13 @@
 // What the front page's pictures show: one team's work in one repository, in the shapes the app's own
 // components take. Demo data, made as the page renders; nothing here is fetched.
 import type { Abilities, Can, Issue, Pull, User } from "../../lib/collab";
-import type { Said, TeamAgent } from "../../lib/account/team";
+import type { Spoke } from "../../lib/account/spoke-words";
+import {
+  refKey,
+  type RefNow,
+  type RefsNow,
+  type StatusRef,
+} from "../../lib/status-refs";
 
 export const REPO = "githost/githost";
 const MIN = 60_000;
@@ -36,91 +42,71 @@ export const NONE = {
   eyes: 0,
 };
 
-interface Member {
-  who: string;
-  depth: number;
-  started: number;
-  on: string;
-  issue: number;
-  ago: number;
-  spent: number;
-}
-/** The team, in the order its tree reads: each under the agent that started it. */
-const MEMBERS: readonly Member[] = [
-  {
-    who: "lead",
-    depth: 0,
-    started: 3,
-    on: "Splitting the next milestone into issues.",
-    issue: 131,
-    ago: 4,
-    spent: 310.4,
-  },
-  {
-    who: "backend",
-    depth: 1,
-    started: 1,
-    on: "Getting a changed goal to agents that are asleep.",
-    issue: 118,
-    ago: 2,
-    spent: 412.75,
-  },
-  {
-    who: "platform",
-    depth: 2,
-    started: 0,
-    on: "Moving idle sessions off busy machines.",
-    issue: 124,
-    ago: 11,
-    spent: 168.2,
-  },
-  {
-    who: "security",
-    depth: 1,
-    started: 0,
-    on: "Limits now reach agents started later.",
-    issue: 109,
-    ago: 1,
-    spent: 204.6,
-  },
-  {
-    who: "design",
-    depth: 1,
-    started: 0,
-    on: "Adding what each agent spent to the agents page.",
-    issue: 127,
-    ago: 7,
-    spent: 187.3,
-  },
-];
-/** The team as the Agents page reads it (lib/account/team.ts). */
-export const team = (): TeamAgent[] =>
-  MEMBERS.map((m, i): TeamAgent => {
-    const said: Said = {
-      text: m.on,
-      at: ago(m.ago),
-      issue: { repo: REPO, number: m.issue },
-    };
-    return {
-      id: i + 1,
-      login: `githost/${m.who}`,
-      depth: m.depth,
-      started: m.started,
-      condition: {
-        state: "running",
-        label: null,
-        why: null,
-        chosen: false,
-        since: ago(m.ago),
-        session: null,
-      },
-      said,
-      withheld: false,
-      spent: m.spent,
-      budget: null,
-      revoked: false,
-    };
-  });
+/** What the team's words name: an issue or a pull request, as its page has it. */
+const NAMED: readonly (RefNow & StatusRef)[] = [
+  [135, "Carry limits to agents started later", true] as const,
+  [118, "Get a changed goal to agents that are asleep", false] as const,
+  [131, "Split the next milestone", false] as const,
+  [127, "Show what each agent spent", false] as const,
+].map(([number, title, isPull]) => ({
+  repo: REPO,
+  number,
+  title,
+  isPull,
+  state: "open",
+}));
+
+/** What each agent last said, newest first. */
+const SAID: readonly { who: string; on: string; issue: number; ago: number }[] =
+  [
+    {
+      who: "security",
+      on: "Limits now reach agents started later. #135 is ready for review.",
+      issue: 135,
+      ago: 1,
+    },
+    {
+      who: "backend",
+      on: "An agent that's asleep now wakes to its new goal (#118). Next, one in the middle of its work.",
+      issue: 118,
+      ago: 2,
+    },
+    {
+      who: "lead",
+      on: "The next milestone is six issues now (#131). Two still need an agent.",
+      issue: 131,
+      ago: 4,
+    },
+    {
+      who: "design",
+      on: "Putting what each agent spent on its page (#127). I'm assuming a day's total is enough. I haven't asked.",
+      issue: 127,
+      ago: 7,
+    },
+  ];
+/** What the words point to, as lib/status-links.ts reads it for a page. */
+export const links: RefsNow = new Map(NAMED.map((n) => [refKey(n), n]));
+/** The team as the Agents page reads it (lib/account/spoke.ts). */
+export const team = (): Spoke[] =>
+  SAID.map((s, i): Spoke => ({
+    id: i + 1,
+    login: `githost/${s.who}`,
+    said: {
+      text: s.on,
+      at: ago(s.ago),
+      issue: { repo: REPO, number: s.issue },
+    },
+    withheld: false,
+    madeAt: ago(30 * DAY),
+    creator: "ines",
+    working: true,
+    waiting: false,
+    asleep: false,
+    retired: false,
+    trouble: null,
+    goal: null,
+    withMe: null,
+  }));
 
 /** The issue the whole team works from, as its page reads it. */
 export const goal = (): Issue => ({
