@@ -2686,7 +2686,8 @@ async function agentHomeToLearn(
 
 /**
  * Who may take a role away here: the repository's administrators, and for an agent, anyone it answers to:
- * its person or an agent between them, on their own credential (githost#686). Taking away only narrows,
+ * its person or an agent between them, on their own credential (githost#686). It's the same set that may stop
+ * it (auth's tree: its person, its organization's owners, who administer every repository here, and its chain). Taking away only narrows,
  * and the agent's own makers decide what it works on; they needn't administer the repository. An agent
  * whose makers aren't known here is left to the administrators.
  */
