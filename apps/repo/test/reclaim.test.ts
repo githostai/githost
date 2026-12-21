@@ -596,6 +596,7 @@ describe("reclaim", () => {
     await step(9296);
     const first = started[0];
     if (first?.job.kind !== "scan") throw new Error("no scan started");
+    const firstReach = first.job.reach;
     await reportAndSwap(
       9296,
       first,
@@ -606,13 +607,13 @@ describe("reclaim", () => {
           packs: [scanned(p0), scanned(p1)],
           reachable: 25,
           missing: 0,
-          reach: first.job.reach,
+          reach: firstReach,
         },
       },
       true,
     );
     await inRepo(9296, (c) => {
-      expect(PacksSql.selectReach(c.sql)?.key).toBe(first.job.reach);
+      expect(PacksSql.selectReach(c.sql)?.key).toBe(firstReach);
       // A rewrite left the newest pack out of the list.
       writePacksByHand(c.sql, "DELETE FROM packs WHERE key = ?", p1);
       ReclaimOps.markReclaim(c.sql, Date.now());
@@ -621,6 +622,7 @@ describe("reclaim", () => {
     const second = started.at(-1);
     if (second?.job.kind !== "scan" || second === first)
       throw new Error("no second scan");
+    const secondReach = second.job.reach;
     await reportAndSwap(
       9296,
       second,
@@ -631,13 +633,13 @@ describe("reclaim", () => {
           packs: [scanned(p0)],
           reachable: 20,
           missing: 0,
-          reach: second.job.reach,
+          reach: secondReach,
         },
       },
       true,
     );
     await inRepo(9296, (c) => {
-      expect(PacksSql.selectReach(c.sql)?.key).toBe(second.job.reach);
+      expect(PacksSql.selectReach(c.sql)?.key).toBe(secondReach);
     });
   });
 
