@@ -425,12 +425,7 @@ class RunnerQueueDomain extends DurableObject<Env> {
         if (enqueued.spec.kind === "open") {
           const { ownerId, runnerId } = context.entity;
           const refused = await context.ports.admitMinutes(ownerId, runnerId);
-          if (refused !== null)
-            throw new HttpError({
-              status: 403,
-              type: "over-limit",
-              message: refused.why,
-            });
+          if (refused !== null) throw refused;
         }
         const answer = storage.transactionSync(() => {
           const queued = JobsOps.enqueue(context, enqueued, now);

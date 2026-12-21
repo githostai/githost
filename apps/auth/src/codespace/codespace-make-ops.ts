@@ -14,6 +14,7 @@ import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
+import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as RunnerOps from "../runner/runner-ops.ts";
 import * as RunnerSql from "../runner/runner-sql.ts";
 import * as CodespaceActor from "./codespace-actor.ts";
@@ -24,31 +25,6 @@ import * as Codespace from "./codespace.ts";
 
 const refused = (status: number, type: string, message: string): HttpError =>
   new HttpError({ status, type, message });
-
-/** 403 `machine-limit` when this account's cloud machines have reached their limit for the month (1 call). */
-async function requireMachineTime(
-  context: Account.Context,
-  rid: string,
-): Promise<void> {
-  const { limitMicros, usedMicros, endsAt } = await TenantClient.machines(
-    await CodespaceToldOps.tenantAs(context, "usage", rid),
-    { tenantId: context.entity.accountId },
-  );
-  if (limitMicros === null || usedMicros < limitMicros) return;
-  throw refused(
-    403,
-    "machine-limit",
-    "Your cloud machines have reached their limit for the month, $" +
-      (limitMicros / 1e6).toFixed(2) +
-      ", so no codespace starts until " +
-      new Date(endsAt).toLocaleDateString("en-US", {
-        timeZone: "UTC",
-        month: "long",
-        day: "numeric",
-      }) +
-      " (UTC), or until the limit is raised",
-  );
-}
 
 /** 422 `too_many_codespaces` when `count` more would pass how many this person may keep. */
 function requireRoom(context: Account.Context, count: number): void {
@@ -193,7 +169,7 @@ async function make(
   const before = madeBefore();
   if (before.length > 0) return before;
   requireRoom(context, body.count);
-  await requireMachineTime(context, rid);
+  await MachineLimitOps.requireRoom(context, context.entity.accountId, rid);
   const on =
     body.repoId === null
       ? null
@@ -257,4 +233,4 @@ async function make(
   });
 }
 
-export { make, mayUse, requireMachineTime };
+export { make, mayUse };

@@ -2,6 +2,7 @@
 // this month, at an hourly rate for each size, and the most they may (program requirements.md,
 // section 3, "Machine time githost pays for has its own monthly limit"). Money is whole micro-dollars.
 import type { AgentSize } from "@githost/lib/agent-size";
+import type { PlanLimit } from "@githost/lib/http-error";
 
 /** Who runs on a machine: an agent, or a person in a codespace of their own, by its name. */
 type MachineUser =
@@ -46,6 +47,17 @@ interface MachineTimeState {
   readonly rates: MachineRates;
 }
 
+/** Why no machine of the payer's may start now: the sentence, and what a page says it from. */
+interface MachineRefused {
+  readonly message: string;
+  readonly limit: PlanLimit;
+}
+
+/** `GET /usage/machines`: the month, and whether a start would be refused now; null: it wouldn't. */
+interface MachineTimeNow extends MachineTimeState {
+  readonly refused: MachineRefused | null;
+}
+
 /** What one agent, or one codespace of a person's own, used this month. */
 type MachineUsed = MachineUser & { readonly micros: number };
 
@@ -61,6 +73,8 @@ export type {
   MachineLimitSet as LimitSet,
   MachineRates as Rates,
   MachineTimeMost as Most,
+  MachineTimeNow as Now,
+  MachineRefused as Refused,
   MachineStretch as Stretch,
   MachineTimeState as State,
   MachineUsed as Used,

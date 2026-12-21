@@ -8,6 +8,7 @@
 // routes, except the fixtures' running session and queued wake, which only a runner's answers and a
 // generated id could make: those two rows are written directly.
 import { devcontainerStart } from "@githost/lib/devcontainer";
+import { HttpError } from "@githost/lib/http-error";
 import * as Inbound from "@githost/lib/inbound";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -252,7 +253,22 @@ function fakes(): Fakes & { readonly ports: Ctx.Ports } {
         f.admits.push(tenantId);
         return f.minutesRefused === null
           ? null
-          : { why: f.minutesRefused, waits: f.limited };
+          : new HttpError({
+              status: 403,
+              type: "over-limit",
+              message: f.minutesRefused,
+              planLimit: {
+                code: f.limited ? "machine_time_limit" : "ci_minutes_limit",
+                account: "ann",
+                plan: null,
+                setBy: f.limited ? "site" : "plan",
+                used: 1,
+                included: 1,
+                refusedAt: 1,
+                until: null,
+                page: null,
+              },
+            });
       },
       async chargeMinutes(tenantId, body) {
         if (f.failSends) throw new Error("tenant unavailable");
@@ -5524,33 +5540,90 @@ describe("a container runner", () => {
     expect(await res.text()).toContain("over-limit");
   });
 
-  it("refuses a new start at the month's limit, and says why", async () => {
+  /** The Tenant's word that a limit for the month holds it back no more. */
+  const lifted = (): Promise<unknown> =>
+    ok(
+      CN,
+      "POST",
+      "/limit/lifted",
+      { kind: "service", iss: "repo", purpose: "places", for: null },
+      {},
+    );
+
+  for (const [limit, cause, why] of [
+    ["what its machines may cost", "machine-limit", LIMIT],
+    [
+      "its plan's minutes",
+      "machine-minutes",
+      "ann has used 2,100 minutes of machine time and CI in December",
+    ],
+  ] as const) {
+    it(`holds a new start at ${limit}, asleep and saying why, until the limit lifts`, async () => {
+      const f = await fresh(CN);
+      f.minutesRefused = why;
+      f.limited = cause === "machine-limit";
+      await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+      await later(0);
+      expect(f.admits).toEqual([A.person]);
+      expect(f.boots).toEqual([]);
+      expect(f.sent.at(-1)).toMatchObject({
+        session: "c-1",
+        state: "asleep",
+        cause,
+      });
+      expect(JSON.stringify(f.sent.at(-1))).toContain(why);
+      // It asks no more meanwhile: the Tenant says when.
+      for (let i = 0; i < 3; i++) await later(60 * 60_000);
+      expect(f.admits).toHaveLength(1);
+      expect(await ok(CN, "GET", "/", seal)).toMatchObject({
+        sessions: [{ id: "c-1", state: "asleep" }],
+        openJobs: 1,
+      });
+      f.minutesRefused = null;
+      await lifted();
+      await later(0);
+      expect(f.boots).toHaveLength(1);
+      expect(await takeAs()).toMatchObject({ kind: "start", session: "c-1" });
+    });
+  }
+
+  it("starts a held start once, though a message wakes it meanwhile", async () => {
     const f = await fresh(CN);
-    f.minutesRefused = "this account's cloud machines have reached their limit";
+    f.minutesRefused = LIMIT;
     f.limited = true;
-    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    const first = firstJob("c-1");
+    const started = await ok(CN, "POST", "/jobs", session("session"), first);
     await later(0);
-    expect(f.boots).toEqual([]);
-    expect(JSON.stringify(f.sent)).toContain("have reached their limit");
-    expect(await ok(CN, "GET", "/", seal)).toMatchObject({ openJobs: 0 });
+    const woken = await ok(CN, "POST", "/jobs", session("session"), {
+      ...first,
+      spec: { kind: "wake", agent: first.spec.agent, session: "c-1" },
+    });
+    expect(Reflect.get(Object(woken), "jobId")).toBe(
+      Reflect.get(Object(started), "jobId"),
+    );
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({ openJobs: 1 });
   });
 
-  it("isn't booted to start a session once its owner's minutes are spent, and says why; a stop is", async () => {
+  it("ends a held start when it's renewed, and the renewal waits in its place", async () => {
     const f = await fresh(CN);
-    f.minutesRefused = "ann has used 2,100 minutes in December";
-    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-1"));
+    f.minutesRefused = LIMIT;
+    f.limited = true;
+    const first = firstJob("c-1");
+    await ok(CN, "POST", "/jobs", session("session"), first);
     await later(0);
-    expect(f.admits).toEqual([A.person]);
-    expect(f.boots).toEqual([]);
-    const sent = JSON.stringify(f.sent);
-    expect(sent).toContain(
-      "githost couldn't run it: ann has used 2,100 minutes",
-    );
-    // With minutes again, a start boots it.
+    await ok(CN, "POST", "/jobs", session("session"), {
+      ...first,
+      spec: { ...first.spec, kind: "fresh", session: "c-2", ends: "c-1" },
+    });
+    await later(0);
     f.minutesRefused = null;
-    await ok(CN, "POST", "/jobs", session("session"), firstJob("c-2"));
+    await lifted();
     await later(0);
     expect(f.boots).toHaveLength(1);
+    expect(await takeAs()).toMatchObject({ kind: "start", session: "c-2" });
+    expect(await ok(CN, "GET", "/", seal)).toMatchObject({
+      sessions: [{ id: "c-2" }],
+    });
   });
 
   it("puts a renewed session to sleep, not to work, when no container comes up to renew it", async () => {

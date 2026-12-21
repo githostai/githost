@@ -56,6 +56,22 @@ const PLAIN: Codespace.Make = {
 };
 const ON_REPO: Codespace.Make = { ...PLAIN, repoId: REPO, setup: true };
 
+/** What a Tenant past its plan's minutes answers a start with. */
+const OVER = {
+  message: "person has used 1100 minutes of machine time and CI in December",
+  limit: {
+    code: "ci_minutes_limit",
+    account: "person",
+    plan: "free",
+    setBy: "plan",
+    used: 1100,
+    included: 1000,
+    refusedAt: 1100,
+    until: Date.UTC(2027, 0, 1),
+    page: "https://githost.test/settings/billing",
+  },
+};
+
 /** Set what a stand-in for one of repo's objects answers from here. */
 async function set(
   stub: DurableObjectStub,
@@ -379,12 +395,12 @@ describe("making codespaces", () => {
 
   it("makes none past the month's machine time, or past how many a person keeps", async () => {
     await world();
-    await set(tenant(ACCOUNTS.person), { used: 10_000_000 });
+    await set(tenant(ACCOUNTS.person), { refused: OVER });
     expect(await send("POST", "/codespaces", PLAIN)).toMatchObject({
       status: 403,
-      body: { type: "machine-limit" },
+      body: { type: "over-limit", message: OVER.message },
     });
-    await set(tenant(ACCOUNTS.person), { used: undefined });
+    await set(tenant(ACCOUNTS.person), { refused: undefined });
     await make({ ...PLAIN, count: 20 });
     expect(
       await send("POST", "/codespaces", { ...PLAIN, count: 11 }),
@@ -543,21 +559,24 @@ describe("starting and stopping", () => {
     expect(await heard(other.id)).toEqual(["POST /machine/down"]);
   });
 
-  it("starts none once the month's machine time is used up, and says why when it runs out on the way", async () => {
+  it("starts none past a limit for the month, and leaves one asleep that meets it on the way", async () => {
     await world();
     const c = await makeOne({ ...PLAIN, standingBy: true });
     await set(queueOf(c.id), { overLimit: true });
     await settle();
     expect(await read(c.id)).toMatchObject({
-      state: "Failed",
-      stateWhy: "The month's limit is reached",
+      state: "Shutdown",
+      stateWhy: null,
       standingBy: true,
     });
-    await set(tenant(ACCOUNTS.person), { used: 10_000_000 });
+    await set(tenant(ACCOUNTS.person), { refused: OVER });
     expect(
       await send("POST", "/codespaces/start", { names: [c.name] }),
-    ).toMatchObject({ status: 403, body: { type: "machine-limit" } });
-    expect((await read(c.id))?.state).toBe("Failed");
+    ).toMatchObject({
+      status: 403,
+      body: { type: "over-limit", code: "ci_minutes_limit" },
+    });
+    expect((await read(c.id))?.state).toBe("Shutdown");
   });
 
   it("is asked again until its queue answers, and holds up no other", async () => {

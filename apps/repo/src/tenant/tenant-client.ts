@@ -1519,17 +1519,13 @@ async function countTenantImages(
   await callTenant(access, ref, "POST", "/usage/images", body);
 }
 
-/** `POST /usage/minutes/admit` (repo `admit`): may an agent's container start, by its runner. */
+/** `POST /usage/minutes/admit` (repo `admit`): may an agent's or a codespace's machine start. 403 `over-limit`: it's told when it may. */
 async function admitTenantMinutes(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
   runnerId: string,
-): Promise<Usage.CiAdmitAnswer> {
-  return (
-    await callTenant(access, ref, "POST", "/usage/minutes/admit", {
-      runnerId,
-    })
-  ).json<Usage.CiAdmitAnswer>();
+): Promise<void> {
+  await callTenant(access, ref, "POST", "/usage/minutes/admit", { runnerId });
 }
 
 /** `POST /usage/ci/admit` (repo `admit`). */
@@ -1586,10 +1582,10 @@ async function chargeTenantCi(
 async function getTenantMachines(
   access: Tenant.DomainAccess,
   ref: Tenant.Ref,
-): Promise<MachineTime.State> {
+): Promise<MachineTime.Now> {
   return (
     await callTenant(access, ref, "GET", "/usage/machines")
-  ).json<MachineTime.State>();
+  ).json<MachineTime.Now>();
 }
 
 /** `GET /usage/machines/most` (a principal): the same, with who used the most. */

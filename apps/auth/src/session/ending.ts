@@ -26,8 +26,8 @@ interface Ending {
   /** A short sentence a person reads, lower case: "lost contact with its machine". */
   readonly why: string;
   /**
-   * Until when it waits (ms), for `limit`: the session's `waitsUntil`, the same instant. The
-   * page says the time in the reader's zone.
+   * Until when it waits (ms): for `limit`, the session's `waitsUntil`, the same instant; for a monthly
+   * limit on its account's machines, as the month turns. The page says the time in the reader's zone.
    */
   readonly until: number | null;
   /** The runner's own words, at most MAX_DETAIL characters; null when none. */
@@ -292,12 +292,13 @@ const TOLD: Readonly<Record<Cause, Told>> = {
   },
   "no-machine": { words: null, act: "start" },
   "machine-minutes": {
-    words: "has used up its owner's runner minutes",
+    words:
+      "is waiting: its account's machine minutes for the month are used up. It carries on when the month turns or the plan has more",
     act: "billing",
   },
   "machine-limit": {
     words:
-      "stopped: your cloud machines reached their limit for the month. It carries on when the limit is raised or the month turns",
+      "is waiting: its account's cloud machines reached their limit for the month. It carries on when the limit is raised or the month turns",
     act: "billing",
   },
   "no-place": { words: null, act: "look" },
@@ -373,6 +374,16 @@ function toldOf(m: MomentFacts): Told {
     : { ...told, words: "stopped: " + named + ". Start it again on another" };
 }
 
+/** Its account's machines are past a limit for the month: githost starts it as the month turns, or the limit is raised. */
+const isMonthly = (cause: Cause): boolean =>
+  cause === "machine-limit" || cause === "machine-minutes";
+
+/** When the month `now` is in ends, by UTC, as machine time is counted. */
+function monthEnd(now: number): number {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+}
+
 /** The one act beside a cause: `waking`, githost starts it again by itself. */
 function nextOf(cause: Cause, waking: boolean): Next {
   const { asked, next } = causeRow(cause);
@@ -390,7 +401,7 @@ function endingAt(
   return {
     cause,
     why: sentence(cause, who, text, waking, place),
-    until: cause === "limit" && waking ? until : null,
+    until: waking && (cause === "limit" || isMonthly(cause)) ? until : null,
     detail: causeRow(cause).asked && text === "" ? null : detailOf(text),
     next: nextOf(cause, waking),
   };
@@ -420,9 +431,10 @@ interface EndingFacts {
 /**
  * Why a session isn't working, or null while it is (running, starting, or asleep with nothing
  * against it). Ended: by `endedWhy`. Starting or being woken, with no place yet to run in: that. Asleep: on a spent budget, on its owner's Claude limit until
- * `waitsUntil`, or refused a wake (`wakeRefused`).
+ * `waitsUntil`, held by its account's limit for the month, which `now` is in, or refused a wake
+ * (`wakeRefused`).
  */
-function endingOf(f: EndingFacts): Ending | null {
+function endingOf(f: EndingFacts, now = Date.now()): Ending | null {
   const reported = isCause(f.cause) ? f.cause : null;
   const ending = endingAt.bind(undefined, f.place ?? null);
   if (f.state === "ended") {
@@ -477,6 +489,9 @@ function endingOf(f: EndingFacts): Ending | null {
       null,
       false,
     );
+  const cause = reported ?? causeOfText(text);
+  if (cause !== null && isMonthly(cause))
+    return ending(cause, null, text, monthEnd(now), true);
   if (reported !== null) return ending(reported, null, text, null, false);
   const turn = /^its last turn failed: ?/;
   if (turn.test(text)) {
@@ -559,7 +574,10 @@ function momentEnding(m: MomentFacts): Ending | null {
     return m.why === "turn"
       ? fromText("turn-refused")
       : m.why === "wake-refused"
-        ? fromText("wake-refused")
+        ? fromText(
+            "wake-refused",
+            isMonthly(causeOfText(text) ?? "wake-refused"),
+          )
         : fromText("start-failed");
   if (m.moment !== "ended") return null;
   switch (m.why) {

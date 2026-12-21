@@ -809,6 +809,8 @@ describe("POST /objects/ref", () => {
         used: 1_200,
         included: 1_000,
         refusedAt: 1_100,
+        setBy: "plan" as const,
+        until: null,
       };
       const { context } = w.access;
       const full: World = {

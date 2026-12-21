@@ -270,6 +270,14 @@ async function noteGone(
   );
 }
 
+/**
+ * Its account's limit for the month kept it from starting: asleep, not failed. Told even where it was asleep
+ * already, since its person's press has their Account saying it's on its way.
+ */
+async function noteLimited(context: Ctx.Context, now: number): Promise<void> {
+  await tell(context, "Shutdown", context.entity.machineIdleMinutes, now, null);
+}
+
 async function receiveMachineMessage(
   access: Queue.ReceiveAccess<Ctx.Context>,
   message: MachineMessage,
@@ -310,6 +318,7 @@ export {
   machinePolicies as policies,
   noteAsked,
   noteGone,
+  noteLimited,
   noteQueued,
   noteReport,
   noteStillUp,

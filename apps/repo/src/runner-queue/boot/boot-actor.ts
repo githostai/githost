@@ -21,6 +21,7 @@
 //   queued. After it, what waits is read afresh.
 import * as Queue from "@githost/lib/queue";
 import type { Cause } from "@githost/lib/causes";
+import type { HttpError } from "@githost/lib/http-error";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as JobsOps from "../jobs/jobs-ops.ts";
 import * as JobsSql from "../jobs/jobs-sql.ts";
@@ -53,6 +54,14 @@ const GIVE_UP_MS = 10 * 60_000;
 const NEVER_ASKED =
   "its container started but didn't ask for its work within 10 minutes";
 
+type LimitCause = "machine-limit" | "machine-minutes";
+
+/** Which of the month's two limits refused a start (the Tenant's machine-time aspect). */
+const limitCause = (refused: HttpError): LimitCause =>
+  refused.planLimit?.code === "machine_time_limit"
+    ? "machine-limit"
+    : "machine-minutes";
+
 /** Queue an ask unless one is queued already (the mark), in the caller's transaction. */
 function queueAsk(context: Ctx.Context, at: number): void {
   if (!RunnerQueue.isCloud(context.entity.kind)) return;
@@ -67,21 +76,27 @@ function queueAsk(context: Ctx.Context, at: number): void {
 
 /**
  * The waiting jobs fail, and the wait is over; what's still open gets an ask of its own. Its machine
- * failed to start, which its codespace says (1 send).
+ * failed to start, or is still asleep at a limit, which its codespace says (1 send).
  */
 async function giveUp(
   context: Ctx.Context,
   why: string,
   nothingRuns: boolean,
   now: number,
-  /** Its wakes wait: what refused them says when to ask again (limit/limit-ops.ts). */
-  wakesWait = false,
-  /** Why, as a key of lib's causes table, where what refused it named one. */
-  cause?: Cause,
+  of: {
+    /**
+     * Which limit of its account's for the month holds it: nothing failed. What would run a session waits,
+     * told when it lifts (limit/limit-ops.ts), and its machine is asleep, as it was.
+     */
+    readonly limited?: LimitCause | undefined;
+    /** Why, as a key of lib's causes table, where what refused it named one. */
+    readonly cause?: Cause | undefined;
+  } = {},
 ): Promise<void> {
+  const limited = of.limited !== undefined;
   console.error(
     JSON.stringify({
-      event: "runner-queue/boot-failed",
+      event: limited ? "runner-queue/boot-limited" : "runner-queue/boot-failed",
       runner: context.entity.runnerId,
       why,
     }),
@@ -92,14 +107,15 @@ async function giveUp(
       "githost couldn't run it: " + why,
       nothingRuns,
       now,
-      wakesWait,
-      cause,
+      of.limited,
+      of.cause,
     );
     BootSql.settle(context.sql);
     unwant(context);
-    if (!wakesWait && JobsSql.anyOpen(context.sql)) queueAsk(context, now);
+    if (!limited && JobsSql.anyOpen(context.sql)) queueAsk(context, now);
   });
-  await MachineOps.noteGone(context, true, now, why);
+  if (limited) await MachineOps.noteLimited(context, now);
+  else await MachineOps.noteGone(context, true, now, why);
 }
 
 /** Whether a codespace has a keep its githostd hasn't taken (codespace-sql.ts setKeep). */
@@ -149,7 +165,9 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   if (starts && asked.asks === 1) {
     const refused = await context.ports.admitMinutes(ownerId, runnerId);
     if (refused !== null) {
-      await giveUp(context, refused.why, true, Date.now(), refused.waits);
+      await giveUp(context, refused.message, true, Date.now(), {
+        limited: limitCause(refused),
+      });
       return;
     }
   }
@@ -165,7 +183,7 @@ async function receiveAsk(context: Ctx.Context): Promise<void> {
   const after = Date.now();
   if (answer.kind === "refused") {
     // The engine refuses only what isn't running (container-life.ts boot).
-    await giveUp(context, answer.error, true, after, false, answer.cause);
+    await giveUp(context, answer.error, true, after, { cause: answer.cause });
     return;
   }
   if (answer.kind === "up") await MachineOps.noteAsked(context, after);
@@ -234,7 +252,10 @@ async function placed(
       context,
       "waiting for a place: githost couldn't ask about its account's machine time",
     );
-  else await giveUp(context, refused.why, true, Date.now(), refused.waits);
+  else
+    await giveUp(context, refused.message, true, Date.now(), {
+      limited: limitCause(refused),
+    });
   return false;
 }
 

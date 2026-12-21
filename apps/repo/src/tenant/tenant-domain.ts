@@ -916,7 +916,7 @@ class TenantDomain extends DurableObject<Env> {
     // On new code, what ingest refused is taken again (a deploy may have fixed why).
     RefusedReplayOps.woke(this.context, RefusedReplayOps.codeOf(this.context));
     OwnersOps.queueAt(this.context, Date.now());
-    UsageOps.followPlan(this.context.sql, UsageOps.payerOf(this.context));
+    MachineTimeActor.followPlan(this.context, Date.now());
     return this.context;
   }
 
@@ -2698,28 +2698,22 @@ class TenantDomain extends DurableObject<Env> {
       case "POST /usage/minutes/admit": {
         const { runnerId } = await readObject(request);
         if (!isStr(runnerId)) return contract("admit takes {runnerId}");
-        const refused = storage.transactionSync(() => {
-          lapsed();
-          const error = MachineTimeOps.refusal(sql, rates(), now);
-          // It waits, and is told when the limit is raised or the month turns.
-          if (error !== null) {
-            MachineTimeSql.putWait(sql, runnerId);
-            MachineTimeActor.queueLifted(
-              access.context,
-              MachineTimeOps.state(sql, rates(), now).endsAt,
-            );
-          }
-          return error;
-        });
+        const refused = storage.transactionSync(() =>
+          MachineTimeActor.admit(access.context, runnerId, now),
+        );
         if (refused !== null) throw refused;
-        return json(UsageOps.containerAdmit(sql, now));
+        return noContent();
       }
       case "GET /usage/machines":
         if (!isService(access.opened)) TenantAuth.requireOwner(access, "read");
         return json(
           storage.transactionSync(() => {
             lapsed();
-            return MachineTimeOps.state(sql, rates(), now);
+            const answer: MachineTime.Now = {
+              ...MachineTimeOps.state(sql, rates(), now),
+              refused: MachineTimeActor.refusedNow(access.context, now),
+            };
+            return answer;
           }),
         );
       case "GET /usage/machines/most":

@@ -85,8 +85,8 @@ const CAUSE_TABLE = {
   "role-unread": failed,
   /** No machine was free to run it. */
   "no-machine": failed,
-  /** Its owner's machine minutes are used up. */
-  "machine-minutes": failed,
+  /** Its owner's machine minutes for the month are used up: the month turned, or a plan with more, it goes on. */
+  "machine-minutes": waits,
   /** Its account's cloud machines reached their monthly limit: raised, or the month turned, it goes on. */
   "machine-limit": waits,
   /** As many of its owner's agents are running as may at once: it starts when one of them finishes. */
@@ -169,6 +169,7 @@ function waitWords(cause: string): string | undefined {
   switch (cause) {
     case "limit":
     case "machine-limit":
+    case "machine-minutes":
       return "is waiting for a usage limit to reset: it reads this then";
     case "no-place":
       return "is waiting for a place to run: it reads this when another of its owner's agents finishes";

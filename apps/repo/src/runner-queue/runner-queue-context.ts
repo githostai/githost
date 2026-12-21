@@ -6,6 +6,7 @@ import type * as Usage from "../tenant/usage/usage.ts";
 import type { AgentImage } from "@githost/lib/agent-image";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { Cause } from "@githost/lib/causes";
+import type { HttpError } from "@githost/lib/http-error";
 import type * as Inbound from "@githost/lib/inbound";
 import type {
   DurableObjectState,
@@ -94,14 +95,11 @@ interface RunnerQueuePorts {
   /** Which of `ids` are owners of the organization `orgId` (its Tenant's members/which). */
   orgOwners(orgId: number, ids: readonly number[]): Promise<readonly number[]>;
   /**
-   * Whether the payer `tenantId` may start `runnerId`'s container: null, or why not, in its words
-   * (its Tenant's usage/minutes/admit). `waits`: the Tenant tells the runner when it may (POST
-   * /limit/lifted). No answer is no refusal: it never throws.
+   * Whether the payer `tenantId` may start `runnerId`'s container: null, or the Tenant's 403
+   * `over-limit` (its usage/minutes/admit), whose words and `planLimit` say why. The Tenant tells the
+   * runner when it may (POST /limit/lifted). No answer is no refusal: it never throws.
    */
-  admitMinutes(
-    tenantId: number,
-    runnerId: string,
-  ): Promise<{ readonly why: string; readonly waits: boolean } | null>;
+  admitMinutes(tenantId: number, runnerId: string): Promise<HttpError | null>;
   /**
    * The container `holder`'s place among the payer's agents running at once (its Tenant's places, kind
    * "session"): `holds` it already, `wants` one. undefined when the Tenant doesn't answer. Never throws.

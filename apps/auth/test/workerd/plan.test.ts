@@ -236,6 +236,65 @@ describe("usage against the plan", () => {
   });
 });
 
+describe("why nothing starts on githost's machines", () => {
+  const until = Date.UTC(2027, 0, 1);
+  const refused = (page: string | null) => ({
+    message: "no more this month",
+    limit: {
+      code: page === null ? "machine_time_limit" : "ci_minutes_limit",
+      account: "payer",
+      plan: null,
+      setBy: page === null ? "site" : "plan",
+      used: 1100,
+      included: 1000,
+      refusedAt: 1100,
+      until,
+      page,
+    },
+  });
+  const PAGE = "https://githost.test/settings/billing";
+  const limit = (at: "person" | "agent" | "org", as: FixtureAccount) =>
+    call(stubOf(at), as, "GET", "/machines/limit");
+
+  it("is a person's own to read, and whether they may raise it", async () => {
+    await makeWorld(AGENTS_FIXTURES.create);
+    for (const account of ["agent", "stranger", "org"] as const)
+      expect((await construct(account)).status).toBe(201);
+    expect((await limit("person", "person")).body).toEqual({ limit: null });
+    await onTenant(ACCOUNTS.person, "refused", refused(PAGE));
+    const minutes = {
+      limit: {
+        kind: "minutes",
+        accountId: ACCOUNTS.person,
+        account: "payer",
+        setBy: "plan",
+        until,
+        mayRaise: true,
+        page: PAGE,
+        spent: { used: 1100, most: 1100 },
+      },
+    };
+    expect((await limit("person", "person")).body).toEqual(minutes);
+    // At their agent it's the same limit; the agent itself hears why, and not the numbers.
+    expect((await limit("agent", "person")).body).toEqual(minutes);
+    expect((await limit("agent", "agent")).body).toEqual({
+      limit: { ...minutes.limit, mayRaise: false, page: null, spent: null },
+    });
+    // One only whoever runs this githost can raise.
+    await onTenant(ACCOUNTS.person, "refused", refused(null));
+    expect((await limit("person", "person")).body).toMatchObject({
+      limit: { kind: "cost", setBy: "site", mayRaise: false, page: null },
+    });
+    for (const [at, as] of [
+      ["person", "stranger"],
+      ["person", "agent"],
+      ["agent", "stranger"],
+      ["org", "person"],
+    ] as const)
+      expect((await limit(at, as)).status, at + " as " + as).toBe(404);
+  });
+});
+
 describe("the agents limit", () => {
   it("refuses an agent past the plan's number, and lifts with a plan that sets none", async () => {
     await makeWorld(AGENTS_FIXTURES.create);

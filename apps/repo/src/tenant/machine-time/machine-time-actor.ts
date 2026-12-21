@@ -7,10 +7,13 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { mintRepoSeal } from "../../repo/mint.ts";
 import * as RunnerQueueClient from "../../runner-queue/runner-queue-client.ts";
+import * as PlanConfig from "@githost/lib/plan-config";
 import * as PlacesOps from "../places/places-ops.ts";
 import type * as Tenant from "../tenant.ts";
+import * as UsageOps from "../usage/usage-ops.ts";
 import * as MachineTimeOps from "./machine-time-ops.ts";
 import * as MachineTimeSql from "./machine-time-sql.ts";
+import type * as MachineTime from "./machine-time.ts";
 
 interface MachinesLiftedMessage {
   readonly type: "machines/lifted";
@@ -32,7 +35,7 @@ const machineTimePolicies: Queue.Policies<MachineTimeMessage> = {
     cost: PAGE,
     // A page of those that wait, taken off the list, the month's totals, and LAPSE places that ran
     // out with their machines.
-    rows: { read: 160, written: 90 },
+    rows: { read: 165, written: 90 },
   },
   "machines/lapsed": {
     kind: "must-not-be-lost",
@@ -69,12 +72,78 @@ function lapse(context: Tenant.Context, now: number): void {
 }
 
 /** Look again at `at`: sooner than one that waits already, or with it. In the caller's transaction. */
-function queueLifted(context: Tenant.Context, at: number): void {
+function queueLifted(context: Tenant.Kept, at: number): void {
   QueueSql.ensure<MachineTimeMessage>(
     context.sql,
     { type: "machines/lifted" },
     { priority: Queue.PRIORITY_BACKGROUND, scheduled: at },
   );
+}
+
+/**
+ * Why none of the payer's cloud machines may start now: the month's limit on what they cost, or its plan's
+ * minutes; null when one may. In the caller's transaction, once what ran out is taken out (lapse).
+ */
+function refusal(context: Tenant.Context, now: number): HttpError | null {
+  const { env, sql } = context;
+  const payer = UsageOps.payerOf(context);
+  return (
+    MachineTimeOps.refusal(
+      sql,
+      MachineTimeOps.ratesOf(env.MACHINE_RATES),
+      {
+        login: payer.login,
+        page: PlanConfig.planUrl({
+          login: payer.login,
+          organization: payer.organization,
+          origin: env.PUBLIC_ORIGIN,
+        }),
+      },
+      now,
+    ) ?? UsageOps.machineMinutesRefusal(sql, now)
+  );
+}
+
+/** The same as a value, for a page that says it before anybody presses start. In the caller's transaction. */
+function refusedNow(
+  context: Tenant.Context,
+  now: number,
+): MachineTime.Refused | null {
+  const refused = refusal(context, now);
+  return refused?.planLimit === undefined
+    ? null
+    : { message: refused.message, limit: refused.planLimit };
+}
+
+/** As refusal(), for `runnerId`'s start: refused, it waits, and is told when the limit lifts. */
+function admit(
+  context: Tenant.Context,
+  runnerId: string,
+  now: number,
+): HttpError | null {
+  lapse(context, now);
+  const refused = refusal(context, now);
+  if (refused !== null) {
+    MachineTimeSql.putWait(context.sql, runnerId);
+    queueLifted(context, MachineTimeOps.monthEnd(now));
+  }
+  return refused;
+}
+
+/** Bring the payer's limits up to its plan, its login and PLANS; those a change may let go on hear it now. */
+function followPlan(context: Tenant.Kept, now: number): void {
+  if (UsageOps.followPlan(context.sql, UsageOps.payerOf(context)))
+    queueLifted(context, now);
+}
+
+/** Apply Account's `account/plan`; those it may let go on hear it now. */
+function assignPlan(
+  context: Tenant.Kept,
+  assigned: string | null,
+  now: number,
+): void {
+  UsageOps.assignPlan(context.sql, UsageOps.payerOf(context), assigned);
+  queueLifted(context, now);
 }
 
 async function receiveMachineTimeMessage(
@@ -90,19 +159,14 @@ async function receiveMachineTimeMessage(
   }
   const waiting = MachineTimeSql.selectWaits(sql, PAGE);
   if (waiting.length === 0) return;
-  const state = storage.transactionSync(() => {
+  // Lowered again, or still short of what was used, or past the other of the two: they wait for the month.
+  const held = storage.transactionSync(() => {
     lapse(context, now);
-    return MachineTimeOps.state(
-      sql,
-      MachineTimeOps.ratesOf(env.MACHINE_RATES),
-      now,
-    );
+    if (refusal(context, now) === null) return false;
+    queueLifted(context, MachineTimeOps.monthEnd(now));
+    return true;
   });
-  // Lowered again, or still short of what was used: they wait for the month.
-  if (MachineTimeOps.reached(state)) {
-    storage.transactionSync(() => queueLifted(context, state.endsAt));
-    return;
-  }
+  if (held) return;
   const token = await mintRepoSeal(env.SERVICE_KEYS, {
     sub: { kind: "service", purpose: "places", anonymous: true },
     rid: crypto.randomUUID(),
@@ -138,9 +202,13 @@ async function receiveMachineTimeMessage(
 export type { MachineTimeMessage as Message };
 export {
   PAGE,
+  admit,
+  assignPlan,
+  followPlan,
   lapse,
   machineTimePolicies as policies,
   queueLifted,
+  refusedNow,
   released,
   receiveMachineTimeMessage as receive,
 };

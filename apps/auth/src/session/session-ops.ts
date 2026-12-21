@@ -101,6 +101,7 @@ import * as TenantClient from "@githost/repo/tenant";
 import * as TranscriptOps from "../transcript/transcript-ops.ts";
 import * as UsageOps from "../usage/usage-ops.ts";
 import * as Machine from "../machine/machine.ts";
+import * as MachineLimitOps from "../plan/machine-limit-ops.ts";
 import * as MachineOps from "../machine/machine-ops.ts";
 import * as MachineSql from "../machine/machine-sql.ts";
 import { failedWhy } from "@githost/lib/failed-turn";
@@ -893,6 +894,7 @@ function aboutOf(
         : { kind: "runner", id: session.runner };
     case "no-machine":
     case "machine-minutes":
+    case "machine-limit":
     case "never-taken":
     // One outage stops every agent of its owner's: one line for them all.
     case "provider-away":
@@ -4507,6 +4509,7 @@ async function wakeFor(
       message: "It has no machine to wake: start it first",
     });
   if (live.state === "running") return;
+  await MachineLimitOps.requireRoom(context, agent.ownerId, access.rid);
   const queue = await runnerQueueAccess(access, "machine");
   try {
     await RunnerQueueClient.enqueue(

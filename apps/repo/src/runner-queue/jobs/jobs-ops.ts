@@ -147,10 +147,14 @@ function enqueue(
       return refuse("no-session", "A fresh session ends the agent's live one");
     // Renewing a start no runner took yet: nothing runs to end, so the start goes, as a stop of it
     // would, and the renewal is the agent's start. One a runner took is its runner's to end.
-    const untaken =
-      spec.kind === "fresh" && mine?.state === "starting"
+    // One that waits out a month's limit is asleep, its start still to be taken.
+    const waiting =
+      spec.kind === "fresh" &&
+      (mine?.state === "starting" || mine?.state === "asleep")
         ? JobsSql.selectUntaken(sql, mine.id)
         : undefined;
+    const untaken =
+      waiting !== undefined && waiting.kind !== "wake" ? waiting : undefined;
     if (spec.kind === "fresh" && mine !== undefined && untaken !== undefined) {
       JobsSql.markDone(
         sql,
@@ -195,6 +199,11 @@ function enqueue(
     // A remove is for the agent's folder, which outlives its sessions.
     if (s.state === "ended" && spec.kind !== "retire" && spec.kind !== "remove")
       return refuse("ended", "That session has ended");
+    // A start that waits out a month's limit starts it: a wake would only ask for the same.
+    const opening =
+      spec.kind === "wake" ? JobsSql.selectUntaken(sql, s.id) : undefined;
+    if (opening !== undefined && OPENS.has(opening.kind))
+      return { jobId: opening.id };
     // Each remove is its own: two for different folders are two jobs.
     const waiting =
       spec.kind === "remove"
@@ -291,6 +300,16 @@ const RUNS: ReadonlySet<RunnerQueue.JobKind> = new Set([
   "start",
   "resume",
   "fresh",
+  "wake",
+]);
+
+/**
+ * The jobs that wait out a month's limit (failWaiting). A renewal doesn't: the session it would end is
+ * there to go on, and says so.
+ */
+const WAITS: ReadonlySet<RunnerQueue.JobKind> = new Set([
+  "start",
+  "resume",
   "wake",
 ]);
 
@@ -817,8 +836,8 @@ function failWaiting(
   why: string,
   nothingRuns: boolean,
   now: number,
-  /** Leave the wakes queued: their sessions sleep, and say why. */
-  wakesWait = false,
+  /** The month's limit that holds them: what would run a session stays queued, and it sleeps, saying why. */
+  limited?: Cause,
   /** Why, as a key of lib's causes table, where it's known; each job's kind's own otherwise. */
   cause?: Cause,
 ): void {
@@ -826,8 +845,23 @@ function failWaiting(
   for (const job of JobsSql.selectTakeable(context.sql, now)) {
     // Held, it waits for its person and not for the container that didn't come.
     if (held && RUNS.has(job.kind)) continue;
-    if (wakesWait && job.kind === "wake") {
-      SessionsOps.saySleepsWhy(context, job.session, "failed: " + why, now);
+    if (limited !== undefined && WAITS.has(job.kind)) {
+      const said = "failed: " + why;
+      // A start that never ran sleeps from here, and one asleep already says why it goes on.
+      if (
+        SessionsOps.moveSession(context, job.session, "asleep", now, {
+          why: said,
+          cause: limited,
+        }) === undefined
+      )
+        SessionsOps.saySleepsWhy(
+          context,
+          job.session,
+          said,
+          now,
+          false,
+          limited,
+        );
       continue;
     }
     finish(
