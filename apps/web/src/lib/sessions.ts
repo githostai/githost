@@ -9,6 +9,7 @@ import type { Goal } from "./goal";
 import type { StartCause } from "./started";
 
 export { usd, usdDown, usdExact, usdRow };
+export { sessionWords } from "./session-words.ts";
 export { ledgerChange, type LedgerEntry, type LedgerState } from "./ledger.ts";
 
 export {

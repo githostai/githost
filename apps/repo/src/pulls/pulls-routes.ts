@@ -23,6 +23,7 @@ import {
   service,
   type Route,
 } from "@githost/lib/route-table";
+import { LIST_ROWS } from "../issues/issues-routes.ts";
 
 /** A front (api, mcp, web) calling for the caller on its seal: S(front, "collab"). */
 const COLLAB = service(FRONTS, "collab");
@@ -47,9 +48,9 @@ const PULLS_ROUTES: readonly Route[] = [
     accepts: readMods,
     subrequests: 3,
     summary:
-      "A page of pull requests, with open and closed counts under the same filters (Issues.List): state, head (repoId and ref), base, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100). With `status=true`, at most 30 a page, each row's `status` too: the merge gate's state, its reviews' decision, auto-merge, checks as counts and each reviewer's standing review (whether they may still write, where a base's rule asks for reviews ≤1). Each row carries its head's checks (rolled up, and the failing ones, required first) to a caller with checks:read (1), else null.",
+      "A page of pull requests, with open and closed counts under the same filters (Issues.List): state, head (repoId and ref), base, numbers (these alone, at most 100), sort, direction, cursor, limit (at most 100). A base with more than LIST_WALK may answer a short page with a `next`, and counts that are lower bounds, as GET /issues. With `status=true`, at most 30 a page, each row's `status` too: the merge gate's state, its reviews' decision, auto-merge, checks as counts and each reviewer's standing review (whether they may still write, where a base's rule asks for reviews ≤1). Each row carries its head's checks (rolled up, and the failing ones, required first) to a caller with checks:read (1), else null.",
     // Rows: measured at most 269 R / 0 W past the floor (rows, system and api suites, 2026-12-20: api-1 6/0, api-2 269/0, system 37/0), and a quarter more.
-    rows: { read: 350, written: 0 },
+    rows: { read: 350, written: 0, each: LIST_ROWS },
   },
   {
     aspect: "pulls",

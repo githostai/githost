@@ -276,12 +276,23 @@ function pageConnection<V, T>(
         : { from: at.from, skip: at.skip + i + 1 };
     return { node: make(v), cursor: encodeCursor(after) };
   });
-  return connection(
+  const c = connection(
     out,
     total,
     rest || page.next !== null,
     at.from !== "" || at.skip > 0,
   );
+  // An empty page with more to look through still says where from: a client that goes on without a
+  // cursor (gh does) would ask for the first page for ever.
+  return out.length > 0 || rest || page.next === null
+    ? c
+    : {
+        ...c,
+        pageInfo: {
+          ...c.pageInfo,
+          endCursor: encodeCursor({ from: page.next, skip: 0 }),
+        },
+      };
 }
 
 /** A connection whose total is read only when asked for (a list whose page has no count). */

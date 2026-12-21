@@ -1669,6 +1669,52 @@ describe("POST /api/graphql", () => {
     );
   });
 
+  it("says where to go on from after a page with no issues that has more to look through", async () => {
+    const asked: string[] = [];
+    const w = fakeWorld({
+      repo: (s) => {
+        if (s.method !== "GET" || !s.path.startsWith("/issues?"))
+          return graphqlRepo(s);
+        const cursor = new URLSearchParams(s.path.split("?")[1]).get("cursor");
+        asked.push(cursor ?? "");
+        const counts = { open: 1, closed: 0, atLeast: ["open"] };
+        return {
+          status: 200,
+          body:
+            cursor === null
+              ? { items: [], next: "9.9", counts }
+              : { items: [ISSUE], next: null, counts },
+        };
+      },
+    });
+    const q =
+      'query($a:String){ repository(owner:"acceptance",name:"pin"){ issues(first:1,after:$a){ nodes{ number } pageInfo{ hasNextPage endCursor } } } }';
+    const issuesOf = async (a: string | null) => {
+      const { data } = answerOf(await gql(w, q, { a })) as {
+        readonly data: {
+          readonly repository: {
+            readonly issues: {
+              readonly nodes: readonly { readonly number: number }[];
+              readonly pageInfo: {
+                readonly hasNextPage: boolean;
+                readonly endCursor: string | null;
+              };
+            };
+          };
+        };
+      };
+      return data.repository.issues;
+    };
+    const first = await issuesOf(null);
+    expect(first.nodes).toEqual([]);
+    expect(first.pageInfo.hasNextPage).toBe(true);
+    expect(first.pageInfo.endCursor).not.toBeNull();
+    const second = await issuesOf(first.pageInfo.endCursor);
+    expect(second.nodes).toEqual([{ number: ISSUE.number }]);
+    expect(second.pageInfo.hasNextPage).toBe(false);
+    expect(asked).toEqual(["", "9.9"]);
+  });
+
   it("makes a mutation one Domain write: closing a pull request", async () => {
     const w = world();
     const r = await gql(
