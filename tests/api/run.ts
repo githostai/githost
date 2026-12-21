@@ -3911,16 +3911,20 @@ async function main() {
             rep.url.endsWith(`/api/v3/repos/${full}`),
           `urls ${rep.html_url} ${rep.url}`,
         );
+        // user: searches the owner's repositories the caller reads (#587): this one among them.
+        const owned = await call<Search>(
+          "GET",
+          `/api/v3/search/code?q=${encodeURIComponent(`${uword} user:${u.name}`)}`,
+          { auth: bearer(u) },
+        );
         eq(
-          (
-            await call(
-              "GET",
-              `/api/v3/search/code?q=${encodeURIComponent(`${uword} user:${u.name}`)}`,
-              { auth: bearer(u) },
-            )
-          ).status,
-          422,
-          "user: alone is no scope for code",
+          [
+            owned.status,
+            owned.json.total_count,
+            owned.json.items[0]?.repository.full_name,
+          ],
+          [200, 1, full],
+          `user: for code: ${owned.text}`,
         );
         const rs = await call<Partial<Search>>(
           "GET",

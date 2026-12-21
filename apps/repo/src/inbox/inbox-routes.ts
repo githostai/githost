@@ -378,6 +378,16 @@ const INBOX_ROUTES: readonly Route[] = [
   {
     aspect: "wake",
     method: "POST",
+    path: "/waits",
+    accepts: [service(["auth"], "waits")],
+    subrequests: 0,
+    summary:
+      "Why a message to the agent would wait now, a cause or none (from auth's session queue, when it changes): said to whoever's words would start its turn as they write (githost#200).",
+    rows: { read: 2, written: 2 },
+  },
+  {
+    aspect: "wake",
+    method: "POST",
     path: "/let-in",
     accepts: [service(["auth"], "let-in")],
     subrequests: READABLE_CALLS,

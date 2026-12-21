@@ -2,11 +2,10 @@
 /**
  * The viewer's codespaces on this repository, last used first, for the Code menu to show in place
  * (components/CodeMenu.astro), fetched as it opens. Each opens its own codespace. When they may not make
- * one here, it says who decided, for the menu to put in New codespace's place. A 204 where this githost
- * makes no codespaces of people's own, and the menu leaves the section out.
+ * one here, it says who decided, for the menu to put in New codespace's place. Nothing at all when there's
+ * neither.
  *
- * Subrequests: whether this githost makes them (1, the sign-in info), the repository (2), then the
- * viewer's codespaces on it (1) and whether they may make one (2).
+ * Subrequests: the repository (2), then the viewer's codespaces on it (1) and whether they may make one (2).
  */
 import Icon from "../../../../components/Icon.astro";
 import StateLabel from "../../../../components/StateLabel.astro";
