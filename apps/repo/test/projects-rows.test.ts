@@ -395,6 +395,16 @@ async function round({ items: size, wide }: Shape): Promise<void> {
       after: null,
     }),
   );
+  // GitHub's items(query:) and REST's q: a page of what the filter keeps, from the kept copy (githost#616).
+  await at("GET /items", () =>
+    call(
+      P,
+      me,
+      "GET",
+      "/items?whole=1&first=100&query=" +
+        encodeURIComponent("is:open status:Todo"),
+    ),
+  );
   // As many cards dragged together as one write takes: each its value set, and placed.
   const stack = (
     await call<Projects.FramedItems>(
@@ -640,5 +650,5 @@ it("keeps each Project route within the rows it declares, on every shape", async
         );
   }
   expect(over).toEqual([]);
-  expect(measured.size).toBe(46);
+  expect(measured.size).toBe(47);
 }, 900_000);
