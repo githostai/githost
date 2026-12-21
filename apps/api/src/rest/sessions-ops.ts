@@ -332,7 +332,8 @@ function sessionOut(
     waiting_until: iso(s.waitsUntil ?? null),
     // Whether it runs under Remote Control; its link only for the person whose login it runs on.
     remote_control: s.remoteControl,
-    remote_control_url: s.remoteControlUrl,
+    // The link goes nowhere once the session isn't running.
+    remote_control_url: s.state === "running" ? s.remoteControlUrl : null,
     // Whether that link is live, since when, and why not: null while it isn't running, or unsaid.
     remote_control_link: linkOut(s.remoteControlLink),
     // What it runs on, in its harness's own words, and where each came from.

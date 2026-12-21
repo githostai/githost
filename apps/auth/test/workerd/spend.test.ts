@@ -1232,6 +1232,16 @@ describe("usage", () => {
       started: { count: 1, kind: "command", since: 15 },
       wakeAt: 5_000,
     });
+    // A kind githost has no word for is left out, never kept or refused.
+    await report([
+      {
+        ...turn("t2b", 25, 1),
+        state: "idle",
+        waits: "started",
+        started: { count: 1, kind: "pnpm build" },
+      },
+    ]);
+    expect((await doing())?.started).toEqual({ count: 1 });
     // Working again, it waits on nothing.
     await report([{ ...turn("t3", 30, 1), state: "working" }]);
     expect(await doing()).toMatchObject({
@@ -1251,7 +1261,7 @@ describe("usage", () => {
         )
       ).status,
     ).toBe(422);
-    for (const started of [{ count: 0 }, { count: 1, kind: "pnpm build" }])
+    for (const started of [{ count: 0 }, { count: 1, since: "soon" }])
       expect(
         (
           await call(

@@ -632,7 +632,8 @@ is back at work.
 
 A session under Remote Control says `remote_control: true` once its runner has said its link.
 `remote_control_url`, the `https://claude.ai/code/…` link itself, is there only for the
-person whose Claude login it runs on, the one person it opens for; it's null for everyone else.
+person whose Claude login it runs on, the one person it opens for; it's null for everyone else, and once the session
+isn't running, when the link goes nowhere. `remote_control` stays, as what the session ran under.
 
 While it runs, `remote_control_link` says whether the Claude app can reach it over that link: `{live, since}`,
 with `cause` when `live` is false. It's null until its runner has said. A link that was up ends

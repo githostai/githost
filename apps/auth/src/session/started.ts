@@ -7,7 +7,7 @@ type StartedKind = "command" | "helper" | "watch";
 
 interface Started {
   readonly count: number;
-  /** What they all are; absent when they differ, or are of another kind. */
+  /** What they all are; absent when they differ, or are of a kind githost has no word for. */
   readonly kind?: StartedKind | undefined;
   /** When it began, for one alone whose start its plugin saw, ms since the epoch. */
   readonly since?: number | undefined;
@@ -28,7 +28,10 @@ const ms = (v: unknown): number | undefined =>
 const isoMs = (v: unknown): number | undefined =>
   typeof v === "string" ? ms(Date.parse(v)) : undefined;
 
-/** What `v` says, its time read by `timeOf`; undefined when it isn't that. */
+/**
+ * What `v` says, its time read by `timeOf`; undefined when it isn't that. A kind githost doesn't know is left
+ * out rather than refused: the report it comes in carries what the turn spent.
+ */
 function parseStarted(
   v: unknown,
   timeOf: (v: unknown) => number | undefined = ms,
@@ -38,13 +41,12 @@ function parseStarted(
   const kind: unknown = Reflect.get(v, "kind");
   const at: unknown = Reflect.get(v, "since");
   if (count === undefined || count === 0) return undefined;
-  if (kind !== undefined && !isKind(kind)) return undefined;
   const since = at === undefined ? undefined : timeOf(at);
   if (at !== undefined && since === undefined) return undefined;
   // One order, so the same said twice is the same text in its row.
   return {
     count,
-    ...(kind === undefined ? {} : { kind }),
+    ...(isKind(kind) ? { kind } : {}),
     ...(since === undefined ? {} : { since }),
   };
 }
