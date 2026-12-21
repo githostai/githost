@@ -79,7 +79,9 @@ function deleteIssue(
         message: "A pull request can't be deleted; close it instead",
       });
     const until = now + RESTORE_WINDOW_MS;
-    // Said while the row is still here, with no title: the feed and search drop it from this.
+    IssuesSql.hideIssue(sql, number, acting.actor, now, until);
+    // Said once it's hidden: what an event tells the payer's Tenant is read from the rows as it's
+    // recorded, so search and the lists are told it's gone, and no title goes with it.
     IssuesOps.emit(
       access,
       acting,
@@ -88,7 +90,6 @@ function deleteIssue(
       {},
       now,
     );
-    IssuesSql.hideIssue(sql, number, acting.actor, now, until);
     AuditSql.entry(sql, {
       what: "issue",
       who: null,

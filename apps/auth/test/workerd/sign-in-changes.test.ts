@@ -257,12 +257,7 @@ describe("an administrator's sign-in link", () => {
     );
     await SignInOps.issueLink(signin(), link("h1", NOW), act(NOW));
     expect(
-      await SignInOps.useLink(
-        signin(),
-        "h1",
-        external("7", null),
-        NOW + 1,
-      ),
+      await SignInOps.useLink(signin(), "h1", external("7", null), NOW + 1),
     ).toEqual({ refused: "linked_other" });
     const second = act(NOW + 2);
     await SignInOps.issueLink(signin(), link("h2", NOW + 2), second);
