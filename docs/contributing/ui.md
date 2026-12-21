@@ -21,6 +21,7 @@ repository, which draws its header and tabs, or `crumbs` for one outside. `Setti
 1. **One h1**, the page's subject, through `PageHeader`. In a repository that's the issue or the file, and the repository's
    name is a link. Markdown inside a page with its own subject goes through `nested()` (`lib/nest.ts`), which moves its
    headings down a level.
+   A page that belongs to a list, outside its tabs, starts with the way back to it: `BackLink`, named as that list's title.
 2. **Sections** are `<section aria-labelledby>` with an h2, spaced by `.stack`. `.cols` is a main column and a sidebar.
 3. **Every view has an address.** Filters, tabs and confirmations are links (`?state=`, `?confirm=`), not client state.
 
@@ -126,6 +127,7 @@ Plain labels beat clever ones.
 - **Apostrophes are straight** (`it's`), and quotation marks around somebody's words are curly. `scripts/sources.ts` refuses a
   curly apostrophe.
 - **A line under a heading is there only if it adds a fact.**
+- **An agent has read what was sent to it, or hasn't yet.** One word everywhere: "Read 3 minutes ago", "Not read yet".
 - **Work belongs to whoever did it.** Say an agent was "started by" someone, not "owned by". "for rhea" after its name says on
   whose behalf it works, when that isn't its owner.
 - **Trouble comes with what's being done about it:** "Main is failing, and web-fixer is on it in #812".
@@ -159,7 +161,7 @@ spans by hand.
 
 ### Separators
 
-Put `facts-line` on a line of facts ("Closed 2 h ago · by ines"), with each fact in an element of its own, and write no "·".
+Put `facts-line` on a line of facts ("Closed 2 hours ago · by ines"), with each fact in an element of its own, and write no "·".
 The class draws one before each fact but the first, and clips it where that fact starts a line, so no line starts or ends
 with one. A `ListRow`'s meta line has it already.
 
@@ -173,7 +175,7 @@ its own (`lib/zone.ts`, `lib/local-times.ts`). So a wrong guess corrects itself.
 - **The zone belongs to the request,** never to a module, which requests share.
 - **A calendar day never shifts.** A due date is the same day everywhere. Only moments move.
 - **A commit's date is its committer date,** which follows history's order after a rebase, and it stands beside the author:
-  "Rhea Moon · 21 d ago · pushed by builder-1". The pusher is named only when it isn't the author.
+  "Rhea Moon · 21 days ago · pushed by builder-1". The pusher is named only when it isn't the author.
 
 ## When a page can't do what was asked
 
@@ -232,7 +234,8 @@ says what two things are to each other.
 - `--space-pair`: an icon and its own word.
 - `--space-inline`: things in a line.
 - `--space-parts`: the parts of one thing, such as a row's lead, words and side, or a form's fields.
-- `--gap-rows`: items in a stack, and a page's head or row of tabs over its content.
+- `--gap-rows`: items in a stack, and a page's head or row of tabs over its content. A head over a section's heading
+  takes `--gap-section`, as the sections after it do.
 - `--gap-columns`: columns, a page's or a row's.
 - `--gap-section`: sections, and the blocks of a page.
 - `--pad-row` and `--pad-sheet`: inside a row, and inside a sheet's head, body and foot. They share one inset,
@@ -317,7 +320,8 @@ controls, 400 for everything read. Bold everywhere is what makes a page heavy. O
 ## Rendered Markdown
 
 [The engine renders and cleans Markdown](markdown.md), and `.markdown` in `styles/content.css` styles what it emits. Code and tables scroll in
-their own frame. A `mermaid` block arrives as code, and `Mermaid.astro` loads the library only on a page that has one. With no
+their own frame. A frame that scrolls fades on the side where more is hidden. On a phone, a docs table of three or more
+columns with prose in it is a card a row, each cell after the first under its column's heading (`docs.css`). A `mermaid` block arrives as code, and `Mermaid.astro` loads the library only on a page that has one. With no
 JavaScript, or a diagram that doesn't parse, the code stays.
 
 ## Accessibility
@@ -334,6 +338,11 @@ see:
   file doesn't already reach it. The padding widens where it can be clicked, not how the row looks. Links inside a
   sentence are left as they are.
 - **A link and the control that folds it stay two controls,** side by side, never one inside the other.
+- **A long run of like links is one Tab stop,** with the arrow keys moving inside it, as a diff's line numbers do
+  (`collab/FileDiff.astro`), and something in view says so while it has the focus. Otherwise what follows it is a hundred
+  presses away. They stay links in a table, never a `grid`: a screen reader's own keys still read the lines.
+- **After a post, focus lands where the reader is looking:** on the outcome (`Flash` with `focus`), or on what was made
+  when the address names it and the outcome is out of view. Layout's script does it.
 - **A control's name starts with the words it shows,** so someone speaking it can say what they see.
 - **One `<main>`,** and each `<nav>` and search has its own `aria-label`. An icon on its own needs a name.
 

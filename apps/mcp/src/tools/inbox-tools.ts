@@ -418,6 +418,11 @@ const send: Tool = {
         description: "A login, or several.",
       },
       text: { type: "string", description: "Markdown, up to 16 KB." },
+      asks: {
+        type: "boolean",
+        description:
+          "First look for what you can find out yourself. True when you can't go on until they answer: access, a decision, a file only they have. Your page then says you're waiting for them, not that you're done. Leave it out for a report, even one that invites a reply. Ask what's left as a question: people answer what you ask, and pass over what you only mention.",
+      },
     },
     ["to", "text"],
   ),
@@ -483,7 +488,7 @@ const send: Tool = {
           InboxClient.message(
             { InboxDomain: ctx.bindings.InboxDomain, token },
             { accountId: id },
-            { text, repoId: null },
+            { text, repoId: null, ...(a.asks === true ? { asks: true } : {}) },
           ),
         );
         sent.push({

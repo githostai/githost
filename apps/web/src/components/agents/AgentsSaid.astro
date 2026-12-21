@@ -7,11 +7,11 @@
 import AgentStatus from "./AgentStatus.astro";
 import Icon from "../Icon.astro";
 import Pagination from "../Pagination.astro";
-import { causeOfMany, causeWords } from "../../lib/account/cause-words";
+import { causeOfMany, causeWords } from "@githost/auth/cause-words";
 import type { GoalActed } from "../../lib/account/goal-row";
 import type { Writing } from "../../lib/account/steer-row";
 import type { SpokePage, StoppedNow } from "../../lib/account/spoke";
-import { mentionOf, spokeAt, type Spoke } from "../../lib/account/spoke-words";
+import { asksYou, byDay, mentionOf, spokeAt, type Spoke } from "../../lib/account/spoke-words";
 import { accountPath, agentNamed, agentShown, dayOf, momentDay, pageWhere } from "../../lib/format";
 import type { RefsNow } from "../../lib/status-refs";
 
@@ -19,12 +19,16 @@ interface Props {
   /** The page of statuses; null where it couldn't be read. */
   page: SpokePage | null;
   links: RefsNow;
+  /** Where the rows waiting for the viewer asked them in a comment: each repository by id, named as they read it (lib/account/asked-in.ts). */
+  askedIn?: ReadonlyMap<number, string>;
   /** What stopped by itself, for those who may put it right; null where it isn't shown. */
   stopped: StoppedNow | null;
   /** The cursor this page starts at; undefined for the newest. */
   before: string | undefined;
   /** The reader's login, lower case: their own agents and stops read as theirs. */
   self: string;
+  /** The reader's account id: an agent that says it can't go on without them comes first. */
+  selfId: number | null;
   /** Whose stops this page names: an owner's login, or null for everyone the reader answers for. */
   only: string | null;
   /** Whether the reader may act on an owner's agents (start, fund). */
@@ -37,7 +41,7 @@ interface Props {
   steer: { readonly writerAgent: boolean; readonly open: Writing | null; readonly anyone: boolean | null; readonly sent: string | null };
 }
 
-const { page, links, stopped, before, self, only, mayActOn, here, called = null, steer } = Astro.props;
+const { page, links, askedIn = new Map<number, string>(), stopped, before, self, selfId, only, mayActOn, here, called = null, steer } = Astro.props;
 // Answers to goals post to this page as it's open, and come back to it.
 const action = here(before !== undefined ? { before } : {});
 const goalsOf = (a: Spoke) => ({ viewer: self, action, acted: called !== null && called.agent.toLowerCase() === a.login.toLowerCase() ? called : null });
@@ -96,9 +100,9 @@ const moreOf = [...new Set(stops.slice(STOPS).map((x) => x.owner))];
 const agentHref = (login: string) => (onPage.has(login) ? `#a-${agentShown(login, ownerOf(login))}` : accountPath(login, "agent"));
 
 // Whether nobody has said anything about a stop can only be told where the page reaches back to it.
-const oldest = rows.length === 0 ? Infinity : Math.min(...rows.map(spokeAt));
+const oldest = Math.min(Infinity, ...rows.map(spokeAt).filter((at) => at !== null));
 const mentioned = (a: Spoke) => {
-  if (a.trouble === null || a.trouble.kind === "chosen" || a.trouble.since === null) return undefined;
+  if (a.trouble === null || a.trouble.kind === "chosen" || a.trouble.kind === "unavailable" || a.trouble.since === null) return undefined;
   const m = mentionOf(rows, a, a.trouble.since);
   return m ?? (before === undefined && (a.trouble.since >= oldest || page?.next === null) ? null : undefined);
 };
@@ -111,12 +115,10 @@ const dayName = (at: number) => {
   const d = dayOf(at);
   return d === today ? "Today" : d === yesterday ? "Yesterday" : momentDay(at, now);
 };
-const days: { name: string; rows: Spoke[] }[] = [];
-for (const r of rows) {
-  const name = dayName(spokeAt(r));
-  if (days.at(-1)?.name !== name) days.push({ name, rows: [] });
-  days.at(-1)!.rows.push(r);
-}
+// Those waiting for the reader's answer, first, on the newest page: what they asked for is what needs them.
+// Each is said once, there, and not again under its day.
+const asking = before === undefined && selfId !== null ? rows.filter((r) => asksYou(r, selfId)).sort((x, y) => (x.asks?.since ?? 0) - (y.asks?.since ?? 0)) : [];
+const days = byDay(rows.filter((r) => !asking.includes(r)), dayName);
 
 const unread = (page?.leftOut ?? []).filter((l) => l.reason === "unread").map((l) => l.owner);
 const past = (page?.leftOut ?? []).filter((l) => l.reason === "past-the-last").map((l) => l.owner);
@@ -154,14 +156,24 @@ const and = (names: readonly string[]) => new Intl.ListFormat("en-US").format(na
   ) : rows.length === 0 && unread.length === 0 ? (
     <slot name="empty" />
   ) : (
-    days.map((d, i) => (
-      <section aria-labelledby={`day-${String(i)}`}>
-        <h2 id={`day-${String(i)}`} class="ags-day">{d.name}</h2>
+    <>
+    {asking.length > 0 && (
+      <section aria-labelledby="day-asking">
+        <h2 id="day-asking" class="ags-day">Waiting for you</h2>
         <ol class="said-list">
-          {d.rows.map((a) => <AgentStatus agent={a} viewer={self} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
+          {asking.map((a) => <AgentStatus agent={a} viewer={self} selfId={selfId} askedIn={askedIn} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
         </ol>
       </section>
-    ))
+    )}
+    {days.map((d, i) => (
+      <section aria-labelledby={`day-${String(i)}`}>
+        <h2 id={`day-${String(i)}`} class:list={["ags-day", { "sr-only": d.name === null && days.length === 1 }]}>{d.name ?? (days.length === 1 ? "Agents" : "Others")}</h2>
+        <ol class="said-list">
+          {d.rows.map((a) => <AgentStatus agent={a} viewer={self} selfId={selfId} links={links} whose={whoseAgent(a)} mention={mentioned(a)} mayAct={mayActOn(ownerOf(a.login))} goals={goalsOf(a)} steer={steerOf(a)} />)}
+        </ol>
+      </section>
+    ))}
+    </>
   )}
 </Pagination>
 <script>

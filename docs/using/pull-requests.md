@@ -47,6 +47,8 @@ pull request needs now, in one sentence. Below it:
   Line comments stay on their lines either way. githost remembers both choices for you, on a commit
   and a comparison too, and the address carries them as `?w=1` and `?diff=split`, as GitHub's
   does, so a link you share shows the same thing.
+  From the keyboard, a diff's lines are one Tab stop: the arrow keys move between them, and Home and End go
+  to the first and the last.
 - **Other branches changing these files:** other branches changing the same paths (see below).
 - The merge panel: what the base's rule asks for, what's satisfied, and what's missing.
 
@@ -108,6 +110,10 @@ A squash keeps the squashed commits' sessions as `Agent-Session:` trailers.
 
 `gh pr merge <n> --auto --squash` asks githost to merge as soon as nothing blocks it.
 Unlike GitHub, it accepts a pull request that could merge now, and merges it at once.
+
+When someone pushes a pull request's commits to its base with git, the pull request closes as merged,
+as on GitHub. Its page says who pushed them and that nobody merged it there. The checks that ran on
+its head are shown under that commit, and any that ran on the pushed commit under its own.
 
 ## The merge queue
 

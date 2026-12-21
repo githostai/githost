@@ -1,10 +1,11 @@
 ---
-title: "Open a repository that has no README"
+title: "Add a README from a repository's front page"
 date: "2026-12-20"
-order: 5
+order: 8
 docs:
   label: "A repository's Overview"
   href: "/docs/using/overview"
 ---
 
-Its front page lists its files, and **Add a README** starts one for anyone who can write there.
+A repository without a README still opens on its files, and **Add a README** starts one there, for anyone
+who can write to it.

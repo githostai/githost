@@ -59,6 +59,7 @@ import { checkSources } from "./sources.ts";
 import { env } from "./env.ts";
 import { pagesReached } from "./bearing.ts";
 import { changedFiles } from "./changed.ts";
+import { rewordedProblem } from "./listed-queries.ts";
 import { takeTurn, type Turn } from "./turns.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -174,14 +175,19 @@ const filesOf = (...patterns: string[]): string[] =>
     return found.sort();
   });
 const SUITES: Suite[] = [
-  // The preflight checks' own tests (machine paths and TypeScript only; the scans run below), and the bin cache's.
+  // The preflight checks' own tests (machine paths and TypeScript only; the scans run below), the bin cache's, and the
+  // upgrade test's (its own run needs the commit an instance is on: docs/contributing/storage.md).
   {
     name: "paths",
     cmd: [
       node,
       "--test",
       "--test-reporter=spec",
-      ...filesOf("tests/paths/*.test.ts", "tests/build/*.test.ts"),
+      ...filesOf(
+        "tests/paths/*.test.ts",
+        "tests/build/*.test.ts",
+        "tests/upgrade/*.test.ts",
+      ),
     ],
     build: false,
     light: true,
@@ -588,6 +594,16 @@ if (args.includes("--plan")) {
       );
       process.exit(1);
     }
+  }
+  // Before a landing, and on this machine: GitHub's have one commit, and this compares two.
+  const reworded = rewordedProblem(
+    root,
+    gateBase,
+    changedFiles(root, gateBase) ?? [],
+  );
+  if (reworded !== undefined) {
+    console.error(reworded);
+    process.exit(1);
   }
   if (preflightOnly) {
     console.log("gate: preflight clean");

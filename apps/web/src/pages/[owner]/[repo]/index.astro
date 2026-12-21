@@ -9,7 +9,7 @@
  * stands (3, lib/repo/forks.ts), the refs (2, and their totals 1 when a page of them is capped), the
  * ref log (1), the open pull requests (1), who is added directly (1) and the README (1, not in an
  * empty repository); then the people they name (1), and with no README the files in its place and
- * each one's last commit (2). "Starts agents here" is a server island with its own (RulesHere.astro).
+ * each one's last commit (2). "Mods" is a server island with its own, or signed out one more here (ModsHere.astro).
  */
 import Layout from "../../../layouts/Layout.astro";
 import Button from "../../../components/Button.astro";
@@ -21,7 +21,7 @@ import RepoPulls from "../../../components/repo/RepoPulls.astro";
 import RepoReadme from "../../../components/repo/RepoReadme.astro";
 import RepoSide from "../../../components/repo/RepoSide.astro";
 import RepoStart from "../../../components/repo/RepoStart.astro";
-import RulesHere from "../../../components/repo/RulesHere.astro";
+import ModsHere from "../../../components/repo/ModsHere.astro";
 import { viewerCan } from "../../../lib/can";
 import { missingDefault, newestOf, sideIds, sideOf, sideReads } from "../../../lib/code-home";
 import NoDefault from "../../../components/repo/NoDefault.astro";
@@ -87,9 +87,9 @@ const note = flash(Astro.url);
       {note !== null && !(forkShown(fork) && Astro.url.searchParams.get("at") === "sync") && <Flash variant={note.kind === "ok" ? "success" : "danger"} focus>{note.text}</Flash>}
       <ForkStanding repo={repo} fork={fork} back={back} />
       <RecentPushes repo={name} base={repo.defaultBranch} parent={fork?.parent} pushes={pushes} />
-      {noBranch ? <RepoStart name={name} repo={repo} url={url} /> : missing !== undefined ? <NoDefault name={name} repo={repo} missing={missing} refs={data.refs} /> : readme !== null ? <RepoReadme name={name} ref={ref} readme={readme} fold /> : (
+      {noBranch ? <RepoStart name={name} repo={repo} url={url} /> : missing !== undefined ? <NoDefault name={name} repo={repo} missing={missing} refs={data.refs} /> : readme !== null ? <RepoReadme name={name} ref="" readme={readme} fold /> : (
         <>
-          {tree !== null && tree.entries.length > 0 && <FileList repo={name} ref={ref} entries={tree.entries} latest={newestOf(entryCommits)} commits={entryCommits} />}
+          {tree !== null && tree.entries.length > 0 && <FileList repo={name} ref={ref} at="" entries={tree.entries} latest={newestOf(entryCommits)} commits={entryCommits} />}
           <div class="no-readme">
             <p class="muted">{canWrite ? `No README yet. A README.md at the top says what ${repo.name} is, and shows here.` : `${repo.name} has no README yet.`}</p>
             {canWrite && <Button size="sm" href={addFilePath(name, refName(ref), "", "README.md")}>Add a README</Button>}
@@ -100,7 +100,7 @@ const note = flash(Astro.url);
     </div>
     <aside class="stack-lg" aria-label="About this repository">
       <RepoSide {...side}>
-        {!noBranch && <RulesHere slot="about-after" server:defer repoId={found.repoId} name={name} ref={ref} />}
+        {!noBranch && (Astro.locals.me === null ? <ModsHere slot="about-after" repoId={found.repoId} name={name} /> : <ModsHere slot="about-after" server:defer repoId={found.repoId} name={name} />)}
       </RepoSide>
     </aside>
   </div>

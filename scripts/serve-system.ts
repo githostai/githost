@@ -15,7 +15,7 @@
 // GITHOST_TEST_RECEIVERS=1 (auth fetches a test's client documents, and repo delivers a test's webhooks, on loopback by a public name),
 // GITHOST_COUNT_SUBREQUESTS=1 (record each invocation's subrequests for tests/system/subrequests.ts),
 // ADMIN_CLAIM and AUTH_* (sign-in's providers), GITHOST_PLANS and GITHOST_STRIPE_* (plans and billing),
-// GITHOST_CLAUDE_API (Claude's API for the engine; by default a stand-in on loopback,
+// GITHOST_CLAUDE_API (Claude's API for repo and the engine; by default a stand-in on loopback,
 // scripts/claude-key-stand-in.ts, which takes made-up keys, sk-ant-stand-in-…),
 // GITHOST_ENGINE_CLASS_OBJECTS and _BYTES (the engine's classes' first limits, apps/engine/src/engine-size.ts),
 // GITHOST_NOTIFY_SETTLE (the inbox's settle waits as a factor of production's, e.g. 0.1),
@@ -51,7 +51,7 @@ import {
 } from "./build.ts";
 import { env } from "./env.ts";
 import { RESOURCES } from "../config/all-resources.ts";
-import { LOCAL_ORIGIN } from "../config/resources.ts";
+import { LOCAL_APPS, LOCAL_ORIGIN } from "../config/resources.ts";
 import { type Role, workerSpec } from "../config/workers.ts";
 import {
   buildSystem,
@@ -321,6 +321,8 @@ const vars: Partial<Record<Role, Readonly<Record<string, string>>>> = {};
 for (const role of systemRoles())
   for (const [name, value] of Object.entries(RESOURCES[role]("local").vars))
     if (value === LOCAL_ORIGIN) vars[role] = { ...vars[role], [name]: origin };
+    else if (value === LOCAL_APPS)
+      vars[role] = { ...vars[role], [name]: `localhost:${String(port)}` };
 // Only api's: what runners are told (GET /api/runner's mcp_url). mcp's own origin, and the audience
 // auth gives sessions' tokens, stay this serve's.
 const runnerMcp = env("GITHOST_RUNNER_MCP_ORIGIN");
@@ -371,10 +373,11 @@ for (const name of [
   if (v !== undefined) billing[name] = v;
 }
 vars.auth = { ...vars.auth, ...signIn, ...billing };
-// Claude's API: given, or a stand-in on loopback, so a key is checked as a container starts with no network.
+// Claude's API: given, or a stand-in on loopback, so a key is checked as it's saved and as a container starts with no network.
 const claudeApi =
   env("GITHOST_CLAUDE_API") ?? (await startClaudeKeyStandIn()).origin;
 vars.engine = { ...vars.engine, CLAUDE_API: claudeApi };
+vars.repo = { ...vars.repo, CLAUDE_API: claudeApi };
 // The engine's classes (apps/engine/src/engine-size.ts), smaller to be crossed: tests/api/engine-size.ts.
 for (const name of ["ENGINE_CLASS_OBJECTS", "ENGINE_CLASS_BYTES"]) {
   const v = env(`GITHOST_${name}`);

@@ -58,4 +58,6 @@ Not out yet. This is what it has.
 **Run it yourself**
 
 - **On your Cloudflare account:** one command installs it and upgrades it. Nobody outside githost has done it yet ([Installing](docs/selfhost/index.md), [Upgrading](docs/selfhost/upgrading.md)).
-- **Backups:** an instance backs itself up every six hours, and a backup can be restored onto a new one. Agents get new tokens and budgets after a restore. One repository can be exported whole, but not yet put back on its own ([Backups](docs/selfhost/backup.md)).
+- **Each deploy on the record:** a deploy can record itself as a deployment on a repository, from its start to how it ended, with a token that may do nothing else ([Deploying](docs/selfhost/deploy.md#recording-each-deploy)).
+- **Its version:** an administrator sees which one runs, and hears of a newer one, a security fix first ([Upgrading](docs/selfhost/upgrading.md#hear-of-a-newer-version)).
+- **Your data:** Cloudflare keeps it, in your account, and githost makes no other copy. An administrator can take one repository or account back to any moment in the last 30 days, and a repository can be exported whole to keep elsewhere ([Your data](docs/selfhost/data.md)).

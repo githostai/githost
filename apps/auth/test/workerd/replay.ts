@@ -47,6 +47,7 @@ declare module "vitest" {
       git: string;
       repo: string;
       engine: string;
+      ports: string;
     };
     /** The directory's migrations (vitest.config.ts). */
     directoryMigrations: D1Migration[];
@@ -137,7 +138,7 @@ function stubOf(account: FixtureAccount) {
 
 /** A service claim from `iss`, signed with this run's key for it. */
 async function serviceSeal(
-  iss: "auth" | "api" | "web" | "mcp" | "git" | "repo" | "engine",
+  iss: "auth" | "api" | "web" | "mcp" | "git" | "repo" | "engine" | "ports",
   purpose: string,
   acting:
     | { readonly for: number }
@@ -163,7 +164,8 @@ async function principalSeal(
   // `restore`: what auth makes the instance's restore, for the administrator who started it.
   token: "session" | "full" | "fine-grained" | "restore",
   // A connector (an OAuth client) acting as this person.
-  connector = false,
+  // With a list, what they approved it to do by name.
+  connector: boolean | readonly string[] = false,
   // The agent's session the seal is bound to (a runner-held `a` token's), or none.
   session: string | null = null,
   // When and by whom the agent was stopped, as verify states it of a stopped agent's seal.
@@ -173,7 +175,8 @@ async function principalSeal(
 ): Promise<string> {
   const def = WORLD[as];
   const sub: Principal = {
-    kind: connector ? "connector" : def.type === "Bot" ? "agent" : "user",
+    kind:
+      connector !== false ? "connector" : def.type === "Bot" ? "agent" : "user",
     id: def.accountId,
     login: def.login,
     owner: def.type === "Bot" ? def.ownerId : null,
@@ -191,20 +194,25 @@ async function principalSeal(
             agentsOrg: null,
           }
         : null,
-    credential: connector
-      ? { kind: "connector", app: "Example (client.example)" }
-      : session !== null
-        ? { kind: "session" }
-        : token === "session"
-          ? { kind: "signed-in" }
-          : token === "restore"
-            ? { kind: "instance-restore", restore: "run" }
-            : {
-                kind: "token",
-                id: token === "full" ? "t-full" : "t-fine",
-                expiresAt: null,
-                ...(madeSignedIn ? { madeSignedIn: true as const } : {}),
-              },
+    credential:
+      connector !== false
+        ? {
+            kind: "connector",
+            app: "Example (client.example)",
+            ...(connector === true ? {} : { acts: connector }),
+          }
+        : session !== null
+          ? { kind: "session" }
+          : token === "session"
+            ? { kind: "signed-in" }
+            : token === "restore"
+              ? { kind: "instance-restore", restore: "run" }
+              : {
+                  kind: "token",
+                  id: token === "full" ? "t-full" : "t-fine",
+                  expiresAt: null,
+                  ...(madeSignedIn ? { madeSignedIn: true as const } : {}),
+                },
     session,
     ...(stopped === null ? {} : { stopped }),
   };
@@ -413,6 +421,45 @@ async function authorizationOf(
   }
 }
 
+/**
+ * Rows put in auth's D1 `signin` by hand, in one batch, with an act in force as its identities and
+ * links need; the changes they left for the audit log are the test's to deliver.
+ */
+async function seedSignIn(
+  statements: readonly ReturnType<typeof env.signin.prepare>[],
+): Promise<void> {
+  await env.signin.batch([
+    env.signin
+      .prepare("INSERT INTO sign_in_act (id, head) VALUES (1, ?) RETURNING id")
+      .bind(
+        JSON.stringify({
+          act: crypto.randomUUID(),
+          at: 1,
+          by: null,
+          admin: false,
+          through: null,
+          from: null,
+        }),
+      ),
+    ...statements,
+    env.signin.prepare("DELETE FROM sign_in_act RETURNING id"),
+  ]);
+}
+
+/**
+ * Every change to how people sign in says who made it: here one that would be recorded as
+ * `during-upgrade` fails instead, whatever test makes it.
+ */
+async function refuseUnsaid(): Promise<void> {
+  await env.signin
+    .prepare(
+      "CREATE TRIGGER IF NOT EXISTS sign_in_unsaid BEFORE INSERT ON sign_in_changes " +
+        "WHEN json_extract(new.head, '$.from.why') = 'during-upgrade' " +
+        "BEGIN SELECT RAISE(ABORT, 'nobody is said to have made this change'); END",
+    )
+    .run();
+}
+
 /** Construct one of the world's accounts through auth's own route. */
 async function construct(account: FixtureAccount): Promise<Response> {
   return await stubOf(account).fetch("https://auth/", {
@@ -439,10 +486,19 @@ async function construct(account: FixtureAccount): Promise<Response> {
  */
 async function seedDirectory(): Promise<void> {
   await applyD1Migrations(env.signin, inject("signinMigrations"));
+  await refuseUnsaid();
   // The pool keeps D1 across tests: each world starts with signin empty.
-  await env.signin.batch(
-    ["identities", "settings", "invites", "admins", "device_grants"].map(
-      (table) => env.signin.prepare("DELETE FROM " + table + " RETURNING 1"),
+  await seedSignIn(
+    [
+      "identities",
+      "links",
+      "settings",
+      "invites",
+      "admins",
+      "device_grants",
+      "sign_in_changes",
+    ].map((table) =>
+      env.signin.prepare("DELETE FROM " + table + " RETURNING 1"),
     ),
   );
   await applyD1Migrations(env.directory, inject("directoryMigrations"));
@@ -455,6 +511,25 @@ async function seedDirectory(): Promise<void> {
         )
         .bind(def.accountId, def.login, def.login.toLowerCase(), def.type)
         .all();
+  // The ones the tests' grants name: a person gives an agent only what's there (githost#648).
+  await ownsRepos("person", [7, 8, 501, 502, 503]);
+}
+
+/** Live repositories of one owner in the directory, under these ids, whoever had them before. */
+async function ownsRepos(
+  owner: FixtureAccount,
+  ids: readonly number[],
+): Promise<void> {
+  await env.directory.batch(
+    ids.map((id) =>
+      env.directory
+        .prepare(
+          "INSERT INTO repos (id, owner_id, name, name_lc, created_at, state, at) VALUES (?1, ?2, ?3, ?3, 1, 'ready', 1) " +
+            "ON CONFLICT (id) DO UPDATE SET owner_id = ?2 RETURNING id",
+        )
+        .bind(id, ACCOUNTS[owner], "r" + String(id)),
+    ),
+  );
 }
 
 async function resetWorld(): Promise<void> {
@@ -826,6 +901,7 @@ async function joinComputer(
 }
 
 export {
+  seedSignIn,
   jobSeal,
   storeToken,
   atObject,
@@ -839,6 +915,7 @@ export {
   keeps,
   makeWorld,
   matched,
+  ownsRepos,
   principalSeal,
   rawToken,
   resetWorld,

@@ -14,6 +14,7 @@ import * as RepoClient from "../../repo/repo-client.ts";
 import type * as Repo from "../../repo/repo.ts";
 import * as TenantAuth from "../tenant-auth.ts";
 import type * as Tenant from "../tenant.ts";
+import * as ReachAgentToldOps from "./reach-agent-told-ops.ts";
 import { within } from "./within.ts";
 
 /** `told/role`: a direct grant on `repoId` changed. */
@@ -30,20 +31,43 @@ function actorOf(access: Tenant.ContextAccess): Repo.Actor | null {
   return { accountId: p.id, ownerId: p.owner };
 }
 
-/** Queue the telling, in the change's transaction. A change of limits alone leaves the role: nothing. */
+/**
+ * Queue the telling, in the change's transaction, and an agent's own (reach-agent-told-ops.ts). A change of
+ * limits alone leaves the role: nothing.
+ */
 function queue(
   access: Tenant.ContextAccess,
   repoId: number,
   change: Pick<Members.Change, "accountId" | "from" | "to">,
   now: number,
 ): void {
+  queueBy(access.context, repoId, change, actorOf(access), now);
+}
+
+/** The same, from a queued step with no caller: `by` is whose act it follows from, null for githost's own. */
+function queueBy(
+  context: Tenant.Context,
+  repoId: number,
+  change: Pick<Members.Change, "accountId" | "from" | "to">,
+  by: Repo.Actor | null,
+  now: number,
+): void {
   if (change.from === change.to) return;
   const message: ToldMessage = {
     type: "told/role",
     repoId,
-    change: { ...change, by: actorOf(access), at: now },
+    change: { ...change, by, at: now },
   };
-  QueueSql.enqueue(access.context.sql, message, {
+  // An agent hears it too, and its person where somebody else did it (githost#674).
+  ReachAgentToldOps.queue(context, {
+    repoId,
+    accountId: change.accountId,
+    from: change.from,
+    to: change.to,
+    by: by?.accountId ?? null,
+    at: now,
+  });
+  QueueSql.enqueue(context.sql, message, {
     priority: Queue.PRIORITY_IDLE,
     scheduled: now,
   });
@@ -73,4 +97,4 @@ async function tell(
 }
 
 export type { ToldMessage };
-export { queue, tell };
+export { queue, queueBy, tell };

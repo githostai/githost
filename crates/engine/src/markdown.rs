@@ -138,7 +138,8 @@ pub fn render_with(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, 
     // A fenced or indented code block being collected: (language, text).
     let mut code: Option<(String, String)> = None;
     let mut highlight_left = highlight::MAX_BYTES;
-    for ev in out {
+    let prose = prose_cells(&out);
+    for (at, ev) in out.into_iter().enumerate() {
         if open && matches!(ev, Event::Start(Tag::List(_)) | Event::End(TagEnd::Item) | Event::End(TagEnd::Paragraph) | Event::Start(Tag::Paragraph)) {
             done.push(Event::Html("</label>".into()));
             open = false;
@@ -198,6 +199,9 @@ pub fn render_with(src: &str, resolve: &dyn Fn(&str, Target) -> Option<String>, 
             }
             Event::Text(t) if in_link == 0 => autolink(t, &mut done, refs),
             ev => done.push(ev),
+        }
+        if prose.contains(&at) {
+            done.push(Event::InlineHtml(PROSE_MARK.into()));
         }
     }
     if open {
@@ -331,8 +335,36 @@ fn aligned(raw: &str) -> String {
         for a in ["left", "center", "right"] {
             s = s.replace(&format!("<{cell} style=\"text-align: {a}\">"), &format!("<{cell} align=\"{a}\">"));
         }
+        s = s.replace(&format!("<{cell}>{PROSE_MARK}"), &format!("<{cell} class=\"prose\">"));
+        for a in ["left", "center", "right"] {
+            s = s.replace(&format!("<{cell} align=\"{a}\">{PROSE_MARK}"), &format!("<{cell} align=\"{a}\" class=\"prose\">"));
+        }
     }
     s
+}
+
+/// Follows a prose cell's opening tag until [`aligned`] makes it the tag's class.
+const PROSE_MARK: &str = "<!--prose-->";
+/// The most characters a cell holds and still isn't prose: about a line of one on a phone.
+const SHORT_CELL: usize = 35;
+
+/// Where the table cells that hold prose start: text longer than a line on a phone, and no picture. The
+/// page keeps such a column readable there and leaves one of short values as it is.
+fn prose_cells(events: &[Event]) -> std::collections::HashSet<usize> {
+    let mut found = std::collections::HashSet::new();
+    let (mut start, mut chars, mut picture) = (0, 0, false);
+    for (i, ev) in events.iter().enumerate() {
+        match ev {
+            Event::Start(Tag::TableCell) => (start, chars, picture) = (i, 0, false),
+            Event::Text(t) | Event::Code(t) => chars += t.chars().count(),
+            Event::Start(Tag::Image { .. }) => picture = true,
+            Event::End(TagEnd::TableCell) if chars > SHORT_CELL && !picture => {
+                found.insert(start);
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 /// Bare URLs (`https://…`, `www.…`) and email addresses in `text` become links, as GFM's
@@ -703,6 +735,7 @@ fn builder(url: impl Fn(&UrlKey) -> Rewrite + Send + Sync + 'static) -> ammonia:
         .add_tag_attributes("span", ["class"])
         .add_tag_attributes("sup", ["class"])
         .add_tag_attributes("div", ["class"])
+        .add_tag_attributes("td", ["class"])
         .add_tag_attributes("p", ["class"])
         .add_tag_attributes("a", ["name", "class"])
         .add_tag_attributes("img", ["loading"])
@@ -757,6 +790,7 @@ fn builder(url: impl Fn(&UrlKey) -> Rewrite + Send + Sync + 'static) -> ammonia:
                 value == "footnote-definition"
                     || value.strip_prefix("markdown-alert markdown-alert-").is_some_and(|k| matches!(k, "note" | "tip" | "important" | "warning" | "caution"))
             }
+            ("td", "class") => value == "prose",
             ("p", "class") => value == "markdown-alert-title",
             ("a", "class") => matches!(value, "issue-link" | "commit-link" | "user-mention"),
             (_, "align") => matches!(value, "left" | "center" | "right" | "justify" | "top" | "middle" | "bottom"),
@@ -946,6 +980,16 @@ mod tests {
         // MathML can't carry a link or script through the sanitizer.
         let evil = render(r#"<math><mi href="javascript:alert(1)" xlink:href="https://x.org">x</mi><maction actiontype="statusline">y</maction><mtext><script>alert(1)</script></mtext></math>"#, &res);
         assert!(!evil.contains("href") && !evil.contains("script") && !evil.contains("maction"), "{evil}");
+    }
+
+    #[test]
+    fn a_cell_of_prose_is_marked() {
+        let long = "Where the runner keeps its files, unless told otherwise.";
+        let html = render(&format!("| a | b |\n|---|:-:|\n| {long} | 3 |\n| `--dir` | {long} |\n| x | ![{long}](p.png) |\n\n| a |\n|---|\n| {long} |\n"), &|_, _| None);
+        assert!(html.contains(&format!(r#"<td align="center" class="prose">{long}</td>"#)), "{html}");
+        assert_eq!(html.matches("prose").count(), 3, "{html}");
+        assert!(html.contains(r#"<td align="center">3</td>"#), "{html}");
+        assert!(!render("<table><tr><td class=\"btn\">x</td></tr></table>", &|_, _| None).contains("class"));
     }
 
     #[test]

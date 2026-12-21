@@ -94,6 +94,11 @@ interface CodespaceVal extends CodespaceSettings {
   /** Whether Claude Code says it's signed in there; null: not known. */
   readonly signedIn: boolean | null;
   readonly everSignedIn: boolean;
+  /**
+   * Why Claude Code's sandbox can't start there, in its own words; null: it started, or nothing said. Its
+   * agents are held while it can't: the first reason to show, since nothing typed on the page fixes it.
+   */
+  readonly sandboxRefused: string | null;
   /** Whether its person last chose that their agents may work there; asleep, it still stands. */
   readonly standingBy: boolean;
   /** That choice's number, which its queue counts. */
@@ -214,6 +219,7 @@ type CodespaceRow = {
   readonly stoppedBy: number | null;
   readonly signedIn: number | null;
   readonly everSignedIn: number;
+  readonly sandboxRefused: string | null;
   readonly standingBy: number;
   readonly choice: number;
   readonly agents: number;
@@ -263,6 +269,7 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     stoppedBy: row.stoppedBy,
     signedIn: row.signedIn === null ? null : row.signedIn === 1,
     everSignedIn: row.everSignedIn === 1,
+    sandboxRefused: row.sandboxRefused,
     standingBy: row.standingBy === 1,
     choice: row.choice,
     agents: row.agents,

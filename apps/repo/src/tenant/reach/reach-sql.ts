@@ -20,6 +20,11 @@ import migration0027 from "../../../migrations/reach/0027-team-places-paged.sql"
 import migration0028 from "../../../migrations/reach/0028-agent-keys-above.sql";
 import migration0029 from "../../../migrations/reach/0029-members-public.sql";
 import migration0030 from "../../../migrations/reach/0030-invitations-by-repo.sql";
+import migration0031 from "../../../migrations/reach/0031-keys-by.sql";
+import migration0032 from "../../../migrations/reach/0032-grant-before-end.sql";
+import migration0033 from "../../../migrations/reach/0033-team-ranks.sql";
+import migration0034 from "../../../migrations/reach/0034-brought-by.sql";
+import migration0035 from "../../../migrations/reach/0035-writers-bring.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -71,6 +76,19 @@ const reachMigrations: readonly Migration[] = [
     name: "invitations-by-repo",
     sql: migration0030,
   },
+  // It indexes the audit log, whose table comes before reach's own.
+  {
+    aspect: "reach",
+    version: 31,
+    name: "keys-by",
+    sql: migration0031,
+  },
+  {
+    aspect: "reach",
+    version: 32,
+    name: "grant-before-end",
+    sql: migration0032,
+  },
   // After reach's own and the audit log's: it adds to `access` and reads the log.
   {
     aspect: "access-set",
@@ -85,6 +103,10 @@ const reachMigrations: readonly Migration[] = [
     name: "places-stand",
     sql: accessSet0003,
   },
+  // After access-set's: its fill reads places as they stand once those migrations have run.
+  { aspect: "reach", version: 33, name: "team-ranks", sql: migration0033 },
+  { aspect: "reach", version: 34, name: "brought-by", sql: migration0034 },
+  { aspect: "reach", version: 35, name: "writers-bring", sql: migration0035 },
 ];
 
 const RANKED: readonly Reach.Role[] = [
@@ -124,14 +146,33 @@ function roleRank(column: string): string {
  * their agents'. An agent's path is longer, so this is always true of its rows, which withdrawnCap caps.
  * One point read, and the marks live only while the rows go.
  */
+/**
+ * The time at or before which a brought row on a repository that isn't public stands no more (githost#648):
+ * while the organization's no stands, every one, whenever given (one brought to a public repository that's
+ * made private since included); after a yes, those given by the no; never, -1, where it never said no.
+ */
+const BROUGHT_ENDED_BY =
+  "COALESCE((SELECT CASE WHEN allowed = 0 THEN " +
+  String(Number.MAX_SAFE_INTEGER) +
+  " ELSE no_at END FROM writers_bring WHERE one = 1), -1)";
+
 function stands(x: string): string {
-  // An agent's row (its id past AGENT_IDS) is never a person's, so it reads nothing here.
+  // An agent's row (its id past AGENT_IDS) is never a person's leaving's. One its person brought stands no more
+  // on a repository that isn't public as BROUGHT_ENDED_BY says.
   return (
     "(CASE WHEN " +
     x +
     ".account_id >= " +
     String(AGENT_IDS) +
-    " THEN 1 WHEN EXISTS (SELECT 1 FROM withdrawals pw WHERE pw.repo_id = 0 AND pw.path = " +
+    " THEN (CASE WHEN " +
+    x +
+    ".brought_by IS NOT NULL AND " +
+    x +
+    ".given_at <= " +
+    BROUGHT_ENDED_BY +
+    " AND EXISTS (SELECT 1 FROM repos bv WHERE bv.repo_id = " +
+    x +
+    ".repo_id AND bv.visibility <> 'public') THEN 0 ELSE 1 END) WHEN EXISTS (SELECT 1 FROM withdrawals pw WHERE pw.repo_id = 0 AND pw.path = " +
     "printf('%016x', " +
     x +
     ".account_id) AND pw.excepts = 1 AND pw.at >= " +
@@ -227,14 +268,26 @@ const TERMS: Readonly<Record<Fact, ReachTerm>> = {
       " FROM members m" +
       " JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Organization'" +
       " WHERE m.account_id = ?), 0), " +
-      "COALESCE((SELECT MAX(" +
+      // Their teams' best, stored (team_ranks, githost#629): one row, taken while the place and the
+      // grant it names stand and still give that much. One that a removal or a lower grant has
+      // overtaken is worked out from their places instead, until the queue writes it again
+      // (TeamRanksOps), so a removal takes what its team gave and nothing another team gives. SQLite
+      // runs that branch only for such a row.
+      "COALESCE((SELECT CASE WHEN EXISTS (SELECT 1 FROM team_grants g" +
+      " JOIN team_members tm ON tm.team_id = g.team_id AND tm.account_id = tr.account_id" +
+      " WHERE g.repo_id = tr.repo_id AND g.team_id = tr.team_id AND " +
       roleRank("g.role") +
-      ") FROM team_grants g" +
-      " JOIN team_members tm ON tm.team_id = g.team_id" +
-      " JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Organization'" +
-      " WHERE g.repo_id = r.repo_id AND tm.account_id = ? AND " +
+      " >= tr.rank AND " +
       placeStands("tm") +
-      "), 0))",
+      ") THEN tr.rank ELSE (SELECT MAX(" +
+      roleRank("g.role") +
+      ") FROM team_members tm" +
+      " JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = tr.repo_id" +
+      " WHERE tm.account_id = tr.account_id AND " +
+      placeStands("tm") +
+      ") END FROM team_ranks tr" +
+      " JOIN accounts o ON o.account_id = r.owner_id AND o.kind = 'Organization'" +
+      " WHERE tr.account_id = ? AND tr.repo_id = r.repo_id), 0))",
     binds: 2,
   },
   direct: {
@@ -420,14 +473,31 @@ function lowestRank(
 /** A signed-out reader's rank: read on a public repository, nothing else. */
 const PUBLIC_RANK: RankSql = { sql: TERMS.public.sql, args: [] };
 
+/**
+ * The one `repos` row `r` a rank is read over: `repoId`'s own, or, for one that's deleted (its row left
+ * with the listing, its grants kept for a restore), what a rank reads of that row, from its owner.
+ */
+function rankedRow(
+  repoId: number,
+  deletedOwner: number | undefined,
+): { readonly from: string; readonly args: readonly number[] } {
+  return deletedOwner === undefined
+    ? { from: "repos r WHERE r.repo_id = ?", args: [repoId] }
+    : {
+        from: "(SELECT ? AS repo_id, ? AS owner_id, 'private' AS visibility) r",
+        args: [repoId, deletedOwner],
+      };
+}
+
 /** An account's own rank on one repository (0 when the repository isn't here). */
 function rankOn(
   sql: SqlStorage,
   repoId: number,
   accountId: number,
   options: RankOptions,
+  deletedOwner?: number,
 ): number {
-  return chainRankOn(sql, repoId, [accountId], options);
+  return chainRankOn(sql, repoId, [accountId], options, deletedOwner);
 }
 
 /** A signed-out reader's rank on one repository: read when it's public, else 0 (0 when it isn't here). */
@@ -447,13 +517,15 @@ function chainRankOn(
   repoId: number,
   accounts: readonly number[],
   options: RankOptions,
+  deletedOwner?: number,
 ): number {
   const rank = lowestRank(accounts, options);
+  const on = rankedRow(repoId, deletedOwner);
   const row = sql
     .exec<{ readonly rank: number }>(
-      "SELECT " + rank.sql + " AS rank FROM repos r WHERE r.repo_id = ?",
+      "SELECT " + rank.sql + " AS rank FROM " + on.from,
       ...rank.args,
-      repoId,
+      ...on.args,
     )
     .toArray()[0];
   return row?.rank ?? 0;
@@ -474,26 +546,24 @@ function judgedOn(
   sql: SqlStorage,
   repoId: number,
   accounts: readonly number[],
+  deletedOwner?: number,
 ): Judged {
   const options = { public: false, direct: true } as const;
   const id = accounts[0] ?? 0;
   const person = accounts.find((x) => !isAgentId(x));
   if (!isAgentId(id) || person === undefined) {
-    const lowest = chainRankOn(sql, repoId, accounts, options);
+    const lowest = chainRankOn(sql, repoId, accounts, options, deletedOwner);
     return { lowest, own: lowest };
   }
   const own = agentRank(id, options);
   const cap = reachRank(options);
+  const on = rankedRow(repoId, deletedOwner);
   const row = sql
     .exec<{ readonly own: number; readonly cap: number }>(
-      "SELECT " +
-        own.sql +
-        " AS own, " +
-        cap.sql +
-        " AS cap FROM repos r WHERE r.repo_id = ?",
+      "SELECT " + own.sql + " AS own, " + cap.sql + " AS cap FROM " + on.from,
       ...own.args,
       ...cap.args(person),
-      repoId,
+      ...on.args,
     )
     .toArray()[0];
   return row === undefined
@@ -1151,7 +1221,7 @@ function putTeamMember(
       accountId,
     )
     .toArray();
-  return sql
+  const placed = sql
     .exec<{ readonly role: Reach.TeamRole }>(
       "INSERT INTO team_members (team_id, account_id, role, added_at) " +
         "SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM members WHERE account_id = ?) " +
@@ -1165,6 +1235,56 @@ function putTeamMember(
       role,
     )
     .toArray()[0]?.role;
+  if (placed !== undefined) raiseRanks(sql, teamId, accountId, null);
+  return placed;
+}
+
+/** Rows team_ranks takes in the act that adds a place or a grant; the queue does the rest (TeamRanksOps). */
+const RANKS_AT_ONCE = 50;
+
+/**
+ * What a place (`accountId`) or a grant (`repoId`) just given adds to team_ranks, its first
+ * RANKS_AT_ONCE rows written in its act, so a team of that size gives what it gives at once: the
+ * team's grants by repository for a place, its people by id for a grant. A row is only raised, never
+ * lowered: a grant that drops is the queue's, and reads work it out meanwhile. The rest follows from
+ * reach/team-ranks, which walks the same change from the start.
+ */
+function raiseRanks(
+  sql: SqlStorage,
+  teamId: number,
+  accountId: number | null,
+  repoId: number | null,
+): void {
+  const upsert =
+    " ON CONFLICT (account_id, repo_id) DO UPDATE SET rank = excluded.rank, team_id = excluded.team_id" +
+    " WHERE excluded.rank > team_ranks.rank";
+  if (accountId !== null) {
+    if (isAgentId(accountId)) return;
+    sql.exec(
+      "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) SELECT ?, g.repo_id, " +
+        roleRank("g.role") +
+        ", g.team_id FROM team_grants g INDEXED BY team_grants_team WHERE g.team_id = ? " +
+        "ORDER BY g.repo_id LIMIT ?" +
+        upsert,
+      accountId,
+      teamId,
+      RANKS_AT_ONCE,
+    );
+  } else if (repoId !== null)
+    sql.exec(
+      "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) SELECT tm.account_id, g.repo_id, " +
+        roleRank("g.role") +
+        ", g.team_id FROM team_grants g JOIN team_members tm ON tm.team_id = g.team_id " +
+        "WHERE g.repo_id = ? AND g.team_id = ? AND tm.account_id < " +
+        String(AGENT_IDS) +
+        " AND " +
+        placeStands("tm") +
+        " ORDER BY tm.account_id LIMIT ?" +
+        upsert,
+      repoId,
+      teamId,
+      RANKS_AT_ONCE,
+    );
 }
 
 function removeTeamMember(
@@ -1264,6 +1384,7 @@ function putTeamGrant(
       role,
     )
     .one();
+  raiseRanks(sql, teamId, null, repoId);
 }
 
 /** A team's role on a repository; undefined when it has no grant there. */
@@ -1418,6 +1539,8 @@ const ACCESS_COLUMNS =
 /**
  * `giverRoot`: where an agent gave it, the first agent of its tree (the one a person made); else null.
  * `givenAt`: past every live mark (timeAfterMarks), so one of their leaving never takes what's given since.
+ * `broughtBy`: the person who brought their own agent here, writing and not administering (githost#648), who
+ * never lifts a removal; null for anyone else's role, which does.
  */
 function putAccess(
   sql: SqlStorage,
@@ -1426,19 +1549,22 @@ function putAccess(
   grant: Reach.GrantPut,
   givenAt: number,
   giverRoot: number | null = null,
+  broughtBy: number | null = null,
 ): AccessRow {
-  sql
-    .exec(
-      "DELETE FROM shut_out WHERE repo_id = ? AND account_id = ? RETURNING repo_id",
-      repoId,
-      accountId,
-    )
-    .toArray();
+  if (broughtBy === null)
+    sql
+      .exec(
+        "DELETE FROM shut_out WHERE repo_id = ? AND account_id = ? RETURNING repo_id",
+        repoId,
+        accountId,
+      )
+      .toArray();
   return sql
     .exec<AccessRow>(
-      "INSERT INTO access (repo_id, account_id, role, refs, paths, given_at, giver_root) VALUES (?, ?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO access (repo_id, account_id, role, refs, paths, given_at, giver_root, brought_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (repo_id, account_id) DO UPDATE SET role = excluded.role, " +
-        "refs = excluded.refs, paths = excluded.paths, given_at = excluded.given_at, giver_root = excluded.giver_root RETURNING " +
+        "refs = excluded.refs, paths = excluded.paths, given_at = excluded.given_at, giver_root = excluded.giver_root, " +
+        "brought_by = excluded.brought_by RETURNING " +
         ACCESS_COLUMNS,
       repoId,
       accountId,
@@ -1447,8 +1573,159 @@ function putAccess(
       grant.paths === null ? null : JSON.stringify(grant.paths),
       givenAt,
       giverRoot,
+      broughtBy,
     )
     .one();
+}
+
+/** Most agents one person brings to one repository (githost#648): past it, an administrator gives the role. */
+const MAX_BROUGHT = 20;
+
+/** How many agents `personId` brought to the repository, other than `agentId`: by access_brought. */
+function broughtElse(
+  sql: SqlStorage,
+  repoId: number,
+  personId: number,
+  agentId: number,
+): number {
+  return sql
+    .exec<{ readonly n: number }>(
+      "SELECT count(*) AS n FROM access INDEXED BY access_brought WHERE brought_by = ? AND repo_id = ? AND account_id <> ?",
+      personId,
+      repoId,
+      agentId,
+    )
+    .one().n;
+}
+
+/** The organization's choice on writers bringing their own agents (githost#648); no row: yes. */
+interface WritersBring {
+  readonly allowed: boolean;
+  /** The Tenant's clock at its latest "no", or null when it never said no. */
+  readonly noAt: number | null;
+  /** The act that said no, while its removals are still going. */
+  readonly cause: AuditCause | null;
+}
+
+function selectWritersBring(sql: SqlStorage): WritersBring {
+  const row = sql
+    .exec<{
+      readonly allowed: number;
+      readonly noAt: number | null;
+      readonly cause: string | null;
+    }>("SELECT allowed, no_at AS noAt, cause FROM writers_bring WHERE one = 1")
+    .toArray()[0];
+  if (row === undefined) return { allowed: true, noAt: null, cause: null };
+  return {
+    allowed: row.allowed === 1,
+    noAt: row.noAt,
+    cause: row.cause === null ? null : parseCause(JSON.parse(row.cause)),
+  };
+}
+
+/** The choice written: a "no" stamps `noAt` (the Tenant's clock) and keeps its act's cause; a "yes" keeps both. */
+function putWritersBring(
+  sql: SqlStorage,
+  allowed: boolean,
+  noAt: number | null,
+  cause: AuditCause | null,
+): void {
+  sql
+    .exec(
+      "INSERT INTO writers_bring (one, allowed, no_at, cause) VALUES (1, ?, ?, ?) ON CONFLICT (one) DO UPDATE SET " +
+        "allowed = excluded.allowed, no_at = COALESCE(excluded.no_at, writers_bring.no_at), " +
+        "cause = COALESCE(excluded.cause, writers_bring.cause) RETURNING one",
+      allowed ? 1 : 0,
+      noAt,
+      cause === null ? null : JSON.stringify(cause),
+    )
+    .toArray();
+}
+
+/** The removals after a "no" are done: nothing is left for them to follow from. */
+function clearWritersBringCause(sql: SqlStorage): void {
+  sql.exec("UPDATE writers_bring SET cause = NULL WHERE one = 1").toArray();
+}
+
+/** A brought row a "no" ended, still to be removed. */
+type BroughtEnded = {
+  readonly repoId: number;
+  readonly accountId: number;
+  readonly role: Reach.Role;
+};
+
+/**
+ * Up to `limit` brought rows on repositories that aren't public that the organization's no ended
+ * (BROUGHT_ENDED_BY), by access_brought.
+ */
+function selectBroughtEnded(sql: SqlStorage, limit: number): BroughtEnded[] {
+  return sql
+    .exec<BroughtEnded>(
+      "SELECT a.repo_id AS repoId, a.account_id AS accountId, a.role FROM access a INDEXED BY access_brought " +
+        "JOIN repos r ON r.repo_id = a.repo_id WHERE a.brought_by IS NOT NULL AND a.given_at <= " +
+        BROUGHT_ENDED_BY +
+        " AND r.visibility <> 'public' LIMIT ?",
+      limit,
+    )
+    .toArray();
+}
+
+/** How many agents people brought to repositories that aren't public, whose, and if past `bound`, that it's more. */
+interface BroughtCount {
+  readonly count: number;
+  readonly more: boolean;
+  readonly people: readonly {
+    readonly accountId: number;
+    readonly agents: number;
+  }[];
+}
+
+function countBrought(sql: SqlStorage, bound: number): BroughtCount {
+  const rows = sql
+    .exec<{ readonly personId: number; readonly agentId: number }>(
+      "SELECT a.brought_by AS personId, a.account_id AS agentId FROM access a INDEXED BY access_brought " +
+        "JOIN repos r ON r.repo_id = a.repo_id WHERE a.brought_by IS NOT NULL AND r.visibility <> 'public' " +
+        // Those a no already ended, waiting for the queue to remove them, aren't brought any more.
+        "AND a.given_at > " +
+        BROUGHT_ENDED_BY +
+        " LIMIT ?",
+      bound + 1,
+    )
+    .toArray();
+  const more = rows.length > bound;
+  const kept = rows.slice(0, bound);
+  const agents = new Map<number, Set<number>>();
+  for (const r of kept) {
+    const theirs = agents.get(r.personId) ?? new Set<number>();
+    theirs.add(r.agentId);
+    agents.set(r.personId, theirs);
+  }
+  return {
+    count: new Set(kept.map((r) => r.agentId)).size,
+    more,
+    people: [...agents]
+      .map(([accountId, set]) => ({ accountId, agents: set.size }))
+      .toSorted((x, y) =>
+        y.agents !== x.agents ? y.agents - x.agents : x.accountId - y.accountId,
+      ),
+  };
+}
+
+/** Whether `accountId`'s row on the repository is one its person brought (githost#648). */
+function isBrought(
+  sql: SqlStorage,
+  repoId: number,
+  accountId: number,
+): boolean {
+  return (
+    sql
+      .exec(
+        "SELECT 1 AS found FROM access WHERE repo_id = ? AND account_id = ? AND brought_by IS NOT NULL",
+        repoId,
+        accountId,
+      )
+      .toArray().length > 0
+  );
 }
 
 function removeAccess(
@@ -1568,6 +1845,22 @@ function repoGrants(
       repoId,
     )
     .toArray();
+}
+
+/** The accounts known here for a membership, a grant or being the owner's own, by id past `after` (`logins`). */
+function standingAfter(
+  sql: SqlStorage,
+  after: number,
+  limit: number,
+): readonly number[] {
+  return sql
+    .exec<{ readonly id: number }>(
+      "SELECT account_id AS id FROM logins WHERE account_id > ? ORDER BY account_id LIMIT ?",
+      after,
+      limit,
+    )
+    .toArray()
+    .map((r) => r.id);
 }
 
 /** Whether the account holds any direct grant here, or an agent "all of" it. */
@@ -2403,6 +2696,10 @@ interface GrantRow {
   readonly retiredAt: number | null;
   /** When it last had no grant at all; null: never. */
   readonly endedAt: number | null;
+  /** Heard before its turn (narrowTo): a cap, until what the agent is given follows it. */
+  readonly early: boolean;
+  /** While this one allows nothing, the last that did (reach-grant.ts beforeOf), as lastInTurn reads it; null otherwise. */
+  readonly before: string | null;
 }
 
 type StoredGrantRow = {
@@ -2413,11 +2710,13 @@ type StoredGrantRow = {
   resumedAt: number | null;
   retiredAt: number | null;
   endedAt: number | null;
+  early: number;
+  before: string | null;
 };
 
 const GRANT_COLUMNS =
   "version, limits, stopped_at AS stoppedAt, stopped_by AS stoppedBy, resumed_at AS resumedAt, " +
-  "retired_at AS retiredAt, ended_at AS endedAt";
+  "retired_at AS retiredAt, ended_at AS endedAt, in_turn IS NOT NULL AS early, before_end AS before";
 
 function grantRowOf(row: StoredGrantRow): GrantRow {
   const {
@@ -2428,11 +2727,15 @@ function grantRowOf(row: StoredGrantRow): GrantRow {
     resumedAt,
     retiredAt,
     endedAt,
+    early,
+    before,
   } = row;
   return {
     version,
     limits,
     endedAt,
+    early: early === 1,
+    before,
     stopped:
       stoppedAt === null || stoppedBy === null
         ? null
@@ -2470,7 +2773,7 @@ function setEndedAt(
 function putGrant(
   sql: SqlStorage,
   accountId: number,
-  grant: Omit<GrantRow, "retiredAt"> & {
+  grant: Omit<GrantRow, "retiredAt" | "early"> & {
     /** The grant as auth sent it, when `limits` adds what the agent made; null: the same. */
     readonly given: string | null;
     /** The last grant in turn (selectInTurn), where this one was heard early; null otherwise. */
@@ -2481,9 +2784,9 @@ function putGrant(
     grant;
   sql
     .exec(
-      "INSERT INTO agent_grants (account_id, version, limits, given, stopped_at, stopped_by, resumed_at, ended_at, in_turn) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+      "INSERT INTO agent_grants (account_id, version, limits, given, stopped_at, stopped_by, resumed_at, ended_at, in_turn, before_end) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
         "ON CONFLICT (account_id) DO UPDATE SET version = excluded.version, limits = excluded.limits, given = excluded.given, " +
-        "stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by, resumed_at = excluded.resumed_at, in_turn = excluded.in_turn, " +
+        "stopped_at = excluded.stopped_at, stopped_by = excluded.stopped_by, resumed_at = excluded.resumed_at, in_turn = excluded.in_turn, before_end = excluded.before_end, " +
         "ended_at = COALESCE(excluded.ended_at, agent_grants.ended_at) " +
         "WHERE excluded.version >= agent_grants.version RETURNING account_id",
       accountId,
@@ -2495,6 +2798,7 @@ function putGrant(
       resumedAt,
       endedAt,
       grant.inTurn,
+      grant.before,
     )
     .toArray();
   return grantRowOf(
@@ -2522,12 +2826,18 @@ function selectInTurn(sql: SqlStorage, accountId: number): string | undefined {
   );
 }
 
-/** A grant's turn came while a newer one heard early stands: it's the last in turn now. */
-function setInTurn(sql: SqlStorage, accountId: number, grant: string): void {
+/** A grant's turn came while a newer one heard early stands: it's the last in turn now (`before`: beforeOf). */
+function setInTurn(
+  sql: SqlStorage,
+  accountId: number,
+  grant: string,
+  before: string | null,
+): void {
   sql
     .exec(
-      "UPDATE agent_grants SET in_turn = ? WHERE account_id = ? RETURNING account_id",
+      "UPDATE agent_grants SET in_turn = ?, before_end = ? WHERE account_id = ? RETURNING account_id",
       grant,
+      before,
       accountId,
     )
     .toArray();
@@ -2761,6 +3071,46 @@ function selectAgentKeys(
     .map((row) => row.repoId);
 }
 
+/** Audit entries about saved keys, by who saved or gave, then repository: audit_log_keys_by's columns and WHERE. */
+const KEY_BY =
+  "coalesce(json_extract(entry, '$.after.givenBy'), json_extract(entry, '$.after.savedBy'))";
+const KEY_REPO =
+  "CAST(substr(json_extract(entry, '$.on.id'), 2, instr(json_extract(entry, '$.on.id'), '.') - 2) AS INTEGER)";
+
+/**
+ * The repositories, past `after`, where this account saved a key or let someone use one, ever: `limit` at most.
+ * A seek of audit_log_keys_by each, however many entries a repository has.
+ */
+function selectKeyReposBy(
+  sql: SqlStorage,
+  accountId: number,
+  after: number,
+  limit: number,
+): readonly number[] {
+  const repos: number[] = [];
+  for (let last = after; repos.length < limit;) {
+    const row = sql
+      .exec<{ readonly repoId: number }>(
+        "SELECT " +
+          KEY_REPO +
+          " AS repoId FROM audit_log INDEXED BY audit_log_keys_by WHERE json_extract(entry, '$.what') IN ('key', 'key-use') AND " +
+          KEY_BY +
+          " = ? AND " +
+          KEY_REPO +
+          " > ? ORDER BY " +
+          KEY_REPO +
+          " LIMIT 1",
+        accountId,
+        last,
+      )
+      .toArray()[0];
+    if (row === undefined) break;
+    repos.push(row.repoId);
+    last = row.repoId;
+  }
+  return repos;
+}
+
 /** An agent's grant row here; undefined when none was delivered. */
 function selectGrant(sql: SqlStorage, accountId: number): GrantRow | undefined {
   const row = sql
@@ -2773,6 +3123,9 @@ function selectGrant(sql: SqlStorage, accountId: number): GrantRow | undefined {
 }
 
 export type {
+  BroughtCount,
+  BroughtEnded,
+  WritersBring,
   LoginKey,
   GroupKey,
   RankSql,
@@ -2791,6 +3144,7 @@ export type {
   TeamRow,
 };
 export {
+  MAX_BROUGHT,
   setEndedAt,
   deleteMadeRepo,
   deleteMadeRepos,
@@ -2809,6 +3163,7 @@ export {
   repoGrants,
   rankOf,
   roleAt,
+  roleRank,
   reachRank as rank,
   rankOn,
   putMember,
@@ -2863,6 +3218,7 @@ export {
   teamsAmong,
   ownsHere,
   hasAccess,
+  standingAfter,
   putTeamGrant,
   selectTeamGrant,
   removeTeamGrant,
@@ -2899,6 +3255,7 @@ export {
   deleteAgentKeys,
   insertAgentKeys,
   selectAgentKeys,
+  selectKeyReposBy,
   selectGrant,
   clearRetired,
   rewindGrant,
@@ -2980,7 +3337,8 @@ function heldAll(sql: SqlStorage, accountId: number): number {
  * Whether link `i` of `accounts` (a principal, then its chain) counts as itself on `repoId` in a
  * required review: a person, an agent a person made, one that owns the repository, or one whose role
  * there (the row that decides, as agentRank reads it) was given by someone outside its own tree of
- * agents. What it got from that tree, as it was made or later, isn't one.
+ * agents. What it got from that tree, as it was made or later, isn't one; nor is an agent its own
+ * person brought here, writing and not administering (brought_by), which counts as that person.
  */
 function countsItself(
   sql: SqlStorage,
@@ -2990,7 +3348,22 @@ function countsItself(
 ): boolean {
   const id = accounts[i] ?? 0;
   const maker = accounts[i + 1];
-  if (!isAgentId(id) || maker === undefined || !isAgentId(maker)) return true;
+  if (!isAgentId(id) || maker === undefined) return true;
+  // Brought by its own person, who only writes here (githost#648): it counts as them until an administrator
+  // gives it a role of its own, which clears brought_by.
+  if (
+    !isAgentId(maker) &&
+    sql
+      .exec(
+        "SELECT 1 AS found FROM access WHERE repo_id = ? AND account_id = ? AND brought_by = ?",
+        repoId,
+        id,
+        maker,
+      )
+      .toArray().length > 0
+  )
+    return false;
+  if (!isAgentId(maker)) return true;
   const outside = (x: string): string =>
     "(" +
     x +
@@ -3077,6 +3450,13 @@ function exceptionsMissing(
 }
 
 export {
+  broughtElse,
+  clearWritersBringCause,
+  countBrought,
+  isBrought,
+  putWritersBring,
+  selectBroughtEnded,
+  selectWritersBring,
   countsAt,
   exceptionsMissing,
   heldAll,

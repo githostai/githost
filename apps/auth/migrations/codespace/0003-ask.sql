@@ -30,6 +30,9 @@ UPDATE Codespace SET upAt = max(createdAt, lastUsedAt);
 -- When its person is told that it's deleted soon: two days before, where it's kept four days or longer; null
 -- once they were, while it's up, and where they keep it for less, which is a choice to hear nothing.
 ALTER TABLE Codespace ADD COLUMN warnAt INTEGER;
+-- Why Claude Code's sandbox couldn't start there, in its own words, as its machine last said; null: it
+-- started, or nothing has said. Its agents are held while it can't, whatever its person does on the page.
+ALTER TABLE Codespace ADD COLUMN sandboxRefused TEXT;
 CREATE INDEX CodespaceWarn ON Codespace (warnAt) WHERE warnAt IS NOT NULL;
 CREATE TRIGGER CodespaceExpiry AFTER UPDATE OF expiresAt ON Codespace
 WHEN old.expiresAt IS NOT new.expiresAt BEGIN

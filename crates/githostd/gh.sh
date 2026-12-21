@@ -9,23 +9,26 @@
 # host gh means outside a clone that names another, unless a GitHub token is saved as a key; a clone of
 # github.com still goes to GitHub. Whatever the session set itself is left as it is. The token is in
 # gh's own environment only: this script's shell is replaced by gh, and the session's is untouched.
+#
+# A saved sign-in is never used, and gh refuses to sign in to githost, as it does wherever it's given a
+# token: what a person saves on a machine where agents work is where the agents read. That holds in a
+# person's own terminal in their codespace too, while agents there run outside Claude Code's sandbox as
+# the same user (githost/program#474, 1282). Once a walls test shows agents there can't read it, a
+# person's own terminal can sign in to gh as on their laptop, and this refusal goes. Until then it's
+# refused for any host, since a GitHub sign-in saved there is as readable as githost's. Nobody but those
+# trying codespaces meets it, as none opens to people before the walls, so it says no more than that.
+if [ "${GITHOST_OWN_TERMINAL:-}" = 1 ]; then
+  case "${1:-} ${2:-}" in
+    "auth login" | "auth refresh")
+      echo "Signing in to gh isn't available in this terminal." >&2
+      exit 1
+      ;;
+  esac
+fi
 if [ -n "${GITHOST_URL:-}" ] && [ -z "${GH_ENTERPRISE_TOKEN:-}" ]; then
   scheme=${GITHOST_URL%%://*}
   host=${GITHOST_URL#*://}
   host=${host%%/*}
-  # A sign-in to githost of the person's own (gh auth login) is gh's to make and to use: gh refuses to
-  # make one while GH_ENTERPRISE_TOKEN is set, and that would win over one already saved. An agent's
-  # session doesn't see its person's, since gh looks in the folder of settings that session was given.
-  case "${1:-} ${2:-}" in
-    "auth login" | "auth logout" | "auth refresh" | "auth switch" | "auth setup-git") exec /usr/bin/gh "$@" ;;
-  esac
-  if /usr/bin/gh auth token --hostname "$host" >/dev/null 2>&1; then
-    if [ -z "${GH_HOST:-}" ] && [ -z "${GH_TOKEN:-}" ] && [ -z "${GITHUB_TOKEN:-}" ]; then
-      GH_HOST=$host
-      export GH_HOST
-    fi
-    exec /usr/bin/gh "$@"
-  fi
   token=$(printf 'protocol=%s\nhost=%s\n\n' "$scheme" "$host" |
     GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | sed -n 's/^password=//p')
   if [ -n "$token" ]; then
@@ -36,6 +39,17 @@ if [ -n "${GITHOST_URL:-}" ] && [ -z "${GH_ENTERPRISE_TOKEN:-}" ]; then
       GH_HOST=$host
       export GH_HOST
     fi
+  else
+    # Given nothing, gh would use a saved sign-in, or save one. This opens nothing, and is only for hosts
+    # other than github.com.
+    GH_ENTERPRISE_TOKEN=no-credential-from-githost
+    export GH_ENTERPRISE_TOKEN
+  fi
+  if [ "${1:-} ${2:-}" = "auth login" ]; then
+    case "$*" in
+      *"$host"*) ;; # gh refuses it.
+      *) echo "This is saved where the agent reads it, so the agent can use it too." >&2 ;;
+    esac
   fi
 fi
 exec /usr/bin/gh "$@"

@@ -27,23 +27,56 @@ const MAX_NAMES = 2000;
 const MAX_NAME = 64;
 /** The most places the operator may give one payer. */
 const MAX_PLACES = 10_000;
+/** The most places that ran out one call removes; what's left goes in the next (`lapse`). */
+const LAPSE = 10;
+/** The most quiet waits one call removes, the quietest first, and as many that let their turn pass. */
+const QUIET = 20;
+/**
+ * How far down the line an ask reads. One further back waits its turn: those ahead are told first, a few
+ * at a time, and it moves up as they're answered, or leave the line ANSWER_MS after they're told and
+ * don't ask.
+ */
+const AHEAD = 100;
 
 const KINDS: readonly Places.Kind[] = ["job", "session"];
 
 const placesOf = (sql: SqlStorage, kind: Places.Kind): number =>
   PlacesSql.selectLimit(sql, kind) ?? DEFAULT_PLACES;
 
-/** Answer an ask, and who to tell that a place is free. In the caller's transaction. */
+/**
+ * Places that ran out go, at most LAPSE of them: the holders whose places went, and whether more wait
+ * to go. Every place that goes, other than one given back in an ask, goes here, so what counts by a
+ * session's place (machine-time-ops.ts) hears of each. In the caller's transaction.
+ */
+function lapse(
+  sql: SqlStorage,
+  kind: Places.Kind,
+  now: number,
+): { readonly gone: readonly string[]; readonly more: boolean } {
+  const gone = PlacesSql.dropLapsed(sql, kind, now, LAPSE);
+  return { gone: [...new Set(gone)], more: gone.length === LAPSE };
+}
+
+/**
+ * Answer an ask, who to tell that a place is free, and the holders whose places went (`lapse`'s, and
+ * the asker's own when it gives back its place in its own name). In the caller's transaction.
+ */
 function ask(
   sql: SqlStorage,
   body: Places.Ask,
   now: number,
-): { readonly answer: Places.Answer; readonly tell: readonly string[] } {
+): {
+  readonly answer: Places.Answer;
+  readonly tell: readonly string[];
+  readonly gone: readonly string[];
+  readonly more: boolean;
+} {
   const { kind, holder } = body;
   // Each name it sends (at most MAX_NAMES) is an item: read, held and kept.
   countItems(body.holds.length + body.wants.length);
-  PlacesSql.dropLapsed(sql, kind, now);
-  PlacesSql.dropQuiet(sql, kind, now - QUIET_MS);
+  const lapsed = lapse(sql, kind, now);
+  PlacesSql.dropQuiet(sql, kind, now - QUIET_MS, QUIET);
+  PlacesSql.dropPassed(sql, kind, now - ANSWER_MS, QUIET);
   const places = placesOf(sql, kind);
   const until = now + LEASE_MS;
   const had = new Set(PlacesSql.selectHeld(sql, kind, holder));
@@ -53,15 +86,26 @@ function ask(
   const kept = wants.filter((n) => had.has(n));
   const more = wants.filter((n) => !had.has(n));
   const since = PlacesSql.selectWait(sql, kind, holder)?.since ?? now;
+  const ahead = PlacesSql.wantedBefore(sql, {
+    kind,
+    holder,
+    since,
+    told: now - ANSWER_MS,
+    ahead: AHEAD,
+  });
   const free =
-    places -
-    PlacesSql.countTaken(sql, kind, holder) -
-    holds.size -
-    kept.length -
-    PlacesSql.wantedBefore(sql, { kind, holder, since, told: now - ANSWER_MS });
+    ahead === undefined
+      ? 0
+      : places -
+        PlacesSql.countTaken(sql, kind, holder) -
+        holds.size -
+        kept.length -
+        ahead;
   const taken = more.slice(0, Math.max(0, free));
   const granted = wants.filter((n) => had.has(n) || taken.includes(n));
-  PlacesSql.putHeld(sql, kind, holder, [...holds, ...granted], until);
+  const held = [...holds, ...granted];
+  PlacesSql.putHeld(sql, kind, holder, held, until);
+  const gaveBack = had.has(holder) && !held.includes(holder);
   const left = more.length - taken.length;
   if (left === 0) PlacesSql.dropWait(sql, kind, holder);
   else
@@ -76,7 +120,12 @@ function ask(
   // The asker has just heard: what's free now is for those ahead of it, or for anyone.
   const tell =
     places > all ? PlacesSql.takeUntold(sql, kind, TELL, holder, now) : [];
-  return { answer: { granted, places, taken: all, until }, tell };
+  return {
+    answer: { granted, places, taken: all, until },
+    tell,
+    gone: gaveBack ? [...lapsed.gone, holder] : lapsed.gone,
+    more: lapsed.more,
+  };
 }
 
 /** The operator's number for a kind, and who to tell now that it may be higher. */
@@ -86,7 +135,6 @@ function set(
   now: number,
 ): readonly string[] {
   PlacesSql.putLimit(sql, body);
-  PlacesSql.dropLapsed(sql, body.kind, now);
   return placesOf(sql, body.kind) > PlacesSql.countTaken(sql, body.kind, null)
     ? PlacesSql.takeUntold(sql, body.kind, TELL, null, now)
     : [];
@@ -95,8 +143,8 @@ function set(
 /** Both kinds as they stand. */
 function state(sql: SqlStorage, now: number): Places.State {
   const of = (kind: Places.Kind) => {
-    PlacesSql.dropLapsed(sql, kind, now);
-    PlacesSql.dropQuiet(sql, kind, now - QUIET_MS);
+    PlacesSql.dropQuiet(sql, kind, now - QUIET_MS, QUIET);
+    PlacesSql.dropPassed(sql, kind, now - ANSWER_MS, QUIET);
     return {
       places: placesOf(sql, kind),
       taken: PlacesSql.countTaken(sql, kind, null),
@@ -107,16 +155,20 @@ function state(sql: SqlStorage, now: number): Places.State {
 }
 
 export {
+  AHEAD,
   ANSWER_MS,
   DEFAULT_PLACES,
   KINDS,
+  LAPSE,
   LEASE_MS,
   MAX_NAME,
   MAX_NAMES,
   MAX_PLACES,
+  QUIET,
   QUIET_MS,
   TELL,
   ask,
+  lapse,
   set,
   state,
 };

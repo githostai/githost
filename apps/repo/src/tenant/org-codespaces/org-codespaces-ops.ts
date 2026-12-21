@@ -54,7 +54,9 @@ function useHere(
   personId: number,
 ): OrgCodespaces.Use {
   const { sql, entity } = context;
-  if (repo === undefined) return { may: false, why: "no-access" };
+  // Deleted (githost/githost#362): nobody opens its repositories, public ones included, until it's restored.
+  if (repo === undefined || entity.deletion !== undefined)
+    return { may: false, why: "no-access" };
   if (repo.visibility === "public") return { may: true };
   // Anyone signed in reads an internal repository (can.ts), with a role there or not.
   if (
@@ -245,34 +247,4 @@ function change(
   });
 }
 
-/** The whole of it for a backup; null for a person's Tenant. */
-function kept(context: Tenant.Context): OrgCodespaces.Kept | null {
-  const { sql, entity } = context;
-  if (entity.kind !== "Organization") return null;
-  const chosen = OrgCodespacesSql.selectChosen(
-    sql,
-    0,
-    OrgCodespaces.MAX_CHOSEN,
-  );
-  countItems(chosen.length);
-  return { visibility: OrgCodespacesSql.selectVisibility(sql), chosen };
-}
-
-/** A backup's, in place of what's here, in the caller's audited act: before anyone it names has a role. */
-function restore(context: Tenant.Context, to: OrgCodespaces.Kept): void {
-  replaceChosen(context.sql, to.chosen);
-  OrgCodespacesSql.putVisibility(context.sql, to.visibility);
-}
-
-export {
-  change,
-  kept,
-  personOf,
-  read,
-  requireOrg,
-  restore,
-  set,
-  use,
-  useHere,
-  useOriginal,
-};
+export { change, personOf, read, requireOrg, set, use, useHere, useOriginal };

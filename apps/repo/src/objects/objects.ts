@@ -63,6 +63,19 @@ const MADE_KEPT_MS = 7 * 24 * 60 * 60_000;
 const MAX_UNUSED_OBJECTS = 50_000;
 const MAX_UNUSED_BYTES = 1024 * 1024 * 1024;
 
+/**
+ * How many tips a commit named by its id is looked for from at most: the refs' by name, then the
+ * newest of what was made here, of the kept tips and of the pull requests' heads. Past them it reads
+ * as missing, though a push could still name it.
+ */
+const MAX_TIPS = 10_000;
+
+/**
+ * What a route that names a commit by its id may read besides, for each tip it's looked for from: none
+ * but the default branch's, unless that doesn't reach it (objects-own.ts).
+ */
+const TIP_ROWS = { read: 6, written: 0, most: MAX_TIPS } as const;
+
 export type {
   Ask,
   Made,
@@ -73,4 +86,10 @@ export type {
   PointRequest,
   Who,
 };
-export { MADE_KEPT_MS, MAX_UNUSED_BYTES, MAX_UNUSED_OBJECTS };
+export {
+  MADE_KEPT_MS,
+  MAX_TIPS,
+  MAX_UNUSED_BYTES,
+  MAX_UNUSED_OBJECTS,
+  TIP_ROWS,
+};

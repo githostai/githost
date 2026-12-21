@@ -272,7 +272,8 @@ function booksOf(context: Account.Context): Ledger.Books {
       accountId,
     )
     .toArray()[0]?.books;
-  // None from before they were kept: the entries still say it all.
+  // None until its standing is first kept (the other SpendTold writes leave it out): the entries
+  // still say it all.
   if (was !== undefined && was !== null)
     Ledger.restand(books, JSON.parse(was) as Ledger.Standing);
   kept.set(storage, { books, rev });

@@ -124,6 +124,30 @@ async function setInstanceName(
   return response.json<Service.InstanceName>();
 }
 
+/** `GET /service/version`: the version it runs, and any newer release: administrators. */
+async function getVersion(
+  access: Client.ServiceAccess,
+): Promise<Service.InstanceVersion> {
+  const response = await Client.callService(
+    access,
+    "GET",
+    "/service/version",
+    null,
+  );
+  return response.json<Service.InstanceVersion>();
+}
+
+/** `PUT /service/version`: whether it reads the list of releases: administrators. */
+async function setVersionReading(
+  access: Client.ServiceAccess,
+  body: Service.InstanceVersionChange,
+): Promise<Service.InstanceVersionChange> {
+  const response = await Client.callService(access, "PUT", "/service/version", {
+    json: body,
+  });
+  return response.json<Service.InstanceVersionChange>();
+}
+
 /** `POST /service/signin/invites`: invite someone by email: administrators. */
 async function createInvite(
   access: Client.ServiceAccess,
@@ -350,6 +374,8 @@ export {
   getSignInSettings,
   setSignInPolicy,
   setInstanceName,
+  getVersion,
+  setVersionReading,
   createInvite,
   deleteInvite,
   createSignInLink,
