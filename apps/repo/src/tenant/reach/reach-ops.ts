@@ -3289,8 +3289,10 @@ function agentHere(
   const maker = trimmed
     ? undefined
     : AccessSetOps.makerOf(sql, repoId, accountId);
+  const broughtBy = trimmed || row === undefined ? null : row.broughtBy;
   return {
     ...(maker === undefined ? {} : { maker }),
+    ...(broughtBy === null ? {} : { broughtBy }),
     ...(above === undefined
       ? {}
       : { teamAbove: { team: above.slug, role: above.role } }),
