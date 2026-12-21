@@ -39,6 +39,7 @@ const OPS: Readonly<Record<string, readonly string[]>> = {
   changes: ["GET"],
   diff: ["GET"],
   ports: ["GET"],
+  watch: ["GET"],
 };
 
 /** Whether `op` is one of the door's, called with a method it takes. */
