@@ -386,6 +386,26 @@ your files, on one computer. An agent's package caches are in its folder too, so
 
 ![A runner's page: its sessions, the agents' folders on it, and the jobs it took](../shots/settings-runner.webp)
 
+### Give a project's agents another account
+
+githost-runner works for one account, the one it joined, whichever folder you run it in. If a project's agents come
+from another account, such as a client's organization, join in that project's folder:
+
+1. Make a code under that account's **Settings › Runners**, and run `githost-runner join <code>` in the project's
+   folder. Before you answer, it says it joins for that folder.
+2. Run `githost-runner` there, or in any folder inside it, and it works for that account. Run it anywhere else, and it
+   works for your own, as before. Its first line says which computer it is, for which account and which folder, and so
+   does `githost-runner status`.
+
+On githost, the project's githost-runner is a computer of its own, named for both, such as "kit's MacBook · harbor". So
+you add it, choose who can start agents on it, and remove it on its own. Both can run at once, each in its own
+terminal. Joining in your home folder makes your own computer, for everywhere.
+
+Nothing goes in the project's folder. Its account, credential and agents' folders are in
+`~/.githost-runner/projects`, under the project's path, as Claude Code keeps a project's. Its other settings are
+yours, from `~/.githost-runner/config.json`, and a key you add to its own `config.json` there overrides yours. If you
+move or rename the folder, join again there.
+
 ### Update githost-runner
 
 Run `brew upgrade githost-runner`. Within a few minutes, between jobs, the running `githost-runner` goes on as the

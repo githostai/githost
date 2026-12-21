@@ -130,3 +130,47 @@ fn before_joining_it_says_how_to() {
     }
     assert_eq!(p.files(), before);
 }
+
+/// A project joined for another account is the computer githost-runner is, run there or in a folder inside
+/// it; anywhere else it's the person's own, with no sign of projects for someone who has none.
+#[test]
+fn the_folder_it_runs_in_chooses_whose_computer_it_is() {
+    let (p, _) = Person::joined("projects");
+    let in_folder = |dir: &Path, args: &[&str]| -> String {
+        let o = Command::new(env!("CARGO_BIN_EXE_githost-runner"))
+            .args(args)
+            .env_clear()
+            .env("HOME", &p.0)
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .current_dir(dir)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&o.stdout).into_owned() + &String::from_utf8_lossy(&o.stderr)
+    };
+    let harbor = p.0.join("code/harbor");
+    std::fs::create_dir_all(harbor.join("src")).unwrap();
+    let harbor = harbor.canonicalize().unwrap();
+    let said = in_folder(&harbor, &["status"]);
+    assert!(said.contains("for ada ·") && !said.contains("harbor"), "{said}");
+
+    let own = p.0.join(".githost-runner");
+    let home = githostd::config::project_home(&own, &harbor);
+    std::fs::create_dir_all(&home).unwrap();
+    let cfg = serde_json::json!({ "host": "http://127.0.0.1:9", "account": "harbor-co",
+        "project": harbor, "name": "kit's Mac · harbor" });
+    std::fs::write(home.join("config.json"), cfg.to_string()).unwrap();
+    std::fs::write(home.join("runner-token"), "ghn_made-up").unwrap(); // secrets-ok
+    for dir in [harbor.clone(), harbor.join("src")] {
+        let said = in_folder(&dir, &["status"]);
+        assert!(
+            said.contains("kit's Mac · harbor, for harbor-co, for ") && said.contains("harbor ·"),
+            "{said}"
+        );
+    }
+    let said = in_folder(&p.0, &["status"]);
+    assert!(said.contains("for ada ·"), "{said}");
+    // join there is for the project, and says so: refused, since it has joined already.
+    let said = in_folder(&harbor.join("src"), &["join", "7QK2-M4XD-9TWH"]);
+    assert!(said.contains("this folder (") || said.contains("that code"), "{said}");
+}

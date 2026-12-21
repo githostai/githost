@@ -575,9 +575,15 @@ fn join(
     let no_sandbox = githostd::walls::sandbox_runs(&env)
         .err()
         .map(|n| n.why().to_string());
-    // A project's own home is for the folder it was joined in (config::joins_for).
-    let project = config::person_of(home).map(|_| here);
-    let cfg = githostd::join::join(home, &host, &code, trust, no_sandbox.as_deref(), project)
+    // A project's own home is for the folder it was joined in, which may be above this one
+    // (config::joins_for).
+    let project = config::person_of(home).map(|_| {
+        config::Config::load(home)
+            .ok()
+            .and_then(|c| c.project)
+            .unwrap_or_else(|| here.to_path_buf())
+    });
+    let cfg = githostd::join::join(home, &host, &code, trust, no_sandbox.as_deref(), project.as_deref())
         .unwrap_or_else(|e| die(e));
     let mut left = Vec::new();
     if !trust {
@@ -614,6 +620,16 @@ fn status(home: &std::path::Path) {
     let cfg = joined(home);
     let st = runner::State::saved(home);
     let root = cfg.root(home);
+    let account = cfg.account.as_deref().unwrap_or("its account");
+    let name = cfg.name.as_deref().map(|n| format!("{n}, ")).unwrap_or_default();
+    match &cfg.project {
+        Some(p) => println!(
+            "{name}for {account}, for {} · its settings in {}",
+            githostd::trust::shown(p),
+            githostd::trust::shown(home)
+        ),
+        None => println!("{name}for {account} · its settings in {}", githostd::trust::shown(home)),
+    }
     println!(
         "githost {} · capacity {} · {} free under {}",
         cfg.host(),

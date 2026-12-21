@@ -370,10 +370,15 @@ pub fn found(own: &Path, here: &Path) -> PathBuf {
 }
 
 /// The home `join` makes, run in `here`: in the person's home folder (or above it, as `/`), their own,
-/// for anywhere; elsewhere, `here`'s own.
+/// for anywhere; in a folder of a project that has joined, that project's (which says it has); elsewhere,
+/// `here`'s own.
 pub fn joins_for(own: &Path, person: &Path, here: &Path) -> PathBuf {
     if person.starts_with(here) {
-        own.to_path_buf()
+        return own.to_path_buf();
+    }
+    let found = found(own, here);
+    if found != own {
+        found
     } else {
         project_home(own, here)
     }
