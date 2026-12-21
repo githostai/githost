@@ -1,0 +1,79 @@
+// The Tenant's outcomes aspect (githost/githost#218): each issue a merge closed here, written in the
+// transaction that applies its `issues.closed` feed event (ingest-ops.ts applyEvent), and read for Home
+// inside GET /agents/home. Rows: a write per issue a merge closes, and a read of at most SCAN closings
+// and their repositories (at most SCAN each).
+import type * as FeedIngest from "../ingest/ingest.ts";
+import * as DirectoryOps from "../directory/directory-ops.ts";
+import * as ReachSql from "../reach/reach-sql.ts";
+import * as TenantAuth from "../tenant-auth.ts";
+import type * as Tenant from "../tenant.ts";
+import type { Done } from "./outcomes.ts";
+import * as OutcomesSql from "./outcomes-sql.ts";
+
+/** How long a closing is kept: Home reaches back a week at most, and a day or two more for a weekend. */
+const KEEP_MS = 9 * 86_400_000;
+/** The closings Home shows an owner. */
+const SHOWN = 3;
+/** The newest closings read to find SHOWN the reader may see; past them, the answer says there's more. */
+const SCAN = 6;
+/**
+ * The rows GET /agents/home reads for them, at most: 36 measured where each of the SCAN closings is
+ * in a private repository of its own (reads.test, "reads a few rows"), each ranked for the reader, an
+ * owner (the route is the Tenant's owners'), plus a fifth.
+ */
+const READ_ROWS = 44;
+
+/**
+ * A feed event, as it's applied: an issue closed by a merge (its payload names the pull request) is
+ * one outcome; one opened again takes its outcomes away. Anything else, nothing.
+ */
+function applied(context: Tenant.Context, e: FeedIngest.FeedEvent): void {
+  if (e.subject?.kind !== "issue") return;
+  const issue = Number(e.subject.id);
+  if (!Number.isSafeInteger(issue)) return;
+  if (e.kind === "issues.reopened") {
+    OutcomesSql.reopened(context.sql, e.repoId, issue);
+    return;
+  }
+  const { pull } = e.payload;
+  if (
+    e.kind !== "issues.closed" ||
+    typeof pull !== "number" ||
+    e.payload["stateReason"] === "not_planned"
+  )
+    return;
+  OutcomesSql.insert(context.sql, {
+    repoId: e.repoId,
+    issue,
+    pull,
+    title: e.title ?? "",
+    closedAt: e.at,
+  });
+}
+
+/**
+ * What a merge got done here since `since`, for the reader: the newest SHOWN they may read now, by the
+ * Tenant's own roles on its repositories (one moved away or deleted ranks nothing), and whether more
+ * closed since. Never a count. A private issue's title never leaves the Tenant for someone who can't read it.
+ */
+function done(access: Tenant.ContextAccess, since: number, now: number): Done {
+  const reader = TenantAuth.readerOf(access);
+  const { rows, scanned } = OutcomesSql.newest(access.context.sql, {
+    since: Math.max(since, now - KEEP_MS),
+    scan: SCAN,
+    rank: DirectoryOps.readerRank(reader, false),
+    least: ReachSql.rankOf("read"),
+    granted: DirectoryOps.readerGrants(reader, now),
+  });
+  const closed = rows.toSorted((a, b) => b.closedAt - a.closedAt);
+  return {
+    closed: closed.slice(0, SHOWN),
+    more: closed.length > SHOWN || scanned === SCAN,
+  };
+}
+
+/** A page of closings older than the 9 days: how many went. */
+const prune = (context: Tenant.Context, now: number, limit: number): number =>
+  OutcomesSql.prune(context.sql, now - KEEP_MS, limit);
+
+export { applied, done, KEEP_MS, prune, SCAN, SHOWN, READ_ROWS };

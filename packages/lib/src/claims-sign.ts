@@ -113,8 +113,8 @@ function withinBound(text: string, max: number): boolean {
 
 /**
  * Whether a token's ref or path `text` is within what MAX_SEAL_BYTES assumes of it: at most `max`
- * UTF-8 bytes, counted as creation counts them, and no long escape. A row stored before creation
- * counted bytes may hold a longer one; it is refused here, never cut, so its seal never names a
+ * UTF-8 bytes, counted as creation counts them, and no long escape. A stored row that
+ * doesn't keep that bound (a restore's, a damaged one) may hold a longer one; it is refused here, never cut, so its seal never names a
  * wider token or outgrows the bound.
  */
 function withinByteBound(text: string, max: number): boolean {

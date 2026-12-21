@@ -85,6 +85,20 @@ function callerOf(
   return undefined;
 }
 
+/** The reader's zone githost's web sent (Projects.ZONE_HEADER), when it's one this runtime knows. */
+function zoneOf(request: Request): string | undefined {
+  const zone = request.headers.get(Projects.ZONE_HEADER);
+  if (zone === null || zone.length > 64 || !/^[A-Za-z0-9_+\-/]+$/.test(zone))
+    return undefined;
+  try {
+    return new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+    }).resolvedOptions().timeZone;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The caller's own seal, passed on to the Tenant and Repos it asks: the request's, or the one a
  * mcp's service claim acts on, so those Domains judge the caller as they would bare.
@@ -770,6 +784,7 @@ class ProjectDomain extends DurableObject<Env> {
       ),
       caller: callerOf(opened),
       now,
+      zone: zoneOf(request),
     };
     try {
       return await this.served(
