@@ -3,7 +3,7 @@
 import { reads } from "@githost/directory/d1";
 import { env, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import * as Account from "../../src/account/account.ts";
+import type * as Account from "../../src/account/account.ts";
 import { AccountDomain } from "../../src/account/account-domain.ts";
 import * as CodespaceOps from "../../src/codespace/codespace-ops.ts";
 import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
@@ -72,6 +72,7 @@ async function made(
         size: "standard-1",
         idleMinutes: 30,
         retentionMinutes: 60,
+        standingBy: false,
         key: null,
       },
       at,
@@ -137,7 +138,7 @@ describe("whose a codespace is", () => {
     }
   });
 
-  it("answers everyone else as one that doesn't exist", async () => {
+  it("answers everyone else the same whether it exists or not", async () => {
     await world();
     const name = await made();
     const none = Codespace.nameOf("harbor");
@@ -154,7 +155,10 @@ describe("whose a codespace is", () => {
     for (const [who, bearer] of Object.entries(seals)) {
       for (const path of ["/codespaces/" + name, "/codespaces"]) {
         const refused = await get(bearer, path);
-        expect(refused.status, who + " " + path).toBe(404);
+        // A connected app is stopped before any route none of its tools use.
+        expect(refused.status, who + " " + path).toBe(
+          who.startsWith("a connector") ? 403 : 404,
+        );
       }
       expect(await get(bearer, "/codespaces/" + name), who).toEqual(
         await get(bearer, "/codespaces/" + none),
@@ -295,6 +299,68 @@ describe("whose a codespace is", () => {
       });
     });
     expect(seen).toEqual([1000, 3000, 3000, 3000, 3000, 3000, 8000]);
+  });
+
+  it("keeps whether its person lets agents work there, through sleep and failure, and an old word undoes nothing", async () => {
+    await world();
+    const name = await made();
+    const seen = await inPerson(({ sql }) => {
+      const id = CodespaceSql.select(sql, name)?.id ?? "";
+      const now = (): readonly [boolean, number] => {
+        const c = CodespaceSql.select(sql, name);
+        return [c?.standingBy ?? false, c?.choice ?? -1];
+      };
+      const out: unknown[] = [now()];
+      const tell = (standingBy: boolean, choice: number): void => {
+        CodespaceSql.setStandingBy(sql, id, { standingBy, choice });
+        out.push(now());
+      };
+      tell(true, 1);
+      tell(true, 3);
+      // Told late, and told twice.
+      tell(false, 2);
+      tell(false, 3);
+      for (const state of ["Shutdown", "Failed", "Available"] as const)
+        CodespaceSql.setState(sql, id, {
+          state,
+          at: 9000,
+          why: null,
+          stoppedBy: null,
+        });
+      out.push(now());
+      return out;
+    });
+    expect(seen).toEqual([
+      [false, 0],
+      [true, 1],
+      [true, 3],
+      [true, 3],
+      [true, 3],
+      [true, 3],
+    ]);
+  });
+
+  it("counts as waiting for a sign-in only those its person lets agents work in", async () => {
+    await world();
+    const names = [await made("a"), await made("b"), await made("c")];
+    await inPerson(({ sql }) => {
+      for (const [i, name] of names.entries()) {
+        const id = CodespaceSql.select(sql, name)?.id ?? "";
+        CodespaceSql.setSignedIn(sql, id, i === 2);
+        CodespaceSql.setStandingBy(sql, id, {
+          standingBy: i > 0,
+          choice: 1,
+        });
+      }
+    });
+    const page = await get(
+      await principalSeal("person", "session"),
+      "/codespaces?waiting=1",
+    );
+    expect(page.body).toMatchObject({
+      waiting: { count: 1, more: false },
+      codespaces: [{ name: names[1], standingBy: true, signedIn: false }],
+    });
   });
 
   it("lists them last used first, a page at a time, with counts of all", async () => {

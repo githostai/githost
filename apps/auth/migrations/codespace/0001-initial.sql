@@ -36,6 +36,10 @@ CREATE TABLE Codespace (
   -- Whether Claude Code says it's signed in there (null: not known), and whether it ever has.
   signedIn INTEGER CHECK (signedIn IN (0, 1)),
   everSignedIn INTEGER NOT NULL DEFAULT 0 CHECK (everSignedIn IN (0, 1)),
+  -- What its person last chose: whether their agents may work there. Sleep, a crash and a lost connection
+  -- leave it alone. `choice` is that choice's number, which its queue counts, so an older word undoes nothing.
+  standingBy INTEGER NOT NULL DEFAULT 0 CHECK (standingBy IN (0, 1)),
+  choice INTEGER NOT NULL DEFAULT 0,
   -- How many agents are placed there now.
   agents INTEGER NOT NULL DEFAULT 0 CHECK (agents >= 0),
   -- What git said of its clone when it last looked, at gitAt; null: it hasn't.
@@ -56,10 +60,10 @@ CREATE TABLE Codespace (
   CHECK (repoId IS NOT NULL OR (devcontainerPath IS NULL AND setupCommit IS NULL))
 ) STRICT;
 
--- The list, last used first; one repository's; those waiting for a sign-in; those up; and the next to go.
+-- The list, last used first; one repository's; those for agents that wait for a sign-in; those up; and the next to go.
 CREATE INDEX CodespaceUsed ON Codespace (lastUsedAt, number);
 CREATE INDEX CodespaceRepo ON Codespace (repoId, lastUsedAt, number) WHERE repoId IS NOT NULL;
-CREATE INDEX CodespaceWaiting ON Codespace (lastUsedAt, number) WHERE signedIn = 0;
+CREATE INDEX CodespaceWaiting ON Codespace (lastUsedAt, number) WHERE standingBy = 1 AND signedIn = 0;
 CREATE INDEX CodespaceUp ON Codespace (state) WHERE state NOT IN ('Shutdown', 'Failed');
 CREATE INDEX CodespaceExpires ON Codespace (expiresAt) WHERE expiresAt IS NOT NULL;
 CREATE INDEX CodespaceMade ON Codespace (madeKey) WHERE madeKey IS NOT NULL;

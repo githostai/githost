@@ -1055,7 +1055,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // A page of at most 100 and one past it by an index, and three counts that stop at 101 each.
     rows: { read: 420, written: 0 },
     summary:
-      "A page of this person's own codespaces, last used first (?repo=, ?waiting=1, ?after=, ?limit= to 100), each as GET /codespaces/:name, with how many there are, wait for a sign-in and are up, counted to 100. 404 to anyone but the person.",
+      "A page of this person's own codespaces, last used first (?repo=, ?waiting=1, ?after=, ?limit= to 100), each as GET /codespaces/:name, with how many there are, stand by with nobody signed in to Claude (`waiting`) and are up, counted to 100. 404 to anyone but the person.",
   },
   {
     aspect: "codespace",

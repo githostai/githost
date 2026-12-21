@@ -87,6 +87,10 @@ interface CodespaceVal extends CodespaceSettings {
   /** Whether Claude Code says it's signed in there; null: not known. */
   readonly signedIn: boolean | null;
   readonly everSignedIn: boolean;
+  /** Whether its person last chose that their agents may work there; asleep, it still stands. */
+  readonly standingBy: boolean;
+  /** That choice's number, which its queue counts. */
+  readonly choice: number;
   /** How many agents are placed there now. */
   readonly agents: number;
   /** Counts its changes, so the owner of its repository never takes an older word for a newer one. */
@@ -119,7 +123,7 @@ interface CodespaceAfter {
 /** What a page of them asks: one repository's or those waiting, never both, as each has an index alone. */
 interface CodespaceQuery {
   readonly repoId: number | null;
-  /** Only those waiting for a sign-in. */
+  /** Only those standing by with nobody signed in to Claude there. */
   readonly waiting: boolean;
   readonly after: CodespaceAfter | null;
   readonly limit: number;
@@ -156,6 +160,8 @@ type CodespaceRow = {
   readonly stoppedBy: number | null;
   readonly signedIn: number | null;
   readonly everSignedIn: number;
+  readonly standingBy: number;
+  readonly choice: number;
   readonly agents: number;
   readonly gitRef: string | null;
   readonly gitAhead: number | null;
@@ -201,6 +207,8 @@ function fromCodespaceRow(row: CodespaceRow): CodespaceVal {
     stoppedBy: row.stoppedBy,
     signedIn: row.signedIn === null ? null : row.signedIn === 1,
     everSignedIn: row.everSignedIn === 1,
+    standingBy: row.standingBy === 1,
+    choice: row.choice,
     agents: row.agents,
     seq: row.seq,
     git:

@@ -13,7 +13,7 @@ const migrations: readonly Migration[] = [
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq";
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq";
 
 const one = (rows: readonly Codespace.Row[]): Codespace.Val | undefined =>
   rows[0] === undefined ? undefined : Codespace.fromRow(rows[0]);
@@ -52,7 +52,7 @@ function selectMade(sql: SqlStorage, key: string): readonly Codespace.Val[] {
     .map(Codespace.fromRow);
 }
 
-/** A page of them, last used first: all, one repository's, or those waiting for a sign-in. */
+/** A page of them, last used first: all, one repository's, or those standing by that wait for a sign-in. */
 function list(
   sql: SqlStorage,
   of: {
@@ -68,7 +68,7 @@ function list(
     where.push("repoId = ?");
     values.push(of.repoId);
   }
-  if (of.waiting) where.push("signedIn = 0");
+  if (of.waiting) where.push("standingBy = 1 AND signedIn = 0");
   if (of.after !== null) {
     where.push("(lastUsedAt, number) < (?, ?)");
     values.push(of.after.lastUsedAt, of.after.number);
@@ -94,7 +94,7 @@ function count(
 ): Codespace.Count {
   const from = {
     all: "Codespace",
-    waiting: "Codespace WHERE signedIn = 0",
+    waiting: "Codespace WHERE standingBy = 1 AND signedIn = 0",
     up: "Codespace WHERE state NOT IN ('Shutdown', 'Failed')",
   }[which];
   const n =
@@ -118,14 +118,15 @@ function insert(
     readonly number: number;
     readonly name: string;
     readonly on: Codespace.On | null;
+    readonly standingBy: boolean;
     readonly key: string | null;
   },
   now: number,
 ): void {
   sql.exec(
     "INSERT INTO Codespace (id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, " +
-      "setupCommit, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, madeKey) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?)",
+      "setupCommit, size, idleMinutes, retentionMinutes, createdAt, lastUsedAt, state, stateAt, standingBy, madeKey) " +
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Queued', ?, ?, ?)",
     c.id,
     c.number,
     c.name,
@@ -141,6 +142,7 @@ function insert(
     now,
     now,
     now,
+    c.standingBy ? 1 : 0,
     c.key,
   );
 }
@@ -235,6 +237,24 @@ function setSignedIn(
   );
 }
 
+/**
+ * Its person chose whether their agents may work there, as its queue took it: `choice` is that choice's
+ * number, and one no newer than the one kept changes nothing.
+ */
+function setStandingBy(
+  sql: SqlStorage,
+  id: string,
+  told: { readonly standingBy: boolean; readonly choice: number },
+): void {
+  sql.exec(
+    "UPDATE Codespace SET standingBy = ?, choice = ? WHERE id = ? AND choice < ?",
+    told.standingBy ? 1 : 0,
+    told.choice,
+    id,
+    told.choice,
+  );
+}
+
 /** What git said of its clone when its machine last looked. */
 function setGit(sql: SqlStorage, id: string, git: Codespace.Git): void {
   sql.exec(
@@ -283,5 +303,6 @@ export {
   setGit,
   setSettings,
   setSignedIn,
+  setStandingBy,
   setState,
 };

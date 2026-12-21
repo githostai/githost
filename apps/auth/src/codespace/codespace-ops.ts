@@ -2,7 +2,7 @@
 //
 // - Whose is it? Its person's, and nobody else's (requirePerson): an organization's owner, a site
 //   administrator, an agent, a connector and a limited token are all refused, whatever they may do
-//   elsewhere, and all but the last are answered 404, as for one that doesn't exist. That's the whole of
+//   elsewhere, with the same answer whether it exists or not. That's the whole of
 //   who opens one: it's a computer of theirs, so it opens whatever becomes of their access to a repository.
 // - What may its person do in its repository now? (askRepo) Asked when one is made and each time it wants a
 //   credential for the repository, of the repository's own object, as that person.

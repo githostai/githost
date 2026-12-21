@@ -89,6 +89,7 @@ void describe("a codespace's row", () => {
       "repoId = NULL",
       "ref = NULL",
       "agents = -1",
+      "standingBy = 2",
     ])
       throws(() => {
         db.exec("UPDATE Codespace SET " + wrong);
@@ -111,7 +112,7 @@ void describe("a codespace's row", () => {
         "CodespaceRepo",
       ],
       [
-        "SELECT id FROM Codespace WHERE signedIn = 0 ORDER BY lastUsedAt DESC, number DESC LIMIT 30",
+        "SELECT id FROM Codespace WHERE standingBy = 1 AND signedIn = 0 ORDER BY lastUsedAt DESC, number DESC LIMIT 30",
         "CodespaceWaiting",
       ],
       [
