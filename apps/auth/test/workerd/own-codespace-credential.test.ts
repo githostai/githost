@@ -1,0 +1,347 @@
+// What `git` and `gh` use in a codespace's terminal: whose it is, what it's for, who may have it, and when
+// it ends.
+import { env, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import * as CodespaceSql from "../../src/codespace/codespace-sql.ts";
+import * as Codespace from "../../src/codespace/codespace.ts";
+import * as Credential from "../../src/credential/credential.ts";
+import { ACCOUNTS } from "../fixtures/fixture.ts";
+import { SESSION_FIXTURES } from "../fixtures/session.ts";
+import {
+  construct,
+  makeWorld,
+  principalSeal,
+  serviceSeal,
+  stubOf,
+} from "./replay.ts";
+
+const REPO = 32;
+const NAME = "harbor-" + "a".repeat(16);
+const ID = "r-harbor";
+const HOUR = 60 * 60_000;
+
+async function set(
+  stub: DurableObjectStub,
+  values: Readonly<Record<string, unknown>>,
+): Promise<void> {
+  await runInDurableObject(stub, async (_i, state) => {
+    for (const [key, value] of Object.entries(values))
+      if (value === undefined) await state.storage.delete(key);
+      else await state.storage.put(key, value);
+  });
+}
+const repo = () => env.RepoDomain.getByName("r" + String(REPO));
+const owner = () => env.TenantDomain.getByName("t" + String(ACCOUNTS.org));
+
+const sql = <R>(run: (sql: DurableObjectState["storage"]["sql"]) => R) =>
+  runInDurableObject(stubOf("person"), (_i, state) => run(state.storage.sql));
+
+/** The person has a codespace on REPO, which they can read and may use one on; or on no repository. */
+async function world(repoId: number | null = REPO): Promise<void> {
+  await makeWorld(SESSION_FIXTURES.start);
+  for (const other of ["stranger", "admin", "org"] as const) {
+    const made = await construct(other);
+    if (made.status !== 201 && made.status !== 409)
+      throw new Error(await made.text());
+  }
+  await set(repo(), {
+    repoView: { repo: { tenantId: ACCOUNTS.org, defaultBranch: "main" } },
+    repoDown: false,
+  });
+  await sql((s) => {
+    CodespaceSql.insert(
+      s,
+      {
+        id: ID,
+        number: Codespace.newNumber(),
+        name: NAME,
+        displayName: "harbor",
+        on:
+          repoId === null
+            ? null
+            : {
+                repoId,
+                ownerId: ACCOUNTS.org,
+                ref: "main",
+                devcontainerPath: null,
+                setupCommit: null,
+              },
+        size: "standard-1",
+        idleMinutes: 30,
+        retentionMinutes: 60,
+        standingBy: false,
+        key: null,
+      },
+      1000,
+    );
+  });
+}
+
+interface Answer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+async function at(
+  account: "person" | "stranger" | "org",
+  bearer: string,
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<Answer> {
+  const response = await stubOf(account).fetch("https://auth" + path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + bearer,
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await response.text();
+  return {
+    status: response.status,
+    body: text === "" ? null : JSON.parse(text),
+  };
+}
+
+const field = (value: unknown, name: string): unknown =>
+  Reflect.get(Object(value), name);
+
+/** The codespace's own runner's seal, as api gets it on the engine's claim. */
+async function runnerSeal(): Promise<string> {
+  const { body } = await at(
+    "person",
+    await serviceSeal("engine", "codespace-machine", { for: ACCOUNTS.person }),
+    "POST",
+    "/codespaces/machine",
+    { codespace: ID },
+  );
+  return String(field(body, "seal"));
+}
+
+const ask = async (): Promise<Answer> =>
+  await at("person", await runnerSeal(), "POST", "/codespaces/credential");
+
+/** One given now. */
+async function given(): Promise<string> {
+  const { status, body } = await ask();
+  const token = field(body, "token");
+  if (status !== 200 || typeof token !== "string")
+    throw new Error(JSON.stringify(body));
+  return token;
+}
+
+/** What a front gets for it. */
+const verify = (token: string): Promise<Answer> =>
+  at("person", token, "POST", "/verify", {
+    aud: ["repo", "auth"],
+    rid: "test",
+    meter: null,
+  });
+
+describe("a codespace's credential", () => {
+  it("is its person's, for its one repository, an hour, and kept only as a hash", async () => {
+    await world();
+    const before = Date.now();
+    const { status, body } = await ask();
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ login: "mona" });
+    const token = String(field(body, "token"));
+    expect(token).toMatch(/^ghm_/);
+    const ends = Number(field(body, "expiresAt"));
+    expect(ends).toBeGreaterThanOrEqual(before + HOUR);
+    expect(ends).toBeLessThanOrEqual(Date.now() + HOUR);
+    const verified = await verify(token);
+    expect(verified.status).toBe(200);
+    expect(verified.body).toMatchObject({
+      principal: { accountId: ACCOUNTS.person, login: "mona", type: "User" },
+      limits: {
+        repositories: [REPO],
+        permissions: { contents: "write", workflows: "write" },
+      },
+      expiresAt: ends,
+    });
+    const rows = await sql((s) =>
+      s.exec("SELECT * FROM CodespaceToken").toArray(),
+    );
+    expect(rows).toEqual([
+      { hash: await Credential.hash(token), codespaceId: ID, expiresAt: ends },
+    ]);
+  });
+
+  it("can't make another, sign a browser in, or reach the person's account or codespaces", async () => {
+    await world();
+    const token = await given();
+    const seal = String(field((await verify(token)).body, "seal"));
+    const names = { names: [NAME] };
+    for (const [method, path, body] of [
+      ["GET", "/codespaces"],
+      ["GET", "/codespaces/" + NAME],
+      ["PATCH", "/codespaces/" + NAME, { displayName: "mine" }],
+      ["POST", "/codespaces/start", names],
+      ["POST", "/codespaces/stop", names],
+      ["POST", "/codespaces/delete", names],
+      ["POST", "/codespaces/standing", { ...names, on: true }],
+      ["POST", "/codespaces/credential"],
+      ["POST", "/codespaces/claim", { for: "codespaces", write: false }],
+      ["GET", "/tokens"],
+      [
+        "POST",
+        "/tokens",
+        {
+          name: "another",
+          permissions: { contents: "write" },
+          repositories: [REPO],
+        },
+      ],
+      ["POST", "/tokens/full", {}],
+      ["POST", "/browser/code", {}],
+      ["POST", "/joins"],
+      [
+        "POST",
+        "/agents",
+        { name: "helper", displayName: null, budget: null, grant: null },
+      ],
+    ] as const) {
+      const refused = await at("person", seal, method, path, body);
+      expect(
+        [401, 403, 404],
+        method + " " + path + " " + JSON.stringify(refused.body),
+      ).toContain(refused.status);
+    }
+    expect(await sql((s) => CodespaceSql.select(s, NAME)?.displayName)).toBe(
+      "harbor",
+    );
+    // Nor what keeps or gives a credential in the repository itself.
+    for (const kept of [
+      "administration",
+      "secrets",
+      "variables",
+      "repository_hooks",
+      "organization_projects",
+    ])
+      expect(Object.keys(Codespace.TOKEN_MAY)).not.toContain(kept);
+  });
+
+  it("is given to that codespace's own runner alone", async () => {
+    await world();
+    const seal = await runnerSeal();
+    // Its seal opens nothing at another account.
+    for (const other of ["stranger", "org"] as const)
+      expect(
+        (await at(other, seal, "POST", "/codespaces/credential")).status,
+        other,
+      ).toBe(404);
+    for (const bearer of [
+      await principalSeal("person", "session"),
+      await principalSeal("person", "full"),
+      await principalSeal("admin", "session"),
+      await principalSeal("agent", "session"),
+      await serviceSeal("engine", "codespace-machine", {
+        for: ACCOUNTS.person,
+      }),
+      await serviceSeal("auth", "codespace", { for: ACCOUNTS.person }),
+    ])
+      expect([401, 403, 404]).toContain(
+        (await at("person", bearer, "POST", "/codespaces/credential")).status,
+      );
+    expect(
+      await sql((s) => s.exec("SELECT hash FROM CodespaceToken").toArray()),
+    ).toEqual([]);
+  });
+
+  it("isn't given, with why, where its person may not use codespaces, and fails where that can't be asked", async () => {
+    await world();
+    const token = await given();
+    await set(owner(), { useDown: true });
+    expect((await ask()).status).toBe(503);
+    // Not knowing ends nothing.
+    expect((await verify(token)).status).toBe(200);
+    await set(owner(), { useDown: false, mayUse: false });
+    expect(await ask()).toMatchObject({
+      status: 200,
+      body: { token: null, why: "not-allowed" },
+    });
+    // And the one it has is refused at its next use.
+    expect((await verify(token)).status).toBe(401);
+    await set(repo(), { repoView: undefined });
+    expect((await ask()).body).toEqual({ token: null, why: "no-access" });
+    await set(repo(), { repoDown: true });
+    expect((await ask()).status).toBe(503);
+  });
+
+  it("is none for a codespace with no repository", async () => {
+    await world(null);
+    expect((await ask()).body).toEqual({ token: null, why: "no-repository" });
+  });
+
+  it("is refused at its next use once the codespace is deleted, its hour is up, or its person's account ends", async () => {
+    await world();
+    const [one, two] = [await given(), await given()];
+    const ended = async (token: string): Promise<void> => {
+      expect(await verify(token)).toMatchObject({
+        status: 401,
+        body: { type: "bad_credentials" },
+      });
+    };
+    const hash = await Credential.hash(one);
+    await sql((s) => {
+      s.exec("UPDATE CodespaceToken SET expiresAt = 5 WHERE hash = ?", hash);
+    });
+    await ended(one);
+    expect((await verify(two)).status).toBe(200);
+    await sql((s) => {
+      s.exec("UPDATE Account SET revokedAt = 5");
+    });
+    await ended(two);
+    await sql((s) => {
+      s.exec("UPDATE Account SET revokedAt = NULL");
+    });
+    expect((await verify(two)).status).toBe(200);
+    const seal = await runnerSeal();
+    expect(
+      (
+        await at(
+          "person",
+          await principalSeal("person", "session"),
+          "POST",
+          "/codespaces/delete",
+          { names: [NAME] },
+        )
+      ).status,
+    ).toBe(200);
+    await ended(two);
+    // The runner's seal outlives it by a moment, and gets nothing.
+    expect(
+      (await at("person", seal, "POST", "/codespaces/credential")).status,
+    ).toBe(404);
+    expect(
+      await sql((s) => s.exec("SELECT hash FROM CodespaceToken").toArray()),
+    ).toEqual([]);
+  });
+
+  it("ends when it's found somewhere it shouldn't be, and its codespace keeps only a few", async () => {
+    await world();
+    const tokens: string[] = [];
+    for (let i = 0; i < Codespace.TOKENS_KEPT + 2; i++)
+      tokens.push(await given());
+    expect(
+      await sql((s) => s.exec("SELECT hash FROM CodespaceToken").toArray()),
+    ).toHaveLength(Codespace.TOKENS_KEPT);
+    const last = tokens.at(-1) ?? "";
+    expect((await verify(last)).status).toBe(200);
+    const leaked = await at(
+      "person",
+      await serviceSeal("auth", "leaked", { for: ACCOUNTS.person }),
+      "POST",
+      "/credential/leaked",
+      {
+        hashes: [await Credential.hash(last)],
+        where: "in harbor/pier",
+        kept: false,
+      },
+    );
+    expect(leaked.status, JSON.stringify(leaked.body)).toBeLessThan(300);
+    expect((await verify(last)).status).toBe(401);
+  });
+});

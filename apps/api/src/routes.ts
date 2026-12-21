@@ -6552,6 +6552,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner",
+    method: "POST",
+    path: "/api/runner/credential",
+    accepts: [raw],
+    subrequests: 3,
+    summary:
+      "What `git` and `gh` use in a codespace's terminal, its person's for its one repository, an hour: verify (1), its person's POST /codespaces/credential (1), and the name of an organization that doesn't allow it (1). Or null and why. 404 for a runner that isn't a codespace; 503 when it can't be asked.",
+  },
+  {
+    aspect: "runner",
     method: "PUT",
     path: "/api/runner/sessions/:id/transcript",
     accepts: [raw],

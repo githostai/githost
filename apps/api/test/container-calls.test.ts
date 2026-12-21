@@ -304,4 +304,58 @@ describe("the engine's call for a container", () => {
     expect(forged.status).toBe(401);
     expect(w.verify.keys).toHaveLength(1);
   });
+
+  it("gets its terminal's credential, or why there's none, and never takes not knowing for a no", async () => {
+    const headers = {
+      "x-githost-owner": String(OWNER),
+      "x-githost-codespace": "rn-c",
+    };
+    const asks = async (answer: { status: number; body: unknown }) => {
+      const w = fakeWorld({
+        account: (s) =>
+          s.path === "/codespaces/machine"
+            ? {
+                status: 200,
+                body: { seal: "seal", runner: "rn-c", ownerId: OWNER },
+              }
+            : s.path === "/codespaces/credential" &&
+                s.authorization === "Bearer seal" &&
+                s.name === "a" + String(OWNER)
+              ? answer
+              : undefined,
+      });
+      const r = await call(w, "POST", "/api/runner/credential", {
+        auth: CLAIM,
+        headers,
+        body: {},
+      });
+      return { status: r.status, body: r.body };
+    };
+    expect(
+      await asks({
+        status: 200,
+        body: { token: "ghm_x", expiresAt: 3_600_999, login: "mona" },
+      }),
+    ).toEqual({
+      status: 200,
+      body: { token: "ghm_x", expires_at: 3600, login: "mona" },
+    });
+    for (const none of [
+      { token: null, why: "no-repository" },
+      { token: null, why: "no-access" },
+      { token: null, why: "not-allowed", by: null },
+    ])
+      expect(await asks({ status: 200, body: none })).toEqual({
+        status: 200,
+        body: none,
+      });
+    expect(
+      (await asks({ status: 404, body: { type: "not-found", message: "No" } }))
+        .status,
+    ).toBe(404);
+    expect(
+      (await asks({ status: 503, body: { type: "down", message: "Down" } }))
+        .status,
+    ).toBe(503);
+  });
 });

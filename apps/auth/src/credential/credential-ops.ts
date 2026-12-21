@@ -42,6 +42,8 @@ import * as RateLimitOps from "../ratelimit/ratelimit-ops.ts";
 import * as Session from "../session/session.ts";
 import * as SessionSql from "../session/session-sql.ts";
 import * as StopOps from "../stop/stop-ops.ts";
+import * as CodespaceSql from "../codespace/codespace-sql.ts";
+import * as Codespace from "../codespace/codespace.ts";
 import * as Credential from "./credential.ts";
 import * as CredentialSql from "./credential-sql.ts";
 import * as EndingOps from "./ending-ops.ts";
@@ -301,6 +303,8 @@ async function verify(
     return await verifySessionToken(context, params);
   if (Credential.verifiable(params.credential)?.kind === "w")
     return await verifyBrowser(context, params);
+  if (Credential.verifiable(params.credential)?.kind === "m")
+    return await verifyCodespaceToken(context, params);
   const token = await liveToken(context, params.credential, params.now);
   const entity = context.entity;
   // Before anything is charged: a backup's token asked for by anyone but api is refused.
@@ -492,6 +496,91 @@ async function verifySessionToken(
     },
     params,
     token.expiresAt,
+  );
+  return { seal, ...answer };
+}
+
+/**
+ * Verify what a codespace's terminal uses (kind `m`, codespace-credential-ops.ts): its person's, limited to the
+ * codespace's one repository, while the codespace is there and may use it. Both are read at each use, so
+ * deleting the codespace ends it. Never full, so it's refused wherever a limited token is. Its requests charge
+ * the person's own buckets, and what it does is shown as theirs, as what they type on any computer is.
+ */
+async function verifyCodespaceToken(
+  context: Account.Context,
+  params: CredentialVerifyParams,
+): Promise<Credential.Verified> {
+  const parsed = Credential.verifiable(params.credential);
+  if (parsed?.kind !== "m" || parsed.accountId !== context.entity.accountId)
+    throw badCredentials();
+  const hash = await Credential.hash(params.credential);
+  const entity = refreshEntity(context);
+  const found = CodespaceSql.selectToken(context.sql, hash);
+  if (
+    entity.type !== "User" ||
+    entity.revokedAt !== null ||
+    entity.retiredAt !== null ||
+    found === undefined ||
+    found.expiresAt <= params.now ||
+    found.codespace.on === null ||
+    found.codespace.accessEndedAt !== null
+  )
+    throw badCredentials();
+  const { expiresAt, codespace } = found;
+  const limits: Credential.Limits = {
+    permissions: Codespace.TOKEN_MAY,
+    repositories: [found.codespace.on.repoId],
+    refs: null,
+    paths: null,
+  };
+  const rate =
+    params.meter === null
+      ? null
+      : await RateLimitOps.chargeShared(context, params.rid, {
+          accountId: entity.accountId,
+          meter: params.meter,
+          tokenId: null,
+          now: params.now,
+        });
+  const answer = {
+    principal: {
+      accountId: entity.accountId,
+      login: entity.login,
+      type: entity.type,
+      ownerId: entity.ownerId,
+    },
+    kind: "m" as const,
+    limits,
+    scopes: null,
+    expiresAt,
+    rate,
+    viewer: null,
+  };
+  if (rate !== null && rate.refused !== null) return { seal: null, ...answer };
+  const id = "codespace:" + codespace.id;
+  const seal = await signPrincipal(
+    context,
+    {
+      kind: "user",
+      id: entity.accountId,
+      login: entity.login,
+      owner: null,
+      chain: [],
+      grantVersion: null,
+      token: {
+        id,
+        scopes: limits.permissions,
+        repos: limits.repositories,
+        refs: null,
+        paths: null,
+        expiresAt,
+        agentsOrg: null,
+      },
+      credential: { kind: "token", id, expiresAt },
+      session: null,
+    },
+    params,
+    expiresAt,
   );
   return { seal, ...answer };
 }

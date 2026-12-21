@@ -5,7 +5,7 @@
 // credential here is counted and nothing more, so a string that only looks like a token tells no
 // one anything.
 //
-// Which ones end here: personal tokens (ghp_), web sessions (gho_), agents' session tokens, and
+// Which ones end here: personal tokens (ghp_), web sessions (gho_), agents' session tokens, codespaces' credentials (ghm_), and
 // connector access and refresh tokens (ghu_, ghr_), whose whole connection ends with every token it
 // issued, as giving one back does.
 //
@@ -19,6 +19,7 @@ import { HttpError } from "@githost/lib/http-error";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AuditActs from "../audit/audit-acts.ts";
+import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as ConnectorOps from "../connector/connector-ops.ts";
 import * as ConnectorSql from "../connector/connector-sql.ts";
 import * as NoticeOps from "../notice/notice-ops.ts";
@@ -110,6 +111,12 @@ function revokeLeaked(
     if (CredentialSql.deleteSessionTokenByHash(sql, entity.accountId, hash)) {
       const id = "session-token:" + hash.slice(0, 12);
       tell(context, id, "A session token of yours", body.where, now);
+      revoked.push(id);
+      continue;
+    }
+    if (CodespaceSql.removeToken(sql, hash)) {
+      const id = "codespace-token:" + hash.slice(0, 12);
+      tell(context, id, "A codespace's credential", body.where, now);
       revoked.push(id);
       continue;
     }

@@ -715,6 +715,8 @@ const CALLS = {
     f: Fixture<Inbound.RunnerCodespaceMessage, unknown>,
     sent: Sent[],
   ) => CodespaceClient.told(account(f, sent), refOf(f), f.body),
+  "POST /codespaces/credential": (f: AnyFixture, sent: Sent[]) =>
+    CodespaceClient.credential(account(f, sent), refOf(f)),
   "POST /codespaces/machine": (
     f: Fixture<{ readonly codespace: string }, unknown>,
     sent: Sent[],

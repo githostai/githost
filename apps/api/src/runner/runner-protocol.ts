@@ -15,6 +15,8 @@
 //   POST /api/runner/report {sessions, folders, disk_free, budgets, conditions, versions?} → {stop, unknown}
 //        a codespace's: {claude_signed_in?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
+//   POST /api/runner/credential              → a codespace's: {token, expires_at (unix s), login}, its person's for its one
+//        repository; or {token: null, why: no-repository | no-access | not-allowed, by: login or null}; 503 when it can't be asked
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed
@@ -56,6 +58,7 @@
 import * as RunnerJoin from "./runner-join.ts";
 import * as SecretsOps from "./secrets-ops.ts";
 import type * as Claude from "@githost/auth/claude";
+import type * as Codespace from "@githost/auth/codespace";
 import * as CodespaceClient from "@githost/auth/codespace-client";
 import * as ClaudeClient from "@githost/auth/claude-client";
 import * as CodespacesClaudeClient from "@githost/repo/codespaces-claude-client";
@@ -1074,6 +1077,46 @@ async function token(
   return answer({ token: t.token, expires_at: Math.floor(t.expiresAt / 1000) });
 }
 
+/**
+ * POST /api/runner/credential: what `git` and `gh` use in a codespace's terminal, or why there's none, with
+ * who decided by name. 404 for a runner that isn't a codespace. When its repository or that repository's
+ * owner can't be asked, a 503 that says so: githostd says to try again, and never that access has ended.
+ */
+async function credential(
+  call: ProtocolCall,
+  who: Verified,
+): Promise<Response> {
+  let given: Codespace.Credential;
+  try {
+    given = await CodespaceClient.credential(
+      { AccountDomain: call.env.AccountDomain, token: who.seal },
+      { accountId: who.ownerId },
+    );
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404)
+      throw refuse(404, "Not Found");
+    console.error("runner credential: can't be asked", error);
+    return answer(
+      { error: "githost couldn't check this codespace's access just now" },
+      503,
+    );
+  }
+  if (given.token !== null)
+    return answer({
+      token: given.token,
+      expires_at: Math.floor(given.expiresAt / 1000),
+      login: given.login,
+    });
+  if (given.why !== "not-allowed")
+    return answer({ token: null, why: given.why });
+  const by =
+    given.by === null
+      ? null
+      : ((await namedByIds(call.directory, [given.by])).accounts.get(given.by)
+          ?.login ?? null);
+  return answer({ token: null, why: given.why, by });
+}
+
 /** The request's bytes, at most MAX_PIECE: 413 past it, by Content-Length or as they arrive. */
 async function bytesOf(request: Request): Promise<Uint8Array> {
   const declared = request.headers.get("content-length");
@@ -1243,6 +1286,8 @@ async function dispatch(
   if (parts.length === 3 && p0 === "jobs" && p1 !== undefined && p2 === "ack")
     return await ack(call, who, p1);
   if (parts.length === 1 && p0 === "report") return await report(call, who);
+  if (parts.length === 1 && p0 === "credential")
+    return await credential(call, who);
   throw refuse(404, "Not Found");
 }
 

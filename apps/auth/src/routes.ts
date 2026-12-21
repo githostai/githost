@@ -1168,6 +1168,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "codespace",
     method: "POST",
+    path: "/codespaces/credential",
+    accepts: [runner],
+    subrequests: 2,
+    rows: { read: 40, written: 14 },
+    summary:
+      "What `git` and `gh` use in a codespace's terminal, for that codespace's own runner alone: its person's, limited to its one repository, an hour. Asked first, and kept: the repository, as them (1), then its owner's rule (1). {token, expiresAt, login}, or {token: null, why}: `no-repository`, `no-access`, or `not-allowed` with who decided. A failure when it can't be asked. 404 for any other runner.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
     path: "/codespaces/machine",
     accepts: [service(["engine"], "codespace-machine")],
     subrequests: 0,

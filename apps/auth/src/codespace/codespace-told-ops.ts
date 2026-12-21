@@ -1,6 +1,7 @@
 // What the owner of a codespace's repository hears of it, and what they say of its person's access
 // (githost/program#474). Both are asked and told by the person's own object, one codespace at a time.
 import { HttpError } from "@githost/lib/http-error";
+import type { OrgCodespaces } from "@githost/repo/tenant";
 import * as TenantClient from "@githost/repo/tenant";
 import type * as Account from "../account/account.ts";
 import { signService } from "../sign.ts";
@@ -95,30 +96,43 @@ async function tell(
 }
 
 /**
- * Whether this object's person may use codespaces on `c`'s repository now, asked and kept: whose the
- * repository is, of its own object as them (1 call), then the rule, of that owner's Tenant (1). Throws
+ * Whether this object's person may use codespaces on `c`'s repository now, and why not, asked and kept: whose
+ * the repository is, of its own object as them (1 call), then the rule, of that owner's Tenant (1). Throws
  * when either can't be asked, and then nothing kept changes: what isn't known is never a yes.
  */
+async function askUse(
+  context: Account.Context,
+  c: Codespace.Val,
+  rid: string,
+): Promise<OrgCodespaces.Use> {
+  if (c.on === null) return { may: true };
+  const { repoId } = c.on;
+  const repo = await CodespaceOps.askRepo({ context, rid }, repoId);
+  const ownerId = repo?.tenantId ?? c.on.ownerId;
+  const use: OrgCodespaces.Use =
+    repo === undefined
+      ? { may: false, why: "no-access" }
+      : await TenantClient.codespacesUse(
+          await tenantAs(context, "codespace-use", rid),
+          { tenantId: ownerId },
+          repoId,
+        );
+  CodespaceSql.setAccess(
+    context.sql,
+    c.id,
+    { may: use.may, ownerId },
+    Date.now(),
+  );
+  return use;
+}
+
+/** askUse, where only the answer matters. */
 async function askAccess(
   context: Account.Context,
   c: Codespace.Val,
   rid: string,
 ): Promise<boolean> {
-  if (c.on === null) return true;
-  const { repoId } = c.on;
-  const repo = await CodespaceOps.askRepo({ context, rid }, repoId);
-  const ownerId = repo?.tenantId ?? c.on.ownerId;
-  const may =
-    repo !== undefined &&
-    (
-      await TenantClient.codespacesUse(
-        await tenantAs(context, "codespace-use", rid),
-        { tenantId: ownerId },
-        repoId,
-      )
-    ).may;
-  CodespaceSql.setAccess(context.sql, c.id, { may, ownerId }, Date.now());
-  return may;
+  return (await askUse(context, c, rid)).may;
 }
 
 /** `POST /codespaces/:id/look` (S(auth, codespace-look), for this person): ask the rule again. */
@@ -146,4 +160,4 @@ async function look(access: Account.ContextAccess, id: string): Promise<void> {
   await askAccess(context, c, rid);
 }
 
-export { askAccess, look, tell, tenantAs };
+export { askAccess, askUse, look, tell, tenantAs };

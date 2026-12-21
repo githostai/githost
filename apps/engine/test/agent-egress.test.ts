@@ -791,7 +791,16 @@ void describe("ContainerEgress", () => {
     });
     assert.equal(last?.headers["x-githost-owner"], String(OWN.ownerId));
     assert.equal(last.headers["x-githost-codespace"], OWN.runnerId);
+    // Its terminal's credential is asked for by it alone: an agent's container has no such call.
+    assert.equal(
+      (await call("POST", "/api/runner/credential", {}, "Own")).status,
+      200,
+    );
     asked.length = 0;
+    assert.equal(
+      (await call("POST", "/api/runner/credential", {}, "Mine")).status,
+      404,
+    );
     for (const [method, path] of [
       ["POST", "/claude/v1/messages"],
       ["GET", "/disk/manifest"],
