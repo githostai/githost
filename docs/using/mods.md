@@ -481,10 +481,15 @@ const res = await $.fetch("https://hooks.example.com/notify", {
 - **githost puts the value in on the way out, only on a request to one of its origins.** Anywhere else the call
   is refused: another address, githost's own API (where a mod could write it into a comment), the address
   itself, or a body that isn't JSON or a form.
-- **The hook never sees it.** If the answer echoes it back, as it was sent, URL-encoded or in base64, githost
-  puts the placeholder back before the hook reads it. A request that carries a secret follows no redirect.
+- **The hook never sees it.** If any answer in a run holds a secret the repository's mods may send, as it was
+  sent, URL-encoded or in base64, githost puts the placeholder back before the hook reads it: an echo, and
+  also what one call stored at an allowed address and another reads back. A request that carries a secret
+  follows no redirect. Part of a value, or one changed some other way, isn't caught.
 - **The origins are the administrator's.** A change to `register.ts` can't send a secret anywhere new. Who
   granted what, and when, is in the repository's audit log.
+- **Trusting the origins means trusting the repository's writers too.** Whoever can change `register.ts` on
+  the default branch can send a granted secret to its origins in a request of their choosing, as they could
+  from an Actions workflow. Grant a secret only to origins where that's safe.
 - `GET repos/{owner}/{repo}/mods/secrets` lists what the mods may send and where, never a value, and
   `DELETE …/mods/secrets/TOKEN` takes it back. The Actions secret stays. All three need the right to change
   Actions secrets. A repository's mods may be given at most 20 secrets, each to at most 5 origins.

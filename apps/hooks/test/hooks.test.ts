@@ -56,6 +56,8 @@ const OUTSIDE = {
     if (url.pathname === "/hop") return Response.redirect(url.origin + "/echo?hopped", 302);
     if (url.pathname === "/loop") return Response.redirect(url.origin + "/loop", 302);
     if (url.pathname === "/away") return Response.redirect("https://elsewhere.example/", 302);
+    // As an address that kept what an earlier call stored there, and hands it back to any reader.
+    if (url.pathname === "/kept") return new Response("kept: tok-3f9a!secret value");
     const auth = req.headers.get("authorization") ?? "";
     if (url.pathname === "/b64") return new Response(btoa(auth.replace("Bearer ", "")), { headers: { etag: auth } });
     return Response.json({ method: req.method, url: req.url, headers: Object.fromEntries(req.headers), body: await req.text() });
@@ -563,7 +565,7 @@ void describe("with hooks on", () => {
     { name: "TOKEN", value: TOKEN, origins: ["https://api.example.com"] },
   ];
 
-  void it("puts a secret in only at the door, for its own origin, and scrubs it from what comes back", async () => {
+  void it("puts a secret in only at the door, for its own origin, and scrubs it from every answer, even one that didn't carry it", async () => {
     const { logs, text } = await callOut(
       "c9",
       `async function out($, e) {
@@ -579,6 +581,8 @@ void describe("with hooks on", () => {
           headers: { authorization: "Bearer \${{ secrets.TOKEN }}" },
         });
         $.log(await echo.text(), echo.headers.get("etag"));
+        const kept = await $.fetch("https://api.example.com/kept");
+        $.log(await kept.text());
       }`,
       `{ fetch: ["https"] }`,
       ["https"],
@@ -588,6 +592,7 @@ void describe("with hooks on", () => {
       "Bearer ${{ secrets.TOKEN }}",
       '{"token":"${{ secrets.TOKEN }}"}',
       "${{ secrets.TOKEN }} Bearer ${{ secrets.TOKEN }}",
+      "kept: ${{ secrets.TOKEN }}",
     ]);
     ok(!text.includes(TOKEN), text);
     ok(!text.includes(btoa(TOKEN)), text);
@@ -608,6 +613,7 @@ void describe("with hooks on", () => {
         await tried("https://api.example.com/", { method: "POST", body: "\${{ secrets.TOKEN }}", headers: { "content-type": "text/plain" } });
         await tried(e.url + "/issues/7/comments", { method: "POST", body: JSON.stringify({ body: "\${{ secrets.TOKEN }}" }), headers: { "content-type": "application/json" } });
         await tried("https://api.example.com/hop", { headers: bearer });
+        await tried("https://api.example.com/%E0%A4%A");
       }`,
       `{ fetch: ["githost", "https"] }`,
       ["githost", "https"],
@@ -620,6 +626,7 @@ void describe("with hooks on", () => {
       "$.fetch: a secret goes in a body only with content-type application/json or application/x-www-form-urlencoded",
       "$.fetch: a secret never goes to githost's API, where a mod could write it down",
       "302 https://api.example.com/echo?hopped",
+      "$.fetch: the address isn't one: an escape in it is malformed",
     ]);
     ok(!text.includes(TOKEN), text);
   });

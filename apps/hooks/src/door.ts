@@ -66,8 +66,8 @@ const PLACEHOLDER = /\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 /** Bodies a secret may go in: ones whose shape is plain to read. */
 const SECRET_BODIES = ["application/json", "application/x-www-form-urlencoded"];
 
-/** A secret a request carries: its name, and each form of its value an answer might echo. */
-interface Sent {
+/** A secret the run holds: its name, and each form of its value an answer might echo. */
+interface Held {
   readonly name: string;
   readonly forms: readonly string[];
 }
@@ -84,7 +84,7 @@ function withSecrets(
   text: string,
   origin: string,
   secrets: readonly ModSecret[],
-  sent: Map<string, Sent>,
+  sent: Set<string>,
 ): string | { readonly refused: string } {
   let refused: string | undefined;
   const out = text.replace(PLACEHOLDER, (whole, name: string) => {
@@ -97,20 +97,24 @@ function withSecrets(
       refused ??= `secrets.${name} may go only to ${secret.origins.join(", ")}`;
       return whole;
     }
-    const v = secret.value;
-    sent.set(name, {
-      name,
-      forms: [...new Set([v, encodeURIComponent(v), base64(v)])],
-    });
-    return v;
+    sent.add(name);
+    return secret.value;
   });
   return refused === undefined ? out : { refused };
 }
 
-/** `text` with every form of each value sent replaced by its placeholder. */
-function scrubbed(text: string, sent: readonly Sent[]): string {
+/** Each secret with the forms of its value an echo might take. */
+function heldOf(secrets: readonly ModSecret[]): readonly Held[] {
+  return secrets.map(({ name, value: v }) => ({
+    name,
+    forms: [...new Set([v, encodeURIComponent(v), base64(v)])],
+  }));
+}
+
+/** `text` with every form of each value held replaced by its placeholder. */
+function scrubbed(text: string, held: readonly Held[]): string {
   let out = text;
-  for (const { name, forms } of sent)
+  for (const { name, forms } of held)
     for (const form of forms)
       if (form !== "") out = out.split(form).join(`\${{ secrets.${name} }}`);
   return out;
@@ -165,8 +169,8 @@ async function textOf(res: Response): Promise<string | null> {
 interface Built {
   readonly to: "githost" | "outside";
   readonly request: Request;
-  /** The secrets it carries: none for githost, and its redirects aren't followed when it carries one. */
-  readonly sent: readonly Sent[];
+  /** Whether it carries a secret: never to githost, and then its redirects aren't followed. */
+  readonly carries: boolean;
 }
 
 /** The request `ask` is, checked and built afresh, or why it isn't one. */
@@ -205,8 +209,14 @@ function requestOf(
   url.username = "";
   url.password = "";
   // Never in an address, which lands in logs at both ends.
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(url.href);
+  } catch {
+    return "the address isn't one: an escape in it is malformed";
+  }
   if (
-    decodeURIComponent(url.href).match(PLACEHOLDER) !== null ||
+    decoded.match(PLACEHOLDER) !== null ||
     ask.url.match(PLACEHOLDER) !== null
   )
     return "a secret never goes in the address: put it in a header, or a JSON or form body";
@@ -231,7 +241,7 @@ function requestOf(
   )
     return "a secret never goes to githost's API, where a mod could write it down";
   const secrets = to === "githost" ? [] : access.secrets;
-  const sent = new Map<string, Sent>();
+  const sent = new Set<string>();
   try {
     for (const [name, value] of Object.entries(given))
       if (passed.includes(name.toLowerCase()) && typeof value === "string") {
@@ -257,7 +267,7 @@ function requestOf(
   headers.set("user-agent", "githost-mods");
   return {
     to,
-    sent: [...sent.values()],
+    carries: sent.size > 0,
     request: new Request(url, {
       method,
       headers,
@@ -317,6 +327,9 @@ export function openDoor(access: DoorAccess): Door {
   const over = new AbortController();
   const ended = (): boolean => over.signal.aborted;
   let calls = 0;
+  // Every answer is scrubbed of every secret the run holds, not only those its request carried:
+  // what one call stores at an allowed address, another could read back.
+  const held = heldOf(access.secrets);
   return {
     async fetch(ask) {
       if (ended()) return { error: "this run has ended" };
@@ -335,22 +348,22 @@ export function openDoor(access: DoorAccess): Door {
         const res =
           built.to === "githost"
             ? await access.api.fetch(built.request)
-            : await outsideAnswer(access, built.request, built.sent.length > 0);
+            : await outsideAnswer(access, built.request, built.carries);
         const body = await textOf(res);
         if (body === null)
           return {
             error: `the answer is over ${String(ANSWER_BYTES / 1024 / 1024)} MiB: ask for less, as with per_page`,
           };
-        // What came back has no secret in it, however the address echoed what it was sent.
+        // What came back has no secret in it, however the address echoed or kept what it was sent.
         const headers: Record<string, string> = {};
         for (const name of ANSWERED) {
           const value = res.headers.get(name);
-          if (value !== null) headers[name] = scrubbed(value, built.sent);
+          if (value !== null) headers[name] = scrubbed(value, held);
         }
         return {
           status: res.status,
           headers,
-          body: scrubbed(body, built.sent),
+          body: scrubbed(body, held),
         };
       } catch (error) {
         // Logged for us; the hook hears nothing of what's inside githost.

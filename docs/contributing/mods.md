@@ -100,7 +100,7 @@ A hook with `fetch: ["githost"]` can call githost's API while it runs, as the re
 
 - **`begin` opens them for a run of a hook that may call outside,** the repository's own secrets only, with no call out (`ownSecretsFor`), and hands them to the hooks Worker in `CallRequest.secrets`. They live in the door's memory for that run. Neither the sandbox nor the run's record sees them.
 - **The door puts a value in only where it's allowed** (`withSecrets` in `door.ts`): a header value, or a JSON or form body, on a request to one of the secret's origins. A placeholder in the address, in a request to githost, in another body, or naming a secret it wasn't given, refuses the call. Refusals name the secret, never its value.
-- **What comes back is scrubbed** (`scrubbed`): the value as sent, URL-encoded and in base64 is replaced with its placeholder in the answer's headers and body. A partial or otherwise transformed echo can't be caught, which is why the origins are an administrator's choice of where to trust.
+- **What comes back is scrubbed** (`scrubbed`): in every answer of the run, not only one whose request carried a secret, each value the run holds, as is, URL-encoded and in base64, is replaced with its placeholder in the headers and body. Scrubbing only the carrying call's answer would let a hook store a secret at an allowed origin and read it back with a second call. A partial or otherwise transformed echo can't be caught, which is why the origins are an administrator's choice of where to trust.
 - **A request that carries a secret follows no redirect,** so it reaches only the address it was checked for.
 
 ### The run

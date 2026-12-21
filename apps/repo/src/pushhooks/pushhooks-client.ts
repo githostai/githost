@@ -2,8 +2,7 @@
 // pushhooks-routes.ts, each one call to `r<repoId>`, on issues-client.ts's callRepo.
 import { callRepo, type CollabAccess } from "../issues/issues-client.ts";
 import type { Meter, State as RateState } from "@githost/lib/ratelimit";
-import type { Listing } from "./pushhooks.ts";
-import type * as PushHooksSecrets from "./pushhooks-secrets.ts";
+import type { Listing, ModSecretGrant } from "./pushhooks.ts";
 
 /** `GET /push-hooks?per_page=&before=`: the registration, the day's count, a page of runs. */
 async function listPushHooks(
@@ -60,7 +59,7 @@ async function chargeMod(
 async function listModSecrets(
   access: CollabAccess,
   repoId: number,
-): Promise<{ readonly secrets: readonly PushHooksSecrets.Grant[] }> {
+): Promise<{ readonly secrets: readonly ModSecretGrant[] }> {
   return (await callRepo(access, repoId, "GET", "/push-hooks/secrets")).json();
 }
 

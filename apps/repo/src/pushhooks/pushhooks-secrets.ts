@@ -15,18 +15,13 @@ import * as AuditActs from "../audit/audit-acts.ts";
 import * as CiSecretsOps from "../ci/ci-secrets-ops.ts";
 import * as CiSecretsSql from "../ci/ci-secrets-sql.ts";
 import type * as Repo from "../repo/repo.ts";
+import type { ModSecretGrant as Grant } from "./pushhooks.ts";
 
 /** Most secrets a repository's mods may be granted. */
 const MAX_GRANTS = 20;
 /** Most origins one may go to. */
 const MAX_ORIGINS = 5;
 
-/** One grant, as it's listed: never a value. */
-interface Grant {
-  readonly name: string;
-  readonly origins: readonly string[];
-  readonly updatedAt: number;
-}
 
 const invalid = (message: string): never => {
   throw new HttpError({ status: 422, type: "validation", message });
@@ -38,9 +33,17 @@ type Row = {
   readonly updated_at: number;
 };
 
+/** The origins column: a JSON array of strings, as grant writes it. */
+function originsOf(text: string): readonly string[] {
+  const parsed: unknown = JSON.parse(text);
+  return Array.isArray(parsed)
+    ? parsed.filter((o): o is string => typeof o === "string")
+    : [];
+}
+
 const grantOf = (r: Row): Grant => ({
   name: r.name,
-  origins: JSON.parse(r.origins) as string[],
+  origins: originsOf(r.origins),
   updatedAt: r.updated_at,
 });
 
@@ -156,7 +159,6 @@ async function forRun(context: Repo.Context): Promise<readonly ModSecret[]> {
   });
 }
 
-export type { Grant };
 export {
   MAX_GRANTS,
   MAX_ORIGINS,
