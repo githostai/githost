@@ -174,8 +174,16 @@ interface Wrote {
   readonly passages: readonly string[];
 }
 
+/** The issue whose closing left nothing open blocking the subject (githost#640). */
+interface Unblocked {
+  readonly number: number;
+  readonly title: string;
+}
+
 type Change =
   | ({ readonly kind: "referenced" } & Referenced)
+  /** The last open issue blocking it closed: that one. */
+  | ({ readonly kind: "unblocked" } & Unblocked)
   | { readonly kind: "assigned"; readonly on: boolean }
   | { readonly kind: "review_requested"; readonly on: boolean }
   /** Workflow runs here wait for approval. */
@@ -900,6 +908,7 @@ export type {
   Wrote,
   WroteWhat,
   Referenced,
+  Unblocked,
   Quiet,
   Subscription,
   MarkBody,

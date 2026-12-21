@@ -1056,6 +1056,8 @@ function changeFor(
       return { kind: "mentioned" };
     case "referenced":
       return referencedOf(to);
+    case "unblocked":
+      return unblockedOf(to);
     case "title":
     case "body":
     case "labels":
@@ -1127,6 +1129,17 @@ function referencedOf(value: string): Inbox.Change | undefined {
   return ref?.kind === "referenced" ? ref : undefined;
 }
 
+/** An unblocked facet's value, written by notify-state.ts from the issues.unblocked event's payload. */
+function unblockedOf(value: string): Inbox.Change | undefined {
+  if (value === "") return undefined;
+  const v: unknown = JSON.parse(value);
+  const c =
+    typeof v === "object" && v !== null
+      ? changeOf({ ...v, kind: "unblocked" })
+      : undefined;
+  return c?.kind === "unblocked" ? c : undefined;
+}
+
 /** A `said:<hook>` facet's value: what set the hook off, a line, then its words. */
 function saidOf(hook: string, value: string): Inbox.Change {
   const i = value.indexOf("\n");
@@ -1177,6 +1190,13 @@ function say(c: Inbox.Change): string {
         c.title +
         '"' +
         (c.words === "" ? "" : ": " + flatWords(c.words))
+      );
+    case "unblocked":
+      return (
+        "unblocked: #" +
+        String(c.number) +
+        (c.title === "" ? "" : ' "' + c.title + '"') +
+        " closed"
       );
     case "edited":
       return c.field + " edited";

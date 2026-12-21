@@ -7,6 +7,7 @@ import type * as Repo from "../repo/repo.ts";
 import * as IssuesAssignStart from "./issues-assign-start.ts";
 import * as IssuesClosing from "./issues-closing.ts";
 import * as IssuesOps from "./issues-ops.ts";
+import * as IssuesDeps from "./issues-deps.ts";
 import * as IssuesDepsAway from "./issues-deps-away.ts";
 import * as IssuesSubs from "./issues-subs.ts";
 import * as IssuesXref from "./issues-xref.ts";
@@ -25,6 +26,7 @@ type IssuesMessage =
   | IssuesXref.Message
   | IssuesSubs.SubLinkDropMessage
   | IssuesDepsAway.DepsAwayMessage
+  | IssuesDeps.UnblockedMessage
   | IssuesAssignStart.Message;
 
 /**
@@ -87,6 +89,13 @@ function receiveIssuesMessage(
         message,
       );
       return Promise.resolve();
+    case "issues/unblocked":
+      IssuesDeps.unblockedStep(
+        { context: access.context, claims: undefined, iss: undefined },
+        message,
+        Date.now(),
+      );
+      return Promise.resolve();
     case "issues/deps-private":
       IssuesDepsAway.privateStep({
         context: access.context,
@@ -103,6 +112,7 @@ const issuesPolicies: Queue.Policies<IssuesMessage> = {
   ...IssuesXref.policies,
   ...IssuesSubs.subLinkPolicies,
   ...IssuesDepsAway.depsAwayPolicies,
+  ...IssuesDeps.unblockedPolicies,
   ...IssuesAssignStart.policies,
   "issues/sweep": {
     kind: "must-not-be-lost",

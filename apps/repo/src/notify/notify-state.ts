@@ -202,6 +202,19 @@ function subjectChange(
     }
     case "issues.closed":
       return facet("state", "open", "closed");
+    // Its last open blocker closed: the line names it (slots-ops.ts "unblocked"). The value carries
+    // its event's seq, so the same blocker closing again after a reopen is news again, read or not.
+    case "issues.unblocked": {
+      const unblocked: Inbox.Unblocked = {
+        number: typeof p.by === "number" ? p.by : 0,
+        title: typeof p.title === "string" ? p.title : "",
+      };
+      return facet(
+        "unblocked",
+        "",
+        JSON.stringify({ ...unblocked, seq: event.seq }),
+      );
+    }
     // A merge writes pulls.merged and then pulls.closed saying `merged` (recordMerged), in one
     // transaction: both are the one move from open to merged, so the line says only "merged",
     // whichever comes first.

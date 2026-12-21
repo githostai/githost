@@ -34,6 +34,7 @@ import type * as Repo from "../repo/repo.ts";
 import * as IssuesChecklist from "./issues-checklist.ts";
 import * as Issues from "./issues.ts";
 import * as IssuesAssignStart from "./issues-assign-start.ts";
+import type * as IssuesDeps from "./issues-deps.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import * as IssuesTypes from "./issues-types.ts";
 import * as PullsSql from "../pulls/pulls-sql.ts";
@@ -552,7 +553,7 @@ function setState(
     now,
   );
   const closing = change.state === "closed";
-  IssuesSql.update(sql, {
+  const unblocked = IssuesSql.update(sql, {
     number: row.number,
     state: change.state,
     stateReason: closing
@@ -599,6 +600,51 @@ function setState(
     closing && change.mergedAs !== undefined
       ? { merged: true, commitOid: change.mergedAs }
       : {},
+  );
+  // The issues here whose last open blocker this was (githost#640) are told it, a page at a time
+  // from the queue (issues-deps.ts unblockedStep): one message here, however many it unblocks.
+  if (unblocked.length > 0)
+    QueueSql.enqueue(
+      sql,
+      {
+        type: "issues/unblocked",
+        by: row.number,
+        title: row.title,
+        actor: acting?.actor ?? null,
+        numbers: unblocked,
+      } satisfies IssuesDeps.UnblockedMessage,
+      { priority: Queue.PRIORITY_BACKGROUND, scheduled: now },
+    );
+}
+
+/**
+ * Issue `number` unblocked: the last open issue here blocking it, `by`, closed (githost#640), by
+ * `actor`. One feed event on it, which its assignees hear, or its subscribers when it has none
+ * (notify-recipients.ts), and no timeline row: the issue page already shows the blocker closed and
+ * the issue no longer blocked. Nothing when it's closed, or blocked again, since. Githost's own
+ * event, done for the close: nobody's act. A blocker in another repository closing is out of scope:
+ * issues-deps-away.ts counts it here (issue_dependencies_elsewhere), and tells nobody.
+ */
+function unblocked(
+  access: Repo.ContextAccess,
+  number: number,
+  by: { readonly number: number; readonly title: string },
+  actor: Repo.Actor | null,
+  now: number,
+): void {
+  const row = IssuesSql.selectRow(access.context.sql, number);
+  if (row === undefined || row.state !== "open" || row.blockedByOpen !== 0)
+    return;
+  RecordEvent.event(
+    access.context,
+    {
+      type: "issues.unblocked",
+      actor,
+      subject: issueSubject(number),
+      payload: { by: by.number, title: by.title },
+    },
+    now,
+    { act: Acts.NOBODY },
   );
 }
 
@@ -2396,6 +2442,7 @@ export {
   rewriting,
   keep,
   happened,
+  unblocked,
   setAssignees,
   checkOpen,
   openIssue,

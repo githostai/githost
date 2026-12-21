@@ -111,13 +111,29 @@ const ONLY_WHEN_TOLD: ReadonlySet<Events.Type> = new Set<Events.Type>([
   "runs.approved",
 ]);
 
+/**
+ * Event types told to the item's assignees, or to its subscribers when it has none (githost#640): the
+ * last thing blocking an issue closed, which is its assignees' to act on. An assignee hears it as
+ * GitHub's `assign`, so an agent asleep on the issue is woken; a subscriber as anything else said
+ * where they take part, which doesn't wake one.
+ */
+const TO_ASSIGNEES: ReadonlySet<Events.Type> = new Set<Events.Type>([
+  "issues.unblocked",
+]);
+
+/** Is an event of this type told to its subscribers only when the item has no assignees? */
+function assigneesFirst(type: Events.Type): boolean {
+  return TO_ASSIGNEES.has(type);
+}
+
 /** Does an event of this type, which names `told`, notify anyone? */
 function notifies(type: Events.Type, told: number): boolean {
   if (ONLY_WHEN_TOLD.has(type) && told === 0) return false;
   return (
     AUTHOR_REASON[type] !== undefined ||
     NAMED_REASON[type] !== undefined ||
-    TELLS_BY_NAME.has(type)
+    TELLS_BY_NAME.has(type) ||
+    TO_ASSIGNEES.has(type)
   );
 }
 
@@ -127,7 +143,8 @@ function heardByParticipants(type: Events.Type): boolean {
   return (
     reason === "comment" ||
     reason === "state_change" ||
-    type === "issues.cross_referenced"
+    type === "issues.cross_referenced" ||
+    TO_ASSIGNEES.has(type)
   );
 }
 
@@ -140,7 +157,9 @@ function heardByWatchers(type: Events.Type): boolean {
     type === "issues.opened" ||
     type === "pulls.opened" ||
     type === "releases.published" ||
-    (heardByParticipants(type) && type !== "issues.cross_referenced")
+    (heardByParticipants(type) &&
+      type !== "issues.cross_referenced" &&
+      !TO_ASSIGNEES.has(type))
   );
 }
 
@@ -168,6 +187,16 @@ function recipientsOf(input: RecipientsInput): Notify.Recipients {
       (t) => t.mine === true && t.accountId === input.actorId,
     );
     if (input.actorId !== null && !mine) out.delete(input.actorId);
+    return out;
+  }
+  if (TO_ASSIGNEES.has(input.type)) {
+    if (input.assignees.length > 0)
+      for (const a of input.assignees) out.set(a, "assign");
+    else
+      for (const p of input.participants)
+        out.set(p.accountId, TOOK_PART.has(p.reason) ? "comment" : "manual");
+    for (const id of input.unsubscribed) out.delete(id);
+    if (input.actorId !== null) out.delete(input.actorId);
     return out;
   }
   const namedReason = NAMED_REASON[input.type];
@@ -206,6 +235,7 @@ function recipientsOf(input: RecipientsInput): Notify.Recipients {
 
 export type { RecipientsInput as Input };
 export {
+  assigneesFirst,
   heardByParticipants,
   heardByWatchers,
   notifies,

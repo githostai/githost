@@ -89,6 +89,11 @@ issues then link each other, with the other's title and whether it's open. The i
 **Blocked** beside an issue while any issue blocking it is open, and stops by itself when the last one
 closes. The × beside a link takes it off.
 
+When the last open issue in the same repository blocking it closes, its assignees are told, once,
+which one closed ("unblocked: #12 "Billing" closed"). With nobody assigned, whoever is
+[subscribed](notifications.md#subscriptions) to it is told instead. A blocker in another repository
+closing tells nobody yet.
+
 It takes triage access. The page links issues in the same repository. For a blocker in another one, use
 `gh issue edit 12 --add-blocked-by <its address>`. Whoever can open that issue sees a link to it;
 anyone else is told only that this one is blocked by an issue they can't see.

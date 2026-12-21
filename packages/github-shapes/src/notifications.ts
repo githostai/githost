@@ -30,6 +30,12 @@ export type ChangeFacts =
     }
   | { readonly kind: "referenced"; readonly from: "private" }
   | { readonly kind: "referenced"; readonly from: "unchecked" }
+  /** The last open issue blocking it, `number`, closed (githost#640). */
+  | {
+      readonly kind: "unblocked";
+      readonly number: number;
+      readonly title: string;
+    }
   | { readonly kind: "assigned"; readonly on: boolean }
   | { readonly kind: "review_requested"; readonly on: boolean }
   | { readonly kind: "approval_requested" }
@@ -1152,6 +1158,13 @@ function changeOf(
       return reason === "mention" ? undefined : "you were mentioned";
     case "referenced":
       return referencedWords(c, repoName);
+    case "unblocked":
+      return (
+        "unblocked: #" +
+        String(c.number) +
+        (c.title === "" ? "" : " “" + c.title + "”") +
+        " closed"
+      );
     case "edited":
       return EDITED[c.field];
     case "state":
