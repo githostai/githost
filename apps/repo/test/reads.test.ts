@@ -1855,6 +1855,7 @@ describe("a search ranked by relevance (rank=bm25)", () => {
     owner: "stranger",
     name,
     createdAt: 1,
+    epoch: 0,
     stateV: 1,
     visSeq: 1,
     public: true,

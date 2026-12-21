@@ -23,6 +23,8 @@ import { testSeal } from "./seal.ts";
 import { overDeclared, ownRowsOf, type Use } from "./rows-of.ts";
 import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 import * as PacksActor from "../src/packs/packs-actor.ts";
+import * as PacksSql from "../src/packs/packs-sql.ts";
+import * as SwapHold from "../src/packs/swap-hold.ts";
 import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as ReplicationOps from "../src/replication/replication-ops.ts";
@@ -943,6 +945,90 @@ describe("Repo shell", () => {
       expect(res.ok).toBe(true);
       await drain(stub);
       expect(f.beacon.purged).toEqual(own ? [repoId, 4242] : [4242]);
+    }
+  });
+
+  it("ends a removal's hold when it's made private, transferred or deleted, so the queue tells everyone at once", async () => {
+    const owner = await as(OWNER);
+    const retire = await testSeal({
+      iss: "auth",
+      key: TEST_KEYS.authPrivate,
+      sub: { kind: "service", purpose: "retire", for: OWNER },
+    });
+    const transfer: Repo.Transfer = {
+      from: OWNER,
+      to: 88,
+      toTenant: OWNER,
+      reason: "retire",
+    };
+    const changes: (readonly [
+      string,
+      string,
+      Record<string, string>,
+      string | undefined,
+      boolean,
+    ])[] = [
+      ["PATCH", "/", owner, JSON.stringify({ visibility: "private" }), true],
+      ["DELETE", "/", owner, undefined, true],
+      // A public repository stays public where it goes: nothing to purge.
+      [
+        "POST",
+        "/transfer",
+        { Authorization: "Bearer " + retire },
+        JSON.stringify(transfer),
+        false,
+      ],
+    ];
+    for (const [method, path, headers, body, purges] of changes) {
+      const f = fakes();
+      const { stub, repoId } = await repo("public", f);
+      // A rewrite under way, which the hold waits for: without one the next request ends it.
+      const until = await runInDurableObject(
+        stub,
+        (_i: RepoDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const now = Date.now();
+          const key = `r${String(repoId)}/new.pack`;
+          PacksSql.setCollect(sql, {
+            pick: `r${String(repoId)}/old.pack`,
+            key,
+            extras: [],
+            older: [],
+          });
+          PacksSql.insertJob(sql, {
+            jobId: crypto.randomUUID(),
+            kind: "rewrite",
+            inputs: [],
+            outputKey: key,
+            startedAt: now,
+            deadline: now + 3_600_000,
+            reach: null,
+          });
+          SwapHold.begin(sql, now);
+          return SwapHold.until(sql, now);
+        },
+      );
+      expect(until).toBeGreaterThan(Date.now());
+      const res = await stub.fetch("https://repo" + path, {
+        method,
+        headers: { ...headers, "Content-Type": "application/json" },
+        ...(body === undefined ? {} : { body }),
+      });
+      expect(res.ok).toBe(true);
+      await runInDurableObject(
+        stub,
+        (_i: RepoDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          const now = Date.now();
+          expect(SwapHold.until(sql, now), "over").toBeUndefined();
+          expect(
+            SwapHold.begin(sql, now + SwapHold.GIVE_WAY_MS - 5_000),
+            "and none until the queue has told of it",
+          ).toBe(false);
+        },
+      );
+      await drain(stub);
+      expect(f.beacon.purged).toEqual(purges ? [repoId] : []);
     }
   });
 

@@ -23,6 +23,7 @@ const MERGE_QUEUE_ROUTES: readonly Route[] = [
     aspect: "merge-queue",
     method: "PUT",
     path: "/pulls/:number(\\d+)/queue",
+    movesRoots: true,
     accepts: write,
     subrequests: 6,
     summary:
@@ -34,6 +35,7 @@ const MERGE_QUEUE_ROUTES: readonly Route[] = [
     aspect: "merge-queue",
     method: "DELETE",
     path: "/pulls/:number(\\d+)/queue",
+    movesRoots: true,
     accepts: write,
     subrequests: 2,
     summary:

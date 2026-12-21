@@ -121,6 +121,11 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
   ),
   S("forkRepo", 1, "a fork head's Repo GET / on the caller's seal"),
   S(
+    "forkHeads",
+    2,
+    "repo's merged readable by id on the caller's seal and the directory's names, for a page's fork heads, read together",
+  ),
+  S(
     "repoParent",
     2,
     "repo's merged readable by id on the caller's seal, the directory's names",

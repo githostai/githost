@@ -4,7 +4,8 @@
 // listing), and marks all an owner's repositories to rewrite when its account arrives, is renamed or
 // goes. facts/write forgets what's gone or rewritten (FactsD1.forgetFacts, 1), then sends a page of
 // marks as one coalesced batch (FactsD1.indexFacts, 1). Each row carries a version, the time it
-// changed (stampOf), so the store keeps the newest whatever order writes land in, across a transfer too.
+// changed (stampOf), and its owner's epoch, so the store keeps the newest whatever order writes land
+// in, across a transfer too.
 //
 // A Tenant records its store at its first write and keeps it: today the one store, `facts`
 // (NEW_STORE). The first write also starts the backfill, which marks every repository this Tenant
@@ -25,6 +26,7 @@ import * as QueueSql from "@githost/lib/queue-sql";
 import * as WikiPages from "@githost/directory/wiki-pages";
 import { countItems } from "@githost/lib/row-meter-part";
 import * as DirectorySql from "../directory/directory-sql.ts";
+import * as IngestSql from "../ingest/ingest-sql.ts";
 import type * as Tenant from "../tenant.ts";
 import * as WikiTextSql from "../wiki-text/wiki-text-sql.ts";
 import * as FactsSql from "./facts-sql.ts";
@@ -61,8 +63,9 @@ const OWNER_EVENTS: ReadonlySet<string> = new Set([
  * The version of what changes now, in ms: past every version sent, so a change made while a write is
  * under way is newer than what it sends. Marks between two writes may share one, since a write sends
  * each repository as it stands. A time, so it rises whatever becomes of the stream that brought the
- * change. It's when this Tenant applied it, not when it happened: after a transfer, the old owner's
- * Tenant can still mark the repository later than the new one did, until it hears that it left.
+ * change. It's when this Tenant applied it, not when it happened, so it orders this Tenant's own writes
+ * alone: after a transfer the old owner's Tenant can still mark the repository later than the new one
+ * did, and the epoch each row is sent with (write) is what puts the new owner's first.
  */
 function stampOf(sql: SqlStorage, now: number): number {
   return Math.max(now, FactsSql.selectState(sql).sent + 1);
@@ -267,6 +270,8 @@ async function write(context: Tenant.Context): Promise<void> {
       owner: isPublic ? owner.login : "",
       name: isPublic ? repo.name : "",
       createdAt: repo.createdAt,
+      epoch: IngestSql.selectStream(sql, { kind: "repo", id: repo.repoId })
+        .epoch,
       stateV: change.version,
       visSeq: change.version,
       public: isPublic,

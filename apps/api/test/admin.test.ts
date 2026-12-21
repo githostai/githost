@@ -1296,7 +1296,7 @@ describe("an administrator's restored sign-in identity (POST /api/admin/accounts
     lastUsedAt: 1_700_000_100_000,
   };
 
-  it("checks the body, then asks auth to link it acting for the caller: 201 linked", async () => {
+  it("checks the body, then asks auth to link it on the caller's seal: 201 linked", async () => {
     const w = fakeWorld();
     const r = await call(w, "POST", PATH, {
       auth: "Bearer " + w.accounts.admin.token,
@@ -1313,10 +1313,11 @@ describe("an administrator's restored sign-in identity (POST /api/admin/accounts
     const sent = w.sent[1];
     if (sent === undefined) throw new Error("no call");
     expect(sent.body).toEqual({ ...IDENTITY, email: "mona@example.com" });
+    // On the caller's own seal, which alone says whether they signed in.
     expect(await claimAt(sent, "auth")).toEqual({
       iss: "api",
       purpose: "admin",
-      acting: "for",
+      acting: "on",
     });
   });
 

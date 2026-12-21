@@ -24,7 +24,7 @@ import type {
 } from "@cloudflare/workers-types";
 import { postPitrRestart, setPitr } from "@githost/lib/pitr";
 import { whileStopped } from "../while-stopped.ts";
-import { ALARM_BUDGETS, OBJECT_ROUTES } from "../routes.ts";
+import { ALARM_BUDGETS, OBJECT_ROUTES, ROOT_MOVERS } from "../routes.ts";
 import type { Env } from "../cloudflare.ts";
 import { routeCi } from "../ci/ci-http.ts";
 import { routeCodespaces } from "../codespaces/codespaces-repo-http.ts";
@@ -93,17 +93,25 @@ import * as StoredSql from "../stored/stored-sql.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as PushHooksSql from "../pushhooks/pushhooks-sql.ts";
-import { isModCall, matchRoute, requireAccepted } from "../route-guard.ts";
+import {
+  isModCall,
+  matchPath,
+  matchRoute,
+  requireAccepted,
+} from "../route-guard.ts";
 import * as RefsSql from "../refs/refs-sql.ts";
 import {
   getAuthClaims,
   importIssuerKeys,
   requireService,
+  stoppedPrincipal,
+  stoppedRefusal,
   type OpenedClaims,
 } from "@githost/lib/claims";
 import { errorText, HttpError } from "@githost/lib/http-error";
 import { toHttpErrorResponse } from "@githost/lib/http-error-response";
 import { type Migration, Schema } from "@githost/lib/migrate";
+import type * as Queue from "@githost/lib/queue";
 import * as QueueOps from "@githost/lib/queue-ops";
 import * as AuditSql from "@githost/lib/audit-sql";
 import * as QueueSql from "@githost/lib/queue-sql";
@@ -131,6 +139,8 @@ import * as GitRoutes from "../git/git-routes.ts";
 import { routeObjects } from "../objects/objects-http.ts";
 import * as ObjectsSql from "../objects/objects-sql.ts";
 import * as PacksSql from "../packs/packs-sql.ts";
+import * as ReclaimOps from "../packs/reclaim-ops.ts";
+import * as SwapHold from "../packs/swap-hold.ts";
 import { RECEIVE_HEADER } from "../git/git-receive.ts";
 import { meterRows } from "@githost/lib/row-meter";
 import { noteUnnamed } from "@githost/lib/object-name";
@@ -366,8 +376,13 @@ class RepoDomain extends DurableObject<Env> {
    */
   async arm(context: Repo.Kept, retry?: number): Promise<void> {
     const held = RestoreSql.committing(context.sql);
-    if (held === undefined)
-      return QueueOps.scheduleNextAlarm(context, Date.now());
+    if (held === undefined) {
+      const now = Date.now();
+      const hold = ReclaimOps.held(context.sql, now);
+      return hold === undefined
+        ? QueueOps.scheduleNextAlarm(context, now)
+        : QueueOps.armFor(context, hold.step === undefined ? hold.until : now);
+    }
     const at = retry ?? (held.phase === "undo" ? Date.now() : held.until);
     const memory = QueueSql.memory(context.sql);
     memory.armed ??= await context.storage.getAlarm();
@@ -404,24 +419,48 @@ class RepoDomain extends DurableObject<Env> {
       return;
     }
     const context = kept;
+    // Each message is a unit of work: its own Reads, made as it starts.
+    const receive = (
+      access: Queue.ReceiveAccess<Repo.Kept>,
+      message: Messages.Message,
+    ): Promise<void> =>
+      Messages.receive(
+        { context: this.unitOf(access.context, reads(this.env.directory)) },
+        message,
+      );
+    // Under a removal's hold the queue waits too, for its messages move roots as requests do (a merge,
+    // a kept tip's expiry): only the hold's own step runs.
+    const hold = ReclaimOps.held(context.sql, Date.now());
+    if (hold !== undefined) {
+      try {
+        await QueueOps.runNow<Repo.Kept, Messages.Message>(
+          context,
+          hold.step,
+          Messages.policies,
+          receive,
+        );
+      } finally {
+        await this.arm(context);
+      }
+      return;
+    }
+    const budget = QueueOps.drainBudget<Repo.Kept, Messages.Message>(
+      ALARM_BUDGETS.RepoDomain,
+      Messages.policies,
+      receive,
+      // Each message is also charged its Reads' one found() retry (d1.ts).
+      FOUND_RETRIES,
+    );
     try {
       await QueueOps.drain<Repo.Kept, Messages.Message>(context, {
         retrying: alarmInfo?.isRetry,
         entity: "repo:r" + String(context.entity.repoId),
-        ...QueueOps.drainBudget<Repo.Kept, Messages.Message>(
-          ALARM_BUDGETS.RepoDomain,
-          Messages.policies,
-          // Each message is a unit of work: its own Reads, made as it starts.
-          (access, message) =>
-            Messages.receive(
-              {
-                context: this.unitOf(access.context, reads(this.env.directory)),
-              },
-              message,
-            ),
-          // Each message is also charged its Reads' one found() retry (d1.ts).
-          FOUND_RETRIES,
-        ),
+        ...budget,
+        // A message that began a hold is the drain's last.
+        budgetLeft: () =>
+          SwapHold.until(context.sql, Date.now()) === undefined
+            ? budget.budgetLeft()
+            : -1,
         policies: Messages.policies,
         retryAfter: (attempts, retry) =>
           Math.min(retry.baseMs * 2 ** Math.max(0, attempts - 1), retry.capMs),
@@ -533,6 +572,7 @@ class RepoDomain extends DurableObject<Env> {
       keys,
       self: "repo",
       whileStopped,
+      canDecidesReads: true,
       ...(startedAt === undefined ? {} : { now: startedAt }),
     });
     // A mod reaches only the routes whose rows name it. Asked here, once for every aspect, since some
@@ -546,6 +586,9 @@ class RepoDomain extends DurableObject<Env> {
         ).route,
         opened,
       );
+    const { method } = routing.request;
+    if (opened !== undefined && (method === "GET" || method === "HEAD"))
+      await this.refuseStoppedRead(opened, directory);
     const [segment, rest] = nextPathSegment(routing.path);
     if (segment === undefined)
       return this.routeRoot(routing, opened, directory);
@@ -595,6 +638,18 @@ class RepoDomain extends DurableObject<Env> {
         message:
           "This repository is being restored from a backup: try again in a minute",
       });
+    // A removal's last step has the roots still for a moment: what would move one waits here, before
+    // anything it's judged by is read.
+    if (
+      opened !== undefined &&
+      SwapHold.until(context.sql, Date.now()) !== undefined &&
+      ROOT_MOVERS.some(
+        (r) =>
+          r.method === routing.request.method &&
+          matchPath(r.path, routing.path) !== undefined,
+      )
+    )
+      await SwapHold.pass(context.sql);
     // Between a repository and its wiki, whatever the state: a deleted one's wiki has to hear it, and
     // hear that it's back, or gone for good. The table's row decides who may call.
     if (BETWEEN_WIKI.has(routing.path))
@@ -621,6 +676,7 @@ class RepoDomain extends DurableObject<Env> {
       claims: opened?.claims,
       iss: opened?.iss,
       ...((routing.path === RECEIVE_START ||
+        routing.path === RECEIVE_COMMIT ||
         IMPORT_FINISH.test(routing.path)) &&
       token !== undefined
         ? { sealHash: await sha256Hex(token) }
@@ -763,6 +819,28 @@ class RepoDomain extends DurableObject<Env> {
     return seal.sealHash === (await sha256Hex(token))
       ? seal.startedAt
       : undefined;
+  }
+
+  /**
+   * A stopped agent reads nothing, asked by itself or by a Worker for it: refused here for every
+   * route, so none has to reach can() to refuse it. can() is asked first (≤2), so a repository it
+   * can't see is still 404. Saving its work makes no GET here.
+   */
+  private async refuseStoppedRead(
+    opened: OpenedClaims,
+    directory: Reads,
+  ): Promise<void> {
+    const agent = stoppedPrincipal(opened.claims);
+    if (agent?.stopped === undefined) return;
+    const context = this.initContext(directory);
+    if (context === undefined) return notFound();
+    await WikiOps.follow(context);
+    await can(
+      { context, claims: opened.claims, iss: opened.iss },
+      "contents:read",
+    );
+    // can() lets a credential that doesn't reach a public repository read it as a visitor.
+    throw stoppedRefusal(agent.login, agent.stopped);
   }
 
   /** `/`: construct, view, edit, delete. */
