@@ -7,6 +7,7 @@ import { AGENT_SIZE_ROOM } from "@githost/lib/agent-size";
 import * as AuditSql from "@githost/lib/audit-sql";
 import { HttpError } from "@githost/lib/http-error";
 import * as RefsClient from "@githost/repo/refs-client";
+import * as StartsClient from "@githost/repo/starts-client";
 import type * as Repo from "@githost/repo/repo";
 import type { OrgCodespaces } from "@githost/repo/tenant";
 import * as TenantClient from "@githost/repo/tenant";
@@ -136,8 +137,9 @@ async function mayUse(
 }
 
 /**
- * What they're opened on, where it's a repository this person may use codespaces on now (3 calls): the
- * branch by name, and the commit whose setup they said to run.
+ * What they're opened on, where it's a repository this person may use codespaces on now (4 calls): the branch
+ * by name, the commit whose setup they said to run, and the devcontainer.json found at the ref they chose, with
+ * the image it names, as GitHub's Codespaces read it.
  */
 async function openedOn(
   context: Account.Context,
@@ -153,18 +155,31 @@ async function openedOn(
   // An empty repository has a default branch by name with no commit yet: it opens as an empty clone.
   if (commit === null && ref !== repo.defaultBranch)
     throw refused(422, "no-branch", "The repository has no branch " + ref);
+  // Read whether or not its setup runs: the image is one githost built, so choosing it runs none of their code.
+  const setup =
+    commit === null
+      ? null
+      : await StartsClient.readSetup(
+          {
+            RepoDomain: context.env.RepoDomain,
+            token: await CodespaceOps.personSeal(context, rid),
+          },
+          repoId,
+          { commit, path: body.devcontainerPath },
+        );
   return {
     repoId,
     ownerId: repo.tenantId,
     ref,
-    devcontainerPath: body.devcontainerPath,
+    devcontainerPath: setup?.devcontainer.path ?? body.devcontainerPath,
     setupCommit: body.setup ? commit : null,
+    image: setup?.image ?? null,
   };
 }
 
 /**
  * POST /codespaces: `count` of them, alike but for their names, in order. The press that made some already
- * answers those. 4 calls at most.
+ * answers those. 5 calls at most.
  */
 async function make(
   access: Account.ContextAccess,

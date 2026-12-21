@@ -525,7 +525,7 @@ const runsOnOf = (
 /**
  * Whether this caller may turn the agent's Remote Control on or off. On, its sessions run on the
  * Claude login of the person it answers to (EndingOps.personOf), so only that person turns it on, by
- * their own hand, never an agent, a connector or another owner. Off spends nothing, so any person who
+ * their own hand, never an agent or another owner. Off spends nothing, so any person who
  * may start the agent turns it off.
  */
 function requireMaySetRemoteControl(
@@ -592,7 +592,7 @@ function recompact(
     StopSql.selectMark(sql, accountId) !== undefined;
   const stopped = stoppedOf(context, heldAt, open, marked);
   const said = stopped === null ? null : JSON.stringify(stopped);
-  tellWaitsIfChanged(context, row, stopped, marked);
+  tellWaitsIfChanged(context, row, stopped, marked, always === true);
   const moved =
     before.state !== next.state ||
     before.since !== next.since ||
@@ -657,10 +657,12 @@ function tellWaitsIfChanged(
   row: Session.StateRow,
   stopped: Ingest.AgentStopped | null,
   marked: boolean,
+  /** Told as it stands, changed or not: an operator's retell (retellStanding). */
+  always: boolean,
 ): void {
   if (context.entity.type !== "Bot") return;
   const waits = waitsOf(context, stopped, marked);
-  if (waits === row.toldWaits) return;
+  if (!always && waits === row.toldWaits) return;
   const now = Date.now();
   SessionSql.setToldWaits(context.sql, context.entity.accountId, waits);
   QueueSql.enqueue(
@@ -668,6 +670,17 @@ function tellWaitsIfChanged(
     { type: "session/waits", waits, at: now },
     { priority: Queue.PRIORITY_FOREGROUND, scheduled: now },
   );
+}
+
+/**
+ * POST /session/retell (api `standing`, for a site administrator): the agent's run told its home, and
+ * why a message to it would wait told its Inbox, as they stand, changed or not. How an operator makes
+ * those copies again, as after a deploy that added one (githost#200): nothing else changes.
+ */
+function retellStanding(access: Account.ContextAccess): void {
+  const { context } = access;
+  if (context.entity.type !== "Bot") return;
+  context.storage.transactionSync(() => recompact(context, undefined, true));
 }
 
 /** The run its home knows of before it's told one: none, on no computer. */
@@ -1193,7 +1206,11 @@ function undo(
     if (why === null) {
       SessionSql.deleteUnstarted(context.sql, ref);
       TranscriptOps.scheduleAfterChange(context);
-    } else SessionSql.move(context.sql, ref, "ended", now, { why });
+    } else
+      SessionSql.move(context.sql, ref, "ended", now, {
+        why,
+        cause: Ending.causeOfText(why) ?? "start-failed",
+      });
     if (renewed !== null) {
       SessionSql.revert(context.sql, renewed.ref, renewed.state, renewed.since);
       const agent = refreshAgent(context);
@@ -8305,6 +8322,7 @@ export {
   tellLine,
   tellAsleep,
   tellWaits,
+  retellStanding,
   tellStop,
   tellCut,
   tellWaited,

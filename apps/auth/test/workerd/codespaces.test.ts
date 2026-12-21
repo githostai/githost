@@ -90,14 +90,25 @@ describe("an account's codespace secrets", () => {
       expect(String(field(variables.body, "message"))).toContain(
         "Organization variables are managed by a person",
       );
-      for (const bearer of [
-        await principalSeal("person", "fine-grained"),
-        await principalSeal("person", "session", true),
-      ])
-        expect(
-          (await claim("person", bearer, { for: "codespaces", write })).status,
-        ).toBe(403);
+      expect(
+        (
+          await claim("person", await principalSeal("person", "fine-grained"), {
+            for: "codespaces",
+            write,
+          })
+        ).status,
+      ).toBe(403);
     }
+    // An app they connected is them (githost#583).
+    expect(
+      (
+        await claim("person", await principalSeal("person", "session", true), {
+          for: "codespaces",
+          write: true,
+          name: "deploy_token",
+        })
+      ).status,
+    ).toBe(200);
   });
 
   it("signs a claim for that account alone, which records who decided", async () => {

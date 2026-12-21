@@ -2,7 +2,7 @@
 // - refusals that need no one: the Origin and Host (403), no bearer (401, after charging the
 //   address), the body's content type, size and shape, notifications (202), the protocol revision;
 // - the caller (caller-ops.ts): the seal cache, or the address's shed and auth's verify;
-// - the session, when the request names one: SessionDomain's read, 404 when it isn't this
+// - the session, when a 2025 request names one: SessionDomain's read, 404 when it isn't this
 //   caller's (a session never authenticates; the bearer did);
 // - the method. tools/call runs the tool with its client calls signed S(mcp, purpose) on the seal,
 //   and a Domain's 401 `grant-stale` re-verifies once and retries once.
@@ -32,6 +32,7 @@ import type { Bindings } from "../cloudflare.ts";
 import { publicOrigin, wwwAuthenticate } from "../metadata/metadata.ts";
 import * as SessionClient from "../session/session-client.ts";
 import * as Session from "../session/session.ts";
+import { LISTEN_METHOD, listenStream, wantsTools } from "./listen.ts";
 import * as Listing from "./listing.ts";
 import { noRepository, reads as readsRepo } from "../tools/collab-kit.ts";
 import { diskImage } from "../tools/image-kit.ts";
@@ -116,12 +117,24 @@ interface McpCall {
   readonly rpc: RpcRequest;
   readonly modern: boolean;
   readonly session: Session.Val | undefined;
-  /** An agent's session that read githost's tools before they last changed (githost#710). */
-  readonly olderList: boolean;
   readonly req: CallerRequest;
 }
 
-/** A successful answer: 2026's carries its resultType and the server's info. */
+/** What every 2026 result carries: its resultType and the server's info. */
+function modernResult(
+  call: McpCall,
+  result: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  return {
+    resultType: "complete",
+    ...result,
+    _meta: {
+      [SERVER_INFO_META]: serverInfo(publicOrigin(call.env, call.url)),
+    },
+  };
+}
+
+/** A successful answer, in the shape of the request's revision. */
 function ok(
   call: McpCall,
   result: Readonly<Record<string, unknown>>,
@@ -129,15 +142,7 @@ function ok(
   return json(200, {
     jsonrpc: "2.0",
     id: call.rpc.id,
-    result: call.modern
-      ? {
-          resultType: "complete",
-          ...result,
-          _meta: {
-            [SERVER_INFO_META]: serverInfo(publicOrigin(call.env, call.url)),
-          },
-        }
-      : result,
+    result: call.modern ? modernResult(call, result) : result,
   });
 }
 
@@ -445,28 +450,6 @@ async function unreadable(ctx: ToolContext): Promise<ToolResult | undefined> {
 }
 
 /**
- * An answer to a session that read githost's tools before they last changed, saying so, with the
- * parameters the tool takes now (githost#710: its client won't show them until a new session).
- */
-function withNewerList(result: ToolResult, tool: Tool): ToolResult {
-  const { properties, required } = tool.inputSchema;
-  const needed = new Set(Array.isArray(required) ? required : []);
-  const params = Object.keys(isRecord(properties) ? properties : {}).map((k) =>
-    needed.has(k) ? k + " (required)" : k,
-  );
-  const text =
-    "githost's tools have changed since this session read them, so your list of them is older than githost. " +
-    (params.length > 0
-      ? tool.name +
-        " takes now: " +
-        params.join(", ") +
-        ". Pass any of them, even one your list doesn't show: githost checks a call against its tools as they are now. "
-      : "") +
-    "A tool added since can't be called from this session: a new session lists it (for a program's agent, ask to be renewed; in Claude Code, reconnect githost in /mcp).";
-  return { ...result, content: [...result.content, { type: "text", text }] };
-}
-
-/**
  * @route POST /mcp tools/call
  */
 async function callTool(call: McpCall): Promise<Response> {
@@ -485,24 +468,23 @@ async function callTool(call: McpCall): Promise<Response> {
         (name !== "" ? name : "(none)") +
         ". If your list of githost's tools names it, the list is older than this githost: reconnect githost's MCP server to read it again",
     );
-  // Each of the tool's answers, told when the session's list is older than githost's (githost#710).
-  const answer = (r: ToolResult): Response =>
-    ok(call, { ...(call.olderList ? withNewerList(r, tool) : r) });
   const args = named(
     tool.inputSchema,
     isRecord(call.rpc.params.arguments) ? call.rpc.params.arguments : {},
   );
-  if (typeof args === "string") return answer(badArguments(args));
+  if (typeof args === "string") return ok(call, { ...badArguments(args) });
   const onDisk = tool.write ? diskImage(textsOf(args)) : undefined;
-  if (onDisk !== undefined) return answer(badArguments(onDisk));
+  if (onDisk !== undefined) return ok(call, { ...badArguments(onDisk) });
   const ctx = toolContext(call, tool);
   try {
     const result = await tool.handler(args, ctx);
     if (result.isError === true) {
       const instead = await unreadable(ctx);
-      if (instead !== undefined) return answer(instead);
+      if (instead !== undefined) return ok(call, { ...instead });
     }
-    return answer(tool.tells === true ? sayingLeftOut(result, args) : result);
+    return ok(call, {
+      ...(tool.tells === true ? sayingLeftOut(result, args) : result),
+    });
   } catch (error) {
     if (error instanceof Reverified)
       return error.outcome.kind === "refused"
@@ -528,11 +510,11 @@ async function callTool(call: McpCall): Promise<Response> {
     // A Domain's refusal (an unavailable one included) is the tool's answer, for the model to act on.
     const refusal = refusalOf(error);
     const instead = await unreadable(ctx);
-    if (instead !== undefined) return answer(instead);
+    if (instead !== undefined) return ok(call, { ...instead });
     if (refusal !== undefined)
-      return answer(
-        failed(refusal.status, refusal.type, refusal.message, tool.name),
-      );
+      return ok(call, {
+        ...failed(refusal.status, refusal.type, refusal.message, tool.name),
+      });
     throw error;
   }
 }
@@ -565,7 +547,10 @@ async function dispatch(call: McpCall): Promise<Response> {
     case "server/discover":
       return ok(call, {
         supportedVersions: SUPPORTED,
-        capabilities: connector ? { tools: {}, resources: {} } : { tools: {} },
+        capabilities: {
+          tools: { listChanged: true },
+          ...(connector ? { resources: {} } : {}),
+        },
         instructions: said(call, drawsViews(call)),
         ttlMs: 3_600_000,
         // They name the caller, and differ for an agent and a person's connection.
@@ -580,6 +565,15 @@ async function dispatch(call: McpCall): Promise<Response> {
         ),
         ...(call.modern ? { ttlMs: 300_000, cacheScope: "private" } : {}),
       });
+    case LISTEN_METHOD:
+      // 2026's alone: a 2025 client hears of changed tools by its session (listing.ts).
+      return call.modern
+        ? listenStream(
+            call.rpc.id,
+            wantsTools(call.rpc.params),
+            modernResult(call, {}),
+          )
+        : methodNotFound(call);
     case "tools/call":
       return await callTool(call);
     case "resources/list":
@@ -591,39 +585,31 @@ async function dispatch(call: McpCall): Promise<Response> {
 }
 
 /**
- * The session the request names, read for this caller, and whether it read an older list of tools;
- * a Response when it names none of theirs.
+ * The session the request names, read for this caller; a Response when it names none of theirs. A
+ * 2026 request has none: that revision dropped sessions, and says to ignore the header.
  */
 async function sessionOf(
-  call: Omit<McpCall, "session" | "olderList">,
+  call: Omit<McpCall, "session">,
   request: Request,
-): Promise<
-  | { readonly session: Session.Val | undefined; readonly olderList: boolean }
-  | Response
-> {
+): Promise<Session.Val | undefined | Response> {
   const id = request.headers.get(SESSION_HEADER);
-  const none = { session: undefined, olderList: false };
-  if (id === null || call.rpc.method === "initialize") return none;
+  if (id === null || call.modern || call.rpc.method === "initialize")
+    return undefined;
   const gone = rpcError(
     404,
     call.rpc.id,
     -32001,
     "session not found: initialize again",
   );
-  // Of a list older than this caller's now: a connector initializing again reads the new one, and
-  // an agent is told (githost#710, listing.ts).
+  // Of a list older than this caller's now: initializing again reads the new one (githost#710).
   const named = await Listing.storedOf(isConnector(call.caller.principal), id);
-  if (named.kind === "stale") return gone;
-  if (named.kind === "agent")
-    return { session: undefined, olderList: named.olderList };
+  if (named === "stale") return gone;
+  if (named.stored === undefined) return undefined;
   try {
     // One call: the session's read, which also marks it used.
-    return {
-      session: await SessionClient.seen(await sessionAccess(call), {
-        sessionId: named.stored,
-      }),
-      olderList: false,
-    };
+    return await SessionClient.seen(await sessionAccess(call), {
+      sessionId: named.stored,
+    });
   } catch (error) {
     if (statusOf(error) === 404) return gone;
     throw error;
@@ -683,9 +669,9 @@ async function postMcp(
     req,
   };
   // The session, when the request names one: SessionDomain, one call.
-  const named = await sessionOf(base, request);
-  if (named instanceof Response) return named;
-  return await dispatch({ ...base, ...named });
+  const session = await sessionOf(base, request);
+  if (session instanceof Response) return session;
+  return await dispatch({ ...base, session });
 }
 
 export { postMcp };

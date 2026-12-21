@@ -23,6 +23,7 @@ import migration0012 from "../../migrations/pushhooks/0012-no-comment-file.sql";
 import migration0013 from "../../migrations/pushhooks/0013-calls.sql";
 import migration0014 from "../../migrations/pushhooks/0014-start-refused.sql";
 import migration0016 from "../../migrations/pushhooks/0016-running.sql";
+import migration0017 from "../../migrations/pushhooks/0017-secrets.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -59,6 +60,7 @@ const pushhooksMigrations: readonly Migration[] = [
       ),
   },
   { aspect: "pushhooks", version: 16, name: "running", sql: migration0016 },
+  { aspect: "pushhooks", version: 17, name: "secrets", sql: migration0017 },
 ];
 
 const DAY_MS = 86_400_000;

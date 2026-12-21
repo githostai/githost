@@ -493,6 +493,15 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "POST",
+    path: "/api/admin/users/:login/standing",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "An agent's standing told again (githost#200): its home its run, and its Inbox why a message to it would wait, as they stand, changed or not, for an operator making those copies again after a deploy. The caller, the site-admin check (1), the directory (1), the Account's POST /session/retell with S(api, standing) (1). 204; 403 for anyone not a site administrator; 404 for no such account.",
+  },
+  {
+    aspect: "admin",
     method: "GET",
     path: "/api/admin/users/:login/notification-stats",
     accepts: [raw],
@@ -1016,7 +1025,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "Delete the organization (an owner themselves, signed in or on their full-access token; 403 sign-in-required for a fine-grained token, an agent or a connected app): org-v3 deleteOrg (≤2: the org from the directory, auth's PUT /deletion on the caller's seal). 202 `{}`, as GitHub's; its agents stop from auth's queue. Restorable for 90 days.",
+      "Delete the organization (an owner themselves, signed in, on their full-access token or in an app they connected; 403 sign-in-required for a fine-grained token or an agent): org-v3 deleteOrg (≤2: the org from the directory, auth's PUT /deletion on the caller's seal). 202 `{}`, as GitHub's; its agents stop from auth's queue. Restorable for 90 days.",
   },
   {
     aspect: "rest",
@@ -1901,7 +1910,7 @@ const REST_ROUTES: readonly Route[] = [
     accepts: [raw, anonymous],
     subrequests: CALLER_CALLS + 1,
     summary:
-      "202: a deleted repository gone for good now, its storage and name freed soon after, by its owner or an owner of its organization themselves, signed in or on their full-access token (403 for an agent, a connected app or a fine-grained token): rest purgeDeletedRepo (the Repo's POST /purge 1). 409 for one that isn't deleted, 404 for someone with no reach.",
+      "202: a deleted repository gone for good now, its storage and name freed soon after, by its owner or an owner of its organization themselves, signed in, on their full-access token or in an app they connected (403 for an agent or a fine-grained token): rest purgeDeletedRepo (the Repo's POST /purge 1). 409 for one that isn't deleted, 404 for someone with no reach.",
   },
   {
     aspect: "rest",
@@ -2855,6 +2864,33 @@ const REST_ROUTES: readonly Route[] = [
     subrequests: CALLER_CALLS + 2,
     summary:
       "Delete a secret (secrets:write). 204; 404 when there's none: directory repoByName (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "GET",
+    path: "/api/v3/repos/:owner/:repo/mods/secrets",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "githost's own: which of the repository's Actions secrets its mods may send, each {name, origins, updated_at}, never a value (secrets:write): directory repoByName (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "PUT",
+    path: "/api/v3/repos/:owner/:repo/mods/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "githost's own: let the mods send Actions secret :secret_name, only to {origins: [...]}, 1 to 5 public https origins (secrets:write). 201 new, 204 changed; 404 without such an Actions secret; 422 for an origin a hook couldn't call, or past 20: directory repoByName (1), the Repo (1).",
+  },
+  {
+    aspect: "rest",
+    method: "DELETE",
+    path: "/api/v3/repos/:owner/:repo/mods/secrets/:secret_name",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 2,
+    summary:
+      "githost's own: the mods may no longer send :secret_name (secrets:write). 204; 404 when they couldn't: directory repoByName (1), the Repo (1).",
   },
   {
     aspect: "rest",
@@ -4792,7 +4828,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 2,
     summary:
-      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), which takes the owner signed in or on their own full-access token, never a fine-grained one, an agent's or a connector's. 201 {id, code, expires_at}; the code is shown this once.",
+      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), which takes the owner signed in, on their own full-access token or in an app they connected, never a fine-grained token or an agent's. 201 {id, code, expires_at}; the code is shown this once.",
   },
   {
     aspect: "principals",
@@ -4828,7 +4864,7 @@ const PRINCIPAL_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: CALLER_CALLS + 3,
     summary:
-      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), an org's id from the directory (1), which takes the owner signed in or on their own full-access token, never a fine-grained one, an agent's or a connector's. 201 {id, code, expires_at}; the code is shown this once.",
+      "A code for one computer, for `githost-runner join <code>`: auth's POST /joins at the owner (1), an org's id from the directory (1), which takes the owner signed in, on their own full-access token or in an app they connected, never a fine-grained token or an agent's. 201 {id, code, expires_at}; the code is shown this once.",
   },
   {
     aspect: "principals",
@@ -6201,7 +6237,7 @@ const RUNNER_ROUTES: readonly Route[] = [
     accepts: [raw],
     subrequests: 3,
     summary:
-      "What a person's own codespace is opened on, for its githostd as it comes up: verify (1), the person's Account's POST /codespaces/opened (1), the repository's name from the directory (1). {codespace: {name, git: {name, email}, repository: {name, ref} | null, refused, devcontainer}}. 404 for any other runner.",
+      "What a person's own codespace is opened on, for its githostd as it comes up: verify (1), the person's Account's POST /codespaces/opened (1), the repository's name from the directory (1). {codespace: {name, login, git: {name, email}, repository: {name, ref} | null, refused, devcontainer}}. 404 for any other runner.",
   },
   {
     aspect: "runner",

@@ -341,7 +341,7 @@ export function requiredChecksOf(
 function groupCheckOf(c: Merge.RequiredCheck): GroupCheck {
   return {
     name: c.context,
-    state: c.state,
+    state: c.unreported === true ? "missing" : c.state,
     check_run_id: null,
     workflow: false,
     url: null,

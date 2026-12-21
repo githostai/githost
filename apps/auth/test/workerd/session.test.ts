@@ -4996,7 +4996,10 @@ describe("a session's run, for its supervisors", () => {
     const until = Date.now() + 60_000;
     await move(moveOf(id, 4, "asleep", { until }));
     await move(moveOf(id, 5, "running"));
-    const failed = { why: "failed: its last turn failed: API Error: 400 away" };
+    const failed = {
+      why: "failed: its last turn failed: API Error: 400 away",
+      cause: "turn-refused",
+    };
     await move(moveOf(id, 6, "asleep", failed));
     // While it lasts, its session says so: the cause, never the turn's own text.
     expect(await newest()).toMatchObject({
@@ -5005,17 +5008,23 @@ describe("a session's run, for its supervisors", () => {
     await move(moveOf(id, 7, "running"));
     // Woken, it's refused: running, then asleep with why. While it's refused, nothing more is said.
     await move(
-      moveOf(id, 8, "asleep", { why: "failed: githost couldn't run it" }),
+      moveOf(id, 8, "asleep", {
+        why: "failed: githost couldn't run it",
+        cause: "wake-refused",
+      }),
     );
     await move(moveOf(id, 9, "running"));
     await move(
-      moveOf(id, 10, "asleep", { why: "failed: githost couldn't run it" }),
+      moveOf(id, 10, "asleep", {
+        why: "failed: githost couldn't run it",
+        cause: "wake-refused",
+      }),
     );
     // Woken, a turn goes through and it sleeps plainly: back at work.
     await move(moveOf(id, 11, "running"));
     await move(moveOf(id, 12, "asleep"));
     expect(await newest()).toMatchObject({ failed: null });
-    await move(moveOf(id, 13, "ended", { why: "stopped" }));
+    await move(moveOf(id, 13, "ended", { why: "stopped", cause: "stopped" }));
     expect(
       (await toldRuns()).map(({ state, cause }) => [state, cause]),
     ).toEqual([
@@ -5040,6 +5049,31 @@ describe("a session's run, for its supervisors", () => {
       "mona/scout had its last turn refused by Claude",
       "mona/scout is back at work",
     ]);
+  });
+
+  it("tells its home it waits on the usage limit while it does, and that a start githost gave up on failed", async () => {
+    const now = async (): Promise<unknown[]> => {
+      const run = (await toldRuns()).at(-1);
+      return [run?.state, run?.cause];
+    };
+    await world();
+    const id = await started();
+    await move(moveOf(id, 1, "running"));
+    await move(moveOf(id, 2, "asleep", { until: Date.now() + 60_000 }));
+    expect(await now()).toEqual(["asleep", "limit"]);
+    await move(moveOf(id, 3, "running"));
+    expect(await now()).toEqual(["running", null]);
+    await move(moveOf(id, 4, "ended", { why: "stopped", cause: "stopped" }));
+    const second = await started();
+    const undone = await call(
+      AGENT,
+      await serviceSeal("auth", "session", { for: AGENT }),
+      "POST",
+      "/session/undo",
+      { session: second, why: "failed: The queue is down" },
+    );
+    expect(undone.status, JSON.stringify(undone.body)).toBe(204);
+    expect(await now()).toEqual(["none", "start-failed"]);
   });
 
   /** A turn of `id`'s that Claude answered, reported by the agent's plugin at `at`. */
@@ -5076,6 +5110,7 @@ describe("a session's run, for its supervisors", () => {
     await move(
       moveOf(id, 2, "asleep", {
         why: "failed: its last turn failed: You've hit your weekly limit",
+        cause: "limit",
       }),
     );
     // The failed turn's own report, come late: it ran before the failure, so it says nothing.
@@ -5246,7 +5281,10 @@ describe("a session's run, for its supervisors", () => {
     await world();
     const id = await started();
     await move(
-      moveOf(id, 1, "ended", { why: "failed: every container is in use" }),
+      moveOf(id, 1, "ended", {
+        why: "failed: every container is in use",
+        cause: "start-failed",
+      }),
     );
     expect((await toldRuns()).at(-1)).toEqual({
       state: "none",
@@ -5304,7 +5342,10 @@ describe("a session's run, for its supervisors", () => {
     await move(moveOf(third, 2, "asleep"));
     await move(moveOf(third, 3, "running"));
     await move(
-      moveOf(third, 4, "asleep", { why: "failed: the disk is nearly full" }),
+      moveOf(third, 4, "asleep", {
+        why: "failed: the disk is nearly full",
+        cause: "wake-refused",
+      }),
     );
     expect((await toldRuns()).at(-1)).toMatchObject({
       state: "asleep",
@@ -5682,6 +5723,16 @@ describe("the wake check", () => {
     expect(await waitsTold()).toEqual(["budget"]);
     expect(await wakeCheck({})).toEqual({ wake: false, why: "budget" });
     expect(await waitsTold()).toEqual(["budget"]);
+    // An operator's retell tells it again as it stands, changed or not, for an Inbox that missed it.
+    const retold = await call(
+      AGENT,
+      await serviceSeal("api", "standing", { for: ACCOUNTS.person }),
+      "POST",
+      "/session/retell",
+      {},
+    );
+    expect(retold.status).toBe(204);
+    expect(await waitsTold()).toEqual(["budget", "budget"]);
   });
 
   it("marks a session unheard when its runner sends a turn its plugin never reported, until the plugin reports", async () => {

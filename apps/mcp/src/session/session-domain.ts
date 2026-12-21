@@ -111,7 +111,6 @@ async function callerOf(
     switch (acting.claims.kind) {
       case "user":
       case "agent":
-      case "connector":
         return acting.claims;
       case "runner":
       case "job":

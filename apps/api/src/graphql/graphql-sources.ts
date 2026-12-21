@@ -156,6 +156,7 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     2,
     "Repo GET /milestones (a page), and its picker GET /milestones?q= for the total when the page alone doesn't give it",
   ),
+  S("issueTypeList", 1, "the owner's Tenant GET /issue-types, at most 25"),
   S("rulesetList", 1, "Repo GET /rules, every protected pattern's rule"),
   S(
     "releaseList",
@@ -193,6 +194,7 @@ const SOURCE_LIST: readonly GraphqlSource[] = [
     "the directory's accounts its text @mentions, Repo PATCH /issues/comments/:id, names",
   ),
   S("deleteIssueComment", 1, "Repo DELETE /issues/comments/:id"),
+  S("deleteIssue", 1, "Repo DELETE /issues/:n"),
   S("addLabelsToLabelable", 2, "Repo POST /issues/:n/labels, names"),
   S(
     "lockLockable",
@@ -562,6 +564,8 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Repository.assignableUsers", "assignableUsers"],
   ["Repository.milestones", "milestoneList"],
   ["Repository.rulesets", "rulesetList"],
+  ["Repository.issueTypes", "issueTypeList"],
+  ["Organization.issueTypes", "issueTypeList"],
   ["Repository.releases", "releaseList"],
   ["Repository.release", "release"],
   ["Repository.latestRelease", "release"],
@@ -590,6 +594,7 @@ const CALLS: ReadonlyMap<string, string> = new Map([
   ["Mutation.reprioritizeSubIssue", "changeSubIssues"],
   ["Mutation.updateIssueComment", "updateIssueComment"],
   ["Mutation.deleteIssueComment", "deleteIssueComment"],
+  ["Mutation.deleteIssue", "deleteIssue"],
   ["Mutation.addLabelsToLabelable", "addLabelsToLabelable"],
   ["Mutation.lockLockable", "lockLockable"],
   ["Mutation.unlockLockable", "lockLockable"],

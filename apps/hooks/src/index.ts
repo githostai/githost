@@ -24,6 +24,7 @@ import {
   ROUTES,
   type HooksAnswer,
   type HooksBundle,
+  type ModSecret,
 } from "./contract.ts";
 import { openDoor, type Door } from "./door.ts";
 import type { HooksEnv } from "./env.ts";
@@ -125,6 +126,7 @@ async function callOut(
   input: unknown,
   seal: string,
   to: readonly FetchTarget[],
+  secrets: readonly ModSecret[],
 ): Promise<HooksAnswer> {
   const door = openDoor({
     api,
@@ -132,6 +134,7 @@ async function callOut(
     origin: env.PUBLIC_ORIGIN,
     seal,
     to,
+    secrets,
   });
   // The Loader types an entrypoint by its class, which is source here: this is its one method.
   const calls: unknown = isolate(env.HookLoader, b).getEntrypoint("Calls");
@@ -158,6 +161,13 @@ const json = (body: unknown, status = 200): Response =>
 
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
+
+const isModSecret = (v: unknown): v is ModSecret =>
+  isObject(v) &&
+  typeof v.name === "string" &&
+  typeof v.value === "string" &&
+  Array.isArray(v.origins) &&
+  v.origins.every((o) => typeof o === "string");
 
 /** The request's bundle, or why it isn't one. */
 function bundleOf(body: unknown): HooksBundle | string {
@@ -198,10 +208,13 @@ export async function handle(req: Request, env: HooksEnv): Promise<Response> {
   const to = isObject(body) ? body.to : undefined;
   if (!Array.isArray(to) || !to.every(isFetchTarget))
     return json({ message: 'to: a list of "githost" and "https"' }, 400);
+  const secrets = isObject(body) ? body.secrets : undefined;
+  if (!Array.isArray(secrets) || !secrets.every(isModSecret))
+    return json({ message: "secrets: a list of {name, value, origins}" }, 400);
   // Not bound yet: tried again, as anything githost couldn't do is.
   if (env.ApiService === undefined)
     return json({ message: "api isn't bound yet" }, 503);
-  return json(await callOut(env, env.ApiService, b, input, seal, to));
+  return json(await callOut(env, env.ApiService, b, input, seal, to, secrets));
 }
 
 export default {

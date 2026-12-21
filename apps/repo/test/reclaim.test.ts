@@ -38,6 +38,7 @@ import type { RepoDomain } from "../src/repo/repo-domain.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { listPack, writePacksByHand } from "./fixtures/packs.ts";
 import { moveRef } from "./fixtures/ref-moves.ts";
+import { takeNextSwap } from "./fixtures/swaps.ts";
 import { noEngine, attest, rootsRead } from "./fixtures/engine-fake.ts";
 import { TEST_KEYS } from "./keys.ts";
 import { testSeal } from "./seal.ts";
@@ -575,6 +576,88 @@ describe("reclaim", () => {
     } finally {
       info.mockRestore();
     }
+  });
+
+  it("checks a rewrite's roots a page a swap message, and refuses it when a root is made between pages (#651)", async () => {
+    // More roots than a page, so the check takes several messages.
+    const BRANCHES = 3 * 512 - 100;
+    const run = async (repoId: number, between: boolean): Promise<void> => {
+      const started: JobRequest[] = [];
+      const keys = await repository(repoId, 2, started);
+      const [, pick] = keys;
+      if (pick === undefined) throw new Error("two packs");
+      await inRepo(repoId, (c) => {
+        c.storage.transactionSync(() => {
+          for (let i = 1; i <= BRANCHES; i++)
+            moveRef(c.sql, `refs/heads/b${String(i)}`, oid(1_000 + i));
+          PacksSql.replaceLive(
+            c.sql,
+            [
+              {
+                key: pick,
+                bytes: 1000,
+                live: 500,
+                unreachable: 500,
+                hidden: 0,
+                duplicates: 0,
+              },
+            ],
+            1,
+          );
+        });
+      });
+      await step(repoId);
+      const req = started.at(-1);
+      if (req === undefined) throw new Error("no job");
+      const job = rewriteOf(req);
+      const report: PackJobReport = {
+        repo: "r" + String(repoId),
+        job_id: req.job_id,
+        kind: req.job.kind,
+        ...rootsRead(req.job_id),
+        result: {
+          ok: true,
+          kind: "rewrite",
+          value: {
+            key: job.key,
+            objects: 4,
+            bytes: 400,
+            deduplicated: 0,
+            kept: null,
+            extras: [],
+          },
+        },
+      };
+      expect((await post(repoId, req.job_id, report)).status).toBe(200);
+      await inRepo(repoId, async (c) => {
+        await JobsOps.swap(c, { type: "packs/swap", jobId: req.job_id });
+        let pages = 1;
+        for (
+          let next = takeNextSwap(c.sql, req.job_id);
+          next !== undefined;
+          next = takeNextSwap(c.sql, req.job_id)
+        ) {
+          expect(
+            PacksSql.selectJob(c.sql, req.job_id)?.state,
+            "nothing swaps before the last page",
+          ).toBe("reported");
+          // A push between the first page and the next: a root the first page never saw.
+          if (between && pages === 1)
+            moveRef(c.sql, "refs/heads/between", oid(9_999));
+          await JobsOps.swap(c, next);
+          pages += 1;
+        }
+        expect(pages).toBe(3);
+        const ended = PacksSql.selectJob(c.sql, req.job_id);
+        if (between) {
+          expect(ended?.state).toBe("refused");
+          expect(ended?.lastError).toMatch(/a root moved/);
+          expect(PacksSql.select(c.sql).map((p) => p.key)).toEqual(keys);
+        } else expect(ended?.state).toBe("swapped");
+      });
+    };
+    await run(9305, false);
+    await run(9306, true);
   });
 
   it("puts a newer scan's set in force after the newest pack left the list (#690)", async () => {
