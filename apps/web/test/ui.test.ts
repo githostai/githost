@@ -5652,7 +5652,10 @@ void describe("server rendering", () => {
     assert.match(kept, /Given <code[^>]*>NPM_TOKEN<\/code>/);
     // Its size and last use, which tell an owner which to stop.
     assert.match(kept, /½-core<\/span>\s*<span[^>]*>Last used/);
-    assert.match(kept, /1-core<\/span>\s*<span[^>]*>Last used[\s\S]*?2[01](?:\s|&nbsp;|\u00a0)days ago/);
+    assert.match(
+      kept,
+      /1-core<\/span>\s*<span[^>]*>Last used[\s\S]*?2[01](?:\s|&nbsp;|\u00a0)days ago/,
+    );
     assert.match(kept, /\?stop=1#stop-codespace/);
     assert.doesNotMatch(kept, /stop=3[23]/);
     assert.match(await get(`${C}?stop=1`), /Stop ada(?:'|&#39;)s codespace\?/);

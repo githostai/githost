@@ -138,7 +138,12 @@ export function withParam(
 }
 
 /** This page's URL at page `n` of `name` (dropped for page 1, the default), keeping the rest. */
-export function withPage(url: URL, name: string, n: number, hash?: string): string {
+export function withPage(
+  url: URL,
+  name: string,
+  n: number,
+  hash?: string,
+): string {
   return withParam(url, name, n === 1 ? null : n, hash);
 }
 

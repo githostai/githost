@@ -4225,7 +4225,13 @@ const orgSpaces = () => {
       access: false,
       accessEndedAt: now - 72 * HOUR,
     }),
-    one(33, 103, { repoId: 13, size: "standard-2", state: "Shutdown", stateAt: now - 500 * HOUR, usedAt: now - 500 * HOUR }),
+    one(33, 103, {
+      repoId: 13,
+      size: "standard-2",
+      state: "Shutdown",
+      stateAt: now - 500 * HOUR,
+      usedAt: now - 500 * HOUR,
+    }),
   ];
 };
 const codespacesSetting = { visibility: "selected_members", chosen: [102] };
