@@ -132,7 +132,10 @@ const fromMigrations: readonly Migration[] = [
   { aspect: "session-moments", version: 1, name: "gone", sql: moments0001 },
 ];
 
-/** Each session that isn't working and names no cause takes the one its words say, as a move does now. */
+/**
+ * Each session that isn't working and keeps no cause, or only a general one, takes what its words say,
+ * as a move does now.
+ */
 function nameCauses(sql: SqlStorage): void {
   const unnamed = sql
     .exec<{
@@ -140,19 +143,22 @@ function nameCauses(sql: SqlStorage): void {
       state: string;
       endedWhy: string | null;
       wakeRefused: string | null;
+      stopCause: string | null;
     }>(
-      "SELECT id, state, endedWhy, wakeRefused FROM Session WHERE stopCause IS NULL " +
+      "SELECT id, state, endedWhy, wakeRefused, stopCause FROM Session " +
+        "WHERE coalesce(stopCause, 'ended') IN ('ended', 'start-failed', 'wake-refused') " +
         "AND (state = 'ended' OR (state = 'asleep' AND wakeRefused IS NOT NULL))",
     )
     .toArray();
-  for (const s of unnamed)
-    sql.exec(
-      "UPDATE Session SET stopCause = ? WHERE id = ?",
+  for (const s of unnamed) {
+    const kept = isCause(s.stopCause) ? s.stopCause : null;
+    const cause =
       s.state === "ended"
-        ? Ending.causeOfEnd(s.endedWhy ?? "")
-        : Ending.causeOfRefusal(s.wakeRefused ?? "", null),
-      s.id,
-    );
+        ? Ending.causeOfEnd(s.endedWhy ?? "", kept)
+        : Ending.causeOfRefusal(s.wakeRefused ?? "", kept);
+    if (cause !== kept)
+      sql.exec("UPDATE Session SET stopCause = ? WHERE id = ?", cause, s.id);
+  }
 }
 
 const COLUMNS =

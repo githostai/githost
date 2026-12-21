@@ -25,7 +25,7 @@ const ended = (endedWhy: string, by: string | null = null): EndingFacts => ({
   waitsUntil: null,
   exhausted: false,
   by,
-  cause: causeOfEnd(endedWhy),
+  cause: causeOfEnd(endedWhy, null),
 });
 
 /** An asleep one: refused a wake, with the cause a move gives it from its words and `cause`, its runner's. */
@@ -317,13 +317,15 @@ void describe("ending: a session that isn't running", () => {
 
 void describe("ending: a move's cause, read as it arrives", () => {
   void it("is what the session says of the same words, for every end githost writes", () => {
-    for (const [why, cause] of ENDS) assert.equal(causeOfEnd(why), cause, why);
-    assert.equal(causeOfEnd("revoked"), "revoked");
+    for (const [why, cause] of ENDS)
+      assert.equal(causeOfEnd(why, null), cause, why);
+    assert.equal(causeOfEnd("revoked", null), "revoked");
   });
 
   void it("takes only an end somebody asked for as stopped, not words that begin the same", () => {
-    assert.equal(causeOfEnd("stopped reporting"), "machine-lost");
-    assert.equal(causeOfEnd("stopped 3 times in a row"), "machine-lost");
+    assert.equal(causeOfEnd("stopped by ada", null), "stopped");
+    assert.equal(causeOfEnd("stopped reporting", null), "machine-lost");
+    assert.equal(causeOfEnd("stopped 3 times in a row", null), "machine-lost");
   });
 
   void it("takes the runner's cause for a refused wake, but a spent budget's words over it", () => {
@@ -338,6 +340,19 @@ void describe("ending: a move's cause, read as it arrives", () => {
       "budget",
     );
     assert.equal(causeOfRefusal("failed: no", null), "wake-refused");
+  });
+
+  void it("takes the words over a cause for a reason none of the others names, and no other", () => {
+    const key = "failed: There's no Claude credential for this agent";
+    assert.equal(causeOfRefusal(key, "wake-refused"), "no-key");
+    assert.equal(causeOfRefusal(key, "disk-full"), "disk-full");
+    assert.equal(causeOfRefusal("failed: no", "start-failed"), "start-failed");
+    assert.equal(
+      causeOfEnd("failed: " + "git clone: no", "start-failed"),
+      "fetch-failed",
+    );
+    assert.equal(causeOfEnd("something new", "ended"), "ended");
+    assert.equal(causeOfEnd("stopped", "machine-lost"), "machine-lost");
   });
 });
 
@@ -395,7 +410,7 @@ void describe("ending: a failure in a notice, in plain words", () => {
     detail,
   });
   const failed = (detail: string) =>
-    toldOf({ cause: causeOfEnd("failed: " + detail), detail });
+    toldOf({ cause: causeOfEnd("failed: " + detail, null), detail });
   void it("says the person's causes with their act, and githost's own in its words", () => {
     assert.deepEqual(failed("claude: not logged in on this machine"), {
       words: "can't use your Claude login",
@@ -512,7 +527,7 @@ void describe("ending: a failure in a notice, in plain words", () => {
   });
   void it("says a stop nothing confirmed may still be running, and opens its sessions", () => {
     const stopped = (detail: string) =>
-      toldOf({ cause: causeOfEnd(detail), detail });
+      toldOf({ cause: causeOfEnd(detail, null), detail });
     for (const detail of [
       "stopped, not confirmed: its runner didn't answer within 25 minutes",
       "stopped; its runner didn't finish stopping within the hour",

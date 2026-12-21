@@ -5434,6 +5434,12 @@ describe("a session that kept no cause (session-stop-cause/0002)", () => {
     };
     expect(await again("stopCause = NULL")).toEqual({ stopCause: "budget" });
     expect(await again("stopCause = 'limit'")).toEqual({ stopCause: "limit" });
+    // Its runner's general cause, where the words say which.
+    expect(
+      await again(
+        "stopCause = 'wake-refused', wakeRefused = 'failed: There''s no Claude credential for this agent'",
+      ),
+    ).toEqual({ stopCause: "no-key" });
     expect(await again("stopCause = NULL, wakeRefused = NULL")).toEqual({
       stopCause: null,
     });

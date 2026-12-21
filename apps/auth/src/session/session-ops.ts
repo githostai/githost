@@ -1247,7 +1247,7 @@ function undo(
     } else
       SessionSql.move(context.sql, ref, "ended", now, {
         why,
-        cause: Ending.causeOfEnd(why),
+        cause: Ending.causeOfEnd(why, null),
       });
     if (renewed !== null) {
       SessionSql.revert(context.sql, renewed.ref, renewed.state, renewed.since);
@@ -2718,7 +2718,7 @@ async function failPrepare(
         context,
         agent,
         "start",
-        { cause: Ending.causeOfEnd("failed: " + why), detail: why },
+        { cause: Ending.causeOfEnd("failed: " + why, null), detail: why },
         session.cause === null ? undefined : broughtBy(session.cause),
       ),
       "ended",
@@ -6449,12 +6449,12 @@ function isBack(
 }
 
 /**
- * A move's cause: what its runner named, else what its words say, so the session keeps one whoever
+ * A move's cause: what its runner named, else (or where that's a general one) what its words say, so the session keeps one whoever
  * its runner is. Null for a move that needs none. One auth's table doesn't have yet is read as none.
  */
 function causeOfMove(body: Session.MovedBody): Cause | null {
   const named = causeOfWire(body.cause);
-  if (body.state === "ended") return named ?? Ending.causeOfEnd(body.why ?? "");
+  if (body.state === "ended") return Ending.causeOfEnd(body.why ?? "", named);
   return body.state === "asleep" && body.why !== null
     ? Ending.causeOfRefusal(body.why, named)
     : null;

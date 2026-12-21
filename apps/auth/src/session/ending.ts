@@ -417,12 +417,33 @@ interface EndingFacts {
   readonly place?: Place | null | undefined;
 }
 
-/** The cause of an end in its `endedWhy`'s words: what whoever ended it said, or the runner's text. */
-function causeOfEnd(why: string): Cause {
+/** The causes for a reason none of the others names: where the words say one that is, it's that. */
+const GENERAL: ReadonlySet<Cause> = new Set([
+  "wake-refused",
+  "start-failed",
+  "ended",
+]);
+
+/** The cause its runner named (`reported`), unless that's a general one and the words say which. */
+const specific = (reported: Cause | null, read: Cause): Cause =>
+  reported === null || (GENERAL.has(reported) && !GENERAL.has(read))
+    ? read
+    : reported;
+
+/**
+ * The cause of an end: its runner's (`reported`), or in its `endedWhy`'s words, what whoever ended it
+ * said or the runner's text.
+ */
+function causeOfEnd(why: string, reported: Cause | null): Cause {
+  return specific(reported, endInWords(why));
+}
+
+function endInWords(why: string): Cause {
   // Asked for, whatever the runner added: "stopped, not confirmed: …", "retired; its folder was kept: …".
   if (/^stopped, not confirmed|^stopped; its runner didn't/.test(why))
     return "stop-unconfirmed";
-  if (/^stopped(?:[,;:]|$)/.test(why)) return "stopped";
+  // "stopped by ada" is githostd's, of a stop it was sent.
+  if (/^stopped(?:[,;:]| by |$)/.test(why)) return "stopped";
   if (why === "revoked") return "revoked";
   if (why.startsWith("renewed")) return "renewed";
   if (why.startsWith("retired")) return "retired";
@@ -437,16 +458,18 @@ function causeOfEnd(why: string): Cause {
 const LAST_TURN = /^its last turn failed: ?/;
 
 /**
- * The cause of a refused wake, or of a last turn that failed for good, in the runner's words. A turn
- * the model proxy refused for a spent budget waits on funds, whatever the runner called it
- * (`reported`): funding it wakes it where it stopped (githost#126).
+ * The cause of a refused wake, or of a last turn that failed for good: its runner's (`reported`), or
+ * in the runner's words. A turn the model proxy refused for a spent budget waits on funds, whatever the
+ * runner called it: funding it wakes it where it stopped (githost#126).
  */
 function causeOfRefusal(why: string, reported: Cause | null): Cause {
-  const text = why.replace(/^failed: /, "");
+  const read = refusalInWords(why.replace(/^failed: /, ""));
+  return read === "budget" ? read : specific(reported, read);
+}
+
+function refusalInWords(text: string): Cause {
   const read = causeOfText(text);
-  if (read === "budget") return read;
-  if (reported !== null) return reported;
-  if (!LAST_TURN.test(text)) return read ?? "wake-refused";
+  if (read === "budget" || !LAST_TURN.test(text)) return read ?? "wake-refused";
   switch (causeOfText(text.replace(LAST_TURN, ""))) {
     case "limit":
       return "limit";
