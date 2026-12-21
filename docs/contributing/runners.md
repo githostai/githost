@@ -61,6 +61,24 @@ On the computer's side, only an answered ping proves a connection: writes into a
 
 **Removing a computer** ends its sessions and their tokens in the same request. githostd learns of it when its credential is refused, stops its agents, keeps their folders and exits cleanly, so the service manager doesn't start it again. Its confirmation, while the computer is online with sessions on it, offers to stop them first (githost#245): the page calls the queue's `POST /sessions/stop` once, which queues each live session's stop as an agent's own would be, so githostd pushes its work, and tells each agent's Account it's stopping, with `by` on the move naming who asked (the outbox's `by_id`). Each agent's person then sees who stopped it, as for a stop on its own page.
 
+## Workflow jobs
+
+A computer also takes the `self-hosted` workflow jobs of the repositories its person offered it to
+([#463](https://githost.ai/githost/githost/issues/463); [How a workflow runs](ci-runner.md#a-job-on-a-persons-computer)).
+A `workflow` job in its queue carries only the job's id. githostd takes the job itself on its own credential,
+answers the queue at once, and runs it on a thread with `githost-job-runner`'s `one::run` (`workflows.rs`).
+The job's folder is under githostd's home and is deleted when the job ends. Going on as a newer version waits
+for a workflow job, which nothing could adopt. Stopping githostd cancels its jobs before its socket closes. A
+workflow job never waits in line on a computer that's offline: when the computer is lost, its workflow jobs are
+dropped, and githost's pump sends them elsewhere. Windows takes none (`workflows_windows.rs`): the job runner
+is Unix's.
+
+**A job runs as the person, with nothing walling it off.** A wall around githostd's folder and the agents'
+would look like protection and not be it: a job can write to the person's home folder, where builds keep their
+caches, and what it leaves there the person or an agent may run later. Closing the home folder would break the
+builds people offer a computer for. So the offer says what's true, and what protects the person is whose jobs
+come ([How a workflow runs](ci-runner.md#a-job-on-a-persons-computer)).
+
 ## Keeping agents on one computer apart
 
 In a container there's one agent, and the container is the wall. On a person's computer, Claude Code's sandbox holds each session's shell, and `githostd guard`, a hook, decides each call of Claude Code's own tools. `walls.rs` opens with how each way in is closed.
@@ -193,6 +211,8 @@ A codespace is a person's computer that githost runs (githost/program#474). The 
 - **How many agents it runs at once is its person's,** as on their computer: `capacity` in githost-runner's `config.json` there, read at each start (`codespace_capacity`). The first time, it's written from the codespace's size, 2 GiB of memory each (packages/lib's `AGENT_SIZE_ROOM`, the number the form shows), and the saved disk keeps it. A file without a usable number leaves the size's, and isn't rewritten. Standing by says it in the laptop's words: "Up to N at once (`capacity` in …)." Its reports carry it, and githost follows them (runner-queue's `noteHeard`).
 - **Until it stands by and somebody is signed in, starts and wakes wait in the queue.** They aren't handed, boot nothing and don't fail for having waited; stops and retires always go. `POST /jobs` answers every reason that holds one (`waits`).
 - **It never exits for being idle.** Saving the disk takes a container that's still up, so githost asks it to rest (`POST /machine/rest` on the machine's door): no more jobs, each agent asleep, everything written. Then it's saved and stopped, or told to `rise`.
+- **It sleeps by two clocks** (`apps/engine/src/codespace-awake.ts`). githostd tells apart a clear act (typing, saving a file, opening something) and a sign that may be nobody (a page or an editor talking to itself), and says when each last happened (`GET /used`). With neither for its idle time, it sleeps. Signs alone keep it up for 4 hours after the last clear act, which is a guess. An agent at work and a start by githost are clear acts, so the hours begin as an agent's turn ends. A start that waits for a sign-in isn't work. An agent's container is ended after its longest run, and a codespace never is.
+- **A sign-in is on the saved disk at once.** When Claude Code writes one, or renews it, githostd asks for the whole disk to be saved (`disk_save.rs`), without a time limit and while everything goes on. Otherwise a machine that died before its next save would come back with a sign-in that may no longer work.
 
 ## Building and releasing githost-runner
 

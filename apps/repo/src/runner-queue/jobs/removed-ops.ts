@@ -31,11 +31,13 @@ function endAll(context: Ctx.Context, now: number): void {
       if (job.kind === "fresh" && ends !== undefined)
         SessionsOps.moveSession(context, ends, "ended", now, {
           why: "renewed",
+          cause: "renewed",
         });
     }
   for (const s of SessionsSql.selectLive(sql))
     SessionsOps.moveSession(context, s.id, "ended", now, {
       why: REMOVED_WHY,
+      cause: "computer-removed",
       incident: "computer-removed:" + entity.runnerId,
     });
   const last = open.at(-1);

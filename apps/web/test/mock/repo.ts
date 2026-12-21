@@ -6004,6 +6004,34 @@ export class RunnerQueueDomain {
     // Its person stops every session on it (githost#245): the rack's two.
     if (own !== null && key === "POST /sessions/stop")
       return json({ stopped: this.name === "rr2" ? 2 : 1 });
+    // What it does with workflow jobs (githost#463): the laptop takes them for atlas; the rack is
+    // Windows, so it takes none.
+    if (own !== null && key === "GET /workflows")
+      return json({
+        name: this.name === "rr2" ? "rack" : "laptop",
+        os: this.name === "rr2" ? null : "macos",
+        arch: this.name === "rr2" ? null : "arm64",
+        refused:
+          this.name === "rr2"
+            ? "githost-runner runs workflow jobs on Linux and macOS. On Windows, run it in WSL for them"
+            : null,
+        repos:
+          this.name === "rr2"
+            ? []
+            : [
+                {
+                  repoId: 7,
+                  fullName: "acceptance/atlas",
+                  offeredBy: 101,
+                  offeredAt: now - 3 * H,
+                },
+              ],
+      });
+    if (own !== null && url.pathname.startsWith("/workflows/")) {
+      if (request.method === "DELETE")
+        return new Response(null, { status: 204 });
+      return json({});
+    }
     if (own === null || key !== "GET /")
       return json({ type: "not-found", message: "Not Found" }, 404);
     return json({
