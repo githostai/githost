@@ -4,7 +4,6 @@
 // refused at repo (401 grant-stale). Grants don't nest (#105): an agent's grant is bounded by what its
 // owner allows, never by its maker's or its setter's, except where a person chose it (Agents.Chosen).
 import {
-  MAX_CLAIMS_CHAIN,
   MAX_GRANT_PATHS,
   checkGrantVersion,
   type Principal,
@@ -26,11 +25,7 @@ import * as CreatorPath from "@githost/lib/creator-path";
 import { countItems } from "@githost/lib/row-meter-part";
 import { HttpError } from "@githost/lib/http-error";
 import { skipParam } from "@githost/lib/page-skip";
-import {
-  AGENT_IDS,
-  accountByLoginNow,
-  isAgentId,
-} from "@githost/directory/read";
+import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { putAgent, markAgent, takeIdBlock } from "@githost/directory/accounts";
 import * as CodespacesClient from "@githost/repo/codespaces-client";
 import * as TenantClient from "@githost/repo/tenant";
@@ -51,7 +46,6 @@ import * as BudgetOps from "../budget/budget-ops.ts";
 import * as CodespacesOps from "../codespaces/codespaces-ops.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
 import * as StopOps from "../stop/stop-ops.ts";
-import * as Stop from "../stop/stop.ts";
 import * as CredentialClient from "../credential/credential-client.ts";
 import type * as Credential from "../credential/credential.ts";
 import * as CredentialSql from "../credential/credential-sql.ts";
@@ -92,35 +86,7 @@ function parseGrantBody(body: unknown, now: number): Agents.GrantBody {
   return {
     grant: grant === null ? null : parseGrant(grant, now),
     version: version === null ? null : parseVersion(version),
-    chosen: parseChosen(body["chosen"], now),
   };
-}
-
-/**
- * A restore's person's choice, as its backup kept it: `by` a person's id (an agent chooses none), `at`
- * no later than now, and a grant of the stored shape (its end may have passed since).
- */
-function parseChosen(value: unknown, now: number): Agents.Chosen | null {
-  if (value === undefined || value === null) return null;
-  if (!AccountOps.isRecord(value)) throw invalid("chosen: {by, at, grant}");
-  const { by, at } = value;
-  if (
-    typeof by !== "number" ||
-    !Number.isSafeInteger(by) ||
-    by <= 0 ||
-    isAgentId(by)
-  )
-    throw invalid("chosen.by: the person who chose it, by id");
-  if (
-    typeof at !== "number" ||
-    !Number.isSafeInteger(at) ||
-    at <= 0 ||
-    at > now
-  )
-    throw invalid("chosen.at: when, in milliseconds, not ahead");
-  const grant = Agents.readGrant(value["grant"]);
-  if (typeof grant === "string") throw invalid("chosen.grant: " + grant);
-  return { by, at, grant };
 }
 
 /** A grant's version, as a body carries it. */
@@ -218,7 +184,6 @@ function constructGrant(
   chosen: Agents.Chosen | null,
   mayStart: boolean,
   now: number,
-  restoredEnd?: number | null,
 ): void {
   const { sql, entity } = context;
   AgentsSql.upsertGrant(sql, entity.accountId, { version: 0, grant });
@@ -232,11 +197,7 @@ function constructGrant(
       accountId: entity.accountId,
       version: 0,
       grant,
-      // A restored agent's stop, made with it (StopOps.construct); else none yet.
       stopped: StopOps.homeFactOf(context),
-      // A restored agent's end where it was backed up, which its home keeps instead of taking this
-      // first grant, empty, as one.
-      ...(restoredEnd === undefined ? {} : { restoredEnd }),
     },
     now,
   );
@@ -314,8 +275,7 @@ async function requireGrantReader(
   const { sql, entity } = access.context;
   const chain = AgentsSql.selectTree(sql, entity.accountId)?.chain ?? [];
   if (await AccountOps.isChainMember(access, chain)) return;
-  // A person's credential, or S(api, instance-export) for one (isSiteAdminReading): GET /grant only reads.
-  if (await AccountOps.isSiteAdminReading(access)) return;
+  if (await AccountOps.isSiteAdmin(access)) return;
   throw forbidden(
     "Only this agent, its owner, an account above it or an owner of its organization reads its grant",
   );
@@ -578,11 +538,6 @@ async function setGrant(
   const { context } = access;
   const { sql, entity } = context;
   if (entity.type !== "Bot") throw notAnAgent();
-  if (isServiceClaim(access, "api", "admin"))
-    return await setRestoredGrant(access, body.grant, body.chosen ?? null, now);
-  // A person's choice is made by setting the grant, never written as such: a restore puts one back.
-  if (body.chosen !== undefined && body.chosen !== null)
-    throw invalid("chosen: only a restore puts back a person's choice");
   const caller = AccountOps.principalOf(access);
   if (caller?.kind === "agent")
     return await setGrantAsAgent(access, caller.id, body, now);
@@ -959,46 +914,6 @@ function requireWithinToken(
     throw invalid("grant: wider than the token (" + excess.join(", ") + ")");
 }
 
-/**
- * PUT /grant from S(api, admin) (a site administrator, whom api asked auth about): a restored
- * agent's grant, set once (main's PUT /api/admin/accounts/:name/grant). Only while it has the
- * restore's empty grant (409 once set: after that it's its owner's). Grants don't nest (#105), so
- * its creator's doesn't bound it. With `chosen`, the choice a person made of it is put back as the
- * backup kept it, that person's still, and reaches the agents below it as any choice does.
- */
-async function setRestoredGrant(
-  access: Account.ContextAccess,
-  grant: Agents.Grant | null,
-  chosen: Agents.Chosen | null,
-  now: number,
-): Promise<Agents.GrantView> {
-  const { context } = access;
-  if (grant === null) throw invalid("grant: required");
-  // A retired agent stays retired: its grant is never set again, even the restore's empty one.
-  if (context.entity.retiredAt !== null)
-    throw new HttpError({
-      status: 409,
-      type: "retired",
-      message: "This agent is retired for good: make a new one",
-    });
-  const current = AgentsSql.selectGrant(context.sql, context.entity.accountId);
-  if (current === undefined) throw notAnAgent();
-  if (!Agents.isEmptyGrant(current.grant))
-    throw new HttpError({
-      status: 409,
-      type: "grant-set",
-      message: "This agent's grant is set; its owner changes it",
-    });
-  // The person's choice as the backup kept it, `by` that person still: none sets a new one here.
-  return await writeGrant(
-    access,
-    current.version,
-    grant,
-    now,
-    chosen ?? undefined,
-  );
-}
-
 /** 409 for an agent retired for good, saying so plainly of a placeholder (it was never one that acted). */
 function requireNotRetired(context: Account.Context): void {
   const { entity } = context;
@@ -1263,7 +1178,7 @@ async function stoppedOf(
     };
     // The stop its creator's leaving put says so, as the organization's agents list does.
     return StopOps.isCreatorLeft(access.context)
-      ? { reason: "creator_left", orgId: ownerId, stop }
+      ? { reason: "creator_left", orgId: ownerId }
       : {
           reason: "stopped",
           ...stop,
@@ -1276,7 +1191,7 @@ async function stoppedOf(
   const members = await membersAmong(access, ownerId, [head]);
   return members.includes(head)
     ? null
-    : { reason: "creator_left", orgId: ownerId, stop: null };
+    : { reason: "creator_left", orgId: ownerId };
 }
 
 /**
@@ -1317,8 +1232,8 @@ async function isUnavailable(
 /**
  * GET /tree: the agent's place in its tree, by id, and whether it's stopped (stoppedOf, 1). Its grant
  * and narrowings go only to the near: itself, an account in its chain (an organization's Tenant, 1),
- * its person owner, or a site administrator (their Account, 1), as whom the scheduled backup reads too
- * (isSiteAdminReading), each asked only when nothing nearer settles it. Who stopped it and why go to
+ * its person owner, or a site administrator (their Account, 1), each asked only when nothing nearer
+ * settles it. Who stopped it and why go to
  * the near and to an owner of its organization, who are whoever may read its sessions
  * (SessionOps.isReader) and an administrator; whoever sees it in its owner's list reads only that it's
  * unavailable, whatever holds it (isUnavailable, 1), and anyone else nothing of it (standingAmong, 1).
@@ -1333,7 +1248,7 @@ async function getTree(access: Account.ContextAccess): Promise<Agents.Tree> {
     AccountOps.isSelf(access) ||
     AccountOps.isPersonOwner(access) ||
     (await AccountOps.isChainMember(access, tree.chain)) ||
-    (await AccountOps.isSiteAdminReading(access));
+    (await AccountOps.isSiteAdmin(access));
   const standing = near ? "reads" : await standingAmong(access, entity.ownerId);
   const stopped =
     standing === "none"
@@ -1683,7 +1598,7 @@ interface Lineage {
   readonly chain: readonly number[];
 }
 
-/** Who asks for an agent: its creator, an agent or a person; or auth, for a restore or the acceptance interface. */
+/** Who asks for an agent: its creator, an agent or a person; or auth, for a site administrator or the acceptance interface. */
 type MadeBy = "agent" | "person" | "auth";
 /** Who makes an agent now: its lineage, and the token that does, recorded with it. */
 interface Maker extends Lineage {
@@ -1691,19 +1606,11 @@ interface Maker extends Lineage {
   readonly tokenId: string | null;
   /** When the agent's first token ends: with the one it's made on (endGivenBy); null: never. */
   readonly tokenEnd: number | null;
-  /** A restore's: the stop that stood on it, made with it (restoreOwned). Absent: none. */
-  readonly stop?: Stop.Mark | undefined;
   /**
-   * A restore's: it was the owner's already, so the most agents an owner may have, or its plan allows,
-   * doesn't refuse it. Either can have been set below what the owner had. Absent: a new agent.
+   * A site administrator's act: the most agents an owner may have, or its plan allows, doesn't refuse
+   * it. Absent: the owner's or an agent's own, which they do.
    */
-  readonly restored?: true | undefined;
-  /** A restore's: when it was made, as the backup has it (never ahead). Absent: now. */
-  readonly createdAt?: number | undefined;
-  /** A restore's: when its access last ended where it was backed up (null: never). Absent: can't say. */
-  readonly endedAt?: number | null | undefined;
-  /** A restore's: its ids on the instances the backup came from (githost#197). Absent: none. */
-  readonly formerIds?: readonly number[] | undefined;
+  readonly byAdmin?: true | undefined;
 }
 
 /** An owned agent made, with its first token when one was asked for. */
@@ -2012,7 +1919,7 @@ async function makeOwned(
   if (held === undefined) {
     const most = CapsOps.capOf(context, "agents");
     if (
-      lineage.restored !== true &&
+      lineage.byAdmin !== true &&
       AgentsSql.selectLiveCount(context.sql) >= most
     )
       throw new HttpError({
@@ -2034,7 +1941,7 @@ async function makeOwned(
           login +
           " was a retired agent's name: a name isn't given to another agent",
       });
-    if (lineage.restored !== true) PlanOps.requireAgentRoom(context);
+    if (lineage.byAdmin !== true) PlanOps.requireAgentRoom(context);
     if (owner.type === "Organization") await requireNoTeam(access, body.name);
     const accountId = await nextId(context);
     // After the await: the name may have been taken meanwhile.
@@ -2049,7 +1956,7 @@ async function makeOwned(
       name: body.name,
       displayName: body.displayName ?? body.name,
       creatorId,
-      createdAt: lineage.createdAt ?? now,
+      createdAt: now,
       placeholder: false,
     });
   }
@@ -2115,9 +2022,6 @@ async function makeOwned(
         chain,
         budget: body.budget,
         budgetId,
-        ...(lineage.stop === undefined ? {} : { stop: lineage.stop }),
-        ...(lineage.endedAt === undefined ? {} : { endedAt: lineage.endedAt }),
-        createdAt: lineage.createdAt,
       },
     );
   } catch (error) {
@@ -2156,9 +2060,8 @@ async function makeOwned(
       ownerId: owner.accountId,
       name: body.name,
       makerId: creatorId,
-      formerIds: lineage.formerIds,
     },
-    lineage.createdAt ?? now,
+    now,
   );
   // For its creator, who the token is recorded as made by (it ends if they leave its org).
   const token = firstToken
@@ -2243,21 +2146,10 @@ function parseStandingLost(body: unknown): Agents.MemberLeftBody {
   return { memberId, at };
 }
 
-/** POST /agents/restore's body: main's restore fields (scripts/backup.ts), 422 when malformed. */
-function parseRestoreBody(body: unknown): Agents.RebuildBody {
+/** POST /agents/by-admin's body, 422 when malformed. */
+function parseAdminCreateBody(body: unknown): Agents.AdminCreateBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const {
-    name,
-    displayName,
-    creator,
-    grant,
-    token,
-    stopped,
-    mayStart,
-    createdAt,
-    formerIds,
-    endedAt,
-  } = body;
+  const { name, displayName, token } = body;
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -2269,248 +2161,45 @@ function parseRestoreBody(body: unknown): Agents.RebuildBody {
     (typeof displayName !== "string" || displayName.length > Account.MAX_NAME)
   )
     throw invalid("displayName: null or at most " + Account.MAX_NAME);
-  if (creator !== null && (typeof creator !== "string" || creator.length > 201))
-    throw invalid("creator: null or a login");
-  if (grant !== null && grant !== "pending" && grant !== "empty")
-    throw invalid('grant: null, "pending" or "empty"');
   if (typeof token !== "boolean") throw invalid("token: true or false");
-  if (typeof mayStart !== "boolean")
-    throw invalid("mayStart: whether it may start agents, true or false");
-  if (
-    createdAt !== undefined &&
-    createdAt !== null &&
-    (!isId(createdAt) || createdAt > Date.now())
-  )
-    throw invalid("createdAt: null or a time in ms, not ahead");
-  if (
-    formerIds !== undefined &&
-    !(
-      Array.isArray(formerIds) &&
-      formerIds.length <= 100 &&
-      formerIds.every((x) => isId(x))
-    )
-  )
-    throw invalid("formerIds: at most 100 agent ids");
-  if (endedAt !== undefined && endedAt !== null && !isId(endedAt))
-    throw invalid("endedAt: absent, null or a time in ms");
-  return {
-    createdAt: createdAt ?? null,
-    formerIds: Array.isArray(formerIds) ? formerIds.filter(isId) : [],
-    name,
-    displayName,
-    creator: creator === "" ? null : creator,
-    grant,
-    token,
-    stopped: parseRestoredStop(stopped),
-    mayStart,
-    ...(endedAt === undefined ? {} : { endedAt }),
-  };
-}
-
-/** A restore's `stopped`: {by, at, rank, why}, or null or absent for none. 422 when malformed. */
-function parseRestoredStop(value: unknown): Agents.RestoredStop | null {
-  if (value === undefined || value === null) return null;
-  const shape =
-    "stopped: null or {by: a login, at: a time in ms, rank: agent, person or owner, why}";
-  if (!AccountOps.isRecord(value)) throw invalid(shape);
-  const { by, at, rank, why } = value;
-  if (
-    typeof by !== "string" ||
-    by === "" ||
-    by.length > 201 ||
-    !isId(at) ||
-    (rank !== "agent" && rank !== "person" && rank !== "owner") ||
-    typeof why !== "string" ||
-    why.length > Stop.MAX_WHY
-  )
-    throw invalid(shape);
-  return { by, at, rank, why };
+  return { name, displayName, token };
 }
 
 /**
- * The stop a restored agent is made under: as the backup has it, when, as what and why, and who by
- * their login then. Their id is one of this owner's agents by that name, for a stop an agent made
- * (where it stands in the restored chain says who may lift it, StopOps.compare); anyone else's is the
- * restoring administrator's, whose act this is. A person here with the same login is never taken
- * for them: who may lift a person's or an owner's stop is judged by rank alone, so their id would
- * only put a stranger's name in the audit log. The stop an organization put as the agent's creator left
- * is this organization's again, so an adopt lifts it (StopOps.isCreatorLeft). One put before the
- * organization was renamed names its old login, so it's the administrator's: an owner lifts it by
- * starting the agent again, not by adopting it.
+ * POST /agents/by-admin (S(api, admin): a site administrator, whom api asked auth about): an agent
+ * of this person's or organization's, with no grant, made by the owner itself, the root of its chain.
  */
-function restoredStop(
-  context: Account.Context,
-  stopped: Agents.RestoredStop,
-  adminId: number,
-): Stop.Mark {
-  const owner = context.entity;
-  const slash = stopped.by.indexOf("/");
-  const agent =
-    stopped.rank === "agent" &&
-    slash > 0 &&
-    stopped.by.slice(0, slash).toLowerCase() === owner.login.toLowerCase()
-      ? AgentsSql.selectLiveByName(context.sql, stopped.by.slice(slash + 1))
-      : undefined;
-  const byOrg =
-    owner.type === "Organization" &&
-    stopped.rank === "owner" &&
-    stopped.why === Stop.CREATOR_LEFT_WHY &&
-    stopped.by.toLowerCase() === owner.login.toLowerCase();
-  return {
-    at: stopped.at,
-    by: {
-      id:
-        agent?.made === true
-          ? agent.accountId
-          : byOrg
-            ? owner.accountId
-            : adminId,
-      login: stopped.by,
-      rank: stopped.rank,
-    },
-    why: stopped.why,
-  };
-}
-
-/**
- * The lineage a restored agent's creator gives it, by login: the owner itself (a person's agent),
- * any person here (an organization's, the directory, 1), or another of this owner's agents, whose
- * chain is walked up this owner's own list (no call). Undefined when the creator isn't here, isn't
- * one who could have made it, or its chain is already as long as a chain may be.
- */
-async function restoredLineage(
-  context: Account.Context,
-  creator: string,
-): Promise<Lineage | undefined> {
-  const owner = context.entity;
-  const slash = creator.indexOf("/");
-  if (slash >= 0) {
-    if (creator.slice(0, slash).toLowerCase() !== owner.login.toLowerCase())
-      return undefined;
-    const chain: number[] = [];
-    let agent = AgentsSql.selectLiveByName(
-      context.sql,
-      creator.slice(slash + 1),
-    );
-    if (agent === undefined || !agent.made) return undefined;
-    // Up this owner's agents to the person (or the organization) at the root.
-    for (;;) {
-      chain.push(agent.accountId);
-      if (chain.length >= MAX_CLAIMS_CHAIN) return undefined;
-      const up = agent.creatorId;
-      agent = AgentsSql.selectOwned(context.sql, up);
-      if (agent === undefined) {
-        chain.push(up);
-        break;
-      }
-    }
-    const [first] = chain;
-    return first === undefined ? undefined : { creatorId: first, chain };
-  }
-  if (owner.type === "User")
-    return creator.toLowerCase() === owner.login.toLowerCase()
-      ? { creatorId: owner.accountId, chain: [owner.accountId] }
-      : undefined;
-  // Whether they may make an agent is decided from them as they stand now.
-  const person = await accountByLoginNow(context.directory, creator);
-  return person !== undefined &&
-    person.type === "User" &&
-    !person.revoked &&
-    person.retiredAt === undefined
-    ? { creatorId: person.id, chain: [person.id] }
-    : undefined;
-}
-
-/**
- * POST /agents/restore (S(api, admin): a site administrator, whom api asked auth about): an agent
- * rebuilt from a backup no wider than it was, as main's restoreTree. Made by its creator when that
- * resolves; else by the person who owns it, or for an organization's by the organization itself (a
- * root, as main's had none). An unresolved creator, a grant to come, or "empty" leaves it the empty
- * grant, no access, until a site administrator sets it once (PUT /grant). No token unless asked.
- */
-async function restoreOwned(
+async function makeByAdmin(
   access: Account.ContextAccess,
-  body: Agents.RebuildBody,
+  body: Agents.AdminCreateBody,
   now: number,
-): Promise<Agents.Rebuilt> {
-  const { context } = access;
-  const owner = context.entity;
+): Promise<Agents.AdminMade> {
+  const { entity: owner } = access.context;
   if (owner.type === "Bot")
     throw invalid("An agent's agents are made by its owner");
-  // The end its backup carried is taken from the instance's restore alone (githost#188): it decides
-  // which keys the agent's home holds over, so a site administrator's own word doesn't set it.
-  if (
-    body.endedAt !== undefined &&
-    AccountOps.principalOf(access)?.credential.kind !== "instance-restore"
-  )
-    throw forbidden("An agent's end is restored by the instance's restore");
-  const asked =
-    body.creator === null
-      ? undefined
-      : await restoredLineage(context, body.creator);
-  const creator: Agents.Rebuilt["report"]["creator"] =
-    body.creator === null ? "none" : asked === undefined ? "unresolved" : "ok";
-  const lineage = asked ?? {
-    creatorId: owner.accountId,
-    chain: [owner.accountId],
-  };
-  const grant: Agents.Rebuilt["report"]["grant"] =
-    body.grant === "empty" || creator === "unresolved"
-      ? "empty"
-      : body.grant === "pending"
-        ? "pending"
-        : "none";
-  const made = await makeOwned(
+  const { agent, token } = await makeOwned(
     access,
     {
       name: body.name,
       displayName: body.displayName,
       budget: null,
-      grant: grant === "none" ? null : Agents.EMPTY_GRANT,
-      // As the backup kept it (githost#530).
-      mayStart: body.mayStart,
-      // An account's secrets are in no backup, so there are none to give.
+      grant: null,
+      mayStart: true,
+      // Made by an administrator, it's given none of its person's secrets.
       secrets: [],
     },
-    // A site administrator's restore, which api asked auth about: no token of the creator's made it.
-    // A stop that stood is made with it, so it's never here unstopped.
+    // No token of the owner's made it.
     {
-      ...lineage,
+      creatorId: owner.accountId,
+      chain: [owner.accountId],
       tokenId: null,
       tokenEnd: null,
-      restored: true,
-      ...(body.createdAt === null ? {} : { createdAt: body.createdAt }),
-      ...(body.formerIds === undefined || body.formerIds.length === 0
-        ? {}
-        : { formerIds: body.formerIds }),
-      ...(body.endedAt === undefined ? {} : { endedAt: body.endedAt }),
-      ...(body.stopped === null
-        ? {}
-        : {
-            stop: restoredStop(context, body.stopped, restoringAdmin(access)),
-          }),
+      byAdmin: true,
     },
     now,
     body.token,
   );
-  return { agent: made.agent, token: made.token, report: { creator, grant } };
-}
-
-/** The site administrator a restore's S(api, admin) acts for (the route accepts nothing else). */
-function restoringAdmin(access: Account.ContextAccess): number {
-  const { caller } = access;
-  if (caller.kind === "claims" && caller.opened.claims.kind === "service") {
-    const { acting } = caller.opened.claims;
-    if (acting.kind === "for") return acting.id;
-    // api acting on the administrator's own seal, the instance's restore's or their sign-in's.
-    if (acting.kind === "on" && acting.claims.kind === "user")
-      return acting.claims.id;
-  }
-  throw new HttpError({
-    status: 403,
-    type: "forbidden",
-    message: "Only a site administrator's restore puts back a stop",
-  });
+  return { agent, token };
 }
 
 /** POST /agents/placeholders' body: a name as an agent's, and the identity's time. 422 when malformed. */
@@ -2519,7 +2208,7 @@ function parsePlaceholderBody(
   now: number,
 ): Agents.PlaceholderBody {
   if (!AccountOps.isRecord(body)) throw invalid("Expected an object");
-  const { name, createdAt, formerIds } = body;
+  const { name, createdAt } = body;
   if (typeof name === "string" && reservedAgentName(name))
     throw invalid(`invalid login: "${name}" is reserved`);
   if (typeof name !== "string" || !validAgentName(name))
@@ -2530,58 +2219,24 @@ function parsePlaceholderBody(
     throw invalid(
       "created_at: null, or a time in the past (shown as when it was made)",
     );
-  if (
-    formerIds !== undefined &&
-    !(
-      Array.isArray(formerIds) &&
-      formerIds.length <= 100 &&
-      formerIds.every((x) => isId(x))
-    )
-  )
-    throw invalid("formerIds: at most 100 agent ids");
-  return {
-    name,
-    createdAt,
-    formerIds: Array.isArray(formerIds) ? formerIds.filter(isId) : [],
-  };
+  return { name, createdAt };
 }
 
 /**
  * Who may make a placeholder here: an owner of the organization (its Tenant says, 1) on a
  * full credential or their token that manages its agents, never a session's; or one of its agents
  * rooted in an owner: its person still an owner (1), and it may start agents, its grant not ended
- * (its Account, 1). Or, at a person's Account too, a site administrator restoring a backup
- * (S(api, admin), whom api asked auth about), for a retired agent its history names; only that one
- * says what ids it had. Who it is, for the audit log.
+ * (its Account, 1). Who it is, for the audit log.
  */
 async function requirePlaceholderMaker(
   access: Account.ContextAccess,
-  body: Agents.PlaceholderBody,
   now: number,
 ): Promise<number> {
   const { context } = access;
   const org = context.entity;
   const principal = AccountOps.principalOf(access);
-  // An agent owns no agents, whoever asks.
-  if (org.type === "Bot")
-    throw invalid("Placeholders are a person's or an organization's");
-  const { caller } = access;
-  if (
-    caller.kind === "claims" &&
-    caller.opened.iss === "api" &&
-    caller.opened.claims.kind === "service" &&
-    caller.opened.claims.purpose === "admin" &&
-    caller.opened.claims.acting.kind === "for"
-  )
-    return caller.opened.claims.acting.id;
   if (org.type !== "Organization")
     throw invalid("Placeholders are an organization's");
-  if ((body.formerIds ?? []).length > 0)
-    throw new HttpError({
-      status: 403,
-      type: "forbidden",
-      message: "Only a restore says what ids an agent had before",
-    });
   const refused = new HttpError({
     status: 403,
     type: "forbidden",
@@ -2624,9 +2279,7 @@ async function requirePlaceholderMaker(
 
 /**
  * POST /agents/placeholders: at an organization, an agent `org/name` for an identity from before
- * githost, or at a person or an organization, one a restored backup's history names that was retired
- * before it (githost#596). Made already retired, so history can name
- * it. It has no credential, no session, no budget and the empty grant, and every path that could
+ * githost. Made already retired, so history can name it. It has no credential, no session, no budget and the empty grant, and every path that could
  * revive or empower an agent refuses it, as it does any retired agent. A name a real agent has or
  * had (live or retired) is 409, naming it, so an importer maps to that one and no twin is made; a
  * placeholder there already is answered again (200, `created: false`). Its owner is its
@@ -2642,7 +2295,7 @@ async function makePlaceholder(
   const { context } = access;
   const org = context.entity;
   const body = parsePlaceholderBody(raw, now);
-  const by = await requirePlaceholderMaker(access, body, now);
+  const by = await requirePlaceholderMaker(access, now);
   const login = org.login + "/" + body.name;
   const taken = (agent: AgentsSql.Owned, live: boolean): HttpError =>
     new HttpError({
@@ -2664,7 +2317,7 @@ async function makePlaceholder(
   // Live: a real agent (409), or a placeholder a call that stopped partway left, finished here.
   if (held !== undefined && !held.placeholder) throw taken(held, true);
   if (held === undefined) {
-    if (org.type === "Organization") await requireNoTeam(access, body.name);
+    await requireNoTeam(access, body.name);
     const accountId = await nextId(context);
     // After the awaits: the name may have been taken meanwhile.
     const live = AgentsSql.selectLiveByName(context.sql, body.name);
@@ -2731,9 +2384,6 @@ async function makePlaceholder(
       name: body.name,
       makerId: org.accountId,
       placeholder: true,
-      ...(body.formerIds === undefined || body.formerIds.length === 0
-        ? {}
-        : { formerIds: body.formerIds }),
     },
     body.createdAt ?? now,
   );
@@ -3152,8 +2802,8 @@ export {
   ACCEPTANCE_ORG_ID,
   createAcceptanceAgent,
   createAgent,
-  parseRestoreBody,
-  restoreOwned,
+  makeByAdmin,
+  parseAdminCreateBody,
   makePlaceholder,
   listAgents,
   listTree,

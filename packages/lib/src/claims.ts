@@ -221,19 +221,8 @@ const MAX_SEAL_AUD = ISSUER_NAMES.length;
 const MAX_TOKEN_REPOS = MAX_GRANT_REPOS;
 const MAX_TOKEN_REFS = MAX_GRANT_REFS;
 const MAX_TOKEN_PATHS = MAX_GRANT_PATHS;
-/**
- * What a token may carry beyond any repository's permissions. `instance_export: read` reads the
- * instance's whole export, for a backup job (program#375): only a site administrator's own token,
- * made signed in, with an end, no repositories and no other permission (auth's createToken), and
- * taken only by api's exportReader, which asks auth again whether its person is an administrator.
- * Never in GRANT_PERMISSIONS: no agent carries one.
- */
-const INSTANCE_PERMISSIONS = ["instance_export"] as const;
 /** The permission names a token's scopes may hold, so at most this many. */
-const TOKEN_SCOPES: readonly string[] = [
-  ...TOKEN_PERMISSIONS,
-  ...INSTANCE_PERMISSIONS,
-];
+const TOKEN_SCOPES: readonly string[] = TOKEN_PERMISSIONS;
 /**
  * A token's ref pattern, normalized, and a token's path entry, at most, in UTF-8 bytes
  * (bytes.ts utf8Length): creation, signing and this bound count the same way.
@@ -470,8 +459,7 @@ function newTokenAppId(): number {
 /**
  * What a fine-grained token may do, as GitHub names it: each permission it holds, in
  * TOKEN_PERMISSIONS' order; metadata read always, since any token sees a repository it reaches;
- * agents write for one that manages an organization's agents; and each instance permission it
- * holds (INSTANCE_PERMISSIONS). What a holder is told (api's
+ * and agents write for one that manages an organization's agents. What a holder is told (api's
  * X-Githost-Token-Permissions, mcp's whoami).
  */
 function permissionsOfToken(
@@ -484,10 +472,6 @@ function permissionsOfToken(
     else if (name === "metadata") out.push([name, "read"]);
   }
   if (token.agentsOrg !== null) out.push(["agents", "write"]);
-  for (const name of INSTANCE_PERMISSIONS) {
-    const level = token.scopes[name];
-    if (level !== undefined) out.push([name, level]);
-  }
   return out;
 }
 
@@ -565,12 +549,17 @@ type ClaimsCredential =
       readonly acts?: readonly string[];
     }
   /**
-   * A site administrator's restore of the instance from a backup (`restore` names it: the engine's
-   * RestoreDomain's id for the run), which api asks auth for on each of the restore Container's calls
-   * (apps/api/src/admin/instance-restore.ts). It never leaves api's call, and nothing but the restore's
-   * own requests (RESTORE_CALLS) is served on it.
+   * What keeps a person's codespace's unpushed work once their access to its repository ended
+   * (program#474, auth's codespace-keep-ops.ts), `codespace` naming it and `repo` its repository: a push
+   * that creates refs under the seal's token's refs, there, or in another repository its person may still
+   * push to, and nothing else anywhere (repo's can.ts keepRole). Sealed for repo alone, and only through
+   * git's front.
    */
-  | { readonly kind: "instance-restore"; readonly restore: string };
+  | {
+      readonly kind: "keep";
+      readonly codespace: string;
+      readonly repo: number;
+    };
 
 /**
  * A principal with an account: who, and the credential's own ceiling, never what they may do. No
@@ -617,10 +606,15 @@ interface ClaimsPrincipal {
   readonly stopped?: ClaimsStopped;
 }
 
-/** An agent's stop: when, ms since the epoch, and the login of who stopped it. */
+/**
+ * An agent's stop: when, ms since the epoch, and the login of who stopped it. `ending`: not the agent
+ * but the session its token is for is stopping (stopped, or moved to another computer), so that token
+ * may save its work and nothing else, while the agent goes on in its next session; `by` is githost's.
+ */
 interface ClaimsStopped {
   readonly at: number;
   readonly by: string;
+  readonly ending?: true;
 }
 
 /** A CI job's GITHUB_TOKEN: its repository, run and capped permissions. repo's to state. */
@@ -1119,6 +1113,8 @@ const KNOWN_KEYS: ReadonlySet<string> = new Set<string>([
   "expiresAt",
   "madeSignedIn",
   "opened",
+  // A keep's (program#474): a release before it refuses its seal as a later release's.
+  "codespace",
   "at",
   "by",
 ]);
@@ -1220,9 +1216,11 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
             ...(value.acts === undefined ? {} : { acts: value.acts }),
           }
         : undefined;
-    case "instance-restore":
-      return hasOnly(value, ["kind", "restore"]) && isName(value.restore)
-        ? { kind: "instance-restore", restore: value.restore }
+    case "keep":
+      return hasOnly(value, ["kind", "codespace", "repo"]) &&
+        isName(value.codespace) &&
+        isId(value.repo)
+        ? { kind: "keep", codespace: value.codespace, repo: value.repo }
         : undefined;
     case "token":
       return hasOnly(value, [
@@ -1262,14 +1260,17 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
 function parseStopped(value: unknown): ClaimsStopped | undefined | null {
   if (value === undefined) return undefined;
   return isRecord(value) &&
-    hasOnly(value, ["at", "by"]) &&
+    hasOnly(value, ["at", "by", "ending"]) &&
     typeof value.at === "number" &&
     Number.isSafeInteger(value.at) &&
     value.at >= 0 &&
     typeof value.by === "string" &&
     value.by !== "" &&
-    value.by.length <= MAX_LOGIN
-    ? { at: value.at, by: value.by }
+    value.by.length <= MAX_LOGIN &&
+    (value.ending === undefined || value.ending === true)
+    ? value.ending === true
+      ? { at: value.at, by: value.by, ending: true }
+      : { at: value.at, by: value.by }
     : null;
 }
 
@@ -1916,17 +1917,34 @@ function stoppedPrincipal(claims: Claims): ClaimsPrincipal | undefined {
 
 /** What a stopped agent hears for anything but saving its work (getAuthClaims, repo's can()). */
 function stoppedRefusal(login: string, stopped: ClaimsStopped): HttpError {
-  return new HttpError({
-    status: 403,
-    type: "agent-stopped",
-    message:
-      stopped.by +
-      " stopped you at " +
-      new Date(stopped.at).toISOString().replace(/\.\d+Z$/, "Z") +
-      ". You can save your work to a new branch under ended/" +
-      login.toLowerCase() +
-      "/ in a repository you can write to. Everything else waits until you're started again",
-  });
+  const at = new Date(stopped.at).toISOString().replace(/\.\d+Z$/, "Z");
+  const save =
+    "You can save your work to a new branch under ended/" +
+    login.toLowerCase() +
+    "/ in a repository you can write to.";
+  return stopped.ending === true
+    ? new HttpError({
+        status: 403,
+        // As a stopped agent's, so whatever reads a stop (held messages, githostd) reads this one alike.
+        type: "agent-stopped",
+        message:
+          "This session has been ending since " +
+          at +
+          ": it was stopped, or moved to another computer. " +
+          save +
+          " Everything else is refused here; your work goes on in your next session",
+      })
+    : new HttpError({
+        status: 403,
+        type: "agent-stopped",
+        message:
+          stopped.by +
+          " stopped you at " +
+          at +
+          ". " +
+          save +
+          " Everything else waits until you're started again",
+      });
 }
 
 /**
@@ -2294,7 +2312,6 @@ export {
   SEAL_PREFIX,
   SEAL_VERSION,
   GRANT_PERMISSIONS,
-  INSTANCE_PERMISSIONS,
   TOKEN_PERMISSIONS,
   permissionsOfToken,
   permissionsWithin,

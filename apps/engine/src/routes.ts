@@ -53,40 +53,13 @@ const FORWARD = 2 * SEND;
 
 const SERVICE_ROUTES: readonly Route[] = [
   {
-    aspect: "backup",
-    method: "GET",
-    path: "/backup",
-    accepts: [service(["api"], "backup")],
-    subrequests: 1,
-    summary:
-      "The scheduled backup for a site administrator (api checked with auth): BackupDomain.status (1). {running, last, report} (lib's backup-run.ts); the report names repositories.",
-  },
-  {
-    aspect: "backup",
-    method: "POST",
-    path: "/backup/run",
-    accepts: [service(["api"], "backup")],
-    subrequests: 1,
-    summary:
-      "Start the scheduled backup now (?force=1 passes over the schedule, never over a run that's going): BackupDomain.run (1). {started: true, sha} or {started: false, why}, in the cron's words.",
-  },
-  {
-    aspect: "backup",
-    method: "GET",
-    path: "/backup/newest",
-    accepts: [service(["api"], "backup.newest")],
-    subrequests: 1,
-    summary:
-      "When the newest run whose copy read back whole ended, for anyone who asks api: BackupDomain.instance (1). {at}, epoch ms or null (lib's backup-run.ts NewestBackup), and nothing else of it.",
-  },
-  {
-    aspect: "backup",
+    aspect: "instance",
     method: "GET",
     path: "/instance",
-    accepts: [service(["api"], "backup")],
-    subrequests: 1,
+    accepts: [service(["api"], "instance-status")],
+    subrequests: 0,
     summary:
-      "The instance's line for a site administrator (api checked with auth; program#393): this engine's version and when it was uploaded, and BackupDomain.instance (1): the newest verified run in counts, whether one runs. {version, deployed_at, backup, backup_running} (lib's backup-run.ts InstanceStatus), times in epoch ms.",
+      "The instance's line for a site administrator (api checked with auth; program#393): this engine's version and when it was uploaded. {version, deployed_at} (lib's instance-status.ts InstanceStatus), in epoch ms.",
   },
   {
     aspect: "plan",

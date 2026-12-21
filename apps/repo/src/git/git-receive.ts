@@ -49,6 +49,8 @@ import * as ReceivesOps from "../packs/receives-ops.ts";
 import { holdsUnreadable } from "../packs/plan.ts";
 import * as Protection from "../protection/protection.ts";
 import * as ProtectionSql from "../protection/protection-sql.ts";
+import * as CiSql from "../ci/ci-sql.ts";
+import { mostSpecific, normalizePattern } from "../repo/patterns.ts";
 import * as ProvenanceOps from "../provenance/provenance-ops.ts";
 import * as ProvenanceSql from "../provenance/provenance-sql.ts";
 import { recordedSession } from "../provenance/session.ts";
@@ -83,6 +85,8 @@ import { readPrefixes, storageKey } from "./git-fetch.ts";
 import {
   pathRefusal,
   skippedRules,
+  bypassLines,
+  unmetChecks,
   updateRefusal,
   type PushFacts,
 } from "./git-push-checks.ts";
@@ -149,7 +153,8 @@ const MAX_PUSH_BYTES = 100 * 1024 * 1024;
  * Reserved for a push whose client sent its body chunked (git does past http.postBuffer, 1 MiB):
  * its size is unknown until stored, and the settle charges what it stored. The reservation is a
  * guard on the quota, not the charge, so it needn't be the cap: reserving the cap refused small
- * pushes near the quota and let few pushes run at once.
+ * pushes near the quota and let few pushes run at once. Past what's left, it holds only that
+ * (Usage.ReserveBody.guess), so a small push isn't refused for the guess, nor told it's this size.
  */
 const UNDECLARED_PUSH_BYTES = 16 * 1024 * 1024;
 /**
@@ -206,7 +211,8 @@ async function refCheck(
   c: Command,
   rules: readonly Protection.Summary[],
 ): Promise<
-  { error: string; code?: RefusalCode | undefined } | { bypass: boolean }
+  | { error: string; code?: RefusalCode | undefined }
+  | { bypass: boolean; bypasser: boolean }
 > {
   try {
     const answer = await can(access, "contents:write", {
@@ -215,7 +221,7 @@ async function refCheck(
       create: c.old === ZERO_OID,
       rules,
     });
-    return { bypass: answer.bypass !== null };
+    return { bypass: answer.bypass !== null, bypasser: answer.bypasser };
   } catch (error) {
     if (error instanceof HttpError && error.status < 500)
       return { error: error.message, code: error.code };
@@ -436,6 +442,7 @@ async function openReceive(
   const refused: RefReport[] = [];
   const allowed: EngineCommand[] = [];
   const bypass: string[] = [];
+  const bypassers: string[] = [];
   const seen = new Set<string>();
   // The default branch is what HEAD names and a clone checks out: deleting it would leave HEAD
   // naming nothing. Choose another default first (settings), then delete it.
@@ -459,6 +466,7 @@ async function openReceive(
     else {
       allowed.push({ ref: c.ref, old: c.old, new: c.new });
       if (checked.bypass) bypass.push(c.ref);
+      if (checked.bypasser) bypassers.push(c.ref);
     }
   }
   if (allowed.length === 0 || (req.atomic && refused.length > 0))
@@ -470,15 +478,18 @@ async function openReceive(
   const repo = context.entity;
   // Deleting refs sends no pack, and an account past its limit may still do it, to free space.
   const deletes = req.commands.every((c) => c.new === ZERO_OID);
-  const reserved = deletes ? 0 : pushReservation(req.declared);
+  const asked = deletes ? 0 : pushReservation(req.declared);
   const held = await context.ports.tenant.reserve(repo.tenantId, {
     repoId: repo.repoId,
-    bytes: reserved,
+    bytes: asked,
     use: "push",
     deletes,
+    // A chunked push's size isn't known: past what's left, the commit refuses it by what it stored.
+    guess: req.declared === null || req.declared === 0,
     counted: ReplicationOps.streams(repo),
   });
   if (!held.ok) return { overLimit: held, refs: refused };
+  const reserved = held.bytes ?? asked;
 
   const now = Date.now();
   const prefix = storageKey(repo.repoId);
@@ -549,6 +560,7 @@ async function openReceive(
       },
       refused,
       bypass,
+      bypassers,
       scopes: paths.scopes,
       admin,
       act,
@@ -717,6 +729,7 @@ async function commitChecked(
     repoId: repo.repoId,
     bytes: o.bytes - reserved,
     use: "push",
+    along: reserved,
     counted: ReplicationOps.streams(repo),
   });
   if (!more.ok)
@@ -1003,10 +1016,14 @@ function applyReceive(
       changed: new Map(o.changed.map((c) => [c.ref, c.changed])),
     };
     const changed = facts.changed;
-    const rules = ProtectionSql.list(sql).map(Protection.summary);
+    const stored = ProtectionSql.list(sql);
+    const rules = stored.map(Protection.summary);
     const refusals: RefReport[] = [];
     const going: Refs.Command[] = [];
     const bypass = new Set(req.bypass);
+    const bypassers = new Set(req.bypassers);
+    // Each moved ref's required checks that hadn't passed at its new commit, said to a bypasser.
+    const unmetAt = new Map<string, readonly string[]>();
     // refs/for refs become pull requests, never refs: protection and path grants are a branch's. What
     // one changes outside its pusher's paths only keeps secrets from its runs (ci-dispatch-ops.ts).
     const proposing: Command[] = [];
@@ -1037,9 +1054,34 @@ function applyReceive(
         (oid) => RefsSql.wasTip(sql, oid),
         req.admin,
       );
+      // A branch's required checks hold a direct push as they hold a merge, as on GitHub: the new
+      // commit has passed each, or the pusher may go past the rule and is told so. One probe per
+      // required context (CiSql.checkStates), for each of the push's capped refs.
+      const checks =
+        c.new === ZERO_OID
+          ? null
+          : (mostSpecific(normalizePattern(c.ref), stored)?.rule.checks ??
+            null);
+      const unmet =
+        checks === null || checks.contexts.length === 0
+          ? []
+          : unmetChecks(
+              checks.contexts,
+              CiSql.checkStates(sql, c.new, checks.contexts, checks.runner),
+            );
+      const held =
+        unmet.length > 0 && !bypassers.has(c.ref)
+          ? {
+              error: "protected: " + unmet.join("; "),
+              code: "branch_protected" as const,
+            }
+          : null;
       // githost's own policy first, then the hooks.
       const hook = hookRefused.get(c.ref);
-      const refusal = own ?? (hook === undefined ? null : { error: hook });
+      const refusal =
+        own ?? held ?? (hook === undefined ? null : { error: hook });
+      const pastChecks = unmet.length > 0;
+      if (pastChecks) unmetAt.set(c.ref, unmet);
       if (refusal !== null) refusals.push({ ref: c.ref, ...refusal });
       else
         going.push({
@@ -1048,8 +1090,13 @@ function applyReceive(
           new: c.new,
           peeled: facts.tips.get(c.new)?.peeled ?? null,
           forced: facts.protect.get(c.ref)?.forced,
-          ...(bypass.has(c.ref) ? { reason: "bypass" as const } : {}),
-          skipped: skippedRules(c, facts, rules, bypass.has(c.ref), req.admin),
+          ...(bypass.has(c.ref) || pastChecks
+            ? { reason: "bypass" as const }
+            : {}),
+          skipped: [
+            ...skippedRules(c, facts, rules, bypass.has(c.ref), req.admin),
+            ...(pastChecks ? ["required_status_checks"] : []),
+          ],
           changed: changed.get(c.ref) ?? null,
           workflows: facts.tips.get(c.new)?.workflows,
         });
@@ -1320,6 +1367,8 @@ function applyReceive(
               " (Agent-Session trailers that aren't valid session URLs)",
           ];
     const links = [...keptLinks(sql, applied, now), ...proposed.links];
+    // What a ref that moved went past of its branch's rule, said to whoever pushed it.
+    const bypassed = bypassLines(applied, unmetAt);
     return {
       unpack: "ok",
       refs: [
@@ -1332,6 +1381,7 @@ function applyReceive(
         ...proposed.refs,
       ],
       ...(hookLines.length +
+        bypassed.length +
         told.lines.length +
         fanout.lines.length +
         ignored.length +
@@ -1341,6 +1391,7 @@ function applyReceive(
         : {
             messages: [
               ...gone.map(() => "warning: deleting a non-existent ref"),
+              ...bypassed,
               ...hookLines,
               ...fanout.lines,
               ...ignored,

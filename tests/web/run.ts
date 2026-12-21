@@ -7635,6 +7635,66 @@ jobs:
   );
 
   await check(
+    "Lock conversation from the sidebar: triage locks with a reason, the page says it, a reader isn't offered it, and Unlock opens it again",
+    async () => {
+      const issueN = await openedIssue();
+      const page = `/acceptance/atlas/issues/${issueN}`;
+      const before = await b.get(page);
+      expect(
+        before.html.includes('id="side-lock"') &&
+          before.html.includes("Lock conversation"),
+        "triage isn't offered Lock conversation",
+      );
+      const locked = await b.post(page, { action: "lock", reason: "resolved" });
+      expect(
+        locked.status === 303 &&
+          said(locked, "done") === "Locked the conversation.",
+        `lock: ${locked.status} ${said(locked, "done")}`,
+      );
+      const after = await b.get(page);
+      expect(
+        after.html.includes(
+          "The conversation is locked as resolved: only people with write access can comment.",
+        ) &&
+          after.html.includes("locked the conversation as resolved") &&
+          after.html.includes('value="unlock"'),
+        "the locked page doesn't say why, or offer Unlock",
+      );
+      const wire = await api<{
+        locked: boolean;
+        active_lock_reason: string | null;
+      }>("GET", `/api/v3/repos/acceptance/atlas/issues/${issueN}`);
+      expect(
+        wire.locked && wire.active_lock_reason === "resolved",
+        `the API reads ${JSON.stringify(wire)}`,
+      );
+      const v = await audit(page, after.html);
+      expect(v.length === 0, v.join("\n    "));
+      const rb = browser();
+      await rb.post("/signin", {
+        name: AGENT_LOGIN("critic"),
+        token: critic.token,
+      });
+      const reader = await rb.get(page);
+      expect(
+        !reader.html.includes('id="side-lock"'),
+        "a reader is offered the lock",
+      );
+      const refused = await rb.post(page, { action: "unlock" });
+      expect(said(refused, "failed") !== "", "a reader's unlock isn't refused");
+      const open = await b.post(page, { action: "unlock" });
+      expect(
+        said(open, "done") === "Unlocked the conversation.",
+        `unlock: ${said(open, "done")}`,
+      );
+      expect(
+        !(await b.get(page)).html.includes("The conversation is locked"),
+        "still locked after Unlock",
+      );
+    },
+  );
+
+  await check(
     "a line comment from the files tab, a reply in its thread, and the conversation shows both",
     async () => {
       const files = `/acceptance/atlas/pull/${r2.number}/files`;
@@ -17042,6 +17102,14 @@ jobs:
       await asked("/-/read/roles?repo=acceptance%2Fatlas", 200);
       // An open agent's page asking whether it's fallen behind: the agent, then its home's row.
       await asked("/-/read/agent?agent=ada%2Fada-runs", 200, [adaRuns]);
+      // The changelog's "since you last looked": every read moves the reader's mark (the Inbox, once).
+      await at("/-/read/changelog", [], async () => {
+        const body = new TextEncoder().encode(
+          JSON.stringify({ at: Date.now() }),
+        );
+        const got = (await b.send("/-/read/changelog", body)).status;
+        expect(got === 200, `/-/read/changelog: ${got}, not 200`);
+      });
       // An agent's page asking where its branch is, at its most: a branch ahead of the default one, so the open
       // pull request from it is looked up too. In ada's own repository, so no other check's lists change.
       const aheadOfMain = async (): Promise<void> => {
@@ -17088,6 +17156,8 @@ jobs:
           `${page}: ${String(got.status)}, not its asleep page or 404`,
         );
       });
+      // A person's own codespace, one ada hasn't: asked of auth, then a 404, after the same call as one of hers.
+      await asked("/codespaces/not-hers", 404);
       // An agent's machine: its id by its login, then its Account, which answers (asleep, or not its
       // person's) after the same two calls as an open one.
       await at("/-/machine/ls", [adaRuns], async () => {

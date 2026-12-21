@@ -444,6 +444,40 @@ void describe("the claims seal", () => {
     }
   });
 
+  void it("opens an ending session's seal as a stopped one, and says its session is ending, not who stopped it", async () => {
+    at(T0);
+    const ending: Principal = {
+      ...agent,
+      stopped: { at: T0 - 1_000, by: "githost", ending: true },
+    };
+    const seal = await sign(await principalKey(), ending, { aud: ["repo"] });
+    const ask = async (method: string, path: string) =>
+      await getAuthClaims(
+        new Request("https://repo" + path, {
+          method,
+          headers: { Authorization: "Bearer " + seal },
+        }),
+        {
+          keys: await keys(),
+          self: "repo",
+          whileStopped: (m, p) => m === "POST" && p === "/git/fetch",
+        },
+      );
+    const opened = (await ask("POST", "/git/fetch"))?.claims;
+    assert.ok(opened !== undefined && opened.kind === "agent");
+    assert.deepEqual(opened.stopped, ending.stopped);
+    await assert.rejects(
+      () => ask("POST", "/deliveries/take"),
+      (e) =>
+        e instanceof HttpError &&
+        e.status === 403 &&
+        e.type === "agent-stopped" &&
+        e.message.startsWith("This session has been ending since 20") &&
+        e.message.includes("ended/") &&
+        !e.message.includes("githost stopped you"),
+    );
+  });
+
   void it("refuses a principal whose stop can't be read, rather than reading it as not stopped", async () => {
     at(T0);
     const auth = await principalKey();
@@ -455,6 +489,8 @@ void describe("the claims seal", () => {
       { at: 1, by: "" },
       { at: "now", by: "mona" },
       { at: -1, by: "mona" },
+      { at: 1, by: "githost", ending: false },
+      { at: 1, by: "githost", ending: "yes" },
     ])
       assert.equal(
         (
@@ -1374,6 +1410,14 @@ void describe("a principal seal carries no authority", () => {
     assert.deepEqual(Reflect.get(Object(read), "credential"), opened);
   });
 
+  void it("reads a codespace's keep as what it is, naming its codespace", async () => {
+    at(T0);
+    const auth = await principalKey();
+    const keep = { kind: "keep", codespace: "cs-1", repo: 33 } as const;
+    const read = await open(await sign(auth, { ...user, credential: keep }));
+    assert.deepEqual(Reflect.get(Object(read), "credential"), keep);
+  });
+
   void it("knows every key a principal's parsers read: a wrong value at any of them is refused outright, never a later release's", async () => {
     at(T0);
     const auth = await principalKey();
@@ -1504,6 +1548,12 @@ void describe("a principal seal carries no authority", () => {
       { ...user, credential: { kind: "password" } },
       { ...connector, credential: { kind: "connector" } },
       { ...connector, credential: { kind: "connector", app: "" } },
+      // A keep names its codespace: without one it's refused, as a release that doesn't know the kind
+      // refuses it (as "password" above).
+      { ...user, credential: { kind: "keep" } },
+      { ...user, credential: { kind: "keep", codespace: "" } },
+      { ...user, credential: { kind: "keep", codespace: "cs-1" } },
+      { ...user, credential: { kind: "keep", codespace: "cs-1", repo: 0 } },
       ...[[], [""], [1], "goals", null, Array(17).fill("a")].map((acts) => ({
         ...connector,
         credential: { kind: "connector", app: "Claude", acts },

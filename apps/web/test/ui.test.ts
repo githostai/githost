@@ -2354,15 +2354,21 @@ void describe("server rendering", () => {
       page,
       /pushed revision 2 to[\s\S]{0,400}?href="\/acceptance\/atlas\/pull\/4"/,
     );
-    // The merge's own push to main, and the closing that came with it, are said by its row: six
-    // rows, not eight.
+    // A bypasser's push is a push, said past the rule; not "restored".
+    assert.match(
+      page,
+      /pushed to[\s\S]{0,600}?release[\s\S]{0,300}?bypassing the branch(?:'|&#x27;|&#39;)s rule<\/strong>/,
+    );
+    assert.doesNotMatch(page, /restored[\s\S]{0,600}?release/);
+    // The merge's own push to main, and the closing that came with it, are said by its row: seven
+    // rows, not nine.
     assert.doesNotMatch(
       page,
       /closed[\s\S]{0,400}?href="\/acceptance\/atlas\/pull\/2"/,
     );
-    assert.equal(page.match(/<li class="fe[ "]/g)?.length, 6);
+    assert.equal(page.match(/<li class="fe[ "]/g)?.length, 7);
     // The side list counts what the feed shows.
-    assert.match(page, /In the latest 6 events/);
+    assert.match(page, /In the latest 7 events/);
     // The owners the merged reads left out are said, not dropped silently.
     assert.match(
       page,
@@ -2406,6 +2412,13 @@ void describe("server rendering", () => {
     assert.match(await expired.text(), /Stream large files/);
     const out = await fetch(`${base}/-/read/events?after=c1.W1sxLCI5Il1d`);
     assert.equal(out.status, 401);
+    // A machine's calls too: a save sent to sign in would come back 200 and read as saved.
+    const save = await fetch(`${base}/-/machine/file?agent=a/b&path=x`, {
+      method: "PUT",
+      body: "x",
+      redirect: "manual",
+    });
+    assert.equal(save.status, 401);
   });
 
   void test("Involving you searches titles across repositories, and says which qualifiers it ignored", async () => {
@@ -6388,7 +6401,12 @@ void describe("server rendering", () => {
     );
     assert.ok(mine.indexOf('id="a-scribe"') < mine.indexOf('id="a-new-hand"'));
     assert.equal(mine.split('id="a-new-hand"').length, 2);
-    const order = ["new-hand", "builder-1", "ledger-bot", "quiet"].map((n) =>
+    // builder-1 says its goal is met and she may answer it: it waits on her too, so it's under Waiting
+    // for you with those asking, the longest waiting first (githost#681).
+    assert.ok(
+      mine.indexOf('id="day-asking"') < mine.indexOf('id="a-builder-1"'),
+    );
+    const order = ["builder-1", "new-hand", "ledger-bot", "quiet"].map((n) =>
       mine.indexOf(`id="a-${n}"`),
     );
     assert.ok(

@@ -148,6 +148,11 @@ interface CanAnswer {
    * without a ref.
    */
   readonly skipped: readonly string[];
+  /**
+   * The caller may go past `ref`'s rule (listed, in a listed team, or an admin it doesn't enforce):
+   * the rule's required checks don't hold this write. False without a ref, or for a read.
+   */
+  readonly bypasser: boolean;
   /** The caller's path limits, for the write's changed paths. */
   readonly paths: PathGate;
   /**
@@ -224,6 +229,11 @@ interface CanFacts {
    * (canStill) has none.
    */
   readonly sealed: boolean;
+  /**
+   * The codespace a keep's seal is for, and its repository (claims' credential "keep"), or null: what keeps a
+   * person's codespace's work once their access to its repository ended, and does nothing else (keepRole).
+   */
+  readonly keep: { readonly codespace: string; readonly repo: number } | null;
 }
 
 type CanFactsBase = Omit<CanFacts, "role" | "reach" | "grant" | "latest">;
@@ -355,6 +365,13 @@ async function factsOf(
     // for an agent follows the home's state, as the agent itself would.
     stopped: principal?.stopped ?? null,
     sealed: principal !== undefined,
+    keep:
+      principal?.credential.kind === "keep"
+        ? {
+            codespace: principal.credential.codespace,
+            repo: principal.credential.repo,
+          }
+        : null,
   };
   // The repository's mods hold write here, within what register.ts declares (lacking).
   if (mods !== null)
@@ -929,6 +946,48 @@ function checkEnded(s: CanSubject, ref: string, params: CanParams): void {
 }
 
 /**
+ * What a keep's seal may do here (program#474, 1302-1307): create refs under its token's one ref, `ref` or
+ * `<ref>-<folder>`, which is always under ended/ (auth's codespace-keep-ops.ts), and nothing else, reads
+ * included. In its codespace's repository it pushes as one who may write, whatever its person's role now:
+ * their access ended, and the work goes back to the repository's owners. In another, a clone of which the
+ * codespace held, only where its person may still write: their own work, going back where they reach.
+ * Protection rules, an archived repository and its token's own refs still hold. Without a ref it's
+ * receive-pack's coarse check, which names each ref next. Answers the role it pushes with.
+ */
+function keepRole(
+  f: CanFacts,
+  keep: NonNullable<CanFacts["keep"]>,
+  repoId: number,
+  action: Action,
+  params: CanParams,
+): Role {
+  const at = f.token?.refs?.[0];
+  const ref =
+    params.ref === undefined ? undefined : normalizePattern(params.ref);
+  if (
+    action === "contents:write" &&
+    (repoId === keep.repo ||
+      (f.role !== null && rank(f.role) >= rank("write"))) &&
+    at !== undefined &&
+    at.startsWith(ENDED) &&
+    (ref === undefined
+      ? f.sealed
+      : (ref === at || ref.startsWith(at + "-")) &&
+        params.create === true &&
+        params.delete !== true)
+  )
+    return "write";
+  return refuse(
+    403,
+    "forbidden",
+    "this credential only keeps a codespace's work, at a new ref under " +
+      (at ?? ENDED),
+    undefined,
+    "ref_reserved",
+  );
+}
+
+/**
  * What a stopped agent may do here, as a list of what's allowed: save its work to a new ended/
  * branch (checkEnded, at each ref), which its runner does with its token as the session ends.
  * Anything else is refused, whatever its role, reads included: a stop ends what its tokens can do
@@ -983,13 +1042,16 @@ function pathScopes(f: CanFacts): PathScope[] {
     out.push({ source: `${me}'s agent grant`, paths: f.grant.paths });
   // Workflows and hooks run with the repository's secrets, and .githost/config is its policy: a
   // narrowed credential changes them only with workflows: write and administration: write, as
-  // GitHub's fine-grained tokens change workflows and rulesets.
-  for (const permission of HELD) {
-    if (f.token !== null && f.token.scopes[permission] !== "write")
-      out.push(heldScope(permission, "this token", "token"));
-    if (f.grant !== null && f.grant.scopes[permission] !== "write")
-      out.push(heldScope(permission, `${me}'s agent grant`, "grant"));
-  }
+  // GitHub's fine-grained tokens change workflows and rulesets. A codespace's keep is held to new refs
+  // under its own ended/ ref (keepRole), where nothing runs and no policy is read (refs.ts isEnded), so
+  // what its person hadn't pushed is kept whole, a workflow they were changing too.
+  if (f.keep === null)
+    for (const permission of HELD) {
+      if (f.token !== null && f.token.scopes[permission] !== "write")
+        out.push(heldScope(permission, "this token", "token"));
+      if (f.grant !== null && f.grant.scopes[permission] !== "write")
+        out.push(heldScope(permission, `${me}'s agent grant`, "grant"));
+    }
   if (f.jobPerms !== null) out.push(JOB_SCOPE);
   if (f.mods !== null) out.push(MODS_SCOPE);
   if (f.arranged !== null) out.push(...Acts.pathScopesOf(f.arranged));
@@ -1116,8 +1178,8 @@ const credentialIdOf = (c: ClaimsPrincipal["credential"]): string | null =>
     ? c.id
     : c.kind === "connector"
       ? c.app
-      : c.kind === "instance-restore"
-        ? c.restore
+      : c.kind === "keep"
+        ? c.codespace
         : null;
 
 /** The program a person acts through, as an act's credential keeps it (lib's viaOf). */
@@ -1223,10 +1285,12 @@ function checkRef(
     role === "admin" &&
     f.stopped === null &&
     (params.create !== true || params.delete === true);
-  if (ended && !endedByAdmin) checkEnded(f.subject, ref, params);
+  // A keep's own ref, which keepRole checked.
+  const kept = underEnded && f.keep !== null;
+  if (ended && !endedByAdmin && !kept) checkEnded(f.subject, ref, params);
   // Anyone else (a person, an app's connection): no ended work of their own to add, and only an
   // administrator moves an agent's.
-  if (underEnded && !ended && !endedByAdmin)
+  if (underEnded && !ended && !endedByAdmin && !kept)
     refuse(
       403,
       "forbidden",
@@ -1665,7 +1729,8 @@ async function canAs(
         "its creator makes a new agent",
       );
   }
-  const role = f.role;
+  const role =
+    f.keep !== null ? keepRole(f, f.keep, repo.repoId, action, params) : f.role;
   const outside = outsideOf(
     f,
     decidingClaims(access.claims),
@@ -1778,6 +1843,10 @@ async function canAs(
     bypass === null || params.ref === undefined || rule.ref !== "write"
       ? []
       : skippedAt(rules(), normalizePattern(params.ref), params);
+  const bypasser =
+    params.ref !== undefined &&
+    rule.ref === "write" &&
+    mergerBypass(rules(), f, role, normalizePattern(params.ref)) !== null;
   const push = ACTIONS["contents:write"];
   const holds = (asked: ActionRule): boolean =>
     [
@@ -1801,6 +1870,7 @@ async function canAs(
     subject,
     bypass,
     skipped,
+    bypasser,
     pushes,
     withheld,
     act: actOf(access, f, role),

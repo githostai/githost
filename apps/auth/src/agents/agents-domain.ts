@@ -128,14 +128,16 @@ async function postPlaceholders(
   return AccountOps.json(made, made.created ? 201 : 200);
 }
 
-/** POST /agents/restore: at the owner, an agent rebuilt from a backup by a site administrator. */
-async function postAgentRestore(
+/** POST /agents/by-admin: at the owner, an agent a site administrator makes for them. */
+async function postAgentByAdmin(
   access: Account.ContextAccess,
   request: Request,
 ): Promise<Response> {
-  const body = AgentsOps.parseRestoreBody(await AccountOps.readJson(request));
+  const body = AgentsOps.parseAdminCreateBody(
+    await AccountOps.readJson(request),
+  );
   return AccountOps.json(
-    await AgentsOps.restoreOwned(access, body, Date.now()),
+    await AgentsOps.makeByAdmin(access, body, Date.now()),
     201,
   );
 }
@@ -198,7 +200,7 @@ async function postStandingLost(
 }
 
 export {
-  postAgentRestore,
+  postAgentByAdmin,
   postPlaceholders,
   postStandingLost,
   getAgent,

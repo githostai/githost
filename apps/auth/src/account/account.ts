@@ -17,7 +17,6 @@ import type { Env } from "../cloudflare.ts";
 import type * as RateLimitMemory from "../ratelimit/ratelimit-memory.ts";
 import type { Caller } from "../route-guard.ts";
 import type * as Session from "../session/session.ts";
-import type * as Stop from "../stop/stop.ts";
 
 /** An account's address: the id the directory issued. Its object is `"a" + accountId`. */
 interface AccountRef {
@@ -100,10 +99,8 @@ type AccountCreateBody =
       readonly login: string;
       readonly type: "User";
       readonly name: string;
-      /** The profile's bio from the start (a site administrator's, a restore's); "" when absent. */
+      /** The profile's bio from the start (a site administrator's); "" when absent. */
       readonly bio?: string | undefined;
-      /** When it was made, an instance restore's (the backup's): never ahead. Absent: now. */
-      readonly createdAt?: number | undefined;
       /** The site administrator who made it; absent when the person joined. */
       readonly madeBy?: number | undefined;
     }
@@ -116,12 +113,10 @@ type AccountCreateBody =
       readonly bio?: string | undefined;
       /**
        * The person creating it, who becomes its owner as its Tenant is constructed; null for one
-       * with no owner yet: the built-in acceptance org, or one a site administrator makes (a
-       * restore's, whose owners come back after it). auth decides; only auth constructs.
+       * with no owner yet: the built-in acceptance org, or one a site administrator makes
+       * (its owners are added after it). auth decides; only auth constructs.
        */
       readonly firstOwner: number | null;
-      /** When it was made, an instance restore's (the backup's): never ahead. Absent: now. */
-      readonly createdAt?: number | undefined;
     }
   | {
       readonly accountId: number;
@@ -145,12 +140,6 @@ type AccountCreateBody =
       readonly budgetId?: number | undefined;
       /** A placeholder's (its owner's POST /agents/placeholders): no grant, no budget, retired at once. */
       readonly placeholder?: AccountPlaceholder | undefined;
-      /** A restore's: the stop that stood on it, made with it, before its first grant reaches its home. */
-      readonly stop?: Stop.Mark | undefined;
-      /** A restore's: when its access last ended where it was backed up (null: never), told its home with its first grant. */
-      readonly endedAt?: number | null | undefined;
-      /** When it was made, an instance restore's (the backup's): never ahead. Absent: now. */
-      readonly createdAt?: number | undefined;
     };
 
 /** How a placeholder is made: the identity's own time, shown, and who really made it, recorded. */

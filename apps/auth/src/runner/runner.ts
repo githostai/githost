@@ -5,6 +5,7 @@
 // and it speaks the same protocol, signed for by the engine Worker.
 
 import * as Caps from "../caps/caps.ts";
+import type * as Codespace from "../codespace/codespace.ts";
 import type * as Place from "../place/place.ts";
 
 /** What a runner is: a computer someone registered, or the container githost runs an agent in. */
@@ -282,6 +283,27 @@ interface RunnerList {
   readonly runners: readonly RunnerView[];
   /** Removed in the last REMOVED_SHOWN_MS, newest first. */
   readonly removed: readonly RunnerView[];
+  /** Its person's own codespaces, a start can go to (program#474), by name: only to that person, else none. */
+  readonly codespaces: readonly RunnerCodespace[];
+}
+
+/** A person's own codespace, as a place a start can go: what the start form and an agent's place choice say of it. */
+interface RunnerCodespace {
+  readonly id: string;
+  /** Its runner's name, which a start names it by. */
+  readonly name: string;
+  readonly displayName: string;
+  /** How many agents it takes at once, as githost-runner there last said. */
+  readonly capacity: number;
+  /** The person's agents with a live session there. */
+  readonly live: number;
+  /** Whether its person said agents may work there, and githost-runner stands by. */
+  readonly standingBy: boolean;
+  readonly state: Codespace.Val["state"];
+  /** Whether Claude is signed in there, as it last said; null: it hasn't said. */
+  readonly signedIn: boolean | null;
+  /** Why Claude Code's sandbox can't start there, as it last said; null: it can. */
+  readonly sandboxRefused: string | null;
 }
 
 /** POST /runner/verify's answer: runner claims for its RunnerQueue, and whose it is. */
@@ -374,6 +396,11 @@ interface RunnerPickBody {
   readonly resumes?: string | null;
   /** Where the agent last ran, as its own record says; null: never, or only in somebody's own Claude Code. */
   readonly ran?: LastRan | null;
+  /**
+   * The start is `by`'s own act just now, not githost starting it again in their name: only such a start by
+   * a codespace's person brings it up (program#474). Absent: not.
+   */
+  readonly asked?: boolean;
 }
 
 /** The runner an agent's last session ran on, and what kind (null: from before sessions kept it). */
@@ -405,10 +432,11 @@ type RunnerPick =
       /** A computer, for an agent that goes to githost when it's offline or full, and can. */
       readonly overflows?: boolean;
       /**
-       * Another computer than the one its conversation is on, because that one is offline (githost#237):
-       * the start begins a new conversation here, and says why.
+       * Another computer than the one its conversation is on, because that one is offline; or githost,
+       * because the computer it ran on was removed with none left and nobody chose where it runs
+       * (githost#237): the start begins a new conversation here, and says why.
        */
-      readonly moved?: "offline";
+      readonly moved?: "offline" | "removed";
     }
   | { readonly picked: false; readonly why: "none" | "full" | "offline" }
   | {
@@ -523,6 +551,7 @@ export type {
   RunnerKeyFound as KeyFound,
   RunnerDetail as Detail,
   RunnerList as List,
+  RunnerCodespace as CodespaceEntry,
   RunnerStartSecrets as StartSecrets,
   RunnerVerified as Verified,
   RunnerContainer as Container,

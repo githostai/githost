@@ -260,6 +260,9 @@ function outsides(v: unknown): PathsOutside[] {
     ...(p.excused === undefined
       ? {}
       : { excused: excusal(p.excused, at + ".excused") }),
+    ...(p.crissCross === undefined
+      ? {}
+      : { crissCross: bool(p.crissCross, at + ".crissCross") }),
   }));
 }
 
@@ -426,6 +429,7 @@ function parseReceiveCommit(body: unknown): ReceiveCommit {
     commands: commands(body.commands),
     refused: refReports(body.refused, "refused"),
     bypass: strings(body.bypass, "bypass"),
+    bypassers: strings(body.bypassers, "bypassers"),
     scopes: scopes(body.scopes),
     admin: bool(body.admin, "admin"),
     choosesDefault: bool(body.choosesDefault, "choosesDefault"),

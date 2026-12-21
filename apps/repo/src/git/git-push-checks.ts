@@ -14,6 +14,7 @@ import { ENDED, ZERO_OID } from "../refs/refs.ts";
 import type { RefusalCode } from "@githost/lib/http-error";
 import type { Command } from "../packs/packs.ts";
 import type * as Refs from "../refs/refs.ts";
+import type * as Merge from "../merge/merge.ts";
 
 /**
  * Why `c` may not move its protected ref, or null. Creations and deletions are can()'s. `admin`:
@@ -75,6 +76,68 @@ function skippedRules(
 }
 
 /**
+ * Each of the rule's required checks that hasn't passed at a pushed commit, as GitHub's push says
+ * it: still running or never reported is "expected", a failure "failing", and a check the rule wants
+ * from githost's runner that only someone else reported, expected from the runner. `states` is what
+ * the merge gate reads (CiSql.checkStates), so a push and a merge judge one commit alike; it may
+ * carry other failing checks after the required ones, which don't hold a push.
+ */
+function unmetChecks(
+  required: readonly string[],
+  states: readonly Merge.CheckState[],
+): string[] {
+  return required.flatMap((context) => {
+    const state = states.find((s) => s.context === context)?.state ?? "pending";
+    const how =
+      state === "success"
+        ? null
+        : state === "failure"
+          ? "is failing"
+          : state === "reported"
+            ? "is expected from githost's runner"
+            : "is expected";
+    return how === null ? [] : [`required status check "${context}" ${how}`];
+  });
+}
+
+/** Each skipped rule in GitHub's words, as its push prints them; githost's own in plain words. */
+const SKIPPED_WORDS: Readonly<Record<string, string>> = {
+  pull_request: "Changes must be made through a pull request.",
+  non_fast_forward: "Cannot force-push to this branch.",
+  creation: "Cannot create ref due to creations being restricted.",
+  ended_work: "Ended work is moved only by an administrator.",
+};
+
+/**
+ * What a push tells its pusher of the rules its moved refs went past, as GitHub's push does:
+ * "Bypassed rule violations for <ref>:" and a line for each, each required check it went past by
+ * name (`unmet`, unmetChecks' by ref). Only refs that moved: a refused one bypassed nothing.
+ * Nothing when none was let past a rule.
+ */
+function bypassLines(
+  moved: readonly Refs.Command[],
+  unmet: ReadonlyMap<string, readonly string[]>,
+): string[] {
+  const sentence = (s: string): string =>
+    s.charAt(0).toUpperCase() + s.slice(1) + ".";
+  return moved.flatMap((c) => {
+    const skipped = c.skipped ?? [];
+    return skipped.length === 0
+      ? []
+      : [
+          "Bypassed rule violations for " + c.name + ":",
+          "",
+          ...skipped.flatMap((r) =>
+            r === "required_status_checks"
+              ? (unmet.get(c.name) ?? []).map((u) => "- " + sentence(u))
+              : ["- " + (SKIPPED_WORDS[r] ?? r)],
+          ),
+          "",
+        ];
+  });
+}
+
+/**
  * A branch's, tag's or proposal's refusal under path grants, or null. `check` missing means the
  * engine didn't answer for the ref: refused, as unknown is (fail closed). What the engine excused
  * because an older commit of the default branch has it stands, for someone held to some folders, only
@@ -113,8 +176,13 @@ function pathRefusal(
   const r = pathsAllowed(scopes, [first], true);
   if (r.ok) return null;
   const more = (check.count ?? 1) - 1;
+  const error = more > 0 ? `${r.reason} (and ${String(more)} more)` : r.reason;
   return {
-    error: more > 0 ? `${r.reason} (and ${String(more)} more)` : r.reason,
+    // After a criss-cross merge the engine excuses nothing, so those paths may be the default branch's.
+    error:
+      check.crissCross === true
+        ? `${error}. This branch and the default branch have each been merged into the other, so githost can't tell which of these you changed: merge the default branch's latest commit into it and push again`
+        : error,
     code: r.code ?? "path_limit",
   };
 }
@@ -176,4 +244,11 @@ function updateRefusal(
 }
 
 export type { PushFacts, UpdateRefusal };
-export { pathRefusal, protectedPush, skippedRules, updateRefusal };
+export {
+  bypassLines,
+  pathRefusal,
+  protectedPush,
+  skippedRules,
+  unmetChecks,
+  updateRefusal,
+};

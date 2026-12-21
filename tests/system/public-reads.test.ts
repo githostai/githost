@@ -183,25 +183,24 @@ void describe("a credential on a public repository it leaves out", () => {
         ),
       ),
     );
-    // An agent whose grant is set as a restore sets it: the API's way to give one a list. A role its
-    // grant leaves out is refused, so it's given both repositories, then its owner narrows the grant.
+    // An agent its owner gives both repositories: a role its grant leaves out is refused, so it's given
+    // both, then its owner narrows the grant.
     const agent = OWNER + "/granted";
     const bot = await made(
       `/api/admin/accounts/${encodeURIComponent(agent)}`,
       token,
-      { restore: { creator: OWNER, grant: "empty", may_start: false } },
+      {},
       "PUT",
     );
-    const set = await call(
-      `/api/admin/accounts/${encodeURIComponent(agent)}/grant`,
-      token,
-      {
-        method: "PUT",
-        body: {
-          grant: { permissions, repositories: [...listed, owner + "/open"] },
-        },
+    const itsGrant = `/api/v3/agents/${owner}/granted/grant`;
+    const first: unknown = await (await call(itsGrant, admin.session)).json();
+    const set = await call(itsGrant, admin.session, {
+      method: "PUT",
+      body: {
+        version: field(first, "version"),
+        grant: { permissions, repositories: [...listed, owner + "/open"] },
       },
-    );
+    });
     strictEqual(set.status, 200, await set.text());
     outside.set("an agent's grant", String(field(bot, "token")));
     // An admin of both: the grant still leaves `open` out, and that role isn't this credential's.
@@ -213,7 +212,6 @@ void describe("a credential on a public repository it leaves out", () => {
       );
       ok(added.ok, `${name}: ${String(added.status)} ${await added.text()}`);
     }
-    const itsGrant = `/api/v3/agents/${owner}/granted/grant`;
     const had: unknown = await (await call(itsGrant, admin.session)).json();
     const narrowed = await call(itsGrant, admin.session, {
       method: "PUT",

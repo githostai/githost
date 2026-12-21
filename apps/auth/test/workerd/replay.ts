@@ -162,7 +162,7 @@ async function serviceSeal(
 async function principalSeal(
   as: FixtureAccount,
   // `restore`: what auth makes the instance's restore, for the administrator who started it.
-  token: "session" | "full" | "fine-grained" | "restore",
+  token: "session" | "full" | "fine-grained",
   // A connector (an OAuth client) acting as this person.
   // With a list, what they approved it to do by name.
   connector: boolean | readonly string[] = false,
@@ -205,14 +205,12 @@ async function principalSeal(
           ? { kind: "session" }
           : token === "session"
             ? { kind: "signed-in" }
-            : token === "restore"
-              ? { kind: "instance-restore", restore: "run" }
-              : {
-                  kind: "token",
-                  id: token === "full" ? "t-full" : "t-fine",
-                  expiresAt: null,
-                  ...(madeSignedIn ? { madeSignedIn: true as const } : {}),
-                },
+            : {
+                kind: "token",
+                id: token === "full" ? "t-full" : "t-fine",
+                expiresAt: null,
+                ...(madeSignedIn ? { madeSignedIn: true as const } : {}),
+              },
     session,
     ...(stopped === null ? {} : { stopped }),
   };

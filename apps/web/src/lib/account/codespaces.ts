@@ -10,7 +10,7 @@ import * as Codespace from "@githost/auth/codespace";
 import { accountsByIds } from "@githost/directory/read";
 import type { AgentSize } from "@githost/lib/agent-size";
 import type { MachineState } from "@githost/lib/machine-state";
-import { reposWith } from "@githost/rest/codespaces";
+import { reposWith } from "@githost/rest/names";
 import {
   codespaceStanding,
   type CodespaceStanding,

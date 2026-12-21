@@ -71,12 +71,6 @@ async function route(request: Request, env: Env): Promise<Response> {
         request,
         rid,
       );
-    case "POST /service/accounts/ids-above":
-      return await AccountService.postIdsAbove(
-        access.directory,
-        caller,
-        request,
-      );
     case "POST /service/acceptance/agents":
       return await AgentsService.postAcceptanceAgent(
         env,
@@ -102,18 +96,10 @@ async function route(request: Request, env: Env): Promise<Response> {
       return await ReleaseService.getVersion(access);
     case "PUT /service/version":
       return await ReleaseService.putVersion(access, request);
-    case "POST /service/restore-seal":
-      return await SignInService.postRestoreSeal(access, request);
     case "POST /service/signin/links":
       return await SignInService.postLink(access, request);
     case "DELETE /service/signin/links/:login":
       return await SignInService.deleteLink(access, param("login"));
-    case "POST /service/signin/accounts/:login/identities":
-      return await SignInService.postAccountIdentity(
-        access,
-        param("login"),
-        request,
-      );
     case "GET /service/signin/identities":
       return await SignInService.getIdentities(access);
     case "GET /service/signin/accounts/:login/identities":

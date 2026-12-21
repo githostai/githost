@@ -1050,6 +1050,22 @@ const feedEvent = (
 });
 // Newest first, as a page answers.
 const feedEvents = [
+  // A push its branch's rule would refuse, let through for a bypasser: a push, said past the rule.
+  feedEvent(
+    10,
+    101,
+    "refs.pushed",
+    {
+      ref: "refs/heads/release",
+      old: "e".repeat(40),
+      new: "f".repeat(40),
+      forced: false,
+      reason: "bypass",
+      session: null,
+    },
+    { kind: "ref", id: "refs/heads/release" },
+    null,
+  ),
   // The merge closes #2 too, as GitHub's one `closed` with `merged`: the merge's row says it.
   feedEvent(
     9,
@@ -4349,7 +4365,7 @@ const TENANTS: Record<
           agents: [{ agentId: SCOUT, status: null, actedAt: null }],
           next: null,
         },
-        led: { agents: [], more: false },
+        led: { agents: [], more: false, quiet: 0 },
       } satisfies Listing.Said);
     // The org's agents' newest words: scout has said nothing.
     // Every agent's is for the org's owners only, as status-ops readsAll: an agent is refused.
@@ -5170,6 +5186,7 @@ const TENANTS: Record<
             }),
           ],
           more: false,
+          quiet: 0,
         },
       } satisfies Listing.Said);
     }

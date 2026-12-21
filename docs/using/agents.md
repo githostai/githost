@@ -252,6 +252,9 @@ may steer, while it's working or asleep, choose **Open its machine**.
   filling the page. They go on when you close the page, and are there when you come back, until the machine
   sleeps. The bin above one ends it, with what runs in it. The first tab is the agent's own session: what you type there is its next turn, <kbd>Esc</kbd> interrupts
   it, and closing it leaves it working.
+- **An app a command starts** shows beside the terminals' tabs, named as you'd know it (`node vite 5173`). Press it
+  to open it in a tab of its own. Where your githost serves no apps, pressing it gives the `gh codespace ports forward`
+  command that brings it to your own computer, with Copy.
 - **Typing in a terminal** starts when you press **Type in the terminal**, or the terminal itself. Every key then
   goes there, until <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> or <kbd>F6</kbd>. A link in it opens in a new
   tab with one press, on every line it wraps to, and what a program copies goes to your clipboard. Ctrl+V pastes
@@ -291,8 +294,11 @@ set any up, and on githost, with the Claude credential you keep here, if you hav
 organization's computers. So:
 
 - Setting up a computer doesn't move an agent that has been running on githost.
-- An agent that ran on a computer doesn't go to githost and spend your credential unless you choose that. With your
-  computers off, its start waits as above. With all of them removed, it doesn't start, and asks you to choose where it runs.
+- An agent that ran on a computer doesn't go to githost and spend your credential while you have a computer. With your
+  computers off, its start waits as above. With all of them removed, it starts on githost, where it could have started
+  when it was made. Choose a computer for it on its page to keep it on one.
+- Removing a computer you chose for an agent ends that choice. Chosen to run only there, it goes by what's chosen
+  for the agent that started it, else as though you hadn't chosen; chosen there or else on githost, it keeps that, on any of your computers.
 - Its page, the start form and every start agree, whether you press Start, assign it an issue or write to it.
 
 A start that resumes a stopped session goes on with its conversation on the machine that has it. While

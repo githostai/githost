@@ -53,6 +53,11 @@ interface AgentRoleMessage {
    * a change of limits that reaches it through them (githost#648), its role the same.
    */
   readonly through?: Through | undefined;
+  /**
+   * The agent above this one whose role here was taken or lowered (by `by`), which this one's came through:
+   * the cascade below a withdrawal (githost#686). Only this agent hears it, and nothing wakes.
+   */
+  readonly came?: number | undefined;
 }
 
 /**
@@ -178,7 +183,7 @@ function sentence(
   if (m.to === null)
     return (
       by +
-      " took away " +
+      " removed " +
       (agent === null ? "your" : agent + "'s") +
       " role in " +
       where +
@@ -326,7 +331,56 @@ function deliveriesOf(
     return [
       {
         to: m.accountId,
-        delivery: { ...line, event: "limits-" + line.event, reach: "send" },
+        delivery: {
+          ...line,
+          event: "limits-" + line.event,
+          reason: "role",
+          reach: "send",
+        },
+      },
+    ];
+  }
+  if (m.came !== undefined) {
+    // Its own role wasn't touched, so the line says the path: whose role went, and who took it.
+    const via =
+      DirectorySql.selectAccount(sql, m.came)?.login ?? "an agent above you";
+    const makerId = above[0];
+    const maker =
+      makerId === undefined || makerId === m.came
+        ? via
+        : (DirectorySql.selectAccount(sql, makerId)?.login ??
+          "the one who made you");
+    const path =
+      ": your access there came through " +
+      via +
+      ", and " +
+      byLogin +
+      (m.to === null
+        ? " removed " + via + "'s role there."
+        : " lowered " + via + "'s role there to " + named(m.to) + ".") +
+      // Whoever made it is who it answers to, and who can ask again (design-chief): the agent above
+      // whose role went, or for one further down, its own maker.
+      " If you still need it, tell " +
+      maker +
+      ".";
+    const line = common(
+      m.to === null
+        ? "You can no longer work in " + where + path
+        : "In " +
+            where +
+            " you can now only " +
+            CAN[m.to].replace(/ there$/, "") +
+            path,
+    );
+    return [
+      {
+        to: m.accountId,
+        delivery: {
+          ...line,
+          event: "below-" + line.event,
+          reason: "role",
+          reach: "send",
+        },
       },
     ];
   }
@@ -335,6 +389,9 @@ function deliveriesOf(
       to: m.accountId,
       delivery: {
         ...common(sentence(byLogin, null, where, m)),
+        // Its own role: it reaches the agent whether or not it reads the repository now. Its
+        // person's line is "account", held from them where they can't read it (#648).
+        reason: "role",
         reach: raised && fromAbove ? "now" : "send",
       },
     },

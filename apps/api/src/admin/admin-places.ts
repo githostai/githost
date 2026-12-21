@@ -13,7 +13,7 @@ import { isAgentId } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import * as TenantClient from "@githost/repo/tenant";
 import { serviceClaim } from "../claims/service-claims.ts";
-import { bodyOf, idOf, siteAdminOr404 } from "./admin-account-backup.ts";
+import { bodyOf, idOf, siteAdminOr404 } from "./admin-account.ts";
 import type { AdminCall } from "./admin-ops.ts";
 
 type State = Awaited<ReturnType<typeof TenantClient.places>>;

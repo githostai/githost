@@ -327,8 +327,20 @@ function authHandler(viewer: Viewer | undefined, near: Tree | undefined) {
       if (v === undefined) throw notFound();
       return { ...v, ...(body as object) };
     }
+    // A person's own codespaces (auth's GET /codespaces): none here; own-codespaces' tests list some.
+    if (method === "GET" && url.pathname === "/codespaces") {
+      if (viewer?.accountId !== id) throw notFound();
+      const none = { count: 0, more: false };
+      return { codespaces: [], next: null, all: none, waiting: none, up: none };
+    }
     if (method === "GET" && url.pathname === "/agents/helper" && id === MONA)
       return AGENT_KEY;
+    // The caller's own account (GET /user): only the account itself asks.
+    if (method === "GET" && url.pathname === "/whoami") {
+      const account = profiles.get(id);
+      if (account === undefined || viewer?.accountId !== id) throw notFound();
+      return { account, session: null, budget: null, grant: null };
+    }
     // auth's /tree takes an account's seal: a stranger's call is refused.
     if (method === "GET" && url.pathname === "/tree" && viewer === undefined)
       throw new HttpError({

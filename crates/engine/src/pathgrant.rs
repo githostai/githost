@@ -168,6 +168,10 @@ pub struct RefCheck {
     /// Something outside the scopes didn't count because the merge base has it too.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub excused: Option<Excused>,
+    /// The branch and the default branch have more than one best merge base (a criss-cross merge), so
+    /// nothing was excused: `outside` may hold paths the writer never changed.
+    #[serde(rename = "crissCross", skip_serializing_if = "std::ops::Not::not")]
+    pub criss_cross: bool,
 }
 
 /// What a check took the merge base's word for: the base, and the first path (sorted).
@@ -199,7 +203,11 @@ pub fn check(db: impl Find + Copy, spec: &Spec, wants: Vec<Want>) -> Vec<RefChec
                 };
             }
             match one(db, spec, &w, &mut trees, &mut commits) {
-                Some((mut paths, excused)) => {
+                Some(Found {
+                    mut paths,
+                    excused,
+                    criss_cross,
+                }) => {
                     paths.sort();
                     let count = paths.len();
                     paths.truncate(REPORT);
@@ -209,6 +217,7 @@ pub fn check(db: impl Find + Copy, spec: &Spec, wants: Vec<Want>) -> Vec<RefChec
                         count,
                         unknown: false,
                         excused,
+                        criss_cross,
                     }
                 }
                 None => RefCheck {
@@ -221,6 +230,15 @@ pub fn check(db: impl Find + Copy, spec: &Spec, wants: Vec<Want>) -> Vec<RefChec
         .collect()
 }
 
+/// One ref's answer: its paths outside the scopes, what its merge base excused of them, and whether
+/// it had more than one best base, so that nothing was.
+#[derive(Debug, PartialEq)]
+struct Found {
+    paths: Vec<String>,
+    excused: Option<Excused>,
+    criss_cross: bool,
+}
+
 /// The ref's paths outside the scopes, and what its merge base excused of them; None: unknown.
 fn one(
     db: impl Find + Copy,
@@ -228,7 +246,7 @@ fn one(
     w: &Want,
     trees: &mut usize,
     commits: &mut usize,
-) -> Option<(Vec<String>, Option<Excused>)> {
+) -> Option<Found> {
     let mut walk = Walk {
         db,
         budget: trees,
@@ -252,40 +270,41 @@ fn one(
     walk.diff(&mut BString::default(), Some(new), against)?;
     let candidates = walk.out;
     if candidates.is_empty() {
-        return Some((candidates, None));
+        return Some(Found { paths: candidates, excused: None, criss_cross: false });
     }
     // A branch: what its merge base with the default branch already had isn't the writer's change.
     let Some(default) = w.default else {
-        return Some((candidates, None));
+        return Some(Found { paths: candidates, excused: None, criss_cross: false });
     };
     let Some(bases) = merge_bases(db, tip, default, commits)? else {
-        return Some((candidates, None));
+        return Some(Found { paths: candidates, excused: None, criss_cross: false });
     };
-    let mut base_trees = Vec::with_capacity(bases.len());
-    for b in &bases {
-        base_trees.push(walk_root(db, *b)?);
+    // After a criss-cross merge there's more than one best base, and the excuse names one, which the
+    // gateway checks was a tip here (git-push-checks.ts pathRefusal): excuse nothing, so none goes
+    // unchecked. It errs closed.
+    if bases.len() > 1 {
+        return Some(Found { paths: candidates, excused: None, criss_cross: true });
     }
+    let base = *bases.first()?;
+    let base_tree = walk_root(db, base)?;
     let new_tree = new;
     let mut out = Vec::new();
     let mut excused: Option<String> = None;
-    // Excused only where the tip matches every best base (more than one after a criss-cross merge).
     for p in candidates {
         let at_new = entry_at(db, new_tree, p.as_bytes(), walk.budget)?;
-        let mut same = true;
-        for t in &base_trees {
-            if entry_at(db, *t, p.as_bytes(), walk.budget)? != at_new {
-                same = false;
-                break;
-            }
-        }
-        if !same {
+        let at_base = entry_at(db, base_tree, p.as_bytes(), walk.budget)?;
+        if at_new != at_base {
             out.push(p);
         } else if excused.as_ref().is_none_or(|e| p < *e) {
             excused = Some(p);
         }
     }
-    let base = bases.first()?.to_string();
-    Some((out, excused.map(|path| Excused { base, path })))
+    let base = base.to_string();
+    Some(Found {
+        paths: out,
+        excused: excused.map(|path| Excused { base, path }),
+        criss_cross: false,
+    })
 }
 
 /// The object `id` names once its tags are followed (at most TAGS of them); None: unreadable.
@@ -648,6 +667,48 @@ mod tests {
         let got = run(&r, &s, vec![want("refs/heads/back", None, tip, Some(main))]);
         assert_eq!(got[0].outside, ["projects/billing/plan.md"], "{got:?}");
         assert!(!got[0].unknown);
+    }
+
+    #[test]
+    fn after_a_criss_cross_merge_nothing_is_excused() {
+        let r = Repo::new("pathgrant-criss-cross");
+        r.write("projects/billing/plan.md", "v0");
+        r.write("projects/geo/plan.md", "g0");
+        c(&r, "root");
+        r.git(&["checkout", "-q", "-b", "other"]);
+        r.write("projects/geo/other.md", "o");
+        let x = c(&r, "other");
+        r.git(&["checkout", "-q", "main"]);
+        r.write("projects/billing/plan.md", "v1");
+        let y = c(&r, "billing v1");
+        // Each side merges the other: two best bases, x and y.
+        r.git(&["merge", "-q", "--no-edit", &x.to_string()]);
+        r.write("projects/billing/plan.md", "v2");
+        let main = c(&r, "billing v2");
+        r.git(&["checkout", "-q", "other"]);
+        r.git(&["merge", "-q", "--no-edit", &y.to_string()]);
+        let tip = r.head();
+        let live = gix::odb::at(r.dir.join(".git/objects"), gix::hash::Kind::Sha1).unwrap();
+        let db = Both {
+            live: &live,
+            new: None,
+        };
+        let mut budget = 1000;
+        let mut bases = merge_bases(db, tip, main, &mut budget).unwrap().unwrap();
+        bases.sort();
+        let mut both = vec![x, y];
+        both.sort();
+        assert_eq!(bases, both, "two best bases");
+        let s = spec(&[&["projects/geo/"]]);
+        let got = run(&r, &s, vec![want("refs/heads/other", None, tip, Some(main))]);
+        // billing is v1 at the tip, as at y: one best base would excuse it, two don't.
+        assert_eq!(got[0].outside, ["projects/billing/plan.md"], "{got:?}");
+        assert_eq!(got[0].excused, None);
+        assert!(got[0].criss_cross);
+        assert_eq!(
+            serde_json::to_value(&got[0]).unwrap()["crissCross"],
+            serde_json::json!(true)
+        );
     }
 
     #[test]

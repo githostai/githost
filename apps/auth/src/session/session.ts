@@ -282,7 +282,7 @@ interface SessionView {
    * Not where it would have run first, and why: on githost, though its agent runs on a computer first; or
    * on another computer than the one its conversation was on, which was offline (githost#237). Null otherwise.
    */
-  readonly overflowed: SessionShort | null;
+  readonly overflowed: SessionOverflow | null;
   readonly kept: readonly Inbound.KeptWork[] | null;
   readonly guide: SessionGuide | null;
   /** Where it runs: githost's own container or a person's computer; null where it isn't known. */
@@ -345,6 +345,21 @@ function waitsOnKey(
   );
 }
 
+/**
+ * Whether a live session is asleep because its Claude Code kept crashing in the middle of its turn, and
+ * githost stopped waking it (repo's cut-ops.ts). Its page's Start it again wakes it where it stopped, and
+ * so does a start by whoever may start it (githost#240).
+ */
+function keptCrashing(
+  session: Pick<SessionView, "state" | "wakeRefused">,
+): boolean {
+  return (
+    session.state === "asleep" &&
+    session.wakeRefused !== null &&
+    causeOfText(session.wakeRefused) === "harness-failed"
+  );
+}
+
 /** What a session can't get past by itself, while that lasts (SessionView.failed). */
 function failedOf(
   session: Pick<
@@ -382,6 +397,27 @@ interface SessionRun extends SessionCompact {
   readonly cause: Cause | null;
   /** With `none`: its newest ended session, the run that ended; null otherwise, or when it has had none. */
   readonly last: string | null;
+}
+
+/** The run its home was last told, with the computer its live session was on then (SessionState's told columns). */
+interface SessionTold extends SessionRun {
+  readonly computer: string | null;
+}
+
+/** What SessionState says its home was last told; undefined: nothing yet, or a state it doesn't know. */
+function toldOf(row: SessionStateRow): SessionTold | undefined {
+  const state = row.toldState;
+  if (state === null) return undefined;
+  if (state !== "unheard" && state !== "none" && !isSessionState(state))
+    return undefined;
+  return {
+    state,
+    since: row.toldSince,
+    session: row.toldSession,
+    cause: isCause(row.toldCause) ? row.toldCause : null,
+    last: row.toldLast,
+    computer: row.toldComputer,
+  };
 }
 
 /** POST /session: start the agent's session. */
@@ -452,6 +488,12 @@ type SessionPending = "guide" | "runner";
 
 /** Why a computer can't run a session now: it's offline, or runs as many as it may. */
 type SessionShort = "offline" | "full";
+
+/**
+ * Why a session is on githost or another computer rather than where it would have gone: its computer
+ * was offline or full, or was removed with none left, and nobody chose where it runs (githost#237).
+ */
+type SessionOverflow = SessionShort | "removed";
 
 /**
  * POST /session's and PUT /session/role's answer: the session, what's still `pending` for it (none
@@ -1020,7 +1062,7 @@ interface SessionDef extends SessionRef {
   /** githost's own door counts its calls to Claude. */
   readonly metered: boolean;
   /** On githost because the computer its agent runs on was offline or full. */
-  readonly overflowed?: SessionShort | undefined;
+  readonly overflowed?: SessionOverflow | undefined;
   /** What was chosen for it; what wasn't is filled in as its start is prepared (fillRunsOn). */
   readonly chosen?: ModelChoice | undefined;
   /** What its starter may start agents on, which every call it makes at githost's door is held to. */
@@ -1317,7 +1359,7 @@ function fromSessionRow(row: SessionRow): SessionVal {
     wokenAt: row.wokenAt,
     wokenFrom: wokenFromOf(row.wokenFrom),
     wokenAlso: wokenAlsoOf(row.wokenAlso),
-    overflowed: shortOf(row.overflowed),
+    overflowed: overflowOf(row.overflowed),
     kept: row.kept === null ? null : decodeKept(row.kept),
     guide: guideOfRow(row),
     lastMoveSeq: row.lastMoveSeq,
@@ -1341,8 +1383,10 @@ function fromSessionRow(row: SessionRow): SessionVal {
   };
 }
 
-function shortOf(text: string | null): SessionShort | null {
-  return text === "offline" || text === "full" ? text : null;
+function overflowOf(text: string | null): SessionOverflow | null {
+  return text === "offline" || text === "full" || text === "removed"
+    ? text
+    : null;
 }
 
 /** What a row says woke it; null for none, or for one that doesn't read. */
@@ -1508,6 +1552,14 @@ type SessionStateRow = {
   readonly heldAt: number | null;
   /** Since when its home was told its running session is between turns (session/resting). */
   readonly restingSince: number | null;
+  /** The run its home was last told (session-ops.ts recompact): its compact state, null before any. */
+  readonly toldState: string | null;
+  readonly toldSince: number | null;
+  readonly toldSession: string | null;
+  readonly toldCause: string | null;
+  readonly toldLast: string | null;
+  /** The computer the live session it was told runs on (session-ops.ts computerOf). */
+  readonly toldComputer: string | null;
 };
 
 /**
@@ -1539,6 +1591,15 @@ function mayHoldToken(
   if (agent.retiredAt !== null)
     return session.state === "stopping" && now - agent.retiredAt < LAST_HOUR_MS;
   return agent.revokedAt === null;
+}
+
+/**
+ * Since when `session` is ending, or null while it isn't: a stopping session (stopped, or left on a
+ * computer it was moved off) still holds its token until endsBy, but that token may only save its work
+ * (credential-ops signPrincipal: a seal `stopped`, `ending`), as the agent goes on in its next session.
+ */
+function endingSince(session: SessionVal | undefined): number | null {
+  return session?.state === "stopping" ? session.since : null;
 }
 
 /**
@@ -1625,9 +1686,11 @@ export type {
   SessionView as View,
   SessionCompact as Compact,
   SessionRun as Run,
+  SessionTold as Told,
   SessionStartBody as StartBody,
   SessionStarted as Started,
   SessionShort as Short,
+  SessionOverflow as Overflow,
   SessionPending as Pending,
   SessionGoalBody as GoalBody,
   SessionModelBody as ModelBody,
@@ -1695,6 +1758,7 @@ export type {
 };
 export {
   failedOf,
+  keptCrashing,
   machineAskOf,
   refusalOf,
   waitsOnBudget,
@@ -1713,10 +1777,12 @@ export {
   isRecord,
   parseRepos,
   mayBrowse,
+  endingSince,
   endsBy,
   isOverdue,
   mayHoldToken,
   isSessionState as isState,
+  toldOf,
   listedRetryMs,
   UNHEARD_TOLD_MS,
   RESTING_TOLD_MS,

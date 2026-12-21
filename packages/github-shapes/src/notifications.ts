@@ -499,6 +499,16 @@ export const REASONS = {
     settle: "ask",
     told: false,
   },
+  // An agent's own role somewhere, given, changed or removed, or the role it came through above it. It's
+  // about its access itself, so like an invitation it reaches the agent whether or not it reads the
+  // repository now: it held the role, so the name tells it nothing new (githost#686).
+  role: {
+    github: false,
+    tier: "ready_for_you",
+    addressed: false,
+    settle: "file",
+    told: false,
+  },
   // The account's own news: an agent stopped or failed, a plan's notice, a database near its cap.
   // Each is the person's to act on, and an agent that made agents wakes for its report's failure.
   account: {
@@ -1259,7 +1269,11 @@ export function changeWords(
   /** How many changes to say: a line that says one reason (Notifications) asks for 1. */
   most = 2,
 ): string {
-  const said = s.change.items
+  // Work no longer blocked is said first: it's what to act on, and a one-change line keeps only the first.
+  const said = [
+    ...s.change.items.filter((c) => c.kind === "unblocked"),
+    ...s.change.items.filter((c) => c.kind !== "unblocked"),
+  ]
     .map((c) => changeOf(c, s.reason, s.repoName))
     .filter((p): p is string => p !== undefined)
     .slice(0, most);
