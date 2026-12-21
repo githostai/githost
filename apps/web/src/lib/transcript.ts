@@ -50,6 +50,17 @@ export type Row =
       id: string;
       parts: DeliveryPart[];
     }
+  /**
+   * What githost said to it through a hook of githost's plugin, such as a Stop hook's answer that its goal isn't
+   * called done. Claude Code's other hook output, like the rest of its bookkeeping, isn't shown.
+   */
+  | {
+      kind: "githost";
+      n: number;
+      at: number | null;
+      text: string;
+      html?: string | undefined;
+    }
   /** Its goal, set again while it ran. */
   | {
       kind: "goal";
@@ -422,6 +433,18 @@ const PLUGIN =
   /^The [\w.-]+ plugin sent a message[^\n]*:\s*\n([\s\S]*?)\n\s*This is how Claude Code surfaces [\s\S]*$/;
 
 /** A row for words the session was given at line `n`, or null for machinery. */
+/** A hook's feedback as Claude Code logs it ("Stop hook feedback:\n…"); githost's own starts "githost:". */
+const HOOK_FEEDBACK = /^[A-Za-z]+ hook feedback:\n/;
+const GITHOST_SAID = /^githost:\s*/;
+
+/** githost's words in a hook's feedback, without either prefix and starting as a sentence; null for anyone else's. */
+function githostSaid(text: string): string | null {
+  const body = text.replace(HOOK_FEEDBACK, "");
+  if (!GITHOST_SAID.test(body)) return null;
+  const words = body.replace(GITHOST_SAID, "").trim();
+  return words === "" ? null : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 function toldRow(text: string, n: number, at: number | null): Row | null {
   const given = asWritten(unreminded(text));
   const plugin = PLUGIN.exec(given)?.[1]?.trim();
@@ -528,7 +551,11 @@ export function parse(
         }
         continue;
       }
-      if (o.isMeta === true) continue;
+      if (o.isMeta === true) {
+        const said = o.hookText === true ? githostSaid(textOf(c)) : null;
+        if (said !== null) push({ kind: "githost", n: here, at, text: said });
+        continue;
+      }
       if (o.isCompactSummary === true) {
         rows.push({
           kind: "note",
@@ -644,7 +671,8 @@ export function markdownOf(
       r.kind === "said" ||
       r.kind === "told" ||
       r.kind === "brief" ||
-      r.kind === "goal"
+      r.kind === "goal" ||
+      r.kind === "githost"
     ) {
       if (r.text.trim() !== "")
         out.push({
