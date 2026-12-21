@@ -2,6 +2,8 @@
 // and selections, and one at every cap (MAX_SECRETS secrets, one selected for MAX_SELECTED repositories and
 // MAX_SELECTED_AGENTS agents, a batch at its most, and many starts remembered for the login). Each stays
 // within what its route declares, its batches priced per item. Every value here is made up.
+import * as Audit from "@githost/lib/audit";
+import * as AuditSql from "@githost/lib/audit-sql";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
@@ -313,13 +315,20 @@ async function measured(most: boolean): Promise<Map<string, Used>> {
     { names, makerId: AGENT },
     names.length,
   );
+  // Given as the agent's own makings gave them, under an act as every change is.
   await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) => {
-    for (const given of ids(agents - 2, 2 ** 40 + 20_000))
-      state.storage.sql.exec(
-        "INSERT INTO codespaces_agent_givings (name, agent_id, giver_id) VALUES ('T', ?, ?)",
-        given,
-        AGENT,
-      );
+    AuditSql.act(
+      state.storage,
+      { actor: Audit.NOBODY, now: 1, homes: [] },
+      () => {
+        for (const given of ids(agents - 2, 2 ** 40 + 20_000))
+          state.storage.sql.exec(
+            "INSERT INTO codespaces_agent_givings (name, agent_id, giver_id) VALUES ('T', ?, ?)",
+            given,
+            AGENT,
+          );
+      },
+    );
   });
   await at(
     "DELETE /codespaces/secrets/:name/agents/:agentId(\\d+) with what it gave",

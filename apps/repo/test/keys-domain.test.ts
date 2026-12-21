@@ -1991,8 +1991,12 @@ describe("what's written down", () => {
       sub: { kind: "service", purpose: "keys", anonymous: true },
     });
     expect(
-      (await call(keysOf(repoId), token, "DELETE", "/", { cause: null }))
-        .status,
+      (
+        await call(keysOf(repoId), token, "DELETE", "/", {
+          tenantId: OWNER,
+          cause: null,
+        })
+      ).status,
     ).toBe(204);
     expect(await copiesAt(OWNER, repoId)).toEqual(before);
   });
@@ -2032,6 +2036,7 @@ describe("what's written down", () => {
     });
     const purge = () =>
       call<{ type: string }>(keysOf(repoId), token, "DELETE", "/", {
+        tenantId: OWNER,
         cause: null,
       });
     const refused = await purge();

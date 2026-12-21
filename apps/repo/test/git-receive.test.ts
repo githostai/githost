@@ -4197,7 +4197,7 @@ describe("push hooks on a push", () => {
     );
     expect(logged).toEqual([
       expect.objectContaining({
-        by: expect.objectContaining({ id: OWNER }),
+        by: expect.objectContaining({ id: OWNER.id }),
         on: { kind: "repository", id: r.repoId },
         before: null,
         after: {
