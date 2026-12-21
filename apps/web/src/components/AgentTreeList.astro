@@ -11,6 +11,9 @@
  * the list is narrower than 18rem (its own width, so a sidebar and a phone alike) the figures go
  * under the row, so a deep name keeps its width.
  *
+ * A resting agent that waits on someone says so first, with who and where, so a team's holdups read
+ * down the tree without opening each agent ("Waiting for hooks-lead on harbor/host#142, for 40 m").
+ *
  * `full` (the /agents/tree page) shows the words whole, when they were said and the issue they
  * name. Where the page doesn't hold those an agent started, "started N" under it leads to them.
  *
@@ -111,6 +114,13 @@ const foldSpent = spentIn(folded);
             {teams && a.started > 0 && <a class="at-team" href={teamHref(a.login)}>Its team<span class="sr-only">: {agentShown(a.login, owner)}'s</span></a>}
           </p>
           <div class="at-on">
+            {why(a) === null && a.waits !== null && (() => {
+              const w = a.waits;
+              const who = w.you ? <strong>you</strong> : w.who !== null ? <a href={accountPath(w.who, w.who.includes("/") ? "agent" : null)}>{agentShown(w.who, owner)}</a> : null;
+              return (
+                <p class="at-wait">Waiting{w.message ? <> for an answer{who !== null && <> from {who}</>}</> : <>{who !== null && <> for {who}</>}{w.on !== null && <> on <a href={w.on.href}>{w.on.text}</a></>}</>}, <Time at={w.since} format="lasting" /></p>
+              );
+            })()}
             {why(a) !== null ? (
               <>
                 <span class:list={["at-why", { "at-chosen": a.condition.chosen }]}>{capital(why(a)!)}{a.condition.chosen && a.condition.since !== null && <> · <Time at={a.condition.since} format="words" /></>}</span>
@@ -122,7 +132,7 @@ const foldSpent = spentIn(folded);
               // Not working: its words are its last, said with their age, so they don't read as now.
               <span class="at-old"><span class="at-age">Last said <Time at={a.said.at} format="words" />:</span> {full ? <StatusText text={a.said.text} home={a.said.issue?.repo} run /> : statusWords(a.said.text)}</span>
             ) : (
-              <span class="at-old">{a.withheld ? "You can't read its statuses or what it spends" : full ? "It hasn't said anything yet." : "No status yet"}</span>
+              <span class="at-old">{a.wordsWithheld ? "You can't read what it last said" : full ? "It hasn't said anything yet." : "No status yet"}</span>
             )}{/* Its dot is held to the word before it, with no space between, so a line never begins with one. */
             full && a.said !== null && live(a) && why(a) === null && <span class="at-old">&nbsp;· <Time at={a.said.at} /></span>}{issue !== null && (
               <span class="at-old">&nbsp;· on <a href={issuePath(issue.repo, issue.number)}>{`${issue.repo}#${String(issue.number)}`}</a></span>
@@ -282,6 +292,9 @@ const foldSpent = spentIn(folded);
   .at-on a { color: inherit; }
   .at-old { color: var(--fg-subtle); }
   .at-why { color: var(--fg-danger); }
+  /* Whom it waits on leads its words, in the attention color: it's what holds the work. */
+  .at-wait { margin: 0; color: var(--fg-attention); }
+  .at-wait a { color: inherit; font-weight: var(--fw-semibold); }
   .at-why.at-chosen { color: inherit; }
   .at-full .at-on { display: block; overflow: visible; font-size: var(--text-sm); }
   /* "started N": where the page doesn't hold the agents one started, a last branch leads to them. */
