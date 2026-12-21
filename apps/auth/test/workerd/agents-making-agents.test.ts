@@ -36,7 +36,7 @@ import {
 } from "./replay.ts";
 
 const GRANT: Agents.Grant = {
-  scopes: { contents: "write", issues: "write", agents: "write" },
+  scopes: { contents: "write", issues: "write" },
   repos: [501, 502],
   refs: null,
   paths: null,
@@ -45,7 +45,7 @@ const GRANT: Agents.Grant = {
 };
 const READ: Agents.Grant = {
   ...GRANT,
-  scopes: { contents: "read", agents: "write" },
+  scopes: { contents: "read" },
   repos: [501],
 };
 
@@ -138,7 +138,13 @@ const body = (
   name: string,
   grant: Agents.Grant | null,
   budget: number | null = null,
-): Agents.CreateBody => ({ name, displayName: null, budget, grant });
+): Agents.CreateBody => ({
+  name,
+  displayName: null,
+  budget,
+  grant,
+  mayStart: true,
+});
 
 /** The person makes an agent. */
 const lead = async (
@@ -336,26 +342,48 @@ describe("an agent makes an agent", () => {
     ).toEqual([]);
   });
 
-  it("not without agents: write, which it can't give either; with no grant, it has it", async () => {
+  it("not while its switch is off; it makes one with it off, and who's above turns it (#530)", async () => {
     await world();
-    const { agents: _, ...without } = GRANT.scopes;
-    const plain: Agents.Grant = { ...GRANT, scopes: without };
-    const maker = await lead(plain);
-    const none = await makes(maker, body("worker", { ...plain, repos: [501] }));
+    const maker = await lead();
+    const person = await principalSeal("person", "session");
+    const turn = async (id: number, seal: string, mayStart: boolean) =>
+      (await send(id, seal, "PUT", "/may-start", { mayStart })).status;
+    expect(await turn(maker.id, person, false)).toBeLessThan(300);
+    const none = await makes(maker, body("worker", READ));
     expect(none.status).toBe(403);
-    expect(field(none.body, "message")).toContain("agents: write");
+    expect(field(none.body, "message")).toContain("may not start agents");
     expect(field(none.body, "message")).toContain(
-      "/api/v3/agents/mona/lead/grant",
+      "/api/v3/agents/mona/lead/may_start",
     );
-    // Its worker is made without it, or not with it: the maker's grant decides.
-    await within(maker.id, (c) =>
-      AgentsSql.upsertGrant(c.sql, maker.id, { version: 1, grant: null }),
+    expect(
+      await within(maker.id, (c) => TreeSql.pageChildren(c.sql, 0, 10)),
+    ).toEqual([]);
+    // Turned back on, it makes one with the switch off: it never gives more than it has.
+    expect(await turn(maker.id, person, true)).toBeLessThan(300);
+    const worker = madeOf(
+      await makes(maker, { ...body("worker", READ), mayStart: false }),
     );
-    const worker = madeOf(await makes(maker, body("worker", plain)));
-    expect((await makes(worker, body("helper", plain))).status).toBe(403);
+    expect((await makes(worker, body("helper", READ))).status).toBe(403);
+    // An agent never turns its own; the one above it turns it either way.
+    const workerSeal = await verified(worker.id, worker.token);
+    const makerSeal = await verified(maker.id, maker.token);
+    expect(await turn(worker.id, workerSeal, true)).toBe(403);
+    expect(await turn(worker.id, makerSeal, true)).toBeLessThan(300);
+    madeOf(await makes(worker, body("helper", READ)));
+    // With its own off, the maker may still turn the worker's off, never on.
+    expect(await turn(maker.id, person, false)).toBeLessThan(300);
+    expect(await turn(worker.id, makerSeal, false)).toBeLessThan(300);
+    expect(await turn(worker.id, makerSeal, true)).toBe(403);
+    // Its person turns it either way, whatever the maker's switch says.
+    expect(await turn(worker.id, person, true)).toBeLessThan(300);
+    expect(
+      await within(worker.id, (c) =>
+        AgentsSql.selectMayStart(c.sql, worker.id),
+      ),
+    ).toBe(true);
   });
 
-  it("keeps the agents it made when it loses agents: write, to steer and stop, not to start", async () => {
+  it("keeps the agents it made when its switch is turned off, to steer and stop, not to start", async () => {
     await world();
     const maker = await lead();
     const worker = madeOf(await makes(maker, body("worker", GRANT)));
@@ -369,17 +397,18 @@ describe("an agent makes an agent", () => {
       });
     // With it, the start goes on to what's wrong with it: no session to renew.
     expect((await starts(true)).status).toBe(404);
-    await within(maker.id, (c) => {
-      const { agents: _, ...scopes } = GRANT.scopes;
-      AgentsSql.upsertGrant(c.sql, maker.id, {
-        version: 1,
-        grant: { ...GRANT, scopes },
-      });
-    });
+    const off = await send(
+      maker.id,
+      await principalSeal("person", "session"),
+      "PUT",
+      "/may-start",
+      { mayStart: false },
+    );
+    expect(off.status).toBeLessThan(300);
     for (const fresh of [true, false]) {
       const refused = await starts(fresh);
       expect(refused.status).toBe(403);
-      expect(field(refused.body, "message")).toContain("agents: write");
+      expect(field(refused.body, "message")).toContain("may not start agents");
     }
     // Stopping is still its own to do: refused only for there being no session.
     const stop = await send(worker.id, seal, "DELETE", "/session");
@@ -565,7 +594,7 @@ describe("the tree below an agent", () => {
 describe("narrowing an agent that made agents", () => {
   const NARROW: Agents.Grant = {
     ...GRANT,
-    scopes: { contents: "read", agents: "write" },
+    scopes: { contents: "read" },
     repos: [502],
   };
   const grantOf = (id: number) =>
@@ -1350,11 +1379,8 @@ describe("handing an agent on", () => {
       ),
     );
     const worker = madeOf(await makes(lead, body("worker", READ, 1_000_000)));
-    // Without agents: write, the second is no deputy of the worker (#105): only its creator reads it.
-    const { agents: _, ...scopes } = GRANT.scopes;
-    const second = madeOf(
-      await makes(lead, body("second", { ...GRANT, scopes }, 2_000_000)),
-    );
+    // The second is the worker's peer, not above it: only its creator reads it.
+    const second = madeOf(await makes(lead, body("second", GRANT, 2_000_000)));
     const all = [lead, worker, second];
     const ids = all.map((a) => a.id);
     // Which of the three each viewer may read: asked at the owner at once, and at each agent in turn.
@@ -1395,8 +1421,8 @@ describe("handing an agent on", () => {
       lead: ids,
       second: [worker.id, second.id],
     });
-    // Taken back by its person, it's the second's no longer; the lead, with agents: write, reads it
-    // still, as a deputy of the person's agents (#105).
+    // Taken back by its person, it's below neither agent any more: no agent reads beyond its own
+    // chain (githost#530).
     const adopted = await send(worker.id, person, "PUT", "/creator", {
       creatorId: ACCOUNTS.person,
     });
@@ -1404,7 +1430,7 @@ describe("handing an agent on", () => {
     await settle(all);
     expect(await seen()).toEqual({
       person: ids,
-      lead: ids,
+      lead: [lead.id, second.id],
       second: [second.id],
     });
   });
@@ -1496,24 +1522,25 @@ describe("handing an agent on", () => {
       ),
     );
     const worker = madeOf(await makes(lead, body("worker", READ, 1_000_000)));
-    // One with no budget, which the lead didn't make: its person's, adopted by the lead.
+    // One with no budget, which the lead didn't make: its person's, handed by them to the lead.
+    const person = await principalSeal("person", "session");
     const second = madeOf(
       await send(
         ACCOUNTS.person,
-        await principalSeal("person", "session"),
+        person,
         "POST",
         "/agents",
         body("second", READ),
       ),
     );
-    const adopted = await send(
-      second.id,
-      await verified(lead.id, lead.token),
-      "PUT",
-      "/creator",
-      { creatorId: lead.id },
+    const handed = await send(
+      ACCOUNTS.person,
+      person,
+      "POST",
+      "/tree/children/" + String(second.id) + "/reassign",
+      { to: lead.id },
     );
-    expect(adopted.status).toBe(200);
+    expect(handed.status).toBe(202);
     await settle([{ ...lead, id: ACCOUNTS.person }, lead, worker, second]);
     // With none of its own, the second spends from its new maker's.
     expect(await within(second.id, (c) => LedgerSql.from(c))).toBe(lead.id);

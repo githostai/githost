@@ -16,6 +16,11 @@
 // and skips user settings. It prints one line of JSON per scenario, with what to expect beside what
 // happened; the raw stream and debug log stay in the folder it names first. Reading them is the test:
 // nothing here passes or fails by itself.
+//
+// Claude Code keeps the plugin's store in one file on the machine, shared with every other githost
+// session on it, so the stand-in refuses a report for any session it didn't start, as githost does: a
+// turn another githost's session left there stays for that githost (#541). What the scenarios leave
+// names the stand-in's address, so no other githost resends it, and it's dropped after a week.
 import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";

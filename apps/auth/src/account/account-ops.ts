@@ -526,6 +526,13 @@ function parseBudgetId(value: unknown): number | undefined {
   throw invalid("budgetId: the agent whose budget its maker spends from");
 }
 
+/** An agent's switch at construction (githost#530): true or false. */
+function parseMayStart(value: unknown): boolean {
+  if (typeof value !== "boolean")
+    throw invalid("mayStart: whether it may start agents, true or false");
+  return value;
+}
+
 /** An agent's creator and chain: the creator first in a chain of distinct ids, within the seal's cap. */
 function parseLineage(
   creatorId: unknown,
@@ -600,6 +607,7 @@ function parseCreateBody(body: unknown): Account.CreateBody {
         ownerId,
         grant: grant === null ? null : parseAgentGrant(grant),
         chosen: parseChosen(body["chosen"]),
+        mayStart: parseMayStart(body["mayStart"]),
         ...parseLineage(creatorId, chain),
         budget: parseStartingBudget(body["budget"]),
         budgetId: parseBudgetId(body["budgetId"]),

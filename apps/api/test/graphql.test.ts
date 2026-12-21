@@ -551,6 +551,8 @@ function graphqlProject(s: Sent): Answer | undefined {
           name: "Item closed",
           enabled: true,
           optionId: null,
+          filter: null,
+          builtIn: true,
           updatedAt: null,
         },
       ],

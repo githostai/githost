@@ -23,7 +23,7 @@
     "AccountDomain POST /session/usage": {
       "read": 58,
       "written": 35,
-      "why": "over its ceiling in another system suite (2026-12-19); its owner judges: fix the use, or raise its ceiling with the case. Plus each writer's mark, so a turn counts once however late (githost/githost#541): a key read and a write for each process a report names, one as the plugin sends them, with one more of each to spare"
+      "why": "It reads the days of the budget's ledger still open (ledger-sql.ts booksOf) as it counts the turns, as POST /usage/claude does: two or three days of entries, however old the ledger (githost/githost#357), about 25 rows where the suites spend today only. Its ceiling is what it costs without the ledger, with each writer's mark (githost/githost#541): a key read and a write for each process a report names"
     },
     "AccountDomain POST /usage/claude": {
       "read": 95,

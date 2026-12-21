@@ -313,10 +313,7 @@ async function postRemove(
   const { path } = SessionOps.parseRemoveBody(
     await AccountOps.readJson(request),
   );
-  return AccountOps.json(
-    await SessionOps.removeFolder(access, path, Date.now()),
-    202,
-  );
+  return AccountOps.json(await SessionOps.removeFolder(access, path), 202);
 }
 
 /** POST /session/removed: a runner/removed message, as the githost-session-moved consumer passes it on. */

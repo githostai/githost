@@ -53,6 +53,18 @@ async function setGrant(
   return response.json<Agents.GrantView>();
 }
 
+/** `PUT /may-start`: whether the agent may make and start agents (githost#530). */
+async function setMayStart(
+  access: Client.AccountAccess,
+  ref: Account.Ref,
+  mayStart: boolean,
+): Promise<{ readonly mayStart: boolean }> {
+  const response = await Client.callAccount(access, ref, "PUT", "/may-start", {
+    json: { mayStart },
+  });
+  return response.json<{ readonly mayStart: boolean }>();
+}
+
 /** `POST /agents`: create an owned agent; its first token is shown once. */
 async function createAgent(
   access: Client.AccountAccess,
@@ -361,6 +373,7 @@ export {
   resolveAgent,
   getGrant,
   setGrant,
+  setMayStart,
   createAcceptanceAgent,
   createAgent,
   agentTree,

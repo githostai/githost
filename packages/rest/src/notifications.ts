@@ -445,6 +445,11 @@ export interface DeliveryAnswer {
    * (githost#287), with the delivery's id to acknowledge when no line came with it. Absent when none.
    */
   readonly elsewhere?: { readonly count: number; readonly id: string };
+  /**
+   * The taking window isn't the agent's live one (githost#315): it went on in another window, and
+   * nothing was handed over. Absent otherwise.
+   */
+  readonly moved?: true;
 }
 
 /** Everyone a thread's words could be from: its actor, and each author of what it quotes. */
@@ -571,6 +576,7 @@ export async function namedDelivery(
       reader: names.accounts.get(reader)?.login,
     }),
     ...(taken.withheld === undefined ? {} : { withheld: taken.withheld }),
+    ...(taken.moved === true ? { moved: true } : {}),
     ...(others === 0 || taken.delivery === null
       ? {}
       : { elsewhere: { count: others, id: taken.delivery.deliveryId } }),
@@ -602,10 +608,12 @@ export async function takeWithin(
   ref: InboxRef,
   waitS: number,
   turn = false,
+  /** The taking window's live generation (githost#315); undefined where it names none. */
+  live?: number,
 ): Promise<TakeAnswer> {
   return waitS > 0 && !turn
-    ? waitForDelivery(inbox, ref, waitS * 1000)
-    : take(inbox, ref, turn);
+    ? waitForDelivery(inbox, ref, waitS * 1000, live)
+    : take(inbox, ref, turn, live);
 }
 
 /** The longest a take waits, in seconds. */

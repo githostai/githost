@@ -2150,10 +2150,13 @@ export class GoalCheck {
 
 /** What the courier needs from the session; register() makes it from Claude Code's `$`. */
 export interface Port {
-  /** take_delivery's decoded answer; rejects when githost can't be reached. */
-  take(wait: number): Promise<unknown>;
+  /**
+   * take_delivery's decoded answer; rejects when githost can't be reached. `live`: this window's
+   * generation (begin_session's), so a window the agent has left takes nothing (githost#315).
+   */
+  take(wait: number, live?: number): Promise<unknown>;
   /** The same, beside a turn that's starting: answers at once, with what waits for one too. */
-  beside(): Promise<unknown>;
+  beside(live?: number): Promise<unknown>;
   ack(id: string): Promise<void>;
   /** Submits a message; resolves to why it was dropped, or undefined once it entered. */
   submit(text: string): Promise<string | undefined>;
@@ -2219,6 +2222,16 @@ function mergedLine(old: Line, now: Line): Line {
 export const PERSON_SAID =
   "in your own session, only what your own agents write to you comes here, beside your next prompt. Everything else stays on githost, in your notifications.";
 
+/** What a window the agent left says, once (githost#315). */
+export function movedText(name: string): string {
+  return `githost: ${name} is in another window now. Type here to bring it back.`;
+}
+
+/** take_delivery's answer when the agent has gone on in another window. */
+export function isMoved(x: unknown): boolean {
+  return isObj(x) && x.moved === true;
+}
+
 export class Courier {
   /** Delivered ids whose ack hasn't reached githost yet, with the tries so far. */
   readonly unacked = new Map<string, number>();
@@ -2262,6 +2275,19 @@ export class Courier {
   private reading: Promise<void> | undefined;
   /** Counts, for measuring (githost#96): what was taken, and how it went in. */
   readonly counts = { taken: 0, dropped: 0, atOnce: 0, beside: 0, ownTurn: 0 };
+  /**
+   * This window's generation, as begin_session gave it: each take names it, and githost answers
+   * `moved` once the agent is live in a later window (githost#315). Undefined where no run was begun
+   * here (a runner's session, githost not reached yet): takes then name none, as before.
+   */
+  live: number | undefined;
+  /**
+   * The agent went on in another window: nothing more is taken or said here, and this window's turns
+   * end without asking githost about the goal, until its person types here and brings it back.
+   */
+  moved = false;
+  /** The agent's name, as the person knows it, for saying it moved. */
+  name = "This agent";
 
   private readonly port: Port;
   private readonly now: () => number;
@@ -2281,6 +2307,8 @@ export class Courier {
     this.busy = true;
     try {
       await this.settleAcks();
+      // Left for another window: what this one saw is still acknowledged, and nothing more is taken.
+      if (this.moved) return;
       // A woken session hears its new goal before anything that waited.
       if (this.goalRefused) return;
       // At session.start githost often isn't connected yet: read again until the session is known,
@@ -2290,8 +2318,10 @@ export class Courier {
       // Nothing is taken until githost has said whose session this is: a failed read could be a
       // person's. Thrown, so the loop backs off as for any failure.
       if (this.session === undefined) throw new Unread();
-      const d = parseDelivery(await this.port.take(WAIT_S));
+      const answer = await this.port.take(WAIT_S, this.live);
       this.failures = 0;
+      if (isMoved(answer)) return this.leave();
+      const d = parseDelivery(answer);
       if (d === undefined)
         this.warn(
           "shape",
@@ -2319,7 +2349,8 @@ export class Courier {
    * own (or into the running one, at its next step).
    */
   async due(): Promise<void> {
-    if (this.refused || this.goalRefused || this.inbox.size === 0) return;
+    if (this.moved || this.refused || this.goalRefused || this.inbox.size === 0)
+      return;
     const oldest = Math.min(...[...this.inbox.values()].map((w) => w.at));
     if (this.now() - oldest < PILE_MS) return;
     await this.takeKept();
@@ -2394,6 +2425,7 @@ export class Courier {
    * refused it.
    */
   async retry(): Promise<void> {
+    if (this.moved) return;
     this.goalRefused = false;
     if (!this.begun) {
       if (this.busy) return;
@@ -2529,6 +2561,7 @@ export class Courier {
   private async takeKept(): Promise<void> {
     if (
       !this.out &&
+      !this.moved &&
       !this.forPerson &&
       this.session !== undefined &&
       this.begun &&
@@ -2536,7 +2569,9 @@ export class Courier {
       this.failures === 0
     )
       try {
-        const d = parseDelivery(await this.port.beside());
+        const answer = await this.port.beside(this.live);
+        if (isMoved(answer)) return this.leave();
+        const d = parseDelivery(answer);
         if (d !== undefined && d !== null) {
           const lines = this.linesOf(d);
           // In the session already, or nothing in it to say: only acknowledged.
@@ -2592,6 +2627,26 @@ export class Courier {
         return;
       }
     }
+  }
+
+  /**
+   * githost says the agent went on in another window (githost#315): said here once, and what waits
+   * here is let go unacknowledged, so githost hands it to the window the agent is in now.
+   */
+  leave(): void {
+    if (this.moved) return;
+    this.moved = true;
+    this.inbox.clear();
+    this.ids.clear();
+    this.more = 0;
+    this.refused = false;
+    this.port.log(movedText(this.name));
+  }
+
+  /** The agent is live in this window again, at `live` (its person typed here). */
+  back(live: number | undefined): void {
+    this.live = live;
+    this.moved = false;
   }
 
   /** A person's own session: said once, and nothing more is asked of githost for it. */
@@ -2948,8 +3003,16 @@ async function callWithin(
 
 export function port($: Host): Port {
   return {
-    take: (wait) => callWithin($, wait * 1000 + ANSWER_MS, TAKE, { wait }),
-    beside: () => callWithin($, BESIDE_MS, TAKE, { turn: true }),
+    take: (wait, live) =>
+      callWithin($, wait * 1000 + ANSWER_MS, TAKE, {
+        wait,
+        ...(live === undefined ? {} : { live }),
+      }),
+    beside: (live) =>
+      callWithin($, BESIDE_MS, TAKE, {
+        turn: true,
+        ...(live === undefined ? {} : { live }),
+      }),
     session: () => callWithin($, SESSION_MS, SESSION, {}),
     ack: async (id) => {
       await callWithin($, ANSWER_MS, ACK, { id });
@@ -4893,26 +4956,42 @@ export function dock($: Host): Dock {
   };
 }
 
-/** What begin_session answered: the run, whose it is on which githost, and the person's answer. */
-function parseBegun(
-  x: unknown,
-): { session: string; who: string; heard: Heard } | undefined {
-  return isObj(x) &&
-    typeof x.session === "string" &&
-    typeof x.agent_id === "number" &&
-    typeof x.origin === "string"
-    ? {
-        session: x.session,
-        who: x.origin + " " + String(x.agent_id),
-        heard: {
-          transcripts:
-            x.transcripts === "githost" || x.transcripts === "machine"
-              ? x.transcripts
-              : "unasked",
-          earlier: x.earlier === true,
-        },
-      }
-    : undefined;
+/** What begin_session answered. */
+interface Begun {
+  /** The run. */
+  session: string;
+  /** Whose it is, on which githost. */
+  who: string;
+  /** The generation at which it became live, for this window's takes (githost#315); undefined from an older githost. */
+  live: number | undefined;
+  /** The agent's name, as its person knows it. */
+  name: string | undefined;
+  /** The person's answer for this machine's transcripts. */
+  heard: Heard;
+}
+
+function parseBegun(x: unknown): Begun | undefined {
+  if (
+    !isObj(x) ||
+    typeof x.session !== "string" ||
+    typeof x.agent_id !== "number" ||
+    typeof x.origin !== "string"
+  )
+    return undefined;
+  const login = str(x, "login");
+  return {
+    session: x.session,
+    who: x.origin + " " + String(x.agent_id),
+    live: typeof x.live === "number" ? x.live : undefined,
+    name: login === undefined ? undefined : (login.split("/").at(-1) ?? login),
+    heard: {
+      transcripts:
+        x.transcripts === "githost" || x.transcripts === "machine"
+          ? x.transcripts
+          : "unasked",
+      earlier: x.earlier === true,
+    },
+  };
 }
 
 /** This session's transcript on its way to githost, and whose it is. */
@@ -4923,6 +5002,9 @@ interface Shipping {
   readonly who: string;
   /** The run on githost. */
   readonly session: string;
+  /** Its generation, and the agent's name (Begun). */
+  readonly live: number | undefined;
+  readonly name: string | undefined;
 }
 
 /**
@@ -4964,7 +5046,7 @@ export async function beginHere(
   const { nativeId } = start;
   const shipper = new Shipper(dock($));
   const machine = await machineOf($);
-  let begun: ReturnType<typeof parseBegun>;
+  let begun: Begun | undefined;
   try {
     begun = parseBegun(
       await callWithin($, ANSWER_MS, BEGIN, {
@@ -4974,12 +5056,22 @@ export async function beginHere(
       }),
     );
   } catch (error) {
-    if (error instanceof Refused) return undefined;
+    if (error instanceof Refused) {
+      refusedBegin = error.message;
+      return undefined;
+    }
     throw error;
   }
   if (begun === undefined) return undefined;
   const id = await shipper.begun(start, begun, begun.heard);
-  return { shipper, id, who: begun.who, session: begun.session };
+  return {
+    shipper,
+    id,
+    who: begun.who,
+    session: begun.session,
+    live: begun.live,
+    name: begun.name,
+  };
 }
 
 /**
@@ -5004,11 +5096,17 @@ function shipFrom($: Host, start: Start | undefined): Promise<void> {
   shipping = undefined;
   ran = undefined;
   unreached = false;
+  refusedBegin = undefined;
   beginning = (async () => {
     const s = await beginHere($, start);
     if (open !== start) return;
     shipping = s;
     ran = s?.session ?? null;
+    // This window's generation: its takes name it, so a window the agent left takes nothing.
+    if (s !== undefined && courier !== undefined) {
+      if (s.name !== undefined) courier.name = s.name;
+      courier.back(s.live);
+    }
     void purse?.meter.known().catch(() => undefined);
     if (s !== undefined)
       void s.shipper
@@ -5068,6 +5166,8 @@ let open: Start | undefined;
 /** Its run being begun, and whether githost couldn't be reached for it, so a turn's end tries again. */
 let beginning: Promise<void> = Promise.resolve();
 let unreached = false;
+/** Why githost last refused this window's run, said where a person typed to bring the agent back. */
+let refusedBegin: string | undefined;
 /** The run the open conversation began (spentIn): null where it begins none, undefined until known. */
 let ran: string | null | undefined;
 /** When /clear ended the conversation open till then, until the next one is followed. */
@@ -5155,8 +5255,50 @@ export function byThePerson(e: Obj): boolean {
   return kind === "composer" || kind === "bridge" || kind === "sdk";
 }
 
+/**
+ * A prompt its person typed in this window themself (Claude Code's `origin`): at the terminal, or
+ * through Remote Control. Only that brings an agent back to a window it left (githost#315): a loop, a
+ * script's or an SDK host's prompt, a plugin's or another agent's message never does.
+ */
+export function typedHere(e: Obj): boolean {
+  if (e.isMeta === true || !isObj(e.origin)) return false;
+  const kind = e.origin.kind;
+  return kind === "composer" || kind === "bridge";
+}
+
+/**
+ * Its person typed in a window the agent had left: the agent comes back here, as the same run where
+ * githost still has it (githost#315). Said here when githost refuses (a stop, a suspension, a spent
+ * budget). Waits at most BEGIN_MS, as a start does; past that it goes on in the background.
+ */
+async function comeBack($: Host): Promise<void> {
+  if (open === undefined) return;
+  const begun = shipFrom($, open);
+  await Promise.race([begun, $.clock.sleep(BEGIN_MS)]);
+  const why = refusedBegin;
+  if (why !== undefined && courier?.moved === true)
+    $.ui.log(
+      `githost: ${courier.name} can't come back to this window: ${why.replace(/^begin_session: /, "")}`,
+    );
+}
+
 /** githost's tools that take `images`: each may name a file on this disk as `path` (githost#482). */
 export const IMAGE_TOOLS = [`mcp__${SERVER}__comment`];
+/** The tools that change a branch, which name the run they came from (githost#315). */
+export const RUN_TOOLS = [`mcp__${SERVER}__commit_files`];
+
+/**
+ * A branch change's input, naming the run this window began, so githost links the commit to the
+ * conversation it came from, as a push names its session. Passed as it came where this window
+ * began no run (githostd's session, whose credential names its own) or one isn't known yet.
+ */
+export function withRun(
+  input: unknown,
+  run: string | null | undefined,
+): unknown {
+  if (!isObj(input) || typeof run !== "string") return input;
+  return { ...input, session: run };
+}
 /**
  * The most bytes the images of one call may be together: githost's MCP takes a request of 4 MiB,
  * and base64 makes bytes a third larger. A larger image goes through githost's REST upload.
@@ -5405,6 +5547,10 @@ export function register(on: On): void {
   // or entering the running one: what piled up goes in beside it, as one summary the model reads.
   on("prompt.submit", async ($, e, next) => {
     await follow($).catch(() => undefined);
+    // Its person typed in a window the agent had left: it comes back here first, before anything
+    // of the prompt is taken or written.
+    if (courier?.moved === true && isObj(e) && typedHere(e))
+      await comeBack($).catch(() => undefined);
     // A person's own prompt, in their own session: their agents' words go beside it.
     if (courier?.forPerson === true && isObj(e) && byThePerson(e)) {
       desk ??= new Desk(
@@ -5471,6 +5617,9 @@ export function register(on: On): void {
     if (!isObj(e) || e.agent_id !== undefined || refusedByBudget) return below;
     // Only an agent has a goal: a person's stop never waits on githost.
     if (courier?.isAgent !== true) return below;
+    // In a window the agent left, its turn ends here: nudged on, it would spend the agent's budget
+    // working beside the window it's in (githost#315).
+    if (courier.moved) return below;
     const words = await goalCheck?.stopping(
       { background: runsInBackground(e), wakeAt: wakesAt(e, Date.now()) },
       e.stop_hook_active === true,
@@ -5493,7 +5642,7 @@ export function register(on: On): void {
       }
       void purse?.meter.completed();
       goalCheck?.turn(false);
-      void nudge?.check();
+      if (courier?.moved !== true) void nudge?.check();
       if (courier !== undefined) void courier.retry();
       if (desk !== undefined) void desk.settle();
     }
@@ -5601,6 +5750,13 @@ export function register(on: On): void {
     const sent = await withImageFiles($, e);
     return "deny" in sent ? sent : await next(sent.input);
   });
+
+  // A branch change says which window's run it came from (githost#315).
+  on(
+    "tool.call",
+    { tool: RUN_TOOLS },
+    async (_$, e, next) => await next(withRun(e, ran)),
+  );
 
   // A refused command that pairs `cd` with `git` says why, and how to write it so it runs. Every
   // other call, and any that wasn't refused, passes as it came.

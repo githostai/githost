@@ -2971,6 +2971,7 @@ describe("goal and role", () => {
           type: "Bot",
           name: "maker",
           ownerId: ACCOUNTS.person,
+          mayStart: true,
           grant: {
             scopes: { contents: "read" },
             repos: "all",
@@ -7794,7 +7795,7 @@ describe("each route's calls, within its row", () => {
       expect(calls, key).toEqual(expected);
       // Not made here: the directory's (D1), an agent with no budget of its own asking its chain
       // again for the budget above (at most 7, counted in spend.test.ts), and an agent recasting
-      // reading its own grant (1, #236): a deputy agent's worst is its check (2), that, and the guide's.
+      // reading its own grant (1, #236): its check, that, and the guide's.
       // Nor one that runs on githost when its computer is off or full, asking that computer's queue and
       // its owner for the container (2, place.test.ts).
       const d1 =

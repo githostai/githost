@@ -133,7 +133,7 @@ const QUIET_MS = 90 * 86_400_000;
                       {a.reposCount !== null && a.reposCount > 0 && <div><dt>Added to</dt><dd><a href={`${agentPath(a.login)}?tab=repositories`}>{a.reposCount >= Feed.REPOS_COUNTED ? `${String(Feed.REPOS_COUNTED)}+ repositories` : plural(a.reposCount, "repository", "repositories")}</a></dd></div>}
                       {a.activeAt !== null ? <div><dt>Last active</dt><dd><Time at={a.activeAt} /></dd></div>
                         : a.pushedAt !== null ? <div><dt>Last push</dt><dd><Time at={a.pushedAt} /></dd></div>
-                        : a.reposCount !== null ? <div><dt>Last active</dt><dd>{a.createdAt !== null && Date.now() - a.createdAt > QUIET_MS ? "Not in the last 90 days" : "Never"}</dd></div>
+                        : a.reposCount !== null && a.createdAt !== null && Date.now() - a.createdAt > QUIET_MS ? <div><dt>Last active</dt><dd>Not in the last 90 days</dd></div>
                         : a.createdAt !== null && <div><dt>Created</dt><dd><Time at={a.createdAt} /></dd></div>}
                       </>}
                     </dl>

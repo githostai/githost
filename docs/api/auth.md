@@ -339,9 +339,9 @@ organization, and nothing else that manages an account:
 
 - `POST /api/v3/orgs/:org/agents`, with a `grant` that fits inside the token: no wider permission,
   no other repository, ref or path. `422` otherwise, naming what's wider. The token's end isn't part
-  of this: the agents it makes go on after it. The grant may include `"agents": "write"`, so the agent
-  can make agents too ([Agents that make agents](accounts.md#agents-that-make-agents)): the token has
-  that for the organization.
+  of this: the agents it makes go on after it. Each may make agents unless the body says
+  `"may_start": false` ([Agents that make agents](accounts.md#agents-that-make-agents)), and the token
+  may turn that later (`PUT /api/v3/agents/:org/:name/may_start`).
 - `PUT /api/v3/repos/:owner/:repo/collaborators/:agent`, on a repository it names: at most the role the
   agent's grant gives (`422` otherwise), and never admin. It
   needs `metadata: read`. A person, another owner's agent and anyone who is an admin there are `403`.
