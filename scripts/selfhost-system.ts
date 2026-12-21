@@ -1137,7 +1137,7 @@ if (newImages.size > 0 && !keepImages)
 }
 /** The images, counted for the deploy's record: new to the Containers, as they were, and left out. */
 const imageCount = { new: 0, kept: 0, left: 0 };
-for (const w of WORKERS)
+for (const w of DEPLOYED)
   for (const c of prod[w.role].containers) {
     const now = images[c.key];
     if (now === undefined) imageCount.left++;
