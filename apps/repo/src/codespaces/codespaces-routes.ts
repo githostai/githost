@@ -275,7 +275,7 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     accepts: [principal],
     subrequests: 2,
     summary:
-      "Set one (codespaces-secrets:admin, a person who chose to): {encrypted_value, key_id} or {value}, and githost's `where`. Without the value, `where` may only narrow or hold back: 422 `value-needed`. Codespaces.PutAnswer; 201 when new.",
+      "Set one (codespaces-secrets:admin, a person): {encrypted_value, key_id} or {value}, and githost's `where`. Without the value, `where` may only narrow or hold back: 422 `value-needed`. Codespaces.PutAnswer; 201 when new.",
     // Rows: 1 R / 0 W beside one secret and beside MAX_SECRETS: can()'s, the keys object's own declared apart (codespaces-repo.test.ts), with room.
     rows: { read: 5, written: 5 },
   },
@@ -285,8 +285,7 @@ const REPO_CODESPACES_ROUTES: readonly Route[] = [
     path: "/codespaces/secrets/" + NAME,
     accepts: [principal],
     subrequests: 2,
-    summary:
-      "Forget one (codespaces-secrets:admin, a person who chose to). 204.",
+    summary: "Forget one (codespaces-secrets:admin, a person). 204.",
     // Rows: 1 R / 0 W beside one secret and beside MAX_SECRETS: can()'s, the keys object's own declared apart (codespaces-repo.test.ts), with room.
     rows: { read: 5, written: 5 },
   },

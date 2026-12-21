@@ -102,6 +102,7 @@ const whose = org !== null ? `${org.org}'s agents` : "your agents";
           {page.rows.map((r) => {
             const why = whyWords(r.now, r);
             const short = agentShown(r.login, owner.login);
+            const when = r.now?.at ?? r.endedAt;
             return (
               <li class="item-row roomy st-row">
                 <IdentityMark name={r.login} kind="agent" size={32} />
@@ -109,7 +110,7 @@ const whose = org !== null ? `${org.org}'s agents` : "your agents";
                   <p class="st-who">
                     <a class="st-name" href={accountPath(r.login, "agent")} title={r.login}>{short}</a><span class="sr-only"> (agent)</span>
                     <span class:list={["st-why", { "st-failed": r.now?.state === "asleep" && r.now.cause !== null && r.now.cause !== "limit" }]}>{why}</span>
-                    {r.now !== null && <Time at={r.now.at} />}
+                    {when !== null && <Time at={when} />}
                   </p>
                   {r.on !== null && <p class="st-on">Its goal: {goalHref(r.on) !== null ? <a href={goalHref(r.on)!}>{goalWords(r.on)}</a> : <q>{goalWords(r.on)}</q>}</p>}
                 </div>

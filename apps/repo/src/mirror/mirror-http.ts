@@ -1,11 +1,11 @@
 // Repo's `/mirror` (mirror-routes.ts): a repository's mirror, for its admins. Setting one up takes a
-// person who chose to (signed in, or on a token they made signed in), as giving a key does: it
+// person (signed in, or on a token of their own), as giving a key does: it
 // publishes the repository with someone's key.
 import { HttpError } from "@githost/lib/http-error";
 import type { Routing } from "@githost/lib/routing";
 import type { Env } from "../cloudflare.ts";
 import { json, openedOf } from "../issues/issues-http.ts";
-import { requireChosen } from "../keys/keys-http.ts";
+import { requirePerson } from "../keys/keys-http.ts";
 import { can } from "../repo/can.ts";
 import type * as Repo from "../repo/repo.ts";
 import { matchRoute, requireAccepted } from "../route-guard.ts";
@@ -21,7 +21,7 @@ async function routeMirror(
   const { route } = matchRoute(MIRROR_ROUTES, request.method, url.pathname);
   requireAccepted(route, openedOf(access));
   const { context } = access;
-  if (route.method === "PUT") requireChosen(access);
+  if (route.method === "PUT") requirePerson(access);
   const { subject } = await can(access, "members:admin");
   switch (route.method + " " + route.path) {
     case "GET /mirror":
