@@ -16,6 +16,7 @@ import * as IssuesClient from "@githost/repo/issues-client";
 import { HttpError } from "@githost/lib/http-error";
 import { COLLAB_PURPOSE, collab, iso, loginOf, pageOf } from "./collab-kit.ts";
 import * as SessionClient from "@githost/auth/session-client";
+import * as Started from "@githost/auth/started";
 import {
   AROUND_NAMES,
   AROUND_PURPOSES,
@@ -431,6 +432,11 @@ function turnOf(v: unknown): Session.Turn | string {
   const waits = v.waits;
   if (waits !== undefined && waits !== "started")
     return 'waits is "started", or absent';
+  const started =
+    v.started === undefined
+      ? undefined
+      : Started.parse(v.started, Started.isoMs);
+  if (v.started !== undefined && started === undefined) return Started.IS;
   const wake =
     typeof v.wake_at === "string" ? Date.parse(v.wake_at) : undefined;
   if (v.wake_at !== undefined && (wake === undefined || Number.isNaN(wake)))
@@ -441,6 +447,7 @@ function turnOf(v: unknown): Session.Turn | string {
     at,
     usage,
     ...(waits === undefined ? {} : { waits }),
+    ...(started === undefined ? {} : { started }),
     ...(wake === undefined ? {} : { wakeAt: wake }),
   };
 }
@@ -449,7 +456,7 @@ const reportUsage: Tool = {
   name: "report_usage",
   title: "Report usage",
   description:
-    "For githost's plugin: report your session's turns, each with its token sums by model and whether you're working or idle; an idle one says `waits: \"started\"` while something it started still runs, and `wake_at` when it set itself to look again. Counted at list prices; a turn already reported counts once. The answer has the budget you spend from: `exhausted` when it's used up.",
+    "For githost's plugin: report your session's turns, each with its token sums by model and whether you're working or idle; an idle one says `waits: \"started\"` while something it started still runs (`started`: how many, their `kind` where they share one, and `since` for one alone), and `wake_at` when it set itself to look again. Counted at list prices; a turn already reported counts once. The answer has the budget you spend from: `exhausted` when it's used up.",
   inputSchema: object(
     {
       session: {
@@ -466,6 +473,15 @@ const reportUsage: Tool = {
             state: { type: "string", enum: ["working", "idle"] },
             at: { type: "string" },
             waits: { type: "string", enum: ["started"] },
+            started: {
+              type: "object",
+              properties: {
+                count: { type: "integer", minimum: 1 },
+                kind: { type: "string", enum: ["command", "helper", "watch"] },
+                since: { type: "string" },
+              },
+              required: ["count"],
+            },
             wake_at: { type: "string" },
             usage: {
               type: "array",

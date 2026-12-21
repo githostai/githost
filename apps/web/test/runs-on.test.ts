@@ -59,7 +59,7 @@ void test("what's next: what was chosen, else what it last got from its role or 
 
 void test("leaving a field alone posts nothing, so the agent goes on following its role or maker", () => {
   const open = choicesOf(NEW_RUNS_ON.model, MODELS, modelLabel);
-  assert.deepEqual(open[0], { value: "", label: "Opus 5.5" });
+  assert.deepEqual(open[0], { value: "", label: "Opus 5.6" });
   assert.equal(open.length, MODELS.length);
   // Chosen, and not one of the offered: kept, by its own name.
   assert.deepEqual(
@@ -184,7 +184,7 @@ void test("a picked role gives what its file names; what was chosen for the agen
   assert.equal(fromRoleWords(quiet), "");
   // What its last role gave is gone with that role.
   const base = nextWithoutRole(none, ran, false);
-  assert.equal(runsOnWords(base), "Opus 5.5, medium effort");
+  assert.equal(runsOnWords(base), "Opus 5.6, medium effort");
   assert.equal(fromRoleWords(base), "");
   assert.deepEqual(withRole(base, null), base);
   const both = withRole(base, { model: "claude-sonnet-5-5", effort: "low" });

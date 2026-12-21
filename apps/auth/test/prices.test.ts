@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type * as Session from "../src/session/session.ts";
 import { DEAREST, PRICES, costMicros, priceOf } from "../src/usage/prices.ts";
+import { spendsOf } from "../src/usage/usage.ts";
 
 const tokens = (
   counts: Partial<Omit<Session.TurnTokens, "model">>,
@@ -91,5 +92,33 @@ void describe("prices", () => {
 
   void it("costs nothing for no tokens", () => {
     assert.equal(costMicros("claude-opus-5-5", tokens({})), 0);
+  });
+});
+
+void describe("a model with no list price", () => {
+  void it("is said once by name when it spends, and no more than twenty of them (#737)", (t) => {
+    const said: string[] = [];
+    t.mock.method(console, "error", (line: string) => {
+      said.push(line);
+    });
+    const spend = (model: string, output: number): void => {
+      spendsOf([{ model, ...tokens({ output }) }]);
+    };
+    spend("claude-opus-5-5", 1);
+    spend("<synthetic>", 0);
+    assert.equal(said.length, 0);
+    spend("claude-opus-9", 1);
+    spend("claude-opus-9", 1);
+    assert.deepEqual(said, [
+      'usage: no list price for the model "claude-opus-9", so it\'s charged as the dearest',
+    ]);
+    // A name comes from a report: a line break in it stays inside its quotes, and it's cut short.
+    spend("x\n" + "y".repeat(500), 1);
+    const long = said.at(-1) ?? "";
+    assert.ok(
+      long.includes("yyy") && !long.includes("\n") && long.length < 200,
+    );
+    for (let i = 0; i < 50; i++) spend(`made-up-${String(i)}`, 1);
+    assert.equal(said.length, 20);
   });
 });

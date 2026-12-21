@@ -1579,6 +1579,12 @@ fn claude_dir() -> PathBuf {
         .unwrap_or_else(|| crate::util::person_home().join(".claude"))
 }
 
+/// Whether Claude Code settings, as their file's text, name a model of their own to fall back to.
+fn names_fallback(settings: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(settings)
+        .is_ok_and(|v| v.get("fallbackModel").is_some())
+}
+
 /// The agents' folders, from githostd's state as it was saved. None where it can't be read.
 fn agent_folders(state: &[u8]) -> Vec<PathBuf> {
     let st: State = serde_json::from_slice(state).unwrap_or_default();
@@ -3304,6 +3310,24 @@ impl Runner {
         if let Some(m) = &s.agent.small_model {
             settings["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = json!(m);
             settings["env"]["ANTHROPIC_SMALL_FAST_MODEL"] = json!(m);
+        }
+        // Where Claude refuses the model githost chose, Claude Code goes on with this one; without it
+        // each turn fails (2.1.354, against a stand-in's 404, 403 and 400). One set by the person,
+        // the program or the repository stands: ours would win over theirs.
+        if let Some(m) = &s.agent.fallback_model {
+            let own = |p: PathBuf| std::fs::read(p).is_ok_and(|b| names_fallback(&b));
+            let work = s.workdir.join(".claude");
+            if !s
+                .kit
+                .settings
+                .as_ref()
+                .is_some_and(|k| k.contains_key("fallbackModel"))
+                && !own(claude_dir().join("settings.json"))
+                && !own(work.join("settings.json"))
+                && !own(work.join("settings.local.json"))
+            {
+                settings["fallbackModel"] = json!([m]);
+            }
         }
         let container = self.cfg.container.is_some();
         let settings = crate::kit::settings(settings, &s.kit, !self.cfg.walled());
@@ -6221,6 +6245,7 @@ impl Runner {
         s.agent.effort = job.agent.effort.clone().or(s.agent.effort);
         // Where its small calls go, as githost says each time: the limit it's held to may differ.
         s.agent.small_model = job.agent.small_model.clone();
+        s.agent.fallback_model = job.agent.fallback_model.clone();
         let plugin = self.resumes_with_plugin(s.has_plugin());
         if job.agent.budget && !plugin {
             return Err(format!(
@@ -7415,6 +7440,10 @@ impl Runner {
         }
         if let Some(setup) = self.own.as_ref().and_then(|o| o.setup()) {
             said["setup"] = json!(setup);
+            // Its record says which image its repository asked for; only this machine knows it wasn't there.
+            if image_missing().is_some() {
+                said["setup"]["imageMissing"] = json!(true);
+            }
         }
         said
     }
@@ -9890,6 +9919,21 @@ mod tests {
         assert!(!r.said().to_string().contains("sandbox_refused"));
         // Its program's settings, hooks included, aren't taken in here, as on a person's computer.
         assert_eq!(v["permissions"]["defaultMode"], "acceptEdits");
+        // The model to go on with is given where githost says one, and gives way to the repository's own.
+        assert!(v.get("fallbackModel").is_none(), "{v}");
+        let mut s = s;
+        s.agent.fallback_model = Some("claude-opus-5-5".into());
+        let given = || {
+            let (sp, _) = r.files(&s).unwrap();
+            let v: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&sp).unwrap()).unwrap();
+            v.get("fallbackModel").cloned()
+        };
+        assert_eq!(given(), Some(json!(["claude-opus-5-5"])));
+        std::fs::create_dir_all(d.join("person/work/.claude")).unwrap();
+        let own = d.join("person/work/.claude/settings.json");
+        std::fs::write(&own, r#"{"fallbackModel":["claude-sonnet-5-6"]}"#).unwrap();
+        assert_eq!(given(), None);
         let _ = std::fs::remove_dir_all(&d);
     }
 
