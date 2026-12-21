@@ -8,8 +8,6 @@ docs:
 shot:
   name: run
   alt: "A failed job's steps: Set up job, Check out and Install passed; Test is open on its log, a failed assertion that expected Westminster, ending with exit code 1; then Upload coverage."
-  width: 2048
-  height: 1454
 ---
 
 Workflows run on pushes and pull requests, with checks, logs and reruns, in the format GitHub

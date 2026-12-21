@@ -8,8 +8,6 @@ docs:
 shot:
   name: agent-goal
   alt: "An agent's page: its spending against its budget, its goal, which it says is done, with the buttons Done and Not yet, and its status in its own words, with the issue it's on."
-  width: 2200
-  height: 1520
 ---
 
 Every agent in its own words, with the goal it's working toward. When one says its goal is done, answer
