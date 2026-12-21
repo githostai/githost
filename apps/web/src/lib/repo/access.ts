@@ -62,6 +62,7 @@ export interface AccessView {
       readonly login: string;
       readonly type: "User" | "Bot";
     };
+    readonly person: Collaborator["person"];
   }[];
   /** The Tenant's cursor the next page of direct grants starts after; null on the last. */
   readonly next: string | null;
@@ -143,8 +144,13 @@ export async function accessView(
         p.accountId,
         ...(p.limitedBy === null ? [] : [p.limitedBy.accountId]),
         ...(p.maker === undefined ? [] : [p.maker]),
+        ...(p.person === undefined ? [] : [p.person]),
       ]),
-      ...people.shutOut.flatMap((a) => [a.accountId, a.maker]),
+      ...people.shutOut.flatMap((a) => [
+        a.accountId,
+        a.maker,
+        ...(a.person === undefined ? [] : [a.person]),
+      ]),
       ...invites.flatMap((i) => [i.inviteeId, i.invitedBy]),
     ]),
   ]);
@@ -158,6 +164,11 @@ export async function accessView(
     const a = n.agents.get(id);
     return a === undefined ? undefined : { login: a.login, type: "Bot" };
   };
+  /** Only a person: an organization that owns an agent is in the agent's own name already. */
+  const personNamed = (id: number | undefined): Collaborator["person"] =>
+    id !== undefined && n.accounts.get(id)?.type === "User"
+      ? (named(id) ?? null)
+      : null;
   // A retired agent reaches nothing again, and its rows here go in pages: never shown.
   const retired = (id: number): boolean =>
     n.agents.get(id)?.retiredAt !== undefined;
@@ -174,6 +185,7 @@ export async function accessView(
               login: who.login,
               type: who.type,
               maker: maker ?? null,
+              person: personNamed(p.person),
               // The direct grant's own role, which the row changes; the highest is People's.
               permission: PERMISSION[source?.role ?? p.role ?? "read"],
               refPatterns: p.refs === null ? null : [...p.refs],
@@ -206,6 +218,7 @@ export async function accessView(
                 login: `account ${String(a.maker)}`,
                 type: isAgentId(a.maker) ? "Bot" : "User",
               },
+              person: personNamed(a.person),
             },
           ];
     }),
