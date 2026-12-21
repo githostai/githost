@@ -1619,6 +1619,11 @@ interface GridRow {
     readonly title: string | null;
   } | null;
   readonly subIssues: { readonly total: number; readonly completed: number };
+  /** Its issue's or pull request's milestone, `dueOn` YYYY-MM-DD; null for none, and for a draft. */
+  readonly milestone: {
+    readonly title: string;
+    readonly dueOn: string | null;
+  } | null;
   /** An issue's linked pull requests, all in its own repository; empty for anything else. */
   readonly linkedPulls: readonly LinkedPull[];
   /** A pull request's reviewers; empty for anything else. */
@@ -1699,18 +1704,13 @@ type RoadmapEnd =
   | { readonly iteration: FieldIteration }
   | null;
 
-/** A roadmap row: a grid row with its bar's ends, the dates its markers name, and its milestone. */
+/** A roadmap row: a grid row with its bar's ends and the dates its markers name. */
 interface RoadmapRow extends GridRow {
   /** The view's start field's value; null unset (or no start field). */
   readonly start: RoadmapEnd;
   readonly target: RoadmapEnd;
   /** Each date marker's field value, by field id (wire keys are strings). */
   readonly dates: Readonly<Record<string, string | null>>;
-  /** `dueOn` YYYY-MM-DD. */
-  readonly milestone: {
-    readonly title: string;
-    readonly dueOn: string | null;
-  } | null;
 }
 
 interface RoadmapGroup extends Heading {

@@ -21,7 +21,8 @@ const { me, services } = Astro.locals;
 if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname)}`, 303);
 const codespace = await ownCodespace(services, name);
 if (codespace === undefined) return Astro.rewrite("/404");
-const short = codespace.name;
+// What a person reads it as, as the list of codespaces names it; its address stays in `whose`, for every call.
+const short = codespace.displayName;
 // Made on the way to something (starting a program, an agent waiting for a place): back goes there.
 const asked = Astro.url.searchParams.get("next");
 const next = asked === null ? "/" : safeNext(asked);
