@@ -14,6 +14,9 @@ import * as RepoClient from "@githost/repo/repo-client";
 import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as AccountSql from "../account/account-sql.ts";
+import * as CredentialOps from "../credential/credential-ops.ts";
+import * as Credential from "../credential/credential.ts";
+import type * as Runner from "../runner/runner.ts";
 import * as CodespaceSql from "./codespace-sql.ts";
 import * as Codespace from "./codespace.ts";
 
@@ -35,17 +38,21 @@ function requirePerson(access: Account.ContextAccess): Principal {
   return principal;
 }
 
-/** This object's person, live as it stands now: for a call of auth's or a machine's, which names nobody else. */
-function requireLivePerson(context: Account.Context): Account.Val {
+/** This object's person, live as it stands now, if that's what it is. */
+function livePerson(context: Account.Context): Account.Val | undefined {
   const entity = AccountSql.select(context.sql);
-  if (
-    entity === undefined ||
-    entity.type !== "User" ||
-    entity.revokedAt !== null ||
-    entity.retiredAt !== null
-  )
-    throw notFound();
-  return entity;
+  return entity?.type === "User" &&
+    entity.revokedAt === null &&
+    entity.retiredAt === null
+    ? entity
+    : undefined;
+}
+
+/** livePerson, for a call of auth's own, which names nobody else; 404 without one. */
+function requireLivePerson(context: Account.Context): Account.Val {
+  const person = livePerson(context);
+  if (person === undefined) throw notFound();
+  return person;
 }
 
 /** One of this person's codespaces by its name; 404 for any other name. */
@@ -64,9 +71,9 @@ function requireOwn(
 /** This person's own seal to repo, signed by their object, so what they may do is repo's to say. */
 async function personSeal(
   context: Account.Context,
-  person: Account.Val,
   rid: string,
 ): Promise<string> {
+  const person = requireLivePerson(context);
   const key = await importSigningKey(context.env.PRINCIPAL_KEYS, {
     iss: "auth",
     ring: "principal",
@@ -103,13 +110,11 @@ async function askRepo(
   repoId: number,
 ): Promise<Repo.Val | undefined> {
   const { context, rid } = access;
-  const person = requireLivePerson(context);
+  // Before the try: a person who isn't there is refused, never taken for a repository they can't read.
+  const token = await personSeal(context, rid);
   try {
     const { repo } = await RepoClient.get(
-      {
-        RepoDomain: context.env.RepoDomain,
-        token: await personSeal(context, person, rid),
-      },
+      { RepoDomain: context.env.RepoDomain, token },
       repoId,
     );
     return repo;
@@ -117,6 +122,43 @@ async function askRepo(
     if (error instanceof HttpError && error.status === 404) return undefined;
     throw error;
   }
+}
+
+/**
+ * POST /codespaces/machine: the engine's claim for one of this person's codespaces to its runner's seal, as
+ * RunnerOps.verifyContainer is an agent's. The claim names the person and the body which codespace, and both are
+ * read here on each call, so a deleted codespace, or a closed account's, is refused from its next one. One 401 for
+ * anything else, whichever it was.
+ */
+async function verifyMachine(
+  access: Account.ContextAccess,
+  id: string,
+  now: number,
+): Promise<Runner.Verified> {
+  const { caller, context } = access;
+  const refused = (): HttpError =>
+    new HttpError({ status: 401, ...Credential.BAD_CREDENTIALS });
+  if (
+    caller.kind !== "claims" ||
+    caller.opened.claims.kind !== "service" ||
+    caller.opened.claims.acting.kind !== "for"
+  )
+    throw refused();
+  const person = livePerson(context);
+  if (
+    person === undefined ||
+    person.accountId !== caller.opened.claims.acting.id
+  )
+    throw refused();
+  const codespace = CodespaceSql.selectById(context.sql, id);
+  if (codespace === undefined) throw refused();
+  const seal = await CredentialOps.sealRunner(context, {
+    runner: codespace.id,
+    owner: person.accountId,
+    rid: access.rid,
+    now,
+  });
+  return { seal, runner: codespace.id, ownerId: person.accountId };
 }
 
 /** GET /codespaces: a page of this person's. */
@@ -141,4 +183,12 @@ function list(
   };
 }
 
-export { askRepo, list, requireOwn, requirePerson };
+export {
+  askRepo,
+  list,
+  personSeal,
+  requireLivePerson,
+  requireOwn,
+  requirePerson,
+  verifyMachine,
+};

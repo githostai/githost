@@ -114,6 +114,16 @@ import {
 } from "./selfhost/take-address.ts";
 import { deployInOrder } from "./selfhost/deploy-in-order.ts";
 import {
+  REPO_VAR,
+  TOKEN_VAR,
+  deployName,
+  endDeployment,
+  recordingFrom,
+  startDeployment,
+  type Recording,
+  type Started,
+} from "./selfhost/deployment.ts";
+import {
   askSignIn,
   checkSignedIn,
   pickRepo,
@@ -197,9 +207,17 @@ const abortMultipart = (id: string, maxAge: number): LifecycleRule => ({
 });
 
 const say = (s = "") => process.stdout.write(`${s}\n`);
-const step = (s: string) => say(`\n▸ ${s}`);
+/** The step under way, which a failure's record names. */
+let stepNow = "";
+const step = (s: string) => {
+  stepNow = s;
+  say(`\n▸ ${s}`);
+};
+/** Once this deploy's record has started (scripts/selfhost/deployment.ts), how it records a failure. */
+let recordFailure: ((msg: string) => void) | undefined;
 const fail: (msg: string) => never = (msg) => {
   process.stderr.write(`\n✗ ${msg}\n`);
+  recordFailure?.(msg);
   process.exit(1);
 };
 
@@ -607,6 +625,58 @@ if (creds.on.some((c) => c.keys.id === "oidc")) {
   signinVars.AUTH_OIDC_ISSUER = issuer;
   signinVars.AUTH_OIDC_NAME = name;
 }
+
+// ---- The record ----
+
+// From here the deploy changes things, so here it's recorded as a deployment, if it's asked to be
+// (scripts/selfhost/deployment.ts). Nothing about the record stops the deploy.
+const recording = recordingFrom(process.env);
+const recorded = await (async (): Promise<
+  { recording: Recording; started: Started; sha: string } | undefined
+> => {
+  if (recording === undefined) {
+    say(
+      `  not recorded as a deployment (${REPO_VAR} and ${TOKEN_VAR} would say where)`,
+    );
+    return undefined;
+  }
+  if (typeof recording === "string") {
+    say(`  !! not recorded as a deployment: ${recording}`);
+    return undefined;
+  }
+  const at = (args: string[]) =>
+    execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+  const sha = at(["rev-parse", "HEAD"]);
+  const started = await startDeployment(recording, {
+    sha,
+    host,
+    dirty: at(["status", "--porcelain"]) !== "",
+    workers: deployOrder().map(workerName),
+  });
+  if (typeof started === "string") {
+    say(`  !! not recorded as a deployment on ${recording.repo}: ${started}`);
+    return undefined;
+  }
+  say(`  recorded as a deployment on ${recording.repo}`);
+  return { recording, started, sha };
+})();
+/** Record how the deploy ended, saying only what went wrong. */
+const recordEnd = (state: "success" | "failure", description: string) => {
+  if (recorded === undefined) return;
+  const problem = endDeployment(recorded.recording, recorded.started, {
+    state,
+    sha: recorded.sha,
+    host,
+    description: `${deployName(recorded.recording, recorded.sha)}: ${description}`,
+  });
+  if (problem !== undefined)
+    process.stderr.write(`  !! ${recorded.recording.repo}: ${problem}\n`);
+};
+recordFailure = (msg) =>
+  recordEnd(
+    "failure",
+    `failed at ${stepNow === "" ? "the start" : stepNow}: ${msg.replace(/\s+/g, " ")}`,
+  );
 
 // ---- 1. Account ----
 
@@ -1065,6 +1135,15 @@ if (newImages.size > 0 && !keepImages)
         );
     }
 }
+/** The images, counted for the deploy's record: new to the Containers, as they were, and left out. */
+const imageCount = { new: 0, kept: 0, left: 0 };
+for (const w of DEPLOYED)
+  for (const c of prod[w.role].containers) {
+    const now = images[c.key];
+    if (now === undefined) imageCount.left++;
+    else if (now === liveNow.get(w.role)?.images[c.key]) imageCount.kept++;
+    else imageCount.new++;
+  }
 
 // ---- 3. Secrets ----
 
@@ -1555,6 +1634,11 @@ if (notServing.length > 0)
     ].join("\n"),
   );
 say(`  ${order.length} Workers, each wholly on ${commit}`);
+recordEnd(
+  "success",
+  `${order.length} Workers on ${commit}; images ${imageCount.new} new, ${imageCount.kept} as they were, ${imageCount.left} left out`,
+);
+recordFailure = undefined;
 
 // Quiet since a move was undone, this instance is at work again, so its queues are too.
 if (move?.stage === "undone") {
