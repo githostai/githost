@@ -216,21 +216,39 @@ export default function Machine(props: Props): ReactNode {
     );
   if (state.kind === "waking") {
     const secs = Math.round((Date.now() - state.since) / 1000);
+    // A codespace of one's own most often comes up in seconds (program#474): for a moment it's only opening,
+    // and then it says it's starting and how long it has been, with no figure it can't know.
+    if (own && secs < 5)
+      return (
+        <div className="mc-wait" role="status">
+          {mark}
+          <p>Opening {short}…</p>
+        </div>
+      );
+    if (own)
+      return (
+        <section className="mc-wait" aria-labelledby="mc-wake-h">
+          {mark}
+          <h1 id="mc-wake-h">Starting {short}</h1>
+          <p>Its files are as you left them.</p>
+          <p className="mc-meta" role="status">
+            {Math.floor(secs / 60)}:{String(secs % 60).padStart(2, "0")} so far.{" "}
+            <a href={back}>Back to {backTo}</a>
+          </p>
+        </section>
+      );
     return (
       <section className="mc-wait" aria-labelledby="mc-wake-h">
         {mark}
-        <h1 id="mc-wake-h">
-          {own ? `Starting ${short}` : `Waking ${placeOf(whose, short)}`}
-        </h1>
+        <h1 id="mc-wake-h">Waking {placeOf(whose, short)}</h1>
         <p>
-          {own
-            ? "This takes about a minute, and its files are as you left them."
-            : `This takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
+          This takes about a minute, and {short} itself stays asleep: you get
+          its folder and a shell, and {short} doesn't start working.
         </p>
         <div
           className="mc-wbar"
           role="progressbar"
-          aria-label={own ? `Starting ${short}` : "Waking its machine"}
+          aria-label="Waking its machine"
           aria-valuemin={0}
           aria-valuemax={60}
           aria-valuenow={Math.min(secs, 60)}
@@ -263,7 +281,7 @@ export default function Machine(props: Props): ReactNode {
           </h1>
           <p>
             {own
-              ? "Starting it takes about a minute, and its files are as you left them."
+              ? "Its files are as you left them."
               : `Waking its machine takes about a minute, and ${short} itself stays asleep: you get its folder and a shell, and ${short} doesn't start working.`}
           </p>
           <div className="mc-acts">
@@ -380,10 +398,7 @@ export default function Machine(props: Props): ReactNode {
             // Opening it started it (`down`), and it didn't come up within three minutes, or starting was refused.
             <>
               <h1 id="mc-refused-h">{short} isn't running</h1>
-              <p>
-                Starting it takes about a minute.{" "}
-                <a href="/codespaces">Your codespaces</a> says how it stands.
-              </p>
+              <p>Its files are as you left them.</p>
               <div className="mc-acts">
                 <button
                   type="button"
@@ -392,6 +407,7 @@ export default function Machine(props: Props): ReactNode {
                 >
                   Start {short}
                 </button>
+                <a href={back}>Back to {backTo}</a>
               </div>
             </>
           ) : (
@@ -401,13 +417,13 @@ export default function Machine(props: Props): ReactNode {
                 Only the people who may steer {short} can open its machine. Ask
                 whoever runs it.
               </p>
+              <div className="mc-acts">
+                <a className="btn" href={back}>
+                  Back to {backTo}
+                </a>
+              </div>
             </>
           )}
-          <div className="mc-acts">
-            <a className="btn" href={back}>
-              Back to {backTo}
-            </a>
-          </div>
         </>
       )}
       {r.kind === "signed-out" && (
