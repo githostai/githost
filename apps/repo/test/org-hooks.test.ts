@@ -380,7 +380,7 @@ describe("what an organization's webhook hears", () => {
       await signedIn(OWNER),
       "POST",
       "/transfer",
-      { newOwnerId: OWNER },
+      { from: ORG, to: OWNER, toTenant: OWNER, reason: "user" },
     );
     expect(moved.status, JSON.stringify(moved.body)).toBeLessThan(300);
     const { posts, outcome } = await deliver(waiting);
@@ -489,7 +489,11 @@ describe("an organization's webhook", () => {
       ["POST", path + "/deliveries/1/attempts", undefined],
       ["DELETE", path, undefined],
     ] as const;
-    const agent = await signedIn(AGENT, { kind: "agent", owner: ORG });
+    const agent = await signedIn(AGENT, {
+      kind: "agent",
+      owner: ORG,
+      grantVersion: 0,
+    });
     for (const [method, p, body] of uses) {
       const as = async (seal: string) =>
         (await ask(tenant(ORG), seal, method, p, body)).status;
