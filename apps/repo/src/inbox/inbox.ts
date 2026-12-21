@@ -504,6 +504,13 @@ interface AsleepBody {
   readonly ended?: true | undefined;
 }
 
+/** `POST /waits` (auth): why a message to the agent would wait now, as of `at` (githost#200). */
+interface WaitsBody {
+  /** A key of the causes table (@githost/lib/causes), or null while what's sent is taken up. */
+  readonly waits: string | null;
+  readonly at: number;
+}
+
 /** Which watch: a repository's watches are named by their watcher, so the id is the repository's. */
 interface WatchCopyRef {
   readonly repoId: number;
@@ -771,6 +778,11 @@ interface MessageAnswer {
   readonly messageId: string;
   /** It may not be read right away: to an agent, from outside its tree. Absent otherwise. */
   readonly uncertain?: true;
+  /**
+   * Why it won't be taken up now, a key of the causes table (githost#200): said only to a sender whose
+   * words would start the agent's turn, never with `uncertain`. Absent while it will be.
+   */
+  readonly waits?: string;
   /** Who has it, where the recipient is a retired agent; absent when the recipient does. */
   readonly to?: StandIn;
   /** Sent while the sender's other acts are refused (held-ops.ts): what it can't do, and why. */
@@ -971,6 +983,7 @@ export type {
   Withheld,
   TakeAnswer,
   AsleepBody,
+  WaitsBody,
   WatchCopy,
   WatchOnceCopy,
   DoneFacet,

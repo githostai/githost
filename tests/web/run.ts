@@ -1524,6 +1524,11 @@ jobs:
     ],
     ["/acceptance/atlas/issues", ["Issues", "No open issues"]],
     ["/acceptance/atlas/issues/new", ["New issue", "Title"]],
+    // A label's history, for who may triage: nothing kept yet (githost#416).
+    [
+      "/acceptance/atlas/history?thing=label%2F1",
+      ["History of a label", "Nothing is kept"],
+    ],
     [
       "/acceptance/atlas/releases",
       [
