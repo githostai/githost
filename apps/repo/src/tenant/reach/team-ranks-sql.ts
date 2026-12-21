@@ -197,11 +197,15 @@ function rowsOfGrant(
     .map((r) => r.accountId);
 }
 
-/** Of `accountIds`, those whose row on a repository names a team (each a read of the row's key). */
-function naming(
+/**
+ * Of `accountIds`, those whose row on a repository names a team at more than `rank`, which the team
+ * gives there now: another of their teams may give more (each a read of the row's key).
+ */
+function namingAbove(
   sql: SqlStorage,
   teamId: number,
   repoId: number,
+  rank: number,
   accountIds: readonly number[],
 ): Set<number> {
   if (accountIds.length === 0) return new Set();
@@ -209,10 +213,11 @@ function naming(
     sql
       .exec<{ readonly accountId: number }>(
         "SELECT tr.account_id AS accountId FROM json_each(?) j " +
-          "JOIN team_ranks tr ON tr.account_id = j.value AND tr.repo_id = ? WHERE tr.team_id = ?",
+          "JOIN team_ranks tr ON tr.account_id = j.value AND tr.repo_id = ? WHERE tr.team_id = ? AND tr.rank > ?",
         JSON.stringify(accountIds),
         repoId,
         teamId,
+        rank,
       )
       .toArray()
       .map((r) => r.accountId),
@@ -226,19 +231,19 @@ function naming(
  */
 function refresh(sql: SqlStorage, accountId: number, repoId: number): void {
   const best = sql
-    .exec<{ readonly rank: number; readonly teamId: number }>(
-      "SELECT " +
+    .exec<{ readonly rank: number | null; readonly teamId: number | null }>(
+      // With MAX, SQLite takes the bare team_id from the row that holds it.
+      "SELECT MAX(" +
         roleRank("g.role") +
-        " AS rank, g.team_id AS teamId FROM team_members tm " +
+        ") AS rank, g.team_id AS teamId FROM team_members tm " +
         "JOIN team_grants g ON g.team_id = tm.team_id AND g.repo_id = ? " +
         "WHERE tm.account_id = ? AND " +
-        placeStands("tm") +
-        " ORDER BY rank DESC LIMIT 1",
+        placeStands("tm"),
       repoId,
       accountId,
     )
-    .toArray()[0];
-  if (best === undefined || best.rank <= 0)
+    .one();
+  if (best.rank === null || best.teamId === null)
     sql.exec(
       "DELETE FROM team_ranks WHERE account_id = ? AND repo_id = ?",
       accountId,
@@ -262,7 +267,7 @@ export {
   firstDue,
   grantRankNow,
   grantsOf,
-  naming,
+  namingAbove,
   peopleOf,
   placeStandsNow,
   raise,

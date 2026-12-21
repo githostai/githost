@@ -1,8 +1,9 @@
 // What a removal leaves for the queue, and what nobody holds meanwhile (githost#220): a deleted team's
 // members and grants, and a leaving member's places on teams, refused from the next request though their
 // rows are still there, then deleted a page at a time; and whether an agent below another has a saved
-// key, answered by a seek however many keys the home's agents hold. Through the Tenant's own routes, the
-// queue run between.
+// key, answered by a seek however many keys the home's agents hold. And the best role someone's teams
+// give them, stored (githost#629): never more than their teams give, and the same once the queue has run.
+// Through the Tenant's own routes, the queue run between.
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import type { DurableObjectState } from "@cloudflare/workers-types";
@@ -13,6 +14,8 @@ import type { Principal } from "@githost/lib/claims";
 import { segment } from "@githost/lib/creator-path";
 import { beforeEach, describe, expect, it } from "vitest";
 import placesStand from "../migrations/access-set/0003-places-stand.sql";
+import teamRanks from "../migrations/reach/0031-team-ranks.sql";
+import * as ReachSql from "../src/tenant/reach/reach-sql.ts";
 import type * as Reach from "../src/tenant/reach/reach.ts";
 import type { TenantDomain } from "../src/tenant/tenant-domain.ts";
 import * as Messages from "../src/tenant/tenant-messages.ts";
@@ -96,7 +99,7 @@ async function drain(): Promise<void> {
         await instance.alarm();
         return state.storage.sql
           .exec(
-            "SELECT 1 FROM actor_queue WHERE type IN ('reach/team-gone', 'reach/withdrawn')",
+            "SELECT 1 FROM actor_queue WHERE type IN ('reach/team-gone', 'reach/withdrawn', 'reach/team-ranks')",
           )
           .toArray().length;
       },
@@ -433,5 +436,216 @@ describe("whether an agent below has a saved key", () => {
     // Its keys gone, nothing of its is below anyone.
     await put(`DELETE FROM agent_keys WHERE agent_id = ${String(CHILD)}`);
     expect(await below(AGENT + 100)).toBe(false);
+  });
+});
+
+describe("the best role someone's teams give them", () => {
+  const RANKS = ["read", "triage", "write", "maintain", "admin"] as const;
+  /** Rows that say what no team gives, or miss what one does: none once the queue has run. */
+  const wrong = (): Promise<number> =>
+    count(
+      "WITH live AS (SELECT tm.account_id, g.repo_id, MAX(CASE g.role WHEN 'read' THEN 1 WHEN 'triage' THEN 2 " +
+        "WHEN 'write' THEN 3 WHEN 'maintain' THEN 4 ELSE 5 END) AS rank FROM team_members tm " +
+        "JOIN teams t ON t.team_id = tm.team_id JOIN team_grants g ON g.team_id = tm.team_id " +
+        `WHERE tm.account_id < ${String(2 ** 30)} GROUP BY tm.account_id, g.repo_id) ` +
+        "SELECT (SELECT COUNT(*) FROM (SELECT account_id, repo_id, rank FROM live EXCEPT SELECT account_id, repo_id, rank FROM team_ranks)) + " +
+        "(SELECT COUNT(*) FROM (SELECT account_id, repo_id, rank FROM team_ranks EXCEPT SELECT account_id, repo_id, rank FROM live)) AS n",
+    );
+  const repos = (n: number): readonly number[] =>
+    Array.from({ length: n }, (_, i) => R1 + 1 + i);
+  const listed = (ids: readonly number[]): string =>
+    `INSERT INTO repos (repo_id, name, owner_id, visibility) VALUES ${ids.map((id) => `(${String(id)}, 'r${String(id)}', ${String(ORG)}, 'private')`).join(", ")}`;
+
+  it.each([
+    [
+      "taken off it",
+      (id: number) => ["DELETE", `/members/${String(MEMBER)}`, id],
+    ],
+    [
+      "its grant withdrawn",
+      (id: number) => ["DELETE", `/grants/${String(R1)}`, id],
+    ],
+    ["the team deleted", (id: number) => ["DELETE", "", id]],
+  ] as const)(
+    "ends with the team that gave it from the next request, and another team's stands once the queue has run: %s",
+    async (_, act) => {
+      const most = await team("most", "admin");
+      await team("less", "read");
+      expect(await answered(MEMBER, R1)).toMatchObject({ role: "admin" });
+      const [method, rest] = act(most);
+      await ok(
+        await owner(),
+        String(method),
+        `/reach/teams/${String(most)}${String(rest)}`,
+      );
+      // Never what the team gave; what the other gives may wait for the queue.
+      expect([null, "read"]).toContain((await answered(MEMBER, R1)).role);
+      await drain();
+      expect(await answered(MEMBER, R1)).toMatchObject({ role: "read" });
+      expect(await wrong()).toBe(0);
+    },
+  );
+
+  it("drops with its grant from the next request, and rises to another team's once the queue has run", async () => {
+    const most = await team("most", "admin");
+    await team("other", "write");
+    await ok(
+      await owner(),
+      "PUT",
+      `/reach/teams/${String(most)}/grants/${String(R1)}`,
+      { role: "read" },
+    );
+    expect(await answered(MEMBER, R1)).toMatchObject({ role: "read" });
+    await drain();
+    expect(await answered(MEMBER, R1)).toMatchObject({ role: "write" });
+    expect(await wrong()).toBe(0);
+  });
+
+  it("is given at once by a place on a team with up to 50 repositories, and the rest by the queue", async () => {
+    const teamId = await team("wide");
+    const ids = repos(120);
+    await put(
+      listed(ids),
+      `DELETE FROM team_members WHERE account_id = ${String(MEMBER)}`,
+      `INSERT INTO team_grants (repo_id, team_id, role) VALUES ${ids.map((id) => `(${String(id)}, ${String(teamId)}, 'read')`).join(", ")}`,
+    );
+    await drain();
+    await ok(
+      await owner(),
+      "PUT",
+      `/reach/teams/${String(teamId)}/members/${String(MEMBER)}`,
+    );
+    expect(await count("SELECT COUNT(*) AS n FROM team_ranks")).toBe(50);
+    expect(await answered(MEMBER, R1)).toMatchObject({ role: "write" });
+    await drain();
+    expect(await answered(MEMBER, R1 + 120)).toMatchObject({ role: "read" });
+    expect(await wrong()).toBe(0);
+  });
+
+  it("is given by a grant to a team of any size, and goes with the team", async () => {
+    const teamId = await team("tall");
+    const others = Array.from({ length: 120 }, (_, i) => 90_000 + i);
+    await put(
+      listed(repos(1)),
+      `INSERT INTO members (account_id, role) VALUES ${others.map((id) => `(${String(id)}, 'member')`).join(", ")}`,
+      `INSERT INTO team_members (team_id, account_id, role) VALUES ${others.map((id) => `(${String(teamId)}, ${String(id)}, 'member')`).join(", ")}`,
+    );
+    await ok(
+      await owner(),
+      "PUT",
+      `/reach/teams/${String(teamId)}/grants/${String(R1 + 1)}`,
+      { role: "triage" },
+    );
+    await drain();
+    expect(await answered(90_119, R1 + 1)).toMatchObject({ role: "triage" });
+    expect(await wrong()).toBe(0);
+    await ok(await owner(), "DELETE", `/reach/teams/${String(teamId)}`);
+    await drain();
+    expect(
+      await count(
+        "SELECT (SELECT COUNT(*) FROM team_ranks) + (SELECT COUNT(*) FROM team_ranks_due) AS n",
+      ),
+    ).toBe(0);
+  });
+
+  it("is filled from the places and grants an object had before", async () => {
+    await team("devs", "write");
+    await team("leads", "maintain");
+    const gone = await team("gone", "admin");
+    // As the object stood before reach 0031, a deleted team's rows still going.
+    await put(
+      `DELETE FROM teams WHERE team_id = ${String(gone)}`,
+      `INSERT INTO teams_gone (team_id, cause) VALUES (${String(gone)}, NULL)`,
+      "DROP TRIGGER team_ranks_place_ai",
+      "DROP TRIGGER team_ranks_place_ad",
+      "DROP TRIGGER team_ranks_grant_ai",
+      "DROP TRIGGER team_ranks_grant_au",
+      "DROP TRIGGER team_ranks_grant_ad",
+      "DROP TABLE team_ranks",
+      "DROP TABLE team_ranks_due",
+      "DROP INDEX team_grants_team",
+      "CREATE INDEX team_grants_team ON team_grants (team_id)",
+      `INSERT INTO team_members (team_id, account_id) SELECT team_id, ${String(2 ** 40 + 1)} FROM teams`,
+    );
+    await put(teamRanks);
+    expect(await wrong()).toBe(0);
+    expect(await count("SELECT COUNT(*) AS n FROM team_ranks")).toBe(1);
+    expect(await answered(MEMBER, R1)).toMatchObject({ role: "maintain" });
+    await drain();
+    expect(await answered(MEMBER, R1)).toMatchObject({ role: "maintain" });
+  });
+
+  it("is never more than the teams give, whatever changes and however far the queue is", async () => {
+    // A fixed sequence, so a failure is the same one again.
+    let seed = 629;
+    const pick = (n: number): number => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
+      return Math.floor((seed / 2 ** 31) * n);
+    };
+    const ids = [R1, ...repos(3)];
+    const people_ = [MEMBER, 90_001, 90_002, 90_003];
+    await put(
+      listed(repos(3)),
+      `INSERT INTO members (account_id, role) VALUES ${people_
+        .slice(1)
+        .map((id) => `(${String(id)}, 'member')`)
+        .join(", ")}`,
+    );
+    const seal = await owner();
+    const teams = await Promise.all(
+      ["a", "b", "c", "d"].map(
+        async (slug) =>
+          (
+            (await ok(seal, "POST", "/reach/teams", { slug, name: slug })) as {
+              teamId: number;
+            }
+          ).teamId,
+      ),
+    );
+    /** How many (person, repository) pairs rank above what their teams give, by the rule itself. */
+    const above = (): Promise<number> =>
+      runInDurableObject(
+        stub(),
+        (_: TenantDomain, state: DurableObjectState) => {
+          const { sql } = state.storage;
+          let n = 0;
+          for (const id of people_)
+            for (const repoId of ids) {
+              const live = sql
+                .exec<{ role: Reach.Role }>(
+                  "SELECT g.role FROM team_members tm JOIN teams t ON t.team_id = tm.team_id " +
+                    "JOIN team_grants g ON g.team_id = tm.team_id WHERE tm.account_id = ? AND g.repo_id = ?",
+                  id,
+                  repoId,
+                )
+                .toArray()
+                .reduce((m, r) => Math.max(m, ReachSql.rankOf(r.role)), 0);
+              const held = ReachSql.rankOn(sql, repoId, id, {
+                public: false,
+                direct: true,
+              });
+              if (held > live) n++;
+            }
+          return n;
+        },
+      );
+    for (let i = 0; i < 120; i++) {
+      const at = `/reach/teams/${String(teams[pick(4)])}`;
+      const member = `${at}/members/${String(people_[pick(4)])}`;
+      const grant = `${at}/grants/${String(ids[pick(4)])}`;
+      const what = pick(5);
+      if (what < 2) await ok(seal, "PUT", member);
+      else if (what === 2) await ok(seal, "DELETE", member);
+      else if (what === 3)
+        await ok(seal, "PUT", grant, { role: RANKS[pick(5)] });
+      else await ok(seal, "DELETE", grant);
+      expect(await above(), `after change ${String(i)}`).toBe(0);
+      if (pick(6) === 0) {
+        await drain();
+        expect(await wrong(), `caught up after change ${String(i)}`).toBe(0);
+      }
+    }
+    await drain();
+    expect(await wrong()).toBe(0);
   });
 });

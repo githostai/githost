@@ -251,6 +251,10 @@ async function world(n: number): Promise<void> {
       ...repos.slice(1).map((id) => [id, 1, "read"]),
       ...teams.map((id) => [REPO, id, "read"]),
     ])}`,
+    // The best of them for each member, caught up (reach 0031), as the queue leaves it.
+    "DELETE FROM team_ranks_due",
+    "INSERT INTO team_ranks (account_id, repo_id, rank, team_id) SELECT tm.account_id, g.repo_id, 1, MIN(g.team_id) " +
+      "FROM team_members tm JOIN team_grants g ON g.team_id = tm.team_id GROUP BY tm.account_id, g.repo_id",
     `INSERT INTO access (repo_id, account_id, role, creator_path, given_at) VALUES ${values(
       [
         ...readers.map((id) => [REPO, id, "read", null, 1]),

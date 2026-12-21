@@ -12,10 +12,23 @@ interface TeamRanksMessage {
   readonly type: "reach/team-ranks";
 }
 
-/** Rows a step raises, each a write of its key: a page of a team's grants, or of its people. */
+/** Rows raised at a time, each a write of its key: a page of a team's grants, or of its people. */
 const RAISE_PAGE = 50;
-/** Rows a step writes again from a person's places, each reading every place they have. */
+/** Rows written again at a time from a person's places, each reading every place they have. */
 const REFRESH_PAGE = 10;
+/**
+ * What a step does before it leaves the rest to the next: a change looked at counts 1, a row raised
+ * 1, a row written again 5. A deleted team notes a change for each of its people, most with little
+ * to do, so a step takes many of those. The last page may pass this, by a page at most.
+ */
+const STEP_WORK = 50;
+const REFRESH_WORK = 5;
+
+/** A page of a change: where its walk goes on from (undefined: it's done), and what it cost. */
+interface Page {
+  readonly next: number | undefined;
+  readonly work: number;
+}
 
 /** Queue the walk if any change waits; one read. In the act that changed a place or a grant, after it. */
 function queueIfDue(context: Tenant.Context, now: number): void {
@@ -28,94 +41,96 @@ function queueIfDue(context: Tenant.Context, now: number): void {
 }
 
 /**
- * `reach/team-ranks`: one page of the first change noted.
+ * `reach/team-ranks`: the changes noted, by their key, a page of one at a time until STEP_WORK is done.
  * - A place that stands: its team's grants raise the person's rows. One that doesn't: the person's
  *   rows naming the team are written again from what they hold now.
- * - A grant that stands: its team's people's rows there are raised, and those naming it written again
- *   (it may have dropped). One that doesn't: the rows naming it are written again.
+ * - A grant that stands: its team's people's rows there are raised, and those naming it above
+ *   what it gives now written again (it dropped). One that doesn't: the rows naming it are written again.
  * Queued again while any change waits.
  */
 function step(context: Tenant.Context, now: number): void {
   const { sql } = context;
-  const due = TeamRanksSql.firstDue(sql);
-  if (due === undefined) return;
-  const last = due.repoId === 0 ? placeStep(sql, due) : grantStep(sql, due);
-  if (last === undefined) TeamRanksSql.deleteDue(sql, due);
-  else TeamRanksSql.setDueAfter(sql, due, last);
+  for (let work = 0; work < STEP_WORK;) {
+    const due = TeamRanksSql.firstDue(sql);
+    if (due === undefined) return;
+    const page = due.repoId === 0 ? placePage(sql, due) : grantPage(sql, due);
+    if (page.next === undefined) TeamRanksSql.deleteDue(sql, due);
+    else TeamRanksSql.setDueAfter(sql, due, page.next);
+    work += 1 + page.work;
+  }
   queueIfDue(context, now);
 }
 
-/** A place's page; where the walk goes on from, or undefined when it's done. */
-function placeStep(
-  sql: Tenant.Context["sql"],
-  due: TeamRanksSql.Due,
-): number | undefined {
-  if (TeamRanksSql.placeStandsNow(sql, due.teamId, due.accountId)) {
-    const grants = TeamRanksSql.grantsOf(
-      sql,
-      due.teamId,
-      due.after,
-      RAISE_PAGE,
-    );
+/** A page of a place's walk, by repository. */
+function placePage(sql: Tenant.Context["sql"], due: TeamRanksSql.Due): Page {
+  const { teamId, accountId, after } = due;
+  if (TeamRanksSql.placeStandsNow(sql, teamId, accountId)) {
+    const grants = TeamRanksSql.grantsOf(sql, teamId, after, RAISE_PAGE);
     TeamRanksSql.raise(
       sql,
-      due.teamId,
-      grants.map((g) => ({
-        accountId: due.accountId,
-        repoId: g.repoId,
-        rank: g.rank,
-      })),
+      teamId,
+      grants.map(({ repoId, rank }) => ({ accountId, repoId, rank })),
     );
-    return grants.length === RAISE_PAGE ? grants.at(-1)?.repoId : undefined;
+    return {
+      next: grants.length === RAISE_PAGE ? grants.at(-1)?.repoId : undefined,
+      work: grants.length,
+    };
   }
   const repos = TeamRanksSql.rowsOfPlace(
     sql,
-    due.teamId,
-    due.accountId,
-    due.after,
+    teamId,
+    accountId,
+    after,
     REFRESH_PAGE,
   );
-  for (const repoId of repos) TeamRanksSql.refresh(sql, due.accountId, repoId);
-  return repos.length === REFRESH_PAGE ? repos.at(-1) : undefined;
+  for (const repoId of repos) TeamRanksSql.refresh(sql, accountId, repoId);
+  return {
+    next: repos.length === REFRESH_PAGE ? repos.at(-1) : undefined,
+    work: repos.length * REFRESH_WORK,
+  };
 }
 
-/** A grant's page; where the walk goes on from, or undefined when it's done. */
-function grantStep(
-  sql: Tenant.Context["sql"],
-  due: TeamRanksSql.Due,
-): number | undefined {
-  const rank = TeamRanksSql.grantRankNow(sql, due.teamId, due.repoId);
-  if (rank > 0) {
-    // Fewer at a time where some are written again: those read every place their person has.
-    const people = TeamRanksSql.peopleOf(
+/** A page of a grant's walk, by person. */
+function grantPage(sql: Tenant.Context["sql"], due: TeamRanksSql.Due): Page {
+  const { teamId, repoId, after } = due;
+  const rank = TeamRanksSql.grantRankNow(sql, teamId, repoId);
+  if (rank === 0) {
+    const accounts = TeamRanksSql.rowsOfGrant(
       sql,
-      due.teamId,
-      due.after,
-      RAISE_PAGE,
+      teamId,
+      repoId,
+      after,
+      REFRESH_PAGE,
     );
-    const named = TeamRanksSql.naming(sql, due.teamId, due.repoId, people);
-    const page = named.size > 0 ? people.slice(0, REFRESH_PAGE) : people;
-    const raises: TeamRanksSql.Raise[] = [];
-    for (const accountId of page)
-      if (named.has(accountId))
-        TeamRanksSql.refresh(sql, accountId, due.repoId);
-      else raises.push({ accountId, repoId: due.repoId, rank });
-    TeamRanksSql.raise(sql, due.teamId, raises);
-    return page.length < people.length || people.length === RAISE_PAGE
-      ? page.at(-1)
-      : undefined;
+    for (const id of accounts) TeamRanksSql.refresh(sql, id, repoId);
+    return {
+      next: accounts.length === REFRESH_PAGE ? accounts.at(-1) : undefined,
+      work: accounts.length * REFRESH_WORK,
+    };
   }
-  const accounts = TeamRanksSql.rowsOfGrant(
-    sql,
-    due.teamId,
-    due.repoId,
-    due.after,
-    REFRESH_PAGE,
-  );
-  for (const accountId of accounts)
-    TeamRanksSql.refresh(sql, accountId, due.repoId);
-  return accounts.length === REFRESH_PAGE ? accounts.at(-1) : undefined;
+  const people = TeamRanksSql.peopleOf(sql, teamId, after, RAISE_PAGE);
+  const above = TeamRanksSql.namingAbove(sql, teamId, repoId, rank, people);
+  // Fewer at a time where some are written again: those read every place their person has.
+  const page = above.size > 0 ? people.slice(0, REFRESH_PAGE) : people;
+  const raises: TeamRanksSql.Raise[] = [];
+  let work = 0;
+  for (const accountId of page)
+    if (above.has(accountId)) {
+      TeamRanksSql.refresh(sql, accountId, repoId);
+      work += REFRESH_WORK;
+    } else {
+      raises.push({ accountId, repoId, rank });
+      work += 1;
+    }
+  TeamRanksSql.raise(sql, teamId, raises);
+  return {
+    next:
+      page.length < people.length || people.length === RAISE_PAGE
+        ? page.at(-1)
+        : undefined,
+    work,
+  };
 }
 
 export type { TeamRanksMessage as Message };
-export { queueIfDue, RAISE_PAGE, REFRESH_PAGE, step };
+export { queueIfDue, step };

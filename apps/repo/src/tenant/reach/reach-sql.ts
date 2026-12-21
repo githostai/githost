@@ -2847,7 +2847,6 @@ export {
   rankOf,
   roleAt,
   roleRank,
-  RANKS_AT_ONCE,
   reachRank as rank,
   rankOn,
   putMember,

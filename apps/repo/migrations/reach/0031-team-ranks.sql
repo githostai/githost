@@ -45,18 +45,29 @@ CREATE TABLE team_ranks_due (
 -- A person's rows on a repository by the team that gives them: what a grant's change rewrites.
 CREATE INDEX team_ranks_repo ON team_ranks (repo_id, team_id);
 
+-- Each deletes and then inserts: an upsert's own conflict rule would take the place of OR REPLACE here.
 CREATE TRIGGER team_ranks_place_ai AFTER INSERT ON team_members WHEN new.account_id < 1073741824 BEGIN
-  INSERT OR REPLACE INTO team_ranks_due (team_id, account_id, repo_id) VALUES (new.team_id, new.account_id, 0);
+  DELETE FROM team_ranks_due WHERE team_id = new.team_id AND account_id = new.account_id AND repo_id = 0;
+  INSERT INTO team_ranks_due (team_id, account_id, repo_id) VALUES (new.team_id, new.account_id, 0);
 END;
 CREATE TRIGGER team_ranks_place_ad AFTER DELETE ON team_members WHEN old.account_id < 1073741824 BEGIN
-  INSERT OR REPLACE INTO team_ranks_due (team_id, account_id, repo_id) VALUES (old.team_id, old.account_id, 0);
+  DELETE FROM team_ranks_due WHERE team_id = old.team_id AND account_id = old.account_id AND repo_id = 0;
+  INSERT INTO team_ranks_due (team_id, account_id, repo_id) VALUES (old.team_id, old.account_id, 0);
 END;
 CREATE TRIGGER team_ranks_grant_ai AFTER INSERT ON team_grants BEGIN
-  INSERT OR REPLACE INTO team_ranks_due (team_id, account_id, repo_id) VALUES (new.team_id, 0, new.repo_id);
+  DELETE FROM team_ranks_due WHERE team_id = new.team_id AND account_id = 0 AND repo_id = new.repo_id;
+  INSERT INTO team_ranks_due (team_id, account_id, repo_id) VALUES (new.team_id, 0, new.repo_id);
 END;
 CREATE TRIGGER team_ranks_grant_au AFTER UPDATE OF role ON team_grants WHEN old.role IS NOT new.role BEGIN
-  INSERT OR REPLACE INTO team_ranks_due (team_id, account_id, repo_id) VALUES (new.team_id, 0, new.repo_id);
+  DELETE FROM team_ranks_due WHERE team_id = new.team_id AND account_id = 0 AND repo_id = new.repo_id;
+  INSERT INTO team_ranks_due (team_id, account_id, repo_id) VALUES (new.team_id, 0, new.repo_id);
 END;
 CREATE TRIGGER team_ranks_grant_ad AFTER DELETE ON team_grants BEGIN
-  INSERT OR REPLACE INTO team_ranks_due (team_id, account_id, repo_id) VALUES (old.team_id, 0, old.repo_id);
+  DELETE FROM team_ranks_due WHERE team_id = old.team_id AND account_id = 0 AND repo_id = old.repo_id;
+  INSERT INTO team_ranks_due (team_id, account_id, repo_id) VALUES (old.team_id, 0, old.repo_id);
 END;
+
+-- A team's grants in order of repository, which a place's walk pages through: the index held the team
+-- alone, so each page would have sorted every grant the team has.
+DROP INDEX team_grants_team;
+CREATE INDEX team_grants_team ON team_grants (team_id, repo_id);
