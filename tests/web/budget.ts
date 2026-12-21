@@ -107,6 +107,8 @@ export const CEILINGS: Record<string, number> = {
   "[owner]/[repo]/releases/assets.ts": 5, // a file the release form begins: the repository (2), then Repo's begin (1), plus the shell's 2
   "[owner]/[repo]/releases/assets/[id].ts": 5, // one of its parts, its end or its delete: the repository (2), then RepoService streaming it to storage, or Repo (1), plus the shell's 2
   "[owner]/[repo]/people.astro": 7, // the Tenant's people by role (every group's first rows, or one group's page, one call) and their names (one), plus the shell's and page's fixed calls
+  "[owner]/[repo]/labels.astro": 8, // the repository (2), a page of labels or those matching what was typed (1), those deleted lately (1), a write (1); plus the shell's fixed calls
+  "[owner]/[repo]/milestones.astro": 10, // the repository (2), a page of milestones with how many are open and closed and those deleted lately (4), or the one being changed (1), and a write (1); plus the shell's fixed calls
   "[owner]/[repo]/tags.astro": 10, // the tags with their dates, authors' accounts and releases, plus the shell's and page's fixed calls
   "[owner]/[repo]/blame.astro": 12, // the repository and its refs (the branch picker), the blob, its blame, its highlighting, the header's open pull request count, plus the shell's fixed calls (was 7, with no picker)
   "[owner]/[repo]/blob.astro": 11, // the repository's refs (the branch picker, +1), the blob, its highlighting, and the latest commit that touched it (one history call, limit 1), the viewer's watches here (Watch), plus the shell's fixed calls
@@ -317,6 +319,7 @@ export const CEILINGS: Record<string, number> = {
   "settings/agents.astro": 11, // the viewer's agents (with stats), the secrets a new one can be given while its form shows (2), plus the orgs they're in and their names (2), and the shell's
   // The owner's connector: the shell's 2, then one call (the list, or a revoke that redirects).
   "settings/connections.astro": 4,
+  "settings/blocked_users.astro": 5, // whom they block and their names (2), plus the shell's; a block, the login and the write
   // A person's own codespaces (lib/account/codespaces.ts): the shell's 2, then a page of them, their
   // repositories' names and which the viewer still reads (3).
   "codespaces/index.astro": 5,
@@ -399,6 +402,7 @@ export const CEILINGS: Record<string, number> = {
   "orgs/[org]/settings/audit-log.astro": 9,
   // The shell's 2, readOrg's 4 and the Tenant's list of types; a form, readOrg and one write.
   "orgs/[org]/settings/issue-types.astro": 8,
+  "orgs/[org]/settings/blocked_users.astro": 8, // the org (who you are in it), whom it blocks and their names (2), plus the shell's
   "orgs/[org]/settings/repositories.astro": 9,
   "settings/repositories.astro": 6,
   // Downloads, and deleted repositories to restore: the shell's 2, then what each file's header says.

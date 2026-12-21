@@ -168,17 +168,13 @@ async function tellSpent(
   const { key, act } = on;
   context.storage.transactionSync(() => {
     if (!SpendSql.putSpent(context.sql, key, agentId, body, now)) return;
-    const issue = issueOf(key);
     RecordEvent.event(
       context,
       {
         type: "budget.spent",
         actor: { accountId: agentId, ownerId: body.ownerId },
         subject: { kind: "budget", id: String(body.budgetId) },
-        payload: {
-          issue: issue.number,
-          title: titleOf(context, issue),
-        },
+        payload: { issue: issueOf(key).number },
       },
       now,
       { act: ActsSql.put(context.sql, act) },
