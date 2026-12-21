@@ -327,7 +327,7 @@ type TreeCascade =
     };
 
 /**
- * Why an agent is stopped. Someone stopped it: it may read and save its work until it's started
+ * Why an agent is stopped. Someone stopped it: it may only save its work until it's started
  * again (src/stop/). Or its creator left: an organization's agent does at most what each of its
  * chain may there, so when the person its chain starts from leaves, it can do nothing, and the
  * organization stops it (SessionOps.stopCreatorLeft) until an owner adopts it or starts it again. Until

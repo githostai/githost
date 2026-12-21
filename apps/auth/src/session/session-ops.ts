@@ -3083,7 +3083,7 @@ async function shortOf(
 /**
  * PUT /stop: stop the agent, with a session or without one (DELETE /session is the same for one that
  * has a session, 404 without). The stop is recorded (StopOps.putStop), so from its next request every
- * token of the agent's own may read and save its work and nothing else, until it's started again
+ * token of the agent's own may save its work and nothing else, until it's started again
  * (startSession) or its stop is lifted (liftStop).
  *
  * Its session is stopping, which keeps its runner's tokens good until the runner answers (an hour

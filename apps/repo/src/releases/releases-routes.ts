@@ -69,6 +69,7 @@ const RELEASES_ROUTES: readonly Route[] = [
     aspect: "releases",
     method: "POST",
     path: "/releases",
+    movesRoots: true,
     accepts: callers,
     subrequests: 2,
     summary:
@@ -125,6 +126,7 @@ const RELEASES_ROUTES: readonly Route[] = [
     aspect: "releases",
     method: "PATCH",
     path: "/releases/:releaseId(\\d+)",
+    movesRoots: true,
     accepts: callers,
     subrequests: 2,
     summary:
@@ -141,6 +143,7 @@ const RELEASES_ROUTES: readonly Route[] = [
     aspect: "releases",
     method: "DELETE",
     path: "/releases/:releaseId(\\d+)",
+    movesRoots: true,
     accepts: callers,
     subrequests: 1,
     summary:

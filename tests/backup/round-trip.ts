@@ -63,6 +63,7 @@ interface AccountLine {
   /** An organization's that nobody has answered (#197). */
   invitations?: { login: string }[] | undefined;
   identities?: unknown[] | undefined;
+  siteAdmin?: boolean | undefined;
   signin?:
     | { invites?: { usedBy?: string | undefined }[] | undefined }
     | undefined;
@@ -1221,7 +1222,8 @@ export async function exportRestoreCheck({
   await c.json("POST", "/api/admin/signin/invites", {
     body: { email: "later@example.com" },
   });
-  await c.json("POST", "/api/admin/accounts/upid/identities", {
+  // Linked by a restore, as an identity is by one or by an administrator signed in, never on a token.
+  await restorer.json("POST", "/api/admin/accounts/upid/identities", {
     body: {
       provider: "oidc",
       issuer: "https://id.example.com",
@@ -1627,6 +1629,9 @@ export async function exportRestoreCheck({
         `${me.login}: identities differs`,
       ])),
     );
+
+    if (theirs.get("ada")?.siteAdmin !== true)
+      problems.push("accounts: ada isn't a site administrator there, as here");
 
     // The tree came back no wider: each agent's creator, chain and grant as they were (the accounts
     // compare above holds creator, grant and a person's choice by name), and tr-kid reaches upa alone.

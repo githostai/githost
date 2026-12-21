@@ -149,6 +149,7 @@ function badCredentials(message = "Bad credentials"): HttpError {
 async function strangerWatching(call: RestCall): Promise<boolean> {
   const { env, request } = call;
   if (request.headers.has("authorization")) return false;
+  const now = Date.now();
   const ok = await chargeNow(
     env.NowLimiter,
     request.headers.get("cf-connecting-ip"),
@@ -156,9 +157,34 @@ async function strangerWatching(call: RestCall): Promise<boolean> {
   enforceRate(
     request,
     { kind: "anonymous" },
-    anonymousRate(ok, Date.now(), NOW_LIMIT),
+    anonymousRate(ok, now, NOW_LIMIT),
   );
+  callers.set(request, {
+    seal: undefined,
+    principal: undefined,
+    rid: request.headers.get("cf-ray") ?? crypto.randomUUID(),
+    now,
+  });
   return true;
+}
+
+/** Who each request turned out to be, so a second look at it neither authenticates nor charges again. */
+const callers = new WeakMap<Request, RestCaller>();
+
+/**
+ * What @githost/rest takes for the caller this request was already found to be, with no call made:
+ * undefined where no route asked who it was.
+ */
+async function depsKnown(call: RestCall): Promise<Deps | undefined> {
+  const caller = callers.get(call.request);
+  return caller === undefined ? undefined : await depsFor(call, caller);
+}
+
+/** The caller (resolveCaller), kept for depsKnown. */
+async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
+  const caller = await resolveCaller(call, asked);
+  callers.set(call.request, caller);
+  return caller;
 }
 
 /**
@@ -166,7 +192,10 @@ async function strangerWatching(call: RestCall): Promise<boolean> {
  * cache, auth's verify on a miss) and charged by `meter`, or, for a conditional read, once its
  * answer is known (settleRate). 401 for a refused credential, 429 when shed.
  */
-async function callerOf(call: RestCall, asked: Meter): Promise<RestCaller> {
+async function resolveCaller(
+  call: RestCall,
+  asked: Meter,
+): Promise<RestCaller> {
   const { env, request } = call;
   const meter = meterFor(request, asked);
   const ip = request.headers.get("cf-connecting-ip");
@@ -787,6 +816,7 @@ export {
   callerOf,
   strangerWatching,
   depsFor,
+  depsKnown,
   depsOf,
   getMeta,
   originOf,

@@ -34,7 +34,6 @@ import {
   accountsByLogins,
   agentsByLogins,
   namedByIds,
-  reposByIds,
   type Named,
 } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
@@ -61,6 +60,7 @@ import {
   type ToolContext,
   type ToolResult,
 } from "./tool.ts";
+import { namesNow } from "./names-now.ts";
 
 /** Dollars as set or given: to the cent, or as much finer as they were ($0.097, never "$0.10"). */
 const asSet = (usd: number): string => {
@@ -809,12 +809,12 @@ const agent: Tool = {
   name: "agent",
   title: "One report",
   description:
-    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), and its grant as set_grant takes it, with the version to give set_grant (`grant: null` when it has none and reaches what its roles do; left out when you may not read it).",
+    "How one of your reports stands: its state and live session, whether it's `suspended` (by whom, when and the reason: `unsuspend_agent` lifts it; null when it isn't), its newest sessions (who started each, with what goal and words; how each ended, what model and effort it ran on and where each came from, and what its runner kept of its work), the model and effort `chosen` for its next session (null: nobody chose, so its role's file, else its maker, decides), and its grant as set_grant takes it, with the version to give set_grant (`repositories_not_found`: how many of its repositories are gone or you can't open, which giving the grant back leaves out; `grant: null` when it has none and reaches what its roles do; left out when you may not read it, or when its repositories couldn't be read just now: ask again).",
   inputSchema: object({ agent: AGENT }, ["agent"]),
   annotations: { title: "One report", ...READ },
   purpose: "session",
   // Its grant is auth's `agents` route, as set_grant reads it.
-  otherPurposes: ["agents", "tree"],
+  otherPurposes: ["agents", "tree", "reads"],
   // The directory read, its sessions, their people's names, its grant, its suspension (its tree),
   // its repositories' names.
   bound: 6,
@@ -840,6 +840,10 @@ const agent: Tool = {
     const newest = list.sessions[0];
     const live =
       newest !== undefined && newest.state !== "ended" ? newest : undefined;
+    const grant =
+      held === undefined || held.grant === null
+        ? null
+        : await grantView(ctx, held.grant);
     return toolResult(false, {
       agent: report.login,
       state: live?.state ?? "none",
@@ -849,15 +853,9 @@ const agent: Tool = {
       // What its next session starts on; null where nobody chose.
       chosen: list.chosen,
       sessions: list.sessions.map((s) => sessionView(s, named)),
-      ...(held === undefined
+      ...(held === undefined || grant === undefined
         ? {}
-        : {
-            grant_version: held.version,
-            grant:
-              held.grant === null
-                ? null
-                : await grantView(ctx.directory, held.grant),
-          }),
+        : { grant_version: held.version, grant }),
     });
   },
 };
@@ -914,21 +912,20 @@ async function grantOf(
 
 /**
  * A grant as set_grant's `grant` takes it, so a caller can change one part and give the rest back:
- * repositories by name (one directory read). One gone since, or not ready, is left out of
- * `repositories` and counted in `repositories_not_found`.
+ * repositories by name, as the caller reads them now (one read). One gone since, or that the caller
+ * can't open, is left out of `repositories` and counted in `repositories_not_found`. Undefined when some
+ * couldn't be read just now: given back without them, it would take them from the agent.
  */
 async function grantView(
-  directory: ToolContext["directory"],
+  ctx: ToolContext,
   grant: Agents.Grant,
-): Promise<Record<string, unknown>> {
+): Promise<Record<string, unknown> | undefined> {
   let repositories: readonly string[] | "all" = "all";
   let missing = 0;
   if (grant.repos !== "all") {
-    const found = await reposByIds(directory, grant.repos);
-    repositories = grant.repos.flatMap((id) => {
-      const r = found.get(id);
-      return r === undefined ? [] : [r.owner + "/" + r.name];
-    });
+    const { names, unread } = await namesNow(ctx, grant.repos);
+    if (unread) return undefined;
+    repositories = grant.repos.flatMap((id) => names.get(id) ?? []);
     missing = grant.repos.length - repositories.length;
   }
   return {
@@ -1179,7 +1176,7 @@ const suspendAgent: Tool = {
   name: "suspend_agent",
   title: "Suspend an agent",
   description:
-    "Suspend an agent, as GitHub suspends a user (pages say Stop): from its next request, wherever it runs, it can only read, and save its work to an ended branch in a repository it can write to. Nothing acts for it (no turns, wakes, schedules, CI jobs or writes) and it isn't started, until `unsuspend_agent`. Its session, if it has one, ends too, its work pushed first. The agents it made stay its own. Who suspended it, when and the reason show on its page and in `agent`. Only someone who outranks whoever suspended it may unsuspend it, so a person's suspension holds against its lead.",
+    "Suspend an agent, as GitHub suspends a user (pages say Stop): from its next request, wherever it runs, it can only save its work, to an ended branch in a repository it can write to. Nothing acts for it (no turns, wakes, schedules, CI jobs or writes) and it isn't started, until `unsuspend_agent`. Its session, if it has one, ends too, its work pushed first. The agents it made stay its own. Who suspended it, when and the reason show on its page and in `agent`. Only someone who outranks whoever suspended it may unsuspend it, so a person's suspension holds against its lead.",
   inputSchema: object(
     {
       agent: AGENT,

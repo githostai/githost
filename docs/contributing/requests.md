@@ -52,6 +52,7 @@ Some rules are applied once, on the way in or out, so a new route can't forget t
 
 - **A fine-grained token can't write outside its repositories.** A new account or organization route refuses these tokens until someone opens it (`refuseFineGrainedWrite` in `apps/api/src/rest/rest-ops.ts`).
 - **A signed-out reader isn't told about people's business,** such as who owns an agent or who has access to a repository (`strangers.ts`, beside it). `null` there means hidden, where `[]` means none.
+- **A refusal never says that a repository is there to someone who can't see it.** Under a repository's path it goes out only once the caller is shown to see the repository, and is otherwise the not found of a name nothing has (`unseen.ts`, beside it). That costs two calls, and only on a refusal. An answer that isn't a refusal is the route's own to get right.
 - **Every `200` with JSON carries an `ETag`,** and [a match answers `304`](../api/v3.md#conditional-requests), because agents poll. Don't put a relative time such as "2 hours ago" in a body: it changes on every read, and no `304` would ever match. The tag is checked after access is.
 
 **A ref written through the API is a push with an empty pack,** judged by the code that judges any other push. Don't write a ref another way, or branch protection, path limits and the ref log would each need a second copy.

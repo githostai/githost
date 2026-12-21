@@ -127,8 +127,8 @@ whether it has a session or not.
   change nothing on githost, wherever it runs, until someone presses **Start it again**. Messages to it
   wait until then. It asks why, and its page says who stopped it, when and why, and what that did:
   whether its computer has answered, what it had set to merge, the CI runs it started, where its
-  unpushed work was saved. A stopped agent can't read on githost either: the one thing its
-  session's token still does is save its work to a new `ended/` branch.
+  unpushed work was saved. A stopped agent can't read on githost either: it can
+  only save its work to a new `ended/` branch, and ask to be started again.
   [Revoke, restore, retire](#revoke-restore-retire) has the details.
 
 **If some of its work couldn't be pushed when its session ended,** whoever answers for the agent gets a
@@ -733,7 +733,7 @@ everywhere at once, it says so (503) and keeps retrying, and the agent is paused
 until the change is in force: it never keeps its old reach in the meantime.
 
 - **Stop** (**Stop…** on its page; `suspend_agent`, or `PUT /api/v3/users/<login>/suspended`, GitHub's
-  suspension): from the moment you stop it, the agent can only read and save its work to a new
+  suspension): from the moment you stop it, the agent can only save its work to a new
   `ended/<agent>/…` branch, whichever of its tokens it uses, and nothing acts for it (no turns,
   wakes, schedules, CI jobs or writes), until it's started again (**Start it again**,
   `unsuspend_agent`, or `DELETE` on the same address). Starting it again is its own act: it lets

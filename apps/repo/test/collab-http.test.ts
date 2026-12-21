@@ -329,6 +329,76 @@ async function drained(stub: DurableObjectStub<RepoDomain>): Promise<void> {
   for (let i = 0; i < 10 && (await runDurableObjectAlarm(stub)); i++);
 }
 
+// A stopped agent's GET opens at this door alone (repo-domain.ts, canDecidesReads), which asks can()
+// whether it may see the repository and refuses it: no route has to. One with the write role, which
+// some reads take, and one the repository is hidden from.
+describe("a stopped agent's reads", () => {
+  it.each([
+    ["public", "write", 403, '"agent-stopped"'],
+    ["private", "write", 403, '"agent-stopped"'],
+    ["private", null, 404, '"not-found"'],
+  ] as const)(
+    "are refused by every GET route of a %s repository (its role: %s), asked by itself or by a Worker for it",
+    async (visibility, role, status, type) => {
+      const { stub } = await repo(
+        visibility,
+        fakes(new Map(role === null ? [] : [[AGENT_IDS + 45, role]])),
+      );
+      const own = await testSeal({
+        iss: "auth",
+        key: TEST_KEYS.authPrivate,
+        sub: {
+          ...user(AGENT_IDS + 45),
+          kind: "agent",
+          login: "u11/scout",
+          owner: OWNER,
+          grantVersion: 0,
+          stopped: { at: 5, by: "mona" },
+        },
+      });
+      const keys: Readonly<Record<string, string>> = {
+        api: TEST_KEYS.apiPrivate,
+        auth: TEST_KEYS.authPrivate,
+        repo: TEST_KEYS.repoPrivate,
+      };
+      const answered: string[] = [];
+      let asked = 0;
+      for (const route of OBJECT_ROUTES["RepoDomain"] ?? []) {
+        if (route.method !== "GET") continue;
+        const path = route.path
+          .replace(/:\w+\(\\d\+\)/g, "1")
+          .replace(/:oid\b/g, A)
+          .replace(/:\w+/g, "x");
+        for (const accepts of route.accepts) {
+          let seal = own;
+          if (accepts.kind === "service") {
+            const [iss] = accepts.iss;
+            const key = iss === undefined ? undefined : keys[iss];
+            if (iss === undefined || key === undefined)
+              throw new Error("no test key for " + String(iss));
+            seal = await testSeal({
+              iss,
+              key,
+              sub: { kind: "service", purpose: accepts.purpose, on: own },
+            });
+          } else if (accepts.kind !== "principal") continue;
+          const res = await stub.fetch("https://repo" + path, {
+            headers: { Authorization: "Bearer " + seal },
+          });
+          const text = await res.text();
+          asked++;
+          if (res.status !== status || !text.includes(type))
+            answered.push(
+              `${route.path} (${accepts.kind}): ${String(res.status)} ${text.slice(0, 120)}`,
+            );
+        }
+      }
+      expect(asked).toBeGreaterThan(200);
+      expect(answered).toEqual([]);
+    },
+  );
+});
+
 describe("issues over HTTP", () => {
   it("opens, reads a page anonymously, keeps literals out of :number, and refuses a stranger's edit", async () => {
     const f = fakes(new Map([[MEMBER, "write"]]));

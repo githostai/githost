@@ -574,8 +574,8 @@ interface ClaimsPrincipal {
    */
   readonly grantVersion: number | null;
   /**
-   * Set while an agent is stopped, whichever of its tokens was presented: it may read, and save
-   * its work, and nothing else (getAuthClaims, repo's can()). Absent: not stopped. auth alone says
+   * Set while an agent is stopped, whichever of its tokens was presented: it may save its
+   * work, and nothing else (getAuthClaims, repo's can()). Absent: not stopped. auth alone says
    * it, in the one function that signs a principal.
    */
   readonly stopped?: ClaimsStopped;
@@ -790,12 +790,18 @@ interface ClaimsAuthParams {
   readonly self: IssuerName;
   readonly now?: number | undefined;
   /**
-   * Whether this request is one a stopped principal may still make, beside a GET or HEAD: one that
-   * only reads, or saves its work (a route's `whileStopped`, route-table.ts). Undefined: none is.
+   * Whether this request is one a stopped principal may still make (a route's `whileStopped`,
+   * route-table.ts). Undefined: none is.
    */
   readonly whileStopped?:
     | ((method: string, path: string) => boolean)
     | undefined;
+  /**
+   * This door refuses a stopped principal's every GET and HEAD itself, once it has asked repo's can()
+   * whether they may see the repository (404 where they can't), so one opens here. Unless a door says
+   * so, opening refuses it.
+   */
+  readonly canDecidesReads?: boolean | undefined;
 }
 
 /**
@@ -1760,9 +1766,9 @@ async function openClaims(
  * auth reads raw tokens, and an edge reading one as no claims would turn a forgotten seal into a
  * signed-out read.
  *
- * A stopped principal's, bare or on a front's service claim, opens only for a GET or HEAD, or a
- * request `params.whileStopped` lets through: HttpError 403 `agent-stopped` otherwise. Here, so a
- * new route or Worker refuses it until its table says otherwise.
+ * A stopped principal's, bare or on a front's service claim, opens only for a request
+ * `params.whileStopped` lets through, or a GET or HEAD where `params.canDecidesReads`: HttpError 403
+ * `agent-stopped` otherwise. Here, so a new route or Worker refuses it until it says otherwise.
  */
 async function getAuthClaims(
   request: Request,
@@ -1787,8 +1793,10 @@ async function getAuthClaims(
   const stopped = stoppedPrincipal(opened.claims);
   if (
     stopped?.stopped !== undefined &&
-    request.method !== "GET" &&
-    request.method !== "HEAD" &&
+    !(
+      params.canDecidesReads === true &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) &&
     params.whileStopped?.(request.method, new URL(request.url).pathname) !==
       true
   )
@@ -2192,6 +2200,7 @@ export {
   GRANT_PENDING_RETRY_S,
   formatSeal,
   getAuthClaims,
+  stoppedPrincipal,
   stoppedRefusal,
   parsePrincipalClaims,
   importIssuerKeys,

@@ -103,7 +103,7 @@ void describe("getUser", () => {
         grant: {
           grant: {
             scopes: { contents: "write" },
-            repos: [WEB, 1998],
+            repos: [WEB, SECRET, 1998],
             refs: ["refs/heads/main"],
             paths: null,
             expiresAt: at,
@@ -139,10 +139,10 @@ void describe("getUser", () => {
       reason: "creator_left",
       org: "octo-org",
     });
-    // A repository the directory no longer names is `#id`.
+    // One its reader can't open is `#id`, as one the directory no longer names is.
     assert.deepEqual("grant" in a ? a.grant : undefined, {
       permissions: { contents: "write" },
-      repositories: ["hubber/web", "#1998"],
+      repositories: ["hubber/web", "#" + String(SECRET), "#1998"],
       refs: ["refs/heads/main"],
       paths: null,
       expires_at: when,
@@ -160,7 +160,7 @@ void describe("getUser", () => {
       "narrowed_truncated" in a ? a.narrowed_truncated : undefined,
       true,
     );
-    within(counts, BOUNDS.getUser, 4);
+    within(counts, BOUNDS.getUser, 5);
   });
   void it("is 404 for a login the directory doesn't have, after one query", async () => {
     const { deps, counts } = world();

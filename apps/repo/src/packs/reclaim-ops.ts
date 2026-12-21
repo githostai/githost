@@ -56,6 +56,7 @@ import * as PacksSql from "./packs-sql.ts";
 import * as ReceivesOps from "./receives-ops.ts";
 import * as RemovalOps from "./removal-ops.ts";
 import * as SearchOps from "../search/search-ops.ts";
+import * as SwapHold from "./swap-hold.ts";
 import { REPACK_MAX_BYTES, objectsOf, reclaimPick } from "./plan.ts";
 
 /** A scan runs at most this often after a deletion or a forced update. */
@@ -114,7 +115,10 @@ const ROOT_QUERIES: readonly string[] = [
   ...PacksSql.REMOVAL_ROOTS,
 ];
 
-/** Rows a page of the copy into pack_job_roots reads: what a request may wait behind. */
+/**
+ * Rows a page of the copy into pack_job_roots reads: what a request may wait behind, and what one
+ * message copies at most (copyPages), so a removal's step stays bounded however many roots there are.
+ */
 const COPY_PAGE = 4_096;
 
 /** Changes a fold of the roots log takes at once, and roots a page of the seed (syncRoots). */
@@ -550,11 +554,14 @@ function copyRoots(
     return under.queries === queries
       ? under.copy
       : under.copy.then(() => copyRoots(context, queries));
-  const copy = copyPages(context.sql, context.entity.repoId, queries).finally(
-    () => {
-      if (copies.get(context)?.copy === copy) copies.delete(context);
-    },
-  );
+  const copy = copyPages(
+    context.sql,
+    context.entity.repoId,
+    queries,
+    how.self ?? "",
+  ).finally(() => {
+    if (copies.get(context)?.copy === copy) copies.delete(context);
+  });
   copies.set(context, { queries, copy });
   return copy;
 }
@@ -575,25 +582,61 @@ type Copied = {
   readonly done: boolean;
 };
 
+/** pack_work's mark for a copy into pack_job_roots under way: its cursor is a CopyCursor. */
+const COPYING = "roots-copy";
+
+/**
+ * Where a copy of some roots is: the job it's for (`owner`, a job's id), of which roots, the cursors
+ * it began at, and the page it takes next. `pass` -1 takes out what's gone; from 0, it's the pass of
+ * roots copied in.
+ */
+type CopyCursor = {
+  readonly owner: string;
+  readonly queries: string;
+  readonly asked: string | null;
+  readonly marked: string | null;
+  readonly pass: number;
+  readonly after: string | number;
+};
+
+/** The job a copy into pack_job_roots under way is for, if one is (copyPages). */
+function copying(sql: SqlStorage): string | undefined {
+  const kept = PacksSql.selectWorkCursor(sql, COPYING);
+  return kept === null ? undefined : (JSON.parse(kept) as CopyCursor).owner;
+}
+
+/**
+ * At most COPY_PAGE of `queries`' roots into pack_job_roots, for the job `owner`: `done` false, there's
+ * more, and the caller sends its message again; the place is kept in pack_work, so a copy the size of
+ * MAX_ROOTS is as many messages, each bounded. A copy for another job, or of other roots, starts over.
+ */
 async function copyPages(
   sql: SqlStorage,
   repoId: number,
   queries: readonly string[],
+  owner: string,
 ): Promise<Copied> {
-  const asked = askedOf(sql);
-  // Before the first root: a deletion or a move during the copy marks packs this scan can't vouch for.
-  const marked = PacksSql.selectWorkCursor(sql, MARKED);
+  const text = JSON.stringify(queries);
+  const kept = PacksSql.selectWorkCursor(sql, COPYING);
+  const was = kept === null ? undefined : (JSON.parse(kept) as CopyCursor);
+  let at: CopyCursor =
+    was !== undefined && was.owner === owner && was.queries === text
+      ? was
+      : {
+          owner,
+          queries: text,
+          asked: askedOf(sql),
+          // Before the first root: a deletion or a move during the copy marks packs this scan can't vouch for.
+          marked: PacksSql.selectWorkCursor(sql, MARKED),
+          pass: -1,
+          after: "",
+        };
   // The roots a clone may reach first, so the roots object lists them first (rootsBody). Only for
   // a copy of every root that stays: a job that asks about some roots (a removal's steps, holders.ts)
   // gets those and no others, or refs would answer for what a removal lets go of.
   const whole = queries === ROOT_QUERIES || queries === STAYING_QUERIES;
   const shown = whole ? visibleQueries(repoId) : [];
-  // Out first: what no query has now, and the visible flag of what no visible query has.
-  let last: string | undefined = "";
-  while (last !== undefined) {
-    last = PacksSql.pruneRootsPage(sql, queries, shown, last, COPY_PAGE);
-    if (last !== undefined) await scheduler.wait(0);
-  }
+  // Out first (pass -1): what no query has now, and the visible flag of what no visible query has.
   // Then in: what isn't there yet, and the visible flag of what's visible now.
   const passes = [
     ...shown.map((query) => ({
@@ -602,14 +645,37 @@ async function copyPages(
     })),
     ...queries.map((query) => ({ query, visible: false })),
   ];
-  for (const { query, visible } of passes) {
-    let after: number | undefined = 0;
-    while (after !== undefined) {
-      after = PacksSql.copyRootsPage(sql, query, after, COPY_PAGE, visible);
-      if (after !== undefined) await scheduler.wait(0);
+  let rows = 0;
+  for (;;) {
+    const pass = passes[at.pass];
+    if (at.pass >= 0 && pass === undefined) {
+      PacksSql.setWorkCursor(sql, COPYING, null);
+      return { asked: at.asked, marked: at.marked, done: true };
     }
+    if (rows >= COPY_PAGE) {
+      PacksSql.setWorkCursor(sql, COPYING, JSON.stringify(at));
+      return { asked: at.asked, marked: at.marked, done: false };
+    }
+    if (rows > 0) await scheduler.wait(0);
+    const limit = COPY_PAGE - rows;
+    const page =
+      pass === undefined
+        ? PacksSql.pruneRootsPage(sql, queries, shown, String(at.after), limit)
+        : PacksSql.copyRootsPage(
+            sql,
+            pass.query,
+            Number(at.after),
+            limit,
+            pass.visible,
+          );
+    rows += page.rows;
+    // Each root a page took is one of the message's items (packs-actor.ts's rows for packs/removal).
+    countItems(page.rows);
+    at =
+      page.last === undefined || page.rows < limit
+        ? { ...at, pass: at.pass + 1, after: 0 }
+        : { ...at, after: page.last };
   }
-  return { asked, marked, done: true };
 }
 
 /**
@@ -741,6 +807,9 @@ function stepAt(sql: SqlStorage, at: number): void {
 const ASKED = PacksSql.RECLAIM_ASKED;
 const SCANNED = "scanned";
 
+/** What a hold runs next, ahead of the queue (held). */
+type HoldStep = SwapMessage | ReclaimMessage;
+
 /** ASKED's cursor. */
 const askedOf = (sql: SqlStorage): string | null =>
   PacksSql.selectWorkCursor(sql, ASKED);
@@ -750,11 +819,24 @@ const unanswered = (sql: SqlStorage): boolean =>
   PacksSql.selectWork(sql, ASKED) !== undefined && askedOf(sql) !== SCANNED;
 
 /**
- * A merge copied its packs' unreachable objects into a pack no scan has seen: while a person waits,
- * reclaim scans again before it settles. In the merge's swap.
+ * The packs the last scan found unreachable bytes in, while a person waits for those to go: no merge
+ * takes one (JobsOps held), since its output would be a pack no scan has seen.
  */
-function noteMerged(sql: SqlStorage): void {
-  if (PacksSql.selectWork(sql, ASKED) !== undefined)
+function owed(sql: SqlStorage): string[] {
+  if (settled(sql)) return [];
+  return PacksSql.selectUnreachable(sql);
+}
+
+/**
+ * A merge takes `inputs` in. One that held unreachable bytes copied them into a pack no scan has seen
+ * (a merge planned before someone asked): while a person waits, reclaim scans again before it settles.
+ * A merge of others doesn't send it back: on a repository that's pushed to all day one runs between
+ * every two steps, and what they waited for would never be settled. In the merge's swap, before its
+ * inputs leave the list.
+ */
+function noteMerged(sql: SqlStorage, inputs: readonly string[]): void {
+  // Only its own inputs are read (at most JobsOps.MAX_MERGE), not every listed pack's scan.
+  if (!settled(sql) && PacksSql.anyUnreachable(sql, inputs))
     PacksSql.setWorkCursor(sql, ASKED, crypto.randomUUID());
 }
 
@@ -851,6 +933,10 @@ function next(sql: SqlStorage, repoId: number, now: number): void {
     markReclaim(sql, now);
     return;
   }
+  // What a person waited for is settled here, whatever was marked since: the scan that answered them
+  // found what they took back, and every pack it found has been rewritten. What a deletion marked
+  // meanwhile is the next scan's, and waiting for it too would never end where branches go all day.
+  PacksSql.clearWork(sql, ASKED);
   // A pack was marked after the last scan's roots were copied (a deletion during it): no scan can
   // have cleared that mark, so one is due, a minute on: the markings of that minute go to one scan.
   // At once, a repository force-pushed every few minutes scanned after every swap, back to back. On
@@ -861,7 +947,6 @@ function next(sql: SqlStorage, repoId: number, now: number): void {
     markReclaim(sql, now + RECLAIM_COLLECT_MS);
     return;
   }
-  PacksSql.clearWork(sql, ASKED);
   console.info(`packs: r${String(repoId)} reclaim settled: ${v.why}`);
 }
 
@@ -903,6 +988,58 @@ function scanFirst(sql: SqlStorage, now: number): boolean {
   );
 }
 
+/**
+ * What tells the rest of githost that strangers may not read this repository any more. One can be
+ * tried again long after the change (SwapHold.giveWay), and no hold begins while one waits.
+ */
+const TELLS_PRIVATE = ["repo/beacon-purge", "issues/deps-private"];
+
+/**
+ * Whether the step that's due goes under a hold (swap-hold.ts), begun here if it may be: a person
+ * waits, and moved roots have refused this rewrite's swap SwapHold.HOLD_AFTER times. Only a collect:
+ * one whose output went stale is a whole rewrite again, which no push should wait for.
+ */
+function holdNow(sql: SqlStorage, now: number): boolean {
+  if (settled(sql)) return false;
+  const collect = PacksSql.selectCollect(sql);
+  return (
+    collect !== undefined &&
+    (collect.moved ?? 0) >= SwapHold.HOLD_AFTER &&
+    staleOf(PacksSql.select(sql), collect) === undefined &&
+    !TELLS_PRIVATE.some((type) => QueueSql.pending(sql, type)) &&
+    SwapHold.begin(sql, now)
+  );
+}
+
+/**
+ * The hold under way: when it ends at the latest, and what it waits for now, a step to run (a report
+ * to swap, or the collect to start again) or the engine. Ended here once there's nothing left to wait
+ * for: the swap went in, or its job failed and is tried again later. Read in memory while none is.
+ */
+function held(
+  sql: SqlStorage,
+  now: number,
+): { readonly until: number; readonly step: HoldStep | undefined } | undefined {
+  const until = SwapHold.until(sql, now);
+  if (until === undefined) return undefined;
+  const job = PacksSql.selectJobUnderWay(sql);
+  if (PacksSql.selectCollect(sql) !== undefined) {
+    if (job !== undefined)
+      return {
+        until,
+        step:
+          job.state === "reported"
+            ? { type: "packs/swap", jobId: job.jobId }
+            : undefined,
+      };
+    const due = PacksSql.selectWork(sql, "reclaim");
+    if (due !== undefined && due <= now)
+      return { until, step: { type: "packs/reclaim" } };
+  }
+  SwapHold.end(sql, now);
+  return undefined;
+}
+
 /** A pack key under the repository's prefix, new. */
 const newKey = (repoId: number, now: number): string =>
   `${storageKey(repoId)}/${String(now)}-${crypto.randomUUID()}.pack`;
@@ -926,7 +1063,10 @@ async function reclaim(context: Repo.Context): Promise<void> {
   // githost/githost gained 2.4 packs a minute while rewrites took one pack each (2026-12-17). The
   // mark stays; the repack's swap, or its finding nothing to merge, sends this again. Only while
   // its message is queued: a mark whose message is gone would wait here for a repack that never runs.
+  // Not before a step that holds the pushes: that one goes now.
+  const holding = holdNow(sql, Date.now());
   if (
+    !holding &&
     PacksSql.selectWork(sql, "repack") !== undefined &&
     QueueSql.pending(sql, "packs/repack") &&
     PacksSql.selectLastEndedKind(sql) !== "repack"
@@ -992,10 +1132,13 @@ async function reclaim(context: Repo.Context): Promise<void> {
     // and a scan that waited for nothing left to rewrite would never run, leaving the reachable set
     // in force hours old (githost#28). A scan drops nothing and judges against its own snapshot, so
     // it may go between a rewrite's collects; at most one every RECLAIM_STRAY_MS, so rewrites keep
-    // their turns.
-    const pick = scanFirst(sql, now)
-      ? undefined
-      : (collect?.pick ?? pickOf(sql, context.entity.repoId));
+    // their turns. Not once a scan has answered someone who waits: what it found is rewritten first,
+    // or each new scan's finds would put theirs off again. Nor under a hold, which is for the rewrite.
+    const answered = !settled(sql) && !unanswered(sql);
+    const pick =
+      !holding && !answered && scanFirst(sql, now)
+        ? undefined
+        : (collect?.pick ?? pickOf(sql, context.entity.repoId));
     // The roots object lists the visible first (rootsBody): the engine keeps apart what only the
     // rest reach.
     const hidden = packs.filter((p) => p.hidden).map((p) => p.key);
@@ -1060,6 +1203,7 @@ async function reclaim(context: Repo.Context): Promise<void> {
         extras: collect?.extras ?? [],
         older: collect?.older ?? olderThan(packs, job.pack),
         kept: job.kept,
+        ...(collect?.moved === undefined ? {} : { moved: collect.moved }),
       });
     }
     QueueSql.enqueue<SwapMessage>(
@@ -1204,13 +1348,16 @@ function swapRewrite(
     return false;
   }
   const moved = rootsChanged(sql, repoId);
-  if (moved || wrong === undefined || wrong.length > 0) {
+  const listWrong = wrong !== undefined && wrong.length > 0;
+  if (moved || wrong === undefined || listWrong) {
+    const refusals = (collect.moved ?? 0) + (listWrong ? 0 : 1);
     PacksSql.setCollect(sql, {
       pick,
       key: value.key,
       extras: value.extras.map((x) => x.key),
       older: collect.older,
       ...(collect.kept === undefined ? {} : { kept: collect.kept }),
+      ...(refusals === 0 ? {} : { moved: refusals }),
     });
     PacksSql.endJob(
       sql,
@@ -1222,7 +1369,6 @@ function swapRewrite(
           ? "its roots weren't checked: collected again"
           : "its list of roots was wrong: built again, and collected again",
     );
-    const listWrong = wrong !== undefined && wrong.length > 0;
     if (listWrong) {
       console.error(
         `packs: r${String(repoId)}'s list of roots was wrong before a rewrite of ${pick} (${String(wrong.length)} or more, ${wrong.slice(0, 3).join(", ")}): nothing was dropped, and the list is built again`,
@@ -1230,7 +1376,16 @@ function swapRewrite(
       PacksSql.dropRootsBase(sql, now);
     }
     // A list wrong again at once would be a fault of the queries' own: not a job a minute for it.
-    markReclaim(sql, now + (listWrong ? RECLAIM_RETRY_MS : RECLAIM_COLLECT_MS));
+    // While a person waits, at once up to the first hold, and within one: the less has moved since
+    // the last collect, the sooner the next ends. After a hold that ran out, a minute on, as ever.
+    const atOnce =
+      !settled(sql) &&
+      (refusals <= SwapHold.HOLD_AFTER ||
+        SwapHold.until(sql, now) !== undefined);
+    markReclaim(
+      sql,
+      now + (listWrong ? RECLAIM_RETRY_MS : atOnce ? 0 : RECLAIM_COLLECT_MS),
+    );
     return false;
   }
   if (value.objects > 0)
@@ -1348,7 +1503,12 @@ function refused(sql: SqlStorage, now: number): void {
   markReclaim(sql, now + RECLAIM_RETRY_MS);
 }
 
+export type { HoldStep };
 export {
+  COPY_PAGE,
+  copying,
+  held,
+  owed,
   MAX_ROOTS,
   SYNC_CURSORS,
   SYNC_PAGE,

@@ -33,7 +33,6 @@ import {
 } from "@githost/lib/page-skip";
 import { FRONTS } from "@githost/lib/route-table";
 import { nextPathSegment, type Routing } from "@githost/lib/routing";
-import { whileStopped } from "../while-stopped.ts";
 import type { Env } from "../cloudflare.ts";
 import { mintRepoSeal } from "../repo/mint.ts";
 import type * as Directory from "../tenant/directory/directory.ts";
@@ -1761,7 +1760,6 @@ async function routeReadsService(
   const opened = await getAuthClaims(request, {
     keys,
     self: "repo",
-    whileStopped,
   });
   const method = request.method;
   if (segment === "readable" && method === "POST") {

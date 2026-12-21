@@ -83,6 +83,11 @@ interface CanParams {
    * again, so a rule changed meanwhile still holds.
    */
   readonly rules?: readonly ProtectionSummary[] | undefined;
+  /**
+   * A push announced or begun, whose every ref is asked here next: the one write without a ref a
+   * stopped agent is let through, to save its work. Any other is refused it.
+   */
+  readonly namesRefs?: boolean | undefined;
 }
 
 type CanSubjectKind =
@@ -207,11 +212,11 @@ interface CanFacts {
   readonly jobPerms: CanPerms | null;
   /** The hook acting as the repository's mods bot; null: none is. */
   readonly mods: CanMods | null;
-  /** The caller's stop, if it was stopped: it reads, and saves its work to ended/. */
+  /** The caller's stop, if it was stopped: it saves its work to ended/, and reads nothing. */
   readonly stopped: ClaimsStopped | null;
   /**
-   * The caller holds a seal of its own, so a write it's let through coarsely names each ref next (a
-   * push). Without one (canStill), nothing comes next: the coarse check is the whole of it.
+   * The caller holds a seal of its own, whose grant version can be out of date. Queued work
+   * (canStill) has none.
    */
   readonly sealed: boolean;
 }
@@ -877,12 +882,10 @@ function checkStopped(
   action: Action,
   params: CanParams,
 ): void {
-  // Without a ref it's the coarse check: the push names each ref next. Work acting without a seal
-  // names none after it, so for that a write without a ref is refused.
   if (
     action === "contents:write" &&
     (params.ref === undefined
-      ? f.sealed
+      ? params.namesRefs === true
       : isEnded(normalizePattern(params.ref)))
   )
     return;
