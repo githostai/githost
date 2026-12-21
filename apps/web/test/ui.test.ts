@@ -8635,7 +8635,7 @@ void describe("server rendering", () => {
     const weeksAsk = await text(send(`${C}/${WEEKS}/settings?confirm=delete`));
     assert.match(
       weeksAsk,
-      /ada\/week-numbers: 3 commits and 1 changed file not pushed\.<\/li>\s*<li[^>]*>grace\/scratch-notes: 1 stash not pushed\.<\/li>\s*<li[^>]*>githost couldn(?:'|&#39;)t look in 1 more\./,
+      /ada\/week-numbers: 3 commits and 1 changed file\.<\/li>\s*<li[^>]*>grace\/scratch-notes: 1 stash\.<\/li>\s*<li[^>]*>githost couldn(?:'|&#39;)t look in 1 more\./,
     );
     assert.doesNotMatch(weeksAsk, /data-unpushed=/);
     assert.match(
@@ -8651,6 +8651,9 @@ void describe("server rendering", () => {
       /data-unpushed="\/-\/machine\/unpushed\?codespace=harbor-2{16}&(?:amp;|#38;)?auto=1"/,
     );
     assert.match(harborAsk, /githost hasn(?:'|&#39;)t been able to look/);
+    const fresh = await send(`/-/machine/unpushed?codespace=${HARBOR}&auto=1`);
+    assert.equal(fresh.status, 200);
+    assert.match(await fresh.text(), /"commits":2/);
     // Agents are at work in harbor, so stopping it asks; nobody is in docs, so it doesn't.
     assert.match(list, new RegExp(`ask=stop&(?:amp;|#38;)?name=${HARBOR}`));
     assert.doesNotMatch(list, /ask=stop&(?:amp;|#38;)?name=docs/);
@@ -8690,10 +8693,7 @@ void describe("server rendering", () => {
     );
     assert.match(both, /Delete harbor and week-numbers\?/);
     assert.match(both, />Delete 2 codespaces</);
-    assert.match(
-      both,
-      /ada\/week-numbers: 3 commits and 1 changed file not pushed\./,
-    );
+    assert.match(both, /ada\/week-numbers: 3 commits and 1 changed file\./);
     assert.match(both, /2 agents at work stop now/);
     assert.match(
       both,

@@ -41,10 +41,10 @@ void test("a repository's unpushed work is named and counted", () => {
       }),
     ),
     [
-      "acme/vault: 2 commits, 1 changed file and 1 stash not pushed.",
-      "tools/x: 2 stashes not pushed.",
-      "acme/big: about 1,000 commits not pushed.",
-      "3 more repositories with work not pushed.",
+      "acme/vault: 2 commits, 1 changed file and 1 stash.",
+      "tools/x: 2 stashes.",
+      "acme/big: about 1,000 commits.",
+      "3 more repositories.",
     ],
   );
 });
@@ -74,7 +74,7 @@ void test("what githost couldn't look at follows what it found", () => {
       }),
     ),
     [
-      "acme/vault: 1 changed file not pushed.",
+      "acme/vault: 1 changed file.",
       "githost couldn't look in 2 more.",
       "githost couldn't look everywhere, so there may be more.",
     ],

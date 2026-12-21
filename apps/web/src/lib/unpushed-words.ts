@@ -25,17 +25,15 @@ function cloneLine(c: UnpushedClone): string {
     c.files > 0 ? counted(c.files, "changed file") : "",
     c.stashes > 0 ? counted(c.stashes, "stash", "stashes") : "",
   ].filter((w) => w !== "");
-  return `${c.repository ?? c.path}: ${c.unsure ? "about " : ""}${inWords(counts)} not pushed.`;
+  return `${c.repository ?? c.path}: ${c.unsure ? "about " : ""}${inWords(counts)}.`;
 }
 
-/** A line for each repository with work, then what githost couldn't tell. Never empty. */
+/** Under "Never pushed:", a line for each repository with work, then what githost couldn't tell. Never empty. */
 export function unpushedLines(u: MachineUnpushed): readonly string[] {
   if (nothingUnpushed(u)) return [NOTHING];
   const found = u.clones.filter(hasWork).map(cloneLine);
   if (u.more > 0)
-    found.push(
-      `${plural(u.more, "more repository", "more repositories")} with work not pushed.`,
-    );
+    found.push(`${plural(u.more, "more repository", "more repositories")}.`);
   // One too big to compare, with nothing counted, wasn't really looked at.
   const unseen =
     u.unread + u.clones.filter((c) => c.unsure && !hasWork(c)).length;
