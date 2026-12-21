@@ -2,6 +2,7 @@
 // WebSocket relay is seen live; these hold the parts a page could otherwise bend.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { HttpError } from "@githost/lib/http-error";
 import {
   DOOR_HEADER,
   VISIT_IDLE_MS,
@@ -140,6 +141,28 @@ void describe("machine door", () => {
     );
     assert.equal(asked, '"a"');
     assert.deepEqual([res.status, res.headers.get("etag")], [304, '"a"']);
+  });
+
+  void it("says a door that doesn't answer is one, typed, and never a bare failure", async () => {
+    const refused = new TypeError("Network connection lost.");
+    for (const op of ["ports", "shell"] as const) {
+      const failed = await relay(
+        {
+          fetch: () => Promise.reject(refused),
+        },
+        "k",
+        op,
+        new Request("https://container/machine/" + op),
+        new Visits(),
+        () => 1_000,
+        () => new Response(null, { status: 500 }),
+      ).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      assert.ok(failed instanceof HttpError, op);
+      assert.deepEqual([failed.status, failed.type], [503, "door-unanswered"]);
+    }
   });
 
   void it("makes a fresh 256-bit key each time", () => {

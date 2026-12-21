@@ -364,6 +364,20 @@ function authHandler(viewer: Viewer | undefined, near: Tree | undefined) {
             : null,
       };
     }
+    // A Dev Tunnels call on one of Mona's own codespaces, at her Account: her token for it, or nothing.
+    if (method === "POST" && url.pathname === "/codespaces/tunnel") {
+      const token: unknown = Reflect.get(Object(body), "token");
+      const name: unknown = Reflect.get(Object(body), "name");
+      if (id !== MONA || token !== OWN_TUNNEL_PORTS || name !== OWN_CODESPACE)
+        throw notFound();
+      return {
+        by: MONA,
+        ports:
+          Reflect.get(Object(body), "ports") === true
+            ? [{ port: 8000, program: "python3", since: null }]
+            : null,
+      };
+    }
     if (url.pathname.startsWith("/codespace") && id === AGENT) {
       if (viewer?.accountId !== MONA) throw notFound();
       if (method === "GET" && url.pathname === "/codespace")
@@ -408,6 +422,15 @@ function authHandler(viewer: Viewer | undefined, near: Tree | undefined) {
 /** The tunnel tokens Mona's agent's Account mints for her (tunnel-token.ts's form, not signed here). */
 export const TUNNEL_CONNECT = "ght1.connect.sig";
 export const TUNNEL_PORTS = "ght1.ports.sig";
+/** One of Mona's own codespaces, and a `ports` tunnel token for it, which names her Account. */
+export const OWN_CODESPACE = "harbor-0123456789abcdef";
+export const OWN_TUNNEL_PORTS =
+  "ght1." +
+  btoa(JSON.stringify({ v: 1, p: "ports", a: ACCOUNTS.person }))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "") +
+  ".sig";
 
 /** When the codespace fixtures were read: a wake just before it says Starting. */
 export const CODESPACE_NOW = 1_800_000_000_000;

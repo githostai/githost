@@ -64,7 +64,7 @@ if (asked === "") {
 }
 const work = mkdtempSync(join(tmpdir(), "githost-upgrade-"));
 const TOKEN = randomBytes(16).toString("hex");
-/** How long the seed waits for CI to settle, as tests/backup/run.ts. */
+/** How long the seed waits for CI to settle. */
 const SETTLE_MS = 600_000;
 const log = (s: string): void => {
   process.stderr.write(`[upgrade] ${s}\n`);

@@ -24,6 +24,7 @@ import { HttpError } from "@githost/lib/http-error";
 import { repoNamedShape } from "@githost/github-shapes/repos";
 import { iso } from "@githost/github-shapes/time";
 import { simpleUser, type Account } from "@githost/github-shapes/users";
+import { connectionOf, type CodespaceConnection } from "./connection.ts";
 import type { Deps } from "./deps.ts";
 import { cloneUrl, namesOf, notFound, reposWith, signedIn } from "./names.ts";
 import { repoByName } from "@githost/directory/read";
@@ -274,16 +275,31 @@ export async function createOwnCodespace(
 
 /**
  * `GET /user/codespaces/{name}`: one of the caller's own (4 calls); 404 for any other, and for a fine-grained
- * token (`narrowed`) one on a repository it doesn't read.
+ * token (`narrowed`) one on a repository it doesn't read. `internal` (gh's `?internal=true`, for `ssh`, `cp`
+ * and `ports`) adds `connection`, with the tunnel tokens their Account mints while it's theirs to be in; never
+ * for a fine-grained token, which githost has no codespaces permission to give.
  */
 export async function getOwnCodespaceOf(
   deps: Deps,
   name: string,
   narrowed: boolean,
-): Promise<OwnCodespaceShape> {
+  internal = false,
+): Promise<OwnCodespaceShape & { readonly connection?: CodespaceConnection }> {
   const person = personOf(deps);
-  const c = await CodespaceClient.get(deps.auth, { accountId: person }, name);
-  return await shaped(deps, person, c, narrowed);
+  if (!internal || narrowed) {
+    const c = await CodespaceClient.get(deps.auth, { accountId: person }, name);
+    return await shaped(deps, person, c, narrowed);
+  }
+  const { tunnel, ...c } = await CodespaceClient.getWithTunnel(
+    deps.auth,
+    { accountId: person },
+    name,
+  );
+  const shape = await shaped(deps, person, c, narrowed);
+  return {
+    ...shape,
+    connection: connectionOf(deps.origin, shape.name, tunnel),
+  };
 }
 
 /** One act on `name` at the person's Account, refused 404 when it found none of theirs. */

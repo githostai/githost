@@ -3267,6 +3267,18 @@ impl Runner {
             "env": env,
             "sandbox": sandbox
         });
+        // A session acts only while githostd runs: one left running when githostd was killed is
+        // refused every tool, the shell and githost's tools too, until githostd runs again
+        // (`helper::answers`). Only sessions githostd starts have it: it's in their own settings.
+        // It's a layer, not the boundary: hooks run in the Claude Code they hold, so what holds when
+        // this doesn't run is githost's, which refuses deliveries to a session it has asleep and
+        // leaves a moved session's token able only to save its work (#229).
+        let alive = json!({ "hooks": [{
+            "type": "command",
+            "command": format!("{exe} alive --socket {} || exit 2", quote(&self.helper_addr())),
+            "onFailure": "block"
+        }] });
+        settings["hooks"] = json!({ "PreToolUse": [] });
         if let Some((f, mut deny)) = walls {
             settings["hooks"] = crate::walls::hooks(&exe, &quote(&f.display().to_string()));
             // It would make a folder the session can write the one whose settings, and hooks,
@@ -3291,6 +3303,10 @@ impl Runner {
                 "defaultMode": "acceptEdits",
                 "denyInsteadOfPrompting": true
             });
+        }
+        // After the guard, which comes first (tests/e2e.rs reads it there).
+        if let Some(all) = settings["hooks"]["PreToolUse"].as_array_mut() {
+            all.push(alive);
         }
         // Where the sandbox can't run and the person said agents may work without it (check_sandbox,
         // just before): the same walls and permissions, with nothing holding the shell. `allow` has

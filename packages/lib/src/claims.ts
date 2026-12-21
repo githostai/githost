@@ -606,10 +606,15 @@ interface ClaimsPrincipal {
   readonly stopped?: ClaimsStopped;
 }
 
-/** An agent's stop: when, ms since the epoch, and the login of who stopped it. */
+/**
+ * An agent's stop: when, ms since the epoch, and the login of who stopped it. `ending`: not the agent
+ * but the session its token is for is stopping (stopped, or moved to another computer), so that token
+ * may save its work and nothing else, while the agent goes on in its next session; `by` is githost's.
+ */
 interface ClaimsStopped {
   readonly at: number;
   readonly by: string;
+  readonly ending?: true;
 }
 
 /** A CI job's GITHUB_TOKEN: its repository, run and capped permissions. repo's to state. */
@@ -1255,14 +1260,17 @@ function parseCredential(value: unknown): ClaimsCredential | undefined {
 function parseStopped(value: unknown): ClaimsStopped | undefined | null {
   if (value === undefined) return undefined;
   return isRecord(value) &&
-    hasOnly(value, ["at", "by"]) &&
+    hasOnly(value, ["at", "by", "ending"]) &&
     typeof value.at === "number" &&
     Number.isSafeInteger(value.at) &&
     value.at >= 0 &&
     typeof value.by === "string" &&
     value.by !== "" &&
-    value.by.length <= MAX_LOGIN
-    ? { at: value.at, by: value.by }
+    value.by.length <= MAX_LOGIN &&
+    (value.ending === undefined || value.ending === true)
+    ? value.ending === true
+      ? { at: value.at, by: value.by, ending: true }
+      : { at: value.at, by: value.by }
     : null;
 }
 
@@ -1909,17 +1917,34 @@ function stoppedPrincipal(claims: Claims): ClaimsPrincipal | undefined {
 
 /** What a stopped agent hears for anything but saving its work (getAuthClaims, repo's can()). */
 function stoppedRefusal(login: string, stopped: ClaimsStopped): HttpError {
-  return new HttpError({
-    status: 403,
-    type: "agent-stopped",
-    message:
-      stopped.by +
-      " stopped you at " +
-      new Date(stopped.at).toISOString().replace(/\.\d+Z$/, "Z") +
-      ". You can save your work to a new branch under ended/" +
-      login.toLowerCase() +
-      "/ in a repository you can write to. Everything else waits until you're started again",
-  });
+  const at = new Date(stopped.at).toISOString().replace(/\.\d+Z$/, "Z");
+  const save =
+    "You can save your work to a new branch under ended/" +
+    login.toLowerCase() +
+    "/ in a repository you can write to.";
+  return stopped.ending === true
+    ? new HttpError({
+        status: 403,
+        // As a stopped agent's, so whatever reads a stop (held messages, githostd) reads this one alike.
+        type: "agent-stopped",
+        message:
+          "This session has been ending since " +
+          at +
+          ": it was stopped, or moved to another computer. " +
+          save +
+          " Everything else is refused here; your work goes on in your next session",
+      })
+    : new HttpError({
+        status: 403,
+        type: "agent-stopped",
+        message:
+          stopped.by +
+          " stopped you at " +
+          at +
+          ". " +
+          save +
+          " Everything else waits until you're started again",
+      });
 }
 
 /**
