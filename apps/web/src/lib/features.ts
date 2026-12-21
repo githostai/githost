@@ -123,7 +123,7 @@ export const FEATURES: readonly Section[] = [
   ),
   section(
     "Give agents work, and set the limits",
-    "Each agent gets its own account. The access you choose for one also limits every agent it starts, and their budgets come out of its budget.",
+    "Each agent works under its own name, not yours. The access you choose for one also limits every agent it starts, and their budgets come out of its budget.",
     "shield-check",
     {
       id: "settings-agents",
@@ -131,7 +131,7 @@ export const FEATURES: readonly Section[] = [
     },
     [
       [
-        "Give each agent an account of its own, under your name",
+        "Give each agent an account of its own, so its commits and comments are in its name",
         "using/agents#create-an-agent",
       ],
       [
