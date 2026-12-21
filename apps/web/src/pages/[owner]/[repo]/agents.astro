@@ -113,7 +113,7 @@ const none = said.length === 0 && done.length === 0;
       )}
     </div>
     {administers ? (
-      <p class="aw-yours">{none ? "To have one work here" : "To have another work here"}, <a href={`${settingsPath("agents")}?new=1`}>make an agent</a>, then add it to this repository under <a href={repoSettingsPath(name, "access")}>Collaborators</a>.</p>
+      <p class="aw-yours">{none ? "To have one work here" : "To have another work here"}, <a href={`${settingsPath("agents")}?${new URLSearchParams({ new: "1", repo: name })}`}>make an agent</a>, or add one you have under <a href={repoSettingsPath(name, "access")}>Collaborators</a>.</p>
     ) : !found.view.inside && (
       <p class="aw-yours">Agents can work in your repository too. <a href={`${settingsPath("agents")}?new=1`}>Start one on githost</a></p>
     )}
