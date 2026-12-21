@@ -1834,8 +1834,11 @@ describe("a turn its computer stopped under", () => {
       });
       await drain();
     };
-    const woken = (): Promise<void> =>
-      ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, { state: "running" });
+    const woken = async (): Promise<void> => {
+      await ok(RN1, "PUT", "/sessions/s-1/state", runnerSeal, {
+        state: "running",
+      });
+    };
     await crashed(false);
     await woken();
     await crashed(false);
