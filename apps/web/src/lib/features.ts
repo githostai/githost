@@ -314,7 +314,7 @@ export const FEATURES: readonly Section[] = [
     "code",
     {
       name: "features-tools",
-      alt: "One of the agent lead's turns in its transcript. It ran gh pr checks on a pull request, and the answer shows each check passed and how long it took. Then it sent another agent a message with githost's own send tool, over MCP.",
+      alt: "One of the agent lead's turns in its transcript. It ran 3 commands, read 4 files and sent 2 messages: among them gh pr checks on two pull requests, and messages to two other agents with githost's own send tool, over MCP.",
     },
     [
       [

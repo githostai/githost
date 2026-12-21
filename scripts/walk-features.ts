@@ -172,7 +172,7 @@ export default async function walk(w: Walk): Promise<void> {
     cut("features-tools", "/agents/harbor/lead/sessions/{session:lead}", {
       el: "[data-features-pick]",
       // The newest turn where lead ran a gh command and used one of githost's tools over MCP, opened
-      // with the command's answer showing.
+      // to the list of what it did.
       ready: async (p) => {
         await p.waitForSelector(".tx-steps", { timeout: 30_000 });
         // A string, as scripts/cuts.ts does: scripts are checked without the DOM's types.
@@ -183,8 +183,6 @@ export default async function walk(w: Walk): Promise<void> {
           if (turn === undefined) return false;
           turn.setAttribute("data-features-pick", "");
           turn.querySelector(":scope > details")?.setAttribute("open", "");
-          for (const step of turn.querySelectorAll(".tx-step"))
-            if (step.textContent.includes("gh pr checks")) step.querySelector("details")?.setAttribute("open", "");
           return true;
         })()`);
         check("a turn with gh and githost's tools", found);
