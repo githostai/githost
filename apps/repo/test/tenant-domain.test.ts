@@ -19965,7 +19965,9 @@ describe("the record of who was given access", () => {
               "SELECT scheduled, payload FROM actor_queue WHERE type = 'reach/audit-names'",
             )
             .toArray();
-        expect(waiting()).toHaveLength(1);
+        // Made with its first check a day out: the migration gives a new Tenant none.
+        expect(waiting().map((w) => w.scheduled)).toEqual([expect.any(Number)]);
+        expect(waiting()[0]?.scheduled).toBeGreaterThan(Date.now() + 3600_000);
         expect(await state.storage.getAlarm()).not.toBeNull();
         // One that names nobody yet still queues the next day's.
         sql.exec("DELETE FROM audit_names WHERE kind = 'account'");
