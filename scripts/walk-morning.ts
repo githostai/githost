@@ -51,9 +51,9 @@ export default async function walk(w: Walk): Promise<void> {
       await fits("an agent eight deep");
       await page.locator("#write-text").click();
       // Everyone who can read it, and Send, are below the box: on a phone they start under the edge.
-      await page
-        .locator("[data-write-box]")
-        .evaluate((box) => box.scrollIntoView({ block: "end" }));
+      await page.locator("[data-write-box]").evaluate((box: Element) => {
+        box.scrollIntoView({ block: "end" });
+      });
       await page.waitForTimeout(300);
       await shot(`deep-${at}`);
       check("eight deep", true, await text(w, "[data-write-box]"));
