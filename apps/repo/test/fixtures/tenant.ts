@@ -175,6 +175,7 @@ const TENANT_FIXTURES = {
           seq: 3,
           at: 0,
           accountId: ACCOUNTS.person,
+          assigned: "free",
           limits,
         },
       ],

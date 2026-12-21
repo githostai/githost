@@ -101,6 +101,17 @@ export default defineConfig({
           SERVICE_PUBLIC_KEYS: TEST_KEYS.servicePublic,
           KEYS_PUBLIC_KEYS: TEST_KEYS.boxPublic,
           PUBLIC_ORIGIN: "http://127.0.0.1:8787",
+          // The default limits nothing, so only a test that gives an account "free" is held to it.
+          PLANS: JSON.stringify({
+            default: "open",
+            plans: {
+              open: { label: "Open" },
+              free: {
+                label: "Free",
+                limits: { ciMinutes: 2000, storage: 1e9, repositories: 100 },
+              },
+            },
+          }),
           // The fixtures' push service (test/fixtures/inbox.ts); the Inbox's push port is a fake.
           CLAUDE_API,
           PUSH_ORIGINS: "https://push.example.test",

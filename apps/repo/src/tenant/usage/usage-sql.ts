@@ -8,6 +8,7 @@ import migration0007 from "../../../migrations/usage/0007-images.sql";
 import migration0008 from "../../../migrations/usage/0008-totals.sql";
 import migration0009 from "../../../migrations/usage/0009-reserved.sql";
 import migration0010 from "../../../migrations/usage/0010-totals-from-rows.sql";
+import migration0011 from "../../../migrations/usage/0011-assigned.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as Usage from "./usage.ts";
 
@@ -28,6 +29,7 @@ const migrations: readonly Migration[] = [
     name: "totals-from-rows",
     sql: migration0010,
   },
+  { aspect: "usage", version: 11, name: "assigned", sql: migration0011 },
 ];
 
 // ---- the instance's caps ----
@@ -85,7 +87,7 @@ function fromLimitsRow(row: LimitsRow): Usage.Limits {
       };
 }
 
-/** The payer's limits; undefined before Account's first `account/plan`. */
+/** The payer's limits as last worked out; undefined when none has been written. */
 function selectLimits(sql: SqlStorage): Usage.Limits | undefined {
   const row = sql
     .exec<LimitsRow>("SELECT " + LIMITS_COLUMNS + " FROM limits WHERE id = 1")
@@ -93,7 +95,22 @@ function selectLimits(sql: SqlStorage): Usage.Limits | undefined {
   return row === undefined ? undefined : fromLimitsRow(row);
 }
 
-function upsertLimits(sql: SqlStorage, limits: Usage.Limits): Usage.Limits {
+/** The plan Account gave the payer; null when it gave none, so the default plan is its. */
+function selectAssigned(sql: SqlStorage): string | null {
+  return (
+    sql
+      .exec<{ assigned: string | null }>(
+        "SELECT assigned FROM limits WHERE id = 1",
+      )
+      .toArray()[0]?.assigned ?? null
+  );
+}
+
+function upsertLimits(
+  sql: SqlStorage,
+  assigned: string | null,
+  limits: Usage.Limits,
+): Usage.Limits {
   const capped = limits.unlimited
     ? {
         label: "",
@@ -108,11 +125,12 @@ function upsertLimits(sql: SqlStorage, limits: Usage.Limits): Usage.Limits {
   return fromLimitsRow(
     sql
       .exec<LimitsRow>(
-        "INSERT INTO limits (id, unlimited, plan, label, account, page, grace, storage_bytes, repo_count, ci_seconds) " +
-          "VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET unlimited = excluded.unlimited, " +
+        "INSERT INTO limits (id, assigned, unlimited, plan, label, account, page, grace, storage_bytes, repo_count, ci_seconds) " +
+          "VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET assigned = excluded.assigned, unlimited = excluded.unlimited, " +
           "plan = excluded.plan, label = excluded.label, account = excluded.account, page = excluded.page, grace = excluded.grace, storage_bytes = excluded.storage_bytes, " +
           "repo_count = excluded.repo_count, ci_seconds = excluded.ci_seconds RETURNING " +
           LIMITS_COLUMNS,
+        assigned,
         limits.unlimited ? 1 : 0,
         limits.plan,
         capped.label,
@@ -540,6 +558,7 @@ function insertNotice(
 export type { TotalsRow, PeriodRow, RepoBytesRow, ReservationRow, AppliedKind };
 export {
   migrations,
+  selectAssigned,
   selectLimits,
   upsertLimits,
   selectRepositoryCap,

@@ -112,7 +112,7 @@ export default defineConfig({
           AUTH_OIDC_ISSUER: "",
           AUTH_OIDC_NAME: "",
           // One listed plan, as the sign-in fixture shows it, and the operator's own for an
-          // administrator to set (plan/plan-config.ts).
+          // administrator to set (@githost/lib/plan-config).
           // Stripe, answered by test/fake-stripe.ts.
           STRIPE_SECRET_KEY: "sk_test_fixture",
           STRIPE_WEBHOOK_SECRET: "whsec_fixture",
