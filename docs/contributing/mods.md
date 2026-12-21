@@ -81,14 +81,16 @@ The Overview's **Mods** box (`ModsHere.astro`) and the Mods page (`mods.astro`) 
 
 ## Calling out
 
-A hook with `fetch: ["githost"]` can call githost's API while it runs, as the repository's bot, on its own repository. Why it's built this way is on [#562](https://githost.ai/githost/githost/issues/562).
+A hook with `fetch: ["githost"]` can call githost's API while it runs, as the repository's bot, on its own repository. One with `fetch: ["https"]` can call public https addresses. Why it's built this way is on [#562](https://githost.ai/githost/githost/issues/562).
 
 ### The door
 
 **`$.fetch` reaches one object, handed to that run by RPC** (`door.ts`). The hook sends plain data, and the door builds the request, adds the credential and calls the API. The credential never enters the isolate.
 
 - **It isn't the isolate's own network.** `globalOutbound` stays null, because it's fixed when an isolate loads and a warm isolate is used again: a later run would call as the first. A door is one run's, and it's shut when the run ends, so one a hook kept calls nothing.
-- **It reaches `/api/v3/` on this instance and nothing else,** by service binding. It follows no redirect, and passes on only the headers it lists.
+- **It reaches `/api/v3/` on this instance by service binding, under the run's seal,** and follows no redirect there. The hooks Worker is told the hook's `fetch` with each run (`CallRequest.to`), and the door holds the hook to it, whatever the sandbox's own check said.
+- **An outside address goes by the hooks Worker's own `fetch`, with nothing of githost's** (`outsideProblem` in `door.ts`): `https:` on port 443, a public name (no IP literal, no single label, no local suffix), and never githost's own host. The edge then refuses names that resolve to private, loopback, link-local or Cloudflare addresses ([Outbound fetch() IP protections](https://developers.cloudflare.com/workers/runtime-apis/fetch/#outbound-fetch-ip-protections)), which `workerd` on a laptop doesn't, so the door's own checks are what hold there. It follows up to 3 redirects to the same origin, and hands back any other. Each outside call is a subrequest of the hooks Worker, not a Worker invocation.
+- **What it passes on is listed both ways:** to githost, `accept`, `content-type` and the conditional headers, with the seal as `authorization`. Outside, those and the hook's own `authorization`. Back to the hook, only the headers in `ANSWERED`.
 - **A refusal is an answer, never a throw,** since a rejection that crosses the sandbox is reported as unhandled.
 - **A run makes at most `DOOR_CALLS` (4) calls,** counting only those it sends: an ask the door refuses reaches no Worker. Cloudflare allows 32 Worker invocations in one request, and each service binding call is one. Local development enforces neither that nor the CPU limit, so the number is 4 until githost.ai's Workers analytics have measured what a run of 8 costs (#562).
 
@@ -97,6 +99,7 @@ A hook with `fetch: ["githost"]` can call githost's API while it runs, as the re
 **It runs from its own queue, `githost-mod-runs`,** so an answer it waits for holds up nothing of the repository's. The transaction that records the run queues it. A message holds ids alone: the event and `register.ts` are read as the hook runs, so a file changed since runs as it is now.
 
 - **One message an invocation, three calls:** `begin` at the repository, the run at the hooks Worker, `end` at the repository (`pushhooks-queue.ts`). `begin` says whether to run and gives what the hook sees. `end` records how it went and queues what it asked for, in one transaction, once.
+- **A hook that may call outside counts as having asked for a change from the start** (`begin` marks its try), because githost can't see what it sent elsewhere. One githost loses track of ends `stopped`, and a webhook is never sent twice.
 - **Queues deliver at least once, and a run may die.** A run that ended does nothing again. One that didn't is begun again as a new attempt once the last can't be alive, unless it had asked for a change: then it's `stopped`, because githost can't tell how much it did. However a run is lost (a message dropped, an end that couldn't be recorded), `pushhooks/lost`, queued with it for a day on, ends it, so no run stays `running`. The queue gives up on a message only once no try of it can still be going.
 - **At most `GOING_MAX` (10) of a repository's go at once,** so one repository's slow hooks can't take every consumer from the rest.
 
