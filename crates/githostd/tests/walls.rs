@@ -1126,6 +1126,10 @@ fn an_agent_on_a_persons_computer_cant_read_what_isnt_its_own() {
         wrong += usize::from(!on.is_empty());
     }
     let helpers = lines.iter().filter(|l| l.contains(" --socket ")).count();
+    if helpers == 0 {
+        println!("BROKEN  the command lines: no helper's was seen, so nothing was checked");
+        wrong += 1;
+    }
     println!(
         "        the command lines: {} seen, {helpers} of them a helper's",
         lines.len()
