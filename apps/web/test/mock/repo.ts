@@ -1446,7 +1446,7 @@ const started = (
   saidAt,
   readyForYou: false,
   statusWithheld: false,
-  budgetSpentAt: null,
+  unavailable: false,
   goalWithheld: false,
   mayCall: false,
   creatorLeft: false,
@@ -1622,7 +1622,7 @@ const pulls = [
 
 /**
  * The agents builder-1 made, whoever spoke last first: ledger-bot, at work, on atlas#3; helper, which
- * ada stopped, its last words withheld. Its page reads them as those below it, in tree order.
+ * ada stopped before it said anything. Its page reads them as those below it, in tree order.
  */
 function builderMade(): Listing.Listed[] {
   const at = Date.now() - 3_600_000;
@@ -1644,7 +1644,6 @@ function builderMade(): Listing.Listed[] {
     }),
     started(BUILDER + 3, "helper", at - 3_600_000, {
       stop: { at, by: "ada", why: "" },
-      statusWithheld: true,
     }),
   ];
 }
@@ -3872,7 +3871,7 @@ const teamRow = (
   created: 0,
   revokedAt: null,
   retiredAt: null,
-  budgetSpentAt: null,
+  unavailable: false,
   goalWithheld: false,
   mayCall: false,
   run: { state: "none", since: null, session: null, resting: null },
@@ -3920,6 +3919,7 @@ const TEAM: readonly Listing.Listed[] = [
   teamRow(2 ** 40 + 6, "fold-diacritics-in-lookups", 2, {
     creatorId: 2 ** 40 + 4,
     statusWithheld: true,
+    unavailable: true,
   }),
   teamRow(LEDGER, "ledger-bot", 1, {
     creatorId: BUILDER,
@@ -4865,7 +4865,12 @@ const TENANTS: Record<
             started(BUILDER, "builder-1", at, { creatorId: 101, held }),
             started(BUILDER + 4, "ledger-bot", at - 1, {
               creatorId: 101,
-              budgetSpentAt: at,
+              spend: {
+                spent: 5_000_000,
+                budget: 5_000_000,
+                allotted: 0,
+                exhaustedAt: at,
+              },
               status: {
                 id: 91,
                 text: "Still counting the ledger",
