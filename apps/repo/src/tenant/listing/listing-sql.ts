@@ -1022,8 +1022,8 @@ function page(
 
 /**
  * What deleting the organization stops (githost/githost#362's confirmation): its live agents, those
- * with a session open (one not heard from may hold work too), those stopping, and their budget not yet
- * spent, micro-dollars: one row, however many agents it has.
+ * with a session open (one not heard from may hold work too), those stopping, and what its live agents
+ * still have to spend, micro-dollars, each dollar once: one row, however many agents it has.
  */
 function deletionCounts(sql: SqlStorage): Counted {
   return sql
@@ -1043,6 +1043,7 @@ interface Counted {
   readonly agents: number;
   readonly working: number;
   readonly stopping: number;
+  /** What it still has to spend, as the team's money counts it (SpendSql.moneyOf). */
   readonly budgetLeft: number;
 }
 
@@ -1061,20 +1062,17 @@ const WORKING: ReadonlySet<string> = new Set([
   "unheard",
 ]);
 
-/** A row's share: nothing once it's revoked; its budget left is what it hasn't spent of it. */
-function countedOf(r: {
-  readonly revokedAt: number | null;
-  readonly runState: string;
-  readonly budget: number | null;
-  readonly spent: number | null;
-}): Counted {
+/**
+ * A row's share: nothing once it's revoked, since it can spend none of its budget. What's left is
+ * the team's money's count of it, so a lead's budget and what it gave its reports count once.
+ */
+function countedOf(r: Row): Counted {
   if (r.revokedAt !== null) return NOT_COUNTED;
-  const spent = r.spent ?? 0;
   return {
     agents: 1,
     working: WORKING.has(r.runState) ? 1 : 0,
     stopping: r.runState === "stopping" ? 1 : 0,
-    budgetLeft: r.budget !== null && r.budget > spent ? r.budget - spent : 0,
+    budgetLeft: SpendSql.moneyOf(r).left,
   };
 }
 

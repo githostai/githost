@@ -21363,17 +21363,24 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
         ListingSql.setRevoked(sql, 7, 2);
         insert(8, "asleep", null, 2_000_000, 0);
         ListingSql.remove(sql, 8);
+        // What the first gave its reports is theirs to spend: each dollar counts once.
+        ListingSql.setSpend(
+          sql,
+          1,
+          {
+            spent: 15_000_000,
+            budget: 40_000_000,
+            allotted: 10_000_000,
+            exhaustedAt: null,
+          },
+          3,
+        );
         const listed = sql
-          .exec<{ agents: number; left: number }>(
-            "SELECT COUNT(*) AS agents, COALESCE(SUM(CASE WHEN budget > coalesce(spent, 0) " +
-              "THEN budget - coalesce(spent, 0) ELSE 0 END), 0) AS left " +
-              "FROM agent_listing WHERE revoked_at IS NULL",
+          .exec<{ agents: number }>(
+            "SELECT COUNT(*) AS agents FROM agent_listing WHERE revoked_at IS NULL",
           )
           .one();
-        expect(ListingSql.deletionCounts(sql)).toMatchObject({
-          agents: listed.agents,
-          budgetLeft: listed.left,
-        });
+        expect(ListingSql.deletionCounts(sql).agents).toBe(listed.agents);
       },
     );
     expect(await ok(t(), "GET", "/usage/deletion", as("person"))).toMatchObject(
@@ -21382,7 +21389,7 @@ describe("an organization its owner deleted (githost/githost#362)", () => {
         agents: 5,
         working: 3,
         stopping: 1,
-        budgetLeft: 35_000_000,
+        budgetLeft: 25_000_000,
       },
     );
     for (const who of ["member", "orgAgent", "stranger"] as const)

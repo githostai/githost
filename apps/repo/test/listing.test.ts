@@ -2182,7 +2182,7 @@ describe("the owner's listing row", () => {
       agents: 2,
       working: 1,
       stopping: 1,
-      budgetLeft: 35,
+      budgetLeft: 25,
     });
   });
 
