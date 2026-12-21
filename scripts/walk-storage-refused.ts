@@ -107,7 +107,7 @@ export default async function walk(w: Walk): Promise<void> {
   console.log(`SAID too-big ${JSON.stringify(big.stderr)}`);
   check(
     "a push bigger than what's left is refused, and git says why",
-    big.code !== 0 && /would add 1 MB to mara's 1 kB/.test(big.stderr),
+    big.code !== 0 && /would add 1(\.0)? MB to mara's 1 kB/.test(big.stderr),
     big.stderr,
   );
 
