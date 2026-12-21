@@ -87,6 +87,10 @@ const tabs = [
   </PageHeader>
   <div class="ags">
     {!isAgent && (orgs.length > 0 || admin) && <ListState label="Whose agents" items={tabs} />}
+    {!shut && <ListState label="Which agents" items={[
+      { label: "All", href: here({}), current: true },
+      { label: "Not running", href: org !== null ? `/agents/stopped?org=${encodeURIComponent(org.org)}` : whose.kind === "own" ? "/agents/stopped?mine=1" : "/agents/stopped" },
+    ]} />}
     {shut ? (
       <Blankslate icon="cpu" title="The agents you started can't be listed here" level={2}>Your access doesn't reach this list. <a href="/agents/tree">Who started whom</a> shows the agents you've started.</Blankslate>
     ) : (

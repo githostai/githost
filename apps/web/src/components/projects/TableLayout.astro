@@ -210,6 +210,7 @@ const valueOf = (r: GridRow, f: FieldVal) => r.values.find((v) => v.fieldId === 
                         if (f.dataType === "LINKED_PULL_REQUESTS") return <td><LinkedPulls row={r} /></td>;
                         if (f.dataType === "REVIEWERS") return <td><ReviewerList reviewers={r.reviewers} /></td>;
                         if (f.dataType === "ISSUE_TYPE") return <td>{r.issueType ?? ""}</td>;
+                        if (f.dataType === "MILESTONE") return <td>{r.milestone?.title ?? ""}</td>;
                         if (f.dataType === "SINGLE_SELECT" && moves !== undefined) {
                           const now = optionKey(r, f);
                           return (
