@@ -36,6 +36,7 @@ import * as AccountSql from "../account/account-sql.ts";
 import * as AgentsOps from "../agents/agents-ops.ts";
 import * as AgentsSql from "../agents/agents-sql.ts";
 import * as CapsOps from "../caps/caps-ops.ts";
+import * as CodespaceActOps from "../codespace/codespace-act-ops.ts";
 import * as CodespaceSql from "../codespace/codespace-sql.ts";
 import * as Credential from "../credential/credential.ts";
 import * as CredentialOps from "../credential/credential-ops.ts";
@@ -314,6 +315,28 @@ function requireComputer(context: Account.Context, ref: Runner.Ref): void {
     throw invalid(
       "This is the container githost runs an agent in: it's kept with its agent",
     );
+}
+
+/**
+ * A runner an agent can be chosen for (PUT /places/:agentId): a computer of this account's not removed, or
+ * a codespace of the one choosing (program#474), which is only ever its person's own. Another's codespace
+ * is the same 404 as none, so its id tells nobody it's there; an agent's own container is a 422.
+ */
+function requirePlaceable(
+  context: Account.Context,
+  id: string,
+  by: number,
+): void {
+  const runner = RunnerSql.select(context.sql, {
+    accountId: context.entity.accountId,
+    id,
+  });
+  if (runner === undefined || runner.revokedAt !== null) throw noSuchRunner();
+  if (runner.kind === "codespace") {
+    if (runner.createdBy !== by) throw noSuchRunner();
+    return;
+  }
+  requireComputer(context, runner);
 }
 
 /** DELETE /runners/:id: remove a runner; its credential stops at once. */
@@ -1148,6 +1171,8 @@ async function pickRunner(
         name: runner.trim(),
         ids: [named, ...more].map((l) => l.runner.id).toSorted(),
       };
+    if (named.runner.kind === "codespace" && named.runner.createdBy === body.by)
+      offer(context, named.runner.id, now);
     return Runner.pickedOf(named, now);
   }
   // The computer a person chose: a start waits for it, and says so at once.
@@ -1168,7 +1193,10 @@ async function pickRunner(
     // The one its conversation is on, while it's there; gone, a new conversation on another goes on
     // with its role and goal sooner than this one waits for a computer that may not come back.
     if (conversation !== undefined)
-      return !kept(conversation) || online(conversation)
+      // A codespace asleep is woken by the start, not passed over for another (program#474).
+      return !kept(conversation) ||
+        online(conversation) ||
+        conversation.runner.kind === "codespace"
         ? one(conversation)
         : (elsewhere() ?? one(conversation));
     // Beside the agent that starts it, while that computer is on and has room.
@@ -1189,6 +1217,20 @@ async function pickRunner(
       return noContainer(context, credential);
   }
   return pick.picked && overflows ? { ...pick, overflows } : pick;
+}
+
+/**
+ * Its person named their own codespace for a start: it comes up and stands by, as their "Let agents work
+ * here" would, and the start waits there meanwhile (program#474). Naming it is saying so, even after they
+ * stopped it. It's brought up as their Start does (codespace-act-ops `askUp`), its month's limit the queue's to refuse (`hear`). A few rows.
+ */
+function offer(context: Account.Context, id: string, now: number): void {
+  const { sql, storage } = context;
+  storage.transactionSync(() => {
+    const c = CodespaceSql.selectById(sql, id);
+    if (c === undefined || c.standingBy) return;
+    CodespaceActOps.askUp(sql, c, { standing: true }, now);
+  });
 }
 
 /** What `ran` says, as this owner's record has it: which kind of runner it was, for a session that doesn't. */
@@ -1411,6 +1453,7 @@ export {
   removeRunner,
   requireRunnerRole as requireRole,
   requireLiveComputer as requireComputer,
+  requirePlaceable,
   verifyContainer,
   linkRunner,
   runnerSaid,
