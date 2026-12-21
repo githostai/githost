@@ -15,7 +15,7 @@
  * @example <ol class="said-list"><AgentStatus agent={spoke} links={links} mayAct /></ol>
  */
 import { causeWords } from "@githost/auth/cause-words";
-import { actOf, asksYou, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
+import { actOf, asksYou, heldAsk, spokeAt, whenRead, type Mention, type Spoke } from "../../lib/account/spoke-words";
 import { gist } from "../../lib/feedrows";
 import { askedHref } from "../../lib/account/asked-in";
 import StateLabel from "../StateLabel.astro";
@@ -89,6 +89,8 @@ const writable = steer !== undefined && !a.retired;
 const box = writable ? steer.open : null;
 // Waiting for the viewer, with what it asked (githost#653): that leads the row, and their own last words give way to it.
 const asksMe = asksYou(a, selfId);
+// A start held on the reader's own codespace or computer: what to do there, and where (githost/program#474).
+const held = asksMe ? heldAsk(a.asks) : null;
 const asked = asksMe ? (a.withMe?.asked ?? null) : null;
 // Asked in a comment: where, when the viewer reads its repository.
 const askedRepo = asksMe && a.asks !== null && a.asks.repoId !== null ? (askedIn.get(a.asks.repoId) ?? null) : null;
@@ -155,8 +157,9 @@ const by = trouble?.kind === "chosen" ? trouble : null;
     )}
     {asksMe && (
       <div class="sr-asked">
-        <p class="ink-links">{asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />.</> : <>Asked you in a comment <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
-        {writable && box === null && asked !== null && <a class="sr-act" href={steer.href}>Answer<span class="sr-only"> {shown}</span></a>}
+        <p class="ink-links">{held !== null ? <>{held.head}. It starts by itself then.</> : asked !== null ? <><a href={accountPath(a.login, "agent")}>Wrote to you</a> <Time at={asked.at} format="words" />: <q>{gist(asked.text)}</q></> : askedAt !== null ? <>Asked you on <a href={askedAt}>{askedOn}</a> <Time at={a.asks!.since} format="words" />.</> : <>Asked you in a comment <Time at={a.asks!.since} format="words" />. <a href={accountPath(a.login, "agent")}>See what it asked</a></>}</p>
+        {writable && box === null && held === null && asked !== null && <a class="sr-act" href={steer.href}>Answer<span class="sr-only"> {shown}</span></a>}
+        {held !== null && <a class="sr-act" href={held.href}>Open {held.place}<span class="sr-only"> for {shown}</span></a>}
         {askedAt !== null && <a class="sr-act" href={askedAt}>Answer there<span class="sr-only"> {shown}, on {askedOn}</span></a>}
       </div>
     )}

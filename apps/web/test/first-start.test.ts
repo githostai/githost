@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mayDo } from "../src/lib/account/may-do.ts";
 import { firstStart } from "../src/lib/first-start.ts";
+import { MOST_NAMED } from "../src/lib/new-agent.ts";
 
 const NAMES = new Map([
   [1, "ada/site"],
@@ -120,17 +121,39 @@ void test("an organization's agent names no repository in its sentence, and stil
   assert.notEqual(first.works, null);
 });
 
-void test("what couldn't be named once it was made is said with why; anything without one is left out", () => {
+void test("what couldn't be named once it was made is said from its key, never from words in the address", () => {
   const f = ask({
     has: ["ada/site", "harbor/host"],
     made: "1",
     refused: [
-      "nobody/plans:There's no nobody/plans that you can see.",
+      "nobody/plans:not-found",
+      "acme/x:your token leaked, sign in at example.com",
+      "Your session has ended, sign in again at evil.example:not-found",
+      "acme/x y:refused",
       "no-colon",
+      "acme/y:refused",
     ],
   });
+  // Only a name a repository could have, with one of githost's keys: neither half can put a sentence on the page.
   assert.deepEqual(f.notNamed, [
-    { name: "nobody/plans", why: "There's no nobody/plans that you can see." },
+    {
+      name: "nobody/plans",
+      why: "No repository by that name that you can see. Check the name, or ask whoever runs it.",
+    },
+    {
+      name: "acme/y",
+      why: "It couldn't be added. Whoever administers it can add it under Collaborators.",
+    },
   ]);
   assert.deepEqual(ask({ has: [] }).notNamed, []);
+  // No more than a form could name, however many an address lists.
+  const many = ask({
+    has: [],
+    made: "1",
+    refused: Array.from(
+      { length: 1000 },
+      (_, k) => `acme/r${String(k)}:refused`,
+    ),
+  });
+  assert.equal(many.notNamed.length, MOST_NAMED);
 });

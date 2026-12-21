@@ -1,5 +1,4 @@
-// SessionDomain: opened at a connector's initialize (an agent gets
-// none), read by each request that names it, 404 to a principal who didn't open it, and deleted by
+// SessionDomain: opened at a connector's initialize (an agent's session id is kept nowhere), read by each request that names it, 404 to a principal who didn't open it, and deleted by
 // its alarm once idle for 30 days. Through mcp's service and directly through its client.
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
@@ -50,15 +49,17 @@ async function accessFor(
 }
 
 describe("a session through mcp", () => {
-  it("opens one for a connector at initialize, and none for an agent", async () => {
+  it("opens one for a connector at initialize, and keeps none for an agent", async () => {
     const w = fakeWorld();
-    const id = await initialize(w, w.accounts.connector.token, {
+    const given = await initialize(w, w.accounts.connector.token, {
       name: "claude-ai",
     });
-    expect(id).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    // The hash of the tool list it was given, then the stored session's id (githost#710).
+    expect(given).toMatch(/^[0-9a-f]{16}\.[A-Za-z0-9_-]{43}$/);
+    const id = String(given).split(".")[1];
     expect(
       await initialize(w, w.accounts.agent.token, { name: "claude-code" }),
-    ).toBeNull();
+    ).toMatch(/^[0-9a-f]{16}\.[A-Za-z0-9_-]{43}$/);
     const stub = env.SessionDomain.getByName(String(id));
     const row = await runInDurableObject(stub, (o: SessionDomain) =>
       SessionSql.select(o.ctx.storage.sql),
@@ -142,6 +143,32 @@ describe("a session through mcp", () => {
       sessionId: "not-a-session",
     });
     expect(malformed.status).toBe(404);
+  });
+
+  it("answers 404 for a session given another tool list, so its client initializes again and reads this one (githost#710)", async () => {
+    const w = fakeWorld();
+    const ping = async (token: string, sessionId: string) =>
+      (await rpc(w, { token, method: "ping", sessionId })).status;
+    const agent = String(
+      await initialize(w, w.accounts.agent.token, { name: "claude-code" }),
+    );
+    const person = String(
+      await initialize(w, w.accounts.connector.token, { name: "x" }),
+    );
+    const [, rest] = person.split(".");
+    expect(await ping(w.accounts.agent.token, agent)).toBe(200);
+    expect(await ping(w.accounts.connector.token, person)).toBe(200);
+    const older = (id: string) =>
+      "0000000000000000." + String(id.split(".")[1]);
+    expect(await ping(w.accounts.agent.token, older(agent))).toBe(404);
+    expect(await ping(w.accounts.connector.token, older(person))).toBe(404);
+    // One handed out before ids named their list.
+    expect(await ping(w.accounts.connector.token, String(rest))).toBe(404);
+    // Initializing again names the list it's given now.
+    const again = await initialize(w, w.accounts.agent.token, {
+      name: "claude-code",
+    });
+    expect(String(again).split(".")[0]).toBe(agent.split(".")[0]);
   });
 });
 

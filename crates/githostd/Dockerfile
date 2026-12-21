@@ -30,9 +30,10 @@ WORKDIR /src
 # builds them. A member added to the workspace fails this build until it's named here.
 COPY Cargo.toml Cargo.lock ./
 COPY crates/engine/Cargo.toml crates/engine/Cargo.toml
-COPY crates/runner/Cargo.toml crates/runner/Cargo.toml
-COPY crates/workflow/Cargo.toml crates/workflow/Cargo.toml
 COPY crates/githostd crates/githostd
+# githostd runs a person's own workflow jobs with the job runner's code (workflows.rs), and that with the workflow crate.
+COPY crates/runner crates/runner
+COPY crates/workflow crates/workflow
 COPY crates/wire crates/wire
 COPY crates/commit crates/commit
 COPY crates/source-hash.rs crates/source-hash.rs
@@ -118,7 +119,11 @@ WORKDIR /home/agent
 # What-we-learned-about-Cloudflare-Containers).
 RUN pnpm config set --global store-dir /home/agent/.cache/pnpm/store # paths-ok: the image's own user
 # tini: githostd isn't written to be process 1, which must reap every orphan the agent leaves.
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/githost-trust-intercept", "/usr/local/bin/githost-runner", "container"]
+# setpriv: Cloudflare starts a container's process with Docker's default capabilities in every set,
+# ambient included, whatever its user (the wiki's What-we-learned-about-Cloudflare-Containers). Cleared
+# here, nothing the container runs holds one: bwrap, which refuses to start with capabilities it didn't
+# get from setuid, can wall a session, and root comes only through sudo, which is setuid.
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/bin/setpriv", "--ambient-caps=-all", "--inh-caps=-all", "/usr/local/bin/githost-trust-intercept", "/usr/local/bin/githost-runner", "container"]
 
 # The `web` image: this one and WebKit, Safari's engine, which Playwright's server gives as it gives
 # Chrome. Its libraries are ~770 MB and cost every cold start tens of seconds, so only an agent started
@@ -174,10 +179,13 @@ COPY plugins/githost /opt/githost/plugin
 COPY --chmod=0755 crates/githostd/trust-intercept.sh /usr/local/bin/githost-trust-intercept
 # githost-runner's glibc is the base's: a symbol it lacks fails the build here, not the codespace's start.
 RUN ! ldd /usr/local/bin/githost-runner 2>&1 | grep 'not found'
+# The entrypoint clears capabilities with it: a base without util-linux fails here, not at every start.
+RUN /usr/bin/setpriv --version >/dev/null
 USER vscode
 ENV HOME=/home/agent USER=vscode LOGNAME=vscode SHELL=/bin/bash LANG=C.UTF-8 GITHOSTD_PLUGIN_DIR=/opt/githost/plugin
 WORKDIR /home/agent
-ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/githost-trust-intercept", "/usr/local/bin/githost-runner", "container"]
+# Its capabilities cleared as the standard image's are, above.
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/bin/setpriv", "--ambient-caps=-all", "--inh-caps=-all", "/usr/local/bin/githost-trust-intercept", "/usr/local/bin/githost-runner", "container"]
 CMD []
 
 # What's built without a target is everyone's.

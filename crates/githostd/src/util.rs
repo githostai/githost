@@ -411,6 +411,11 @@ impl TestDir {
     pub fn new(name: &str) -> TestDir {
         let d = std::env::temp_dir().join(format!("githostd-{name}-{}", hex(&rand_bytes::<6>())));
         std::fs::create_dir_all(&d).unwrap();
+        // Real where a link leads to the temporary folder (a Mac's /var). Not on Windows, where
+        // canonical is a `\\?\` path that git, among others, can't take.
+        #[cfg(windows)]
+        return TestDir(d);
+        #[cfg(not(windows))]
         TestDir(d.canonicalize().unwrap())
     }
 }

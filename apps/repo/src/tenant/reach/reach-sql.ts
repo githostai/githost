@@ -25,6 +25,7 @@ import migration0032 from "../../../migrations/reach/0032-grant-before-end.sql";
 import migration0033 from "../../../migrations/reach/0033-team-ranks.sql";
 import migration0034 from "../../../migrations/reach/0034-brought-by.sql";
 import migration0035 from "../../../migrations/reach/0035-writers-bring.sql";
+import migration0036 from "../../../migrations/reach/0036-team-ranks-refreshing.sql";
 import { AGENT_IDS, isAgentId } from "@githost/directory/read";
 import { parseCause, type Cause as AuditCause } from "@githost/lib/audit";
 import { idsOf, MAX_PATH_DEPTH, SEGMENT } from "@githost/lib/creator-path";
@@ -107,6 +108,12 @@ const reachMigrations: readonly Migration[] = [
   { aspect: "reach", version: 33, name: "team-ranks", sql: migration0033 },
   { aspect: "reach", version: 34, name: "brought-by", sql: migration0034 },
   { aspect: "reach", version: 35, name: "writers-bring", sql: migration0035 },
+  {
+    aspect: "reach",
+    version: 36,
+    name: "team-ranks-refreshing",
+    sql: migration0036,
+  },
 ];
 
 const RANKED: readonly Reach.Role[] = [
@@ -1531,10 +1538,12 @@ type AccessRow = {
   readonly role: Reach.Role;
   readonly refs: string | null;
   readonly paths: string | null;
+  /** The person who brought their own agent here, writing and not administering (githost#648); else null. */
+  readonly broughtBy: number | null;
 };
 
 const ACCESS_COLUMNS =
-  "repo_id AS repoId, account_id AS accountId, role, refs, paths";
+  "repo_id AS repoId, account_id AS accountId, role, refs, paths, brought_by AS broughtBy";
 
 /**
  * `giverRoot`: where an agent gave it, the first agent of its tree (the one a person made); else null.
@@ -1670,13 +1679,17 @@ function selectBroughtEnded(sql: SqlStorage, limit: number): BroughtEnded[] {
     .toArray();
 }
 
-/** How many agents people brought to repositories that aren't public, whose, and if past `bound`, that it's more. */
+/**
+ * How many agents people brought to repositories that aren't public, whose, and if past `bound`, that it's more.
+ * Each person's agents by id too, so an owner's page can name them where they're few.
+ */
 interface BroughtCount {
   readonly count: number;
   readonly more: boolean;
   readonly people: readonly {
     readonly accountId: number;
     readonly agents: number;
+    readonly agentIds: readonly number[];
   }[];
 }
 
@@ -1704,7 +1717,11 @@ function countBrought(sql: SqlStorage, bound: number): BroughtCount {
     count: new Set(kept.map((r) => r.agentId)).size,
     more,
     people: [...agents]
-      .map(([accountId, set]) => ({ accountId, agents: set.size }))
+      .map(([accountId, set]) => ({
+        accountId,
+        agents: set.size,
+        agentIds: [...set].toSorted((x, y) => x - y),
+      }))
       .toSorted((x, y) =>
         y.agents !== x.agents ? y.agents - x.agents : x.accountId - y.accountId,
       ),
