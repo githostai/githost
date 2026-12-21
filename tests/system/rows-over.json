@@ -95,11 +95,6 @@
       "written": 53,
       "why": "measured 91 R / 44 W a use in the api suite, over its ceiling of 170 / 21 (2026-12-20): fix the use, or raise its ceiling with the case"
     },
-    "RepoDomain message protection/changed": {
-      "read": 8,
-      "written": 9,
-      "why": "measured 6 R / 7 W a use in the api suite, over its ceiling of 20 / 5 (2026-12-20): fix the use, or raise its ceiling with the case"
-    },
     "RepoDomain message refs/expire-kept": {
       "read": 192,
       "written": 12,
