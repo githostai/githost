@@ -1,10 +1,12 @@
 // The machine-time aspect's tables (migrations/machine-time/), and the only code that reads or
 // writes them.
 import type { SqlStorage } from "@cloudflare/workers-types";
-import { isAgentSize, type AgentSize } from "@githost/lib/agent-size";
+import { isAgentSize } from "@githost/lib/agent-size";
 import type { Migration } from "@githost/lib/migrate";
 import migration0001 from "../../../migrations/machine-time/0001-machine-time.sql";
 import migration0002 from "../../../migrations/machine-time/0002-reached.sql";
+import migration0003 from "../../../migrations/machine-time/0003-own.sql";
+import type * as MachineTime from "./machine-time.ts";
 
 const migrations: readonly Migration[] = [
   {
@@ -14,34 +16,42 @@ const migrations: readonly Migration[] = [
     sql: migration0001,
   },
   { aspect: "machine-time", version: 2, name: "reached", sql: migration0002 },
+  { aspect: "machine-time", version: 3, name: "own", sql: migration0003 },
 ];
 
-interface RunningMachine {
+type RunningMachine = MachineTime.Machine & {
   readonly runnerId: string;
-  readonly agentId: number;
-  readonly size: AgentSize;
   readonly chargedTo: number;
-}
+};
 
-function selectLimit(sql: SqlStorage): number | null {
+/** Whose limit: whoever runs the githost's, or the account's own. */
+type Whose = "site" | "own";
+
+const LIMITS = { site: "machine_limit", own: "machine_own_limit" } as const;
+
+function selectLimit(sql: SqlStorage, whose: Whose): number | null {
   return (
     sql
-      .exec<{ micros: number }>("SELECT micros FROM machine_limit WHERE k = 1")
+      .exec<{ micros: number }>(
+        "SELECT micros FROM " + LIMITS[whose] + " WHERE k = 1",
+      )
       .toArray()[0]?.micros ?? null
   );
 }
 
-function putLimit(sql: SqlStorage, micros: number | null): void {
-  if (micros === null) sql.exec("DELETE FROM machine_limit");
+function putLimit(sql: SqlStorage, whose: Whose, micros: number | null): void {
+  if (micros === null) sql.exec("DELETE FROM " + LIMITS[whose]);
   else
     sql.exec(
-      "INSERT INTO machine_limit (k, micros) VALUES (1, ?) " +
+      "INSERT INTO " +
+        LIMITS[whose] +
+        " (k, micros) VALUES (1, ?) " +
         "ON CONFLICT (k) DO UPDATE SET micros = excluded.micros",
       micros,
     );
 }
 
-/** What was charged in `period`, every agent's together. */
+/** What was charged in `period`, everyone's together. */
 function selectSpent(sql: SqlStorage, period: string): number {
   return (
     sql
@@ -56,7 +66,7 @@ function selectSpent(sql: SqlStorage, period: string): number {
 function addSpent(
   sql: SqlStorage,
   period: string,
-  agentId: number,
+  machine: MachineTime.Machine,
   micros: number,
 ): void {
   sql.exec(
@@ -65,13 +75,22 @@ function addSpent(
     period,
     micros,
   );
-  sql.exec(
-    "INSERT INTO machine_spend (period, agent_id, micros) VALUES (?, ?, ?) " +
-      "ON CONFLICT (period, agent_id) DO UPDATE SET micros = micros + excluded.micros",
-    period,
-    agentId,
-    micros,
-  );
+  if ("agentId" in machine)
+    sql.exec(
+      "INSERT INTO machine_spend (period, agent_id, micros) VALUES (?, ?, ?) " +
+        "ON CONFLICT (period, agent_id) DO UPDATE SET micros = micros + excluded.micros",
+      period,
+      machine.agentId,
+      micros,
+    );
+  else
+    sql.exec(
+      "INSERT INTO machine_codespaces (period, name, micros) VALUES (?, ?, ?) " +
+        "ON CONFLICT (period, name) DO UPDATE SET micros = micros + excluded.micros",
+      period,
+      machine.codespace,
+      micros,
+    );
 }
 
 /** When `period`'s limit was first seen reached; null while it isn't. */
@@ -125,17 +144,52 @@ function clearNoticed(sql: SqlStorage, period: string): void {
   );
 }
 
-/** What each agent was charged in `period`. */
-function selectSpend(
+/** The `limit` agents, and the `limit` codespaces, charged the most in `period`. */
+function selectMost(
   sql: SqlStorage,
   period: string,
-): { readonly id: number; readonly micros: number }[] {
-  return sql
-    .exec<{ id: number; micros: number }>(
-      "SELECT agent_id AS id, micros FROM machine_spend WHERE period = ?",
+  limit: number,
+): MachineTime.Used[] {
+  return [
+    ...sql.exec<{ agentId: number; micros: number }>(
+      "SELECT agent_id AS agentId, micros FROM machine_spend WHERE period = ? " +
+        "ORDER BY micros DESC LIMIT ?",
       period,
-    )
-    .toArray();
+      limit,
+    ),
+    ...sql.exec<{ codespace: string; micros: number }>(
+      "SELECT name AS codespace, micros FROM machine_codespaces WHERE period = ? " +
+        "ORDER BY micros DESC LIMIT ?",
+      period,
+      limit,
+    ),
+  ];
+}
+
+/** What each of these was charged in `period`, where it was. */
+function selectUsed(
+  sql: SqlStorage,
+  period: string,
+  machines: readonly MachineTime.Machine[],
+): MachineTime.Used[] {
+  const agents = machines.flatMap((m) => ("agentId" in m ? [m.agentId] : []));
+  const names = machines.flatMap((m) =>
+    "codespace" in m ? [m.codespace] : [],
+  );
+  return [
+    ...sql.exec<{ agentId: number; micros: number }>(
+      "SELECT agent_id AS agentId, micros FROM machine_spend " +
+        "WHERE period = ? AND agent_id IN (SELECT value FROM json_each(?))",
+      period,
+      JSON.stringify(agents),
+    ),
+    ...sql.exec<{ codespace: string; micros: number }>(
+      "SELECT name AS codespace, micros FROM machine_codespaces " +
+        "WHERE period = ? AND name IN (SELECT value FROM json_each(?))",
+      period,
+      JSON.stringify(names),
+    ),
+  ];
 }
 
 /** A runner whose agent waits on the limit, and how many times it was refused. */
@@ -172,15 +226,25 @@ function deleteWaits(sql: SqlStorage, heard: readonly Wait[]): void {
 type MachineRow = {
   readonly runnerId: string;
   readonly agentId: number;
+  readonly codespace: string | null;
   readonly size: string;
   readonly chargedTo: number;
 };
 
 const COLUMNS =
-  "runner_id AS runnerId, agent_id AS agentId, size, charged_to AS chargedTo";
+  "runner_id AS runnerId, agent_id AS agentId, codespace, size, charged_to AS chargedTo";
 
-const machineOf = (r: MachineRow): RunningMachine[] =>
-  isAgentSize(r.size) ? [{ ...r, size: r.size }] : [];
+function machineOf({
+  runnerId,
+  agentId,
+  codespace,
+  size,
+  chargedTo,
+}: MachineRow): RunningMachine[] {
+  if (!isAgentSize(size)) return [];
+  const user = codespace === null ? { agentId } : { codespace };
+  return [{ runnerId, ...user, size, chargedTo }];
+}
 
 /** The machines of `runners`, those that hold a place now. */
 function selectMachines(
@@ -213,11 +277,12 @@ function selectMachine(
 
 function putMachine(sql: SqlStorage, m: RunningMachine): void {
   sql.exec(
-    "INSERT INTO machines (runner_id, agent_id, size, charged_to) VALUES (?, ?, ?, ?) " +
-      "ON CONFLICT (runner_id) DO UPDATE SET agent_id = excluded.agent_id, size = excluded.size, " +
-      "charged_to = excluded.charged_to",
+    "INSERT INTO machines (runner_id, agent_id, codespace, size, charged_to) VALUES (?, ?, ?, ?, ?) " +
+      "ON CONFLICT (runner_id) DO UPDATE SET agent_id = excluded.agent_id, " +
+      "codespace = excluded.codespace, size = excluded.size, charged_to = excluded.charged_to",
     m.runnerId,
-    m.agentId,
+    "agentId" in m ? m.agentId : 0,
+    "codespace" in m ? m.codespace : null,
     m.size,
     m.chargedTo,
   );
@@ -227,7 +292,7 @@ function deleteMachine(sql: SqlStorage, runnerId: string): void {
   sql.exec("DELETE FROM machines WHERE runner_id = ?", runnerId);
 }
 
-export type { RunningMachine as Running };
+export type { RunningMachine as Running, Whose };
 export {
   addSpent,
   clearNoticed,
@@ -241,9 +306,10 @@ export {
   selectLimit,
   selectMachine,
   selectMachines,
+  selectMost,
   selectReachedAt,
-  selectSpend,
   selectSpent,
+  selectUsed,
   selectWaits,
   setReachedAt,
 };

@@ -257,6 +257,8 @@ export function waitsFor(
   if (!h.stateKnown || h.state.why !== null) return null;
   if (h.state.state === "running")
     return `${h.short} reads this after the step it's on.`;
+  if (h.state.state === "starting")
+    return `${h.short} is waking. It reads this as it starts.`;
   return h.state.state === "done"
     ? `${h.short} is done for now. This brings it back.`
     : null;
