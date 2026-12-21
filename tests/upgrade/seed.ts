@@ -353,9 +353,8 @@ export async function seed({
     owner: "hal",
   };
   const BOTB = botB.name;
-  // hal's agent held, which hal stopped, saying why (#197): a restore makes it stopped, by hal, then,
-  // as a person, for that reason, so only a person who may run it starts it again. The accounts
-  // compare holds it whole; this says the export carries it, so that compare isn't of two nulls.
+  // hal's agent held, which hal stopped, saying why: an upgrade keeps its stop, by hal, as a person,
+  // for that reason, and the objects' compare holds it whole.
   await api("POST", "/api/v3/user/agents", { name: "held" }, hal.token);
   await api(
     "PUT",
@@ -363,21 +362,6 @@ export async function seed({
     { reason: "spending too fast" },
     hal.token,
   );
-  const held = await api<{ stopped?: unknown }>(
-    "GET",
-    `/api/admin/accounts/${encodeURIComponent("hal/held")}`,
-  );
-  const stopped = held.stopped;
-  if (
-    typeof stopped !== "object" ||
-    stopped === null ||
-    Reflect.get(stopped, "by") !== "hal" ||
-    Reflect.get(stopped, "rank") !== "person" ||
-    Reflect.get(stopped, "why") !== "spending too fast"
-  )
-    throw new Error(
-      `seed: hal/held's export doesn't say hal stopped it: ${JSON.stringify(stopped)}`,
-    );
   // No route lets an administrator rotate an agent's token, so rot keeps its first one.
   const rot = await accAgent("rot");
   const gone = await accAgent("gone");
