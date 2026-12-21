@@ -1556,12 +1556,12 @@ void describe("server rendering", () => {
     assert.doesNotMatch(after.html, /Stop…/);
     assert.doesNotMatch(after.html, /Renew…/);
     assert.doesNotMatch(panel, /Start it again/);
-    // Start it again lifts the stop, and that's all: the page is as it was.
-    const lifted = await post({ action: "again" });
+    // Start it again takes the stop off, and starts the agent where githost ran it.
+    const lifted = await post({ action: "again", ran: "1" });
     assert.equal(lifted.status, 303);
     assert.match(
       new URL(lifted.headers.get("location")!, base).searchParams.get("done")!,
-      /builder-1 is started again: it does what it(?:'|&#39;)s asked, from where it was\./,
+      /builder-1 is starting again, from where it was\./,
     );
     assert.doesNotMatch((await page()).html, /id="halt-h"/);
   });
@@ -6881,7 +6881,7 @@ void describe("server rendering", () => {
     // Which aren't running, for it: read from itself down (the mock has none below builder-1), so
     // none of ada's others, and never the refusal its owner's whole tree would be.
     const itsStopped = await getAs("/agents/stopped", AGENT_SESSION);
-    assert.match(itsStopped, /You haven(?:'|&#39;)t started any agents/);
+    assert.match(itsStopped, /No agent has stopped/);
     assert.doesNotMatch(itsStopped, /Only those who answer|ledger-bot|helper/);
     // An organization she isn't in is nobody's: 404. (Her own, acceptance, is the one the API hides:
     // ACCEPTANCE_ORG.)

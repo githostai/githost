@@ -464,6 +464,12 @@ describe("the owner's listing row", () => {
             sort: "status",
             creator: 2 ** 40 + 10_000 + 21,
           }),
+          stopped: read({ ...base, sort: "stopped" }),
+          stoppedMade: read({
+            ...base,
+            sort: "stopped",
+            creator: 2 ** 40 + 10_000 + 21,
+          }),
         };
       });
     const small = await pagesAt(1_000);
@@ -1132,7 +1138,8 @@ describe("the owner's listing row", () => {
     expect(measured.step.written).toBeLessThanOrEqual(3.1);
     for (const move of [measured.in, measured.out]) {
       expect(move.read).toBeLessThanOrEqual(10);
-      expect(move.written).toBeLessThanOrEqual(5);
+      // Into agent_listing_stopped (sort=stopped) is one of them: 5 without it, 6 with (githost#675).
+      expect(move.written).toBeLessThanOrEqual(6);
     }
     expect(measured.spend.read).toBeLessThanOrEqual(20);
     expect(measured.spend.written).toBe(0);
@@ -1577,6 +1584,99 @@ describe("the owner's listing row", () => {
     expect(await revokedAt()).toBe(2);
     await deliver(AGENT, [grantOf(4, null)]);
     expect(await revokedAt()).toBeNull();
+  });
+
+  it("lists the agents that ran and aren't at work, newest change first, and no other (#675)", async () => {
+    const made = (i: number): number => AGENT + 1 + i;
+    const asks = {
+      account: null,
+      at: null,
+      on: null,
+      repoId: null,
+      thing: null,
+      machine: null,
+      machineName: null,
+    };
+    const run = (
+      sql: SqlStorage,
+      id: number,
+      state: "running" | "asleep" | "none",
+      at: number,
+      more: {
+        readonly last?: string;
+        readonly crashed?: boolean;
+      } = {},
+    ): void => {
+      ListingSql.setRun(
+        sql,
+        id,
+        {
+          state,
+          since: at,
+          session: state === "none" ? null : "s" + String(id),
+          resting: null,
+          cause: null,
+          last: more.last ?? null,
+        },
+        null,
+        asks,
+        more.crashed === true
+          ? {
+              cause: "harness-failed",
+              about: { kind: "account", id: String(A.person) },
+              since: at,
+              until: null,
+            }
+          : null,
+        at,
+      );
+    };
+    await within((sql) => {
+      for (const id of [AGENT, ...[0, 1, 2, 3, 4, 5].map(made)])
+        ListingSql.insert(sql, A.person, {
+          accountId: id,
+          login: "mona/a" + String(id),
+          name: "",
+          at: 1,
+        });
+      ListingSql.setChain(sql, A.person, AGENT, [A.person]);
+      for (const i of [0, 1, 2, 3, 4, 5])
+        ListingSql.setChain(sql, A.person, made(i), [AGENT, A.person]);
+      // At work, and asleep between turns: neither has stopped. made(0) never ran here.
+      run(sql, AGENT, "running", 90);
+      run(sql, made(1), "asleep", 80);
+      // Its session ended; someone stopped it while it worked; something nobody chose stopped it.
+      run(sql, made(2), "none", 40, { last: "s" });
+      run(sql, made(3), "running", 10);
+      ListingSql.setStop(sql, made(3), { at: 60, by: "mona" }, 60);
+      run(sql, made(4), "asleep", 50, { crashed: true });
+      // Stopped, then revoked: not here to restart.
+      ListingSql.setStop(sql, made(5), { at: 70, by: "mona" }, 70);
+      ListingSql.setRevoked(sql, made(5), 71);
+    });
+    const ask = async (more = ""): Promise<Listing.Page> => {
+      const res = await call(
+        "GET",
+        "/agents/listing?sort=stopped" + more,
+        await personSeal(),
+      );
+      expect(res.status, await res.clone().text()).toBe(200);
+      return await res.json<Listing.Page>();
+    };
+    const ids = (p: Listing.Page) => p.agents.map((a) => a.accountId);
+    const all = [made(3), made(4), made(2)];
+    expect(ids(await ask())).toEqual(all);
+    expect(ids(await ask("&creator=" + String(AGENT)))).toEqual(all);
+    const first = await ask("&limit=2");
+    expect(ids(first)).toEqual(all.slice(0, 2));
+    expect(ids(await ask("&limit=2&after=" + String(first.next)))).toEqual(
+      all.slice(2),
+    );
+    // Started again, it's gone from it.
+    await within((sql) => {
+      run(sql, made(2), "running", 100);
+    });
+    expect(ids(await ask())).toEqual(all.slice(0, 2));
   });
 
   it("lists the live agents by when each last spoke, the team's or those one agent made, with how many it made", async () => {

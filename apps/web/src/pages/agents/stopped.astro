@@ -1,9 +1,8 @@
 ---
-// Your agents that aren't running (or, with ?org=, an organization's you belong to), and why
-// (lib/account/stopped.ts): no session on githost, failed at its start, stopped, out of budget, its runner
-// lost. Each says why in a few words, then its goal; Restart (Start, for one with no session yet) starts one the
-// viewer may start again, on the goal it had, resuming its conversation where its runner holds it.
-// The filter beside /agents' list (program#379).
+// Your agents that ran and aren't at work (or, with ?org=, an organization's you belong to), the newest
+// first, and why (lib/account/stopped.ts): stopped by someone, out of budget, stopped by something nobody
+// chose, or its session ended. Restart takes off a stop and brings it back, from where it was
+// (lib/account/start-again.ts). The filter beside /agents' list (program#379, githost#675).
 import Blankslate from "../../components/Blankslate.astro";
 import Button from "../../components/Button.astro";
 import Flash from "../../components/Flash.astro";
@@ -18,8 +17,8 @@ import { HttpError } from "@githost/lib/http-error";
 import type { AgentsOwner } from "../../lib/account/agents";
 import { myOrgs } from "../../lib/account/orgs";
 import { viewerOwner } from "../../lib/account/people-index";
-import { agentAct } from "../../lib/account/profile";
-import { stoppedPage, whyWords } from "../../lib/account/stopped";
+import { startAgain } from "../../lib/account/start-again";
+import { stoppedPage } from "../../lib/account/stopped";
 import { accountPath, agentShown, sessionsPath } from "../../lib/format";
 import { flash } from "../../lib/page";
 import { goalHref, goalWords } from "../../lib/sessions";
@@ -37,31 +36,30 @@ if (owner === null) return Astro.rewrite("/404");
 const here = `${Astro.url.pathname}${org !== null ? `?${new URLSearchParams({ org: org.org })}` : ""}`;
 const back = (q: Record<string, string>) => `${here}${here.includes("?") ? "&" : "?"}${new URLSearchParams(q)}`;
 
-// Start or Restart: on the goal it had (auth carries it), resuming its conversation where
-// its runner holds it. auth decides who may; its refusal comes back as a flash.
+// Restart: auth decides who may, and its refusal comes back as a flash.
 if (Astro.request.method === "POST") {
   const form = await Astro.request.formData();
   const agent = String(form.get("agent") ?? "").trim();
   if (String(form.get("action") ?? "") !== "restart" || !/^[^/\s]+\/[^/\s]+$/.test(agent)) return Astro.redirect(here, 303);
-  const short = agent.slice(agent.indexOf("/") + 1);
+  const by = form.get("by");
   try {
-    await agentAct(services, agent, { kind: "start", runner: null, goal: null, message: null, model: undefined, effort: undefined });
-    return Astro.redirect(back({ done: `${short} starts when its runner takes the work.` }), 303);
+    const r = await startAgain(services, agent, { stopped: form.get("stopped") === "1", by: by === "start" || by === "wake" ? by : null });
+    return Astro.redirect(back(r.started ? { done: r.text } : { failed: r.text }), 303);
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
-    return Astro.redirect(back({ failed: `${short} wasn't started: ${e.message}.` }), 303);
+    return Astro.redirect(back({ failed: `${agent.slice(agent.indexOf("/") + 1)} wasn't started: ${e.message}.` }), 303);
   }
 }
 
-// The tree's cursor is a path of names; a list's trail separates keys with commas.
+// A list's trail separates keys with commas.
 const at = keyAt(Astro.url, (k) => k.length > 0 && k.length <= 2000 && !k.includes(","));
-// An agent's are those below it, as on /agents/tree.
+// An agent's are those it made, as on /agents.
 const agent = services.viewerId !== null && isAgentId(services.viewerId) ? services.viewerId : null;
-const page = await stoppedPage(services, owner, org === null ? agent : null, at.after);
-// As /agents: a person whose agents all belong to an organization they own meets those, not an empty
-// "Yours", which its tab still opens (?mine=1). An agent's own list stays its own.
-const none = page !== null && page.scanned === 0 && page.next === null && at.after === null;
-const owned = asked === null && Astro.url.searchParams.get("mine") !== "1" && none ? orgs.find((o) => o.role === "owner") : undefined;
+const page = await stoppedPage(services, owner, org === null ? agent : null, at.after, Astro.locals.me.name);
+// As /agents: a person whose agents belong to an organization they own meets those, not an empty "Yours",
+// which its tab still opens (?mine=1). An agent's own list stays its own.
+const nothing = page !== null && page.rows.length === 0 && at.after === null;
+const owned = asked === null && Astro.url.searchParams.get("mine") !== "1" && nothing ? orgs.find((o) => o.role === "owner") : undefined;
 if (owned !== undefined && agent === null) return Astro.redirect(`/agents/stopped?${new URLSearchParams({ org: owned.org })}`, 303);
 const links = keyLinks(Astro.url, at, page?.next ?? null);
 const note = flash(Astro.url);
@@ -86,41 +84,36 @@ const whose = org !== null ? `${org.org}'s agents` : "your agents";
     <Pagination label="Agents pages" previous={links.previous} following={links.next}>
       {page === null ? (
         <p class="st-note">Only those who answer for {owner.login}'s agents see which of them are running.</p>
-      ) : none ? (
-        <Blankslate icon="cpu" title={org === null && agent !== null ? "You haven't started any agents" : "No agents yet"} level={2}>
-          {org !== null ? `${org.org} has no agents. ` : agent !== null ? "" : "You have no agents of your own. "}One that stops, fails or runs out of budget is listed here.
-        </Blankslate>
-      ) : page.rows.length === 0 && at.after === null && page.next === null ? (
+      ) : page.rows.length === 0 && at.after === null ? (
         <Blankslate icon="check-circle" title="No agent has stopped" level={2}>
-          None of {whose} has stopped, failed or run out of budget. <a href={allHref}>All agents</a> lists them all.
+          None of {whose} has stopped, failed or run out of budget. <a href={allHref}>All agents</a> lists them.{org === null && agent === null && orgs.length > 0 && " An organization's are under its name."}
         </Blankslate>
       ) : page.rows.length === 0 ? (
-        <p class="st-note">All {page.scanned} agents on this page are running.{page.next !== null && <> <a href={links.next}>Next</a> has more.</>}</p>
+        <p class="st-note">There are no more.</p>
       ) : (
         <ul class="sheet">
           {page.rows.map((r) => {
-            const why = whyWords(r.now, r);
             const short = agentShown(r.login, owner.login);
-            const when = r.now?.at ?? r.endedAt;
-            const act = r.noSession && r.now === null ? "Start" : "Restart";
             return (
               <li class="item-row roomy st-row">
                 <IdentityMark name={r.login} kind="agent" size={32} />
                 <div class="st-main">
                   <p class="st-who">
                     <a class="st-name" href={accountPath(r.login, "agent")} title={r.login}>{short}</a><span class="sr-only"> (agent)</span>
-                    <span class:list={["st-why", { "st-failed": r.now?.state === "asleep" && r.now.cause !== null && r.now.cause !== "limit" }]}>{why}</span>
-                    {when !== null && <Time at={when} />}
+                    <span class:list={["st-why", { "st-failed": r.failed }]}>{r.why}</span>
+                    {r.since !== null && <Time at={r.since} />}
                   </p>
                   {r.on !== null && <p class="st-on">Its goal: {goalHref(r.on) !== null ? <a href={goalHref(r.on)!}>{goalWords(r.on)}</a> : <q>{goalWords(r.on)}</q>}</p>}
                 </div>
                 <div class="st-act">
-                  {r.session.state === "exhausted" ? (
-                    r.mayStart && <Button size="sm" href={sessionsPath(r.login, { fund: "1" })}>Fund…</Button>
-                  ) : r.mayStart && !r.creatorLeft ? (
+                  {r.act === "fund" ? (
+                    <Button size="sm" href={sessionsPath(r.login, { fund: "1" })}>Fund…</Button>
+                  ) : r.act !== null ? (
                     <form method="post" action={here}>
                       <input type="hidden" name="agent" value={r.login} />
-                      <Button size="sm" type="submit" name="action" value="restart" icon="play" aria-label={`${act} ${short}`}>{act}</Button>
+                      {r.act.stopped && <input type="hidden" name="stopped" value="1" />}
+                      {r.act.by !== null && <input type="hidden" name="by" value={r.act.by} />}
+                      <Button size="sm" type="submit" name="action" value="restart" icon="play" aria-label={`Restart ${short}`}>Restart</Button>
                     </form>
                   ) : null}
                 </div>
@@ -130,8 +123,8 @@ const whose = org !== null ? `${org.org}'s agents` : "your agents";
         </ul>
       )}
     </Pagination>
-    {page !== null && page.rows.some((r) => r.mayStart && r.session.state !== "exhausted" && !r.creatorLeft) && (
-      <p class="st-foot">An agent starts on the goal it had, going on from its last conversation where its runner still holds it.</p>
+    {page !== null && page.rows.some((r) => r.act !== null && r.act !== "fund") && (
+      <p class="st-foot">Restart brings an agent back on the goal it had, going on from its last conversation where its runner still holds it. One somebody stopped isn't stopped any more.</p>
     )}
   </div>
 </Layout>
