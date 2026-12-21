@@ -54,6 +54,17 @@ function isPrincipal(access: Tenant.ContextAccess): boolean {
 }
 
 /**
+ * Whether the caller is a principal, by its own seal or through a service acting on it (mcp's tools):
+ * principalOf answers for both. False for a service on its own business, as auth's lists are.
+ */
+function actsAsPrincipal(access: Tenant.ContextAccess): boolean {
+  const c = access.opened?.claims;
+  return (
+    isPrincipal(access) || (c?.kind === "service" && c.acting.kind === "on")
+  );
+}
+
+/**
  * S(api, admin) or S(web, admin): a site administrator, whom that front has asked auth about, acting
  * on an org's people and teams as an owner would (main counted a site administrator as every org's
  * owner). Only the routes that list it in their table take it, and web's only names an owner where
@@ -512,6 +523,7 @@ async function homeGrant(
 
 export type { HomeGrant };
 export {
+  actsAsPrincipal,
   forbidden,
   heldGrant,
   homeGrant,
