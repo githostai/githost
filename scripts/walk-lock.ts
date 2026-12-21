@@ -173,8 +173,7 @@ export default async function walk(w: Walk): Promise<void> {
   );
   check(
     "the timeline has both",
-    /locked this conversation|locked as resolved/i.test(open) &&
-      /unlocked/i.test(open),
+    /locked the conversation as resolved/.test(open) && /unlocked/i.test(open),
     open,
   );
 
@@ -207,7 +206,7 @@ export default async function walk(w: Walk): Promise<void> {
   check(
     "a pull request locks too",
     /The conversation is locked as too heated/.test(pulled),
-    pulled.slice(0, 1200),
+    pulled,
   );
   await four("pull-locked", `/${REPO}/pull/${String(pull.number)}`);
 }

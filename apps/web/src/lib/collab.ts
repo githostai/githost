@@ -328,6 +328,8 @@ export interface IssueEvent {
   /** Stopping an agent: whose merge this put down, and the login of who stopped it, null when it was revoked or retired (auto_merge_disabled, removed_from_merge_queue). */
   stopped?: { agent: User; by: string | null } | undefined;
   rename?: { from: string; to?: string };
+  /** locked: why, in GitHub's words; null when locked without a reason. */
+  lock_reason?: string | null | undefined;
   /** moved: the board's column before and after. */
   from?: string | null;
   to?: string | null;

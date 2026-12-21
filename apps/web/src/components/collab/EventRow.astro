@@ -152,7 +152,7 @@ const icon: IconName | undefined = ev === "cross-referenced" ? (src?.pull_reques
       {ev === "base_ref_changed" && <>changed the base from <Ref name={e.from ?? ""} /> to <Ref name={e.to ?? ""} /></>}
       {ev === "automatic_base_change_succeeded" && <>deleted <Ref name={e.from ?? ""} />{e.pull_request && <> (merged in <a href={pullPath(repo, e.pull_request.number)}>#{e.pull_request.number}</a>)</>}, so this merges into <Ref name={e.to ?? ""} /> now</>}
       {ev === "base_ref_deleted" && <>deleted this pull request's base, <Ref name={e.from ?? ""} /></>}
-      {ev === "locked" && <>locked the conversation</>}
+      {ev === "locked" && <>locked the conversation{e.lock_reason !== null && e.lock_reason !== undefined ? ` as ${e.lock_reason}` : ""}</>}
       {ev === "unlocked" && <>unlocked the conversation</>}
       {ev === "ready_for_review" && <>marked this ready for review</>}
       {ev === "convert_to_draft" && <>marked this as a draft</>}
