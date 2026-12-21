@@ -67,6 +67,14 @@ void describe("what's unpushed in a codespace", () => {
       })?.clones[0]?.branch?.length,
       200,
     );
+    // So that what's added up from them is still a count.
+    assert.equal(
+      machineUnpushedOf({
+        ...CLEAN,
+        clones: [{ ...CLONE, commits: Number.MAX_SAFE_INTEGER }],
+      })?.clones[0]?.commits,
+      1_000_000,
+    );
   });
 
   void it("is nothing only when it looked everywhere and found none", () => {

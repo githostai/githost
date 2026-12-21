@@ -77,6 +77,7 @@ async function made(
                 devcontainerPath: null,
                 setupCommit: null,
                 image: null,
+                imageAsked: null,
               },
         size: "standard-1",
         idleMinutes: 30,

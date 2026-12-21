@@ -41,6 +41,9 @@ const MAX_NAME = 200;
 const isCount = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 
+/** Far past any real one, and few enough clones that a sum of them is still a count. */
+const MAX_COUNT = 1_000_000;
+
 const nameOf = (v: unknown): string | undefined =>
   typeof v === "string" ? v.slice(0, MAX_NAME) : undefined;
 
@@ -72,10 +75,10 @@ function cloneOf(v: unknown): UnpushedClone | undefined {
         repository,
         own,
         branch,
-        commits,
-        behind,
-        files,
-        stashes,
+        commits: Math.min(commits, MAX_COUNT),
+        behind: Math.min(behind, MAX_COUNT),
+        files: Math.min(files, MAX_COUNT),
+        stashes: Math.min(stashes, MAX_COUNT),
         unsure,
       }
     : undefined;

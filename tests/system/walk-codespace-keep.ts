@@ -171,7 +171,7 @@ const keepRecord = (): string => {
       "--entrypoint",
       "cat",
       disk,
-      "/home/agent/.githost-runner/records.jsonl",
+      "/home/agent/.githost-runner/records.jsonl", // paths-ok: inside the container
     ],
     { encoding: "utf8" },
   );
@@ -491,7 +491,8 @@ try {
     );
   if (REFUSED && (await ended(bob, `${ORG}/vault`)).length > 0)
     fail("the organization's rule didn't hold the ended/ branch");
-  if (at("/home/agent/notes", "own") !== undefined)
+  const other = "/home/agent/notes"; // paths-ok: inside the container
+  if (at(other, "own") !== undefined)
     fail("a clone of another repository says it's the codespace's own");
 
   // The person is told what was saved: an Account notice, delivered by their Account's queue.
