@@ -15,7 +15,12 @@ import type { Migration } from "@githost/lib/migrate";
 import * as Caps from "../caps/caps.ts";
 import * as Credential from "./credential.ts";
 
-/** The credential aspect's migrations, spread into the Domain's list. Append only. */
+/**
+ * The credential aspect's migrations, spread into the Domain's list. Append only. One that rebuilds Token
+ * must make other aspects' triggers on it again, since SQLite drops them with the table: connector/0006's
+ * connector_line_kept and codespace's codespace_line_kept (its made-with migration). A new account runs
+ * theirs after these, so a test on a new object passes without them.
+ */
 const credentialMigrations: readonly Migration[] = [
   { aspect: "credential", version: 10, name: "tables", sql: migration0010 },
   { aspect: "credential", version: 11, name: "origin", sql: migration0011 },

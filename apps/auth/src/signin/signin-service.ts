@@ -66,11 +66,11 @@ function forOf(caller: Caller): number {
   return id;
 }
 
-/** A site administrator's act, for the audit log: the person their claim acts for. */
 /** Who the request's seal says acts, for the audit log. */
 const actorOf = ({ caller }: SignInAccess): Audit.Actor =>
   caller.kind === "claims" ? Audit.actorOf(caller.opened) : Audit.NOBODY;
 
+/** A site administrator's act, for the audit log: the person their claim acts for. */
 const adminAct = (
   access: SignInAccess,
   now: number,
