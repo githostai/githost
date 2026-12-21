@@ -194,6 +194,7 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     comment: { repo: "mona/kiosk", number: 7, markdown: "on it" },
     edit_comment: { repo: "mona/kiosk", comment: 9, markdown: "done" },
     delete_comment: { repo: "mona/kiosk", comment: 9 },
+    history: { repo: "mona/kiosk", thing: "comment/9" },
     pull_request: { repo: "mona/kiosk", number: 7 },
     open_pull_request: {
       repo: "mona/kiosk",

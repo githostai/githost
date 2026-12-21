@@ -7,6 +7,7 @@
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import {
+  deleteVersion,
   readVersion,
   recordVersion,
   RESTORE_WINDOW_MS,
@@ -2636,6 +2637,44 @@ function mayReadHistory(
 }
 
 /**
+ * POST …/versions/delete: take one version out of a thing's history, as GitHub's "Delete revision
+ * from history" does, for text that shouldn't be readable there (a secret, something private). Who
+ * may is who may read the history (a discarded pending review's, its author alone), which is who may make the change. Its bytes come off the
+ * repository's stored bytes; 404 for a thing or version they can't reach.
+ */
+function deleteRevision(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  revision: Issues.Restore,
+): void {
+  const { context } = access;
+  const { sql } = context;
+  if (!mayReadHistory(access, acting, revision.thingId))
+    notFound("no such thing " + revision.thingId);
+  context.storage.transactionSync(() => {
+    if (revision.thingId.startsWith("pending/")) {
+      const kept = readVersion(
+        sql,
+        PullsSql.VERSIONS_TABLE,
+        revision.thingId,
+        revision.version,
+      );
+      if (kept !== undefined && kept.actor !== acting.actor.accountId)
+        notFound("no such thing " + revision.thingId);
+    }
+    const gone = deleteVersion(
+      sql,
+      PullsSql.VERSIONS_TABLE,
+      revision.thingId,
+      revision.version,
+    );
+    if (gone === undefined)
+      notFound("no such version " + String(revision.version));
+    StoredSql.addStoredBytes(sql, -gone.bytes);
+  });
+}
+
+/**
  * POST …/versions/:v/restore for the pulls aspect's things, through the same rules as the change it
  * undoes. A restore is a new version itself; history is never rewritten.
  */
@@ -3202,6 +3241,7 @@ export {
   thread,
   review,
   restoreVersion,
+  deleteRevision,
   sweep,
 };
 

@@ -14,6 +14,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import * as ActsSql from "../acts/acts-sql.ts";
 import * as Acts from "../acts/acts.ts";
 import {
+  deleteVersion,
   readVersion,
   recordVersion,
   RESTORE_WINDOW_MS,
@@ -1889,6 +1890,33 @@ function mayReadHistory(
 }
 
 /**
+ * POST …/versions/delete: take one version out of a thing's history, as GitHub's "Delete revision
+ * from history" does, for text that shouldn't be readable there (a secret, something private). Who
+ * may is who may read the history, which is who may make the change. Its bytes come off the
+ * repository's stored bytes; 404 for a thing or version they can't reach.
+ */
+function deleteRevision(
+  access: Repo.ContextAccess,
+  acting: Issues.Acting,
+  revision: Issues.Restore,
+): void {
+  const { context } = access;
+  if (!mayReadHistory(access, acting, revision.thingId))
+    notFound("no such thing " + revision.thingId);
+  context.storage.transactionSync(() => {
+    const gone = deleteVersion(
+      context.sql,
+      IssuesSql.VERSIONS_TABLE,
+      revision.thingId,
+      revision.version,
+    );
+    if (gone === undefined)
+      notFound("no such version " + String(revision.version));
+    StoredSql.addStoredBytes(context.sql, -gone.bytes);
+  });
+}
+
+/**
  * POST …/versions/:v/restore: bring a prior version back as the current value, through the same
  * rules as the change it undoes (so who may restore is who may make the change). The restore is a
  * new version itself ("restore v<N>"); history is never rewritten.
@@ -2484,6 +2512,7 @@ export {
   saveMilestone,
   deleteMilestone,
   restoreVersion,
+  deleteRevision,
   sweep,
   viewerOf,
   readIssuePage,

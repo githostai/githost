@@ -477,6 +477,36 @@ describe("issues over HTTP", () => {
       (await call(stub, MEMBER, "GET", "/issues/versions?thing=issue/1/body"))
         .status,
     ).toBe(200);
+    // Each version holds the text it replaced, so a history can show it (githost#416).
+    const listed = (versions.body as { items: { prior: string }[] }).items[0];
+    expect(typeof listed?.prior).toBe("string");
+    // And a version can be deleted from it, by who may read it, as GitHub's "Delete revision from
+    // history": the replaced text is gone, and the repository stores that much less.
+    const revision = { thingId: "issue/1/body", version: 1 };
+    expect(
+      (await call(stub, OTHER, "POST", "/issues/versions/delete", revision))
+        .status,
+    ).toBe(404);
+    expect(
+      (await call(stub, OWNER, "POST", "/issues/versions/delete", revision))
+        .status,
+    ).toBe(204);
+    expect(
+      (
+        (
+          await call(
+            stub,
+            OWNER,
+            "GET",
+            "/issues/versions?thing=issue/1/body",
+          )
+        ).body as { items: unknown[] }
+      ).items,
+    ).toHaveLength(0);
+    expect(
+      (await call(stub, OWNER, "POST", "/issues/versions/delete", revision))
+        .status,
+    ).toBe(404);
     expect((await call(stub, OWNER, "GET", "/issues/abc")).status).toBe(404);
     expect(
       (await call(stub, OWNER, "POST", "/issues", { title: 3 })).status,
@@ -3675,6 +3705,13 @@ describe("rows at two sizes, for the routes no suite reaches", () => {
       "/issues/versions/restore",
       { thingId: "issue/1/body", version: 1 },
     );
+    await at(
+      "POST /issues/versions/delete",
+      OWNER,
+      "POST",
+      "/issues/versions/delete",
+      { thingId: "issue/1/body", version: 1 },
+    );
     await at("GET /pulls/heads", null, "GET", "/pulls/heads?refs=wrap");
     {
       const headers = {
@@ -3748,6 +3785,13 @@ describe("rows at two sizes, for the routes no suite reaches", () => {
       MEMBER,
       "POST",
       "/pulls/versions/restore",
+      { thingId: "review-comment/" + String(line), version: 1 },
+    );
+    await at(
+      "POST /pulls/versions/delete",
+      MEMBER,
+      "POST",
+      "/pulls/versions/delete",
       { thingId: "review-comment/" + String(line), version: 1 },
     );
     return out;

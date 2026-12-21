@@ -1,0 +1,142 @@
+---
+// What an edit or a delete replaced (githost#416): a thing's kept versions, newest first, each with
+// who changed it, when and the text before, for 90 days. Restore makes one current again as a new
+// edit; Delete takes one out of the history for good, after asking, as GitHub's "Delete revision
+// from history" does for text that shouldn't stay readable. `thing` names it as the repository keeps
+// it (issue/12/body, comment/40, review/40, …) and `back` is the page it's on.
+//
+// Who reads it is who may make the change, as the repository judges: anyone else gets its 404.
+// Subrequests: the repository (1), its history (1), the people it names (1); a restore or a delete 1.
+import Button from "../../../components/Button.astro";
+import Confirm from "../../../components/Confirm.astro";
+import Flash from "../../../components/Flash.astro";
+import PageHeader from "../../../components/PageHeader.astro";
+import Time from "../../../components/Time.astro";
+import Who from "../../../components/Who.astro";
+import Layout from "../../../layouts/Layout.astro";
+import { HttpError } from "@githost/lib/http-error";
+import * as IssuesClient from "@githost/repo/issues-client";
+import * as PullsClient from "@githost/repo/pulls-client";
+import { repoParam, repoPath } from "../../../lib/format";
+import { flash, loadFound } from "../../../lib/page";
+import { onRepo, people } from "../../../lib/repo/collab";
+import { repoPage } from "../../../lib/repo/page";
+
+const { services: s, me } = Astro.locals;
+if (me === null) return Astro.redirect(`/signin?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`, 303);
+const name = repoParam(Astro.params);
+const sp = Astro.url.searchParams;
+const thing = sp.get("thing") ?? "";
+if (!/^[a-z-]+\/[1-9][0-9]*(?:\/[a-z]+)?$/.test(thing)) return new Response("thing is like issue/12/body or comment/40", { status: 400 });
+// Only a page of this repository's own is a way back.
+const backAsked = sp.get("back") ?? "";
+const back = backAsked.startsWith(`${repoPath(name)}/`) ? backAsked : repoPath(name);
+const found = await repoPage(Astro, name);
+if (found instanceof Response) return found;
+const repoId = found.repoId;
+// A review's, a line comment's, a thread's and a pull request's base and draft are the pulls aspect's.
+const pulls = /^(?:review|review-comment|thread|pending|pull)\//.test(thing);
+const here = `${Astro.url.pathname}?${new URLSearchParams({ thing, back })}`;
+
+if (Astro.request.method === "POST") {
+  const form = await Astro.request.formData();
+  const act = String(form.get("action") ?? "");
+  const version = Number(form.get("version"));
+  if ((act !== "restore" && act !== "delete-version") || !Number.isSafeInteger(version) || version < 1)
+    return new Response("action and version are required", { status: 400 });
+  const revision = { thingId: thing, version };
+  try {
+    await onRepo(s, act === "restore" ? "repo restore" : "repo delete revision", (a) =>
+      act === "restore"
+        ? pulls ? PullsClient.restoreVersion(a, repoId, revision) : IssuesClient.restoreVersion(a, repoId, revision)
+        : pulls ? PullsClient.deleteRevision(a, repoId, revision) : IssuesClient.deleteRevision(a, repoId, revision),
+    );
+  } catch (e) {
+    if (e instanceof HttpError && [403, 404, 409, 422].includes(e.status))
+      return Astro.redirect(`${here}&${new URLSearchParams({ failed: e.message })}`, 303);
+    throw e;
+  }
+  if (act === "restore") return Astro.redirect(`${back}${back.includes("?") ? "&" : "?"}${new URLSearchParams({ done: `Restored version ${version}.` })}`, 303);
+  return Astro.redirect(`${here}&${new URLSearchParams({ done: `Version ${version} is deleted from the history.` })}`, 303);
+}
+
+const listed = await loadFound(Astro, "This history", () =>
+  onRepo(s, "repo versions", (a) => (pulls ? PullsClient.listVersions(a, repoId, thing, { limit: 100 }) : IssuesClient.listVersions(a, repoId, thing, { limit: 100 }))),
+);
+if (listed instanceof Response) return listed;
+const versions = listed.items;
+const who = await people(s, versions.flatMap((v) => (v.actor === undefined ? [] : [v.actor])));
+const asking = Number(sp.get("delete"));
+const note = flash(Astro.url);
+// What it's the history of, in words.
+const [kind, id, part] = thing.split("/");
+const WHAT: Record<string, string> = {
+  issue: part === "title" ? `#${id}'s title` : part === "body" ? `#${id}'s description` : `#${id}'s ${part ?? "state"}`,
+  comment: "a comment",
+  label: "a label",
+  milestone: "a milestone",
+  review: "a review",
+  "review-comment": "a review comment",
+  thread: "a review thread",
+  pending: "a discarded pending review",
+  pull: `#${id}'s ${part === "base" ? "base branch" : part ?? "state"}`,
+};
+const what = WHAT[kind ?? ""] ?? thing;
+// A kept value is the repository's JSON: a text as a string, anything else as it was stored.
+const shown = (prior: string): string => {
+  try {
+    const v: unknown = JSON.parse(prior);
+    if (typeof v === "string") return v;
+    if (typeof v === "object" && v !== null && "body" in v && typeof v.body === "string") return v.body;
+    return JSON.stringify(v, null, 2);
+  } catch {
+    return prior;
+  }
+};
+const reasonOf = (r: string) => (r === "edit" ? "edited" : r === "delete" ? "deleted" : r.startsWith("restore v") ? `restored version ${r.slice(9)}` : r);
+---
+<Layout title={`History of ${what} · ${name}`} repo={{ name, tab: kind === "pull" || kind?.startsWith("review") === true || kind === "thread" ? "pulls" : "issues", detail: found.detail, openPulls: found.openPulls }}>
+  <div class="stack-lg">
+    <PageHeader title={`History of ${what}`} description="What each edit or delete replaced, newest first, kept for 90 days. Restoring one makes it current again, as a new edit." />
+    {note && <Flash variant={note.kind === "ok" ? "success" : "attention"} title={note.kind === "ok" ? "Done." : "Not done."} focus>{note.text}</Flash>}
+    <p><a href={back}>Back</a></p>
+    {versions.length === 0 ? (
+      <p class="hint">Nothing is kept: it hasn't been changed in the last 90 days, or its earlier versions were deleted.</p>
+    ) : (
+      <ol class="history">
+        {versions.map((v) => {
+          const by = v.actor === undefined ? undefined : who(v.actor);
+          return (
+            <li class="history-version" id={`v${v.version}`}>
+              <p class="history-head">
+                <strong>Version {v.version}</strong>, before it was {reasonOf(v.reason)}
+                {by !== undefined && <> by <Who name={by.login} kind={by.type} size={16} forWhom={by.agent_owner?.login} /></>} <Time at={v.at} />
+              </p>
+              <pre class="history-text">{shown(v.prior)}</pre>
+              {asking === v.version ? (
+                <Confirm id={`v${v.version}-delete`} title={`Delete version ${v.version} from the history?`} action={here} value="delete-version" confirm="Delete this version" cancel={`${here}#v${v.version}`}>
+                  Nobody can read or restore it afterward. The current text, and the other versions, stay as they are.
+                  <input slot="fields" type="hidden" name="version" value={String(v.version)} />
+                </Confirm>
+              ) : (
+                <form method="post" action={here} class="history-acts">
+                  <input type="hidden" name="version" value={String(v.version)} />
+                  <Button type="submit" size="sm" name="action" value="restore">Restore this version</Button>
+                  <Button href={`${here}&delete=${v.version}#v${v.version}-delete`} size="sm" variant="danger">Delete from history</Button>
+                </form>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    )}
+  </div>
+</Layout>
+<style>
+  .history { display: grid; gap: var(--space-line); margin: 0; padding: 0; list-style: none; }
+  .history-version { display: grid; gap: var(--space-inline); padding: var(--pad-sheet); border: 1px solid var(--border-default); border-radius: var(--radius-container); }
+  .history-head { margin: 0; color: var(--fg-muted); font-size: var(--text-sm); }
+  .history-head strong { color: var(--fg-default); }
+  .history-text { margin: 0; padding: var(--space-inline); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg-subtle); border-radius: var(--radius-control); font-size: var(--text-sm); }
+  .history-acts { display: flex; flex-wrap: wrap; gap: var(--space-inline); }
+</style>

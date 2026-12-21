@@ -5,7 +5,7 @@
 import type { DomainResponse, DomainStub } from "@githost/lib/domain-fetch";
 import { fetchDomain, formatAuthorization } from "@githost/lib/domain-fetch";
 import { fromHttpErrorResponse } from "@githost/lib/http-error";
-import type { VersionSummary } from "@githost/lib/versions";
+import type { VersionListed } from "@githost/lib/versions";
 import {
   pageQuery,
   pathSegment as seg,
@@ -1114,7 +1114,7 @@ async function listVersions(
   repoId: number,
   thing: string,
   page: { readonly before?: number; readonly limit?: number } = {},
-): Promise<{ readonly items: readonly VersionSummary[] }> {
+): Promise<{ readonly items: readonly VersionListed[] }> {
   return (
     await callRepo(
       access,
@@ -1127,7 +1127,7 @@ async function listVersions(
           limit: page.limit ?? null,
         }),
     )
-  ).json<{ readonly items: readonly VersionSummary[] }>();
+  ).json<{ readonly items: readonly VersionListed[] }>();
 }
 
 /** `POST /issues/versions/restore`. */
@@ -1139,8 +1139,18 @@ async function restoreVersion(
   await callRepo(access, repoId, "POST", "/issues/versions/restore", restore);
 }
 
+/** `POST /issues/versions/delete`: one version out of a thing's history. */
+async function deleteRevision(
+  access: CollabAccess,
+  repoId: number,
+  revision: Issues.Restore,
+): Promise<void> {
+  await callRepo(access, repoId, "POST", "/issues/versions/delete", revision);
+}
+
 export type { CollabAccess, Mentions, Method };
 export {
+  deleteRevision,
   subscribeIssue,
   listSubscriptions,
   callRepo,

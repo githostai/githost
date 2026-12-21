@@ -16,6 +16,7 @@ import {
 import {
   comment,
   deleteComment,
+  history,
   editComment,
   issue,
   issues,
@@ -98,6 +99,7 @@ const AGENT_TOOLS: readonly Tool[] = [
   comment,
   editComment,
   deleteComment,
+  history,
   repos,
   createRepository,
   readFile,

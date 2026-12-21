@@ -445,6 +445,17 @@ const PULLS_ROUTES: readonly Route[] = [
     // Rows: 43 R / 8 W beside a few issues, 43 R / 8 W beside 120 with as many comments and labels (collab-http.test.ts), and a quarter more.
     rows: { read: 60, written: 10 },
   },
+  {
+    aspect: "pulls",
+    method: "POST",
+    path: "/pulls/versions/delete",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "Delete `{thingId, version}` from the thing's history, as GitHub's \"Delete revision from history\": for text that shouldn't stay readable there. Who may is who may read the history. 204; 404 for a thing or version they can't reach.",
+    // Rows: the thing's row to judge who may (1 to 2), the version (1), the stored bytes (1 R / 1 W).
+    rows: { read: 10, written: 4 },
+  },
 ];
 
 export { MAX_REVIEW_COMMENTS, MAX_TRACKING, PULLS_ROUTES };

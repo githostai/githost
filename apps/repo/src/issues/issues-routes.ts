@@ -811,6 +811,17 @@ const ISSUES_ROUTES: readonly Route[] = [
     // Rows: 56 R / 10 W beside a few issues, 153 R / 10 W beside 120 with as many comments and labels (it remakes the issue's search text, from its first SEARCH_COMMENTS comments at most) (collab-http.test.ts), and a quarter more.
     rows: { read: 200, written: 20 },
   },
+  {
+    aspect: "issues",
+    method: "POST",
+    path: "/issues/versions/delete",
+    accepts: [principal, COLLAB],
+    subrequests: 1,
+    summary:
+      "Delete `{thingId, version}` from the thing's history, as GitHub's \"Delete revision from history\": for text that shouldn't stay readable there. Who may is who may read the history. 204; 404 for a thing or version they can't reach.",
+    // Rows: the thing's row to judge who may (1 to 2), the version (1), the stored bytes (1 R / 1 W).
+    rows: { read: 10, written: 4 },
+  },
 ];
 
 export { ISSUES_ROUTES, LIST_ROWS, LIST_WALK, MAX_MENTIONS_HEARD };

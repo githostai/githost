@@ -1166,6 +1166,12 @@ async function routeIssues(
       IssuesOps.restoreVersion(access, acting, restore, now);
       return noContent();
     }
+    case "POST /issues/versions/delete": {
+      const revision = Parse.parseRestore(await readBody(request));
+      const acting = await writer(access, "issues:write");
+      IssuesOps.deleteRevision(access, acting, revision);
+      return noContent();
+    }
     default:
       throw new HttpError({
         status: 501,
