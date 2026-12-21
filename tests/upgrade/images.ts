@@ -7,6 +7,7 @@
 // image adds to an account's storage.
 import { DatabaseSync } from "node:sqlite";
 import { files } from "../backup/settled.ts";
+import { signInAgain } from "../signin/claim.ts";
 
 const field = (o: unknown, ...keys: readonly string[]): unknown =>
   keys.reduce<unknown>((v, k) => Reflect.get(Object(v), k), o);
@@ -280,6 +281,7 @@ export async function seedImages({
   // Whose storage an image counts against moves only where the older version kept an allowance: from one
   // that already has payers, the images need only load.
   const moves = each(state, "images_allowance", () => true).length > 0;
+  const session = await signInAgain(base, outsiderIs);
   let was: { open: Totals; shut: Totals; all: Map<string, number> } | undefined;
   return {
     stopped: () => {
@@ -371,15 +373,22 @@ export async function seedImages({
       await new Promise((r) => setTimeout(r, 5000));
       const again = counted(BYTES.outsider)();
       if (again !== undefined) problems.push(`counted a while after: ${again}`);
+      // As their page asks for it: signed in before the upgrade, since the page takes no token for a delete.
       const id = String(field(made.outsider, "id"));
-      const gone = await call(
-        outsider,
-        "DELETE",
-        `/${ownerIs}/images-open/images/${id}`,
+      const gone = await fetch(
+        new URL(`/${ownerIs}/images-open/images/${id}`, base),
+        {
+          method: "DELETE",
+          redirect: "manual",
+          headers: {
+            cookie: `githost_session=${session}`,
+            origin: new URL(base).origin,
+          },
+        },
       );
-      if (gone.status >= 300)
+      if (gone.status !== 204)
         problems.push(
-          `the outsider's image deleted -> ${String(gone.status)} ${JSON.stringify(gone.body).slice(0, 200)}`,
+          `the outsider's image deleted -> ${String(gone.status)} ${(await gone.text()).slice(0, 200)}`,
         );
       else {
         const left = await call(
