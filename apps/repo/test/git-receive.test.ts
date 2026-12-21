@@ -878,7 +878,11 @@ describe("RepoService POST /git/receive", () => {
       [{ ref: "refs/heads/main", old: ZERO_OID, new: A }],
       engine,
     );
-    expect(calls[0]?.head.tokens).toEqual({ allow: [], report: true });
+    expect(calls[0]?.head.tokens).toEqual({
+      allow: [],
+      report: true,
+      outside: true,
+    });
     expect(JSON.stringify(answer)).not.toContain("GH013");
     expect(
       (await sql(r.repoId, (s) => RefsSql.select(s, "refs/heads/main")))?.oid,
@@ -963,7 +967,11 @@ describe("RepoService POST /git/receive", () => {
     ).toBe(200);
     down();
     const bypassed = await pushing({ tokens: [token] });
-    expect(bypassed.rule).toEqual({ allow: [token.hash], report: false });
+    expect(bypassed.rule).toEqual({
+      allow: [token.hash],
+      report: false,
+      outside: true,
+    });
     expect(bypassed.said).toContain("couldn't be sent to be revoked");
     expect(await main()).toBeUndefined();
 

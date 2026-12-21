@@ -7769,7 +7769,7 @@ mod leaked_tests {
         assert_eq!((f.kind, f.path.as_deref(), f.line, f.commit.as_deref()), ("stripe_api_key", Some("test/other.txt"), 2, Some(copied.as_str())));
         assert!(!serde_json::to_string(&new.found).unwrap().contains(&key[8..]), "never a key's text");
         // Both at once: the file that had it doesn't vouch for the other, whichever is read first.
-        let both = push(&commit(&[("fixture.txt", format!("{key}\nmore\n")), ("other.txt", format!("{key}\n"))], Some(&base)));
+        let both = push(&commit(&[("fixture.txt", format!("{key}\nmore\n")), ("other.txt", format!("x {key}\n"))], Some(&base)));
         assert_eq!(both.found.iter().map(|f| f.path.as_deref()).collect::<Vec<_>>(), [Some("test/other.txt")]);
         std::fs::remove_dir_all(&root).ok();
     }
