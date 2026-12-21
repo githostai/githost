@@ -3,6 +3,7 @@
 // AccountDomain and binds repo's Domains) and resources.ts (D1, R2, queues, limiters, secrets and
 // vars): binding names PascalCase for DOs, services, queues and limiters, lowercase for D1 and R2,
 // SCREAMING_SNAKE for secrets and vars.
+import type { AddressNamespace } from "./address/address.ts";
 import type {
   D1Database,
   DurableObjectNamespace,
@@ -19,6 +20,8 @@ interface AuthEnv {
   readonly GITHOST_RELEASE?: string | undefined;
   /** The Domain this Worker defines. */
   readonly AccountDomain: DurableObjectNamespace;
+  /** Strangers' addresses, each counted on its own object (address/address-domain.ts); web calls it, auth doesn't. */
+  readonly AddressDomain: AddressNamespace;
   /** repo's Domains (auth → repo): an account's Tenant and Inbox, the agents' RunnerQueue. */
   readonly RepoDomain: DurableObjectNamespace;
   readonly TenantDomain: DurableObjectNamespace;

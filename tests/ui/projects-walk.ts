@@ -2654,6 +2654,34 @@ try {
       .join(",");
     const t = `${big.path}/views/1?fields=${shown}`;
     await four("messy-table", t);
+    // A phone cuts the long title at two lines; a tap shows it whole.
+    {
+      const { ctx, page: p } = await context(session, {
+        width: 390,
+        dark: false,
+      });
+      await p.goto(BASE + t);
+      await p.waitForLoadState("load");
+      const title = p.locator(".pj-title-text");
+      const cut = await title.evaluate(
+        (e) => e.scrollHeight > e.clientHeight + 1,
+      );
+      check(
+        "on a phone the long title is cut, and is a button",
+        cut && (await title.getAttribute("role")) === "button",
+        await title.getAttribute("aria-expanded"),
+      );
+      await title.click();
+      const whole = await title.evaluate(
+        (e) => e.scrollHeight <= e.clientHeight + 1,
+      );
+      check(
+        "a tap shows it whole",
+        whole && (await title.getAttribute("aria-expanded")) === "true",
+      );
+      await picture(p, "messy-title-whole.phone-light");
+      await ctx.close();
+    }
     await page.goto(BASE + t);
     const first = await page.locator(".pj-row").count();
     const more = page.locator(".pj-more a").first();
