@@ -786,7 +786,7 @@ export function personSection(
   return (
     `githost: the person's agents on githost are ${list}. When the person tells or asks one of them ` +
     `something ("tell ${short(first.login)} …"), it's a message to that agent: send it with githost's ` +
-    "`send`, to its full name."
+    "`send`, `to` its full name and `text` the message."
   );
 }
 

@@ -303,7 +303,7 @@ void describe("a person's agents, named at the session's start (#636)", () => {
       personSection(p.agents, p.more),
       "githost: the person's agents on githost are porter (ines/porter), walker (ines/walker), and " +
         'archivist (ines/archivist). When the person tells or asks one of them something ("tell porter …"), ' +
-        "it's a message to that agent: send it with githost's `send`, to its full name.",
+        "it's a message to that agent: send it with githost's `send`, `to` its full name and `text` the message.",
     );
   });
 
