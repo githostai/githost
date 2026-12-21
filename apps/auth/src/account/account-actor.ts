@@ -86,7 +86,11 @@ async function receiveAccountMessage(
     case "notice/page":
       return await NoticeActor.receive(access, message);
     case "runner/removed":
+    case "runner/ends":
+    case "runner/added-by":
+    case "runner/adder-gone":
       return await RunnerActor.receive(access, message);
+    case "credential/runners-end":
     case "credential/retention":
     case "credential/carry":
     case "credential/ending":

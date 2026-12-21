@@ -104,7 +104,7 @@ container, and no container may call Claude, on a key given before or the operat
 
 ## Add a computer
 
-A computer is added with a code, never with a token: you, signed in to githost yourself, choose
+A computer is added with a code: you, signed in to githost yourself, choose
 **Add a computer** under **Settings › Runners** (an organization's owners, in its settings), and
 run the command it shows on the computer:
 
@@ -118,6 +118,31 @@ shows the computer as it describes itself, where it asked from, and the same thr
 this computer** and **Not this computer**. Only when both have said yes does the computer get its
 credential, which it keeps in its home (`--home`, default `~/.githost-runner`). A code lasts 15 minutes,
 works once, and is shown only on the page that made it. Five may wait at once.
+
+### From a script, with your own token
+
+Your own full-access token makes the code and says yes through the API, for a computer you set up from
+a script. A fine-grained token, an agent's, a connector's and a browser a token opened are refused (403).
+`…` is `/api/v3/user/runners` for your own computers, or `/api/v3/orgs/<org>/runners` for an
+organization's, whose owners may.
+
+| Request                             | What it does                                                                                                                                                                                                                                              |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST …/joins`                      | A code for one computer. → `201 {"id", "code", "expires_at"}`. The code is shown this once. Run `githost-runner join <code>` with it on the computer.                                                                                                     |
+| `GET …/joins/<id>`                  | How it stands. → `{"id", "state", "expires_at", "computer", "runner_id"}`: `state` is `open`, `asking`, `ready`, `adding`, `added` or `refused`; `computer` is what answered, as it says it is (`name`, `system`, `ip`, `place`, `answered_at`), or null. |
+| `POST …/joins/<id>/add` `{"words"}` | Yes, to the computer showing those three words, as a string or a list, in any case or spacing. → as `GET`. The computer collects its credential once its person has said yes there too.                                                                   |
+| `POST …/joins/<id>/refuse`          | Not this computer, or a code you no longer want. The code is done. → 204.                                                                                                                                                                                 |
+
+The API never shows the three words. They're what tells one computer from another: your yes has to
+bring them from the computer's own terminal, and **a wrong word ends the code**, so a code you gave away
+or one someone guesses at adds nobody's computer unseen. The yes records which token said it. A code
+that doesn't work, whatever the reason, is one 404.
+
+A computer added this way ends when the token that added it does, as
+[What ends a computer](../using/agents.md#set-up-a-computer-to-run-agents) says.
+
+Adding a computer and removing it, whoever or whatever does it, are each in its owner's audit log, with
+the person who added it and the token's id, never its value.
 
 What the computer calls, with no credential yet:
 
@@ -163,7 +188,7 @@ computer and your choice, but leave it `true` unless you'd give every agent ther
 
 | Request                               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET …/runners`                       | The runners, by name: `{total_count, runners, removed}`. `removed` has the ones removed in the last 30 days, newest first, each with `removed_at` and `removed_by`: `owner`, or `self` for a computer that removed itself with `leave`.                                                                                                                                                                                                             |
+| `GET …/runners`                       | The runners, by name: `{total_count, runners, removed}`. `removed` has the ones removed in the last 30 days, newest first, each with `removed_at` and `removed_by`: `owner`; `self` for a computer that removed itself with `leave`; `token` for one added with a person's token that ended; or `adder` for one whose adder can no longer add one there (they left the organization, aren't its owner, or their account ended).                     |
 | `GET …/runners/<id>`                  | One runner, with when it last reported, its free disk, what it runs as it last reported it (`runner_version`, `runner_installed_version` and `claude_code_version`, each null until it says), its live sessions, its folders and its 20 newest jobs (`"jobs_truncated": true` when it has more). `jobs_pruned_before` is null until retention has let a done job go (it keeps the newest 200); after that it's when the newest job let go finished. |
 | `PATCH …/runners/<id>` `{"capacity"}` | Change its capacity.                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `DELETE …/runners/<id>`               | Remove it: its credential stops at once, and within seconds every session on it ends, asleep ones too, with the cause `computer-removed`. → 204. The computer can also remove itself, [below](#the-runner-protocol).                                                                                                                                                                                                                                |

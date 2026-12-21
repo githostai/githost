@@ -790,7 +790,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 3,
     rows: { read: 120, written: 12 },
     summary:
-      "A code for adding one computer, {id, code, expiresAt}: shown this once and good for 15 minutes. Whoever may add a computer, signed in themselves (403 for any token, or a browser one opened). Only its hash is kept, and whose it is in signin D1. At most 5 wait at a time.",
+      "A code for adding one computer, {id, code, expiresAt}: shown this once and good for 15 minutes. Whoever may add a computer, signed in themselves or on their own full-access token (403 for a fine-grained token, an agent's, a connector's, or a browser a token opened). Only its hash is kept, and whose it is in signin D1. At most 5 wait at a time.",
   },
   {
     aspect: "join",
@@ -800,7 +800,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 10, written: 0 },
     summary:
-      "How a code stands, for whoever may say yes to it: its state, and the computer that answered, as it says it is, from where, with the three words it shows. 404 once it has run out.",
+      "How a code stands, for whoever may say yes to it: its state, and the computer that answered, as it says it is, from where, with the three words it shows; to a token, never the words (null), which its yes must bring from the computer. 404 once it has run out.",
   },
   {
     aspect: "join",
@@ -810,7 +810,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     rows: { read: 120, written: 2 },
     summary:
-      "{words, others}: the page's yes, to the computer that showed those words and whose person has said yes there, and who else may start agents on it (at most 10 account ids; none: only whoever says yes). Again, it's as it was. 404 for anything else.",
+      "{words, others}: the page's yes, to the computer that showed those words and whose person has said yes there, and who else may start agents on it (at most 10 account ids; none: only whoever says yes). On a token, the yes records the token's id (`addedThrough`), and a wrong word ends the code. Again, it's as it was. 404 for anything else.",
   },
   {
     aspect: "join",
@@ -847,8 +847,9 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/joins/:id/collect",
     accepts: [service(["api"], "join")],
-    // Whether whoever said yes still owns the organization (1) and is still somebody (1), the computer's queue (1).
-    subrequests: 3,
+    // Whether whoever said yes still owns the organization (1) and is still somebody (1), the computer's queue (1),
+    // and, for a yes said with a person's token on an organization's computer, whether it still stands (1).
+    subrequests: 4,
     rows: { read: 120, written: 48 },
     summary:
       "{secret}: the computer's credential, made now and shown this once, when both sides have said yes; `waiting`, writing nothing, until then; `refused` once either said no. Collected again before it's used, another takes its place.",
@@ -906,7 +907,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "Remove a runner; its credential stops working at once. Its RunnerQueue's revoke is queued with it (runner/removed), tried until the queue has it.",
     // The runner moved between its indexes and its queued revoke (runner/removed): 7 R, 4 W beside
     // one or 100 (runner-rows.test.ts).
-    rows: { read: 10, written: 7 },
+    rows: { read: 20, written: 25 },
   },
   {
     aspect: "runner",
@@ -946,6 +947,27 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   {
     aspect: "runner",
     method: "POST",
+    path: "/runners/ended",
+    accepts: [service(["auth"], "runners-end")],
+    subrequests: 0,
+    // The runner's row; revoked, its index entries and its queued close; or its join refused.
+    rows: { read: 20, written: 19 },
+    summary:
+      "{runnerId, tokenId, endsAt}: from the person's object whose token added computer `runnerId` here (githost#549). The token ends at `endsAt`, now for a revoke: the computer keeps the earlier end, and one whose end has come is removed as DELETE /runners/:id removes it (`token`), its queue closing its socket; one not collected yet has its join refused. A computer another person, or another token, added is left. This reaches an organization's computer soon after the revoke, not at its next use, which only a person's own computer has (POST /runner/verify). 204.",
+  },
+  {
+    aspect: "runner",
+    method: "POST",
+    path: "/runners/adder-gone",
+    accepts: [service(["auth"], "runners-adder-gone")],
+    subrequests: 0,
+    summary:
+      "At an organization: the person auth acts for may no longer add a computer here as of {at} (their account was revoked, from its runner/adder-gone), so those they added by then end on its queue (runner/added-by). 204.",
+    rows: { read: 10, written: 2 },
+  },
+  {
+    aspect: "runner",
+    method: "POST",
     path: "/runner/verify",
     accepts: [raw],
     subrequests: 0,
@@ -963,7 +985,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "A runner credential (the bearer) removes its own runner, found by the credential alone and checked as /runner/verify checks it, recorded as removed by itself. 204; the one 401 otherwise, and from then on.",
     // verify's reads; the runner's row with the two indexes its removal moves it between, and the
     // queued close of its RunnerQueue (runner/removed).
-    rows: { read: 10, written: 8 },
+    rows: { read: 20, written: 19 },
   },
   {
     aspect: "runner",
@@ -2213,6 +2235,17 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     subrequests: 1,
     summary:
       "{hashes: [≤32 SHA-256 hex], where, kept}: end each live credential of this account they name (a personal token, a web session, an agent's session token, a connector token, whose connection ends), found leaked (a transcript, a write a repository would publish), and tell its people by notice. S(auth|repo, leaked) for this account. A computer's key is left working: its owner is told, and its page says where it was found, and whether it may still be there (`kept`). Credential.LeakedResult {revoked, unknown, computers}; an agent's grant change reaches its home Tenant (1).",
+  },
+  {
+    aspect: "credential",
+    method: "POST",
+    path: "/tokens/:tokenId/runners",
+    accepts: [service(["auth"], "token-runner")],
+    subrequests: 0,
+    // The account and the token by its key; the TokenRunner row.
+    rows: { read: 10, written: 2 },
+    summary:
+      "{ownerId, runnerId, name}: a computer of `ownerId`'s is collecting its credential on a yes this person said with this token (githost#549), the join's collect asking. Only their own full-access token, live, and a person live: it's kept, so the token's early end reaches the computer, and {endsAt}, the token's end, answered for the computer to end by. 404 otherwise, and no computer.",
   },
   {
     aspect: "credential",

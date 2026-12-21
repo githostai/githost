@@ -76,6 +76,10 @@ type AuditWhy =
    */
   | "maker-left"
   | "maker-demoted"
+  /** A computer added with a person's token, ended as the token did (githost#549). */
+  | "token-ended"
+  /** A computer whose adder may no longer add one there: they left, aren't an owner, or ended (githost#549). */
+  | "adder-gone"
   /** The stop its maker's leaving put on an agent, lifted as an agent above it was adopted. */
   | "adopted-above"
   /** A deleted team's memberships and grants, gone after it from the queue; `act` is the deletion's. */
@@ -221,6 +225,12 @@ type AuditWhat =
   | "codespaces"
   /** A person's codespace on an organization's repository, `on` the repository: `{op: "stop"}`, by one of its owners, and which, by the number they know it by. */
   | "codespace"
+  /**
+   * A computer itself, `on` it by its runner id: added (`after`: `{kind, createdBy, madeWith}`, the id of the person's own
+   * full-access token it was added with, null when they were signed in), and removed (`before`, with
+   * `removedAs`: `owner`, `self`, or what ended it: `token` or `adder`). Never a token's value (githost#549).
+   */
+  | "computer"
   | "rule"
   /** A rule skipped: a push or merge the branch's rule would refuse, let through because whoever made it may bypass the rule. */
   | "bypass"
