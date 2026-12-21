@@ -132,7 +132,9 @@ function runnerWorld(): FakeWorld {
                       status: 200,
                       body: { token: null, why: "not-allowed", by: 9 },
                     }
-                  : undefined,
+                  : s.path === "/codespaces/keep/k-1"
+                    ? { status: 204, body: null }
+                    : undefined,
     runnerQueue: (s) =>
       s.path === "/"
         ? {
@@ -219,6 +221,13 @@ const RUNNER_CALLS: readonly (readonly [
   ],
   ["POST", "/api/runner/report", "/api/runner/report", {}, true],
   ["POST", "/api/runner/credential", "/api/runner/credential", undefined, true],
+  [
+    "POST",
+    "/api/runner/keep/:id",
+    "/api/runner/keep/k-1",
+    { clones: [{ path: "/workspaces/harbor", nothing: true }] },
+    true,
+  ],
   [
     "POST",
     "/api/runner/sessions/:id/token",
@@ -4676,7 +4685,8 @@ const CASES: readonly Case[] = [
         auth: "Bearer " + RUNNER_CREDENTIAL,
         ...(typeof body === "string" ? { raw: body } : { body }),
       });
-      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      // 200, or 204 for an answer that has no body (a keep's).
+      expect([200, 204], JSON.stringify(r.body)).toContain(r.status);
       return w;
     },
   })),
@@ -6422,6 +6432,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/sessions/:id/state": 2,
       "POST /api/runner/report": 2,
       "POST /api/runner/credential": 3,
+      "POST /api/runner/keep/:id": 2,
       "POST /api/runner/devcontainer": 1,
       "POST /api/runner/ended": 2,
       "POST /api/runner/ran": 2,

@@ -1012,18 +1012,19 @@ function applyEvent(
       DirectorySql.setAccountName(sql, e.accountId, e.name);
       ListingSql.setNames(sql, e.accountId, { name: e.name });
       return true;
-    case "account/run":
-      ListingSql.setRun(
+    case "account/run": {
+      const run = {
+        state: e.state,
+        since: e.since,
+        session: e.session,
+        resting: e.state === "running" ? e.resting : null,
+        cause: e.cause,
+        last: e.state === "none" ? e.last : null,
+      };
+      const changed = ListingSql.setRun(
         sql,
         e.accountId,
-        {
-          state: e.state,
-          since: e.since,
-          session: e.session,
-          resting: e.state === "running" ? e.resting : null,
-          cause: e.cause,
-          last: e.state === "none" ? e.last : null,
-        },
+        run,
         e.goal,
         {
           account: e.asks,
@@ -1037,7 +1038,10 @@ function applyEvent(
         e.stopped,
         e.at,
       );
+      // The timeline's history of its runs: each change once (timeline_run).
+      if (changed) TimelineSql.insertRun(sql, e.accountId, run, e.at);
       return true;
+    }
     case "account/spend":
       if (
         ListingSql.setSpend(
