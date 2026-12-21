@@ -4,6 +4,7 @@ import type { SqlStorage } from "@cloudflare/workers-types";
 import type { Migration } from "@githost/lib/migrate";
 import migration0007 from "../../../migrations/status/0007-tables.sql";
 import migration0008 from "../../../migrations/status/0008-said-at.sql";
+import migration0009 from "../../../migrations/status/0009-shown.sql";
 import type * as Status from "./status.ts";
 
 const statusMigrations: readonly Migration[] = [
@@ -11,6 +12,7 @@ const statusMigrations: readonly Migration[] = [
   // drops the column and loosens its CHECK to match, once it reads 0 stored.
   { aspect: "status", version: 7, name: "tables", sql: migration0007 },
   { aspect: "status", version: 8, name: "said-at", sql: migration0008 },
+  { aspect: "status", version: 9, name: "shown", sql: migration0009 },
 ];
 
 type StatusRow = {
@@ -113,6 +115,8 @@ function fromRow(row: StatusRow): Status.Val {
 /** Who speaks, and when: what githost adds to the agent's own words. */
 interface StatusSaid extends Status.Def {
   readonly copies: readonly number[];
+  /** What it names, where everyone could read it all (status-shown-ops.ts); null for any other. */
+  readonly shownRepos: readonly number[] | null;
   /** What changeUserStatus gave it beside its words; absent for the `status` tool's. */
   readonly user?: Status.User;
   readonly at: number;
@@ -127,8 +131,8 @@ function insertStatus(sql: SqlStorage, said: StatusSaid): Status.UserVal {
   const row = sql
     .exec<StatusRow & UserRow>(
       "INSERT INTO status (at, agent_id, creator_id, session, text, issue_repo_id, issue_repo, " +
-        "issue_number, copies, emoji, expires_at, limited, scope, scope_org_id) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
+        "issue_number, copies, shown_repos, emoji, expires_at, limited, scope, scope_org_id) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING " +
         COLUMNS +
         ", " +
         USER_COLUMNS,
@@ -141,6 +145,7 @@ function insertStatus(sql: SqlStorage, said: StatusSaid): Status.UserVal {
       issue?.repo ?? null,
       issue?.number ?? null,
       JSON.stringify(said.copies),
+      said.shownRepos === null ? null : JSON.stringify(said.shownRepos),
       user?.emoji ?? null,
       user?.expiresAt ?? null,
       user?.limited === true ? 1 : 0,
@@ -240,6 +245,47 @@ function selectRecent(
     });
 }
 
+/** One that was said where everyone could read all it names, with those repositories. */
+interface StatusShownRow {
+  readonly id: number;
+  readonly at: number;
+  readonly agentId: number;
+  readonly text: string;
+  readonly issue: Pick<Status.Issue, "repoId" | "number">;
+  readonly repos: readonly number[];
+}
+
+/** The newest `looked` of those, newest first, that were said after `since`: one range of status_shown. */
+function selectShown(
+  sql: SqlStorage,
+  since: number,
+  looked: number,
+): StatusShownRow[] {
+  return sql
+    .exec<{
+      id: number;
+      at: number;
+      agentId: number;
+      text: string;
+      repoId: number;
+      number: number;
+      repos: string;
+    }>(
+      "SELECT seq AS id, at, agent_id AS agentId, text, issue_repo_id AS repoId, issue_number AS number, " +
+        "shown_repos AS repos FROM status INDEXED BY status_shown WHERE shown_repos IS NOT NULL " +
+        "ORDER BY seq DESC LIMIT ?",
+      looked,
+    )
+    .toArray()
+    .filter((row) => row.at > since)
+    .map(({ repoId, number, repos, ...row }) => ({
+      ...row,
+      issue: { repoId, number },
+      // This column's own writer, insertStatus.
+      repos: JSON.parse(repos) as readonly number[],
+    }));
+}
+
 /** Empty one's words, keeping its place; the first removal stands. */
 function removeStatus(
   sql: SqlStorage,
@@ -247,7 +293,7 @@ function removeStatus(
   removed: Status.Removed,
 ): void {
   sql.exec(
-    "UPDATE status SET text = '', emoji = NULL, removed_by = ?, removed_at = ? " +
+    "UPDATE status SET text = '', emoji = NULL, shown_repos = NULL, removed_by = ?, removed_at = ? " +
       "WHERE seq = ? AND removed_at IS NULL",
     removed.by,
     removed.at,
@@ -401,6 +447,7 @@ export {
   selectLatest,
   selectMadeNow,
   selectRecent,
+  selectShown,
   selectSaidAt,
   selectNow,
   selectUser,

@@ -2721,6 +2721,22 @@ async function fakeTenant(
         open: null,
       } satisfies Status.Newest,
     };
+  // What an organization's agents are doing (repo-agents-ops.ts).
+  if (s.method === "GET" && s.path === "/statuses/shown")
+    return {
+      status: 200,
+      body: {
+        statuses: [
+          {
+            id: 4,
+            at: Date.UTC(2026, 11, 3),
+            agentId: 2 ** 40 + 1025,
+            text: "On the carriers",
+            issue: { repoId: 501, repo: "pin", number: 7 },
+          },
+        ],
+      } satisfies Status.Shown,
+    };
   // What agents said they were on (statuses-ops.ts): mona/scout's one status.
   if (s.path.startsWith("/statuses")) {
     const said = {

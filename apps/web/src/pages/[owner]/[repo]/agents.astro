@@ -11,7 +11,9 @@
  * shows it to everyone (Settings, General), only people with a role in the repository may open it, and
  * it says so. The last line, on having an agent work here, is the one thing written for who's reading.
  *
- * Open, it asks for itself again while it's in view. Words taken back leave at once. New ones never
+ * Open, it keeps up while it's in view. Where anyone may read it, it asks for the list alone (REST's
+ * agents/now, one shared answer for everybody watching), and for itself only when that changed, or
+ * once a minute for what got done. Elsewhere it asks for itself. Words taken back leave at once. New ones never
  * move what's being read: they arrive whole sentence first at the foot of the screen, and a press
  * puts them in the list.
  *
@@ -41,6 +43,7 @@ const { said, links, mentioned, done, today, orgs } = work;
 const first = said.slice(0, saidFirst(said.length));
 const rest = said.slice(first.length);
 const shownToAll = found.view.repo.settings.publicStatuses;
+const forAnyone = shownToAll && found.view.repo.visibility === "public";
 // An archived repository's settings change nothing of this, and a private one has no one else to show it to.
 const administers = viewerCan(repo, "members:admin") && !repo.archived;
 const mayShow = administers && found.view.repo.visibility !== "private";
@@ -75,7 +78,7 @@ const none = said.length === 0 && done.length === 0;
       )}
     </Fragment>
   </PageHeader>
-  <div class="aw" data-at-work>
+  <div class="aw" data-at-work data-list={forAnyone ? `/api/v3/repos/${name}/agents/now?per_page=100` : undefined}>
     {!shownToAll && (
       <p class="aw-who">Only people with access to this repository can see this page.{mayShow && <> <a href={`${repoSettingsPath(name)}#agents`}>Show to everyone…</a></>}</p>
     )}
@@ -118,10 +121,13 @@ const none = said.length === 0 && done.length === 0;
 </Layout>
 <script>
   import { localizeAll } from "../../../lib/local-times";
-  import { changed, type RowAt } from "../../../lib/repo/at-work-words";
+  import { changed, listMoved, type RowAt } from "../../../lib/repo/at-work-words";
 
-  /** How often it asks, and how long it waits after it was refused or couldn't reach githost. */
+  /** How often it asks for the list, or for itself where there's none, and how long it waits after it was refused or couldn't reach githost. */
+  const LIST_MS = 10_000;
   const ASK_MS = 20_000;
+  /** The most it goes without asking for itself: what got done isn't in the list. */
+  const PAGE_MS = 60_000;
   const REFUSED_MS = 60_000;
 
   const page = document.querySelector<HTMLElement>("[data-at-work]");
@@ -135,6 +141,20 @@ const none = said.length === 0 && done.length === 0;
     let read: Document | null = null;
     let timer = 0;
     let asking = false;
+    const list = page.dataset["list"];
+    const every = list === undefined ? ASK_MS : LIST_MS;
+    /** The rows of the page as last read, which aren't all shown while some wait for a press. */
+    let known = rowsOf(page).map(at);
+    let pageAt = Date.now();
+
+    /** Whether the page has to be read again. The same answer for everyone, so it's asked with no credential. */
+    const due = async (): Promise<boolean> => {
+      if (list === undefined || Date.now() - pageAt >= PAGE_MS) return true;
+      const res = await fetch(list, { credentials: "omit" });
+      if (res.status === 404) return true;
+      if (!res.ok) throw new Error(`the list answered ${String(res.status)}`);
+      return listMoved(known, await res.json());
+    };
 
     /** The list and what's done, as last read. A row that didn't change stays, opened or not. */
     const show = (): void => {
@@ -188,14 +208,17 @@ const none = said.length === 0 && done.length === 0;
     const ask = async (back: boolean): Promise<void> => {
       if (document.hidden || asking) return;
       asking = true;
-      let wait = ASK_MS;
+      let wait = every;
       try {
+        if (!back && !(await due())) return;
         const res = await fetch(location.pathname, { credentials: "same-origin", headers: { accept: "text/html" } });
         // Turned off, or not this reader's any more: nothing on it stays.
         if (res.status === 404) return void location.reload();
         const next = res.ok ? new DOMParser().parseFromString(await res.text(), "text/html") : null;
         if (next?.querySelector("[data-at-work]")) {
           const rows = rowsOf(next);
+          known = rows.map(at);
+          pageAt = Date.now();
           const was = rowsOf(page);
           const { gone, back: earlier, fresh } = changed(was.map(at), rows.map(at));
           for (const r of was) {
@@ -214,11 +237,11 @@ const none = said.length === 0 && done.length === 0;
         wait = REFUSED_MS;
       } finally {
         asking = false;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => void ask(false), wait);
       }
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => void ask(false), wait);
     };
-    timer = window.setTimeout(() => void ask(false), ASK_MS);
+    timer = window.setTimeout(() => void ask(false), every);
     document.addEventListener("visibilitychange", () => {
       if (!document.hidden) void ask(true);
     });
