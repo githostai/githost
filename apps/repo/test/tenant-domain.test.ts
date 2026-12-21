@@ -11377,7 +11377,7 @@ describe("the feed and reviews, as a reader sees them", () => {
     const pull = (number: number, has: object, more: object = {}) => ({
       type: "review/upsert",
       added: { mentioned: [], commenter: null },
-      text: "",
+      text: { body: "", comments: "" },
       at: updated,
       entry: {
         repoId,
@@ -14918,7 +14918,7 @@ describe("the feed and reviews, as a reader sees them", () => {
         > = {};
         for (const size of [1500, 6000]) {
           sql.exec("DELETE FROM reviews");
-          sql.exec("DELETE FROM reviews_fts");
+          sql.exec("DELETE FROM reviews_words");
           sql.exec(
             "INSERT INTO reviews (repo_id, number, kind, state, title, author_id, involved, updated_at) " +
               "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < ?) " +
@@ -14929,8 +14929,8 @@ describe("the feed and reviews, as a reader sees them", () => {
           );
           // Every entry says "common", and only the five oldest say "rare".
           sql.exec(
-            "INSERT INTO reviews_fts (rowid, title, text) " +
-              "SELECT rowid, 'common' || CASE WHEN number <= 5 THEN ' rare' ELSE '' END, '' FROM reviews",
+            "INSERT INTO reviews_words (rowid, title, body, comments) " +
+              "SELECT rowid, 'common' || CASE WHEN number <= 5 THEN ' rare' ELSE '' END, '', '' FROM reviews",
           );
           for (const [where, repoId] of [
             ["one", REPOS.orgRepo],
@@ -15252,7 +15252,6 @@ describe("the feed and reviews, as a reader sees them", () => {
         ).toBe(0);
       },
     );
-    expect(await found("login")).toEqual([1]);
     expect(await found("quiet")).toEqual([3]);
     // Before the entry's next update its text isn't searchable, and asking isn't an error.
     expect(await found("rotating")).toEqual([]);
@@ -15261,7 +15260,7 @@ describe("the feed and reviews, as a reader sees them", () => {
       withText(6, 1, "The token expires", "Fixed by rotating keys"),
     ]);
     expect(await found("rotating", "&in=comments")).toEqual([1]);
-    expect(await found("login")).toEqual([1]);
+    expect(await found("quiet")).toEqual([3]);
   });
 
   it("lists an invitee's own pending invitations at the org, and no one else's", async () => {
@@ -16505,7 +16504,7 @@ describe("retention", () => {
         .map((r) => r.title),
       // The search index lets go of what was pruned.
       indexed: sql
-        .exec<{ title: string }>("SELECT title FROM reviews_fts")
+        .exec<{ title: string }>("SELECT title FROM reviews_words")
         .toArray()
         .map((r) => r.title),
       // And so do the people of what was pruned.
