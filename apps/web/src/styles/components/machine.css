@@ -148,6 +148,19 @@
   overflow-wrap: anywhere;
 }
 
+/* It went to sleep under the open page: said in a line, with the way to have it back. */
+.mc-note.mc-down {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-inline) var(--space-parts);
+  padding-block: var(--space-inline);
+  color: var(--fg-default);
+}
+.mc-down p {
+  margin: 0;
+}
+
 /* Files: the tree beside the view. */
 .mc-body {
   flex: 1;
