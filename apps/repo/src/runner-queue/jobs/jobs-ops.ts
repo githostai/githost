@@ -2,6 +2,7 @@
 // runs inside the caller's transaction and makes no subrequest.
 import type { AgentSize } from "@githost/lib/agent-size";
 import { HttpError } from "@githost/lib/http-error";
+import type { Cause } from "@githost/lib/causes";
 import * as Inbound from "@githost/lib/inbound";
 import type * as Ctx from "../runner-queue-context.ts";
 import * as RunnerQueue from "../runner-queue.ts";
@@ -158,6 +159,7 @@ function enqueue(
       );
       SessionsOps.moveSession(context, mine.id, "ended", now, {
         why: "renewed",
+        cause: "renewed",
       });
       const { ends: _ends, ...rest } = spec;
       spec = { ...rest, kind: "start" };
@@ -215,6 +217,7 @@ function enqueue(
         // A resume's conversation is still there to resume.
         SessionsOps.moveSession(context, spec.session, "ended", now, {
           why: spec.kind === "stop" ? "stopped" : "retired",
+          cause: spec.kind === "stop" ? "stopped" : "retired",
           nativeId: was.native_id,
         });
         // A renewal's old session is the one still there to stop.
@@ -583,6 +586,15 @@ function enqueueWorkflow(
 const failed = (result: RunnerQueue.JobResult): string =>
   "failed: " + (result.error ?? "the runner couldn't start it");
 
+/** A failed answer's move: its words, and its cause as the runner named it, or `otherwise`. */
+const failedAs = (
+  result: RunnerQueue.JobResult,
+  otherwise: Cause = "start-failed",
+): { readonly why: string; readonly cause: Cause } => ({
+  why: failed(result),
+  cause: result.cause ?? otherwise,
+});
+
 /**
  * What the runner kept of an ended session's work, with a failed save of its folder added when some
  * of the work is only in that folder: then it goes with the container. A failed save of a folder
@@ -638,14 +650,14 @@ function finish(
                   ? "resumed"
                   : "fresh: " + (result.why ?? "the runner started it fresh"),
             })
-          : move(context, j.session, "ended", now, { why: failed(result) }),
+          : move(context, j.session, "ended", now, failedAs(result)),
       );
       break;
     case "start":
       moved.push(
         result.ok
           ? move(context, j.session, "running", now, opts)
-          : move(context, j.session, "ended", now, { why: failed(result) }),
+          : move(context, j.session, "ended", now, failedAs(result)),
       );
       break;
     case "wake":
@@ -658,7 +670,7 @@ function finish(
           ? move(context, j.session, "running", now, opts)
           : (move(context, j.session, "asleep", now, {
               ...opts,
-              why: failed(result),
+              ...failedAs(result, "wake-refused"),
             }) ??
               SessionsOps.saySleepsWhy(
                 context,
@@ -666,6 +678,7 @@ function finish(
                 failed(result),
                 now,
                 true,
+                result.cause ?? "wake-refused",
               )),
       );
       break;
@@ -685,6 +698,7 @@ function finish(
         moved.push(
           move(context, spec.ends, "ended", now, {
             why: "renewed",
+            cause: "renewed",
             kept:
               result.ended?.kind === "ended" ? result.ended.kept : result.kept,
           }),
@@ -692,7 +706,7 @@ function finish(
       moved.push(
         result.ok
           ? move(context, j.session, "running", now, opts)
-          : move(context, j.session, "ended", now, { why: failed(result) }),
+          : move(context, j.session, "ended", now, failedAs(result)),
       );
       // Unless a stop for it waits: that one settles it.
       if (
@@ -719,6 +733,7 @@ function finish(
             ? "stopped"
             : "stopped, not confirmed: " +
               (result.error ?? "the runner couldn't stop it"),
+          cause: result.ok ? (result.cause ?? "stopped") : "stop-unconfirmed",
           kept: leftOf(result),
         }),
       );
@@ -737,6 +752,7 @@ function finish(
       moved.push(
         move(context, j.session, "ended", now, {
           kept: leftOf(result),
+          cause: "retired",
           why: result.ok
             ? "retired"
             : "retired; its folder was kept: " +

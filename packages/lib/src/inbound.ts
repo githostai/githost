@@ -27,6 +27,9 @@ import {
 } from "./machine-state.ts";
 
 /** The queues auth consumes. */
+/** A session move's cause, at most: longer than any key of lib's causes table. */
+const MAX_CAUSE = 40;
+
 const WAKE_QUEUE = "githost-wake";
 const SESSION_MOVED_QUEUE = "githost-session-moved";
 const MEMBER_LEFT_QUEUE = "githost-member-left";
@@ -229,6 +232,13 @@ interface InboundSessionMovedMessage {
    * hear one line for them all (program#393 journey 6). Absent for a move of its own.
    */
   readonly incident?: string | undefined;
+  /**
+   * Why it ended or sleeps, as a key of lib's causes table: as its runner said it, or as githost set it
+   * for a move of its own. Absent where none was said, and then its words (`why`) are all there is.
+   * Any short word passes here: a key the reader's table doesn't have yet (a deploy rolling out, or
+   * rolled back) is read as none there (causeOfWire), and never loses the move it came with.
+   */
+  readonly cause?: string | undefined;
   /**
    * Asleep because its machine stopped in the middle of its turn, and how: the agent's Account wakes
    * it to carry on, unless something holds it (a stop, a spent budget, a goal done or cleared).
@@ -871,6 +881,8 @@ function isSessionMovedMessage(v: unknown): v is InboundSessionMovedMessage {
       (typeof v["incident"] === "string" &&
         v["incident"] !== "" &&
         v["incident"].length <= INCIDENT_MAX)) &&
+    (v["cause"] === undefined ||
+      (typeof v["cause"] === "string" && v["cause"].length <= MAX_CAUSE)) &&
     (v["cut"] === undefined ||
       (typeof v["cut"] === "string" &&
         v["cut"] !== "" &&

@@ -248,19 +248,30 @@ async function main(): Promise<void> {
   const cf = realCf({ accountId: account });
   const run: Run = (args) => cf.run(args);
   const list = listIn(run, values.bucket);
-  const ids = await toRemove(run, list, Date.now());
+  const now = Date.now();
+  const listed = await list.forgotten();
+  const ids = await toRemove(run, { forgotten: async () => listed }, now);
+  // A disk listed under SETTLE_MS ago stays this run. Said, so a list that's only settling doesn't read as empty.
+  const settling = new Set(
+    listed.filter(({ at }) => now - at < SETTLE_MS).map(({ id }) => id),
+  ).size;
+  const later =
+    settling === 0
+      ? ""
+      : ` ${settling} listed under ${SETTLE_MS / 60_000} minutes ago, removable after that.`;
   if (!values.delete) {
     for (const id of ids) console.log(`would remove ${id}`);
     console.log(
-      ids.length === 0
-        ? "No forgotten disk to remove."
-        : "Nothing was removed. Run again with --delete to remove them.",
+      (ids.length === 0
+        ? "No forgotten disk to remove now."
+        : "Nothing was removed. Run again with --delete to remove them.") +
+        later,
     );
     return;
   }
   const { gone, going, held } = await remove(run, list, ids);
   console.log(
-    `${gone.length} removed, ${going.length} still being removed, ${held.length} left`,
+    `${gone.length} removed, ${going.length} still being removed, ${held.length} left.${later}`,
   );
   for (const { id, why, on } of held) {
     console.log(`left ${id}: ${why}`);
