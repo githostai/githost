@@ -115,6 +115,8 @@ const stands = standsAfter(sentence);
     list-style: none;
   }
   .goal-line > summary::-webkit-details-marker { display: none; }
+  /* Its chevron hangs into the inset, so "Asked for" starts where "Its work" does, a row without one. */
+  .goal-line > summary::before { margin-inline-start: calc(-1 * (var(--chevron) + 0.25em + var(--space-inline))); } /* spacing: the chevron's own width and its gap, taken back */
   .goal-says { color: var(--fg-default); font-weight: var(--fw-medium); }
   /* Under its goal, not a section of its own: it takes back the column's gap, as the goal's buttons do. */
   .goal-call { margin: calc(var(--space-inline) - var(--gap-section)) 0 0; }

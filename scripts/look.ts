@@ -76,6 +76,8 @@ interface Seeded {
   issues: Record<string, number>;
   /** Each agent's newest session, by its short name. */
   sessions: Record<string, string>;
+  /** SEED_MORNING's: mara's own computer, joined and never turned on. */
+  laptop?: string | undefined;
 }
 
 // tests/ui is checked under its own config, with the DOM lib: imported by a name tsc doesn't follow, as

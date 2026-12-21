@@ -122,6 +122,12 @@ all.
   in the goal row, not the header. While it's in a turn with nothing asked of them, the line is "It needs nothing from
   you." Never between turns or once it's gone quiet, since an agent that's stuck without saying so looks the same as
   one getting on. Only the goal's own words are underlined in its row; where it stands follows them.
+- **A start held on its computer says so in place of Working** (`agent-header.ts` heldOf, from the runners the page
+  already reads): queued on its person's own computer that's off, the amber **Waiting for you**, and settings-pages'
+  line under it ("Waiting for you to start laptop: turn it on and run githost-runner there…", `lib/where.ts`
+  heldWords); on anyone else's, or one that's full, a plain **Waiting** with its line. A start no computer took within
+  repo's 15 minutes reads **Didn't start**, with what to do. A codespace's held start is its person's ask, said
+  where asks are.
 - **Buttons stay one line at every width,** the same height as the header's: none takes a phone's 44px minimum on
   its own, which made them taller than everything beside them.
 - **Where its work is** comes right under its goal, as "Its work" (`WorkWhere.astro`, from `lib/account/work-where.ts`). The

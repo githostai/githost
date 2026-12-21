@@ -2,7 +2,14 @@
 // tabs: its own page's and one of its sessions'. From what the page read; it asks nothing itself.
 import { agentPath, sessionsPath } from "../format.ts";
 import { PROFILE_TABS } from "../nav.ts";
-import type { AgentSession, Budget } from "../sessions";
+import * as Ending from "@githost/auth/ending";
+import type { AgentSession, Budget, Runner } from "../sessions";
+import {
+  didntStartWords,
+  heldWords,
+  neverTaken,
+  type HeldWords,
+} from "../where.ts";
 import {
   agentState,
   offOf,
@@ -58,6 +65,8 @@ export interface AgentHead {
   readonly uses: AgentKeys;
   /** Whether its next start runs on the viewer's own Claude login; undefined where its sessions aren't theirs to read. */
   readonly nextOnYourLogin: boolean | undefined;
+  /** Its start waits on its computer, or gave up waiting: said in place of Working (heldOf). */
+  readonly held: HeldShown | null;
   readonly owner: string;
   readonly labels: readonly { readonly text: string }[];
   readonly canAct: boolean;
@@ -126,8 +135,9 @@ export function headerOf(
     readonly fundedAt: number | null;
     readonly now: number;
   },
-  /** Its owner's runners, as the page already read them (none where it didn't): whether its computer is off. */
-  runners: Parameters<typeof offOf>[1],
+  /** Its owner's runners, as the page already read them (none where it didn't): whether its computer is off,
+   * or full, and whose it is. */
+  runners: readonly HeaderRunner[],
 ): AgentHead {
   const login = a.agent.login;
   const short = a.agent.name;
@@ -195,6 +205,10 @@ export function headerOf(
     newest,
     uses: a.uses,
     nextOnYourLogin: sessions?.yourLogin,
+    held:
+      gone || halt !== null
+        ? null
+        : heldOf(live, newest, runners, viewer.login),
     owner: a.agent.owner,
     labels: a.siteAdmin ? [{ text: "Administrator" }] : [],
     // Whoever may steer it may do all four today, so one flag.
@@ -300,3 +314,88 @@ export const tabsUnder = (
     count: null,
   },
 ];
+
+/** What the header reads of a runner: whether it's on, how full, and whose. */
+export type HeaderRunner = Pick<
+  Runner,
+  "id" | "name" | "kind" | "online" | "capacity" | "owner"
+> & {
+  readonly sessions: readonly unknown[];
+};
+
+/** A start that waits on its computer, or gave up waiting, in settings-pages' words (lib/where.ts). */
+export interface HeldShown {
+  readonly words: HeldWords;
+  /** It waits on the viewer: their own computer is off. */
+  readonly yours: boolean;
+  /** It gave up: no computer took it within 15 minutes. */
+  readonly didnt: boolean;
+}
+
+/**
+ * Whether its start waits on a computer that's off or full, from the runners the page already read
+ * (githost#666): its live session queued on one of its person's computers. Or whether its last start gave
+ * up, never taken (repo's runner queue, `never-taken`). A codespace's held start is its person's ask, said
+ * where asks are.
+ */
+export function heldOf(
+  live: AgentSession | undefined,
+  newest: AgentSession | undefined,
+  runners: readonly HeaderRunner[],
+  viewer: string,
+): HeldShown | null {
+  if (live !== undefined) {
+    if (!live.queued) return null;
+    const r = runners.find((x) => x.id === live.runner);
+    if (r === undefined || r.kind !== "local") return null;
+    const mine = r.owner === viewer;
+    if (!r.online)
+      return {
+        words: heldWords({
+          on: "computer",
+          name: r.name,
+          waits: "offline",
+          mine,
+        }),
+        yours: mine,
+        didnt: false,
+      };
+    if (r.sessions.length >= r.capacity)
+      return {
+        words: heldWords({
+          on: "computer",
+          name: r.name,
+          waits: "full",
+          running: r.sessions.length,
+          capacity: r.capacity,
+        }),
+        yours: false,
+        didnt: false,
+      };
+    return null;
+  }
+  // Its last start failed, and the reason is repo's: no computer took it (sessions.ts shownState, endedDetail).
+  if (
+    newest === undefined ||
+    newest.state !== "ended" ||
+    newest.endedWhy?.startsWith("failed") !== true
+  )
+    return null;
+  const ended = Ending.endedOf(
+    newest.endedWhy,
+    newest.endedBy,
+    null,
+    newest.place,
+    newest.stopCause,
+  );
+  if (!neverTaken(ended?.detail ?? null)) return null;
+  const r = runners.find((x) => x.id === newest.runner);
+  return {
+    words: didntStartWords(
+      r?.name ?? "its computer",
+      r !== undefined && r.owner === viewer,
+    ),
+    yours: false,
+    didnt: true,
+  };
+}
