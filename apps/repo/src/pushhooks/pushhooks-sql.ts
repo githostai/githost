@@ -22,6 +22,7 @@ import migration0011 from "../../migrations/pushhooks/0011-no-commits.sql";
 import migration0012 from "../../migrations/pushhooks/0012-no-comment-file.sql";
 import migration0013 from "../../migrations/pushhooks/0013-calls.sql";
 import migration0014 from "../../migrations/pushhooks/0014-start-refused.sql";
+import migration0016 from "../../migrations/pushhooks/0016-running.sql";
 import {
   REGISTERING_PER_DAY,
   RUNS_MAX,
@@ -57,6 +58,7 @@ const pushhooksMigrations: readonly Migration[] = [
         audit(storage.sql, repoId, null),
       ),
   },
+  { aspect: "pushhooks", version: 16, name: "running", sql: migration0016 },
 ];
 
 const DAY_MS = 86_400_000;
@@ -281,6 +283,47 @@ function insertRuns(
   return seqs;
 }
 
+/** How a run went, once it has ended. */
+interface PushHooksFinished {
+  readonly outcome: Run["outcome"];
+  readonly message: string | null;
+  readonly ms: number;
+  /** It asked githost for a change. */
+  readonly wrote: boolean;
+}
+
+/** A run's outcome; undefined: it isn't kept any more. */
+function selectOutcome(sql: SqlStorage, seq: number): string | undefined {
+  return sql
+    .exec<{ outcome: string }>(
+      "SELECT outcome FROM push_hook_runs WHERE seq = ?",
+      seq,
+    )
+    .toArray()[0]?.outcome;
+}
+
+/** The register.ts a run that was waiting runs. */
+function setRunBundle(sql: SqlStorage, seq: number, bundle: string): void {
+  sql.exec("UPDATE push_hook_runs SET bundle = ? WHERE seq = ?", bundle, seq);
+}
+
+/** A run that was going has ended: on its row, and on its schedule's when it's that one's last. */
+function finishRun(sql: SqlStorage, seq: number, r: PushHooksFinished): void {
+  sql.exec(
+    "UPDATE push_hook_runs SET outcome = ?, message = ?, ms = ?, wrote = ? WHERE seq = ?",
+    r.outcome,
+    r.message,
+    r.ms,
+    r.wrote ? 1 : 0,
+    seq,
+  );
+  sql.exec(
+    "UPDATE push_hook_schedules SET last_outcome = ? WHERE last_run = ?",
+    r.outcome,
+    seq,
+  );
+}
+
 /**
  * Something a hook asked for couldn't be done, found after its run was recorded (its effects are
  * their own messages): the run becomes `threw`, its message saying so after what it logged.
@@ -472,32 +515,51 @@ type RunDbRow = {
   readonly bundle: string | null;
   readonly at: number;
   readonly cause: string | null;
+  readonly wrote: number;
   readonly refused_agent: string | null;
   readonly refused_why: string | null;
 };
 
 const RUN_COLUMNS =
-  "seq, agent, ref, old, new, hook, event, outcome, message, ms, bundle, at, cause, refused_agent, refused_why";
+  "seq, agent, ref, old, new, hook, event, outcome, message, ms, bundle, at, cause, wrote, refused_agent, refused_why";
 
 function runOf({
   cause,
+  wrote,
   refused_agent: refusedAgent,
   refused_why: refusedWhy,
   ...r
 }: RunDbRow): RunRow {
-  // Written only by insertRuns from typed runs.
+  // Written only by insertRuns and finishRun from typed runs.
   const outcome = r.outcome as Run["outcome"];
   return {
     ...r,
     ...(cause === null ? {} : { cause: JSON.parse(cause) as RunCause }),
     event: r.event as Run["event"],
     outcome,
+    wrote: wrote === 1,
     startRefused: refusedAgent !== null,
     refusal:
       refusedAgent === null || refusedWhy === null
         ? null
         : { agent: refusedAgent, why: refusedWhy },
   };
+}
+
+/** Of the newest runs that stopped partway, how many are looked at for each hook's latest. */
+const STOPPED_LOOK_BACK = 100;
+
+/** Each hook's latest run that stopped partway, among the newest STOPPED_LOOK_BACK of them. */
+function selectStopped(sql: SqlStorage, drafts: boolean): RunRow[] {
+  const latest = new Map<string, RunRow>();
+  for (const r of sql.exec<RunDbRow>(
+    `SELECT ${RUN_COLUMNS} FROM push_hook_runs
+     WHERE outcome = 'stopped' AND draft <= ? ORDER BY seq DESC LIMIT ?`,
+    drafts ? 1 : 0,
+    STOPPED_LOOK_BACK,
+  ))
+    if (!latest.has(r.hook)) latest.set(r.hook, runOf(r));
+  return [...latest.values()];
 }
 
 /**
@@ -657,7 +719,12 @@ function setScheduleRun(
   );
 }
 
+export type { PushHooksFinished as Finished };
 export {
+  finishRun,
+  selectOutcome,
+  selectStopped,
+  setRunBundle,
   selectSchedules,
   insertSchedule,
   deleteSchedule,

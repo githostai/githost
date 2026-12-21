@@ -197,6 +197,26 @@ function callBack(context: Ctx.Context, now: number): void {
 }
 
 /**
+ * Hand `job` to the connected runner now, on its newest socket: a workflow job, taken as it's asked
+ * (jobs-ops.ts enqueueWorkflow). Whether it went; if not, a socket that connects within the grace is
+ * handed it again with what it holds, and one lost drops it.
+ */
+function give(
+  context: Ctx.Context,
+  job: RunnerQueue.Job,
+  now: number,
+): boolean {
+  const newest = liveSockets(context, now)[0];
+  return newest !== undefined && send(newest, { kind: "job", job });
+}
+
+/** Ask the connected runner for a report now, not at its next: something its answer says can't wait. */
+function askReport(context: Ctx.Context, now: number): void {
+  const newest = liveSockets(context, now)[0];
+  if (newest !== undefined) send(newest, { kind: "report" });
+}
+
+/**
  * The last socket went, at `now` and `how`: the row says so (1 W) and the grace starts, at whose end its
  * owner hears. It hears now of a shutdown, which is meant, and of a socket found silent, long quiet.
  */
@@ -293,8 +313,10 @@ export {
   STALE_MS,
   WATCH_MS,
   accept,
+  askReport,
   closed,
   connected,
+  give,
   nextWatch,
   offer,
   online,

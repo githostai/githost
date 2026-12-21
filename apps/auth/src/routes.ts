@@ -7,6 +7,7 @@
 // issuer for a purpose; runner claims; a raw credential (the exchange routes only); or anonymous.
 
 import type { IssuerName } from "@githost/lib/claims";
+import { CODESPACE_STOP } from "@githost/lib/codespace-stop";
 import {
   FRONTS,
   anonymous,
@@ -1224,6 +1225,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/:name/machine/:op",
+    accepts: [principal, service(FRONTS, "machine")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "Its person in one of their own codespaces' machine, from its page: the door's op carried through its queue (1), which is told them by their own seal and name, and the answer returned as it is. A shell is a WebSocket relayed here, which ends once the codespace is deleted or their account ends. `down` and `tunnel` aren't a page's. 404 to anyone but the person, whatever their role elsewhere, as for one that doesn't exist.",
+  },
+  {
+    aspect: "codespace",
+    method: "PUT",
+    path: "/codespaces/:name/machine/:op",
+    accepts: [principal, service(FRONTS, "machine")],
+    subrequests: 1,
+    rows: { read: 10, written: 0 },
+    summary:
+      "What its person writes in one of their own codespaces (a file, a draft, a commit): as GET /codespaces/:name/machine/:op, its body passed through and the answer streamed back. 404 to anyone but the person.",
+  },
+  {
+    aspect: "codespace",
     method: "PATCH",
     path: "/codespaces/:name",
     accepts: [principal],
@@ -1294,6 +1315,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
   },
   {
     aspect: "codespace",
+    method: "GET",
+    path: "/codespaces/held/:id",
+    accepts: [service(["auth"], "codespace-held")],
+    subrequests: 0,
+    rows: { read: 10, written: 0 },
+    summary:
+      "{name, displayName, held, why}: which of this person's codespaces an agent's start waits in, and why (sandbox, sign-in, not-standing-by, or null when nothing holds it), for that agent's page. Asked only by the agent's own object, for its own live session's runner (carryMachine). 404 for any id that isn't one of theirs.",
+  },
+  {
+    aspect: "codespace",
     method: "POST",
     path: "/codespaces/opened",
     accepts: [runner],
@@ -1311,6 +1342,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 12, written: 4 },
     summary:
       "Whether this person may still use codespaces on one's repository, asked again and kept (`accessEndedAt`), since something it rests on changed (the githost-member-left consumer): the repository, as them (1), then its owner's rule, GET /codespaces/use (1). 204; 404 for one that's gone; a failure when it can't be asked, and nothing kept changes.",
+  },
+  {
+    aspect: "codespace",
+    method: "POST",
+    path: "/codespaces/owner-stop",
+    accepts: [service(["repo"], CODESPACE_STOP)],
+    subrequests: 0,
+    rows: { read: 40, written: 25 },
+    summary:
+      "An organization's owner stops the one codespace the claim names (its Tenant's POST /codespaces/list/:id/stop): it saves its disk and shuts, by its queue after, and is in the person's audit log. {state, stateAt}, as it then is. 404 unless it's this person's and on a repository of that organization.",
   },
   {
     aspect: "place",

@@ -105,11 +105,11 @@ A team's member count (`teams.members`, kept by triggers on `team_members`) stil
 
 An organization says who may use codespaces on its private repositories: everyone who can read them, chosen people, or nobody. The answer is its Tenant's (`GET /codespaces/use`), worked out from its own rows each time. A private fork asks its original's owner too.
 
-**The person's Account asks, and keeps the answer.** Each codespace is a row in its person's Account. When access ends, the row says since when (`accessEndedAt`). If the question can't be asked, nothing kept changes.
+**The person's Account asks, and keeps the answer.** Each codespace is a row in its person's Account. When access ends, the row says since when (`accessEndedAt`), and from then the codespace doesn't open for them, by any way in (`requireOpener`, `stillOpens` in codespace-open-ops.ts), whoever pays for it: the code is the organization's, and it took it back. If the question can't be asked, nothing kept changes.
 
 **A change is a reason to ask again, never the answer.** Triggers on the rows the rule reads mark whose answer may have changed (`org_codespaces_due`), and the Tenant's queue sends those Accounts "look again", 100 a run. The message can arrive twice or late, and an old "no" that came last would stand.
 
-**The owners' list is a copy, told by each Account.** `CodespaceTold` counts the changes its owner hasn't heard, and the Account's queue sends the codespace as it is when it sends. One on a public repository is copied but not shown (`seen`), so it's on the list as soon as the repository is private. It says since when the person may not use codespaces there (`accessEndedAt`), so the list can say when it goes. The copy holds no name, branch or address. Stop hands the owner a claim that names that one codespace and does nothing else (`packages/lib/src/codespace-stop.ts`).
+**The owners' list is a copy, told by each Account.** `CodespaceTold` counts the changes its owner hasn't heard, and the Account's queue sends the codespace as it is when it sends. One on a public repository is copied but not shown (`seen`), so it's on the list as soon as the repository is private. It says since when the person may not use codespaces there (`accessEndedAt`), so the list can say when it goes. The copy holds no name, branch or address. Stop has the Tenant sign a claim that names that one codespace (`packages/lib/src/codespace-stop.ts`), and the person's Account takes it at one route, `POST /codespaces/owner-stop`, and nowhere else. The claim is the API's to carry and is never in an answer, so an owner gets no way in.
 
 ## In a repository
 
