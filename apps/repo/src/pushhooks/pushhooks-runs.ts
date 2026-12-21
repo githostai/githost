@@ -15,7 +15,7 @@
 import type * as Acts from "../acts/acts.ts";
 import type { EventRequest } from "@githost/hooks/contract";
 import { CALLS_WALL_MS } from "@githost/hooks/contract";
-import type { RegisteredHook } from "@githost/hooks/types";
+import type { FetchTarget, RegisteredHook } from "@githost/hooks/types";
 import { CLAIMS_MS } from "@githost/lib/claims";
 import { HttpError } from "@githost/lib/http-error";
 import * as Queue from "@githost/lib/queue";
@@ -70,8 +70,8 @@ type Began =
   | {
       readonly state: "run";
       readonly attempt: number;
-      /** Whether it may call out: false once register.ts says it doesn't. */
-      readonly calls: boolean;
+      /** Where it may call: empty once register.ts says it calls nowhere. */
+      readonly to: readonly FetchTarget[];
       readonly request: EventRequest;
       readonly hook: Pick<RegisteredHook, "name" | "start">;
       readonly after: After;
@@ -291,10 +291,13 @@ async function begin(
       now,
     );
     PushHooksSql.setRunBundle(sql, m.run, bundle);
+    // What it sends elsewhere githost can't see, so a hook that may call outside counts as having
+    // asked for a change from the start: one githost loses track of ends stopped, never sent twice.
+    if (hook.fetch?.includes("https") === true) CallsSql.markWrote(sql, m.run);
     return {
       state: "run",
       attempt,
-      calls: hook.fetch !== undefined,
+      to: hook.fetch ?? [],
       request: requestOf(context, { bundle }, code, got.input),
       hook: {
         name: hook.name,

@@ -1,0 +1,11 @@
+---
+title: "Move what's left to the next sprint"
+date: "2026-12-21"
+order: 9
+docs:
+  label: "Set its fields"
+  href: "/docs/using/projects#set-its-fields"
+---
+
+In a Project table grouped by an iteration, **Move items to…** on a group's heading moves its items to another
+iteration in one go, and **Undo** puts them back.
