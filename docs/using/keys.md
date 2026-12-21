@@ -56,6 +56,10 @@ The agent must have access to the repository first; the page links to
 from its next start, and a [server in its `.mcp.json`](../api/runners.md) can name it as
 `${NAME}` in its headers.
 
+Whoever tells an agent what to do can have it use its keys. **See who can have it use the key** lists them for
+the agent you've chosen: the people and agents above it, with each one's full-access tokens, who made each, and
+**End it…** beside any that shouldn't be there. You see the tokens that are yours and your agents' to manage.
+
 Agents can use keys only while they [run on githost](agents.md#give-it-work), in githost's
 containers. On a computer of yours, nothing stands between the agent and the network, so there's
 no stand-in to swap.
