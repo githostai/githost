@@ -84,9 +84,12 @@ export function Running({ whose }: { whose: Whose }): ReactNode {
     };
   }, [whose]);
 
-  const forwarding = seen.ports.find(
-    (p) => p.port === open && p.address === null,
+  // Only what the machine can name: an app somebody started here runs as them, so its program is known. A port with
+  // none is the machine's own (its ssh, githostd), or on a walk's host, the host's; listed, it read as "an app 22".
+  const apps = seen.ports.flatMap((p) =>
+    p.program === null ? [] : [{ ...p, program: p.program }],
   );
+  const forwarding = apps.find((p) => p.port === open && p.address === null);
   const command =
     forwarding === undefined
       ? ""
@@ -102,8 +105,8 @@ export function Running({ whose }: { whose: Whose }): ReactNode {
         }
       }}
     >
-      {seen.ports.map((p) => {
-        const what = p.program ?? "an app";
+      {apps.map((p) => {
+        const what = p.program;
         const words = (
           <>
             <span className="ws-app-what">{what}</span>
