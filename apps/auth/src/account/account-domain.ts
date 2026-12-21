@@ -628,6 +628,8 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "GET /codespaces":
         return CodespaceDomain.list(access, new URL(request.url));
+      case "GET /codespaces/use":
+        return await CodespaceDomain.use(access, new URL(request.url));
       case "GET /codespaces/:name":
         return CodespaceDomain.get(access, params["name"] ?? "");
       case "POST /codespaces":
@@ -867,6 +869,8 @@ class AccountDomain extends DurableObject<Env> {
         return await SessionDomain.postCovered(access);
       case "POST /session/heard":
         return await SessionDomain.postHeard(access, request);
+      case "PUT /session/machine-ask":
+        return await SessionDomain.putMachineAsk(access, request);
       case "PUT /session/listed":
         return await SessionDomain.putListed(access, request);
       case "GET /transcripts/:session":

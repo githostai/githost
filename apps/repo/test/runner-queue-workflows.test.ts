@@ -34,6 +34,7 @@ function ports(orgOwners: readonly number[] = []): Ctx.Ports {
     sendLink: async () => {},
     sendRemoved: async () => {},
     sendSaid: async () => {},
+    sendHelds: async () => {},
     orgOwners: async (_orgId, ids) =>
       ids.filter((id) => orgOwners.includes(id)),
     askPlace: async () => undefined,
