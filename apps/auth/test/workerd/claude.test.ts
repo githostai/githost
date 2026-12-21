@@ -166,6 +166,20 @@ describe("what the start form asks", () => {
       secret: "CLAUDE_CODE_OAUTH_TOKEN",
     });
 
+    // One not made yet is asked about too, by a page that would make it: only a secret for every agent is for it.
+    const next = async () =>
+      field(
+        (await call("person", await seal("person"), "GET", "/claude?agent=new"))
+          .body,
+        "credential",
+      );
+    expect(await next()).toEqual({
+      state: "not-chosen",
+      secret: "CLAUDE_CODE_OAUTH_TOKEN",
+    });
+    await answers({ kept: true });
+    expect(await next()).toEqual({ state: "kept" });
+
     // The keys object not answering isn't "there's none", and nobody else is told.
     await answers({ kept: true }, true);
     expect((await ask()).status).toBe(503);

@@ -21,6 +21,7 @@ export const PROSE: ReadonlySet<string> = new Set([
   "sentence",
   "text",
   "why",
+  "words",
 ]);
 /** A title is shown to edit beside the prose, but a post of nothing else isn't one to keep. */
 const TITLES: ReadonlySet<string> = new Set(["title", "commit_title"]);

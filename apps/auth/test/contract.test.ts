@@ -17,6 +17,7 @@ import { CAPS_FIXTURES } from "./fixtures/caps.ts";
 import { RUNNER_FIXTURES } from "./fixtures/runner.ts";
 import { SERVICE_FIXTURES } from "./fixtures/service.ts";
 import { SESSION_FIXTURES } from "./fixtures/session.ts";
+import { STOP_FIXTURES } from "./fixtures/stop.ts";
 
 const ROUTE_FIXTURES = [
   ...Object.values(ACCOUNT_FIXTURES),
@@ -29,6 +30,7 @@ const ROUTE_FIXTURES = [
   ...Object.values(AGENTS_FIXTURES),
   ...Object.values(RUNNER_FIXTURES),
   ...Object.values(SESSION_FIXTURES),
+  ...Object.values(STOP_FIXTURES),
 ];
 
 /** The service scope's paths: the typed routes and the public ones share the Worker's path space. */

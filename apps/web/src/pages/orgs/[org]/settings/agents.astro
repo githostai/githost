@@ -9,7 +9,7 @@ import AgentsPanel from "../../../../components/AgentsPanel.astro";
 import Button from "../../../../components/Button.astro";
 import Flash from "../../../../components/Flash.astro";
 import SettingsLayout from "../../../../layouts/SettingsLayout.astro";
-import { agentsAction, listOwned, type ShownToken } from "../../../../lib/account/agents";
+import { agentsAction, listOwned, type SentAgent, type ShownToken } from "../../../../lib/account/agents";
 import { readOrg } from "../../../../lib/account/orgs";
 import { exactly, keyAt, keyLinks, keyQuery, nameKey } from "../../../../lib/paging";
 import { orgAgentsPath, orgAgentsSettingsPath, settingsPath } from "../../../../lib/format";
@@ -22,11 +22,12 @@ const here = orgAgentsSettingsPath(o.login);
 const tokensFor = (login: string, q: Record<string, string> = {}) => `${settingsPath("tokens")}?${new URLSearchParams({ for: login, ...q })}`;
 
 let formError: string | null = null;
+let sent: SentAgent | null = null;
 let shown: ShownToken | null = null;
 if (Astro.request.method === "POST") {
   const r = await agentsAction(services, await Astro.request.formData(), { owner: o, here });
   if (r !== null && "redirect" in r) return Astro.redirect(r.redirect, 303);
-  if (r !== null && "formError" in r) formError = r.formError;
+  if (r !== null && "formError" in r) ({ formError, sent } = r);
   if (r !== null && "shown" in r) shown = r.shown;
 }
 
@@ -57,6 +58,7 @@ const note = flash(Astro.url);
       heading={`${o.login}'s agents`}
       showForm={showForm}
       formError={formError}
+      sent={sent}
       confirm={q.get("confirm")}
       confirmLogin={q.get("login")}
       empty={`No agents yet. Create one per job ${o.login} runs (reviewing, deploying, triage), so each has its own tokens and history.`}
