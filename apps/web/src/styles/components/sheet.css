@@ -18,11 +18,7 @@
 }
 /* Tone: the edge mixed toward a role, for a sheet whose state is the point (ready to merge). */
 .sheet.tone-success {
-  border-color: color-mix(
-    in oklab,
-    var(--fg-success) 35%,
-    var(--border-default)
-  );
+  border-color: color-mix(in oklab, var(--fg-success) 35%, var(--border-default));
 }
 .sheet-rows {
   list-style: none;
