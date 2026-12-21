@@ -48,6 +48,8 @@ export interface Mod {
   readonly last: LastRun | null;
   /** It may call this repository's API as it runs (its matcher's `fetch`). */
   readonly calls: boolean;
+  /** It may call addresses outside githost as it runs. */
+  readonly outside: boolean;
   /** Its latest run that stopped partway, however old: someone may need to look at what it did. */
   readonly stopped: Stopped | null;
   /** What the agents it started have spent, as this reader may see it; null: it starts none. */
@@ -327,6 +329,18 @@ export function canOf(
   return `${base} A mod that calls its API can also manage ${what}, but can't merge or change what anyone wrote.`;
 }
 
+/** How a hook names a secret it sends, exactly: the hooks Worker's door matches the same (apps/hooks/src/door.ts). */
+const PLACEHOLDER = /\$\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
+
+/** The lines of register.ts (`source`) that name secret `name`, from 1: what taking it back would touch. */
+export function linesNaming(source: string, name: string): readonly number[] {
+  return source
+    .split("\n")
+    .flatMap((line, i) =>
+      [...line.matchAll(PLACEHOLDER)].some((m) => m[1] === name) ? [i + 1] : [],
+    );
+}
+
 /** The mods a repository's register.ts registered, in its order; `words` as lastOf has it. */
 export function modsOf(
   listing: Listing | null,
@@ -380,6 +394,7 @@ export function modsOf(
       next: plan?.next ?? null,
       last,
       calls: h.fetch?.includes("githost") === true,
+      outside: h.fetch?.includes("https") === true,
       stopped: halted === undefined ? null : { at: halted.at },
       spent: h.start === undefined ? null : (line?.spent ?? null),
     };

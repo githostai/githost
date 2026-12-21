@@ -50,6 +50,20 @@ void describe("other services' keys", () => {
     assert.equal(kindOf("anthropic_api_key")?.name, "Anthropic API Key");
   });
 
+  void it("finds both tokens of a Claude sign-in file", () => {
+    const access = `${body(93)}AA`;
+    const refresh = body(95);
+    const file = JSON.stringify({
+      claudeAiOauth: {
+        accessToken: `sk-ant-oat01-${access}`,
+        refreshToken: `sk-ant-ort01-${refresh}`,
+      },
+    });
+    assert.deepEqual(secrets(file), [access, refresh]);
+    // As a tool's output holds it, escaped inside another string.
+    assert.deepEqual(secrets(JSON.stringify(file)), [access, refresh]);
+  });
+
   void it("names one page for each type, where a key of it is ended", () => {
     const pages = new Map<string, string>();
     for (const { type, name, end } of formats) {
