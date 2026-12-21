@@ -20,6 +20,7 @@ const MAX_VIEWS: typeof Projects.MAX_VIEWS = 50;
 const MAX_PASTE: typeof Projects.MAX_PASTE = 50;
 const MAX_PASTE_REPOS: typeof Projects.MAX_PASTE_REPOS = 5;
 const MAX_COLLABORATORS: typeof Projects.MAX_COLLABORATORS = 100;
+const MAX_TEAM_COLLABORATORS: typeof Projects.MAX_TEAM_COLLABORATORS = 100;
 const MAX_OPTIONS: typeof Projects.MAX_OPTIONS = 50;
 const MAX_ITERATIONS_SAVED: typeof Projects.MAX_ITERATIONS_SAVED = 100;
 const MAX_COPIED_DRAFTS: typeof Projects.MAX_COPIED_DRAFTS = 100;
@@ -756,21 +757,22 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/access",
     accepts: READ,
-    subrequests: 4,
-    // Every collaborator: 106 read beside 100 (projects-rows.test.ts).
-    rows: { read: 50 + MAX_COLLABORATORS, written: 0 },
+    subrequests: 5,
+    // Every collaborator, twice: which are agents, then as they stand once the directory has said
+    // which of those are gone (projects-rows.test.ts).
+    rows: { read: 50 + 2 * MAX_COLLABORATORS, written: 0 },
     summary:
-      "Projects.FramedAccess (an admin's): every collaborator with their role, and the base role on the Project. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "Projects.FramedAccess (an admin's): every collaborator with their role, but agents retired or revoked, and the base role on the Project. The Tenant (1), the directory for its agents (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
   {
     aspect: "projects",
     method: "PUT",
     path: "/base-role",
     accepts: WRITE,
-    subrequests: 4,
-    rows: { read: 50 + MAX_COLLABORATORS, written: 20 },
+    subrequests: 5,
+    rows: { read: 50 + 2 * MAX_COLLABORATORS, written: 20 },
     summary:
-      "{role: none | read | write | admin} (an admin's, an organization's Project): what every member may do here, recorded in the audit log → Projects.FramedAccess. 422 on a person's Project. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
+      "{role: none | read | write | admin} (an admin's, an organization's Project): what every member may do here, recorded in the audit log → Projects.FramedAccess. 422 on a person's Project. The Tenant (1), the directory for its agents (1), and for items from other owners the directory (1) and two more owners' Tenants (2).",
   },
   {
     aspect: "projects",
@@ -792,9 +794,9 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "PUT",
     path: "/collaborators/teams",
     accepts: WRITE,
-    subrequests: 5,
+    subrequests: 6,
     summary:
-      "{teams: [{teamId, role}]} (an admin's, an organization's Project): each of its organization's teams given a role here, or none to take it away; a member of the team holds at least that role, as a person, never an agent → Projects.FramedCollaborators. At most MAX_TEAM_COLLABORATORS teams (422). 422 on a person's Project. The Tenant (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory's copy for the team's page (1).",
+      "{teams: [{teamId, role}]} (an admin's, an organization's Project): each of its organization's teams given a role here, or none to take it away; a member of the team holds at least that role, as a person, never an agent → Projects.FramedCollaborators. At most MAX_TEAM_COLLABORATORS teams (422). 422 on a person's Project. The Tenant (1), the directory for its agents (1), and for items from other owners the directory (1) and two more owners' Tenants (2), then the directory's copy for the team's page (1).",
     // The Project, its fields, collaborators (≤ 100) and teams (≤ 100, read three times); written:
     // each team changed (≤ 100) and its audit entry.
     rows: { read: 600, written: 250 },
@@ -863,7 +865,7 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: [ADMIN],
     subrequests: 1,
     summary:
-      "?after=: a page of a table at the snapshot's moment {columns, rows, next}; `people` and `repositories` name the accounts and repositories its rows hold, from the directory (1).",
+      "?after=: a page of a table at the snapshot's moment {columns, rows, next}; `people` and `repositories` name the accounts and repositories its rows hold, from the directory (1), and `teams` its organization's teams, from its owner's Tenant (1).",
     rows: { read: 2 * PAGE_ROWS + 10, written: 2 },
   },
   {
@@ -895,9 +897,14 @@ const PROJECTS_ROUTES: readonly Route[] = [
     accepts: [RESTORE],
     subrequests: 3,
     summary:
-      "{columns, rows}: a page staged, its ids made this instance's → {staged}. The directory, for a page of `people` (3) or of `repositories` (1).",
+      "{columns, rows}: a page staged, its ids made this instance's → {staged}. The directory, for a page of `people` (3) or of `repositories` (1); the owner's Tenant, for a page of `teams` (1).",
     rows: {
-      read: PROJECT_PEOPLE + PROJECT_REPOS + 2 * PAGE_ROWS + 20,
+      read:
+        PROJECT_PEOPLE +
+        PROJECT_REPOS +
+        MAX_TEAM_COLLABORATORS +
+        2 * PAGE_ROWS +
+        20,
       written: 2 * PAGE_ROWS + 10,
     },
   },
@@ -906,11 +913,16 @@ const PROJECTS_ROUTES: readonly Route[] = [
     method: "POST",
     path: "/restore/:restore/commit",
     accepts: [RESTORE],
-    subrequests: 3,
+    subrequests: 4,
     summary:
-      "The staged rows made the Project, private → {rows, repositories}. The directory's row (1), counts (1) and status (1).",
+      "The staged rows made the Project, private → {rows, repositories}. The directory's row (1), counts (1), status (1) and teams (1).",
     rows: {
-      read: 2 * PROJECT_ROWS + PROJECT_PEOPLE + PROJECT_REPOS + 100,
+      read:
+        2 * PROJECT_ROWS +
+        PROJECT_PEOPLE +
+        PROJECT_REPOS +
+        2 * MAX_TEAM_COLLABORATORS +
+        100,
       written:
         PROJECT_ROWS * (PER_ROW + 1) +
         PROJECT_PEOPLE +

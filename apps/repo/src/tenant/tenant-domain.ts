@@ -157,6 +157,7 @@ import type * as Views from "./views/views.ts";
 import * as WaitingOps from "./waiting/waiting-ops.ts";
 import * as WaitingSql from "./waiting/waiting-sql.ts";
 import type * as Usage from "./usage/usage.ts";
+import { countItems } from "@githost/lib/row-meter-part";
 import { meterRows } from "@githost/lib/row-meter";
 import { isNamed, noteUnnamed } from "@githost/lib/object-name";
 import { reads, type Reads } from "@githost/directory/d1";
@@ -1229,6 +1230,7 @@ class TenantDomain extends DurableObject<Env> {
         const body = await readObject(request);
         if (!isStrs(body.names))
           return contract("names must be a list of names");
+        countItems(body.names.length);
         return json(DirectoryOps.byName(context, reader, body.names, now));
       }
       case "GET /directory/repos/shown":
@@ -1325,6 +1327,16 @@ class TenantDomain extends DurableObject<Env> {
       }
       case "GET /reach/grants/:accountId":
         return json(ReachOps.grantOf(context, param(params, "accountId")));
+      case "GET /reach/grants/:accountId/backup":
+        return json(ReachOps.endOf(context, param(params, "accountId")));
+      case "PUT /reach/grants/:accountId/backup":
+        return json(
+          ReachOps.restoreHome(
+            context,
+            param(params, "accountId"),
+            await readObject(request),
+          ),
+        );
       case "GET /reach/key-standing":
         return json(await ReachKeysOps.keyStanding(context, keyQueryOf(url)));
       case "GET /reach/key-saver":

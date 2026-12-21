@@ -887,11 +887,7 @@ export default function Transcript(p: Props) {
         flush();
         if (day !== "" || (p.end ?? Date.now()) - p.start > 20 * 3600_000)
           add(
-            <li
-              key={`d${r.n}-${out.length}`}
-              className="tx-day"
-              role="separator"
-            >
+            <li key={`d${r.n}-${out.length}`} className="tx-day">
               <span>{d}</span>
             </li>,
           );

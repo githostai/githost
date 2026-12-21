@@ -99,6 +99,12 @@ const FANOUT_ROWS = 32;
  */
 const FANOUT_DESTS = 20;
 
+/**
+ * Log rows tellTenantNow reads at most, so the request that hides a repository reads a fixed few more
+ * rows. The fan-out runs when a write commits, so a hiding edit usually finds only its own.
+ */
+const TELL_ROWS = 8;
+
 /** The fan-out's queued message: one per repository while it waits (the queue coalesces it). */
 interface FanoutMessage {
   readonly type: "replication/fanout";
@@ -998,6 +1004,62 @@ async function fanoutNow(context: Repo.Context): Promise<void> {
   if ((await fanout(context)) === "more") ensureFanout(context);
 }
 
+/**
+ * The owner's Tenant's part of what the fan-out hasn't sent, sent now, in the request: an edit's or a
+ * delete's that hides the repository from some who could read it (repo-ops.ts editRepo). Every listing
+ * and search asks the Tenant who may see a repository, so until the Tenant has it, they could still
+ * find what was just hidden. One call: the items for the Tenant as it is now, up to a delivery's limits, in
+ * order. The cursor and what's held are left as they are, so the fan-out still sends everything, and the
+ * Tenant acks again what it already took (ingest-ops.ts deliver).
+ *
+ * Where it can't close the window, the fan-out does, by its own retries: a Tenant that's behind, or
+ * that fails this call, and a backlog past TELL_ROWS or a delivery's limits, where the hiding item
+ * is the one left out. The edit answers as it would anyway. A 503 would give its caller nothing to do: a retried edit
+ * finds the repository already hidden, and tells no one.
+ */
+async function tellTenantNow(context: Repo.Context): Promise<void> {
+  const { sql } = context;
+  const { tenantId, epoch } = context.entity;
+  const dest = destOf("tenant", tenantId);
+  if (ReplicationSql.selectBehind(sql, dest) !== undefined) return;
+  const repo = RepoSql.select(sql);
+  if (repo === undefined) return;
+  const done = ReplicationSql.selectFanoutDone(sql);
+  const items: ReplicationSql.HeldItem[] = [];
+  let bytes = 0;
+  // Read as the fan-out would, and rolled back (as `pending`): what it queues is the fan-out's to do.
+  const rolledBack = new Error("tellTenantNow: rolled back");
+  try {
+    context.storage.transactionSync(() => {
+      for (const row of EventsSql.logAfter(
+        sql,
+        Math.floor(done / SLOTS) - 1,
+        TELL_ROWS,
+      )) {
+        if (row.type === "repo.transferred") break;
+        for (const i of itemsOf(context, repo, row)) {
+          if (i.seq <= done || i.kind !== "tenant" || i.id !== tenantId)
+            continue;
+          const item = JSON.stringify(i.body);
+          if (
+            i.epoch !== epoch ||
+            items.length >= MAX_DELIVER_EVENTS ||
+            bytes + item.length > MAX_DELIVER_BYTES
+          )
+            throw rolledBack;
+          items.push({ seq: i.seq, epoch: i.epoch, item });
+          bytes += item.length;
+        }
+      }
+      throw rolledBack;
+    });
+  } catch (error) {
+    if (error !== rolledBack) throw error;
+  }
+  // Nothing more to do on a failure: the fan-out sends the same, and retries.
+  if (items.length > 0) await send(context, "tenant", tenantId, items, 0);
+}
+
 /** One item past the fan-out's cursor, as it would be sent: tests' view of the stream. */
 interface Pending {
   /** `tenant:<tenantId>` or `inbox:<accountId>`. */
@@ -1141,6 +1203,7 @@ export {
   fanout,
   fanoutNow,
   fanoutQueued,
+  tellTenantNow,
   forgetPending,
   holdUnsent,
   inboxOutbox,

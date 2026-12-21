@@ -4458,7 +4458,7 @@ void describe("server rendering", () => {
     );
     assert.match(
       joining,
-      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, with the Claude Code signed in there\. When it stops, they stop\./,
+      /While githost-runner is running on Sam(?:'|&#39;)s MacBook, agents you allow can work there, in Claude Code\. When it stops, they stop\./,
     );
     assert.match(joining, /Not this computer Add this computer/);
     const poll = await fetch(`${base}${joinPath}?poll=1`, {
@@ -4483,7 +4483,9 @@ void describe("server rendering", () => {
       /href="\/agents"[^>]*>Start an agent on Sam(?:'|&#39;)s MacBook</,
     );
     const refused = await post(joinPath, { action: "refuse" });
-    assert.match(await refused.text(), /wasn(?:'|&#39;)t added/);
+    const no = await refused.text();
+    assert.match(no, /You didn(?:'|&#39;)t add Sam(?:'|&#39;)s MacBook/);
+    assert.match(no, /githost-runner there says the same\./);
     // A new capacity is the queue's too, so lowering it bites.
     const sized = await post("/settings/runners/r1", {
       action: "capacity",

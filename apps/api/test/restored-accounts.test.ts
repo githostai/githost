@@ -112,7 +112,7 @@ describe("PUT /api/admin/accounts/:name", () => {
     }
   });
 
-  it("rebuilds an agent at its owner with S(api, admin), its creator and its grant to come", async () => {
+  it("rebuilds an agent at its owner with S(api, admin) on the caller's seal, its creator and its grant to come", async () => {
     const w = fakeWorld();
     const r = await put(w, {
       auth: "Bearer " + w.accounts.admin.token,
@@ -157,10 +157,11 @@ describe("PUT /api/admin/accounts/:name", () => {
       mayStart: true,
       createdAt: null,
     });
+    // On the caller's own seal, so auth sees whether it's the instance's restore (#188).
     expect(await claimAt(made, "auth")).toEqual({
       iss: "api",
       purpose: "admin",
-      acting: "for",
+      acting: "on",
     });
   });
 
@@ -210,6 +211,54 @@ describe("PUT /api/admin/accounts/:name", () => {
       expect(refused.status, JSON.stringify(bad)).toBe(400);
     }
     // Refused before the owner is asked: nothing is made.
+    expect(
+      w.sent.slice(sent).filter((s) => s.path === "/agents/restore"),
+    ).toEqual([]);
+  });
+
+  it("passes on when an agent's access ended, from the instance's restore alone: a time, null as never, absent as absent, and refuses one that isn't a time (#188)", async () => {
+    const w = fakeWorld({
+      engine: (s) =>
+        s.path.startsWith("/restore/running")
+          ? { status: 200, body: { running: true } }
+          : undefined,
+    });
+    const seal = await instanceExportSeal({
+      purpose: "instance-restore/0f8e7a8e-9a51-4f7b-8a0b-6b1f8f3c2d10",
+      forId: 101,
+    });
+    const restoreWith = (name: string, more: object, auth = "Bearer " + seal) =>
+      put(w, {
+        auth,
+        body: {
+          name: "mona/" + name,
+          owner: "mona",
+          token: false,
+          restore: { creator: "mona", grant: null, may_start: true, ...more },
+        },
+      });
+    const ended = "2026-12-01T10:00:00.000Z";
+    expect((await restoreWith("ended", { endedAt: ended })).status).toBe(201);
+    expect(w.sent.at(-1)?.body).toMatchObject({
+      name: "ended",
+      endedAt: Date.parse(ended),
+    });
+    expect((await restoreWith("never", { endedAt: null })).status).toBe(201);
+    expect(w.sent.at(-1)?.body).toMatchObject({ name: "never", endedAt: null });
+    expect((await restoreWith("unsaid", {})).status).toBe(201);
+    expect(w.sent.at(-1)?.body).not.toHaveProperty("endedAt");
+    const sent = w.sent.length;
+    for (const bad of ["yesterday", 1_500, "1970-01-01T00:00:00.000Z", {}]) {
+      const refused = await restoreWith("garbled", { endedAt: bad });
+      expect(refused.status, JSON.stringify(bad)).toBe(400);
+    }
+    // A site administrator's own request doesn't carry an end: its home would skip reading an ending.
+    const admin = await restoreWith(
+      "theirs",
+      { endedAt: null },
+      "Bearer " + w.accounts.admin.token,
+    );
+    expect(admin.status).toBe(403);
     expect(
       w.sent.slice(sent).filter((s) => s.path === "/agents/restore"),
     ).toEqual([]);
@@ -572,6 +621,70 @@ describe("the invitations and makers a restore puts back (#197)", () => {
       200,
       { unresolved: ["mona/scout", "acceptance/nobody"] },
     ]);
+  });
+
+  it("sets what a restored agent's home keeps of it, its end and the repositories that gave it keys, the restore's alone (#188)", async () => {
+    const w = running();
+    const path = "/api/admin/accounts/mona%2Fscout/home";
+    const ended = "2026-12-01T10:00:00.000Z";
+    const r = await call(w, "PUT", path, {
+      auth: await asRestore(),
+      body: { endedAt: ended, keyRepos: ["acceptance/pin"] },
+    });
+    expect(r.status).toBe(204);
+    const sent = w.sent.filter((s) => s.to === "tenant");
+    expect(sent.map((s) => [s.method, s.name])).toEqual([["PUT", "t101"]]);
+    expect(sent[0]?.path).toMatch(/^\/reach\/grants\/\d+\/backup$/);
+    expect(sent[0]?.body).toMatchObject({
+      endedAt: Date.parse(ended),
+      keyRepos: [expect.any(Number)],
+    });
+    const [tenant] = sent;
+    if (tenant === undefined) throw new Error("no call to the Tenant");
+    expect(await claimAt(tenant, "repo")).toEqual({
+      iss: "api",
+      purpose: "instance-restore",
+      acting: "for",
+    });
+    // Never ended there: none here. Absent: the end there stays as it is.
+    for (const [body, told] of [
+      [
+        { endedAt: null, keyRepos: [] },
+        { endedAt: null, keyRepos: [] },
+      ],
+      [{ keyRepos: [] }, { keyRepos: [] }],
+    ] as const) {
+      expect(
+        (await call(w, "PUT", path, { auth: await asRestore(), body })).status,
+      ).toBe(204);
+      expect(w.sent.at(-1)?.body).toEqual(told);
+    }
+    // An earlier end gives back what was given since: a site administrator's token doesn't move it.
+    const before = w.sent.length;
+    const admin = await call(w, "PUT", path, {
+      auth: "Bearer " + w.accounts.admin.token,
+      body: { endedAt: null, keyRepos: [] },
+    });
+    expect(admin.status).toBe(403);
+    for (const body of [
+      { endedAt: "yesterday", keyRepos: [] },
+      { endedAt: 1_500, keyRepos: [] },
+      {},
+      { keyRepos: ["pin"] },
+    ])
+      expect(
+        (await call(w, "PUT", path, { auth: await asRestore(), body })).status,
+        JSON.stringify(body),
+      ).toBe(422);
+    expect(
+      (
+        await call(w, "PUT", "/api/admin/accounts/mona/home", {
+          auth: await asRestore(),
+          body: { keyRepos: [] },
+        })
+      ).status,
+    ).toBe(422);
+    expect(w.sent.slice(before).filter((s) => s.to === "tenant")).toEqual([]);
   });
 
   it("is the restore's alone, and takes nothing malformed", async () => {

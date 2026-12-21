@@ -1606,10 +1606,11 @@ fn an_upgrade_installed_while_an_agent_works_is_switched_to_and_its_git_still_fe
     let go = home.join("agents/works/go");
     {
         let mut m = seen.lock().unwrap();
+        // A start doesn't wait for its clones: `work` is moved into place, whole, when it's made.
         m.steps = vec![(
             "Bash".to_string(),
             json!({
-                "command": "git -C work fetch -q origin && echo fetched-before && while [ ! -f go ]; do sleep 1; done; git -C work fetch -q origin && echo fetched-after",
+                "command": "until [ -d work ]; do sleep 1; done; git -C work fetch -q origin && echo fetched-before && touch before; until [ -f go ]; do sleep 1; done; git -C work fetch -q origin && echo fetched-after",
                 "description": "x", "timeout": 600000
             }),
         )];
@@ -1617,11 +1618,8 @@ fn an_upgrade_installed_while_an_agent_works_is_switched_to_and_its_git_still_fe
     }
     start(&fake, "works", TRIES, json!([{ "url": url }]));
     assert!(
-        within(120, || fake
-            .calls("/api/runner/report")
-            .iter()
-            .any(|c| c.2["sessions"].to_string().contains("s-works"))),
-        "the session never showed"
+        within(120, || home.join("agents/works/before").exists()),
+        "its git didn't fetch before the switch"
     );
 
     // As install.ps1 does it.

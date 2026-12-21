@@ -7,5 +7,5 @@ docs:
   href: "/docs/using/pull-requests#the-merge-queue"
 ---
 
-Add a pull request to the merge queue and it merges once its checks pass against main as it will
-be, so a busy main stays green.
+Add a pull request to the merge queue and its checks run on top of main and whatever is ahead
+of it in the queue. It merges once they pass, so a busy main stays green.

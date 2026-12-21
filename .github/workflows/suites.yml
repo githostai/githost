@@ -42,6 +42,10 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      # GitHub gives the whole organization 20 machines. A full run of main has about 18 jobs and took nearly all of
+      # them, while everyone else's checks waited. With 8 it should still end with its longest suite (gate.ts --plan
+      # lists the longest first).
+      max-parallel: 8
       matrix:
         # At night, the whole system's tests (pnpm test:system), in four parts: one after another on one of
         # githost's machines, they take about as long as a job may. Node deals the files out by name, so a
