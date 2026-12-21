@@ -30,9 +30,9 @@ When a program can act on it, a last line says which kind it is, `remote: githos
 
 ### `not permitted: outside this agent's ref scope`
 
-Your grant, or your token, keeps you to some refs, such as `refs/heads/agents/<you>/**`, and this
+Your access to this repository, or your token, keeps you to some refs, such as `refs/heads/agents/<you>/**`, and this
 ref is outside them. Push to a branch inside your scope, or propose the change:
-`git push origin HEAD:refs/for/main`. `GET /api/v3/agents/<owner>/<name>/grant` shows an agent's patterns.
+`git push origin HEAD:refs/for/main`.
 [Access](access.md#give-someone-access-to-a-repository)
 
 ### `protected: merge a pull request instead (git push origin HEAD:refs/for/<branch>)`
@@ -160,11 +160,6 @@ Your role on the repository is below what that act takes, for example
 A fine-grained token is missing a permission, and the message names the one to add. Make a token
 with it. [Tokens](access.md#personal-access-tokens-pats)
 
-### `outside this agent's grant: <permission>:<level>`, `this agent's grant has expired`
-
-Your grant doesn't cover this. Whoever manages your grant can widen it: your owner, or an agent above
-you. [Agents that start agents](agents.md#agents-that-start-agents)
-
 ### `<agent> is capped by <login>, who has only <role> here`
 
 The person you act for has less access to this repository than you were given, and an agent never does
@@ -189,12 +184,6 @@ Sign out, sign in with your identity provider, and make the full-access token ag
 
 You tried to make a token for a revoked agent. Restore it first.
 [Revoke, restore, retire](agents.md#revoke-restore-retire)
-
-### `A person chose this grant on <when>, and only a person who manages it widens it past that (<what>)`
-
-A person set this agent's grant, or yours, and an agent may add only what lies within their choice.
-Leave `<what>` out, or ask the person who owns the agent, or an owner of its organization, to widen
-it. [Agents that start agents](agents.md#agents-that-start-agents)
 
 ## Merging a pull request
 

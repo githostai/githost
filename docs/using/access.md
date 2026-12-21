@@ -225,18 +225,19 @@ listed. githost shows you the organization, repositories, permissions and expira
 it makes the token. Choose **No expiration** if the script runs for as long as you use it. Within the
 token's own permissions and repositories, it can:
 
-- make the organization's agents, each with a grant that fits inside the token, and choose for each
+- make the organization's agents, giving each a role on repositories the token names, and choose for each
   whether it can make agents of its own;
-- give them a role, at most what the agent's grant gives and never admin, on the repositories it names (the token needs `metadata: read`);
-- make an agent's grant wider or narrower, as long as it fits inside the token before and after;
+- give them a role on those repositories, or change it (the token needs `metadata: read`);
 - replace an agent's token: its old tokens end, and the agents it made stay;
 - revoke an agent, and with it the agents it made.
 
-It can't restore a revoked agent, and it can't touch an agent whose grant is wider than the token or
-that has none. It works only while you own the organization. Revoking the token leaves its agents
-working, with the grants it gave them, and the page offers to show them to you so you can decide about
+It gives read, or triage where the token writes `issues` and `pull_requests`, or write where it writes `contents` and
+`workflows` too, since an agent that writes can change workflow files. It never gives maintain or admin.
+
+It can't restore a revoked agent, and it can't manage one that has a role past what the token may give. It works only while you own the organization. Revoking the token leaves its agents
+working, with the roles it gave them, and the page offers to show them to you so you can decide about
 each. **Agents it made or changed**, under the token in your list, shows every agent it made, issued a token for or
-changed the grant of, at any time, as does `GET /api/v3/user/tokens/<id>/agents`.
+changed the roles of, at any time, as does `GET /api/v3/user/tokens/<id>/agents`.
 
 The tokens of agents you started are under **Settings › Agents**; see [Agents](agents.md).
 
@@ -264,10 +265,10 @@ working, so go on at step 4.
    methods**, then revoke tokens you didn't make under **Settings › Tokens**.
 3. **Connected apps.** End any you didn't approve under **Settings › Connections**. A token can't
    connect one, but whoever had yours may have had more than the token.
-4. **Agents.** A full-access token can make agents, change their grants, replace their tokens, and
+4. **Agents.** A full-access token can make agents, change their roles, replace their tokens, and
    restore ones you revoked. They go on working once it's revoked. **Agents it made or changed**, under the token on
-   **Settings › Tokens**, lists the ones it made, issued a token for or changed the grant of, and revokes
-   the ones you pick. Check the grant of each one you keep. Look too under
+   **Settings › Tokens**, lists the ones it made, issued a token for or changed the roles of, and revokes
+   the ones you pick. Check where each one you keep works. Look too under
    **Settings › Agents**, and each organization's **Agents** page if you own one. Revoking an agent
    revokes the agents it made too. Check the tokens of the agents you keep.
 5. **Computers.** A token can't add a computer: that takes you, signed in yourself, and a yes on the
