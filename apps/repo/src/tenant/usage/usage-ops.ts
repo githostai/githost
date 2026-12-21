@@ -295,6 +295,7 @@ function warningsOf(limits: Usage.Limits, m: Meters): Usage.Warning[] {
 function storageNotice(limits: Usage.Limits, used: number): string | undefined {
   if (limits.unlimited || levelOf(used, limits.storageBytes) === 0)
     return undefined;
+  const at = refusedAt(limits.storageBytes, limits.grace);
   return (
     "storage " +
     formatBytes(used) +
@@ -304,9 +305,12 @@ function storageNotice(limits: Usage.Limits, used: number): string | undefined {
     String(pct(used, limits.storageBytes)) +
     "%) on the " +
     limits.label +
-    " plan. Over " +
-    formatBytes(refusedAt(limits.storageBytes, limits.grace)) +
-    ", pushes and uploads are refused. Free space or upgrade: " +
+    " plan. " +
+    // Past where refusing starts, it says pushes are refused now, not that they would be.
+    (used >= at
+      ? "Pushes and uploads are refused until it's under " + formatBytes(at)
+      : "Over " + formatBytes(at) + ", pushes and uploads are refused") +
+    ". Free space or upgrade: " +
     limits.page
   );
 }

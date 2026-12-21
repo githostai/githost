@@ -315,9 +315,15 @@ function warningsOf(
         String(pct(storage.used, storage.included)) +
         "%) on the " +
         label +
-        " plan. Over " +
-        PlanConfig.formatBytes(at) +
-        ", pushes and uploads are refused. Free space or upgrade.",
+        " plan. " +
+        // Past where refusing starts, it says pushes are refused now, not that they would be.
+        (storage.used >= at
+          ? "Pushes and uploads are refused until it's under " +
+            PlanConfig.formatBytes(at) +
+            ". Free space or upgrade."
+          : "Over " +
+            PlanConfig.formatBytes(at) +
+            ", pushes and uploads are refused. Free space or upgrade."),
     });
   }
   if (ci.included !== null && ci.used >= ci.included * 0.8) {
