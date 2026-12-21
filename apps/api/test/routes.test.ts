@@ -125,7 +125,13 @@ function runnerWorld(): FakeWorld {
               ? { status: 200, body: { bytes: 1, final: false } }
               : s.path === "/session/ends"
                 ? { status: 200, body: {} }
-                : undefined,
+                : s.path === "/codespaces/credential"
+                  ? // Its worst: refused, with who decided named (the directory, 1).
+                    {
+                      status: 200,
+                      body: { token: null, why: "not-allowed", by: 9 },
+                    }
+                  : undefined,
     runnerQueue: (s) =>
       s.path === "/"
         ? {
@@ -211,6 +217,7 @@ const RUNNER_CALLS: readonly (readonly [
     true,
   ],
   ["POST", "/api/runner/report", "/api/runner/report", {}, true],
+  ["POST", "/api/runner/credential", "/api/runner/credential", undefined, true],
   [
     "POST",
     "/api/runner/sessions/:id/token",
@@ -6364,6 +6371,7 @@ describe("each route's subrequest bound", () => {
       "POST /api/runner/jobs/:id/ack": 2,
       "POST /api/runner/sessions/:id/state": 2,
       "POST /api/runner/report": 2,
+      "POST /api/runner/credential": 3,
       "POST /api/runner/ended": 2,
       "POST /api/runner/ran": 2,
       "POST /api/runner/limited": 3,
