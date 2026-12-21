@@ -7,7 +7,7 @@ import type * as Account from "../account/account.ts";
 import * as AccountOps from "../account/account-ops.ts";
 import * as SessionOps from "./session-ops.ts";
 
-/** GET /machine/:op, PUT /machine/file: a person in the agent's machine, its answer as it comes. */
+/** GET /machine/:op, PUT /machine/:op: a person in the agent's machine, its answer as it comes. */
 async function machine(
   access: Account.ContextAccess,
   op: string,

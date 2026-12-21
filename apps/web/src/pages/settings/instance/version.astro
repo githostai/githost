@@ -76,7 +76,7 @@ const note = flash(Astro.url);
             {heard === "waiting" && " It hasn't looked for newer versions yet. It will within about a day."}
           </p>
           {heard === "stale" && (
-            <p><strong>{v.heardAt === null ? "It has never heard of newer versions, so there may be one." : <>githost last heard on <Time at={v.heardAt} format="date" />, so there may be a newer version.</>}</strong> It couldn't read the list from GitHub{v.heardAt !== null && " since"}. <a href={CHANGELOG}>See the changelog</a></p>
+            <p><strong>githost {v.heardAt === null ? "hasn't been able to read the list of releases from GitHub" : <>hasn't been able to read the list of releases from GitHub since <Time at={v.heardAt} format="date" /></>}, so there may be a newer version.</strong> <a href={CHANGELOG}>See the changelog</a></p>
           )}
         </div>
       </div>
@@ -91,7 +91,7 @@ const note = flash(Astro.url);
             <input type="checkbox" name="look" checked={v.reading} aria-describedby="look-hint" />
             <span class="vr-look-label">Look for newer versions</span>
           </label>
-          <p class="vr-hint" id="look-hint">Once a day, githost reads its public list of releases from GitHub. GitHub can see your site's domain, and the people who make githost can't. Without it, this page can't tell you about a security fix.</p>
+          <p class="vr-hint" id="look-hint">Once a day, githost reads its public list of releases from GitHub. GitHub sees which site is asking. The people who make githost don't. Without it, this page can't tell you about a security fix.</p>
         </div>
         <div class="set-foot"><Button type="submit">Save</Button></div>
       </form>

@@ -818,7 +818,7 @@ const CALLS = {
       arg(f, 0),
       new Request("https://web" + f.path),
     ),
-  "PUT /machine/file": (f: AnyFixture, sent: Sent[]) =>
+  "PUT /machine/:op": (f: AnyFixture, sent: Sent[]) =>
     SessionClient.machine(
       machineAccount(f, sent),
       refOf(f),

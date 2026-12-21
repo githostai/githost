@@ -7884,7 +7884,14 @@ void describe("server rendering", () => {
       await (await as(page, SESSION)).text(),
       /Not looking for newer versions\./,
     );
+    // Back on after days off, nothing heard since: it says it may be missing one, never "nothing newer".
     await save({ look_was: "off", look: "on" });
+    const stale = await (await as(page, SESSION)).text();
+    assert.match(
+      stale,
+      /hasn(?:'|&#39;)t been able to read the list of releases from GitHub since <time[^>]*>[^<]+<\/time>, so there may be a newer version\./,
+    );
+    assert.doesNotMatch(stale, /Nothing newer|Not looking for newer/);
   });
 
   void test("an administrator names an owner of an organization nobody can run", async () => {
