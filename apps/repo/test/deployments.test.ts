@@ -28,6 +28,7 @@ import { testSeal } from "./seal.ts";
 import { overDeclared, rowsOf, type Use } from "./rows-of.ts";
 import { OBJECT_ROUTES, OBJECT_ROWS } from "../src/routes.ts";
 import environmentCount from "../migrations/deployments/0003-filters-and-count.sql";
+import replacedLogs from "../migrations/deployments/0004-replaced-logs.sql";
 
 const OWNER = 11;
 const STRANGER = 22;
@@ -511,7 +512,12 @@ describe("deployments", () => {
     const first = deployment(
       await as(stub, OWNER, "GET", "/deployments/" + String(one)),
     );
-    expect(first.state).toBe("inactive");
+    // Its log is still its own: what it did is what someone looks for once another replaced it.
+    expect(first).toMatchObject({
+      state: "inactive",
+      environmentUrl: "https://qa.example",
+      logUrl: "https://ci.example/1",
+    });
     const history = await as(
       stub,
       STRANGER,
@@ -523,6 +529,12 @@ describe("deployments", () => {
         (s) => s.state,
       ),
     ).toEqual(["inactive", "success", "in_progress"]);
+    // The status that replaced it names no log of its own.
+    expect(
+      (history.body as { items: Deployments.StatusVal[] }).items.map(
+        (s) => s.logUrl,
+      ),
+    ).toEqual(["", "https://ci.example/1", ""]);
     expect(
       status(
         await as(
@@ -715,6 +727,55 @@ describe("the environments' count (migrations/deployments/0003)", () => {
     await as(stub, OWNER, "PUT", "/environments/c", { rules: [] });
     expect(await total()).toBe(4);
     expect(await counted()).toBe(4);
+  });
+});
+
+describe("a replaced deployment's log (migrations/deployments/0004)", () => {
+  it("reads back the log each deployment replaced before it had, and changes no other", async () => {
+    const stub = await repo(nextRepo++, fakes());
+    const deploy = async (...statuses: readonly object[]): Promise<number> => {
+      const { deploymentId } = deployment(
+        await as(stub, OWNER, "POST", "/deployments", {
+          ref: "main",
+          requiredContexts: [],
+        }),
+      );
+      for (const s of statuses)
+        expect(
+          (
+            await as(
+              stub,
+              OWNER,
+              "POST",
+              "/deployments/" + String(deploymentId) + "/statuses",
+              s,
+            )
+          ).status,
+        ).toBe(201);
+      return deploymentId;
+    };
+    const log = "https://ci.example/";
+    const replaced = await deploy({ state: "success", logUrl: log + "1" });
+    // Its success named no log, so it had none to lose.
+    const unlogged = await deploy(
+      { state: "in_progress", logUrl: log + "2" },
+      { state: "success" },
+    );
+    const failed = await deploy({ state: "failure" });
+    const live = await deploy({ state: "success", logUrl: log + "4" });
+    // As it stood at 0003: a replaced deployment kept its newest status's log, which was none.
+    await sqlOf(stub, (sql) => {
+      sql.exec("UPDATE deployments SET log_url = '' WHERE state = 'inactive'");
+      sql.exec(replacedLogs);
+    });
+    const logs = await Promise.all(
+      [replaced, unlogged, failed, live].map(
+        async (id) =>
+          deployment(await as(stub, OWNER, "GET", "/deployments/" + String(id)))
+            .logUrl,
+      ),
+    );
+    expect(logs).toEqual([log + "1", "", "", log + "4"]);
   });
 });
 

@@ -224,6 +224,8 @@ interface Report {
 
 /** A report as the directory has it. */
 interface FoundReport extends Report {
+  /** Retired for good; found only where a tool asks for those too. */
+  readonly retired: boolean;
   /** Whether its owner is an organization. */
   readonly ofOrg: boolean;
 }
@@ -251,16 +253,17 @@ function ownerLogin(ctx: ToolContext): string {
   return slash < 0 ? login : login.slice(0, slash);
 }
 
-/** `agent`, found in the directory (1 read), or the tool error saying why not. */
+/** `agent`, found in the directory (1 read), live unless `which` says otherwise, or the tool error saying why not. */
 async function reportOf(
   ctx: ToolContext,
   a: ToolArgs,
+  which: "live" | "retired-too" = "live",
 ): Promise<FoundReport | ToolResult> {
   const given = str(a, "agent");
   if (given === undefined || !LOGIN.test(given))
     return badArguments("agent is a login");
   const login = given.includes("/") ? given : ownerLogin(ctx) + "/" + given;
-  const found = (await agentsByLogins(ctx.directory, [login])).get(
+  const found = (await agentsByLogins(ctx.directory, [login], which)).get(
     login.toLowerCase(),
   );
   if (found === undefined)
@@ -274,6 +277,7 @@ async function reportOf(
     login: found.login,
     owner: found.ownerId,
     ofOrg: found.ownerType === "Organization",
+    retired: found.retiredAt !== undefined,
   };
 }
 
@@ -1679,10 +1683,10 @@ const retireAgent: Tool = {
   bound: 2,
   write: true,
   async handler(a, ctx) {
-    const report = await reportOf(ctx, a);
+    const report = await reportOf(ctx, a, "retired-too");
     if (!isReport(report)) return report;
     // The Account decides who may (its owner, its chain, an organization's owner, an
-    // administrator); a repeat is a no-op there, so this answers the same twice.
+    // administrator), of one retired already too: a repeat changes nothing there.
     await ctx.call("auth", (token) =>
       AgentsClient.retireAgent(
         at(ctx, token),
@@ -1690,6 +1694,12 @@ const retireAgent: Tool = {
         { reason: null },
       ),
     );
+    if (report.retired)
+      return toolResult(
+        false,
+        { agent: report.login, retired: true, already: true },
+        report.login + " is already retired: nothing changed.",
+      );
     return toolResult(
       false,
       { agent: report.login, retired: true },
