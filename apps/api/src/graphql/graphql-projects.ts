@@ -232,6 +232,7 @@ class ProjectData {
       readonly archived: Projects.Archived;
       readonly first: number;
       readonly after: string | undefined;
+      readonly query: string;
     },
   ): Promise<Projects.FramedItems> {
     return this.itemPages.get(String(id) + JSON.stringify(q), () =>
@@ -1426,23 +1427,26 @@ class ProjectNode {
       throw unprocessable(
         "A Project's items page forward here: use first and after.",
       );
-    const query = given(a.query) ?? "";
-    if (query.trim() !== "")
-      throw unprocessable(
-        "Filtering a Project's items by `query` isn't served yet.",
-      );
+    // GitHub's Projects filter, as a view's (Projects.archivedOf): is:archived in it reads the
+    // archived items, as archivedStates does.
+    const { archived: inQuery, rest: query } = Projects.archivedOf(
+      given(a.query) ?? "",
+    );
     const states = given(a.archivedStates) ?? ["NOT_ARCHIVED"];
     const archived: Projects.Archived =
-      states.includes("ARCHIVED") && states.includes("NOT_ARCHIVED")
-        ? "all"
-        : states.includes("ARCHIVED")
-          ? "yes"
-          : "no";
+      inQuery === "yes"
+        ? "yes"
+        : states.includes("ARCHIVED") && states.includes("NOT_ARCHIVED")
+          ? "all"
+          : states.includes("ARCHIVED")
+            ? "yes"
+            : "no";
     const first = Math.max(0, Math.min(100, given(a.first) ?? 30));
     const after = given(a.after);
     if (
       first === 0 &&
       archived === "no" &&
+      query === "" &&
       after === undefined &&
       this.counts !== undefined
     )
@@ -1461,6 +1465,7 @@ class ProjectNode {
       archived,
       first,
       after: after === "" ? undefined : after,
+      query,
     });
     const project = ProjectNode.ofFramed(this.ctx, got);
     const texts = new ItemTexts(this.ctx, this.projectId, got.page.rows);
@@ -1476,7 +1481,8 @@ class ProjectNode {
         hasNextPage: got.page.after !== null,
         hasPreviousPage: after !== undefined,
         startCursor: edges[0]?.cursor ?? null,
-        endCursor: edges.at(-1)?.cursor ?? null,
+        // The page's own: a query's pages go on by place, not by item (projects-ops.ts queried).
+        endCursor: got.page.after ?? edges.at(-1)?.cursor ?? null,
       },
     };
   }
@@ -2347,6 +2353,56 @@ const NO_PATCH: Projects.ItemPatch = {
   expect: null,
 };
 
+/** A User's (or an agent's, answering as one) account id, from its global id; NOT_FOUND for any other. */
+function accountOfNode(userId: string): number {
+  let decoded = "";
+  try {
+    decoded = atob(userId);
+  } catch {
+    decoded = "";
+  }
+  const n = /^(?:U|BOT)_(\d{1,15})$/.exec(decoded)?.[1];
+  if (n === undefined)
+    throw new GqlFail(
+      "NOT_FOUND",
+      "Could not resolve to a User with the global id of '" + userId + "'.",
+    );
+  return Number(n);
+}
+
+/**
+ * People and agents by their global ids, as a Project names them (a draft's assignees): one batch of
+ * the directory (1). A retired agent, an organization or an id that's no one is NOT_FOUND.
+ */
+async function peopleOf(
+  ctx: ProjectsContext,
+  userIds: readonly string[],
+): Promise<Projects.ProjectPerson[]> {
+  const asked = userIds.map((u) => ({ userId: u, id: accountOfNode(u) }));
+  const named = await failing(
+    namedByIds(
+      ctx.projects.deps.directory,
+      asked.map((a) => a.id),
+    ),
+  );
+  return asked.map((a) => {
+    const agent = named.agents.get(a.id);
+    const account = named.accounts.get(a.id);
+    const person: Projects.ProjectPerson | undefined =
+      agent !== undefined && agent.retiredAt === undefined
+        ? { id: agent.id, login: agent.login, type: "Bot" }
+        : account !== undefined && account.type === "User" && a.id > 0
+          ? { id: account.id, login: account.login, type: "User" }
+          : undefined;
+    if (person === undefined)
+      throw new GqlFail(
+        "NOT_FOUND",
+        "Could not resolve to a User with the global id of '" + a.userId + "'.",
+      );
+    return person;
+  });
+}
+
 async function patchItem(
   ctx: ProjectsContext,
   projectId: number,
@@ -2850,43 +2906,16 @@ const projectMutations = {
       const userId = given(c.userId);
       if (userId === undefined)
         throw unprocessable("A collaborator names a userId.");
-      let decoded = "";
-      try {
-        decoded = atob(userId);
-      } catch {
-        decoded = "";
-      }
-      const n = /^(?:U|BOT)_(\d{1,15})$/.exec(decoded)?.[1];
-      if (n === undefined)
-        throw new GqlFail(
-          "NOT_FOUND",
-          "Could not resolve to a User with the global id of '" + userId + "'.",
-        );
-      return { id: Number(n), userId, role: c.role };
+      return { userId, role: c.role };
     });
     // People and owned agents together: one batch (1).
-    const named = await failing(
-      namedByIds(
-        ctx.projects.deps.directory,
-        asked.map((a) => a.id),
-      ),
+    const people = await peopleOf(
+      ctx,
+      asked.map((a) => a.userId),
     );
-    const sets = asked.map((a): Projects.CollaboratorSet => {
-      const agent = named.agents.get(a.id);
-      const account = named.accounts.get(a.id);
-      const person: Projects.ProjectPerson | undefined =
-        agent !== undefined && agent.retiredAt === undefined
-          ? { id: agent.id, login: agent.login, type: "Bot" }
-          : account !== undefined && account.type === "User" && a.id > 0
-            ? { id: account.id, login: account.login, type: "User" }
-            : undefined;
-      if (person === undefined)
-        throw new GqlFail(
-          "NOT_FOUND",
-          "Could not resolve to a User with the global id of '" +
-            a.userId +
-            "'.",
-        );
+    const sets = asked.map((a, k): Projects.CollaboratorSet => {
+      const person = people[k];
+      if (person === undefined) throw new Error("a collaborator wasn't named");
       return {
         person,
         role:
@@ -2973,12 +3002,12 @@ const projectMutations = {
     ctx: ProjectsContext,
   ) {
     const { projectId } = idOf(i.projectId, ["ProjectV2"]);
-    if ((given(i.assigneeIds) ?? []).length > 0)
-      throw unprocessable("A draft's assignees aren't served yet.");
+    const asked = given(i.assigneeIds) ?? [];
     const got = await failing(
       ProjectsClient.addDraft(ctx.projects.access, projectId, {
         title: i.title,
         body: given(i.body) ?? "",
+        assignees: asked.length === 0 ? [] : await peopleOf(ctx, asked),
       }),
     );
     return {
@@ -2999,10 +3028,19 @@ const projectMutations = {
     ctx: ProjectsContext,
   ) {
     const n = idOf(i.draftIssueId, ["DraftIssue"]);
-    if (given(i.assigneeIds) !== undefined)
-      throw unprocessable("A draft's assignees aren't served yet.");
+    const asked = given(i.assigneeIds);
     const item = await patchItem(ctx, n.projectId, n.key ?? 0, {
-      draft: { title: given(i.title) ?? null, body: given(i.body) ?? null },
+      draft: {
+        title: given(i.title) ?? null,
+        body: given(i.body) ?? null,
+        // GitHub's assigneeIds are the whole set: [] takes everyone off.
+        assignees:
+          asked === undefined
+            ? null
+            : asked.length === 0
+              ? []
+              : await peopleOf(ctx, asked),
+      },
     });
     const c = item.item.content;
     if (c.type !== "DraftIssue")

@@ -19,7 +19,12 @@
 // an issue meanwhile).
 
 import { HttpError } from "@githost/lib/http-error";
-import { repoByName } from "@githost/directory/read";
+import {
+  accountsByLogins,
+  agentsByLogins,
+  repoByName,
+} from "@githost/directory/read";
+import type * as Projects from "@githost/repo/projects";
 import * as ProjectsClient from "@githost/repo/projects-client";
 import {
   contentFacts,
@@ -239,6 +244,54 @@ export interface Typed {
   readonly title: string;
   readonly body: string;
   readonly repo: string;
+  /** A draft's assignees as typed: logins, an agent's as owner/name, by commas or spaces. */
+  readonly assignees: string;
+}
+
+/** The logins typed for a draft's assignees, once each, in the order typed. */
+export function loginsTyped(typed: string): string[] {
+  const seen = new Map<string, string>();
+  for (const l of typed.split(/[\s,]+/)) {
+    const login = l.replace(/^@/, "");
+    if (login !== "" && !seen.has(login.toLowerCase()))
+      seen.set(login.toLowerCase(), login);
+  }
+  return [...seen.values()];
+}
+
+/**
+ * A draft's assignees by login, as a Project names them: the directory's people and agents, one read
+ * each (2, together). A login that's no one here is named, so the form can say which.
+ */
+async function assigneesNamed(
+  s: Services,
+  logins: readonly string[],
+): Promise<Projects.ProjectPerson[] | { readonly unknown: string }> {
+  if (logins.length === 0) return [];
+  s.budget.spend("directory accounts by login");
+  s.budget.spend("directory agents by login");
+  const r = await s.directory();
+  const [people, agents] = await Promise.all([
+    accountsByLogins(
+      r,
+      logins.filter((l) => !l.includes("/")),
+    ),
+    agentsByLogins(
+      r,
+      logins.filter((l) => l.includes("/")),
+    ),
+  ]);
+  const named: Projects.ProjectPerson[] = [];
+  for (const login of logins) {
+    const agent = agents.get(login.toLowerCase());
+    const account = people.get(login.toLowerCase());
+    if (agent !== undefined)
+      named.push({ id: agent.id, login: agent.login, type: "Bot" });
+    else if (account !== undefined && account.type === "User")
+      named.push({ id: account.id, login: account.login, type: "User" });
+    else return { unknown: login };
+  }
+  return named;
 }
 
 /** A write that changed nothing, or not everything: the view drawn again with what was typed. */
@@ -289,6 +342,7 @@ async function saveDraft(
   typed: Typed,
   was: string,
   expect: number | null,
+  assignees: readonly Projects.ProjectPerson[] | null,
 ): Promise<"saved" | "theirs" | "issue"> {
   const patch = (at: number | null) =>
     onProject(s, "project draft", (a) =>
@@ -296,7 +350,7 @@ async function saveDraft(
         values: [],
         named: [],
         archived: null,
-        draft: { title: typed.title, body: typed.body },
+        draft: { title: typed.title, body: typed.body, assignees },
         position: null,
         expect: at,
       }),
@@ -339,6 +393,7 @@ export async function paneWrite(
     title: get("title").trim(),
     body: get("body"),
     repo: get("repo").trim(),
+    assignees: get("assignees"),
   };
   const was = get("was");
   const expect = ID.test(get("expect")) ? Number(get("expect")) : null;
@@ -481,9 +536,26 @@ export async function paneWrite(
         422,
         `A body is at most ${MAX_BODY.toLocaleString("en-US")} characters, and this is ${typed.body.length.toLocaleString("en-US")}. Nothing was changed.`,
       );
+    // The assignees as typed, when they're not what the form was drawn with: the whole set.
+    const logins = loginsTyped(typed.assignees);
+    const changedWho =
+      op === "draft" &&
+      logins.join(",").toLowerCase() !==
+        loginsTyped(get("assignees_was")).join(",").toLowerCase();
+    if (logins.length > 10)
+      return refused(
+        422,
+        "A draft has at most 10 assignees. Nothing was changed.",
+      );
+    const who = changedWho ? await assigneesNamed(s, logins) : null;
+    if (who !== null && "unknown" in who)
+      return refused(
+        422,
+        `No person or agent here is named ${who.unknown}. Nothing was changed.`,
+      );
     // Converting saves what's typed above it first, so the issue opens with it.
     if (op === "draft" || (await draftMark(typed)) !== was) {
-      const how = await saveDraft(s, found.id, itemId, typed, was, expect);
+      const how = await saveDraft(s, found.id, itemId, typed, was, expect, who);
       if (how === "issue")
         return refused(
           409,

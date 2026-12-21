@@ -231,6 +231,7 @@ function endingOut(
     exhausted: false,
     by: renewer ?? login(s.endedBy),
     place: s.place,
+    cause: s.stopCause,
   });
   return e === null
     ? null

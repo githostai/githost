@@ -25,6 +25,7 @@ const VIEW: Session.View = {
   workdir: "/w",
   endedAt: null,
   endedWhy: null,
+  stopCause: null,
   unheardAt: null,
   wakeRefused: null,
   waitsUntil: null,
