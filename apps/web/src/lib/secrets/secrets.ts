@@ -390,6 +390,8 @@ export interface Chosen {
     readonly total: number;
     readonly items: readonly Choice[];
   };
+  /** An agent gave it to one it made, which keeps it in a list saved without its maker. */
+  readonly passedOn: boolean;
 }
 
 export const NONE_CHOSEN: Chosen = {
