@@ -13,7 +13,7 @@ const ROWS: readonly (readonly [string, string, RegExp])[] = [
   [
     "waiting",
     "agents-routes",
-    /^Agents routes harbor\/agents-routes Waiting for you .*It says it's done, and waits for your Done or Not yet\. It's still working meanwhile\..*You asked for .* agents-routes says it's done\./,
+    /^Agents routes harbor\/agents-routes Waiting for you .*It says it's done, and waits for your review of .+ and your Done or Not yet on its goal\. It's still working meanwhile\..*Done marks the goal met, and agents-routes stops working toward it\..*You asked for .* agents-routes says it's done\./,
   ],
   ["asked", "ledger-check", /Waiting for you/],
   ["working", "tide-tables", /It needs nothing from you/],

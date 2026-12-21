@@ -3,7 +3,7 @@
  * What a reader can do with an agent's goal, where the goal is shown (/agents' line under the words,
  * components/agents/GoalBeside.astro; the agent's own page):
  *
- * - When the agent says it's done and the reader may answer: "Done…" or "Not yet…", each with a few
+ * - When the agent says it's done and the reader may answer: what each answer does, then "Done…" or "Not yet…", each with a few
  *   words the agent reads and the goal keeps (what shows it's met, what's missing). Where somebody else
  *   set it, it says they haven't answered, and the reader's buttons are the quiet ones.
  * - Otherwise, for whoever may change it: "Change goal…", or "Set its next goal…" after Done, whether
@@ -69,6 +69,8 @@ const id = (part: string) => `goal-${part}-${String(agentId)}`;
 {asks ? (
   <div class="gf-acts">
     {!mine && <p class="gf-other">{nameOf(g.setBy)} set it, and hasn't answered yet. You can answer for them.</p>}
+    {/* What each answer does, said before it's opened: a reader choosing between two closed buttons can't see the forms' labels. */}
+    <p class="gf-other">Done marks the goal met, and {shown} stops working toward it. Not yet sends it back to the goal with what you say is missing.</p>
     {(["done", "not_yet"] as const).map((verdict) => {
       const field = id(verdict === "done" ? "done" : "why");
       const missing = called === "no-reason" && acted?.verdict === verdict;

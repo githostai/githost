@@ -118,8 +118,12 @@ all.
   Colleagues see none of this but that it says it's done, and nothing once it is; a stranger sees no goal at all.
 - **What it needs from you is the header's second line.** A goal that says it's done, to someone who may answer it,
   puts **Waiting for you** in the badge in place of Working, timed from when it said so, and "It says it's done, and
-  waits for your Done or Not yet." under it, adding "It's still working meanwhile." if it is. The goal's words stay
-  in the goal row, not the header. While it's in a turn with nothing asked of them, the line is "It needs nothing from
+  waits for your Done or Not yet on its goal." under it, adding "It's still working meanwhile." if it is. The goal's
+  words stay in the goal row, not the header, where a line before Done… and Not yet… says what each does. An open pull
+  request of its that asks for their review waits on them too, from the pulls the page already reads: beside the goal,
+  the one line names both ("waits for your review of … and your Done or Not yet on its goal"), so they read as two
+  answers and not one asked twice; alone, it takes the badge while the agent is live and says "Its pull request …
+  waits for your review." While it's in a turn with nothing asked of them, the line is "It needs nothing from
   you." Never between turns or once it's gone quiet, since an agent that's stuck without saying so looks the same as
   one getting on. Only the goal's own words are underlined in its row; where it stands follows them.
 - **A start held on its computer says so in place of Working** (`agent-header.ts` heldOf, from the runners the page
