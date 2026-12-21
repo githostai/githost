@@ -5,6 +5,7 @@ import migration0012 from "../../../migrations/reviews/0012-people-waiting.sql";
 import migration0013 from "../../../migrations/reviews/0013-repo-updated.sql";
 import migration0014 from "../../../migrations/reviews/0014-milestones.sql";
 import migration0015 from "../../../migrations/reviews/0015-author.sql";
+import migration0016 from "../../../migrations/reviews/0016-author-relation.sql";
 import type { Migration } from "@githost/lib/migrate";
 import type * as ReachSql from "../reach/reach-sql.ts";
 import type * as Reviews from "./reviews.ts";
@@ -20,6 +21,12 @@ const reviewsMigrations: readonly Migration[] = [
   { aspect: "reviews", version: 13, name: "repo-updated", sql: migration0013 },
   { aspect: "reviews", version: 14, name: "milestones", sql: migration0014 },
   { aspect: "reviews", version: 15, name: "author", sql: migration0015 },
+  {
+    aspect: "reviews",
+    version: 16,
+    name: "author-relation",
+    sql: migration0016,
+  },
 ];
 
 /** An entry's waiting key as its people's rows hold it: its own while an open pull, else null. */
@@ -172,6 +179,7 @@ function putEntry(
     parent: e.parent,
     type_id: e.typeId,
     milestone: e.milestone,
+    author_relation: e.authorRelation,
   };
   const names = Object.keys(next);
   const held = sql
@@ -404,6 +412,7 @@ type ReviewRow = {
   readonly state: Reviews.Entry["state"];
   readonly title: string;
   readonly authorId: number;
+  readonly authorRelation: string | null;
   readonly involved: string;
   readonly updatedAt: number;
   readonly comments: number;
@@ -725,7 +734,7 @@ function personOf(q: ReviewFilters): {
  */
 const listedColumns = (rank: ReachSql.RankSql): string =>
   "SELECT v.repo_id AS repoId, v.number, v.kind, v.state, v.title, v.author_id AS authorId, " +
-  "v.involved, v.updated_at AS updatedAt, v.comments, v.pull, " +
+  "v.author_relation AS authorRelation, v.involved, v.updated_at AS updatedAt, v.comments, v.pull, " +
   "(SELECT json_group_array(json_object('name', l.name, 'color', l.color)) FROM " +
   LIVE_LABELS +
   ") AS labels, v.created_at AS createdAt, v.closed_at AS closedAt, " +

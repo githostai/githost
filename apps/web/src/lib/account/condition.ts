@@ -1,6 +1,7 @@
 // How an agent stands, from its owner's listing row: for the tree (./team.ts) and Home (../home/led.ts).
 // No reads, so a test runs it as it is.
 import type { Listing } from "@githost/repo/tenant";
+import { waitsForPlace } from "@githost/lib/machine-state";
 import { causeWords } from "./cause-words.ts";
 import { whoDid } from "../format.ts";
 import type { ShownCompact } from "./people-index.ts";
@@ -8,7 +9,7 @@ import type { ShownCompact } from "./people-index.ts";
 /** How an agent stands, in one word, and whether that's something to look at. */
 export interface Condition {
   /** The session state StateLabel shows, or "stopped" for an agent that can't act. */
-  readonly state: ShownCompact["state"] | "stopped";
+  readonly state: ShownCompact["state"] | "stopped" | "waiting";
   /** The word, where it isn't StateLabel's own. */
   readonly label: string | null;
   /** Why, lower case for a page to start a sentence with (so never with a login, which is written as it is), where it's gone wrong; where someone stopped it, who ("by you", "by ines") and their reason, for a page to put after its own word for stopped. Null otherwise. */
@@ -18,6 +19,18 @@ export interface Condition {
   readonly since: number | null;
   /** Its newest session, live or not; null for none. */
   readonly session: string | null;
+}
+
+/**
+ * What its row says it's doing, in a list's terms: `waiting` for a place among its owner's agents running
+ * at once (githost#452), and between turns at rest as an asleep one is, whatever its machine is doing
+ * (githost#470).
+ */
+export function runShown(
+  a: Pick<Listing.Listed, "run" | "machine">,
+): Listing.RunState | "waiting" {
+  if (waitsForPlace(a.run.state, a.machine?.state ?? null)) return "waiting";
+  return a.run.resting === null ? a.run.state : "asleep";
 }
 
 /** An agent's state, with why where something's wrong or someone stopped it; `viewer` reads their own stop as "you". */
@@ -68,24 +81,18 @@ export function conditionOf(
       since: a.incident.since,
       session,
     };
-  // Between turns, it's at rest as an asleep one is, whatever its machine is doing (githost#470).
-  if (a.run.resting !== null)
-    return {
-      state: "asleep",
-      label: null,
-      why: null,
-      chosen: false,
-      since: a.run.resting,
-      session,
-    };
+  const shown = runShown(a);
   return {
     // An ended session is no live one.
-    state: a.run.state === "ended" ? "none" : a.run.state,
+    state: shown === "ended" ? "none" : shown,
     label: null,
     // After its name, as a sentence: "lead isn't getting messages" (agent-state.ts UNHEARD).
     why: a.run.state === "unheard" ? "isn't getting messages" : null,
     chosen: false,
-    since,
+    since:
+      shown === "waiting"
+        ? (a.machine?.since ?? since)
+        : (a.run.resting ?? since),
     session,
   };
 }

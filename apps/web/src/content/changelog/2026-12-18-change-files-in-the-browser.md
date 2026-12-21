@@ -12,5 +12,6 @@ shot:
   height: 1720
 ---
 
-Edit, add or upload files without a clone, on your branch or a new one. If somebody changed the same
+You can change files on githost's own pages as well as with git: edit, add or upload them, on your
+branch or a new one. If somebody changed the same
 file while you were editing, githost keeps both changes, or shows you where they clash.
