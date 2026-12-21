@@ -1916,14 +1916,9 @@ void describe("server rendering", () => {
     assert.match(html, /&lt;b&gt;Notes&lt;\/b&gt; app/);
     assert.doesNotMatch(html, /<b>Notes<\/b>/);
     assert.match(html, /From <code[^>]*>app\.example<\/code>/);
-    // What it asks the person to approve by name, the form sends back.
-    for (const act of ["goals", "stop"])
-      assert.match(
-        html,
-        new RegExp(
-          `<li[^>]*>[^<]+<input type="hidden" name="act" value="${act}"`,
-        ),
-      );
+    // One yes: the app is them, for everything they can do, and nothing is approved by name.
+    assert.match(html, /can do anything you can do on githost/);
+    assert.doesNotMatch(html, /name="act"/);
     for (const [action, location] of [
       ["approve", "https://app.example/callback?code=c1"],
       ["decline", "https://app.example/callback?error=access_denied"],
@@ -1977,7 +1972,6 @@ void describe("server rendering", () => {
     assert.match(html, /From<\/dt><dd[^>]*>app\.example/);
     assert.match(html, /Returns to<\/dt><dd[^>]*>app\.example/);
     assert.match(html, /Last used<\/dt><dd[^>]*>Never/);
-    assert.match(html, /set and answer their goals, and stop them/);
     const confirm = await (
       await fetch(`${base}/settings/connections?confirm=revoke&id=c1`, {
         headers: { cookie },
@@ -2873,7 +2867,8 @@ void describe("server rendering", () => {
       )
     ).text();
     assert.match(bad, /unbalanced parenthesis/);
-    // repo: adds repositories, each asked as the viewer; past five, or with org:, the page says so.
+    // repo: adds repositories, each asked as the viewer, and past five the page says so; org: adds
+    // the owner's the viewer reads (#587).
     const search = async (q: string) =>
       (
         await fetch(
@@ -2892,7 +2887,7 @@ void describe("server rendering", () => {
     );
     const org = await search("parse org:acme");
     assert.match(org, /<mark[^>]*>parse<\/mark>Csv/);
-    assert.match(org, /Searched without[\s\S]{0,80}org:acme/);
+    assert.doesNotMatch(org, /Searched without/);
   });
 
   void test("signed out, / is the front page, in the instance's name", async () => {

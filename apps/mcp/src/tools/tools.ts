@@ -1,7 +1,7 @@
 // The tool table: which tools each kind of
 // credential sees, as the gateway's mcp.ts chose them. An agent's token, or a person's own token:
-// the agents' tools, then a supervisor's. A person's connector: its own tools, and the view tools
-// when its client draws views. Only tools whose clients exist are registered; the rest are added
+// the agents' tools, then a supervisor's. A person's connector: the same, as its person, and the view
+// tools when its client draws views. Only tools whose clients exist are registered; the rest are added
 // group by group as repo's and auth's routes land, in the gateway's order.
 import {
   ackDelivery,
@@ -85,7 +85,7 @@ import {
   projectView,
   projects,
 } from "./projects-tools.ts";
-import { personSend, personStop, restartAgent } from "./connector-tools.ts";
+import { personSend, personStart, personStop } from "./connector-tools.ts";
 
 /** The agents' tools that are ported, in the gateway's AGENT_TOOLS order. */
 const AGENT_TOOLS: readonly Tool[] = [
@@ -177,30 +177,131 @@ const SUPERVISOR_TOOLS: readonly Tool[] = [
 ];
 
 /**
- * What a person's own connection sees: its repositories, then their agents (program#379): how each
- * stands and what it said, talking to it, answering on an issue, restarting one that stopped, and
- * writing down a program for them to start (program#314). What an app may do is said on the Connect
- * page (apps/web's connect.astro), in the same change.
+ * What only an agent's own session does: what it says it's on, its session's bookkeeping, its usage,
+ * its deliveries (the plugin takes a person's, PLUGIN_ONLY), saying its own goal is done, asking its
+ * person for a key.
+ */
+const AGENT_ONLY: ReadonlySet<Tool> = new Set([
+  status,
+  removeStatus,
+  session,
+  reportUsage,
+  statusSince,
+  beginSession,
+  endSession,
+  appendTranscript,
+  turnEnd,
+  turnRest,
+  takeDelivery,
+  waitingDelivery,
+  ackDelivery,
+  goalDone,
+  askForKey,
+]);
+
+/** A repository's reads, one tool for a chat (record-tool.ts): the agents' four, grouped. */
+const GROUPED_READS: ReadonlySet<Tool> = new Set([
+  readFile,
+  listTree,
+  log,
+  compare,
+]);
+
+/** Where an agent's tool has a person's version, said to them: the connection gets that. */
+const PERSON_VERSION: ReadonlyMap<Tool, Tool> = new Map([
+  [send, personSend],
+  [startAgent, personStart],
+  [suspendAgent, personStop],
+]);
+
+/** What's written for a person already, and listed to a chat as it is. */
+const WRITTEN_FOR_A_PERSON: ReadonlySet<Tool> = new Set([personSend]);
+
+/** A tool's own words cut to what a chat needs: its first sentence, within `most` characters. */
+function firstSentence(said: string, most: number): string {
+  const end = said.search(/[.!?](\s|$)/);
+  const one = end === -1 ? said : said.slice(0, end + 1);
+  return one.length <= most ? one : one.slice(0, most - 1).trimEnd() + "…";
+}
+
+/**
+ * Parameters many tools share, said once in the chat's instructions (transport.ts), not in each
+ * tool: their names say what they are.
+ */
+const SHARED_PARAMETERS: ReadonlySet<string> = new Set([
+  "repo",
+  "number",
+  "ref",
+  "path",
+  "limit",
+  "cursor",
+  "after",
+  "before",
+  "page",
+  "per_page",
+  "org",
+  "agent",
+]);
+
+/**
+ * A schema with each description cut to its first sentence, all the way down, and none for a
+ * shared parameter.
+ */
+function briefSchema(value: unknown, shared = false): unknown {
+  if (Array.isArray(value)) return value.map((v) => briefSchema(v));
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([k, v]): [string, unknown][] =>
+      k === "description" && typeof v === "string"
+        ? shared
+          ? []
+          : [[k, firstSentence(v, 80)]]
+        : k === "properties" && typeof v === "object" && v !== null
+          ? [
+              [
+                k,
+                Object.fromEntries(
+                  Object.entries(v).map(([name, p]) => [
+                    name,
+                    briefSchema(p, SHARED_PARAMETERS.has(name)),
+                  ]),
+                ),
+              ],
+            ]
+          : [[k, briefSchema(v)]],
+    ),
+  );
+}
+
+/**
+ * An agent's tool as a chat lists it (githost#583): what it does and what it takes, without the
+ * guidance written for an agent at work, which costs a chat its context before a word is said.
+ */
+function briefly(t: Tool): Tool {
+  const schema = briefSchema(t.inputSchema);
+  return {
+    ...t,
+    description: firstSentence(t.description, 200),
+    inputSchema:
+      typeof schema === "object" && schema !== null && !Array.isArray(schema)
+        ? Object.fromEntries(Object.entries(schema))
+        : t.inputSchema,
+  };
+}
+
+/**
+ * What a person's own connection sees: it is its person (githost#583), so what lets them do their
+ * work signed in, as them: the agents' tools and a supervisor's for their own agents, in a person's
+ * words where those differ, the reads grouped as one; then what they need from a chat (what's
+ * waiting for them, writing down a program to start).
  */
 const CONNECTOR_TOOLS: readonly Tool[] = [
-  repos,
   recordReads,
-  projects,
-  projectView,
-  search,
-  issue,
-  comment,
-  agents,
-  agent,
-  statuses,
-  timeline,
-  personSend,
-  receipts,
-  restartAgent,
+  ...[...AGENT_TOOLS, ...SUPERVISOR_TOOLS]
+    .filter((t) => !AGENT_ONLY.has(t) && !GROUPED_READS.has(t))
+    .map((t) => PERSON_VERSION.get(t) ?? t)
+    .map((t) => (WRITTEN_FOR_A_PERSON.has(t) ? t : briefly(t))),
   waitingForMe,
-  setGoal,
-  answerGoal,
-  personStop,
   proposeProgram,
 ];
 

@@ -672,7 +672,7 @@ const agents: Tool = {
   name: "agents",
   title: "Your reports",
   description:
-    "The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `now`, where its newest session stands (`moment`: `started`, `resumed`, `waiting` `until` a time, `failed` or `ended`; `why`, such as `start`, `turn`, `budget`, `stopped` or `runner-lost`; and `detail`, the runner's or Claude Code's own words), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). A page of 50; `next` continues.",
+    "The agents below you, nested: those you made (a person: from the top, all of yours; `org`: an organization's, if you're a member), those they made, and so on, depth first by name. Each with its `depth` below where you asked, `creator`, `children` (how many it made: past `depth`, ask again with `under` it), its session's `state` (`starting`, `running`, `asleep`, `unheard`: running, but its deliveries go untaken; `stopping`, or `none`) and since when; `waiting_for_place: true` while it's starting or being woken and waits for a place, because as many of its owner's agents are running as may at once (githost starts it when one finishes); `now`, where its newest session stands (`state`: `running`, `asleep`, or `none` once it ended; `cause`, why it isn't working, such as `limit`, `turn-refused`, `budget`, `stopped` or `machine-lost`), null when none is known, and left out, with `now_unread` saying why, where it couldn't be read (you don't read that agent's statuses, or its home didn't answer); `may_start`, whether you may start it now (`start_agent`), false while it's `stopped` (by whom, when and why); and what it's `on`. `under` starts at another agent below you; `depth` 1 to 8 (default 4). A page of 50; `next` continues.",
   inputSchema: object(
     {
       org: ORG,
@@ -733,6 +733,9 @@ const agents: Tool = {
         children: g.children,
         state: g.session.state,
         since: iso(g.session.since),
+        ...(now.waiting.has(g.key.accountId)
+          ? { waiting_for_place: true as const }
+          : {}),
         // Absent, never null, where it couldn't be read: null says no session is known.
         ...nowOf(now, g.key.accountId),
         // A stop stands until it's lifted, which start_agent doesn't do: it can't start one now.
@@ -765,10 +768,9 @@ const agents: Tool = {
 };
 
 /**
- * Where each of `ids` stands now, from its owner's Tenant (1 call): its newest session moment, with
- * the runner's or Claude Code's words when it failed, for those whose statuses the caller reads.
- * `unread` holds the rest, and every one when the Tenant didn't answer: never read as "no session
- * known", which is what a null moment says.
+ * Where each of `ids` stands now, from its owner's Tenant (1 call): its newest session's run as
+ * kept, for those whose statuses the caller reads. `unread` holds the rest, and every one when the
+ * Tenant didn't answer: never read as "no session known", which is what a null one says.
  */
 async function sessionsNow(
   ctx: ToolContext,
@@ -776,9 +778,12 @@ async function sessionsNow(
   ids: readonly number[],
 ): Promise<{
   readonly now: ReadonlyMap<number, TenantClient.Status.AgentNow | null>;
+  /** Those waiting for a place among their owner's agents running at once. */
+  readonly waiting: ReadonlySet<number>;
   readonly unread: ReadonlySet<number>;
 }> {
-  if (ids.length === 0) return { now: new Map(), unread: new Set() };
+  if (ids.length === 0)
+    return { now: new Map(), waiting: new Set(), unread: new Set() };
   try {
     const answer = await ctx.call(
       "repo",
@@ -791,11 +796,17 @@ async function sessionsNow(
       "status",
     );
     const now = new Map(answer.agents.map((s) => [s.agentId, s.now]));
-    return { now, unread: new Set(ids.filter((id) => !now.has(id))) };
+    return {
+      now,
+      waiting: new Set(
+        answer.agents.flatMap((s) => (s.waitsForPlace ? [s.agentId] : [])),
+      ),
+      unread: new Set(ids.filter((id) => !now.has(id))),
+    };
   } catch (error) {
     // The list stands without it, said as not read: refused, or the Tenant down or on the release before.
     if (error instanceof HttpError)
-      return { now: new Map(), unread: new Set(ids) };
+      return { now: new Map(), waiting: new Set(), unread: new Set(ids) };
     throw error;
   }
 }
@@ -809,17 +820,11 @@ function nowOf(
   return n === undefined || read.unread.has(agentId) ? {} : { now: nowOut(n) };
 }
 
-/** A session moment as `agents` answers it: why it isn't running, in the runner's words too. */
+/** Where its newest session stands, as `agents` answers it: its run's state, and why it isn't working. */
 function nowOut(n: TenantClient.Status.AgentNow | null) {
   return n === null
     ? null
-    : {
-        moment: n.moment,
-        why: n.why,
-        until: n.until === null ? null : new Date(n.until).toISOString(),
-        detail: n.detail,
-        at: new Date(n.at).toISOString(),
-      };
+    : { state: n.state, cause: n.cause, at: new Date(n.at).toISOString() };
 }
 
 /**
