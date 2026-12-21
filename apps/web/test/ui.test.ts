@@ -3605,7 +3605,7 @@ void describe("server rendering", () => {
     assert.match(readyPage, /Every commit after it goes too/);
     assert.match(
       readyPage,
-      /The kept tip of <span class="ref"[^>]*><span class="ref-t"[^>]*>old-idea</,
+      /The copy githost saved of <span class="ref"[^>]*><span class="ref-t"[^>]*>old-idea</,
     );
     assert.match(
       readyPage,
@@ -3621,7 +3621,7 @@ void describe("server rendering", () => {
     // The confirmation names what loses it, there and then.
     assert.match(
       confirming,
-      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s kept tip and pull request #1 lose it/,
+      /<span class="ref-t"[^>]*>old-idea<\/span><\/span>(?:'|&#39;)s saved copy and pull request #1 lose it/,
     );
     assert.match(confirming, /This can(?:'|&#39;)t be undone/);
     const confirmed = await post("/acceptance/atlas/activity/removals/3", {
@@ -3645,9 +3645,39 @@ void describe("server rendering", () => {
     const gone = await (await fetch(`${at}/5`, { headers: { cookie } })).text();
     assert.match(
       gone,
-      /The 2 kept tips and pull requests that held it no longer do/,
+      /The 2 saved copies and pull requests that held it no longer do/,
     );
     assert.match(gone, /<h1[^>]*>a1a1a1a1 is removed</);
+    // A secret is changed whatever happens here: said first while it's removed, and still once it's gone.
+    assert.match(gone, /If it held a secret, make sure it(?:'|&#39;)s changed/);
+    const removing = await (
+      await fetch(`${at}/6`, { headers: { cookie } })
+    ).text();
+    assert.match(
+      removing,
+      /If it holds a secret, change it now[\s\S]*Don(?:'|&#39;)t wait for this to finish[\s\S]*Check again/,
+    );
+    assert.match(removing, /one may wait up to 30 seconds/);
+    assert.match(removing, /can still fetch it until storage is rewritten/);
+    assert.doesNotMatch(removing, /few minutes/);
+    // Stopped: why, what to do, and that what let go of it has.
+    const stopped = await (
+      await fetch(`${at}/7`, { headers: { cookie } })
+    ).text();
+    assert.match(stopped, /It stopped, and the commit is still here\./);
+    assert.match(stopped, /1 saved copy or pull request had already lost it/);
+    assert.match(
+      stopped,
+      /Somebody gave it to the branch main after this began/,
+    );
+    // Failed: why first, then that it may still be here, and asking again offered without a promise.
+    const failed = await (
+      await fetch(`${at}/8`, { headers: { cookie } })
+    ).text();
+    assert.match(
+      failed,
+      /It didn(?:'|&#39;)t finish\.[\s\S]*storage couldn(?:'|&#39;)t be read\. The commit may still be here\./,
+    );
     assert.equal(
       (await fetch(`${at}/99`, { headers: { cookie } })).status,
       404,
