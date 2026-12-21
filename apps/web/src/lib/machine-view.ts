@@ -227,6 +227,7 @@ export function machineUrl(
     | "lately"
     | "ports"
     | "changes"
+    | "crashes"
     | "diff"
     | "names"
     | "search"

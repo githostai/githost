@@ -33,6 +33,6 @@ const mark = critter(codespace.name, false, 64, critterId());
 const standIn = codespace.accessEndedAt === null ? await standInOf(services, codespace) : undefined;
 ---
 <Layout title={`Codespace ${short}`} section={null} bare>
-  <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} imageMissing={codespace.imageMissing ?? undefined} />
+  <Machine client:load whose={{ codespace: codespace.name }} login={me.name} short={short} back={back} backTo={backTo} mark={mark} pushes standIn={standIn} ended={codespace.accessEndedAt !== null} imageMissing={codespace.imageMissing ?? undefined} crashes={codespace.crashes} />
   <noscript><p class="mc-noscript">A codespace opens in the browser, with JavaScript on. <a href={back}>Your codespaces</a></p></noscript>
 </Layout>
