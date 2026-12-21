@@ -1,5 +1,5 @@
 // BackupDomain: the instance's scheduled backup, one Container at a time, named "instance" (docs/selfhost/
-// backup.md, "Scheduled backups"). EngineService's cron asks it to `run` once a day. It starts the backup
+// backup.md). Nothing starts one by itself: a site administrator does (EngineService /backup/run). It starts the backup
 // Container (scripts/backup.Dockerfile, scripts/backup-scheduled.ts), which exports the whole instance
 // through BackupEgress and uploads it to the backup bucket, writing its index.json entry last. It holds
 // no credential at all: the bucket is BackupEgress's binding, and its calls to githost carry a seal
