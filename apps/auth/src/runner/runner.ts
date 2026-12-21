@@ -83,6 +83,10 @@ interface RunnerView {
   readonly revokedBy: RunnerRevokedBy | null;
   /** When it ends without anyone removing it: the token it was added with ends then. Null: never. */
   readonly endsAt: number | null;
+  /** Whether Claude Code is signed in there, as it last said; null: it hasn't. */
+  readonly claudeSignedIn: boolean | null;
+  /** What stands on it, as it last said, a sentence each. */
+  readonly conditions: readonly string[];
 }
 
 /** Where a computer's credential was last found leaked: it still works, and its owner ends it. */
@@ -142,6 +146,9 @@ interface RunnerVal extends RunnerDef {
    */
   readonly madeWith: string | null;
   readonly endsAt: number | null;
+  /** What it says of itself, as its queue last told it: null and none before it has. */
+  readonly claudeSignedIn: boolean | null;
+  readonly conditions: readonly string[];
 }
 
 /** The SQL row: its kind as text, checked on the way out. */
@@ -162,6 +169,8 @@ type RunnerRow = {
   readonly linkedAt: number | null;
   readonly madeWith: string | null;
   readonly endsAt: number | null;
+  readonly claudeSignedIn: number | null;
+  readonly conditions: string | null;
 };
 
 function isRunnerKind(value: unknown): value is RunnerKind {
@@ -170,6 +179,15 @@ function isRunnerKind(value: unknown): value is RunnerKind {
 
 function isRevokedBy(value: unknown): value is RunnerRevokedBy {
   return REVOKED_BY.some((by) => by === value);
+}
+
+/** The conditions as kept: a JSON list of sentences. */
+function conditionsOf(text: string | null): readonly string[] {
+  if (text === null) return [];
+  const kept: unknown = JSON.parse(text);
+  if (!Array.isArray(kept) || !kept.every((c) => typeof c === "string"))
+    throw new Error("runner row: malformed conditions");
+  return kept;
 }
 
 /** A row as a runner; a row that doesn't decode throws rather than pass for one. */
@@ -196,6 +214,9 @@ function fromRunnerRow(row: RunnerRow): RunnerVal {
         : { open: row.linked === 1, at: row.linkedAt },
     madeWith: row.madeWith,
     endsAt: row.endsAt,
+    claudeSignedIn:
+      row.claudeSignedIn === null ? null : row.claudeSignedIn === 1,
+    conditions: conditionsOf(row.conditions),
   };
 }
 
@@ -232,6 +253,8 @@ function viewOfRunner(runner: RunnerVal, now: number): RunnerView {
     revokedAt: runner.revokedAt,
     revokedBy: runner.revokedBy,
     endsAt: runner.endsAt,
+    claudeSignedIn: runner.claudeSignedIn,
+    conditions: runner.conditions,
   };
 }
 

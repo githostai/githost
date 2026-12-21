@@ -796,8 +796,8 @@ void describe("server rendering", () => {
     );
     const other = await fund("sent-before", "7");
     assert.match(
-      other.get("failed") ?? "",
-      /^That form had already added its money/,
+      other.get("done") ?? "",
+      /^That form had added its money, so it wasn(?:'|&#39;)t added again\.$/,
     );
     assert.equal(other.get("fund"), "1");
     // The refusal is in the fresh form, with what's left, once, and takes the focus.
@@ -812,9 +812,9 @@ void describe("server rendering", () => {
     const again = await fresh.text();
     assert.match(
       again,
-      /id="fund"[\s\S]*?data-focus-on-load[\s\S]*?nothing more was added\. ada\/builder-1 has \$5\.00 left\. To add more, say how much below\./,
+      /id="fund"[\s\S]*?data-focus-on-load[\s\S]*?Already added\.[\s\S]*?it wasn(?:'|&#39;)t added again\. ada\/builder-1 has \$5\.00 left\. To add more, say how much below\./,
     );
-    assert.equal(again.split("nothing more was added").length, 2);
+    assert.equal(again.split("added again").length, 2);
     // One that has a budget isn't offered another: Fund… adds to it.
     assert.doesNotMatch(without, /Give it a budget…/);
     // What it's for, above its goal and apart from it; its form says who can read it.

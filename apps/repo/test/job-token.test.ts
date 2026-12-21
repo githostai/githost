@@ -580,6 +580,7 @@ const ADMINS = [
   "reclaim-due",
   "reclaim-state",
   "restore",
+  "retell",
 ];
 
 describe("what a job's token can't reach", () => {
