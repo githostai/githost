@@ -381,8 +381,7 @@ fn running_as(home: &std::path::Path, cfg: &config::Config) -> String {
         None => String::new(),
     };
     let mut said = format!(
-        "{}\n{whose}{computer}.{for_where}\nUp to {} at once: \
-         change `capacity` in {} for more or fewer.",
+        "{}\n{whose}{computer}.{for_where}\nUp to {} at once (`capacity` in {}).",
         githostd::sign_in::STANDS_BY,
         cfg.capacity,
         githostd::trust::shown(&home.join("config.json"))
@@ -499,8 +498,23 @@ fn run(home: PathBuf, in_container: bool) {
     let r = runner::Runner::new(home.clone(), cfg, &token, memory);
     r.restore_behind();
     on_stop();
+    // Said once githost has heard this computer, so the page says the same as soon as it's said here.
     if let Some(cfg) = &said_as {
-        println!("{}", running_as(&home, cfg));
+        let said = std::sync::Arc::new(AtomicBool::new(false));
+        let (lines, s) = (running_as(&home, cfg), said.clone());
+        r.when_heard(move || {
+            s.store(true, Ordering::SeqCst);
+            println!("{lines}");
+        });
+        let site = cfg.host().trim_start_matches("https://").to_string();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(15));
+            if !said.load(Ordering::SeqCst) && !STOP.load(Ordering::Relaxed) {
+                println!(
+                    "githost-runner can't reach {site} yet. It stands by for your agents once it can."
+                );
+            }
+        });
     }
     let r2 = r.clone();
     std::thread::spawn(move || {
