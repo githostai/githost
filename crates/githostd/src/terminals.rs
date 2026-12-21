@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::vte::ansi::Rgb;
 
-use crate::machine_door::{Pty, frame};
+use crate::machine_door::{Pty, Use, frame};
 use crate::screen::{Screen, quietly};
 
 /// Tells what runs in a terminal which one it's in.
@@ -74,8 +74,8 @@ pub struct Terminals {
     all: Mutex<Vec<Arc<Terminal>>>,
     /// What every window is told about the machine, by name (`say`).
     said: Mutex<BTreeMap<&'static str, serde_json::Value>>,
-    /// Called when a terminal is used: typed in, or printed to.
-    used: Box<dyn Fn() + Send + Sync>,
+    /// Called when a terminal is used: opened or typed in, or printed to.
+    used: Box<dyn Fn(Use) + Send + Sync>,
 }
 
 pub struct Terminal {
@@ -169,7 +169,7 @@ pub enum Which<'a> {
 }
 
 impl Terminals {
-    pub fn new(used: impl Fn() + Send + Sync + 'static) -> Terminals {
+    pub fn new(used: impl Fn(Use) + Send + Sync + 'static) -> Terminals {
         Terminals {
             start: format!("{:08x}", rand::random::<u32>()),
             next: AtomicU32::new(1),
@@ -216,7 +216,7 @@ impl Terminals {
             .map_err(|e| format!("the shell couldn't start: {e}"))?;
         all.push(t.clone());
         drop(all);
-        (self.used)();
+        (self.used)(Use::Act);
         self.tell(by);
         Ok(Some(t))
     }
@@ -367,7 +367,7 @@ impl Terminals {
             };
             drop(state);
             if !drawing {
-                (self.used)();
+                (self.used)(Use::Sign);
             }
             if titled {
                 self.tell(&t.by);
@@ -481,7 +481,7 @@ impl Terminals {
 
     /// Send what someone typed: false once the terminal has ended.
     pub fn typed(&self, t: &Terminal, bytes: Vec<u8>) -> bool {
-        (self.used)();
+        (self.used)(Use::Act);
         hold(&t.state).typed = Instant::now();
         t.input.send(bytes).is_ok()
     }
