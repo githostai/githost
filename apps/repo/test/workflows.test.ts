@@ -3246,7 +3246,9 @@ describe("githost-mod-runs' consumer", () => {
             const { pathname } = new URL(url);
             asked.push({
               path: pathname,
-              body: JSON.parse(String(init.body)) as unknown,
+              body: JSON.parse(
+                typeof init.body === "string" ? init.body : "null",
+              ) as unknown,
             });
             return pathname.endsWith("/begin")
               ? Response.json(began)
