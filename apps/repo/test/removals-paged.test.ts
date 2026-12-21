@@ -558,12 +558,13 @@ describe("a role taken from an agent with agents below it", () => {
     console.log(
       `withdrawn step: ${String(few.read)}/${String(few.written)} at 5, ${String(many.read)}/${String(many.written)} at 50, a full page: ${String(each)} written an agent`,
     );
-    // MECHANISMS.md §2 designs ≤ 4 written an agent below. Measured 19 with an audit entry for each row
-    // and each agent kept out, 7 with one a page, 5 with its telling one message a page too (2026-12-21):
-    // its row's delete with its logins count, and the shut_out that keeps it out (githost#686).
+    // The bound for an agent below: ≤ 6 written and ≤ 20 read, held here (the wiki's What githost may cost
+    // says why). Measured 19 written with an audit entry for each row and each agent kept out, 7 with one a
+    // page, 5 with its telling one message a page too (2026-12-21): its row's delete with its logins count,
+    // and the shut_out that keeps it out (githost#686).
     expect(each).toBeLessThanOrEqual(6);
     // Reads, about 18 an agent, stay: its rows' triggers keep logins, reach marks and codespaces due right
-    // for every write, which is worth more than the reads they cost (MECHANISMS.md §2: ≤ 20).
+    // for every write, which is worth more than the reads they cost.
     expect((many.read - few.read) / 45).toBeLessThanOrEqual(20);
   });
 });

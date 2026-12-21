@@ -121,7 +121,8 @@ const reachPolicies: Queue.Policies<ReachMessage> = {
     // - agents below, audited as one entry and told in one message (githost#686): about 5 written and 18
     //   read an agent, its role row's delete with its logins count and the shut_out that keeps it out;
     //   931 read and 266 written for a full page. Their triggers' reads stay: they keep logins, reach marks
-    //   and codespaces due right for every write (MECHANISMS.md §2: ≤ 6 written, ≤ 20 read an agent);
+    //   and codespaces due right for every write, worth more than the reads (≤ 6 written and ≤ 20 read an
+    //   agent, held in removals-paged.test.ts);
     // - a person's own rows as they leave, each audited as itself: 994 read and 507 written for a full
     //   page (908 when a step took their invitations too; now a page of those is a step of its own);
     // - a page of their places on teams: 469 read and 406 written.
