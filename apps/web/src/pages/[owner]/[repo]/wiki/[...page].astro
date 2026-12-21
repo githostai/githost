@@ -541,7 +541,7 @@ const merged = Astro.url.searchParams.get("merged") === "1";
                     <Button type="submit" name="action" value="undo" variant="primary">Bring this page back</Button>
                   </form>
                 )}
-                <Button variant={canWrite && gone.edit !== undefined ? undefined : "primary"} href={withFile(wikiView(name, page, "_history"), gone.file)} icon="history">See its history</Button>
+                <Button variant={canWrite && gone.edit !== undefined ? "default" : "primary"} href={withFile(wikiView(name, page, "_history"), gone.file)} icon="history">See its history</Button>
               </div>
             </Blankslate>
           </div>
