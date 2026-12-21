@@ -1208,7 +1208,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // as the person may have (Caps' ceiling), twice.
     rows: { read: 2300, written: 900 },
     summary:
-      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), and the branch (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
+      "Make codespaces of this person's own: {displayName, count, repoId, ref, devcontainerPath, setup, size, idleMinutes, retentionMinutes, standingBy, key}, the ones made, in order. Asked first: their month of machine time (the Tenant's GET /usage/machines, 1), the repository as them (1), whether they may use codespaces on it (its owner's GET /codespaces/use, 1), and the branch (1). The same `key` again answers what it made. 404 to anyone but the person, and `no-repository` for one they can't read; 403 `codespaces-closed` where the instance hasn't opened them to people (PEOPLES_CODESPACES), `machine-limit`, `codespaces-off`, `codespaces-not-chosen`, `codespaces-original`; 422 `no-branch`, `too_many_codespaces`.",
   },
   {
     aspect: "codespace",

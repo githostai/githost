@@ -235,6 +235,29 @@ describe("making codespaces", () => {
     expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(2);
   });
 
+  it("makes none on an instance that hasn't opened them to people", async () => {
+    await world();
+    const set = (v: string) =>
+      runInDurableObject(stubOf("person"), (instance) => {
+        Reflect.set(
+          Reflect.get(instance, "env") as object,
+          "PEOPLES_CODESPACES",
+          v,
+        );
+      });
+    await set("");
+    try {
+      const refused = await send("POST", "/codespaces", ON_REPO);
+      expect(refused).toMatchObject({
+        status: 403,
+        body: { type: "codespaces-closed" },
+      });
+      expect(await sql((s) => CodespaceSql.countTo(s, 100))).toBe(0);
+    } finally {
+      await set("open");
+    }
+  });
+
   it("opens on a repository its person may use codespaces on, and on a branch that's there", async () => {
     await world();
     const refusal = async (body: Codespace.Make): Promise<unknown> =>

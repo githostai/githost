@@ -150,6 +150,12 @@ async function make(
 ): Promise<readonly Codespace.Val[]> {
   const { context, rid } = access;
   const person = CodespaceOps.requirePerson(access);
+  if (context.env.PEOPLES_CODESPACES !== "open")
+    throw refused(
+      403,
+      "codespaces-closed",
+      "Codespaces of your own aren't made on this instance",
+    );
   const madeBefore = (): readonly Codespace.Val[] =>
     body.key === null ? [] : CodespaceSql.selectMade(context.sql, body.key);
   const before = madeBefore();
