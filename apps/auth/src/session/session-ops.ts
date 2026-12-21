@@ -1209,7 +1209,11 @@ function undo(
     if (why === null) {
       SessionSql.deleteUnstarted(context.sql, ref);
       TranscriptOps.scheduleAfterChange(context);
-    } else SessionSql.move(context.sql, ref, "ended", now, { why });
+    } else
+      SessionSql.move(context.sql, ref, "ended", now, {
+        why,
+        cause: Ending.causeOfText(why) ?? "start-failed",
+      });
     if (renewed !== null) {
       SessionSql.revert(context.sql, renewed.ref, renewed.state, renewed.since);
       const agent = refreshAgent(context);
