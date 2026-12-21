@@ -291,7 +291,7 @@ export function services(init: ServicesInit): Services {
         address.key,
         {
           name: "AnonLimiter",
-          binding: addressLimiter(e.AddressDomain, "AnonLimiter"),
+          binding: addressLimiter(e.LimitDomain, "AnonLimiter"),
         },
         {
           spend: (what) => budget.spend(what),

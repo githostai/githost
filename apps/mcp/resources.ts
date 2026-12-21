@@ -1,8 +1,5 @@
 // The mcp Worker's resources (config/resources.ts).
 import {
-  anonLimiter,
-  credentialLimiter,
-  verifyLimiter,
   NONE,
   VERIFY_VARS,
   type ResourcesOf,
@@ -10,13 +7,12 @@ import {
 } from "../../config/resources.ts";
 import { mcpMaxSubrequests } from "./src/routes.ts";
 
-export const resources: ResourcesOf = (mode) => ({
+export const resources: ResourcesOf = () => ({
   ...NONE,
   uses: [
     { owner: "repo", kind: "d1", binding: "directory" },
     { owner: "repo", kind: "d1", binding: "facts" },
   ],
-  ratelimits: [anonLimiter(mode), credentialLimiter(mode), verifyLimiter(mode)],
   secrets: ["SERVICE_KEYS"],
   required: ["SERVICE_KEYS"],
   // Its route table's largest bound (src/routes.ts): POST /mcp's fixed calls and a tool's bound.

@@ -67,9 +67,9 @@ export default defineConfig({
         ],
         durableObjects: {
           AccountDomain: { className: "AccountDomain", useSQLite: true },
-          AddressDomain: { className: "AddressDomain", useSQLite: true },
+          LimitDomain: { className: "LimitDomain", useSQLite: true },
           // The same objects, bound untyped, for the test that puts one to sleep (evictDurableObject).
-          AddressDomainAsIs: { className: "AddressDomain", useSQLite: true },
+          LimitDomainAsIs: { className: "LimitDomain", useSQLite: true },
           TenantDomain: { className: "FakeTenantDomain", useSQLite: true },
           InboxDomain: { className: "FakeInboxDomain", useSQLite: true },
           RepoDomain: { className: "FakeRepoDomain", useSQLite: true },
@@ -91,16 +91,6 @@ export default defineConfig({
           if (answer === undefined)
             throw new Error(`tests reach no network: ${req.method} ${req.url}`);
           return answer;
-        },
-        ratelimits: {
-          AnonLimiter: {
-            namespace_id: "1001",
-            simple: { limit: 1000, period: 60 },
-          },
-          CredentialLimiter: {
-            namespace_id: "1002",
-            simple: { limit: 1000, period: 60 },
-          },
         },
         bindings: {
           ...(METERED ? { GITHOST_ROW_METER: "1" } : {}),
