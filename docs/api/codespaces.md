@@ -96,8 +96,8 @@ gh api -X PUT orgs/harbor/codespaces/access -f visibility=selected_members -f 's
 | `POST /api/v3/orgs/{org}/members/{username}/codespaces/{codespace_name}/stop` | Stops one, by its name on this list: it saves its disk and shuts. Answers the codespace as it then is, `ShuttingDown` while it saves.                                                               |
 
 For the organization's owners. Each is GitHub's codespace object, with whose it is, its repository, machine,
-state and last use, which as on GitHub is when it was last started. `git_status` says whether there's work that was never pushed, and is empty when nobody has
-looked yet. githost adds `state_at`, since when it's been in its state, so when one that's asleep went to sleep;
+state and last use, which as on GitHub is when it was last started. `git_status` says whether there's work of that repository's that was never pushed. githost looks as a
+codespace goes to sleep, so it's empty for one that's awake, and for one githost couldn't look at. githost adds `state_at`, since when it's been in its state, so when one that's asleep went to sleep;
 `secrets`, the names of the organization's secrets it was given; and `access`,
 whether its person may use codespaces on that repository now.
 
@@ -118,14 +118,16 @@ gh codespace ports forward 5173:5173 -c mona-helper-9ix
 gh connects the way it does to GitHub: it reads the codespace with `?internal=true`, then asks the Dev Tunnels
 service its `connection` names for the tunnel's relay, and opens an SSH session through it to the machine.
 It's the same for a codespace of your own, while you may still use codespaces on its repository, and for an
-agent's machine you may open. A fine-grained token gets no `connection`.
+agent's machine you may open. A fine-grained token gets no `connection`. A connection lasts as long as the token
+`gh` used: revoke it, and what it opened closes, at once in a codespace of your own and within about five minutes in
+an agent's machine.
 
 - **`connection.tunnelProperties`** names this instance as the tunnel service (`serviceUri` is its origin,
   `clusterId` its host's first label, `domain` its host) and the tunnel by the codespace's name. It carries
   two tokens, minted for you when you read it and good for 2 minutes: `connectAccessToken` opens the relay,
   and `managePortsAccessToken` the tunnel's management calls. Each works only for its own purpose, on that
-  codespace, for you, and only while you may still open its machine. Reading the codespace again gives
-  fresh ones.
+  codespace, for you, and only while you may still open its machine and the token you read it with stands.
+  Reading the codespace again gives fresh ones.
 - **The tunnel's management calls** are at the origin's root, `Authorization: Tunnel <token>`:
 
   | Method and path                                                                      | What it answers                                                                  |

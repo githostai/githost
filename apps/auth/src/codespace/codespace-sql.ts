@@ -11,7 +11,9 @@ import migration0005 from "../../migrations/codespace/0005-credential.sql";
 import migration0006 from "../../migrations/codespace/0006-keep.sql";
 import migration0007 from "../../migrations/codespace/0007-image.sql";
 import migration0008 from "../../migrations/codespace/0008-image-asked.sql";
+import migration0009 from "../../migrations/codespace/0009-unpushed.sql";
 import type { MachineSetup } from "@githost/lib/machine-setup";
+import { hasWork, type MachineUnpushed } from "@githost/lib/machine-unpushed";
 import * as Codespace from "./codespace.ts";
 
 const migrations: readonly Migration[] = [
@@ -33,12 +35,13 @@ const migrations: readonly Migration[] = [
     name: "image-asked",
     sql: migration0008,
   },
+  { aspect: "codespace", version: 9, name: "unpushed", sql: migration0009 },
 ];
 
 const COLUMNS =
   "id, number, name, displayName, repoId, repoOwnerId, ref, devcontainerPath, setupCommit, image, imageAsked, size, " +
   "idleMinutes, retentionMinutes, createdAt, lastUsedAt, expiresAt, state, stateAt, stateWhy, " +
-  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup, sandboxRefused, savedAs, " +
+  "stoppedBy, signedIn, everSignedIn, standingBy, choice, agents, gitRef, gitAhead, gitBehind, gitUncommitted, gitAt, seq, accessEndedAt, orgSecrets, setup, unpushed, sandboxRefused, savedAs, " +
   "(SELECT k.id FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepId, " +
   "(SELECT k.failed FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepFailed, " +
   "(SELECT k.clones FROM CodespaceKeep k WHERE k.codespaceId = Codespace.id) AS keepClones";
@@ -380,18 +383,43 @@ function setStandingBy(
 }
 
 /**
- * What git said of its clone when its machine last looked. A look that found the same work as the last
- * is no change to tell the owner of its repository of.
+ * What a repository's owner may hear of its own clones there. Null unless they have work or all of them were looked
+ * at, since an owner reads none as clean.
  */
-function setGit(sql: SqlStorage, id: string, git: Codespace.Git): void {
+function gitOf(u: MachineUnpushed): Codespace.Git | null {
+  const own = u.clones.filter((c) => c.own);
+  const first = own[0];
+  const whole =
+    u.more === 0 && u.unread === 0 && !u.cut && !own.some((c) => c.unsure);
+  if (first === undefined || !(whole || own.some(hasWork))) return null;
+  return {
+    ref: first.branch,
+    ahead: own.reduce((n, c) => n + c.commits, 0),
+    behind: first.behind,
+    uncommitted: own.some((c) => c.files + c.stashes > 0),
+    at: u.at,
+  };
+}
+
+/**
+ * The work there that no remote has, as its machine last said; null: nobody knows now. A look that found the same
+ * of its own repository as the last is no change to tell that repository's owner of.
+ */
+function setUnpushed(
+  sql: SqlStorage,
+  id: string,
+  unpushed: MachineUnpushed | null,
+): void {
+  const git = unpushed === null ? null : gitOf(unpushed);
   sql.exec(
     "UPDATE Codespace SET seq = seq + (gitAhead IS NOT ?1 OR gitUncommitted IS NOT ?2), gitAhead = ?1, " +
-      "gitUncommitted = ?2, gitRef = ?3, gitBehind = ?4, gitAt = ?5 WHERE id = ?6",
-    git.ahead,
-    git.uncommitted ? 1 : 0,
-    git.ref,
-    git.behind,
-    git.at,
+      "gitUncommitted = ?2, gitRef = ?3, gitBehind = ?4, gitAt = ?5, unpushed = ?6 WHERE id = ?7 AND unpushed IS NOT ?6",
+    git?.ahead ?? null,
+    git === null ? null : git.uncommitted ? 1 : 0,
+    git?.ref ?? null,
+    git?.behind ?? null,
+    git?.at ?? null,
+    unpushed === null ? null : JSON.stringify(unpushed),
     id,
   );
 }
@@ -795,7 +823,7 @@ export {
   selectUntold,
   setAccess,
   setExpiry,
-  setGit,
+  setUnpushed,
   setSettings,
   setSetup,
   setSandboxRefused,

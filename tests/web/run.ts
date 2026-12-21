@@ -7794,6 +7794,91 @@ jobs:
     },
   );
 
+  // Its deleted label and milestone stay in Recently deleted, so both pages are asked for at their worst case.
+  await check(
+    "a repository's labels and milestones are made, changed and deleted from their pages, and a deleted one is offered back",
+    async () => {
+      const labels = "/acceptance/atlas/labels";
+      const milestones = "/acceptance/atlas/milestones";
+      const done = async (
+        page: string,
+        form: Record<string, string>,
+      ): Promise<void> => {
+        const r = await b.post(page, form);
+        expect(
+          said(r, "done") !== "",
+          `${JSON.stringify(form)}: ${String(r.status)} ${String(r.location)}`,
+        );
+      };
+      const label = { action: "save", color: "#1d76db", description: "" };
+      await done(labels, { ...label, name: "walked" });
+      await done(labels, { ...label, name: "gone" });
+      await done(labels, {
+        ...label,
+        was: "walked",
+        name: "walked twice",
+        description: "Renamed from its page",
+      });
+      const refused = await b.post(labels, {
+        ...label,
+        name: "odd",
+        color: "blue",
+      });
+      expect(
+        refused.status === 422 && refused.html.includes("six hex digits"),
+        `a color that isn't one: ${String(refused.status)}`,
+      );
+      await done(labels, { action: "delete", was: "gone" });
+      let r = await b.get(labels);
+      expect(
+        r.html.includes("walked twice") &&
+          r.html.includes("Renamed from its page") &&
+          r.html.includes("Recently deleted") &&
+          r.html.includes("Restore gone"),
+        "the labels page after a rename and a delete",
+      );
+      let v = await audit(labels, r.html);
+      expect(v.length === 0, v.join("\n    "));
+      r = await b.get(`${labels}?q=twice`);
+      expect(r.html.includes("walked twice"), "a label found by its name");
+
+      const milestone = { action: "save", due: "2030-03-31", description: "" };
+      await done(milestones, { ...milestone, title: "walk 1.0" });
+      await done(milestones, { ...milestone, title: "walk gone" });
+      r = await b.get(milestones);
+      const numberOf = (title: string): string =>
+        must(
+          new RegExp(
+            `name="number" value="(\\d+)"[^>]*>\\s*<input[^>]*value="${title}"`,
+          ).exec(r.html)?.[1],
+          `${title}'s number`,
+        );
+      const kept = numberOf("walk 1\\.0");
+      const gone = numberOf("walk gone");
+      await done(milestones, { action: "close", number: kept });
+      r = await b.get(`${milestones}?state=closed`);
+      expect(r.html.includes("walk 1.0"), "a closed milestone is under Closed");
+      await done(milestones, { action: "reopen", number: kept });
+      await done(milestones, { action: "delete", number: gone });
+      r = await b.get(milestones);
+      const button = must(
+        /<a [^>]*aria-label="Restore walk gone"[^>]*>/.exec(r.html)?.[0],
+        "Restore beside the deleted milestone",
+      );
+      const restore = must(
+        /href="([^"]*history\?thing=milestone[^"]*)"/.exec(button)?.[1],
+        "its history",
+      );
+      v = await audit(milestones, r.html);
+      expect(v.length === 0, v.join("\n    "));
+      r = await b.get(restore.replace(/&(?:amp|#38);/g, "&"));
+      expect(
+        r.status === 200 && r.html.includes("Restore this version"),
+        `a deleted milestone's history offers it back: ${String(r.status)}`,
+      );
+    },
+  );
+
   // ada's issue in atlas, opened through the form: the checks below comment on it, lock it and read it.
   const openedIssue = once(async () => {
     const r = await b.post("/acceptance/atlas/issues/new", {
@@ -13422,6 +13507,54 @@ jobs:
           r.html.includes("Reading the index.") &&
           r.html.includes("ls docs"),
         `${page}: the transcript isn't on the page`,
+      );
+      expect(
+        !r.html.includes('class="not-pushed"'),
+        `${page} says something isn't pushed before its runner has looked`,
+      );
+      // What it changed and hasn't pushed, by name, as its runner last saw it (#709).
+      await runner("PUT", `/sessions/${sid}/changes`, {
+        clones: [
+          {
+            path: "notes",
+            branch: "main",
+            commits: 0,
+            total: 2,
+            unsure: false,
+            files: [
+              {
+                path: "README.md",
+                added: 1,
+                deleted: 0,
+                new: false,
+                gone: false,
+                was: null,
+              },
+              {
+                path: "docs/index.md",
+                added: 3,
+                deleted: 0,
+                new: true,
+                gone: false,
+                was: null,
+              },
+            ],
+          },
+        ],
+      });
+      r = await b.get(page);
+      const unpushed = (
+        /class="not-pushed"[\s\S]*?<\/details>/.exec(r.html)?.[0] ?? ""
+      ).replace(/<[^>]+>/g, "");
+      expect(
+        unpushed.includes("2 files on its computer weren't pushed") ||
+          unpushed.includes("2 files on its computer weren&#39;t pushed"),
+        `${page} doesn't count what it hasn't pushed: ${unpushed}`,
+      );
+      expect(
+        unpushed.includes("notes/README.md") &&
+          unpushed.includes("notes/docs/index.md"),
+        `${page} doesn't name what it hasn't pushed: ${unpushed}`,
       );
       let v = await audit(page, r.html);
       expect(v.length === 0, `${page}: ${v.join("\n    ")}`);

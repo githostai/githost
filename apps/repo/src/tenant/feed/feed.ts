@@ -138,8 +138,7 @@ interface AgentStats {
    */
   readonly repos: number;
   /**
-   * Its newest session moment, as its Account delivered it: at work, waiting until a time, failed
-   * (with the runner's or Claude Code's words) or ended. Null when none is known, and for a reader who
+   * Its run as its Account last told it: its state, and the cause where it isn't working. Null when none is known, and for a reader who
    * doesn't read its statuses.
    */
   readonly now: Status.AgentNow | null;
