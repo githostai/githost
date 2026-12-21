@@ -236,6 +236,9 @@ export async function startProgram(
   const { hold } = pressed;
   let proposal = pressed.proposal;
   const since = proposal.pressedAt ?? proposal.createdAt;
+  // Each thing is written down before the next is made, so an answer lost earlier is about the first one missing, and only that
+  // one can be there without its record.
+  const had = proposal.made;
 
   /** Written down, which renews the hold; what's kept has to be what was just made. */
   const record = async (
@@ -270,12 +273,26 @@ export async function startProgram(
       });
     let { issue } = proposal.made;
     if (issue === undefined) {
-      issue = await makeIssue(s, at, plan, me.id, again, since);
+      issue = await makeIssue(
+        s,
+        at,
+        plan,
+        me.id,
+        again && had.commit !== undefined,
+        since,
+      );
       await record({ issue });
     }
     let { agentId } = proposal.made;
     if (agentId === undefined) {
-      agentId = await makeLead(s, plan, repoId, me.id, again, since);
+      agentId = await makeLead(
+        s,
+        plan,
+        repoId,
+        me.id,
+        again && had.issue !== undefined,
+        since,
+      );
       await record({ agentId });
     }
     const lead = { accountId: agentId };
@@ -430,6 +447,11 @@ async function writeFiles(
     return made.commit;
   } catch (e) {
     if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    if (e.code === "branch_protected")
+      throw new Stop(
+        "files",
+        `The files couldn't be added to ${repo.full}, because its default branch takes changes only by pull request. Let yourself commit to it under Settings \u203a Branches, or add the files by pull request, then press Start again`,
+      );
     throw new Stop(
       "files",
       `The files couldn't be added to ${repo.full}: ${whyOf(e)}`,

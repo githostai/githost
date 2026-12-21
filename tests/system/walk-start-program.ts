@@ -344,15 +344,14 @@ try {
   strictEqual(issues.length, 1, "one issue");
   strictEqual(get(issues[0], "body"), WORDS, "their words, unchanged");
   const agents = (await rest("GET", "/api/v3/user/agents", token)).body;
-  say(`agents: ${JSON.stringify(agents).slice(0, 900)}`);
+  strictEqual((agents as unknown[]).length, 1, "one lead");
 
   await shoot("3-starting", started);
   // ---- the lead's first words, as it would write them ----
   const minted = await rest(
     "POST",
-    `/api/v3/admin/users/${encodeURIComponent(`${PERSON}/lead`)}/authorizations`,
+    `/api/v3/agents/${PERSON}/lead/token`,
     token,
-    { scopes: ["repo"], note: "walk" },
   );
   if (minted.status !== 201)
     say(
@@ -466,7 +465,7 @@ try {
   // ---- the lead, running ----
   for (let i = 0; i < 60; i++) {
     const p = await page(started);
-    if (!p.html.includes("is starting")) break;
+    if (!p.html.includes("lead is starting")) break;
     await sleep(2000);
   }
   await shoot("8-later", started);

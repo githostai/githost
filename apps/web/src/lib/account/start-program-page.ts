@@ -242,11 +242,15 @@ export async function programPage(
 
   const starting = form !== null && text(form, "action") === "start";
   const again = plan !== null;
-  // Before a first press only: afterwards the name may be this start's own lead.
   const name = draft.lead === "" ? LEAD : draft.lead;
+  // The name an earlier press asked for may be held by this start's own lead: the press itself tells which.
+  const mayBeOurs =
+    plan !== null && plan.lead === name && plan.repository.ownerId === owner.id;
   const [{ claude, runners }, nameTaken] = await Promise.all([
     programPlaces(s, owner),
-    again || !LEAD_NAME.test(name) ? false : taken(s, `${owner.login}/${name}`),
+    mayBeOurs || !LEAD_NAME.test(name)
+      ? false
+      : taken(s, `${owner.login}/${name}`),
   ]);
   const choices = whereChoices({
     runners,

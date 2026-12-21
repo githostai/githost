@@ -45,6 +45,7 @@ const chosen = p.choices.find((c) => c.value === d.where);
 const repoShown = target === null ? `${owner.login}/${d.name === "" ? "…" : d.name}` : `${target.owner}/${target.name}`;
 const leadShown = `${owner.login}/${d.lead === "" ? "…" : d.lead}`;
 const isPublic = target === null ? d.visibility === "public" : target.visibility === "public";
+const partway = settled.repository || settled.words || settled.lead;
 const action = startProgramPath(p.version === null ? undefined : p.id);
 ---
 <Layout title="Start a program">
@@ -59,13 +60,13 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
     <button type="submit" name="action" value="look" formnovalidate class="sp-look" tabindex="-1" aria-hidden="true" data-sp-look>Look again</button>
 
     {why("form") !== undefined && (
-      <Flash variant="danger" title={p.unfinished ? "It stopped partway." : "Not started."} focus>
+      <Flash variant="danger" title={partway ? "It stopped partway." : "Not started."} focus>
         {why("form")} {p.changed && <a href={startProgramPath(p.id)}>Open it again</a>}
       </Flash>
     )}
-    {p.unfinished && (
-      <Flash variant={p.refused === null ? "attention" : "quiet"} title={p.refused === null ? "This start stopped partway." : undefined}>
-        {settled.repository || settled.words || settled.lead
+    {p.unfinished && (partway || p.refused === null) && (
+      <Flash variant={p.refused === null ? "attention" : "quiet"} title={p.refused !== null ? undefined : partway ? "This start stopped partway." : "This didn't start."}>
+        {partway
           ? <>Made so far: {[settled.repository && repoShown, settled.words && "its files", settled.lead && leadShown].filter(Boolean).join(", ")}. Press Start and it goes on from there, and makes nothing twice.</>
           : <>Nothing was made yet. Press Start to try again.</>}
       </Flash>
@@ -73,7 +74,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
     {!signedIn && <Flash variant="attention" title="Sign in yourself to start one.">This browser was opened with a token, and starting a program hands out access and money. <a href={`/signin?${new URLSearchParams({ next: action, again: "1" })}`}>Sign in</a></Flash>}
 
     <section class="set-sheet sp-sheet">
-      <div class="set-body stack">
+      <div class="set-body">
         <div class="field">
           <label for="sp-words" class="sp-ask">{p.client === null ? "What do you want made?" : "What Claude wrote down as your words"}</label>
           {settled.words ? (
@@ -95,7 +96,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
     </section>
 
     <section class="set-sheet sp-sheet" aria-labelledby="sp-where-h">
-      <div class="set-body stack">
+      <div class="set-body">
         <h2 id="sp-where-h">Where the work is kept</h2>
         {settled.repository ? (
           <p class="sp-plain"><strong>{repoShown}</strong> is made already.</p>
@@ -106,7 +107,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
               <label><input type="radio" name="kind" value="new" checked={d.kind === "new"} data-sp-kind /> A new repository</label>
               <label><input type="radio" name="kind" value="have" checked={d.kind === "have"} data-sp-kind /> One you have</label>
             </fieldset>
-            <div class="sp-new stack">
+            <div class="sp-new">
               <div class="sp-name">
                 {p.owners.length === 1 ? (
                   <><input type="hidden" name="owner" value={owner.login} /><span class="sp-owner mono">{owner.login}</span></>
@@ -128,7 +129,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
               <fieldset class="sp-kind">
                 <legend class="sr-only">Who can see it</legend>
                 <label><input type="radio" name="visibility" value="private" checked={d.visibility === "private"} data-sp-vis /> <Icon name="lock" /> Private</label>
-                <label><input type="radio" name="visibility" value="public" checked={d.visibility === "public"} data-sp-vis /> <Icon name="repo" /> Public</label>
+                <label><input type="radio" name="visibility" value="public" checked={d.visibility === "public"} data-sp-vis /> <Icon name="globe" /> Public</label>
               </fieldset>
             </div>
             <div class="sp-have field">
@@ -145,7 +146,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
     </section>
 
     <section class="set-sheet sp-sheet" aria-labelledby="sp-lead-h">
-      <div class="set-body stack">
+      <div class="set-body">
         <h2 id="sp-lead-h">Its lead</h2>
         {settled.lead ? (
           <><input type="hidden" name="lead" value={d.lead} /><input type="hidden" name="amount" value={d.amount} data-sp-amount /><p class="sp-plain"><strong>{leadShown}</strong> is made already, with {upTo} to spend.</p></>
@@ -193,7 +194,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
     </section>
 
     <section class="set-sheet sp-sheet" aria-labelledby="sp-makes-h">
-      <div class="set-body stack">
+      <div class="set-body">
         <h2 id="sp-makes-h">What Start makes</h2>
         <ul class="sp-makes">
           {target === null && <li><Icon name="repo" /><span><strong data-sp-repo>{repoShown}</strong>, a new <span data-sp-vis-word>{isPublic ? "public" : "private"}</span> repository.</span></li>}
@@ -201,7 +202,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
             {p.files.length === 0
               ? <>No files: <strong>{repoShown}</strong> has all of them already.</>
               : <>{p.files.length === 1 ? "One file" : `${p.files.length} files`} in <strong data-sp-repo>{repoShown}</strong>: {p.files.map((f, i) => <>{i > 0 && ", "}<code>{f}</code></>)}.{p.files.includes(AGENTS_FILE) && <> <code>{AGENTS_FILE}</code> holds your words, and the others say how its agents work.</>}</>}
-            {p.there.length > 0 && <> {p.there.map((f, i) => <>{i > 0 && ", "}<code>{f}</code></>)} {p.there.length === 1 ? "is" : "are"} there already and stay as {p.there.length === 1 ? "it is" : "they are"}.</>}
+            {p.there.length > 0 && <> {p.there.map((f, i) => <>{i > 0 && ", "}<code>{f}</code></>)} {p.there.length === 1 ? "is" : "are"} there already and {p.there.length === 1 ? "stays as it is" : "stay as they are"}.</>}
           </span></li>
           <li><Icon name="issue-opened" /><span>An issue with your words. It's the lead's goal, and where you answer it.</span></li>
           <li><Icon name="cpu" /><span><strong data-sp-lead-name>{leadShown}</strong>, an agent. It can change code, issues and pull requests in <strong data-sp-repo>{repoShown}</strong>, and nothing anywhere else. It may start other agents, which can do no more than it can.</span></li>
@@ -289,6 +290,7 @@ const action = startProgramPath(p.version === null ? undefined : p.id);
   .sp h2 { margin: 0; font-size: var(--text-md); }
   .sp-ask { font-size: var(--text-lg); font-weight: 600; }
   .sp-sheet { margin: 0; }
+  .sp-new { display: flex; flex-direction: column; gap: var(--gap-rows); }
   .sp-look { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); border: 0; padding: 0; }
   .sp textarea { width: 100%; field-sizing: content; min-height: 7.5rem; }
   .sp-said { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
