@@ -818,19 +818,11 @@ async function getItems(call: RestCall, path: ProjectPath): Promise<Response> {
   const caller = await callerOf(call, READ_METER);
   if (call.url.searchParams.get("before") !== null)
     return unprocessable("before isn't served: page with after");
-  // Of GitHub's filters, `q` takes only is:archived (the archived items) and -is:archived (the
-  // rest, as with no q); a view's own filter is read through its items (…/views/:n/items).
-  const q = (call.url.searchParams.get("q") ?? "").trim().toLowerCase();
-  const archived =
-    q === "is:archived"
-      ? "yes"
-      : q === "" || q === "-is:archived"
-        ? "no"
-        : null;
-  if (archived === null)
-    return unprocessable(
-      "q takes is:archived or -is:archived; for any other filter, read a view's items (…/views/:view_number/items)",
-    );
+  // GitHub's Projects filter, as a view's: is:archived reads the archived items, and anything else
+  // filters the open ones (Projects.archivedOf, projects-ops.ts queried).
+  const { archived, rest } = Projects.archivedOf(
+    call.url.searchParams.get("q") ?? "",
+  );
   const asked = fieldIdsOf(call.url);
   const found = await located(call, path);
   const {
@@ -843,6 +835,7 @@ async function getItems(call: RestCall, path: ProjectPath): Promise<Response> {
     after: call.url.searchParams.get("after") ?? undefined,
     texts: true,
     whole: true,
+    query: rest,
   });
   const texts = await ProjectsClient.texts(
     access(call, caller),
@@ -1049,10 +1042,8 @@ async function postDraft(call: RestCall, path: ProjectPath): Promise<Response> {
   const { project, item } = await ProjectsClient.addDraft(
     access(call, caller),
     found.id,
-    {
-      title,
-      body,
-    },
+    // GitHub's REST takes a draft's title and body alone; its assignees are GraphQL's.
+    { title, body, assignees: [] },
   );
   return json(
     itemShape(

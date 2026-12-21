@@ -5,6 +5,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { isAgentId } from "@githost/directory/read";
 import * as CreatorPath from "@githost/lib/creator-path";
+import { isCause } from "@githost/lib/causes";
 import type { Migration } from "@githost/lib/migrate";
 import migration0002 from "../../../migrations/listing/0002-tables.sql";
 import migration0003 from "../../../migrations/listing/0003-no-path.sql";
@@ -15,6 +16,7 @@ import listingSpend0001 from "../../../migrations/listing-spend/0001-tables.sql"
 import listingSpend0002 from "../../../migrations/listing-spend/0002-live.sql";
 import listingRetired0001 from "../../../migrations/listing-retired/0001-tables.sql";
 import listingResting0001 from "../../../migrations/listing-resting/0001-since.sql";
+import listingRunCause0001 from "../../../migrations/listing-run-cause/0001-cause.sql";
 import listingAsks0001 from "../../../migrations/listing-asks/0001-asks.sql";
 import listingCounts0001 from "../../../migrations/listing-counts/0001-tables.sql";
 import { isAgentSize } from "@githost/lib/agent-size";
@@ -56,6 +58,13 @@ const listingMigrations: readonly Migration[] = [
     version: 1,
     name: "since",
     sql: listingResting0001,
+  },
+  // Why its run isn't working, and the run that ended: columns of agent_listing, an aspect of its own.
+  {
+    aspect: "listing-run-cause",
+    version: 1,
+    name: "cause",
+    sql: listingRunCause0001,
   },
   // Whom its live session asks, since when, and on what: columns of agent_listing, an aspect of its own.
   {
@@ -101,7 +110,7 @@ const COLUMNS =
   "account_id AS accountId, login, name, created_at AS createdAt, path, creator_id AS creatorId, " +
   "head_id AS headId, " +
   "created, revoked_at AS revokedAt, run_state AS runState, run_since AS runSince, " +
-  "run_session AS runSession, run_resting AS runResting, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
+  "run_session AS runSession, run_resting AS runResting, run_cause AS runCause, run_last AS runLast, run_asks AS runAsks, run_asks_at AS runAsksAt, run_asks_on AS runAsksOn, run_asks_repo AS runAsksRepo, run_asks_thing AS runAsksThing, goal, stopped_at AS stoppedAt, stopped_by AS stoppedBy, " +
   "stopped_why AS stoppedWhy, stopped_top AS stoppedTop, spent, budget, allotted, exhausted_at AS exhaustedAt, " +
   "status_id AS statusId, status_text AS statusText, status_repo AS statusRepo, " +
   "status_repo_id AS statusRepoId, status_number AS statusNumber, " +
@@ -130,6 +139,8 @@ type Row = {
   readonly runSince: number | null;
   readonly runSession: string | null;
   readonly runResting: number | null;
+  readonly runCause: string | null;
+  readonly runLast: string | null;
   readonly runAsks: number | null;
   readonly runAsksAt: number | null;
   readonly runAsksOn: string | null;
@@ -261,6 +272,8 @@ function fromRow(r: Row): Listing.Row {
       session: r.runSession,
       // Between turns is said of a running session alone.
       resting: state === "running" ? r.runResting : null,
+      cause: isCause(r.runCause) ? r.runCause : null,
+      last: state === "none" ? r.runLast : null,
     },
     // Said between turns or asleep alone: a turn under way has moved past it.
     asks:
@@ -622,6 +635,8 @@ function setRun(
       run_since: run.since,
       run_session: run.session,
       run_resting: run.resting,
+      run_cause: run.cause,
+      run_last: run.last,
       run_asks: asks.account,
       run_asks_at: asks.account === null ? null : asks.at,
       run_asks_on: asks.account === null ? null : asks.on,

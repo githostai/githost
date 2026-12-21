@@ -9,6 +9,7 @@
 import type * as DefaultChecks from "../../default-checks/default-checks.ts";
 import * as ReviewsOps from "../reviews/reviews-ops.ts";
 import { failedCause, failedWhy } from "@githost/lib/failed-turn";
+import { causeOfWire } from "@githost/lib/causes";
 import { HttpError, errorText } from "@githost/lib/http-error";
 import * as Audit from "@githost/lib/audit";
 import * as AuditSql from "@githost/lib/audit-sql";
@@ -421,6 +422,11 @@ function parseEvent(v: unknown): StreamEvent | null {
         (v.session === null || (isStr(v.session) && v.session !== "")) &&
         // Absent from a run its Account wrote before it said so.
         (v.resting === undefined || isIntOrNull(v.resting)) &&
+        // Absent from a run its Account wrote before it said why it isn't working.
+        (v.cause === undefined || v.cause === null || isStr(v.cause)) &&
+        (v.last === undefined ||
+          v.last === null ||
+          (isStr(v.last) && v.last !== "")) &&
         // Absent from a run its Account wrote before it said whom it asks.
         (v.asks === undefined || isIntOrNull(v.asks)) &&
         (v.asksAt === undefined || isIntOrNull(v.asksAt)) &&
@@ -440,6 +446,9 @@ function parseEvent(v: unknown): StreamEvent | null {
             since: v.since,
             session: v.session,
             resting: v.resting ?? null,
+            // A cause this table doesn't have yet is read as none.
+            cause: causeOfWire(v.cause),
+            last: v.last ?? null,
             asks: v.asks ?? null,
             asksAt:
               v.asks === undefined || v.asks === null
@@ -997,6 +1006,8 @@ function applyEvent(
           since: e.since,
           session: e.session,
           resting: e.state === "running" ? e.resting : null,
+          cause: e.cause,
+          last: e.state === "none" ? e.last : null,
         },
         e.goal,
         {
