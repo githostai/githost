@@ -4232,6 +4232,8 @@ const MACHINERY =
   /^\s*<(?:command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat|task-notification)>/;
 /** What this plugin itself wrote (renderPile, renderGoal, renderNudge): others' words, quoted line by line. */
 const DELIVERED = /^githost(?::| (?:delivery|goal|role|budget) )/;
+/** githost's own words in a hook's feedback, as the page knows them (its githostSaid). */
+const HOOK_SAID = /^(?:[A-Za-z]+ hook feedback:\n)?githost:/;
 /** What says, in the page's row, that something was kept here. */
 const KEPT_REMINDER = "<system-reminder></system-reminder>";
 const KEPT_OUTPUT = "<bash-stdout></bash-stdout>";
@@ -4343,9 +4345,18 @@ function conversation(line: unknown): object | undefined {
   let content: object[] = parts;
   if (type === "user") {
     if (answers.length > 0) content = answers;
-    // Claude Code's own words to the model.
-    else if (line.isMeta === true) return undefined;
-    else if (line.isCompactSummary === true)
+    // Claude Code's own words to the model, but for githost's own among them, which the page shows.
+    else if (line.isMeta === true) {
+      content = parts.filter((p) => isObj(p) && p.type === "text");
+      const first = content.at(0);
+      return line.hookText === true &&
+        first !== undefined &&
+        "text" in first &&
+        typeof first.text === "string" &&
+        HOOK_SAID.test(first.text)
+        ? { ...when, isMeta: true, hookText: true, message: { content } }
+        : undefined;
+    } else if (line.isCompactSummary === true)
       return { ...when, isCompactSummary: true, message: { content: "" } };
     else
       content = parts.flatMap((p) => {

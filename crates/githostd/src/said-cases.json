@@ -178,6 +178,62 @@
       ]
     },
     {
+      "what": "githost's own words in a hook's feedback go, and nobody else's",
+      "lines": [
+        {
+          "type": "user",
+          "isMeta": true,
+          "hookText": true,
+          "hookTextLead": "STAYS",
+          "message": {
+            "content": "Stop hook feedback:\ngithost: A message waits."
+          }
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "hookText": true,
+          "message": {
+            "content": [{ "type": "text", "text": "githost: Another." }]
+          }
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "hookText": true,
+          "message": { "content": "Stop hook feedback:\nSTAYS githost: x" }
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "message": { "content": "githost: STAYS" }
+        }
+      ],
+      "sends": [
+        {
+          "type": "user",
+          "isMeta": true,
+          "hookText": true,
+          "message": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Stop hook feedback:\ngithost: A message waits."
+              }
+            ]
+          }
+        },
+        {
+          "type": "user",
+          "isMeta": true,
+          "hookText": true,
+          "message": {
+            "content": [{ "type": "text", "text": "githost: Another." }]
+          }
+        }
+      ]
+    },
+    {
       "what": "Claude Code's own words among the ones it was given stay, and what others said goes whole",
       "texts": [
         ["<command-name>/status</command-name> STAYS", null],

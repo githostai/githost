@@ -884,6 +884,11 @@ void describe("sending a session's transcript", () => {
             ],
           },
         }),
+        user("Stop hook feedback:\ngithost: a message waits.", {
+          isMeta: true,
+          hookText: true,
+        }),
+        user("Stop hook feedback:\nSTAYS", { isMeta: true, hookText: true }),
         line("system", { subtype: "api_error", error: { headers: "STAYS" } }),
         line("system", { subtype: "compact_boundary", x: "STAYS" }),
         ...["and this", "<task-notification>STAYS</task-notification>"].map(
@@ -902,7 +907,7 @@ void describe("sending a session's transcript", () => {
     };
     const whole = new TextDecoder().decode(await w.dock.read(PATH, 0, 1 << 20));
     assert.deepEqual(page(w.githost()), page(whole));
-    assert.equal(parse(w.githost()).rows.length, 18);
+    assert.equal(parse(w.githost()).rows.length, 19);
     assert.match(
       JSON.stringify(page(w.githost())),
       /"! sign-in --now".*"\(What it printed isn't shown\. Claude's answer may repeat it\.\)"/,

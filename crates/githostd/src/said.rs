@@ -164,8 +164,19 @@ fn conversation(line: &Value) -> Option<Value> {
         if parts.iter().any(|p| p["type"] == "tool_result") {
             parts.retain(|p| p["type"] == "tool_result");
         } else if line["isMeta"] == true {
-            // Claude Code's own words to the model.
-            return None;
+            // Claude Code's own words to the model, but for githost's own among them, which its page shows.
+            parts.retain(|p| p["type"] == "text");
+            let githosts = parts
+                .first()
+                .and_then(|p| p["text"].as_str())
+                .is_some_and(|t| HOOK_SAID.is_match(t));
+            if line["hookText"] != true || !githosts {
+                return None;
+            }
+            let mut out = when;
+            out.insert("isMeta".into(), true.into());
+            out.insert("hookText".into(), true.into());
+            return with(out, "message", json!({ "content": parts }));
         } else if line["isCompactSummary"] == true {
             let mut out = when;
             out.insert("isCompactSummary".into(), true.into());
@@ -226,6 +237,9 @@ const MACHINERY: [&str; 7] = [
     "<local-command-caveat>",
     "<task-notification>",
 ];
+/// githost's own words in a hook's feedback.
+static HOOK_SAID: LazyLock<Regex> =
+    LazyLock::new(|| regex(r"^(?:[A-Za-z]+ hook feedback:\n)?githost:"));
 /// How what githost itself gives an agent begins: others' words, quoted line by line.
 const DELIVERED: [&str; 5] = [
     "githost: ",
@@ -569,6 +583,15 @@ mod tests {
         let long = "a".repeat(1 << 20);
         assert_eq!(mask(&long), long);
         assert!(began.elapsed() < std::time::Duration::from_secs(20));
+    }
+
+    #[test]
+    fn both_halves_of_a_claude_sign_in_are_masked() {
+        for kind in ["oat01", "ort01"] {
+            let secret = "Zq9".repeat(30);
+            let said = mask(&format!(r#"{{"token":"sk-ant-{kind}-{secret}"}}"#));
+            assert!(!said.contains("Zq9") && said.contains("sk-ant-"), "{said}");
+        }
     }
 
     #[test]
