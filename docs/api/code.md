@@ -289,7 +289,8 @@ items are issue objects (`number`, `title`, `state`, `user`, `labels`, `comments
 `repository_url`; pull requests add `draft` and `pull_request: {url, html_url, merged_at}`).
 `body` is always null and `assignees` empty here: open the item for them. `author_association` is how
 the author stood to the repository when they wrote it, and is left out where the index hasn't been told.
-Words match titles. Qualifiers:
+Words match titles, bodies and comments (the first 16,000 characters of the two together). Qualifiers:
+`in:title`, `in:body` and `in:comments` (or several, as `in:title,body`) match the words there alone,
 `is:issue|pr|open|closed|merged|unmerged|draft`,
 `draft:true|false`, `base:` a branch, `review:none|approved|changes_requested`, `status:pending|success|failure`, `author:`, `assignee:`, `mentions:`, `commenter:`, `review-requested:`, `involves:` (any of those), with a login or `@me`,
 `label:` (repeat for all of several), `-label:` (none of those named), `milestone:` (its title), `no:label|assignee|milestone`,
