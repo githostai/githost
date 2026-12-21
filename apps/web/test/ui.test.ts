@@ -7028,6 +7028,16 @@ void describe("server rendering", () => {
       { asks_held: "1", agents: "selected" },
     );
     assert.equal(login.status, 303);
+    // A Claude key Anthropic refuses says so beside the value, in Anthropic's words, and leaves the form.
+    const refused = await save(
+      "/settings/codespaces/secrets/new",
+      "ANTHROPIC_API_KEY",
+    );
+    assert.equal(refused.status, 422);
+    assert.match(
+      await refused.text(),
+      /id="secret-value-why"[^>]*>Anthropic refused this key: invalid x-api-key\.</,
+    );
   });
 
   void test("a secret's form names only repositories its person reads, and saves for no other", async () => {

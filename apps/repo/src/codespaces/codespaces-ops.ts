@@ -27,11 +27,12 @@ import { b64, sealOpen, unb64 } from "../ci/secret-seal.ts";
 import type { Env } from "../cloudflare.ts";
 import { openSecret, sealSecret } from "../webhooks/webhooks-seal.ts";
 import * as Codespaces from "./codespaces.ts";
+import * as CodespacesClaudeKey from "./codespaces-claude-key.ts";
 import * as CodespacesClaudeOps from "./codespaces-claude-ops.ts";
 import * as CodespacesSql from "./codespaces-sql.ts";
 
 interface Context {
-  readonly env: Pick<Env, "DATA_KEYS" | "KEYS_PUBLIC_KEYS">;
+  readonly env: Pick<Env, "CLAUDE_API" | "DATA_KEYS" | "KEYS_PUBLIC_KEYS">;
   readonly storage: Pick<DurableObjectStorage, "transactionSync">;
   readonly sql: SqlStorage;
   readonly scope: Codespaces.Scope;
@@ -279,6 +280,17 @@ async function putSecret(
         unavailable(
           "this instance has no KEYS_PUBLIC_KEYS, so it can't keep codespace secrets",
         );
+      const had = CodespacesSql.selectSecret(sql, name);
+      await CodespacesClaudeKey.requireTaken(
+        env,
+        name,
+        clear,
+        body.place !== undefined
+          ? body.place
+          : had !== undefined
+            ? had.place
+            : (starts?.place ?? null),
+      );
       value = {
         shape,
         box: await sealBox(
