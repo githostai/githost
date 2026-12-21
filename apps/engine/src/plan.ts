@@ -142,6 +142,17 @@ interface PlanReady {
   readonly allSecrets: boolean;
   /** The size its `runs-on` names; absent for the default (runner-start.ts DEFAULT_INSTANCE). */
   readonly instance?: PlanInstance | undefined;
+  /**
+   * `runs-on: self-hosted`: what it asks of a computer offered to the repository (crates/workflow
+   * runs_on.rs Computer). Absent: it runs in one of githost's Containers.
+   */
+  readonly computer?: PlanComputer | undefined;
+}
+
+/** What a `self-hosted` job asks of a computer: its system and processor, each absent for any. */
+interface PlanComputer {
+  readonly os?: "linux" | "macos" | undefined;
+  readonly arch?: "x64" | "arm64" | undefined;
 }
 
 /** In the order repo applies them. */
@@ -170,6 +181,7 @@ export type {
   PlanEvent as Event,
   PlanGroup as Group,
   PlanInstance as Instance,
+  PlanComputer as Computer,
   PlanJob as Job,
   PlanJobNow as JobNow,
   PlanPull as Pull,
