@@ -831,6 +831,8 @@ pub struct Runner {
     saying: Mutex<()>,
     /// It was stopped from its page: the agents at work here are to be put to sleep.
     stopped_elsewhere: AtomicBool,
+    /// Its whole disk, saved as soon as its person has signed in.
+    pub(crate) disk: crate::disk_save::DiskSave,
     /// Who is told what agents do here, besides this process's own output: each githost-runner in front.
     told: Mutex<Vec<std::sync::mpsc::Sender<String>>>,
     /// Set while githost saves this codespace's disk before stopping it (`rest`).
@@ -1798,6 +1800,12 @@ impl Runner {
         let api = Client::new(cfg.runner_host(), runner_token);
         let exe = crate::walls::this_program(&home, &cfg.root(&home));
         // A refusal's body says why (stopped, not in the grant): ended.rs reads it.
+        let disk = crate::disk_save::DiskSave::new(
+            cfg.container
+                .as_ref()
+                .filter(|c| c.codespace)
+                .map(|c| c.gateway.as_str()),
+        );
         let git_http: ureq::Agent = ureq::Agent::config_builder()
             .user_agent(crate::util::USER_AGENT)
             .timeout_global(Some(Duration::from_secs(600)))
@@ -1861,6 +1869,7 @@ impl Runner {
             chose_at: Mutex::default(),
             saying: Mutex::default(),
             stopped_elsewhere: AtomicBool::new(false),
+            disk,
             told: Mutex::default(),
             resting: AtomicBool::new(false),
             at_work: AtomicUsize::new(0),
@@ -3164,6 +3173,9 @@ impl Runner {
         }
         let said = crate::walls::signed_in(&self.cfg.claude, &self.base_env());
         let mut s = self.sign_in.lock().unwrap();
+        // A sign-in, or Claude Code's renewal of one: the disk saved before it may hold one that no longer
+        // works. Not at the first look, which finds what the disk came with.
+        let new = s.asked != 0 && files[0].is_some() && files[0] != s.files[0];
         s.refused = s.refused.filter(|at| files[0] == Some(*at));
         s.signed_in = if s.refused.is_some() {
             Some(false)
@@ -3171,6 +3183,9 @@ impl Runner {
             said
         };
         (s.files, s.asked) = (files, now());
+        if new && s.signed_in == Some(true) {
+            self.disk.want();
+        }
     }
 
     /// In a codespace, Claude refused a turn for want of a sign-in it takes: nobody is signed in, as far
@@ -5893,6 +5908,7 @@ impl Runner {
 
     pub fn tick(&self) {
         self.look_at_sign_in();
+        self.disk.tick();
         self.keep_login();
         self.read_versions();
         self.look_at_links();

@@ -10,6 +10,7 @@ pub mod clones;
 pub mod config;
 pub mod devcontainer;
 pub mod disk;
+pub mod disk_save;
 pub mod ended;
 pub mod harness;
 pub mod helper;
