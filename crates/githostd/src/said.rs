@@ -555,14 +555,14 @@ mod tests {
 
     #[test]
     fn a_windows_home_is_hidden_as_a_path_is_written_there() {
-        let home = Home::new(r"C:\Users\ada");
+        let home = Home::new(r"C:\People\ada");
         for (text, hidden) in [
-            (r"C:\Users\ada\x", r"~\x"),
-            (r"C:\\Users\\ada\\x", r"~\\x"),
-            ("c:/Users/ada/x", "~/x"),
-            (r"\\?\C:\Users\ada\x", r"\\?\~\x"),
-            ("C:%5C%5CUsers%5C%5Cada", "~"),
-            (r"C:\Users\adam", r"C:\Users\adam"),
+            (r"C:\People\ada\x", r"~\x"),
+            (r"C:\\People\\ada\\x", r"~\\x"),
+            ("c:/People/ada/x", "~/x"),
+            (r"\\?\C:\People\ada\x", r"\\?\~\x"),
+            ("C:%5C%5CPeople%5C%5Cada", "~"),
+            (r"C:\People\adam", r"C:\People\adam"),
         ] {
             assert_eq!(home.hide(text), hidden);
         }
@@ -574,7 +574,7 @@ mod tests {
         // Nested JSON doubles its backslashes at every level: a long run mustn't hold the upload.
         let run = "\\".repeat(300_000) + "%5c".repeat(100_000).as_str();
         let began = std::time::Instant::now();
-        for home in [HOME, r"C:\Users\ada", r"\\server\ada"] {
+        for home in [HOME, r"C:\People\ada", r"\\server\ada"] {
             assert_eq!(Home::new(home).hide(&run), run);
         }
         let long = "a".repeat(1 << 20);
