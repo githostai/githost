@@ -4773,8 +4773,15 @@ jobs:
             "Can read and change contents, workflows and administration.",
             "Can make repositories.",
             "Can make agents, and start, steer, fund and retire",
+            // No pull_requests in its grant (githost#653).
+            "Can't open pull requests.",
           ],
-          not: ["Works only in", "Pushes and merges only to", "Can't"],
+          not: [
+            "Works only in",
+            "Pushes and merges only to",
+            "Can't change",
+            "Can't make",
+          ],
         },
         {
           set: {
