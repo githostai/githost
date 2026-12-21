@@ -658,6 +658,8 @@ class AccountDomain extends DurableObject<Env> {
         return await RunnerDomain.postLeave(access);
       case "POST /runner/link":
         return await RunnerDomain.postLink(access, request);
+      case "POST /runner/said":
+        return await RunnerDomain.postSaid(access, request);
       case "POST /runner/container":
         return await RunnerDomain.postContainer(access);
       case "POST /codespaces/claim":
@@ -798,6 +800,17 @@ class AccountDomain extends DurableObject<Env> {
         );
       case "GET /transcripts/:session/whole":
         return await TranscriptDomain.getWhole(access, params["session"] ?? "");
+      case "GET /transcripts/:session/changes":
+        return await TranscriptDomain.getChanges(
+          access,
+          params["session"] ?? "",
+        );
+      case "PUT /transcripts/:session/changes":
+        return await TranscriptDomain.putChanges(
+          access,
+          params["session"] ?? "",
+          request,
+        );
       case "DELETE /transcripts/:session":
         return await TranscriptDomain.deleteTranscript(
           access,

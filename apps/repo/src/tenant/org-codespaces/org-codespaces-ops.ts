@@ -54,7 +54,9 @@ function useHere(
   personId: number,
 ): OrgCodespaces.Use {
   const { sql, entity } = context;
-  if (repo === undefined) return { may: false, why: "no-access" };
+  // Deleted (githost/githost#362): nobody opens its repositories, public ones included, until it's restored.
+  if (repo === undefined || entity.deletion !== undefined)
+    return { may: false, why: "no-access" };
   if (repo.visibility === "public") return { may: true };
   // Anyone signed in reads an internal repository (can.ts), with a role there or not.
   if (

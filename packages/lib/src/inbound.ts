@@ -294,6 +294,22 @@ interface InboundRunnerLinkMessage {
 }
 
 /**
+ * What a computer says of itself changed (RunnerQueue's said/said-actor.ts): its owner's Account keeps it,
+ * for wherever a computer is picked.
+ */
+interface InboundRunnerSaidMessage {
+  readonly kind: "runner/said";
+  readonly ownerId: number;
+  readonly runner: string;
+  /** Whether Claude Code is signed in there; null: it hasn't said. */
+  readonly claudeSignedIn: boolean | null;
+  /** What stands on it, a sentence each. */
+  readonly conditions: readonly string[];
+  /** When it was told, ms: an older word than the one kept changes nothing. */
+  readonly at: number;
+}
+
+/**
  * A computer gone past its grace is back (RunnerQueue's link/back): to each agent its going stopped,
  * whose maker's line for the incident (`runner-lost:<runner>:<leftAt>`) now says it's back online.
  */
@@ -700,6 +716,21 @@ function isRunnerLinkMessage(v: unknown): v is InboundRunnerLinkMessage {
   );
 }
 
+/** Is `v` what a computer says of itself, which auth's `githost-session-moved` consumer accepts too? */
+function isRunnerSaidMessage(v: unknown): v is InboundRunnerSaidMessage {
+  return (
+    isRecord(v) &&
+    v["kind"] === "runner/said" &&
+    isId(v["ownerId"]) &&
+    typeof v["runner"] === "string" &&
+    (v["claudeSignedIn"] === null ||
+      typeof v["claudeSignedIn"] === "boolean") &&
+    Array.isArray(v["conditions"]) &&
+    v["conditions"].every((c) => typeof c === "string") &&
+    isBytes(v["at"])
+  );
+}
+
 /** Is `v` a computer's being back, to an agent it stopped, which auth's `githost-session-moved` consumer accepts too? */
 function isRunnerBackMessage(v: unknown): v is InboundRunnerBackMessage {
   return (
@@ -826,6 +857,7 @@ export type {
   InboundRunnerDiskMessage as RunnerDiskMessage,
   InboundRunnerMachineMessage as RunnerMachineMessage,
   InboundRunnerLinkMessage as RunnerLinkMessage,
+  InboundRunnerSaidMessage as RunnerSaidMessage,
   InboundRunnerBackMessage as RunnerBackMessage,
   InboundRunnerRemovedMessage as RunnerRemovedMessage,
   InboundSessionMovedMessage as SessionMovedMessage,
@@ -864,6 +896,7 @@ export {
   isRunnerDiskMessage,
   isRunnerMachineMessage,
   isRunnerLinkMessage,
+  isRunnerSaidMessage,
   isRunnerBackMessage,
   isRunnerRemovedMessage,
   isSessionMovedMessage,

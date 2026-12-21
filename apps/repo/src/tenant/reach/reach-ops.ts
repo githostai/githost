@@ -42,6 +42,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import * as MadeOps from "./made-ops.ts";
 import * as ReachAskersOps from "./reach-askers-ops.ts";
+import * as TeamRanksOps from "./team-ranks-ops.ts";
 import * as ReachInvitedOps from "./reach-invited-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
 import * as MadeRepos from "./made-repos.ts";
@@ -1715,6 +1716,7 @@ function teamGone(context: Tenant.Context, now: number): void {
     },
     gone.cause,
   );
+  TeamRanksOps.queueIfDue(context, now);
   if (ReachSql.teamsGoing(sql))
     QueueSql.enqueue(
       sql,
@@ -1791,7 +1793,7 @@ function removeTeamMember(
 
 function requireRepo(context: Tenant.Context, repoId: number): void {
   if (DirectorySql.selectRepo(context.sql, repoId) === undefined)
-    refuse(404, "not-found", "No such repository here");
+    refuse(404, "not-found", "Not Found");
 }
 
 /**
@@ -2708,7 +2710,7 @@ function peopleReader(
       direct: true,
     }) === 0
   )
-    refuse(404, "not-found", "No such repository here");
+    refuse(404, "not-found", "Not Found");
   const own = TenantAuth.rankWithin(access, reader, repoId, {
     public: false,
     direct: true,
@@ -3307,7 +3309,7 @@ function assignable(
     public: true,
     direct: true,
   });
-  if (readerRank === 0) refuse(404, "not-found", "No such repository here");
+  if (readerRank === 0) refuse(404, "not-found", "Not Found");
   if (
     readerRank < ReachSql.rankOf("triage") &&
     !TenantAuth.isInside(access, reader)
@@ -3472,6 +3474,10 @@ function toInvitation(r: ReachSql.InvitationRow): Invitation {
   };
 }
 
+/** An organization invitation for someone already a member. */
+const ALREADY_A_MEMBER =
+  "They're a member already: an owner changes their role from the organization's people";
+
 /**
  * `POST /reach/invitations`: an org owner invites to the org, a repository admin to a repository.
  * Another owner's agent this Tenant knows nothing of has its home read first (agentHomeToLearn,
@@ -3500,6 +3506,13 @@ async function invite(
   const made = AuditActs.byCaller(access, now, () => {
     // After the await: the inviter's standing is read again, with the write.
     const p = inviter();
+    // An invitation only ever adds a member: a role changes by PUT /reach/members, which keeps an
+    // owner who can act and tells auth when an owner becomes a member.
+    if (
+      ask.kind === "org" &&
+      ReachSql.selectMember(context.sql, ask.inviteeId) !== undefined
+    )
+      refuse(422, "already-a-member", ALREADY_A_MEMBER);
     if (home !== null) ReachSql.putAgentHome(context.sql, ask.inviteeId, home);
     underDailyLimit(context.sql, ask.repoId ?? 0, now);
     const i: InvitationCreate = withLimits(
@@ -3823,78 +3836,98 @@ async function accept(
   const before = ReachSql.selectInvitation(context.sql, inviteId);
   const forAgent =
     before !== undefined && (await answersFor(access, p, before.inviteeId));
-  const answer = AuditActs.byCaller(access, now, (): Member | null => {
-    const row = ReachSql.selectInvitation(context.sql, inviteId);
-    if (row === undefined)
-      return refuse(404, "not-found", "No such invitation");
-    if (
-      row.inviteeId !== p.id &&
-      !(forAgent && row.inviteeId === before.inviteeId)
-    )
-      return refuse(
-        403,
-        "not-the-invitee",
-        "Only the invitee, or whoever owns an invited agent (its person, or an owner of its organization), may accept",
-      );
-    if (row.kind === "org" && (row.inviteeId !== p.id || p.kind !== "user"))
-      return refuse(
-        422,
-        "not-a-user",
-        "Only a person accepts an invitation to an organization",
-      );
-    if (row.expiresAt <= now) {
+  // Accepting one made while they weren't a member, once they are, ends it and changes nothing.
+  const answer = AuditActs.byCaller(
+    access,
+    now,
+    (): Member | null | "already-a-member" => {
+      const row = ReachSql.selectInvitation(context.sql, inviteId);
+      if (row === undefined)
+        return refuse(404, "not-found", "No such invitation");
+      if (
+        row.inviteeId !== p.id &&
+        !(forAgent && row.inviteeId === before.inviteeId)
+      )
+        return refuse(
+          403,
+          "not-the-invitee",
+          "Only the invitee, or whoever owns an invited agent (its person, or an owner of its organization), may accept",
+        );
+      if (row.kind === "org" && (row.inviteeId !== p.id || p.kind !== "user"))
+        return refuse(
+          422,
+          "not-a-user",
+          "Only a person accepts an invitation to an organization",
+        );
+      if (row.expiresAt <= now) {
+        ReachSql.removeInvitation(context.sql, inviteId);
+        return refuse(410, "invitation-expired", "This invitation has expired");
+      }
+      // They left the organization since they were asked, and it hasn't gone yet.
+      if (
+        row.kind === "repo" &&
+        AccessSetSql.leftSince(context.sql, row.inviteeId, row.createdAt)
+      )
+        return refuse(404, "not-found", "No such invitation");
       ReachSql.removeInvitation(context.sql, inviteId);
-      return refuse(410, "invitation-expired", "This invitation has expired");
-    }
-    // They left the organization since they were asked, and it hasn't gone yet.
-    if (
-      row.kind === "repo" &&
-      AccessSetSql.leftSince(context.sql, row.inviteeId, row.createdAt)
-    )
-      return refuse(404, "not-found", "No such invitation");
-    ReachSql.removeInvitation(context.sql, inviteId);
-    ViewsOps.uninvited(context, row.inviteeId, inviteId, now);
-    ReachAskersOps.changed(context);
-    if (row.kind === "org") {
-      const memberRole: MemberRole = row.role === "owner" ? "owner" : "member";
-      const m = ReachSql.putMember(context.sql, p.id, memberRole);
-      OwnersOps.queueAt(context, now);
-      ViewsOps.standingChanged(context, p.id, now);
-      ReachLoginsOps.joined(context, now);
-      return { accountId: m.accountId, role: m.role, state: "active" };
-    }
-    if (row.repoId !== null && row.role !== "owner" && row.role !== "member") {
-      const from =
-        ReachSql.selectAccess(context.sql, row.repoId, row.inviteeId)?.role ??
-        null;
-      ReachToldOps.queue(
-        access,
-        row.repoId,
-        { accountId: row.inviteeId, from, to: row.role },
-        now,
-      );
-      ReachSql.putAccess(
-        context.sql,
-        row.repoId,
-        row.inviteeId,
-        {
-          role: row.role,
-          refs: ReachSql.patterns(row.refs),
-          paths: ReachSql.patterns(row.paths),
-        },
-        AccessSetSql.timeAfterMarks(context.sql, now),
-        // Invited by a person, or accepted by one for it: theirs to have given.
-        isAgentId(row.invitedBy) ? giverRoot(access) : null,
-      );
-      ViewsOps.standingChanged(context, row.inviteeId, now);
-      ViewsOps.grantChanged(context, row.repoId, row.inviteeId, row.role, now);
-      ReachLoginsOps.joined(context, now);
-    }
-    return null;
-  });
+      ViewsOps.uninvited(context, row.inviteeId, inviteId, now);
+      ReachAskersOps.changed(context);
+      if (row.kind === "org") {
+        if (ReachSql.selectMember(context.sql, p.id) !== undefined)
+          return "already-a-member";
+        const memberRole: MemberRole =
+          row.role === "owner" ? "owner" : "member";
+        const m = ReachSql.putMember(context.sql, p.id, memberRole);
+        OwnersOps.queueAt(context, now);
+        ViewsOps.standingChanged(context, p.id, now);
+        ReachLoginsOps.joined(context, now);
+        return { accountId: m.accountId, role: m.role, state: "active" };
+      }
+      if (
+        row.repoId !== null &&
+        row.role !== "owner" &&
+        row.role !== "member"
+      ) {
+        const from =
+          ReachSql.selectAccess(context.sql, row.repoId, row.inviteeId)?.role ??
+          null;
+        ReachToldOps.queue(
+          access,
+          row.repoId,
+          { accountId: row.inviteeId, from, to: row.role },
+          now,
+        );
+        ReachSql.putAccess(
+          context.sql,
+          row.repoId,
+          row.inviteeId,
+          {
+            role: row.role,
+            refs: ReachSql.patterns(row.refs),
+            paths: ReachSql.patterns(row.paths),
+          },
+          AccessSetSql.timeAfterMarks(context.sql, now),
+          // Invited by a person, or accepted by one for it: theirs to have given.
+          isAgentId(row.invitedBy) ? giverRoot(access) : null,
+        );
+        ViewsOps.standingChanged(context, row.inviteeId, now);
+        ViewsOps.grantChanged(
+          context,
+          row.repoId,
+          row.inviteeId,
+          row.role,
+          now,
+        );
+        ReachLoginsOps.joined(context, now);
+      }
+      return null;
+    },
+  );
   // Gone from the invitee's list, and what it gave them there, on their next read.
   if (before !== undefined)
     await ViewsOps.deliverNow(context, before.inviteeId);
+  if (answer === "already-a-member")
+    return refuse(422, "already-a-member", ALREADY_A_MEMBER);
   return answer;
 }
 

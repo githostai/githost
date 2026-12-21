@@ -796,6 +796,10 @@ pub struct Runner {
     transcript_at: Mutex<HashMap<String, (i64, u64)>>,
     /// The size of a session's conversation when what ran was last read from it (`note_ran`).
     ran_read: Mutex<HashMap<String, u64>>,
+    /// Per session: the last look at what its agent hasn't pushed (`say_unpushed`).
+    looked: Mutex<HashMap<String, crate::unpushed::Looked>>,
+    /// Held through a look and its report, so an older look never replaces a newer one.
+    looking: Mutex<()>,
     /// The size of a session's conversation when its newest commands were last looked at (`walled_off`).
     walls_read: Mutex<HashMap<String, u64>>,
     /// The condition a session's failing commands found (githostd's own sandbox check failing since it
@@ -818,7 +822,7 @@ pub struct Runner {
     /// What a start, resume or wake left to do once its session runs, by session: clones to make
     /// and clones to put back (`finish_behind`).
     behind: Mutex<HashMap<String, Behind>>,
-    /// In a codespace, whether its person is signed in to Claude.
+    /// Whether somebody is signed in to Claude here, unless this is an agent's own container.
     sign_in: Mutex<SignIn>,
     /// In a codespace, whether its person has it standing by for their agents (standing_by.rs), and
     /// whether githost has said which it is since this container started: no agent is taken before.
@@ -1144,7 +1148,8 @@ githost-runner  let your agents work here
 
 ";
 
-/// A person's sign-in to Claude in their codespace, as Claude Code last said (`look_at_sign_in`).
+/// A person's sign-in to Claude on their computer or in their codespace, as Claude Code last said
+/// (`look_at_sign_in`).
 #[derive(Default)]
 struct SignIn {
     /// None: not known, since it hasn't answered.
@@ -1740,6 +1745,13 @@ const LAUNCH_SECS: i64 = 5;
 
 /// How a condition that Claude Code doesn't trust the agents' folder begins.
 const NOT_TRUSTED: &str = "Claude Code doesn't trust";
+
+/// What a computer's page says while Claude Code says nobody is signed in to it there. It may be wrong (a Mac's
+/// keychain is locked to whoever came in over ssh), and nothing here waits for it, so it says no more than that.
+const NO_SIGN_IN: &str = "Couldn't find a Claude Code sign-in on this computer: if agents don't work here, run \
+                          `claude auth login` there. A key set only in a shell doesn't count, since agents \
+                          don't get it";
+
 /// How often, at most, a standing trust condition is looked at again.
 const TRUST_RECHECK_SECS: i64 = 5;
 
@@ -1873,6 +1885,8 @@ impl Runner {
             links_looked: Mutex::default(),
             transcript_at: Mutex::default(),
             ran_read: Mutex::default(),
+            looked: Mutex::default(),
+            looking: Mutex::default(),
             walls_read: Mutex::default(),
             walls_condition: Mutex::default(),
             unsandboxed: AtomicBool::new(false),
@@ -3222,11 +3236,12 @@ impl Runner {
         spent || others
     }
 
-    /// Each tick, in a codespace: whether its person is signed in to Claude, for githost to hold what would
-    /// start here until they are. Claude Code is asked, when its files changed or now and then. The sign-in
-    /// is never read: only when its file changed.
+    /// Each tick: whether somebody is signed in to Claude here, for githost to hold what would start in a
+    /// codespace until they are, and to say it of any other computer. Claude Code is asked, when its files
+    /// changed or now and then. The sign-in is never read: only when its file changed. Not in an agent's own
+    /// container, whose sign-in is githost's to give.
     fn look_at_sign_in(&self) {
-        if !self.cfg.codespace() {
+        if !self.tells_sign_in() {
             return;
         }
         let changed = |p: PathBuf| p.metadata().and_then(|m| m.modified()).ok();
@@ -3234,12 +3249,14 @@ impl Runner {
         {
             let was = self.sign_in.lock().unwrap();
             // Signed in, its state file changes with every turn and says nothing new; signed out, it's where
-            // a Console account's sign-in shows.
+            // a Console account's sign-in shows, or one kept elsewhere (a Mac's is in its keychain).
             let same = match was.signed_in {
                 Some(true) => files[0] == was.files[0],
                 _ => files == was.files,
             };
-            if same && now() - was.asked < SIGN_IN_AGAIN_SECS && was.signed_in.is_some() {
+            // A codespace's agents wait for the answer, so there it's asked until there is one.
+            let answered = was.signed_in.is_some() || !self.cfg.codespace();
+            if same && now() - was.asked < SIGN_IN_AGAIN_SECS && answered {
                 return;
             }
         }
@@ -3252,6 +3269,11 @@ impl Runner {
             said
         };
         (s.files, s.asked) = (files, now());
+    }
+
+    /// Whether githost is told who's signed in here: anywhere but an agent's own container.
+    fn tells_sign_in(&self) -> bool {
+        self.cfg.codespace() || self.cfg.container.is_none()
     }
 
     /// In a codespace, Claude refused a turn for want of a sign-in it takes: nobody is signed in, as far
@@ -4053,6 +4075,10 @@ impl Runner {
             &self.home,
             json!({ "session": s.session, "agent": s.agent.login, "state": "asleep", "swept": swept }),
         );
+        // Last: whatever ends githost-runner may give it only seconds.
+        if self.unpushed_due(s, false) {
+            self.say_unpushed(s);
+        }
     }
 
     /// Its person stopped githost-runner (Ctrl-C, a SIGTERM, or the terminal closing), so its agents
@@ -5764,6 +5790,9 @@ impl Runner {
         if s.agent.remote_control {
             self.let_go_of_login(session);
         }
+        // Before its conversation is closed. What was kept on a branch of its own is still listed: `kept` says where.
+        self.say_unpushed(&s);
+        self.looked.lock().unwrap().remove(session);
         self.upload_transcript(&s, true);
         self.with_state(|st| {
             st.sessions.remove(session);
@@ -5928,7 +5957,7 @@ impl Runner {
         }
     }
 
-    pub fn tick(&self) {
+    pub fn tick(self: &Arc<Self>) {
         self.look_at_sign_in();
         self.keep_login();
         self.read_versions();
@@ -6100,6 +6129,15 @@ impl Runner {
                 }
                 if s.state == "asleep" && !alive {
                     self.tell_asleep(&s.session);
+                    let owed = self
+                        .looked
+                        .lock()
+                        .unwrap()
+                        .get(&s.session)
+                        .is_some_and(|l| l.owed);
+                    if owed {
+                        self.look_at_unpushed(&s, false);
+                    }
                 }
                 if s.state == "asleep" && alive {
                     self.untold.lock().unwrap().remove(&s.session);
@@ -6115,6 +6153,7 @@ impl Runner {
             }
             if s.state == "running" {
                 self.upload_transcript_at_turn_end(&s, in_turn);
+                self.look_at_unpushed(&s, in_turn);
                 let _ = self.token_for(&s.session);
                 // Asked after it was counted as missed (below): it was only slow.
                 if s.missed > 0
@@ -6328,16 +6367,24 @@ impl Runner {
             })
             .collect();
         let (mstate, since) = *self.machine.lock().unwrap();
+        let signed_in = self.sign_in.lock().unwrap().signed_in;
+        let mut conditions = self.conditions.lock().unwrap().clone();
+        // A codespace says it in its own way, and holds its agents until somebody signs in.
+        if signed_in == Some(false) && !self.cfg.codespace() {
+            conditions.push(NO_SIGN_IN.into());
+        }
         let mut said = json!({
             "sessions": sessions,
             "machine": { "state": mstate, "since": since * 1000, "idle_timeout_minutes": self.idle_timeout_minutes() },
             "capacity": self.cfg.capacity,
             "budgets": self.budget_plugin().is_ok(),
-            "conditions": self.conditions.lock().unwrap().clone(),
+            "conditions": conditions,
             "versions": self.versions.lock().unwrap().0,
         });
+        if self.tells_sign_in() {
+            said["claude_signed_in"] = json!(signed_in);
+        }
         if self.cfg.codespace() {
-            said["claude_signed_in"] = json!(self.sign_in.lock().unwrap().signed_in);
             // Not until it's known: a report must never undo what githost has.
             if self.chosen.load(Ordering::SeqCst) {
                 said["standing_by"] = json!(self.standing_by.load(Ordering::SeqCst));
@@ -6551,6 +6598,78 @@ impl Runner {
             .entry(s.session.clone())
             .or_insert((0, size))
             .1 = size;
+    }
+
+    /// Whether what the session's agent hasn't pushed is to be looked at now (`unpushed::due`). Never where its
+    /// conversation isn't kept: githost keeps the two together.
+    fn unpushed_due(&self, s: &Session, in_turn: bool) -> bool {
+        if !self.cfg.transcripts || !s.transcripts {
+            return false;
+        }
+        let size = self.conversation_size(s);
+        crate::unpushed::due(
+            self.looked.lock().unwrap().get(&s.session),
+            in_turn,
+            size,
+            now(),
+        )
+    }
+
+    fn conversation_size(&self, s: &Session) -> u64 {
+        self.transcript_path(s)
+            .and_then(|p| std::fs::metadata(p).ok())
+            .map_or(0, |m| m.len())
+    }
+
+    /// `say_unpushed` when it's due, beside the tick: a large clone takes a while to look through.
+    fn look_at_unpushed(self: &Arc<Self>, s: &Session, in_turn: bool) {
+        if !self.unpushed_due(s, in_turn) {
+            return;
+        }
+        let Ok(looking) = self.looking.try_lock() else {
+            return; // Another is being looked at: this one's turn comes at a later tick.
+        };
+        drop(looking);
+        let (me, s) = (self.clone(), s.clone());
+        std::thread::spawn(move || {
+            // Ended or looked at since: nothing to say.
+            if me.session(&s.session).is_some() && me.unpushed_due(&s, in_turn) {
+                me.say_unpushed(&s);
+            }
+        });
+    }
+
+    /// Tell githost what the session's agent has changed and not pushed, when it isn't what githost has: file names
+    /// and line counts (`unpushed.rs`). One githost didn't get isn't kept to send again, since a new look says more.
+    fn say_unpushed(&self, s: &Session) {
+        if !self.cfg.transcripts || !s.transcripts {
+            return;
+        }
+        let _g = self.looking.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut l = self
+            .looked
+            .lock()
+            .unwrap()
+            .get(&s.session)
+            .cloned()
+            .unwrap_or_default();
+        l.size = self.conversation_size(s);
+        let report = crate::unpushed::report(&crate::changes::changes(&s.workdir));
+        l.owed = false;
+        if l.has.as_ref() != Some(&report) {
+            match self.api.changes(&s.session, &report) {
+                Ok(()) => l.has = Some(report),
+                Err((again, m)) => {
+                    l.owed = again;
+                    record(
+                        &self.home,
+                        json!({ "session": s.session, "warning": m, "again": again }),
+                    );
+                }
+            }
+        }
+        l.at = now();
+        self.looked.lock().unwrap().insert(s.session.clone(), l);
     }
 
     /// Whether a running session's newest commands all failed because Claude Code's sandbox can't run

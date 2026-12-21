@@ -13021,12 +13021,19 @@ jobs:
       );
       v = await audit(program, unnamed.html);
       expect(v.length === 0, `${program} (refused): ${v.join("\n    ")}`);
+      // A press is two requests: the first makes the repository, its files and the issue, and sends the same form on
+      // (a 307, as a browser follows it) to the page after Start, which makes the lead and starts it.
+      const minute = `${program}/${start.id}`;
       const began = await b.post(program, { ...start, name: "valley-birds" });
       expect(
-        began.status === 303 && began.location === `${program}/${start.id}`,
+        began.status === 307 && began.location === minute,
         `${program}: ${began.status} ${began.location}`,
       );
-      const minute = `${program}/${start.id}`;
+      const rest = await b.post(minute, { ...start, name: "valley-birds" });
+      expect(
+        rest.status === 303 && rest.location === minute,
+        `${minute} (the press's second part): ${rest.status} ${rest.location}`,
+      );
       const fresh = await b.get(minute);
       v = await audit(minute, fresh.html);
       expect(

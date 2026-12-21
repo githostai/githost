@@ -4,7 +4,8 @@
  * the agent directly; "Comment on #12" is a comment that @-mentions it on the issue or pull request
  * its work is on, or, with none named, "Open an issue for builder-7", a new issue assigned to it.
  * The difference a person needs is who can read it, so that's the one line under the box, and the
- * button says the act. Neither is preferred: the page never nudges one toward the other.
+ * button says the act. The message tab says nothing of privacy: beside a line naming nine readers,
+ * "private" read as a contradiction (githost#599). Neither is preferred: the page never nudges one toward the other.
  *
  * Without JavaScript each tab is a link (`?write=message|comment#write`) and the page renders the
  * chosen one; with it, the tabs switch in place and what's typed stays. What's typed is kept in the
@@ -82,7 +83,7 @@ const anyone = thread?.public === true || (thread === null && repos.length > 0 &
   <h2 id="write-h" class="sr-only">Write to {short}</h2>
   {canComment && (
     <div class="write-tabs" role="tablist" aria-label={`Write to ${short}`}>
-      <a role="tab" id="write-tab-message" href={tabHref("message")} aria-selected={isMessage ? "true" : "false"} aria-controls="write-form" data-write-tab="message" class="write-tab">Message <small>(private)</small></a>
+      <a role="tab" id="write-tab-message" href={tabHref("message")} aria-selected={isMessage ? "true" : "false"} aria-controls="write-form" data-write-tab="message" class="write-tab">Message</a>
       <a role="tab" id="write-tab-comment" href={tabHref("comment")} aria-selected={isMessage ? "false" : "true"} aria-controls="write-form" data-write-tab="comment" class="write-tab">{commentTab} <small>{anyone ? "(anyone can read it)" : "(not private)"}</small></a>
     </div>
   )}

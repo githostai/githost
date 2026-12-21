@@ -132,7 +132,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     accepts: [principal, service(["auth"], "claim")],
     subrequests: 3,
     summary:
-      "Make or unmake a person a site administrator: an administrator on a session or full token (the caller's Account says it is one, 1), or auth's first-administrator claim (`claim`, for this account). The row first, then signin.admins (D1, 1), then the directory's display copy (D1, 1).",
+      "Make or unmake a person a site administrator: an administrator in a session they signed in to, or the instance's own restore (403 sign-in-required for a token; the caller's Account says it is one, 1), or auth's first-administrator claim (`claim`, for this account). The row first, then signin.admins (D1, 1), then the directory's display copy (D1, 1).",
     // The row, and its audit entry with a copy queued for their home: 14 R, 15 W.
     rows: { read: 20, written: 20 },
   },
@@ -772,6 +772,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "agents",
     method: "GET",
     path: "/tree",
+    // Who stopped it, when and why, for a stopped agent to say so.
+    whileStopped: true,
     accepts: [
       principal,
       service(FRONTS, "tree"),
@@ -1176,6 +1178,16 @@ const ACCOUNT_ROUTES: readonly Route[] = [
       "A computer's socket to githost opened, or its last one closed (githost-session-moved's runner/link), at its owner: kept unless what's kept is newer, for the list of runners and the pick. One row. 204.",
   },
   {
+    aspect: "runner",
+    method: "POST",
+    path: "/runner/said",
+    accepts: [service(["auth"], "runner-queue/moved")],
+    subrequests: 0,
+    rows: { read: 12, written: 4 },
+    summary:
+      "What a computer says of itself changed (githost-session-moved's runner/said), at its owner: whether Claude Code is signed in there, and what stands on it, kept unless what's kept is newer, for wherever a computer is picked. One row. 204.",
+  },
+  {
     aspect: "codespace",
     method: "GET",
     path: "/codespaces",
@@ -1316,7 +1328,7 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     // Measured in auth's own tests (rows-from-units.ts): at most 71 read and 30 written past the floor.
     rows: { read: 100, written: 40 },
     summary:
-      "Suspend the agent, with a session or without one, saying who, when and why (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1). Until it's lifted (DELETE /stop) every token of its own may read and save its work, and nothing else, and it isn't started. Its grant version and the suspension reach its home Tenant (1) first, so it bites on the agent's next request; then RunnerQueue's stop job (1) for a session it has. The agents it made stay its own.",
+      "Suspend the agent, with a session or without one, saying who, when and why (its person owner, its chain, an owner of its organization, or an administrator: its organization's Tenant 1, their own Account 1). Until it's lifted (DELETE /stop) every token of its own may save its work, and nothing else, and it isn't started. Its grant version and the suspension reach its home Tenant (1) first, so it bites on the agent's next request; then RunnerQueue's stop job (1) for a session it has. The agents it made stay its own.",
   },
   {
     aspect: "session",
@@ -2034,6 +2046,26 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     rows: { read: 20, written: 15 },
     summary:
       "A session's whole transcript, streamed from its one R2 object (1), to whoever may read its pages (1), checked as they ask: there's no link or key that opens it to anyone else; 202 with how far it's assembled until it is, its assembly queued (transcript/whole, a window a message).",
+  },
+  {
+    aspect: "transcript",
+    method: "GET",
+    path: "/transcripts/:session/changes",
+    accepts: [principal, service(FRONTS, "session")],
+    subrequests: 2,
+    rows: { read: 10, written: 0 },
+    summary:
+      "What the session's agent had changed and not pushed when its runner last looked, by file name and line count: {at, clones}, `at` null where it never did. To whoever may read its transcript, checked the same way (1).",
+  },
+  {
+    aspect: "transcript",
+    method: "PUT",
+    path: "/transcripts/:session/changes",
+    accepts: [runner, principal, service(FRONTS, "session")],
+    // A machine's session: its person still in the organization (1), and their answer (1).
+    subrequests: 2,
+    summary:
+      "{clones}, replacing what was there: from whoever may append the session's transcript, refused where that's not kept, deleted, or its session ended over a day ago. 413 past MAX_CHANGES_BYTES; 422 a path outside the agent's folder.",
   },
   {
     aspect: "transcript",
@@ -2870,7 +2902,7 @@ const SERVICE_ROUTES: readonly Route[] = [
     accepts: [service(["api"], "admin")],
     subrequests: 3,
     summary:
-      "A person's sign-in identity restored from a backup, as it was linked (`{provider, issuer, subject, email, createdAt?, lastUsedAt?}`; api's POST /api/admin/accounts/:login/identities): administrators (1), the person in the directory (1), the identity in signin (1). 201 linked, 200 already theirs; 404 for no such person; 409 when it's another account's, or they have as many as they may.",
+      "A person's sign-in identity restored from a backup, as it was linked (`{provider, issuer, subject, email, createdAt?, lastUsedAt?}`; api's POST /api/admin/accounts/:login/identities), on the administrator's seal: one signed in, or the instance's own restore (403 sign-in-required for a token): administrators (1), the person in the directory (1), the identity in signin (1). 201 linked, 200 already theirs; 404 for no such person; 409 when it's another account's, or they have as many as they may.",
   },
   {
     aspect: "signin",
