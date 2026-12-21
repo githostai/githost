@@ -7,6 +7,11 @@ const GHOST_ID = 0;
 
 /** Keys whose number is an account id, wherever they sit in a JSON value. */
 const ACCOUNT_KEYS = new Set([
+  // A deleted issue's row as it was (issues_hidden.row), by the issues table's own column names.
+  "author_id",
+  "author_owner_id",
+  "closed_by_id",
+  "closed_by_owner_id",
   "accountId",
   "ownerId",
   "agentId",
@@ -46,6 +51,7 @@ const JSON_SHAPES: Readonly<Record<string, Readonly<Record<string, Shape>>>> = {
   issue_events: { data: "walk" },
   issue_comments: { reach: "keyed" },
   issues_versions: { prior: "walk" },
+  issues_hidden: { row: "walk" },
   pulls: { waiting_on: "walk" },
   reviews: {
     teams: "teams",

@@ -17,6 +17,7 @@
   },
   "exports": {
     "./contract": "./src/contract.ts",
+    "./door": "./src/door.ts",
     "./client": "./src/client.ts",
     "./sandbox": "./src/sandbox.ts",
     "./types": "./src/types.ts"

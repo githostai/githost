@@ -1180,6 +1180,19 @@ const CI_CALLS: readonly (readonly [string, string, string, unknown])[] = [
     PIN_ + "/actions/secrets/TOKEN",
     undefined,
   ],
+  ["GET", R_ + "/mods/secrets", PIN_ + "/mods/secrets", undefined],
+  [
+    "PUT",
+    R_ + "/mods/secrets/:secret_name",
+    PIN_ + "/mods/secrets/TOKEN",
+    { origins: ["https://hooks.example.com"] },
+  ],
+  [
+    "DELETE",
+    R_ + "/mods/secrets/:secret_name",
+    PIN_ + "/mods/secrets/TOKEN",
+    undefined,
+  ],
   ["GET", R_ + "/codespaces/secrets", PIN_ + "/codespaces/secrets", undefined],
   [
     "GET",
@@ -3295,6 +3308,19 @@ const CASES: readonly Case[] = [
       return w;
     },
   },
+  {
+    method: "POST",
+    route: "/api/admin/users/:login/standing",
+    name: "a site administrator",
+    exact: false,
+    async run() {
+      const w = fakeWorld();
+      await call(w, "POST", "/api/admin/users/mona/standing", {
+        auth: "Bearer " + w.accounts.admin.token,
+      });
+      return w;
+    },
+  },
   // REST v3: each read with a person's credential on a cold seal cache (the caller's worst). The
   // fakes answer what api's own steps reach; rest's own calls are bounded by its BOUNDS (below).
   {
@@ -5388,6 +5414,9 @@ describe("each route's subrequest bound", () => {
       "/api/v3/repos/:owner/:repo/images": CALLER + 2,
       // The repository by name, then its object.
       "/api/v3/repos/:owner/:repo/images/:id": CALLER + 2,
+      // The repository by name, then its object (mod-secrets-ops.ts).
+      "/api/v3/repos/:owner/:repo/mods/secrets": CALLER + 2,
+      "/api/v3/repos/:owner/:repo/mods/secrets/:secret_name": CALLER + 2,
       "/api/v3/repos/:owner/:repo/secret-scanning/push-protection-bypasses":
         CALLER + SecretScanning.BOUNDS.createPushProtectionBypass,
       "/api/v3/repos/:owner/:repo/watches": CALLER + Watches.BOUNDS.repoWatches,
@@ -5939,6 +5968,7 @@ describe("each route's subrequest bound", () => {
       "PUT /api/admin/accounts/:login/machines": 5 + FOUND_RETRIES,
       "PATCH /api/admin/users/:login/rate_limit": 5 + FOUND_RETRIES,
       "GET /api/admin/users/:login/notification-stats": 5 + FOUND_RETRIES,
+      "POST /api/admin/users/:login/standing": 5 + FOUND_RETRIES,
       "POST /api/admin/orgs": CALLER + AdminOrgs.ROUTE_CALLS.create,
       "GET /api/admin/orgs/:org/members":
         CALLER + AdminOrgs.ROUTE_CALLS.members,
