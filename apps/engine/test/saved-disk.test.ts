@@ -23,6 +23,8 @@ class Platform {
   made = 0;
   /** How long each save waited for the one before. */
   waited: number[] = [];
+  /** The clock, which moves a millisecond each snapshot and as long as each wait. */
+  clock = 1_000;
 
   /** A new object over the same storage, as after a deploy. */
   open(): SavedDisk {
@@ -36,7 +38,7 @@ class Platform {
         },
         delete: (key: string) => stored.delete(key),
       },
-      now: () => 1_000 + this.made,
+      now: () => this.clock,
       list: (ids) => {
         if (this.away) return Promise.reject(new Error("not now"));
         assert.ok(ids.length <= LISTED_AT_ONCE);
@@ -46,7 +48,7 @@ class Platform {
       listSoon: () => undefined,
       wait: (ms) => {
         this.waited.push(ms);
-        this.made += ms;
+        this.clock += ms;
         return Promise.resolve();
       },
     });
@@ -62,6 +64,7 @@ class Platform {
     const { disk, from } = this;
     await tick();
     this.busy = false;
+    this.clock += 1;
     const id = "s" + String(++this.made);
     this.kept.set(id, { disk, on: from });
     return { id, size: disk.length };
