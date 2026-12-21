@@ -495,13 +495,13 @@ fn run(home: PathBuf, in_container: bool) {
         let cfg =
             config::Config::in_container(|k| std::env::var(k).ok()).unwrap_or_else(|e| die(e));
         let memory = if cfg.codespace() {
-            runner::wake_codespace(&home, &cfg).unwrap_or_else(|e| die(e));
-            None
+            runner::wake_codespace(&home, &cfg, &token)
         } else {
-            Some(runner::remember(&home, &cfg, &token).unwrap_or_else(|e| die(e)))
-        };
+            runner::remember(&home, &cfg, &token)
+        }
+        .unwrap_or_else(|e| die(e));
         browsers(&home);
-        (cfg, memory)
+        (cfg, Some(memory))
     };
     let r = runner::Runner::new(home.clone(), cfg, &token, memory);
     r.restore_behind();

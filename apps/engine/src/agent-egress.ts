@@ -5,7 +5,7 @@
 //
 //   /api/runner/…      the runner protocol, with the engine's claim for this agent's container
 //   /claude/v1/…       Claude's API, with the Claude key its owner gave
-//   /disk/<name>       the agent's saved home folder, under its own prefix in R2: each object's
+//   /disk/<name>       the agent's saved home folder (a codespace's agents' conversations), under its own prefix in R2: each object's
 //                      SHA-256 checked by R2 as it's written (x-githost-sha256), and an etag with
 //                      If-Match / If-None-Match, so a write lands only over the version its writer saw
 //   /disk/             the names saved there, a page at a time (?cursor= the last page's), so githostd
@@ -112,13 +112,14 @@ const notServed = (): HttpError =>
   });
 
 /**
- * What a codespace's container reaches here: the runner protocol, its own disk's save, and githost's own programs as
- * the machine image has them (machine-tools.ts), which anyone's machine has. Nothing of an agent's.
+ * What a codespace's container reaches here: the runner protocol, its own disk's save, its agents' conversations as
+ * githostd keeps them outside that disk (/disk/, under its own prefix), and githost's own programs as the machine
+ * image has them (machine-tools.ts), which anyone's machine has.
  */
 interface CodespaceEgress {
   readonly of: AgentGithost.CodespaceOf;
   readonly githost: AgentGithost.Githost;
-  readonly folders: Pick<R2Bucket, "get">;
+  readonly folders: R2Bucket;
   /** Save its whole disk (ContainerDomain's saveDisk). */
   readonly saveDisk: () => Promise<{
     readonly size: number;
@@ -499,7 +500,7 @@ const LIST_PAGE = 1000;
 async function diskNames(
   request: Request,
   url: URL,
-  egress: AgentEgress,
+  egress: AgentEgress | CodespaceEgress,
 ): Promise<Response> {
   if (request.method !== "GET")
     throw new HttpError({ status: 405, type: "method", message: "GET" });
@@ -516,11 +517,11 @@ async function diskNames(
   });
 }
 
-/** One object of the agent's saved folder: read, written whole, or deleted. One R2 call. */
+/** One object of what this container saved: read, written whole, or deleted. One R2 call. */
 async function disk(
   request: Request,
   url: URL,
-  egress: AgentEgress,
+  egress: AgentEgress | CodespaceEgress,
 ): Promise<Response> {
   if (url.pathname === "/disk/") return await diskNames(request, url, egress);
   const name = DISK_NAME.exec(url.pathname)?.[1];
@@ -649,7 +650,7 @@ async function agentEgress(
 
 /**
  * A person's codespace's call to gateway.internal: the runner protocol, the answer to a keep of its work, and a save of
- * its disk. Claude there is
+ * its disk or of its agents' conversations. Claude there is
  * signed in by its person and called by Claude Code itself, and no key of anyone's is given to it.
  */
 async function codespaceEgress(
@@ -660,6 +661,8 @@ async function codespaceEgress(
   try {
     if (url.hostname !== GATEWAY_HOST) throw notServed();
     if (url.pathname === SAVED_DISK) return await saveDisk(request, egress);
+    if (url.pathname.startsWith("/disk/"))
+      return await disk(request, url, egress);
     const tools = MachineTools.TOOLS_PATH.exec(url.pathname)?.[1];
     if (tools !== undefined) return await machineTools(request, tools, egress);
     if (
