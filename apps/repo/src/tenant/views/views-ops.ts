@@ -510,15 +510,19 @@ async function homeAccess(
 
 /**
  * One delivery of what `home` hasn't acked, up to MAX_RECEIVE_ITEMS: one call. `attempt` counts
- * the failures before it, which decides when a lasting 404 is taken as gone.
+ * the failures before it, which decides when a lasting 404 is taken as gone. `queued`: from
+ * `views/deliver`, which counts the items it sends.
  */
 async function deliver(
   context: Tenant.Context,
   home: number,
   attempt = 0,
+  queued = false,
 ): Promise<"done" | "more" | "failed"> {
   const { sql } = context;
   const rows = ViewsSql.selectPending(sql, home, MAX_RECEIVE_ITEMS);
+  // A queued delivery is held per item it sends (views-actor.ts); one within a request is its route's.
+  if (queued) countItems(rows.length);
   const first = rows[0];
   if (first === undefined) return "done";
   let answer: Views.ReceiveAnswer;
@@ -603,7 +607,7 @@ async function deliverQueued(
   home: number,
   attempt: number,
 ): Promise<void> {
-  const result = await deliver(context, home, attempt);
+  const result = await deliver(context, home, attempt, true);
   const now = Date.now();
   if (result === "more") scheduleDelivery(context, home, now, 0);
   if (result === "failed" && !ViewsSql.retryWaits(context.sql, home, attempt))

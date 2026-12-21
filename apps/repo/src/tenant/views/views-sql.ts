@@ -83,7 +83,7 @@ function putSource(
     .exec(
       "INSERT INTO sources (account_id, source_id, role, sig, epoch, deleted) VALUES (?, ?, ?, NULL, 0, ?) " +
         "ON CONFLICT (account_id, source_id) DO UPDATE SET role = excluded.role, sig = NULL, " +
-        "epoch = 0, deleted = excluded.deleted RETURNING source_id",
+        "epoch = 0, deleted = excluded.deleted",
       accountId,
       sourceId,
       role,
@@ -99,7 +99,7 @@ function removeSource(
 ): void {
   sql
     .exec(
-      "DELETE FROM sources WHERE account_id = ? AND source_id = ? RETURNING source_id",
+      "DELETE FROM sources WHERE account_id = ? AND source_id = ?",
       accountId,
       sourceId,
     )
@@ -142,7 +142,7 @@ function setApplied(sql: SqlStorage, from: number, applied: number): void {
   sql
     .exec(
       "INSERT INTO views_in (from_tenant, applied) VALUES (?, ?) " +
-        "ON CONFLICT (from_tenant) DO UPDATE SET applied = excluded.applied RETURNING applied",
+        "ON CONFLICT (from_tenant) DO UPDATE SET applied = excluded.applied",
       from,
       applied,
     )
@@ -162,7 +162,7 @@ function append(sql: SqlStorage, home: number, item: Views.Item): number {
     .one().lastSeq;
   sql
     .exec(
-      "INSERT INTO views_out (home, seq, item) VALUES (?, ?, ?) RETURNING seq",
+      "INSERT INTO views_out (home, seq, item) VALUES (?, ?, ?)",
       home,
       seq,
       JSON.stringify(item),
@@ -189,11 +189,7 @@ function selectPending(
 /** Ack through `seq`: its items go. Whether any is left to send. */
 function ackThrough(sql: SqlStorage, home: number, seq: number): boolean {
   sql
-    .exec(
-      "DELETE FROM views_out WHERE home = ? AND seq <= ? RETURNING seq",
-      home,
-      seq,
-    )
+    .exec("DELETE FROM views_out WHERE home = ? AND seq <= ?", home, seq)
     .toArray();
   return selectPending(sql, home, 1).length > 0;
 }
@@ -217,12 +213,8 @@ function retryWaits(sql: SqlStorage, home: number, attempt: number): boolean {
 
 /** A home that's gone: its outbox and cursor go. */
 function dropHome(sql: SqlStorage, home: number): void {
-  sql
-    .exec("DELETE FROM views_out WHERE home = ? RETURNING seq", home)
-    .toArray();
-  sql
-    .exec("DELETE FROM views_cursor WHERE home = ? RETURNING home", home)
-    .toArray();
+  sql.exec("DELETE FROM views_out WHERE home = ?", home).toArray();
+  sql.exec("DELETE FROM views_cursor WHERE home = ?", home).toArray();
 }
 
 // ---- a home's received invitations ----
@@ -257,7 +249,7 @@ function putReceived(
   sql
     .exec(
       "DELETE FROM received_invitations WHERE account_id = ? AND tenant_id = ? AND kind = ? " +
-        "AND COALESCE(repo_id, 0) = ? RETURNING invite_id",
+        "AND COALESCE(repo_id, 0) = ?",
       accountId,
       tenantId,
       i.kind,
@@ -268,7 +260,7 @@ function putReceived(
     .exec(
       "INSERT INTO received_invitations (account_id, tenant_id, invite_id, kind, repo_id, role, " +
         "invited_by, created_at, expires_at, refs, paths) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT (account_id, tenant_id, invite_id) DO NOTHING RETURNING invite_id",
+        "ON CONFLICT (account_id, tenant_id, invite_id) DO NOTHING",
       accountId,
       tenantId,
       i.inviteId,
@@ -363,7 +355,7 @@ function putGrant(
     .exec(
       "INSERT INTO received_grants (account_id, repo_id, tenant_id, role, public) VALUES (?, ?, ?, ?, ?) " +
         "ON CONFLICT (account_id, repo_id) DO UPDATE SET tenant_id = excluded.tenant_id, " +
-        "role = excluded.role, public = excluded.public RETURNING repo_id",
+        "role = excluded.role, public = excluded.public",
       accountId,
       repoId,
       tenantId,
@@ -399,7 +391,7 @@ function removeGrantsFrom(
 ): void {
   sql
     .exec(
-      "DELETE FROM received_grants WHERE account_id = ? AND tenant_id = ? RETURNING repo_id",
+      "DELETE FROM received_grants WHERE account_id = ? AND tenant_id = ?",
       accountId,
       tenantId,
     )
@@ -458,7 +450,7 @@ function putActed(
     .exec(
       "INSERT INTO actor_feed (account_id, tenant_id, seq, at, repo_id, kind, payload, " +
         "subject_kind, subject_id, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT DO NOTHING RETURNING seq",
+        "ON CONFLICT DO NOTHING",
       accountId,
       tenantId,
       e.seq,
