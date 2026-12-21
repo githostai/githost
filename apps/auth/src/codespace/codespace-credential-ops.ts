@@ -56,7 +56,15 @@ async function give(
   return context.storage.transactionSync(() => {
     // Read again: it may have been deleted, held, or its access ended, while the repository was asked.
     const c = requireRunnerOf(access);
-    if (Codespace.shutBy(c) !== undefined) return { token: null, why: "no-access" };
+    const shut = Codespace.shutBy(c);
+    // Its machine is being stopped, and there's no answer to keep: it isn't that they lost the repository.
+    if (shut === "held")
+      throw new HttpError({
+        status: 409,
+        type: "held",
+        message: "It's stopped until its person starts it",
+      });
+    if (shut !== undefined) return { token: null, why: "no-access" };
     CodespaceSql.insertToken(context.sql, {
       hash,
       codespaceId: c.id,

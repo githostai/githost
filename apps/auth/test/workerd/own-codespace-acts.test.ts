@@ -36,6 +36,7 @@ import {
   stubOf,
   tokenSeal,
 } from "./replay.ts";
+import { revoke, sealFor } from "./as-person.ts";
 
 const REPO = 31;
 const OID = "a".repeat(40);
@@ -377,6 +378,25 @@ describe("making codespaces", () => {
     expect((await send("GET", "/codespaces/use", undefined)).status).toBe(422);
   });
 
+  it("keeps the token it was made with, and makes none on one that has ended", async () => {
+    await world();
+    const seal = await sealFor(await rawToken("person", "personal", "person"));
+    const maker = () =>
+      sql((s) =>
+        s
+          .exec<{ madeWith: string; madeWithId: string | null }>(
+            "SELECT madeWith, madeWithId FROM Codespace",
+          )
+          .toArray(),
+      );
+    expect((await send("POST", "/codespaces", PLAIN, seal)).status).toBe(201);
+    const token = { madeWith: "token", madeWithId: "t-personal" };
+    expect(await maker()).toEqual([token]);
+    await revoke("t-personal");
+    expect((await send("POST", "/codespaces", PLAIN, seal)).status).toBe(401);
+    expect(await maker()).toEqual([token]);
+  });
+
   it("makes none past the month's machine time, or past how many a person keeps", async () => {
     await world();
     await set(tenant(ACCOUNTS.person), { used: 10_000_000 });
@@ -473,6 +493,153 @@ describe("whose they are to act on", () => {
       { name: none, done: false, why: "not-found" },
       { name: c.name, done: true },
       { name: "x", done: false, why: "not-found" },
+    ]);
+  });
+});
+
+describe("held, once the token that made it is revoked", () => {
+  /** One made with the person's token and one made signed in, both up with agents let in, and the token revoked. */
+  async function held(): Promise<{
+    readonly c: Codespace.Val;
+    readonly other: Codespace.Val;
+  }> {
+    await world();
+    const made = await send(
+      "POST",
+      "/codespaces",
+      { ...PLAIN, standingBy: true },
+      await tokenSeal("person"),
+    );
+    const [c] = made.body as readonly Codespace.Val[];
+    if (c === undefined) throw new Error(JSON.stringify(made));
+    const other = await makeOne({ ...PLAIN, standingBy: true });
+    await settle();
+    const standing = { on: true, choice: 1 };
+    for (const { id } of [c, other]) await machineSays(id, { standing });
+    await sql((s) => {
+      for (const { id } of [c, other])
+        CodespaceSql.insertToken(s, {
+          hash: "h-" + id,
+          codespaceId: id,
+          expiresAt: Date.now() + DAY,
+        });
+    });
+    await revoke(TOKEN);
+    return { c, other };
+  }
+  const opens = async (c: Codespace.Val): Promise<number> =>
+    (
+      await stubOf("person").fetch(
+        `https://auth/codespaces/${c.name}/machine/ls`,
+        {
+          headers: {
+            Authorization:
+              "Bearer " + (await principalSeal("person", "session")),
+          },
+        },
+      )
+    ).status;
+
+  it("stops, and nothing of it answers but its page, while what they made signed in goes on", async () => {
+    const { c, other } = await held();
+    const now = await read(c.id);
+    expect(now).toMatchObject({ state: "ShuttingDown", stoppedBy: null });
+    expect(now?.held?.at).toBeGreaterThan(Date.now() - 60_000);
+    expect(now?.held?.token).not.toBe("");
+    expect(await read(other.id)).toMatchObject({
+      state: "Available",
+      held: null,
+    });
+    const has = (id: string) =>
+      sql((s) => CodespaceSql.selectToken(s, "h-" + id));
+    expect(await has(c.id)).toBeUndefined();
+    expect(await has(other.id)).toBeDefined();
+    await settle();
+    expect((await heard(c.id)).slice(-2)).toEqual([
+      "PUT /codespace",
+      "POST /machine/down",
+    ]);
+    // Its agents may not work there; and it isn't brought up.
+    expect(await lastPut(c.id)).toMatchObject({ press: false, start: false });
+    expect(await opens(c)).toBe(404);
+    expect(await opens(other)).toBe(204);
+    // Its person still reads it, and why.
+    expect(
+      (await send("GET", "/codespaces/" + c.name, undefined)).body,
+    ).toMatchObject({ held: { at: now?.held?.at } });
+  });
+
+  it("comes up only as its person says to start it, held as it is", async () => {
+    const { c } = await held();
+    await settle();
+    await machineSays(c.id, { state: "Shutdown" });
+    const before = await heard(c.id);
+    const refused = [{ name: c.name, done: false, why: "held" }];
+    const names = [c.name];
+    expect((await send("POST", "/codespaces/start", { names })).body).toEqual(
+      refused,
+    );
+    expect(
+      (await send("POST", "/codespaces/standing", { names, on: true })).body,
+    ).toEqual(refused);
+    await settle();
+    expect(await heard(c.id)).toEqual(before);
+    expect(
+      (await send("POST", "/codespaces/start", { names, evenIfHeld: true }))
+        .body,
+    ).toEqual([{ name: c.name, done: true }]);
+    expect(await read(c.id)).toMatchObject({ state: "Queued", held: null });
+    await settle();
+    expect(await lastPut(c.id)).toMatchObject({ start: true });
+    await machineSays(c.id, { state: "Available" });
+    expect(await opens(c)).toBe(204);
+    // And after that as any other.
+    await send("POST", "/codespaces/stop", { names });
+    expect((await send("POST", "/codespaces/start", { names })).body).toEqual([
+      { name: c.name, done: true },
+    ]);
+  });
+
+  it("is stopped again if its machine comes up after all", async () => {
+    const { c } = await held();
+    await settle();
+    const downs = async () =>
+      (await heard(c.id)).filter((h) => h === "POST /machine/down").length;
+    expect(await downs()).toBe(1);
+    await machineSays(c.id, { state: "Available" });
+    await settle();
+    expect(await downs()).toBe(2);
+  });
+
+  it("is kept a week at least from then, however short it's kept", async () => {
+    const { c } = await held();
+    await settle();
+    await longAgo();
+    await machineSays(c.id, { state: "Shutdown" });
+    const now = await read(c.id);
+    expect(now?.expiresAt).toBe((now?.held?.at ?? 0) + Codespace.KEPT_LEAST_MS);
+  });
+
+  it("goes with every token of theirs ended at once", async () => {
+    await world();
+    await send("POST", "/codespaces", PLAIN, await tokenSeal("person"));
+    const other = await makeOne();
+    expect(
+      (await send("DELETE", "/credentials", undefined)).status,
+    ).toBeLessThan(300);
+    const rows = await sql((s) =>
+      CodespaceSql.list(s, {
+        repoId: null,
+        waiting: false,
+        after: null,
+        limit: 10,
+      }),
+    );
+    expect(
+      rows.map((c) => [c.id === other.id, c.held !== null]).toSorted(),
+    ).toEqual([
+      [false, true],
+      [true, false],
     ]);
   });
 });

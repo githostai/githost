@@ -84,6 +84,8 @@ async function made(
         retentionMinutes: 60,
         standingBy: false,
         key: null,
+        madeWith: "signed-in",
+        madeWithId: null,
       },
       at,
     );
@@ -360,6 +362,10 @@ describe("whose a codespace is", () => {
           now - 3 * day,
           now - day,
           now - day,
+        );
+        // What 0010's trigger names of the credential aspect's Token, whose own migrations run first.
+        sql.exec(
+          "CREATE TABLE Token (tokenId TEXT, kind TEXT, revokedAt INTEGER, madeWithId TEXT)",
         );
         // 0003, and whatever came after it.
         for (const m of CodespaceSql.migrations)

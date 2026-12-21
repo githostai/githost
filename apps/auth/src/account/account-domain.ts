@@ -426,6 +426,8 @@ class AccountDomain extends DurableObject<Env> {
           params["tokenId"] ?? "",
           url.searchParams,
         );
+      case "GET /tokens/:tokenId/line":
+        return CredentialDomain.getTokenLine(access, params["tokenId"] ?? "");
       case "POST /tokens/:tokenId/runners":
         return await CredentialDomain.postTokenRunner(
           access,
