@@ -27,6 +27,7 @@ import { countRowsAt, expectWithinRoute } from "./rows-at.ts";
 import {
   construct,
   makeWorld,
+  ownsRepos,
   principalSeal,
   runnerSeal,
   sentTo,
@@ -1866,6 +1867,7 @@ describe("handing an agent on", () => {
   it("a report reassigned to an organization's agent with no grant keeps its own: grants don't nest (#105)", async () => {
     await world();
     expect((await construct("org")).status).toBe(201);
+    await ownsRepos("org", [501, 502]);
     await setMembers("org", ["person"], []);
     const lead = madeOf(
       await send(
@@ -2466,6 +2468,7 @@ describe("the secrets an agent is given as it's made", () => {
     expect(await given()).toEqual([]);
     expect((await construct("org")).status).toBe(201);
     await setMembers("org", ["person"], []);
+    await ownsRepos("org", [501, 502]);
     const refused = await send(ACCOUNTS.org, seal, "POST", "/agents", {
       ...body("lead", GRANT),
       secrets: ["DEPLOY"],

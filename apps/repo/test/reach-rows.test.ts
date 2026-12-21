@@ -648,9 +648,10 @@ async function routes(n: number): Promise<void> {
         5,
       ),
     ],
-    naming("asked first", Math.min(n, 100), null),
+    naming("a hundred asked first", 100, null),
     naming("one repository", 1, own),
-    naming("every one", Math.min(n, 100), other),
+    // At the small size most of them aren't there.
+    naming("a hundred", 100, other),
     [
       ", an agent's",
       use("DELETE", "/reach/access/:repoId/:accountId", () =>
