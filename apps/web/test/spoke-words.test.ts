@@ -18,6 +18,7 @@ const spoke = (id: number, login: string, at: number, text: string): Spoke => ({
   login,
   said: { text, at, issue: null },
   withheld: false,
+  elsewhere: false,
   madeAt: 0,
   creator: null,
   working: false,

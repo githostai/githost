@@ -97,6 +97,7 @@ export const team = (): Spoke[] =>
       issue: { repo: REPO, number: s.issue },
     },
     withheld: false,
+    elsewhere: false,
     madeAt: ago(30 * DAY),
     creator: "ines",
     working: true,

@@ -326,6 +326,8 @@ interface FakeAccount {
   readonly token: string;
   readonly principal: Principal;
   readonly kind: Verified["kind"];
+  /** An agent's: what its grant gives it, as auth says beside its seal. */
+  readonly grantScopes?: Verified["grantScopes"];
 }
 
 type AccountName =
@@ -333,6 +335,8 @@ type AccountName =
   | "adminToken"
   | "person"
   | "agent"
+  | "granted"
+  | "grantedToken"
   | "connector"
   | "narrow"
   | "wide"
@@ -355,6 +359,30 @@ function newAccounts(): Readonly<Record<AccountName, FakeAccount>> {
     },
     person: { token: newToken("p", 102), principal: PERSON, kind: "p" },
     agent: { token: newToken("a", AGENT.id), principal: AGENT, kind: "a" },
+    // The same agent under a grant, on a full token and on a fine-grained one.
+    granted: {
+      token: newToken("a", AGENT.id) + "g",
+      principal: AGENT,
+      kind: "a",
+      grantScopes: { contents: "write", issues: "read" },
+    },
+    grantedToken: {
+      token: newToken("a", AGENT.id) + "t",
+      principal: {
+        ...AGENT,
+        token: {
+          id: "t-granted",
+          scopes: { contents: "read", issues: "write", actions: "write" },
+          repos: [501],
+          refs: null,
+          paths: null,
+          expiresAt: null,
+          agentsOrg: null,
+        },
+      },
+      kind: "p",
+      grantScopes: { contents: "write", issues: "read" },
+    },
     connector: {
       token: newToken("u", 101),
       principal: { ...ADMIN, kind: "connector" },
@@ -638,6 +666,7 @@ async function fakeVerify(
     expiresAt: null,
     rate: rateState(null, resourceOf(s.body)),
     viewer: null,
+    grantScopes: account.grantScopes,
   };
   return { status: 200, body: verified };
 }
@@ -2632,6 +2661,8 @@ async function fakeTenant(
             saidAt: 0,
             readyForYou: false,
             statusWithheld: true,
+            statusElsewhere: false,
+            spendWithheld: true,
             unavailable: false,
             goalWithheld: false,
             mayCall: false,
