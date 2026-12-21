@@ -262,7 +262,12 @@ describe("the owner's listing row", () => {
         accountId: CHILD,
         version: 1,
         grant: null,
-        stopped: { at: 22, by: "mona", why: "wait for review" },
+        stopped: {
+          at: 22,
+          by: "mona",
+          why: "wait for review",
+          top: "mona/mona-bot",
+        },
       },
     ]);
     const seal = await personSeal();
@@ -294,7 +299,12 @@ describe("the owner's listing row", () => {
           login: "helper",
           depth: 1,
           creatorId: AGENT,
-          stop: { at: 22, by: "mona", why: "wait for review" },
+          stop: {
+            at: 22,
+            by: "mona",
+            why: "wait for review",
+            top: "mona/mona-bot",
+          },
           readyForYou: true,
         },
       ],
@@ -606,7 +616,12 @@ describe("the owner's listing row", () => {
     ]);
     // A stop with no reason is kept as "", and read as none: there's one form for "no reason".
     const stop = await within((sql) => ListingSql.select(sql, AGENT)?.stop);
-    expect(stop).toStrictEqual({ at: 3, by: "mona", why: undefined });
+    expect(stop).toStrictEqual({
+      at: 3,
+      by: "mona",
+      why: undefined,
+      top: undefined,
+    });
     await deliver(AGENT + 1, [
       { type: "account/revoked", seq: 3, at: 3, accountId: AGENT + 1 },
       runOf(AGENT + 1, 4, {
