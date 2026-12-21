@@ -296,23 +296,7 @@ async function seedRestoreCases(
       },
     },
   );
-  // Its owner's repositories are its own only where it's given a role (reach-ops.ts made): its token's
-  // grant limits what it does there, and gives it nothing.
-  const added = await hal.req(
-    "PUT",
-    `/api/v3/repos/hal/${CASES}/collaborators/${encodeURIComponent(says.login)}`,
-    { body: { permission: "push" }, ok: [201, 204] },
-  );
-  await added.arrayBuffer();
-  // Its owner's Tenant lists the repository for it once it has heard of it, in a moment.
-  const t0 = Date.now();
-  for (;;) {
-    const its = await callTool(admin.base, says.token, "repos", {});
-    if (its.includes(`hal/${CASES}`)) break;
-    if (Date.now() - t0 > 15_000)
-      throw new Error(`bot-says can't read its repository after 15 s: ${its}`);
-    await new Promise((d) => setTimeout(d, 250));
-  }
+  await givenCases(admin, hal, says);
   for (const beside of Object.values(SAYS)) {
     const said = await callTool(admin.base, says.token, "status", {
       text: `On hal/${CASES}#${String(issue.number)}, beside ${beside}`,
@@ -365,7 +349,7 @@ async function seedRestoreCases(
       content: Buffer.from("made by an agent\n").toString("base64"),
     },
   });
-  const left = await hal.json<{ token: string }>(
+  const left = await hal.json<{ login: string; token: string }>(
     "POST",
     "/api/v3/user/agents",
     {
@@ -378,6 +362,7 @@ async function seedRestoreCases(
       },
     },
   );
+  await givenCases(admin, hal, left);
   const leftC = client(admin.base, left.token);
   await leftC.json("PUT", `/api/v3/repos/hal/${CASES}/contents/left.md`, {
     body: {
@@ -395,6 +380,35 @@ async function seedRestoreCases(
   });
   problems.push(...(await leftNamed(hal, "before the backup")));
   return problems;
+}
+
+/**
+ * hal gives `agent`, one of its own, a role on restore-cases, and it can reach it. Its owner's
+ * repositories are its own only where it's given a role (reach-ops.ts made): its token's grant limits
+ * what it does there, and gives it nothing.
+ */
+async function givenCases(
+  admin: ReturnType<typeof client>,
+  hal: ReturnType<typeof client>,
+  agent: { readonly login: string; readonly token: string },
+): Promise<void> {
+  const added = await hal.req(
+    "PUT",
+    `/api/v3/repos/hal/${CASES}/collaborators/${encodeURIComponent(agent.login)}`,
+    { body: { permission: "push" }, ok: [201, 204] },
+  );
+  await added.arrayBuffer();
+  // Its owner's Tenant lists the repository for it once it has heard of it, in a moment.
+  const t0 = Date.now();
+  for (;;) {
+    const its = await callTool(admin.base, agent.token, "repos", {});
+    if (its.includes(`hal/${CASES}`)) return;
+    if (Date.now() - t0 > 15_000)
+      throw new Error(
+        `${agent.login} can't read its repository after 15 s: ${its}`,
+      );
+    await new Promise((d) => setTimeout(d, 250));
+  }
 }
 
 /** An agent of hal's own, retired before the backup, and the words of its commit and its comment. */
