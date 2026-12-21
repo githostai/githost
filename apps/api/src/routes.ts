@@ -576,6 +576,24 @@ const ADMIN_ROUTES: readonly Route[] = [
   },
   {
     aspect: "admin",
+    method: "POST",
+    path: "/api/admin/repos/:repo/retell",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "The repository's issues, pull requests, labels and milestones told to its owner's lists and search again as they stand, a page at a time from its queue: how an operator puts right a search index that's missing something the repository has, or a field an upgrade added. Nobody is notified and nothing else changes. After the caller and auth's site-admin (1): the directory's repository (1), repo's POST /retell with S(api, retell) for the caller (1). 202 {telling: true}; 404 for no such repository.",
+  },
+  {
+    aspect: "admin",
+    method: "GET",
+    path: "/api/admin/repos/:repo/retell",
+    accepts: [raw],
+    subrequests: CALLER_CALLS + 3,
+    summary:
+      "Whether the repository's owner's lists and search are still being told, after the caller and auth's site-admin (1): the directory's repository (1), repo's GET /retell with S(api, retell) for the caller (1). 200 {telling}, false once they've taken everything; 404 for no such repository.",
+  },
+  {
+    aspect: "admin",
     method: "GET",
     path: "/api/admin/repos/:repo/check",
     accepts: [raw],
@@ -4109,9 +4127,9 @@ const REST_ROUTES: readonly Route[] = [
     method: "GET",
     path: "/api/v3/search/issues",
     accepts: [raw, anonymous],
-    subrequests: CALLER_CALLS + 9,
+    subrequests: CALLER_CALLS + 11,
     summary:
-      "GitHub's issue search over what the caller reads, as web's search reads it (repo's merged reviews, narrowed by GitHub's qualifiers: is:, author:, assignee:, user: and org:, label:, dates and more), newest update first or by created, updated or comments; at most two repositories (five repo: names), GitHub's 422 (404 to a stranger) for one the caller can't read, and 422 naming any qualifier it can't apply. In one read, newest or oldest update first, or by created with one repository named (`sort` or the query's sort:), the Link's next page is a number naming where the read stopped, kept ten minutes, so each page reads its own rows to GitHub's 1,000; other sorts, and two repositories, keep to the first 100. The names (1), each named repository's access (1) and reviews (1), their authors and repositories (2), the kept page read and the next one kept (2) (rest searchIssues).",
+      "GitHub's issue search over what the caller reads, as web's search reads it (repo's merged reviews, narrowed by GitHub's qualifiers: is:, author:, assignee:, user: and org:, label:, dates and more), newest update first or by created, updated or comments; at most two repositories (five repo: names), GitHub's 422 (404 to a stranger) for one the caller can't read, and 422 naming any qualifier it can't apply. In one read, newest or oldest update first, or by created with one repository named (`sort` or the query's sort:), the Link's next page is a number naming where the read stopped, kept ten minutes, so each page reads its own rows to GitHub's 1,000; other sorts, and two repositories, keep to the first 100. The names (1), each named repository's access (1) and reviews (1), the issue blocked-by: or blocking: names (1 each), their authors and repositories (2), the kept page read and the next one kept (2) (rest searchIssues).",
   },
   {
     aspect: "rest",
