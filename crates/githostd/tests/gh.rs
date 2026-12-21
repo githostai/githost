@@ -110,14 +110,21 @@ fn without_the_mark_a_saved_sign_in_is_never_used_and_signing_in_is_refused() {
             "auth login | token=ours host=githost.example"
         );
     }
-    // Nor when git has none to give, as while the agent is asleep.
+    // Nor when git has none to give, as while the agent is asleep. What gh means by itself doesn't change.
     fs::write(home.join("gitconfig"), "").unwrap();
+    for args in [&["auth", "login"][..], &["pr", "list"]] {
+        assert_eq!(
+            gh(&home, args, &[]),
+            format!(
+                "{} | token=no-credential-from-githost host=none",
+                args.join(" ")
+            )
+        );
+    }
+    // Their own terminal is left with none, so gh says how to sign in.
+    fs::remove_file(home.join("saved")).unwrap();
     assert_eq!(
-        gh(&home, &["auth", "login"], &[]),
-        "auth login | token=no-credential-from-githost host=githost.example"
-    );
-    assert_eq!(
-        gh(&home, &["pr", "list"], &[]),
+        gh(&home, &["pr", "list"], &[OWN]),
         "pr list | token=none host=none"
     );
     fs::remove_dir_all(home).unwrap();

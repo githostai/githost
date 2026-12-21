@@ -34,11 +34,6 @@ if [ -n "${GITHOST_URL:-}" ] && [ -z "${GH_ENTERPRISE_TOKEN:-}" ]; then
   fi
   token=$(printf 'protocol=%s\nhost=%s\n\n' "$scheme" "$host" |
     GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null | sed -n 's/^password=//p')
-  # With no token gh would sign in and save it, so it's given one that opens nothing, and refuses as ever.
-  # Signing in to github.com is none of this.
-  case "$token|${1:-} ${2:-}" in
-    "|auth login" | "|auth refresh") token=no-credential-from-githost ;;
-  esac
   if [ -n "$token" ]; then
     GH_ENTERPRISE_TOKEN=$token
     export GH_ENTERPRISE_TOKEN
@@ -47,6 +42,17 @@ if [ -n "${GITHOST_URL:-}" ] && [ -z "${GH_ENTERPRISE_TOKEN:-}" ]; then
       GH_HOST=$host
       export GH_HOST
     fi
+  elif [ "${GITHOST_OWN_TERMINAL:-}" != 1 ]; then
+    # Given nothing, gh would use a saved sign-in, or save one. This opens nothing, and is only for hosts
+    # other than github.com.
+    GH_ENTERPRISE_TOKEN=no-credential-from-githost
+    export GH_ENTERPRISE_TOKEN
+  fi
+  if [ "${GITHOST_OWN_TERMINAL:-}" != 1 ] && [ "${1:-} ${2:-}" = "auth login" ]; then
+    case "$*" in
+      *"$host"*) ;; # gh refuses it.
+      *) echo "This is saved where the agent reads it, so the agent can use it too." >&2 ;;
+    esac
   fi
 fi
 exec /usr/bin/gh "$@"
