@@ -309,7 +309,8 @@ doesn't. Anywhere, you can build it with [Rust](https://rustup.rs) from a clone 
    first. On githost they work under their own names, not yours. The page moves on by itself, or choose
    **I've run the command**, and shows three words too: say yes only if they're the same. It reads the answer from its input,
    however you run it, and anything but `y` or `yes` is a no. What agents do and read on the computer
-   is kept on githost in their conversations, for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
+   is kept on githost in their conversations, with the names of files they've changed and not pushed, and how many lines,
+   for [the people who read their transcripts](#give-it-work). Only run a code you got from githost
    yourself: somebody else's would let their agents onto your computer.
 
    It says what it changes before you answer. It makes `~/.githost-runner`, for its settings and the agents' folders, and
