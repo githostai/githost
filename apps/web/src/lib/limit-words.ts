@@ -1,0 +1,91 @@
+// What a person reads when an account's cloud machines have reached a limit for the month (githost#739), once for
+// every page: a codespace asleep that can't start, one still running, and an agent that waits. Nothing broke, so
+// nothing here says it did. The words name whose limit it is, when it lifts in the reader's own time, and either
+// the way to raise it or who can.
+//
+// "minutes" and "cost" differ where work could be lost: at the plan's minutes what's running goes on, and at the
+// monthly cost limit it saves its files and sleeps within minutes (#243).
+import { currentZone, momentDay, timeOfDay } from "./format.ts";
+
+export interface LimitSeen {
+  readonly kind: "minutes" | "cost";
+  /** The account whose limit it is. */
+  readonly account: string;
+  /** It's the reader's own account. */
+  readonly mine: boolean;
+  /** When the month turns and it lifts, ms. */
+  readonly until: number;
+  /** Whether this reader may raise it. */
+  readonly mayRaise: boolean;
+  /** Where it's raised; null: only whoever runs this githost can. */
+  readonly page: string | null;
+}
+
+/** What the limit holds up. */
+export type Limited =
+  | { readonly as: "asleep"; readonly name: string }
+  /** `sleepsAt`: when a cost limit puts it to sleep. */
+  | { readonly as: "running"; readonly sleepsAt: number | null }
+  | { readonly as: "agent" };
+
+export interface LimitWords {
+  readonly line: string;
+  /** For whoever may raise it. */
+  readonly link: { readonly text: string; readonly href: string } | null;
+  /** For whoever may not: who can. */
+  readonly who: string | null;
+}
+
+/** The month that ran out: by UTC, as usage is counted, so it's the one that ends at `until`. */
+const monthOf = (until: number): string =>
+  new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(
+    until - 1,
+  );
+
+/** With the time: the month turns at midnight UTC, which for many readers is during the day before. */
+const at = (ms: number): string =>
+  currentZone() === undefined
+    ? momentDay(ms)
+    : `${momentDay(ms)} at ${timeOfDay(ms)}`;
+
+export function limitWords(l: LimitSeen, on: Limited): LimitWords {
+  const spent =
+    l.kind === "minutes"
+      ? `${l.mine ? "You've" : `${l.account} has`} used ${monthOf(l.until)}'s machine minutes`
+      : `${l.mine ? "Your" : `${l.account}'s`} cloud machines have reached this month's limit`;
+  const lift = at(l.until);
+  return {
+    line: lineOf(l, on, spent, lift),
+    link:
+      l.mayRaise && l.page !== null
+        ? {
+            text: l.kind === "minutes" ? "Get more minutes" : "Raise the limit",
+            href: l.page,
+          }
+        : null,
+    who:
+      l.page === null
+        ? "Whoever runs this githost can raise it."
+        : l.mayRaise
+          ? null
+          : `An owner of ${l.account} can raise it.`,
+  };
+}
+
+function lineOf(
+  l: LimitSeen,
+  on: Limited,
+  spent: string,
+  lift: string,
+): string {
+  switch (on.as) {
+    case "asleep":
+      return `${on.name} is asleep. ${spent}, so it can't start until ${lift}. Its files are safe.`;
+    case "agent":
+      return `Waiting: ${spent.charAt(0).toLowerCase()}${spent.slice(1)}. It carries on by itself on ${lift}, or as soon as there's more.`;
+    case "running":
+      return l.kind === "minutes"
+        ? `${spent}. This keeps running while you use it. Once it sleeps it can't start again until ${lift}, so push anything you'll need.`
+        : `${spent}. This codespace saves its files and goes to sleep ${on.sleepsAt === null ? "within minutes" : `at ${timeOfDay(on.sleepsAt)}`}, so push anything you'll need. It can't start again until ${lift}.`;
+  }
+}
