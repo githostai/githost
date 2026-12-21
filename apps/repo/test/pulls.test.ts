@@ -25,6 +25,7 @@ import * as MergeOps from "../src/merge/merge-ops.ts";
 import * as MergeSql from "../src/merge/merge-sql.ts";
 import * as Protection from "../src/protection/protection.ts";
 import type * as Engine from "../src/repo/engine-port.ts";
+import * as RefsSql from "../src/refs/refs-sql.ts";
 import * as RepoSql from "../src/repo/repo-sql.ts";
 import type * as Repo from "../src/repo/repo.ts";
 import { noEngine } from "./fixtures/engine-fake.ts";
@@ -52,6 +53,7 @@ const A = "a".repeat(40);
 const B = "b".repeat(40);
 const C = "c".repeat(40);
 const D = "d".repeat(40);
+const ZERO = "0".repeat(40);
 /** Rows one listed pull's status may read, its list row included (GET /pulls?status=true). */
 const MAX_STATUS_ROWS = 60;
 
@@ -2331,6 +2333,87 @@ describe("pulls: what a closed, merged or draft pull keeps", () => {
         "this pull request's commits were removed for good: it cannot be reopened",
       ],
       state: "closed",
+    });
+  });
+
+  it("refuses a head its base already holds by the refs' log, here or in a fork, and opens any other", async () => {
+    const out = await withCollab((access) => {
+      const { sql } = access.context;
+      const move = (ref: string, old: string, to: string, forced: boolean) =>
+        RefsSql.apply(
+          sql,
+          [{ name: "refs/heads/" + ref, old, new: to, forced }],
+          { act: agent.act, reason: "push", session: null },
+          T0,
+          true,
+        ).map((r) => r.ok);
+      const opening = (
+        head: string,
+        oid: string,
+        base: string,
+        repoId = 1001,
+      ) =>
+        PullsOps.openPull(
+          access,
+          agent,
+          {
+            create: {
+              title: "Wrap the header",
+              head: { ref: head, oid, repoId },
+              base: { ref: base, repoId: 1001 },
+            },
+            mentions: [],
+          },
+          T0,
+        );
+      const refused = (
+        head: string,
+        oid: string,
+        base: string,
+        repoId = 1001,
+      ) => {
+        const e = thrown(() => opening(head, oid, base, repoId));
+        return [e.status, e.message];
+      };
+      const moved = [
+        // main goes A to C, with a branch left at A and one of its own work at B.
+        ...move("main", ZERO, A, false),
+        ...move("idle", ZERO, A, false),
+        ...move("topic", ZERO, B, false),
+        ...move("main", A, C, false),
+        // rewound held A too, until it was forced to C.
+        ...move("rewound", ZERO, A, false),
+        ...move("rewound", A, C, true),
+      ];
+      const before = PullsSql.selectOpenAtHead(sql, A, 10).length;
+      return {
+        moved,
+        here: refused("idle", A, "main"),
+        fork: refused("patch", A, "main", 2002),
+        even: refused("patch", C, "main", 2002),
+        proposed: thrown(() =>
+          PullsOps.openProposal(
+            access,
+            agent,
+            { base: "main", topic: "", head: A, title: "Old", body: "" },
+            T0,
+          ),
+        ).status,
+        none: [before, PullsSql.selectOpenAtHead(sql, A, 10).length],
+        own: opening("topic", B, "main").head.oid,
+        // The base let go of A, so A is something to propose again.
+        letGo: opening("idle", A, "rewound").head.oid,
+      };
+    });
+    expect(out).toEqual({
+      moved: [true, true, true, true, true, true],
+      here: [422, "No commits between main and idle"],
+      fork: [422, "No commits between main and patch"],
+      even: [422, "No commits between main and patch"],
+      proposed: 422,
+      none: [0, 0],
+      own: B,
+      letGo: A,
     });
   });
 
