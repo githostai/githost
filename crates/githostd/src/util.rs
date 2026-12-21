@@ -290,7 +290,7 @@ impl Write for Bounded {
 /// This program, by the path it was run as. `current_exe` on Linux is where that path's links lead,
 /// which for one Homebrew installed is a folder named for its version, deleted by the next upgrade.
 /// Sessions outlive an upgrade and run githostd by the path they were given (git's credential, the
-/// guard), so they're given the one that goes on leading to whichever version is installed.
+/// `alive` hook), so they're given the one that goes on leading to whichever version is installed.
 ///
 /// `name` is `argv[0]`, which whoever runs a program chooses, so a path is taken only when it leads
 /// to this very program.

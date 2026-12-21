@@ -158,6 +158,13 @@ as a change of its own. A page ends at `CARRIED_PAGE` issues or `CARRIED_ITEMS` 
 issue's Projects if need be. So the edit and each page cost the same however many issues carry it and however many
 Projects they're in, and no view reads anything more.
 
+A deleted issue's item leaves its Projects. The Repo tells each one (`PUT /items/deleted`), which moves the item's row,
+values and state changes into `deleted_items`: no view, count or chart reads that table, so none needs a condition to
+leave the item out. The membership stays, so a restore tells the Projects the issue again, and the item goes back under
+its id and in its place, with the values whose field and option are still there. Once the issue is deleted for good, the
+kept copy and the membership go too. Each telling says when the Repo read the issue, so one that was read before the
+delete and arrives after it brings nothing back.
+
 A repository's owner and name change without any of its issues changing, so a Project doesn't rely on its copy. Every
 read asks the directory whose each repository is, and `seen` puts the owner and name from that same row on the item,
 before a view filters or groups, so no view reads anything more. The stored copy follows too, for what reads it with
