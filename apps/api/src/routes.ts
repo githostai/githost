@@ -6313,6 +6313,15 @@ const RUNNER_ROUTES: readonly Route[] = [
   },
   {
     aspect: "runner",
+    method: "GET",
+    path: "/api/runner/door/:id",
+    accepts: [raw],
+    subrequests: 2,
+    summary:
+      "A computer dialing back for one call into its machine door, which its queue asked for down its socket (crates/githostd/src/door_bridge.rs): verify (1), then the upgrade passed through to that runner's own queue's GET /door/:id (1), which pairs it with the waiting call. 404 for an id that isn't waiting there, or is taken.",
+  },
+  {
+    aspect: "runner",
     method: "POST",
     path: "/api/runner/ci/take",
     accepts: [raw],
