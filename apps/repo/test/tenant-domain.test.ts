@@ -35,7 +35,7 @@ import * as Queue from "@githost/lib/queue";
 import * as QueueSql from "@githost/lib/queue-sql";
 import { addAccount, addRepo, applyDirectory } from "./directory.ts";
 import { TENANT_ROUTES } from "../src/tenant/tenant-routes.ts";
-import { declared, overDeclared, rowsOf, type Use } from "./rows-of.ts";
+import { declared, overDeclared, rowsIn, rowsOf, type Use } from "./rows-of.ts";
 import { OBJECT_ROWS } from "../src/routes.ts";
 import { POSTED_SQL } from "../src/events/excerpt.ts";
 import * as DirectoryCursor from "../src/tenant/directory/directory-cursor.ts";
@@ -64,6 +64,7 @@ import * as RetentionOps from "../src/tenant/retention/retention-ops.ts";
 import type * as Reviews from "../src/tenant/reviews/reviews.ts";
 import type * as Tenant from "../src/tenant/tenant.ts";
 import type * as Usage from "../src/tenant/usage/usage.ts";
+import * as Stops from "../src/tenant/stops/stops.ts";
 import * as ViewsSql from "../src/tenant/views/views-sql.ts";
 import {
   ACCOUNTS,
@@ -18155,6 +18156,58 @@ describe("a role change holds on the next read of every repository that held the
     expect(seen).toMatchObject({ permission: "read", inside: false });
   });
 
+  it("finds the repositories an agent worked in without reading what it did in each (#661)", async () => {
+    const most = declared(TENANT_ROUTES, "GET", "/stops/:accountId").read;
+    await runInDurableObject(
+      env.TenantDomain.getByName(tenantName("person")),
+      async (_: TenantDomain, state: DurableObjectState) => {
+        const { sql } = state.storage;
+        const fill = (repos: number, acts: number): void => {
+          sql.exec("DELETE FROM actor_feed WHERE account_id = ?", A.agent);
+          sql.exec(
+            "WITH RECURSIVE n (i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i + 1 < ?1 * ?2) " +
+              "INSERT INTO actor_feed (account_id, at, tenant_id, seq, repo_id, kind, payload) " +
+              "SELECT ?3, i, 1, i + 1, 1 + i % ?1, 'git.push', '{}' FROM n",
+            repos,
+            acts,
+            A.agent,
+          );
+        };
+        const used = async (): Promise<{ ids: number[]; read: number }> => {
+          let ids: number[] = [];
+          const { read } = await rowsIn(
+            sql,
+            async () => {
+              ids = ViewsSql.selectWorkedIn(
+                sql,
+                A.agent,
+                Stops.MAX_LOOKED,
+                Stops.MAX_ASKED + 1,
+              );
+            },
+            true,
+          );
+          return { ids, read };
+        };
+        fill(3, 2);
+        const few = await used();
+        fill(3, 2_000);
+        // The one it acted in last first, at the same rows for six acts as for six thousand.
+        expect(few.ids).toEqual([3, 2, 1]);
+        expect(await used()).toEqual(few);
+        // Past the repositories it looks at, no more rows, and still within the route's.
+        fill(Stops.MAX_LOOKED, 2);
+        const full = await used();
+        fill(Stops.MAX_LOOKED * 2, 2);
+        const past = await used();
+        console.log("WORKED ROWS", few.read, full.read, past.read);
+        expect(past.ids).toHaveLength(Stops.MAX_ASKED + 1);
+        expect(past.read).toBeLessThanOrEqual(full.read + 5);
+        expect(past.read).toBeLessThanOrEqual(most);
+      },
+    );
+  });
+
   it("an agent stopped at its home, in another owner's repository it worked in", async () => {
     const home = tenantName("person");
     await deliver(home, { kind: "account", id: A.agent }, [
@@ -18203,7 +18256,7 @@ describe("a role change holds on the next read of every repository that held the
       runInDurableObject(
         env.TenantDomain.getByName(home),
         (_: TenantDomain, state: DurableObjectState) =>
-          ViewsSql.selectWorkedIn(state.storage.sql, A.agent, 10).toSorted(
+          ViewsSql.selectWorkedIn(state.storage.sql, A.agent, 10, 10).toSorted(
             (x, y) => x - y,
           ),
       );
