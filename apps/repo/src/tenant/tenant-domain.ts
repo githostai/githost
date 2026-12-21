@@ -71,7 +71,7 @@ import {
   MAX_ROLES_ACCOUNTS,
   isRole,
   isTeamRole,
-  type AgentGrant,
+  type ServedGrant,
   type BulkAccessBody,
   type GrantPut,
   type InvitationAsk,
@@ -1103,7 +1103,7 @@ class TenantDomain extends DurableObject<Env> {
   async requireFreshGrant(
     opened: OpenedClaims | undefined,
     directory: Reads,
-  ): Promise<AgentGrant | null> {
+  ): Promise<ServedGrant | null> {
     // The route has just read the entity: what's kept will do, with no row read again.
     const context = this.view(directory);
     const c = actingAgent(opened);

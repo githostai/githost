@@ -1,12 +1,11 @@
 // An agent an agent made, between its requests. can() ranks one from the chain its request carries;
 // a list, an inbox's settle turn or a collaborators page has only its id, so this keeps its chain
-// (made_agents) and ranks it by the same rule: its maker's role, within its grant, less where it
-// holds a lower role itself or was shut out.
+// (made_agents) and ranks it by the same rule: its own rows, at most its person's role, within its grant.
 import { isAgentId } from "@githost/directory/read";
 import type * as Tenant from "../tenant.ts";
 import * as AuditActs from "../audit-acts.ts";
 import * as MadeSql from "./made-sql.ts";
-import { storedGrant } from "./reach-grant.ts";
+import { served, storedGrant } from "./reach-grant.ts";
 import * as ReachAskersOps from "./reach-askers-ops.ts";
 import * as ReachLoginsOps from "./reach-logins-ops.ts";
 import * as ReachSql from "./reach-sql.ts";
@@ -23,11 +22,11 @@ const PRUNED = 100;
 interface Made {
   /** Its maker first, up to its person. */
   readonly chain: readonly number[];
-  /** The nearest agent above it that a person made: whose grants reach it. */
+  /** The nearest agent above it that a person made. */
   readonly anchorId: number;
   /** It, and each agent above it as far as the anchor. */
   readonly links: readonly number[];
-  /** Its grant's repositories; null for every one. */
+  /** Its grant's repositories; null where the grant names none, so its rows alone decide. */
   readonly repos: readonly number[] | null;
 }
 
@@ -44,7 +43,10 @@ function agentsAbove(chain: readonly number[]): readonly number[] {
   return person < 0 ? chain : chain.slice(0, person);
 }
 
-/** What its grant at this home lets an agent reach: none when the grant is missing or lapsed. */
+/**
+ * What its grant at this home lets an agent reach: none when the grant is missing or lapsed, and null (any
+ * its rows give it) for an organization's own.
+ */
 function grantedHere(
   context: Tenant.Context,
   accountId: number,
@@ -57,7 +59,10 @@ function grantedHere(
     (grant.expiresAt !== null && grant.expiresAt <= Date.now())
   )
     return [];
-  return grant.repos === "all" ? null : grant.repos;
+  const { repos } = served(context.entity.kind, grant, row?.early ?? false) ?? {
+    repos: "all",
+  };
+  return repos === "all" || repos === "roles" ? null : repos;
 }
 
 /**
@@ -175,7 +180,9 @@ function visited(
   const anchorId = above.at(-1);
   if (!isAgentId(accountId) || anchorId === undefined) return;
   const repos =
-    grant.grant === null || grant.grant.repos === "all"
+    grant.grant === null ||
+    grant.grant.repos === "all" ||
+    grant.grant.repos === "roles"
       ? null
       : grant.grant.repos;
   if (repos !== null && !repos.includes(repoId)) return;
