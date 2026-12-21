@@ -105,6 +105,7 @@ const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { l
             const said = r.now?.detail ?? null;
             const words = said === null ? null : firstLine(said);
             const short = agentShown(r.login, owner.login);
+            const when = r.now?.at ?? r.endedAt;
             return (
               <li class="item-row roomy st-row">
                 <IdentityMark name={r.login} kind="agent" size={32} />
@@ -112,7 +113,7 @@ const firstLine = (t: string) => { const i = t.indexOf("\n"); return i < 0 ? { l
                   <p class="st-who">
                     <a class="st-name" href={accountPath(r.login, "agent")} title={r.login}>{short}</a><span class="sr-only"> (agent)</span>
                     <span class:list={["st-why", { "st-failed": r.now?.moment === "failed" }]}>{why}</span>
-                    {r.now !== null && <Time at={r.now.at} />}
+                    {when !== null && <Time at={when} />}
                   </p>
                   {words !== null && (
                     words.more ? (
