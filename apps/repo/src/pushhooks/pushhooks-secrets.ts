@@ -22,7 +22,6 @@ const MAX_GRANTS = 20;
 /** Most origins one may go to. */
 const MAX_ORIGINS = 5;
 
-
 const invalid = (message: string): never => {
   throw new HttpError({ status: 422, type: "validation", message });
 };
@@ -59,7 +58,7 @@ function selectGrants(sql: SqlStorage): Grant[] {
 
 /** `{origins: [...]}`: each a public https origin, as a hook could call it. 422 otherwise. */
 function parseGrant(body: unknown, instance: string): readonly string[] {
-  const origins =
+  const origins: unknown =
     typeof body === "object" && body !== null
       ? Reflect.get(body, "origins")
       : undefined;
