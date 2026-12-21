@@ -233,7 +233,7 @@ void describe("machine door", () => {
     assert.equal(sent?.get("upgrade"), "websocket");
     // Following an agent is no visit either: it's what the agent does that keeps the machine up.
     await open("follow");
-    assert.equal(sent?.get("upgrade"), "websocket");
+    assert.equal(sent.get("upgrade"), "websocket");
     assert.equal(sent.get("x-githost-by"), "7");
     await open("shell");
     assert.equal(url, "http://door/shell?terminal=a-1&as=s-1");
