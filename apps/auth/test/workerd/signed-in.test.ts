@@ -2,7 +2,7 @@
 // making a sign-in link, making a site administrator, an agent's token as an administrator, and what a
 // person does to their agents and computers. Each is tried on the real seal of every credential that
 // is the person (signed in, their full-access token, a browser that token opened), which all go on to
-// the act's own checks, and on each that isn't (a fine-grained token, a connected app, a claim only
+// the act's own checks, a connected app included (githost#583), and on each that isn't (a fine-grained token, a claim only
 // for their id, and anything their agent holds), which are refused.
 import { SELF, env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -94,6 +94,8 @@ async function personSeals(who: Who): Promise<[string, string][]> {
       "a browser a full-access token opened",
       await sealFor(who, String(field(opened.body, "session"))),
     ],
+    // An app they connected is them (githost#583).
+    ["a connected app", await principalSeal(who, "session", true)],
   ];
 }
 
@@ -149,7 +151,6 @@ async function notPerson(
       "a fine-grained token",
       await on(await principalSeal(who, "fine-grained")),
     ],
-    ["a connected app", await on(await principalSeal(who, "session", true))],
     // Says who, never what they presented.
     [
       "a claim only for their id",
@@ -323,11 +324,12 @@ describe("the person themselves, signed in or on their full-access token", () =>
         await put(await principalSeal("admin", "fine-grained"), siteAdmin),
         "a fine-grained token",
       );
+      // An administrator's connected app is them (githost#583).
       const app = await put(
         await principalSeal("admin", "session", true),
         siteAdmin,
       );
-      expect(app.status, "a connected app").toBe(403);
+      expect(app.status, "a connected app").toBeLessThan(300);
     }
     // Being the person isn't enough: they must be an administrator.
     expect(
@@ -451,11 +453,10 @@ describe("what a person does to an agent or their computers", () => {
     [ACCOUNTS.person, "PUT", "/places/" + String(ACCOUNTS.agent)],
   ];
 
-  it("lets each seal that is the person go on to the act's own checks, and refuses a fine-grained token or a connected app", async () => {
+  it("lets each seal that is the person go on to the act's own checks, and refuses a fine-grained token", async () => {
     const type = (a: Answer) => field(a.body, "type");
     const people = await personSeals("person");
     const fine = await principalSeal("person", "fine-grained");
-    const app = await principalSeal("person", "session", true);
     for (const [id, method, path] of ACTS) {
       for (const [what, seal] of people)
         expect(
@@ -463,10 +464,7 @@ describe("what a person does to an agent or their computers", () => {
           method + " " + path + ", " + what,
         ).not.toBe("sign-in-required");
       // Refused, by this check or one before it (a body it can't read, for one).
-      for (const [what, seal] of [
-        ["a fine-grained token", fine],
-        ["a connected app", app],
-      ] as const)
+      for (const [what, seal] of [["a fine-grained token", fine]] as const)
         expect(
           (await at(id, seal, method, path)).status,
           method + " " + path + ", " + what,
