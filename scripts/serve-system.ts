@@ -342,7 +342,7 @@ vars.engine = {
 // Sign-in (docs/selfhost/signin.md), passed through as serve.ts passes it: ADMIN_CLAIM, each
 // provider's AUTH_<P>_CLIENT_ID and _SECRET (auth's <P>_CLIENT_ID and _SECRET), and the provider
 // origins auth declares. tests/signin's mock IdP gives them all (scripts/demo-system.ts uses it).
-// And PEOPLES_CODESPACES=open, for a walk that makes a person's own codespace (auth makes none otherwise).
+// And PEOPLES_CODESPACES, which a walk may set to "" to see an instance that makes none.
 const fromEnv = (name: string): Record<string, string> => {
   const v = process.env[name] ?? "";
   return v === "" ? {} : { [name]: v };
