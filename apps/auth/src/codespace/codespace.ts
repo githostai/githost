@@ -180,7 +180,10 @@ type CodespaceCredential =
       readonly expiresAt: number;
       readonly login: string;
     }
-  | { readonly token: null; readonly why: "no-repository" | "no-access" }
+  | {
+      readonly token: null;
+      readonly why: "no-repository" | "no-access" | "standing-by";
+    }
   | {
       readonly token: null;
       readonly why: "not-allowed";

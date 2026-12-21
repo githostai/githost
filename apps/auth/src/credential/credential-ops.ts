@@ -523,7 +523,9 @@ async function verifyCodespaceToken(
     found === undefined ||
     found.expiresAt <= params.now ||
     found.codespace.on === null ||
-    found.codespace.accessEndedAt !== null
+    found.codespace.accessEndedAt !== null ||
+    // Its person's agents may work there: none of theirs is used meanwhile (codespace-credential-ops.ts).
+    found.codespace.standingBy
   )
     throw badCredentials();
   const { expiresAt, codespace } = found;

@@ -17,7 +17,7 @@
 //        a codespace's: {claude_signed_in?, standing_by?: {on, saw}} → standing_by {on, choice} (docs/contributing/runners.md)
 //   POST /api/runner/sessions/:id/token      → {token, expires_at (unix s)}; 409 once it has ended
 //   POST /api/runner/credential              → a codespace's: {token, expires_at (unix s), login}, its person's for its one
-//        repository; or {token: null, why: no-repository | no-access | not-allowed, by: login or null}; 503 when it can't be asked
+//        repository; or {token: null, why: no-repository | no-access | standing-by | not-allowed, by: login or null}; 503 when it can't be asked
 //   PUT  /api/runner/sessions/:id/transcript?offset=N[&final=1]  (raw bytes, ≤ 4 MiB)
 //        Content-Digest: its sha256; 422 and none of it kept when it arrived changed (githost/githost#423)
 //        → {bytes, final}; 409 {have} when offset isn't where it ends; 409 {final: true} once closed

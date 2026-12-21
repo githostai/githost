@@ -270,6 +270,24 @@ describe("a codespace's credential", () => {
     expect((await ask()).status).toBe(503);
   });
 
+  it("is none, and none given before is used, while it stands by for its person's agents", async () => {
+    await world();
+    const token = await given();
+    const standing = (on: boolean) =>
+      sql((s) => {
+        s.exec(
+          "UPDATE Codespace SET standingBy = ? WHERE id = ?",
+          on ? 1 : 0,
+          ID,
+        );
+      });
+    await standing(true);
+    expect((await ask()).body).toEqual({ token: null, why: "standing-by" });
+    expect((await verify(token)).status).toBe(401);
+    await standing(false);
+    expect((await verify(token)).status).toBe(200);
+  });
+
   it("is none for a codespace with no repository", async () => {
     await world(null);
     expect((await ask()).body).toEqual({ token: null, why: "no-repository" });
