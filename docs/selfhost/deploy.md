@@ -342,7 +342,7 @@ The deployment is of the checkout's full commit, in an environment named for the
 starts changing anything. It's `in_progress` while the deploy runs, then `success` once every Worker serves
 the new version (with how many images were new, kept and left out), or `failure` with the step it stopped at.
 A success marks the deploy before it inactive. Going back is a deploy of an earlier commit, recorded like any
-other. The commit has to be on that repository, so push what you deploy first.
+other. The commit has to be on that repository, the one `GITHOST_DEPLOYMENTS_REPO` names, and not only on another copy of it: push what you deploy there first, and check with `git ls-remote <its address> <your ref>`. Otherwise it's refused (`422 No ref found`) and the deploy goes on unrecorded.
 
 A deploy never fails or waits for long because of its record. Each call has a ten-second timeout, and a refusal
 or a failure is a warning in the deploy's output. If the deploy is stopped from outside (Ctrl-C, a closed
