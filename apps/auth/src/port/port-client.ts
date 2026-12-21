@@ -1,4 +1,4 @@
-// Typed calls to the port aspect (port.ts): a person's Account for codes and passes, an agent's for grants.
+// Typed calls to the port aspect (port.ts): a person's Account for codes and passes, the machine's for grants.
 import type * as Account from "../account/account.ts";
 import * as Client from "../client.ts";
 import * as Port from "./port.ts";
@@ -46,15 +46,22 @@ async function check(
   });
 }
 
-/** `POST /ports/grant`, at the agent: a minute's grant to one port for the pass's person. */
+/**
+ * `POST /ports/grant`, at the machine's Account: a minute's grant to one port for the pass's person. An agent's
+ * Account for its machine; for a codespace of a person's own, `codespace` its name, at that person's.
+ */
 async function grant(
   access: Client.AccountAccess,
-  agent: Account.Ref,
-  ask: { readonly pass: string; readonly port: number },
+  machine: Account.Ref,
+  ask: {
+    readonly pass: string;
+    readonly port: number;
+    readonly codespace?: string | undefined;
+  },
 ): Promise<Port.Granted> {
   const response = await Client.callAccount(
     access,
-    agent,
+    machine,
     "POST",
     "/ports/grant",
     { json: ask },

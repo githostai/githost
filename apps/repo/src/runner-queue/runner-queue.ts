@@ -59,10 +59,10 @@ interface StandingBy {
 }
 
 /**
- * Why a start waits in its codespace: Claude Code's sandbox can't start there, its person isn't signed in
- * to Claude there, or hasn't had it stand by. In that order, the most pressing first.
+ * Why a start waits in its codespace: its person isn't signed in to Claude there, or hasn't had it stand
+ * by.
  */
-type Wait = "sandbox" | "sign-in" | "not-standing-by";
+type Wait = "sign-in" | "not-standing-by";
 
 /** Most sessions a runner runs at once. */
 const MAX_CAPACITY = 64;

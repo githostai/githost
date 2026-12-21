@@ -436,11 +436,12 @@ describe("a role taken from an agent with agents below it", () => {
     let read = 0;
     let written = 0;
     for (;;) {
-      let stepped = false;
+      // Held on an object: set inside the callback, which a plain `let` hides from the lint.
+      const step = { stepped: false };
       const rows = await ownRowsOf(stub(), async () => {
-        stepped = await stepOnce();
+        step.stepped = await stepOnce();
       });
-      if (!stepped) break;
+      if (!step.stepped) break;
       read = Math.max(read, rows.read);
       written = Math.max(written, rows.written);
     }
