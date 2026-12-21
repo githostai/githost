@@ -214,8 +214,8 @@ const VALID_ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> =
     },
     merge_pull_request: { repo: "mona/kiosk", number: 7, sha: "a".repeat(40) },
     cancel_merge: { repo: "mona/kiosk", number: 7 },
-    // Changed, so it's read and written; the bound's most.
-    propose_program: { proposal: PROPOSAL.id, budget_usd: 5 },
+    // Changed and started, so it's read, written, asked about and pressed; the bound's most.
+    propose_program: { proposal: PROPOSAL.id, budget_usd: 5, start: true },
     start_agent: {
       agent: "scout",
       goal: { repo: "mona/kiosk", number: 7 },
@@ -689,6 +689,11 @@ const SCOUT_IN_TREE: Agents.TreePage["agents"][number] = {
 
 function accountAnswer(s: Sent): Answer {
   if (s.path.startsWith("/proposals")) return { status: 200, body: PROPOSAL };
+  if (s.path.startsWith("/claude?"))
+    return {
+      status: 200,
+      body: { containers: true, credential: { state: "kept" } },
+    };
   if (s.path === "/goal/turn")
     return {
       status: 200,

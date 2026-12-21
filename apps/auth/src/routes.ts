@@ -1109,7 +1109,8 @@ const ACCOUNT_ROUTES: readonly Route[] = [
     aspect: "claude",
     method: "GET",
     path: "/claude",
-    accepts: [principal],
+    // A chat about to start a program says first where it could run.
+    accepts: [principal, service(["mcp"], "proposal")],
     subrequests: 2,
     summary:
       "Whether this instance runs agents in its containers and, with ?agent=, whether that agent, or one made next (?agent=new), could run there now: the person itself, or an org member (whichMembers, 1), and the account's keys object (1), which says only whether a Claude credential is kept for it.",

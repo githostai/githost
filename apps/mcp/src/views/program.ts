@@ -1,5 +1,5 @@
 // The propose_program view: what they asked for, what Start would make and the most it can spend, and
-// one button to githost's page, where they press it. The view starts nothing, and says so.
+// one button to its page on githost, where they can change it and start it. The view starts nothing itself.
 import { connect, type Bridge, type ToolResult } from "./bridge.ts";
 import { el, link, said, say, text } from "./view-kit.ts";
 
@@ -77,7 +77,7 @@ function show(host: Bridge, r: ToolResult): void {
       el(
         "p",
         "muted small",
-        "Nothing is made until you press Start on githost. You can change any of it there.",
+        "Nothing is made until you start it. You can change any of it on githost first.",
       ),
     );
   root.replaceChildren(...parts);

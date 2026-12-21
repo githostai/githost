@@ -9,6 +9,7 @@ import { repoByName } from "@githost/directory/read";
 import { HttpError } from "@githost/lib/http-error";
 import {
   AMOUNT,
+  filesIn,
   LEAD,
   leadFor,
   nameFrom,
@@ -28,7 +29,6 @@ import {
 import { agentNamed } from "./sessions";
 import { amountWords, dollars } from "./start";
 import {
-  filesIn,
   ownersHere,
   pressStart,
   programPlaces,
