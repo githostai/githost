@@ -13,6 +13,7 @@
 // The object relays it, so it knows when the visit ends.
 
 import * as AgentGithost from "./agent-githost.ts";
+import type { Used } from "./codespace-awake.ts";
 
 /** The door's port in the container (machine_door.rs). */
 const DOOR_PORT = 7703;
@@ -233,6 +234,31 @@ async function rest(door: Door): Promise<"rested" | "busy" | "unanswered"> {
   }
 }
 
+/** How long githostd has to say when it was last used: it only reads two clocks. */
+const USED_MS = 10_000;
+
+/** When a codespace was last used, by this clock; undefined when githostd can't be asked. Asking isn't use. */
+async function used(door: Door, now: () => number): Promise<Used | undefined> {
+  try {
+    const answer = await door.port.fetch("http://door/used", {
+      headers: { [DOOR_HEADER]: door.key },
+      signal: AbortSignal.timeout(USED_MS),
+    });
+    if (!answer.ok) {
+      await answer.body?.cancel();
+      return undefined;
+    }
+    const said: unknown = await answer.json();
+    const act: unknown = Reflect.get(Object(said), "acted_secs");
+    const sign: unknown = Reflect.get(Object(said), "stirred_secs");
+    if (typeof act !== "number" || typeof sign !== "number") return undefined;
+    return { actAt: now() - act * 1000, signAt: now() - sign * 1000 };
+  } catch (error) {
+    console.error("machine door: used", error);
+    return undefined;
+  }
+}
+
 /** It isn't stopping after all: githostd takes jobs again. Asked twice, the second changes nothing. */
 async function rise(door: Door): Promise<void> {
   try {
@@ -247,6 +273,7 @@ export {
   type Door,
   rest,
   rise,
+  used,
   BY_HEADER,
   isFor,
   mayOpenHolding,

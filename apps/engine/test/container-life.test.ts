@@ -6,6 +6,7 @@ import { describe, it } from "node:test";
 import { sealBox } from "@githost/lib/sealed-box";
 import { makeKeys } from "../../../config/keys.ts";
 import { secretContext } from "../src/agent-githost.ts";
+import { UNUSED_MS } from "../src/codespace-awake.ts";
 import * as Life from "../src/container-life.ts";
 
 const keys = makeKeys();
@@ -32,7 +33,9 @@ class World {
   /** What each was started as. */
   started: Life.Start[] = [];
   /** A codespace's idle time, in checks. */
-  idleChecks: number | undefined;
+  idleMs = 30 * 60_000;
+  /** When githostd says it was last used; undefined when it can't be asked. */
+  used: { actAt: number; signAt: number } | undefined;
   signals: number[] = [];
   destroyed = 0;
   /** What a codespace's sleep did, in order: rest, rise, save, stop, end. */
@@ -121,8 +124,9 @@ class World {
       },
       now: () => this.now,
       maxMs: MAX_MS,
-      idleChecks: () => this.idleChecks,
       codespace: {
+        idleMs: () => this.idleMs,
+        used: () => Promise.resolve(this.used),
         rest: () => {
           this.slept.push("rest");
           return Promise.resolve(this.rests);
@@ -788,13 +792,45 @@ void describe("an agent's container", () => {
 
   void it("puts a codespace to sleep after its person's idle time, and not while an agent works", async () => {
     const w = new World();
-    w.idleChecks = Life.IDLE_CHECKS + 3;
+    w.idleMs = 8 * Life.CHECK_MS;
     w.work = { open_jobs: 0, sessions: [{ state: "running" }] };
     await w.life.boot(OWN);
-    for (let i = 0; i < w.idleChecks + 1; i++) await w.tick();
+    for (let i = 0; i < 10; i++) await w.tick();
     assert.deepEqual(w.signals, []);
     w.work = { open_jobs: 0, sessions: [{ state: "asleep" }] };
-    for (let i = 1; i < w.idleChecks; i++) await w.tick();
+    for (let i = 1; i < 8; i++) await w.tick();
+    assert.deepEqual(w.signals, []);
+    await w.tick();
+    assert.deepEqual(w.signals, [15]);
+  });
+
+  void it("keeps a codespace up for what may be somebody, for hours after somebody clearly was", async () => {
+    const w = await ownUp();
+    w.idleMs = 30 * 60_000;
+    // A page left open, which goes on asking for something.
+    const act = w.now + 60 * 60_000;
+    const run = async (until: number): Promise<void> => {
+      while (w.now < until && w.signals.length === 0) {
+        w.used = { actAt: Math.min(act, w.now), signAt: w.now };
+        await w.tick();
+      }
+    };
+    await run(act + UNUSED_MS - Life.CHECK_MS);
+    assert.deepEqual(w.signals, []);
+    await run(act + 2 * UNUSED_MS);
+    assert.deepEqual(w.signals, [15]);
+    assert.ok(w.now - act <= UNUSED_MS + Life.CHECK_MS);
+  });
+
+  void it("goes by what it last heard when githostd can't say, across a new object", async () => {
+    const w = await ownUp();
+    w.idleMs = 10 * Life.CHECK_MS;
+    for (let i = 0; i < 5; i++) await w.tick();
+    w.used = { actAt: w.now, signAt: w.now };
+    await w.tick();
+    w.used = undefined;
+    w.restart();
+    for (let i = 0; i < 8; i++) await w.tick();
     assert.deepEqual(w.signals, []);
     await w.tick();
     assert.deepEqual(w.signals, [15]);
@@ -821,7 +857,7 @@ void describe("an agent's container", () => {
   /** A codespace up, with nothing running in it, and its idle time too long to matter. */
   const ownUp = async (): Promise<World> => {
     const w = new World();
-    w.idleChecks = 1_000;
+    w.idleMs = 1_000 * Life.CHECK_MS;
     w.work = { open_jobs: 0, sessions: [{ state: "asleep" }] };
     await w.life.boot(OWN);
     return w;
@@ -864,7 +900,7 @@ void describe("an agent's container", () => {
 
   void it("keeps an idle codespace up when it's wanted again while its disk is saved", async () => {
     const w = await ownUp();
-    w.idleChecks = 1;
+    w.idleMs = Life.CHECK_MS;
     const held = Promise.withResolvers<void>();
     w.saving = held.promise;
     const check = w.tick();
@@ -874,6 +910,18 @@ void describe("an agent's container", () => {
     held.resolve();
     await check;
     assert.deepEqual(w.slept, ["rest", "save", "rise"]);
+    // Or its person came back to it, without asking githost for anything.
+    const back = await ownUp();
+    back.idleMs = Life.CHECK_MS;
+    const saved = Promise.withResolvers<void>();
+    back.saving = saved.promise;
+    const checked = back.tick();
+    await settle();
+    back.now += 5_000;
+    back.used = { actAt: back.now, signAt: back.now };
+    saved.resolve();
+    await checked;
+    assert.deepEqual(back.slept, ["rest", "save", "rise"]);
     // Its person's own stop stands, whoever asks meanwhile.
     const told = await ownUp();
     const until = Promise.withResolvers<void>();
