@@ -33,7 +33,7 @@ import * as SessionSql from "../session/session-sql.ts";
 import { signService } from "../sign.ts";
 import * as StreamOps from "../stream/stream-ops.ts";
 import * as TreeSql from "../tree/tree-sql.ts";
-import * as Stop from "./stop.ts";
+import type * as Stop from "./stop.ts";
 import * as StopOps from "./stop-ops.ts";
 import * as StopSql from "./stop-sql.ts";
 import * as StopWalkClient from "./stop-walk-client.ts";
@@ -519,12 +519,11 @@ async function reach(
   const { root, mark, asked, after, cause } = body;
   if (requireActing(access) !== root.id) throw notFound();
   const by = await judge(access, root, asked);
-  let changed = false;
-  const reached = AuditActs.following(
+  const { changed, reached } = AuditActs.following(
     context,
     now,
     "stopped-above",
-    (): Walk.Reached => {
+    (): { readonly changed: boolean; readonly reached: Walk.Reached } => {
       if (entity.revokedAt !== null || entity.retiredAt !== null)
         throw notFound();
       const chain = AgentsSql.selectTree(sql, entity.accountId)?.chain ?? [];
@@ -533,16 +532,16 @@ async function reach(
         StopOps.treeOf(context, root.id) === undefined
       )
         throw notFound();
-      if (by !== null) {
-        changed = putUnder(context, root, { ...mark, by }, now);
-        if (changed) AgentsOps.bumpGrantVersion(context, now);
-      }
+      const changed =
+        by !== null && putUnder(context, root, { ...mark, by }, now);
+      if (changed) AgentsOps.bumpGrantVersion(context, now);
       const made = TreeSql.pageChildren(sql, after, Walk.MADE_PAGE);
-      return {
+      const reached = {
         stands: standsOf(context, root.id, by === null),
         made,
         next: made.length === Walk.MADE_PAGE ? (made.at(-1) ?? null) : null,
       };
+      return { changed, reached };
     },
     cause,
   );
@@ -585,21 +584,21 @@ async function lift(
   const { root, asked, cause } = body;
   if (requireActing(access) !== root.id) throw notFound();
   const by = await judge(access, root, asked);
-  let lifted = false;
-  const stands = AuditActs.following(
+  const { lifted, stands } = AuditActs.following(
     context,
     now,
     "started-above",
-    (): Walk.Stands => {
+    (): { readonly lifted: boolean; readonly stands: Walk.Stands } => {
       const held = StopOps.treeOf(context, root.id);
       const may =
         held === undefined ||
         (by !== null && StopOps.compare(context, by, held.by) >= 0);
-      if (may && context.entity.retiredAt === null) {
-        lifted = takeOff(context, root.id, now);
-        if (lifted) AgentsOps.bumpGrantVersion(context, now);
-      }
-      return standsOf(context, root.id, !may);
+      const lifted =
+        may &&
+        context.entity.retiredAt === null &&
+        takeOff(context, root.id, now);
+      if (lifted) AgentsOps.bumpGrantVersion(context, now);
+      return { lifted, stands: standsOf(context, root.id, !may) };
     },
     cause,
   );

@@ -326,7 +326,8 @@ describe("stopping an agent with everyone under it", () => {
       const may = StopSql.selectTrees(c.sql, deep).map(
         (m) => StopOps.compare(c, lower, m.by) >= 0,
       );
-      expect(may.sort()).toEqual([false, true]);
+      expect(may).toHaveLength(2);
+      expect(may.filter((ok) => ok)).toHaveLength(1);
     });
   });
 

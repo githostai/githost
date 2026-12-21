@@ -3,7 +3,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import * as Audit from "@githost/lib/audit";
 import type * as Stop from "./stop.ts";
-import * as Walk from "./stop-walk.ts";
+import type * as Walk from "./stop-walk.ts";
 
 type WalkRow = {
   going: Walk.Going;
