@@ -1126,6 +1126,10 @@ const CALLS = {
     const ref = refOf(f);
     return SessionClient.sessionHeard(access, ref, f.body);
   },
+  "PUT /session/machine-ask": (
+    f: Fixture<Session.MachineAskBody, unknown>,
+    sent: Sent[],
+  ) => SessionClient.setMachineAsk(account(f, sent), refOf(f), f.body.ask),
   "PUT /session/listed": (
     f: Fixture<Session.ListedBody, unknown>,
     sent: Sent[],

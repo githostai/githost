@@ -103,6 +103,22 @@ function selectOpen(sql: SqlStorage): JobRow[] {
     .toArray();
 }
 
+/**
+ * The starts, wakes and renewals no runner has taken, which a runner held on its person holds (held/):
+ * through jobs_open, at most MAX_OPEN_JOBS.
+ */
+function selectQueuedStarts(
+  sql: SqlStorage,
+): { readonly id: string; readonly agentId: number }[] {
+  return sql
+    .exec<{ id: string; agentId: number }>(
+      "SELECT job_id AS id, agent_id AS agentId FROM " +
+        OPEN +
+        " AND state = 'queued' AND kind IN ('start', 'wake', 'resume', 'fresh')",
+    )
+    .toArray();
+}
+
 function countOpen(sql: SqlStorage): number {
   return sql
     .exec<{ readonly n: number }>("SELECT count(*) AS n FROM " + OPEN)
@@ -548,6 +564,7 @@ export {
   selectTakeable,
   selectWaiting,
   selectOpen,
+  selectQueuedStarts,
   selectOpening,
   selectUntaken,
   selectPrunedBefore,

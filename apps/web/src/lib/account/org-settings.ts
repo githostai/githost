@@ -283,8 +283,13 @@ export interface WritersBring {
   readonly people: readonly {
     readonly login: string;
     readonly agents: number;
+    /** Its agents' logins, where all of them are few enough to name (FEW_NAMED); empty past that. */
+    readonly agentLogins: readonly string[];
   }[];
 }
+
+/** Up to this many brought agents, an owner's confirm names each; past it, it counts them by person. */
+const FEW_NAMED = 10;
 
 /** The org's yes or no to writers' own agents, and what a no would end: 1 subrequest, 2 when `named`. */
 export async function writersBringOf(
@@ -295,7 +300,11 @@ export async function writersBringOf(
   const w = await onTenant(s, "tenant writers bring", (t) =>
     Tenant.writersBring(t, { tenantId: org.id }),
   );
-  const ids = w.brought.people.map((p) => p.accountId);
+  const few = !w.brought.more && w.brought.count <= FEW_NAMED;
+  const ids = [
+    ...w.brought.people.map((p) => p.accountId),
+    ...(few ? w.brought.people.flatMap((p) => p.agentIds) : []),
+  ];
   let logins = new Map<number, { login: string; type: "User" | "Bot" }>();
   if (named && ids.length > 0) {
     s.budget.spend("directory names by id");
@@ -308,7 +317,14 @@ export async function writersBringOf(
     people: named
       ? w.brought.people.flatMap((p) => {
           const login = logins.get(p.accountId)?.login;
-          return login === undefined ? [] : [{ login, agents: p.agents }];
+          if (login === undefined) return [];
+          const agentLogins = few
+            ? p.agentIds.flatMap((id) => {
+                const agent = logins.get(id)?.login;
+                return agent === undefined ? [] : [agent];
+              })
+            : [];
+          return [{ login, agents: p.agents, agentLogins }];
         })
       : [],
   };

@@ -168,6 +168,8 @@ async function moveOne(env: Env, message: RunnerMessage): Promise<void> {
     await SessionClient.runnerRemoved(access, ref, message);
   else if (message.kind === "runner/back")
     await SessionClient.runnerBack(access, ref, message);
+  else if (message.kind === "runner/held")
+    await SessionClient.setMachineAsk(access, ref, message.ask);
   else await SessionClient.sessionMoved(access, ref, message);
 }
 
@@ -180,7 +182,8 @@ type RunnerMessage =
   | Inbound.RunnerCodespaceMessage
   | Inbound.RunnerSaidMessage
   | Inbound.RunnerRemovedMessage
-  | Inbound.RunnerBackMessage;
+  | Inbound.RunnerBackMessage
+  | Inbound.RunnerHeldMessage;
 
 const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isSessionMovedMessage(v) ||
@@ -190,7 +193,8 @@ const isRunnerMessage = (v: unknown): v is RunnerMessage =>
   Inbound.isRunnerCodespaceMessage(v) ||
   Inbound.isRunnerSaidMessage(v) ||
   Inbound.isRunnerRemovedMessage(v) ||
-  Inbound.isRunnerBackMessage(v);
+  Inbound.isRunnerBackMessage(v) ||
+  Inbound.isRunnerHeldMessage(v);
 
 const RETRY_DELAYS = [2, 10, 30];
 
