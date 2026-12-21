@@ -103,8 +103,10 @@ type CollabEventType =
   | "issues.edited"
   | "issues.renamed"
   | "issues.closed"
-  // Kept for the events already recorded, from when an issue could be a file and be deleted.
+  // An admin deleted the issue (githost#551): GitHub's issues.deleted. Its payload has no title.
   | "issues.deleted"
+  // Ours, with no GitHub event: a deleted issue restored within its window (githost#551).
+  | "issues.undeleted"
   | "issues.reopened"
   | "issues.labeled"
   | "issues.unlabeled"

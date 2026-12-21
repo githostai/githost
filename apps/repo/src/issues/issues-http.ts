@@ -35,6 +35,7 @@ import { ISSUES_ROUTES } from "./issues-routes.ts";
 import * as IssuesSql from "./issues-sql.ts";
 import * as IssuesSubs from "./issues-subs.ts";
 import * as IssuesTypes from "./issues-types.ts";
+import * as IssuesDelete from "./issues-delete.ts";
 import * as IssuesDeps from "./issues-deps.ts";
 import * as IssuesDepsAway from "./issues-deps-away.ts";
 import * as IssuesXref from "./issues-xref.ts";
@@ -520,6 +521,31 @@ async function routeIssues(
         subscriptions: page,
         next: page.length === limit && last !== undefined ? last.number : null,
       });
+    }
+    // Deleting an issue (githost#551): a repository admin's, person or agent; purging at once is a
+    // person's only, so an agent's delete can always be undone within the window.
+    case "DELETE /issues/:number(\\d+)": {
+      const acting = actingOf(access, await can(access, "members:admin"));
+      return json(IssuesDelete.deleteIssue(access, acting, number(), now));
+    }
+    case "GET /issues/:number(\\d+)/deleted": {
+      await can(access, "issues:read");
+      return json(IssuesDelete.readDeleted(access, number()));
+    }
+    case "POST /issues/:number(\\d+)/restore": {
+      const acting = actingOf(access, await can(access, "members:admin"));
+      return json(IssuesDelete.restoreIssue(access, acting, number(), now));
+    }
+    case "POST /issues/:number(\\d+)/purge": {
+      const acting = actingOf(access, await can(access, "members:admin"));
+      if (acting.actor.ownerId !== null)
+        throw new HttpError({
+          status: 403,
+          type: "forbidden",
+          message:
+            "Only a person purges a deleted issue at once; it's purged by itself when its window ends",
+        });
+      return json(IssuesDelete.purgeIssue(access, number(), now));
     }
     case "PUT /issues/:number(\\d+)/lock": {
       const lock = Parse.parseLock(await readBody(request));

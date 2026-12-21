@@ -54,6 +54,20 @@ function notFound(what: string): never {
   throw new HttpError({ status: 404, type: "not-found", message: what });
 }
 
+/**
+ * Issue `number` isn't here: 410 when an admin deleted it (githost#551), as GitHub answers for a
+ * deleted issue, and 404 when there never was one.
+ */
+function missing(sql: SqlStorage, number: number): never {
+  if (IssuesSql.selectHidden(sql, number) !== undefined)
+    throw new HttpError({
+      status: 410,
+      type: "deleted",
+      message: "This issue was deleted",
+    });
+  notFound("issue " + String(number) + " not found");
+}
+
 function forbidden(message: string): never {
   throw new HttpError({ status: 403, type: "forbidden", message });
 }
@@ -133,7 +147,7 @@ function mustIssueRow(
 ): IssuesSql.IssueRow {
   return (
     IssuesSql.selectRow(access.context.sql, number) ??
-    notFound("issue " + String(number) + " not found")
+    missing(access.context.sql, number)
   );
 }
 
@@ -143,7 +157,7 @@ function mustIssue(access: Repo.ContextAccess, number: number): Issues.Val {
       access.context.sql,
       access.context.entity.repoId,
       number,
-    ) ?? notFound("issue " + String(number) + " not found")
+    ) ?? missing(access.context.sql, number)
   );
 }
 
@@ -2176,10 +2190,18 @@ function sweep(access: Repo.ContextAccess, now: number): SweepStep {
     const swept = sweepVersions(context.sql, IssuesSql.VERSIONS_TABLE, now, {
       page: SWEEP_PAGE,
     });
+    // A deleted issue whose window has passed, or whose purge a person asked for (githost#551).
+    const purged = IssuesSql.purgeHiddenStep(context.sql, now, SWEEP_PAGE);
+    const dueAt = [
+      IssuesSql.selectNextSweepDue(context.sql),
+      IssuesSql.selectNextPurgeDue(context.sql),
+    ].filter((d) => d !== null);
     const next =
-      tombstones || swept.more
+      tombstones || swept.more || purged.more
         ? now
-        : IssuesSql.selectNextSweepDue(context.sql);
+        : dueAt.length > 0
+          ? Math.min(...dueAt)
+          : null;
     IssuesSql.setSweepDue(context.sql, next);
     if (next !== null)
       QueueSql.enqueue(
@@ -2187,8 +2209,8 @@ function sweep(access: Repo.ContextAccess, now: number): SweepStep {
         { type: "issues/sweep" },
         { priority: Queue.PRIORITY_BACKGROUND, scheduled: next },
       );
-    StoredSql.addStoredBytes(context.sql, -swept.bytes);
-    return { bytes: swept.bytes, next };
+    StoredSql.addStoredBytes(context.sql, -(swept.bytes + purged.bytes));
+    return { bytes: swept.bytes + purged.bytes, next };
   });
 }
 
@@ -2494,5 +2516,7 @@ export {
   mayReadHistory,
   mustIssue,
   notFound,
+  missing,
+  issueSubject,
   PICKER_LIMIT,
 };

@@ -317,6 +317,12 @@ type AuditWhat =
    */
   | "run"
   /**
+   * An issue deleted, restored or purged (githost#551), `on` the repository: its number, and whether
+   * it's deleted and until when it can be restored, before and after. Never its title or text. A
+   * write of history, not of access: an agent may delete an issue, and this says who did.
+   */
+  | "issue"
+  /**
    * A sign-in, `on` the account: the web session it opened, and the token that opened it if one did.
    * And a web sign-in link a person's full personal token made for them, `on` their account (`link:
    * "made"`, when it expires), and its use (`link: "used"`, the web session it opened). Names the
