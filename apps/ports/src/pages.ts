@@ -96,7 +96,7 @@ function tooMany(): Response {
   const res = page(
     429,
     "Too many tries from your network",
-    `<p>githost turns away new visits here for a minute when one network sends too many it can't check. <a href="">Try again</a> in a minute.</p>`,
+    `<p>githost lets one network open apps here only so many times a minute, and yours has reached that. It's the network's count, not anything you did. <a href="">Try again</a> in a minute.</p>`,
   );
   res.headers.set("retry-after", String(VERIFY_PERIOD_S));
   return res;
