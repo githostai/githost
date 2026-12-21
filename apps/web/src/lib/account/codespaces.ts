@@ -77,6 +77,28 @@ export interface OwnCodespace {
 /** How long one stays after its person's access to its repository ended, waiting for that to come back. */
 export const ACCESS_GRACE_MS = 7 * 24 * 3_600_000;
 
+/** "a", "a and b", "a, b and c". */
+export const listed = (names: readonly string[]): string =>
+  names.length <= 1
+    ? names.join("")
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;
+
+/**
+ * Once access ended, what of its person's work is on this disk alone, in words: what githost couldn't save to its
+ * repository, and clones it can't push for them. Null while access lasts, or once everything was saved: deleting
+ * then loses nothing of theirs that's nowhere else, and the page needn't say more than it always does.
+ */
+export function onlyHere(c: OwnCodespace): string | null {
+  if (c.accessEnded === null) return null;
+  const parts = [
+    c.savedAs === null && c.saveFailed
+      ? "the work githost couldn't save to its repository"
+      : "",
+    c.unkept.length > 0 ? `what's in ${listed(c.unkept)}` : "",
+  ].filter((p) => p !== "");
+  return parts.length === 0 ? null : parts.join(", and ");
+}
+
 /** A page of them, last used first, with counts of all of them. */
 export interface OwnCodespaces {
   readonly rows: readonly OwnCodespace[];

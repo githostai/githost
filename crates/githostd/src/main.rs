@@ -30,7 +30,8 @@
 //!   and goes on if githost can't be reached. Refused while `githostd run` holds the same home.
 //! - `githostd status`: sessions, folders and disk, from the runner's own record.
 //! - `githostd credential <get|store|erase> --socket <path>`: git's credential helper for the session
-//!   whose nonce is in GITHOST_SESSION (the session's settings name both).
+//!   whose nonce is in GITHOST_SESSION (the session's settings name both), or with none, a codespace's
+//!   person.
 //! - `githostd token --socket <path>`: the session's MCP `headersHelper`, the same way.
 //!
 //! `--home <dir>` (or `$GITHOSTD_HOME`, default `~/.githost-runner`, and `~/.githostd` in a container)
@@ -591,9 +592,11 @@ fn internal(cmd: &str, mut args: Vec<String>) {
     let nonce = opt("--session").or_else(|| std::env::var("GITHOST_SESSION").ok());
     match cmd {
         "credential" => {
-            let (Some(s), Some(n)) = (socket, nonce) else {
-                die("credential needs --socket and GITHOST_SESSION")
+            // With no session, it asks as none: in a codespace, its person's.
+            let Some(s) = socket else {
+                die("credential needs --socket")
             };
+            let n = nonce.unwrap_or_default();
             std::process::exit(helper::credential(
                 args.get(1).map(String::as_str).unwrap_or("get"),
                 &s,
