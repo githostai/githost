@@ -6,7 +6,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "../../src/cloudflare.ts";
 
 export { AccountDomain } from "../../src/account/account-domain.ts";
-export { AddressDomain } from "../../src/address/address-domain.ts";
+export { LimitDomain } from "../../src/limit/limit-domain.ts";
 export { default } from "../../src/index.ts";
 
 /** One request a fake was sent. */
@@ -334,8 +334,7 @@ class FakeRepoDomainBase extends DurableObject<Env> {
     if (request.method === "GET" && url.pathname === "/starts/devcontainer") {
       await this.ctx.storage.put("devcontainerFor", {
         owner: url.searchParams.get("owner"),
-        agent: url.searchParams.get("agent"),
-        agentOwner: url.searchParams.get("agentOwner"),
+        chain: url.searchParams.get("chain"),
       });
       return Response.json(
         (await this.ctx.storage.get<unknown>("devcontainer")) ?? null,

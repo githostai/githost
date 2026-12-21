@@ -174,8 +174,8 @@ describe("the seal cache", () => {
     expect(at(verifies[0]?.body, "credential")).toBe(token);
     // The miss was charged to the address; the hits to the credential's own bucket.
     expect(w.anon.keys).toEqual(["verify:anon:203.0.113.7"]);
-    expect(w.credentials.keys).toHaveLength(2);
-    expect(w.credentials.keys[0]).toMatch(/^cred:seal:/);
+    // No limiter in front of a cached seal: auth charges the account exactly.
+    expect(w.credentials.keys).toHaveLength(0);
   });
 
   it("verifies again, and goes on, when the agent's grant changed since its seal was cached", async () => {
@@ -264,13 +264,13 @@ describe("the shed", () => {
     expect(w.anon.keys).toEqual(["anon:2001:db8:0:1::/64"]);
   });
 
-  it("sheds a verified credential on its own bucket", async () => {
-    const w = fakeWorld({ credentialAllow: 1 });
+  it("doesn't shed a verified credential: auth charges its account exactly", async () => {
+    const w = fakeWorld({ credentialAllow: 0 });
     const token = w.accounts.person.token;
     const statuses: number[] = [];
     for (let i = 0; i < 3; i++)
       statuses.push((await rpc(w, { token, method: "ping" })).status);
-    expect(statuses).toEqual([200, 200, 429]);
+    expect(statuses).toEqual([200, 200, 200]);
   });
 });
 
