@@ -8,6 +8,7 @@ import type {
   DurableObjectStub,
   SqlStorage,
 } from "@cloudflare/workers-types";
+import { reads } from "@githost/directory/d1";
 import { MODS_ID } from "@githost/directory/read";
 import type { ModsPermissions } from "@githost/hooks/types";
 import type { State as RateState } from "@githost/lib/ratelimit";
@@ -305,6 +306,50 @@ describe("what a mod's run writes", () => {
     expect(act.map((a) => [a.hook, a.cause !== null])).toEqual([
       ["greet", true],
     ]);
+  });
+
+  it("is never kept without that line: a run that ends once its call is let through writes nothing", async () => {
+    for (const [path, body] of [
+      ["/issues", { title: "Late", body: "@octo/team" }],
+      ["/issues/1/comments", { body: "@octo/team" }],
+    ] as const) {
+      const w = await world();
+      const s = await seal(w);
+      expect(
+        (await ask(w, s, "POST", "/issues", { title: "First" })).status,
+      ).toBe(201);
+      let ended = 0;
+      // Asked for between can() and the write: the run ends right there.
+      await runInDurableObject(
+        w.stub,
+        (instance: RepoDomain, state: DurableObjectState) => {
+          const ports = instance.portsOf(reads(env.directory));
+          instance.ports = {
+            ...ports,
+            tenant: {
+              ...ports.tenant,
+              expandTeams: () => {
+                CallsSql.end(state.storage.sql, RUN);
+                ended++;
+                return Promise.resolve({ members: [], next: null });
+              },
+            },
+          };
+        },
+      );
+      const late = await ask(w, s, "POST", path, {
+        ...body,
+        mentionedTeams: ["team"],
+      });
+      expect([path, ended, late.status]).toEqual([path, 1, 401]);
+      const kept = await inSql(w, (sql) => [
+        sql.exec<{ n: number }>("SELECT count(*) AS n FROM issues").one().n,
+        sql
+          .exec<{ n: number }>("SELECT count(*) AS n FROM issue_comments")
+          .one().n,
+      ]);
+      expect(kept).toEqual([1, 0]);
+    }
   });
 
   it("closes, reopens and labels an issue, and changes nobody's words", async () => {

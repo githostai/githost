@@ -16,12 +16,20 @@ const HOOK_CALL_LIMITS = {
   writesPerHour: 500,
 } as const satisfies TokenRate.Limits;
 
-/** The run these claims are, while it goes here. */
-function goingOf(access: Repo.ContextAccess, c: Mod): CallsSql.Val | undefined {
+/** The run `c` is, while it goes here: 401 once it ended, or another try took its place. */
+function mustGo(access: Repo.ContextAccess, c: Mod | undefined): CallsSql.Val {
   const { entity, sql } = access.context;
-  return c.repoId === entity.repoId
-    ? CallsSql.select(sql, c.run, c.attempt)
-    : undefined;
+  const run =
+    c?.repoId === entity.repoId
+      ? CallsSql.select(sql, c.run, c.attempt)
+      : undefined;
+  if (run === undefined)
+    throw new HttpError({
+      status: 401,
+      type: "unauthenticated",
+      message: "Bad credentials",
+    });
+  return run;
 }
 
 /**
@@ -38,13 +46,7 @@ function charge(
   const { context, claims } = access;
   const { sql } = context;
   return context.storage.transactionSync(() => {
-    const run = claims?.kind === "mod" ? goingOf(access, claims) : undefined;
-    if (run === undefined)
-      throw new HttpError({
-        status: 401,
-        type: "unauthenticated",
-        message: "Bad credentials",
-      });
+    const run = mustGo(access, claims?.kind === "mod" ? claims : undefined);
     const nowS = Math.floor(now / 1000);
     const { state, next } = TokenRate.charge(
       CallsSql.selectRate(sql, run.hook),
@@ -62,11 +64,14 @@ function charge(
 /**
  * `body` as it's kept: a mod's under the line saying which mod wrote it and who answers for it, as a
  * `$.comment`'s is, first so that nothing in it can hide the line; anyone else's as it is.
+ * 401 when the run has ended since can() let it through: a hook may return without waiting for its
+ * call, and words nobody answers for are never kept.
  */
 function signed(access: Repo.ContextAccess, body: string): string {
   const c = decidingClaims(access.claims);
-  const run = c?.kind === "mod" ? goingOf(access, c) : undefined;
-  return run === undefined ? body : `<sub>${run.line}</sub>\n\n${body}`;
+  return c?.kind === "mod"
+    ? `<sub>${mustGo(access, c).line}</sub>\n\n${body}`
+    : body;
 }
 
 /** Whether the caller is a mod's run. */
